@@ -65,6 +65,8 @@ function within(few: unknown, all: unknown): boolean {
 
 /** Nobody sees them, so nobody is asked. What is here stays. */
 const UNSEEN = new Set(["seed", "seen", "written"]);
+/** The same, of a story's own version of a piece. Deeper inside, the words mean more. */
+const UNSEEN_OF_OWN = new Set(["change", "turn", "original"]);
 
 /**
  * What belongs together and must never be put together from two sides. With the
@@ -133,7 +135,9 @@ function both(
   }
   // A memory that the user wrote is called the same as the time of a text.
   const small = typeof here !== "object" && typeof there !== "object";
-  if (small && typeof last === "string" && UNSEEN.has(last)) return here;
+  if (small && typeof last === "string") {
+    if (UNSEEN.has(last) || (path.length === 2 && UNSEEN_OF_OWN.has(last))) return here;
+  }
   // What an import left over. Nobody sees it, and nothing of it gets lost.
   if (last === "kept" && isFields(here) && isFields(there)) return { ...there, ...here };
   // Together they could let a service read again that one side took off.

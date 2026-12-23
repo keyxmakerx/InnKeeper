@@ -75,7 +75,6 @@
   const story = $derived(page.story);
   const speaks = $derived(member !== undefined || (!inside && piece.voice !== null && !persona));
   const stories = $derived(page.storiesWith(id));
-  const own = $derived(member !== undefined && story?.newest === null);
   const plan = $derived(piece.plan && planValue(piece.plan));
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
@@ -98,7 +97,7 @@
     return choices;
   });
   const usage = $derived(story ? usageIn(story, piece) : piece.usage);
-  const refused = $derived(page.refused.get(id));
+  const refused = $derived(page.refusedFor(id));
   const group = $derived(story?.groups.find((one) => one.id === member?.group)?.name ?? "");
 
   const showsOf = (section: string) => piece.sections.find((one) => one.id === section)?.shows ?? null;
@@ -129,8 +128,6 @@
 <OpenPiece
   item={{ ...line, line: piece.summary }}
   waiting={page.waiting(id)}
-  {stories}
-  onown={own ? () => onopen(inside!.ownCopy(id)) : undefined}
   onname={(name) => edit("name", { name }, true)}
   online={(summary) => edit("name", { summary }, true)}
   linereaders={[
@@ -141,15 +138,19 @@
   ].join(" ")}
   ondone={() => onopen(undefined)}
 >
-  {#snippet undo()}{@render back("name", piece.name)}{@render back("own", "the separate copy")}{/snippet}
+  {#snippet undo()}{@render back("name", piece.name)}{/snippet}
   {#if refused}
     <div class="gap"><Notice look="warning" title="Not saved">{whyNot(refused)}</Notice></div>
   {/if}
-  {#if inside ? !own && stories > 1 : stories}
+  {#if inside}
+    <p class="here">
+      {#if inside.isNew(id)}It is new, so your collection has it like this too.
+      {:else}Changes here count only in this story.{/if}
+    </p>
+  {:else if stories}
     <div class="gap">
       <Notice>
-        {#if inside}Used in {stories} stories. Changes to the text, words and links show in all of them.
-        {:else if stories === 1}One story uses this. Changes show there too.
+        {#if stories === 1}One story uses this. Changes show there too.
         {:else}Used in {stories} stories. Changes show in all of them.{/if}
       </Notice>
     </div>
@@ -403,6 +404,11 @@
 <style>
   .gap {
     margin-bottom: 22px;
+  }
+  .here {
+    margin: 0 0 16px;
+    color: var(--mut);
+    font-size: 14px;
   }
   .lines {
     margin-top: 22px;

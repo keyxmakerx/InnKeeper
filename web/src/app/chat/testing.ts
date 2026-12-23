@@ -34,6 +34,7 @@ export function pretendData() {
     list: async (collection: string, parent: string | null = null) =>
       [...items.values()].filter((one) => one.collection === collection && one.parent === parent),
     fetchPage: async () => null,
+    idFor: async (what: string) => what,
     tell,
     /** Replaced by tests in which something arrives. */
     sync: async () => {},

@@ -1,5 +1,6 @@
-import { openOwn, piecesHere, stepOf } from "../../engine/own";
+import { openOwn, piecesHere } from "../../engine/own";
 import { openMessage } from "../../engine/saved";
+import type { BranchStep } from "../../engine/types/BranchStep";
 import type { Holding } from "../../engine/types/Holding";
 import type { Same } from "../../engine/types/Same";
 import type { StoryBook } from "../../engine/types/StoryBook";
@@ -57,7 +58,7 @@ export interface Here {
  */
 export function storyHere(
   saved: SavedRoleplay,
-  branch: readonly SavedMessage[],
+  branch: readonly BranchStep[],
   { characters, books, own }: Pick<Sources, "characters" | "books" | "own">,
   giving = false,
 ): Here {
@@ -72,7 +73,8 @@ export function storyHere(
       holding: [],
     };
   }
-  const steps = branch.map(stepOf);
+  // Messages come here whole.
+  const steps = branch.map(({ id, revision, hidden }) => ({ id, revision, hidden }));
   const here = piecesHere({ roleplay: saved, branch: steps, characters, books, own, giving });
   const pieces = new Map(here.characters.map((piece) => [piece.id, piece]));
   for (const { piece, is } of here.same) {
@@ -143,7 +145,7 @@ function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T
 }
 
 /** The versions that open, and the pieces of those that do not. */
-function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
+export function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
   const broken = new Set<string>();
   const unknown: string[] = [];
   const own = items.flatMap((item) => {

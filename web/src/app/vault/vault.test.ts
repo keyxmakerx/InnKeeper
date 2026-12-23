@@ -399,3 +399,14 @@ test("a dropped unlocker opens nothing", async () => {
   dropUnlocker(unlocker);
   await expect(openVault(copies[0]!, unlocker)).rejects.toMatchObject({ code: "locked" });
 });
+
+test("the same words give the same id with the same key only", async () => {
+  const { unlocker } = await newRecoveryCode();
+  const first = await createVault([unlocker]);
+  const id = await first.vault.idFor("own a b");
+  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(await first.vault.idFor("own a b")).toBe(id);
+  expect(await first.vault.idFor("own a c")).not.toBe(id);
+  const second = await createVault([unlocker]);
+  expect(await second.vault.idFor("own a b")).not.toBe(id);
+});

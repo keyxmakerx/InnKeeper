@@ -4,6 +4,7 @@ const reasons: Record<string, string> = {
   too_many: "There are too many of something, such as sections or words.",
   too_big: "All its texts together are too long.",
   not_one_line: "The name or the line under it has a line break in it.",
+  closed: "It was changed on another device, and that does not open here. Loading this page again may help.",
   hidden: "It holds characters that nobody can see.",
 };
 

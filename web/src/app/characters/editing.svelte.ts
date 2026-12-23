@@ -1,24 +1,29 @@
 import { SvelteSet } from "svelte/reactivity";
 import { checkBook, checkPiece, EngineError, openBook, openPiece } from "../../engine";
+import { openOwn, saveOwn } from "../../engine/own";
 import { openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Kind } from "../../protocol/Kind";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
+import { changedHere } from "../chat/sources";
 import type { Change, Conflict, Data, Item } from "../data";
 import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
 import { merge, same } from "./story/merge";
 
-export type Content = SavedRoleplay | Piece | Book;
+export type Content = SavedRoleplay | Piece | Book | OwnPiece;
 export type Held = { collection: Collection; parent: string | null; content: Content };
 type Records = ReadonlyMap<string, Held>;
 /** What each record was before a change. Undefined if it is new. */
 type Before = ReadonlyMap<string, Held | undefined>;
+/** What a change makes of some records. Undefined takes one away. */
+export type Entries = [string, Held | undefined][];
 
 type State =
   | "opening"
@@ -33,7 +38,7 @@ type State =
   | "damaged";
 
 /** What others point to is saved first. */
-const ORDER: readonly Collection[] = ["lorebook", "lore", "character", "persona", "chat"];
+const ORDER: readonly Collection[] = ["lorebook", "lore", "character", "persona", "chat", "own"];
 /** Typing is saved after a short rest, and anything else at once. */
 const REST_MS = 500;
 /** How many records are read again before a change made here may be saved. */
@@ -42,6 +47,7 @@ const AT_ONCE = 20;
 /** Fills in what an older record leaves out. Throws if a newer one is read. */
 function opened(collection: Collection, content: unknown): Content {
   if (collection === "chat") return openRoleplay(JSON.stringify(content));
+  if (collection === "own") return openOwn(content);
   return collection === "lorebook" ? openBook(content) : openPiece(content);
 }
 
@@ -50,6 +56,7 @@ function refusal({ collection, content }: Held): string | undefined {
   try {
     if (collection === "chat") saveRoleplay(content as SavedRoleplay);
     else if (collection === "lorebook") checkBook(content as Book);
+    else if (collection === "own") saveOwn(content as OwnPiece);
     else checkPiece(content as Piece);
   } catch (error) {
     if (error instanceof EngineError || error instanceof SavedError) return error.message;
@@ -85,10 +92,12 @@ export abstract class Editing {
   /** Changed elsewhere or sent, and not read again yet. */
   private readonly stale = new Set<string>();
   private reading = false;
-  /** Taken back with Undo. Only these are ever deleted. */
+  /** Taken away here, such as with Undo. Only these are ever deleted. */
   private readonly undone = new Set<string>();
   /** How many stories use a character or a lorebook, by its id. */
   private uses = $state.raw<ReadonlyMap<string, number>>(new Map());
+  /** In how many of them a piece has a version of its own. */
+  private apart: ReadonlyMap<string, number> = new Map();
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
@@ -129,6 +138,11 @@ export abstract class Editing {
     return false;
   }
 
+  /** Something is missing that may have kept a text from an AI. */
+  get unsure(): boolean {
+    return false;
+  }
+
   /** Looks again who may read. Call it right before something goes to an AI service. */
   async lookAgain(): Promise<void> {}
 
@@ -155,15 +169,25 @@ export abstract class Editing {
     return id === undefined ? this.unsent.size > 0 : this.unsent.has(id);
   }
 
+  /** Why a piece is not saved as it is, in a code. */
+  refusedFor(id: string): string | undefined {
+    return this.refused.get(id);
+  }
+
   /** Whether something is only on the page, and lost if the page goes now. */
   isAtRisk(): boolean {
     return !this.isClosed() && this.dirty.size > 0;
   }
 
   /** How many stories use a piece. */
-  storiesWith(id: string): number {
+  usesOf(id: string): number {
     const held = this.records.get(id);
     return this.uses.get(held?.collection === "lore" ? held.parent! : id) ?? 0;
+  }
+
+  /** How many stories show a change to a piece. Those with a version of their own do not. */
+  storiesWith(id: string): number {
+    return Math.max(0, this.usesOf(id) - (this.apart.get(id) ?? 0));
   }
 
   // Opening and closing
@@ -251,7 +275,7 @@ export abstract class Editing {
    * Takes what is not on the page yet. What was changed here while the store
    * answered stays as it is: Undo may just have taken it off.
    */
-  private takeNew(items: readonly (Item | undefined)[]): number {
+  protected takeNew(items: readonly (Item | undefined)[]): number {
     return items.filter(
       (item) => item && !this.records.has(item.id) && !this.dirty.has(item.id) && !this.take(item),
     ).length;
@@ -278,13 +302,21 @@ export abstract class Editing {
       ),
     );
     const uses = new Map<string, number>();
+    const apart = new Map<string, number>();
     for (const chat of chats) {
       if (chat.state !== "open") continue;
       const { cast = [], books: own = [], personas = [] } = chat.content;
       const people = [...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
       const used = new Set([...people, ...own, ...people.flatMap((id) => books.get(id) ?? [])]);
       for (const id of used) uses.set(id, (uses.get(id) ?? 0) + 1);
+      // On the page of a story, nobody asks.
+      if (this.story || ![this.id, this.records.get(this.id)?.parent].some((id) => id && used.has(id))) continue;
+      const saved = attempt((content) => openRoleplay(JSON.stringify(content)), chat.content);
+      const here = saved && (await changedHere(this.data, saved));
+      if (this.isClosed()) return;
+      for (const { piece } of here?.holding ?? []) apart.set(piece, (apart.get(piece) ?? 0) + 1);
     }
+    this.apart = apart;
     this.uses = uses;
   }
 
@@ -305,6 +337,8 @@ export abstract class Editing {
       ({ id, parent }) => named.has(id) || (parent !== null && named.has(parent)),
     );
     // The messages of a story are below it, and are not on its page.
+    const messages = ours.filter(({ collection }) => collection === "message").map(({ id }) => id);
+    if (messages.length > 0) this.heardMessages(messages);
     for (const { id, collection } of ours) if (collection !== "message") this.stale.add(id);
     for (const id of this.unsent) this.stale.add(id);
     this.catchUp().catch((error: unknown) => {
@@ -336,6 +370,7 @@ export abstract class Editing {
   private async reread(ids: readonly string[]): Promise<void> {
     for (const id of ids) {
       const item = await this.data.get(id);
+      if (item) await this.arrives(item);
       if (this.isClosed()) return;
       // Saving puts the two together.
       if (this.dirty.has(id)) continue;
@@ -361,6 +396,11 @@ export abstract class Editing {
     }
   }
 
+  protected heardMessages(_ids: readonly string[]): void {}
+
+  /** Called before something from elsewhere shows, to load what it needs. */
+  protected async arrives(_item: Item): Promise<void> {}
+
   private async settle(): Promise<void> {
     if (this.state !== "open") return;
     await this.gather();
@@ -384,17 +424,26 @@ export abstract class Editing {
    */
   protected rewrite(id: string, from: Content, to: Content): void {
     this.history.rewrite((before) => {
-      const held = before.get(id);
+      if (!before.has(id)) return before;
+      const held = before.get(id) ?? this.heldBefore(id);
       if (!held) return before;
-      return new Map(before).set(id, { ...held, content: merge(from, held.content, to) });
+      const content = merge(from, held.content, to);
+      if (!before.get(id) && same(content, held.content)) return before;
+      return new Map(before).set(id, { ...held, content });
     });
   }
 
+  /** What stood in the place of a record that a change here made. */
+  protected heldBefore(_id: string): Held | undefined {
+    return undefined;
+  }
+
   /** `at` is where on the page, for Undo. Typing in one place is one change. */
-  protected change(at: string, entries: [string, Held][], typing = false): void {
-    if (this.state !== "open") return;
+  protected change(at: string, entries: Entries, typing = false): void {
+    if (this.state !== "open" || entries.length === 0) return;
     this.history.add(at, new Map(entries.map(([id]) => [id, this.records.get(id)])), typing);
     this.set(entries);
+    for (const [id, held] of entries) if (!held) this.undone.add(id);
     this.changed(
       entries.map(([id]) => id),
       typing,
@@ -410,12 +459,11 @@ export abstract class Editing {
     this.timer = setTimeout(() => void this.flush(), typing ? REST_MS : 0);
   }
 
-  protected with(id: string, part: Partial<Content>): [string, Held][] {
+  protected with(id: string, part: Partial<Content>): Entries {
     const held = this.records.get(id);
     return held ? [[id, { ...held, content: { ...held.content, ...part } as Content }]] : [];
   }
 
-  /** Changes a piece everywhere it is used. */
   editPiece(id: string, at: string, part: Partial<Piece>, typing = false): void {
     this.change(at, this.with(id, part), typing);
   }
@@ -475,6 +523,17 @@ export abstract class Editing {
     });
   }
 
+  /** Takes out of `drafts` what may not be saved, and says why in `refused`. Returns
+   * the records that go to make room. */
+  protected async fit(_drafts: [string, Held][], _refused: Map<string, string>): Promise<string[]> {
+    return [];
+  }
+
+  /** What a change was made to. */
+  protected baseOf(id: string): Content | undefined {
+    return this.stored.get(id);
+  }
+
   private async write(records: Records, changed: readonly string[]): Promise<void> {
     const refused = new Map(this.refused);
     const drafts: [string, Held][] = [];
@@ -482,14 +541,19 @@ export abstract class Editing {
     for (const id of changed) {
       refused.delete(id);
       let held = records.get(id);
-      const base = this.stored.get(id);
+      const base = this.baseOf(id);
       if (!held) {
         // One that arrived since is not removed: the next turn saves it.
         if (this.undone.has(id)) removed.push(id);
         continue;
       }
       const item = base && (await this.data.get(id));
-      if (item?.state === "open") {
+      // Nothing is written over what nobody here has read.
+      if (item && item.state !== "open") {
+        refused.set(id, "closed");
+        continue;
+      }
+      if (item) {
         // The chat in another tab may have saved the story since.
         const theirs = opened(held.collection, item.content);
         if (!same(theirs, base)) {
@@ -501,8 +565,10 @@ export abstract class Editing {
       else drafts.push([id, held]);
     }
     drafts.sort(([, a], [, b]) => ORDER.indexOf(a.collection) - ORDER.indexOf(b.collection));
+    const more = await this.fit(drafts, refused);
     if (drafts.length) await this.data.saveAll(drafts.map(([id, held]) => ({ id, ...held })));
     for (const id of removed) if (this.stored.has(id)) await this.data.remove(id);
+    for (const id of more) await this.data.remove(id);
     if (this.isClosed()) return;
     this.refused = refused;
     for (const [id, held] of drafts) {

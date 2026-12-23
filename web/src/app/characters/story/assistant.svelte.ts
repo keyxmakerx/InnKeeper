@@ -111,6 +111,9 @@ export class Assistant {
   private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
     if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
     await this.page.lookAgain();
+    if (this.page.unsure) {
+      throw new NotAdjusted("A change in this story could not be opened, so no AI is asked about it.");
+    }
     if (this.page.allows(this.choice.ref.service)) return;
     this.gets = gets;
     if (!(await this.ask(signal))) throw new NotAdjusted("");

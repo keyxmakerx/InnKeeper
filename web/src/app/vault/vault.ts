@@ -197,6 +197,21 @@ export class OpenVault {
   }
 
   /** How one part of a record is encrypted: its nonce, and the place it is bound to. */
+  /**
+   * The id for something that there is only one of. The same words give the same id
+   * on each device, so that two devices which make it meet in one record. The server
+   * sees an id like any other, and cannot work out from it what it is of.
+   */
+  async idFor(what: string): Promise<string> {
+    const named = new TextEncoder().encode(`innkeeper/v1/id\0${what}`);
+    const mac = await crypto.subtle.sign("HMAC", this.#open().browser, named);
+    const id = new Uint8Array(mac).slice(0, 16);
+    id[6] = (id[6]! & 0x0f) | 0x40;
+    id[8] = (id[8]! & 0x3f) | 0x80;
+    const hex = Array.from(id, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+  }
+
   async #aes(place: Place, part: Part, iv: Bytes): Promise<AesGcmParams> {
     return { name: AES, iv, additionalData: await this.#binding(place, part) };
   }
