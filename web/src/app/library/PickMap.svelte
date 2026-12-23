@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { MapOffer } from "../../engine/types/MapOffer";
   import type { MapPick } from "../../engine/types/MapPick";
+  import type { NamedPart } from "../../engine/types/NamedPart";
   import type { OfferedPlace } from "../../engine/types/OfferedPlace";
   import type { MapPlace } from "../../protocol/MapPlace";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Row from "../../ui/Row.svelte";
   import Switch from "../../ui/Switch.svelte";
-  import { wayKey } from "./own-map.svelte";
+  import { nameKey, wayKey } from "./own-map.svelte";
 
   type Props = {
     offer: MapOffer;
@@ -40,6 +41,28 @@
     offer.ways.filter(({ between: [from, to] }) => picked.has(from) && picked.has(to)),
   );
   const inner = $derived(offer.maps.filter(({ map, inside }) => map !== pick.map && inside && picked.has(inside)));
+  /** One tick for all of a map that have the same name. Each goes only with its place. */
+  const names = $derived(
+    [pick.map, ...pick.inner].flatMap((map) => {
+      const all = new Map<string, { name: string; on: NamedPart; ids: [string, string][] }>();
+      for (const one of offer.names) {
+        if (one.map !== map || (one.belongs && !picked.has(one.belongs))) continue;
+        const key = `${one.on} ${one.name}`;
+        const known = all.get(key) ?? { name: one.name, on: one.on, ids: [] };
+        known.ids.push(nameKey(one));
+        all.set(key, known);
+      }
+      const itself = offer.maps.find((one) => one.map === map);
+      const called = itself?.name || (itself?.inside && nameOf.get(itself.inside)) || "";
+      return all.size ? [{ map, called, all: [...all.values()] }] : [];
+    }),
+  );
+  const named = $derived(new Set(pick.names.map((one) => one.join())));
+  const isNamed = (ids: readonly [string, string][]) => ids.every((one) => named.has(one.join()));
+  function putNames(ids: readonly [string, string][], on: boolean) {
+    const which = new Set(ids.map((one) => one.join()));
+    pick = { ...pick, names: [...pick.names.filter((one) => !which.has(one.join())), ...(on ? ids : [])] };
+  }
   const pictures = $derived(
     (under ? offer.maps : [])
       .filter(({ map }) => map === pick.map || pick.inner.includes(map))
@@ -169,6 +192,34 @@
       </ul>
     </Row>
   {/if}
+  {#each names as { map, called, all } (map)}
+    {const count = $derived(all.filter(({ ids }) => isNamed(ids)).length)}
+    <Row
+      title={map === pick.map || !called ? "Names written on the map" : `Names written on “${called}”`}
+      icon="edit"
+      line="{count} of {all.length} go along"
+      open={!under}
+    >
+      {#if !under}
+        <Notice look="warning">
+          An AI can have given these while you played. Without its tick, a wood or a river goes along and
+          its name stays with you.
+        </Notice>
+      {/if}
+      <ul>
+        {#each all as { name, on, ids } (`${on} ${name}`)}
+          <li>
+            <Switch
+              look="box"
+              label={name}
+              {...on !== "ground" && { hint: on === "floor" ? "A floor." : "What this map is called." }}
+              bind:checked={() => isNamed(ids), (on) => putNames(ids, on)}
+            />
+          </li>
+        {/each}
+      </ul>
+    </Row>
+  {/each}
   {#if pictures.length}
     <Row title="Pictures under the map" icon="picture" line="{pictures.filter(({ id }) => pick.pictures.includes(id)).length} of {pictures.length} go along">
       <Notice look="warning">A picture can show what you hid on the map.</Notice>

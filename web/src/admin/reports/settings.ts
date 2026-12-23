@@ -23,6 +23,18 @@ export const FIELDS = new Set(
   `.match(/\w+/g),
 );
 
+/** What one of a list is, for fields of the same name that come again and again. */
+export const THINGS = new Map([
+  ["map", "The map"],
+  ["maps", "Map"],
+  ["places", "Place"],
+  ["floors", "Floor"],
+  ["shapes", "Ground"],
+  ["things", "Thing"],
+  ["own", "Own kind of thing"],
+  ["pieces", "Entry"],
+]);
+
 const set = (words: string) => new Set(words.split(" "));
 
 /** The ready-made words of each field that offers a choice. Anywhere else the same
