@@ -101,6 +101,8 @@ export function unplaced(
   if (whole) return [];
   return own.flatMap(({ id, now, state, from, because }) => {
     if (state !== "holds" || "short" in now) return [];
+    // What only says who may read rests on no message that could come.
+    if (from === id) return [];
     const rests = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
     return rests.every(isHere) ? [] : [id];
   });

@@ -11,6 +11,7 @@ import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
 import { lockAllTabs } from "../../vault/lock";
 import { examples } from "../examples";
+import { removeOriginal } from "../removing";
 import { ThingPage } from "../thing.svelte";
 import { StoryPage } from "./page.svelte";
 import { waitingIn, writtenOf } from "./scribe";
@@ -633,6 +634,106 @@ test("what is hidden here stays hidden when somebody goes back in the story", as
   await open.flush();
   expect(open.piece(marta.id)!.sections[0]!.reader).toBe("everyone");
   open.close();
+});
+
+test("what went into the original stays hidden on every other branch", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const marta = start.cast[0]!.piece;
+  const everyone = marta.sections.map((one) => ({ ...one, reader: "everyone" as const }));
+  start.close();
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, sections: everyone } });
+  const first = said(null);
+  const [one, two] = [said(first.id), said(first.id)];
+  await data.saveAll([first, one, two].map((content) => ({ id: content.id, collection: "message" as const, parent: id, content })));
+  const goTo = async (newest: string) => {
+    const content = { ...((await stored(data, id)) as unknown as SavedRoleplay), newest };
+    await data.save({ id, collection: "chat", content });
+  };
+  const hide = (page: StoryPage, at: number, reader: Section["reader"] = "nobody") =>
+    page.editPiece(marta.id, `s${at}`, {
+      sections: page.piece(marta.id)!.sections.map((one, index) => (index === at ? { ...one, reader } : one)),
+    });
+  const readers = (page: StoryPage) => page.piece(marta.id)!.sections.slice(0, 2).map(({ reader }) => reader);
+
+  // On one branch the Scribe changes them, and the person hides the first section.
+  await write(data, id, byScribe({ ...marta, sections: everyone, summary: "Later" }, { from: one.id }));
+  await goTo(one.id);
+  let page = await openPage(data, id);
+  hide(page, 0);
+  await page.flush();
+  page.close();
+  // On the other one they hide the second, and the original gets that.
+  await goTo(two.id);
+  page = await openPage(data, id);
+  expect(readers(page)).toEqual(["nobody", "everyone"]);
+  hide(page, 1);
+  await page.flush();
+  await page.alsoOriginal(marta.id);
+  expect(page.isOwn(marta.id)).toBe(false);
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  expect(page.unsure).toBe(false);
+  page.close();
+  await goTo(one.id);
+  page = await openPage(data, id);
+  expect(page.piece(marta.id)!.summary).toBe("Later");
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  page.close();
+
+  // What is opened up like this is open there, and Undo hides it again.
+  await goTo(two.id);
+  page = await openPage(data, id);
+  hide(page, 1, "everyone");
+  await page.flush();
+  const before = (await versions(data, id)).length;
+  await page.alsoOriginal(marta.id);
+  expect(readers(page)).toEqual(["nobody", "everyone"]);
+  expect((await versions(data, id)).length).toBe(before - 1);
+  page.undo();
+  page.undo();
+  await page.flush();
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  page.close();
+});
+
+test("a deleted persona whose name is changed here keeps its limits", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const persona = start.personas[0]!;
+  start.close();
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  await data.save({ id: persona.id, collection: "persona", content: openPiece({ ...persona, limits }) });
+  await removeOriginal(data, persona.id);
+  const page = await openPage(data, id);
+  expect(page.piece(persona.id)!.limits).toEqual(limits);
+  page.editPiece(persona.id, "a", { name: "Robin after all" }, true);
+  await page.flush();
+  page.close();
+  const again = await openPage(data, id);
+  expect(again.piece(persona.id)).toMatchObject({ name: "Robin after all", limits });
+  again.close();
+});
+
+test("somebody made here whom the Scribe changed can still be hidden", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const made = page.addPerson("Somebody new");
+  await page.flush();
+  expect(page.isNew(made)).toBe(true);
+  const section = { ...page.cast[0]!.piece.sections[0]!, id: crypto.randomUUID(), reader: "everyone" as const };
+  await write(data, id, byScribe({ ...page.piece(made)!, sections: [section] }));
+  await vi.waitFor(() => expect(page.isOwn(made)).toBe(true));
+  expect(page.isNew(made)).toBe(false);
+  page.editPiece(made, "a", { sections: [{ ...section, reader: "nobody" }] });
+  await page.flush();
+  expect(page.piece(made)!.sections[0]!.reader).toBe("nobody");
+  page.close();
+  const again = await openPage(data, id);
+  expect(again.piece(made)!.sections[0]!.reader).toBe("nobody");
+  again.close();
 });
 
 test("whose change rests on a message that is not here yet cannot be changed", async () => {
