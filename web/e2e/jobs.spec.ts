@@ -12,6 +12,32 @@ test.afterEach(() => service.stop());
 
 const JOBS = ["Writes the story", "Scene director", "Scribe", "Keeper", "Makes pictures"];
 
+test("a model for explicit stories says so where it is picked, and one without the tick says nothing", async ({
+  page,
+}) => {
+  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false };
+  const model = { reader: "r1", local: false, purpose: "chat", service_name: "Attic", context_tokens: null, accepts, starts_as: [] };
+  const models = [
+    { ...model, id: "m1", name: "Candle", explicit_allowed: false, accepts: { ...accepts, tools: false } },
+    { ...model, id: "m2", name: "Hearth", explicit_allowed: true },
+  ];
+  await page.route("/api/relay/models", (route) => route.fulfill({ json: models }));
+  await join(page);
+  await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
+  const jobs = page.getByRole("region", { name: "Which AI does what" });
+  const story = jobs.getByRole("combobox", { name: "Writes the story" });
+  await expect(story.locator("option")).toHaveText(["Candle, Attic", "Hearth, Attic, explicit stories allowed"]);
+  const line = (title: string) =>
+    jobs.getByRole("listitem").filter({ has: page.getByRole("heading", { name: title }) });
+  await expect(line("Writes the story")).toContainText("The first in this list, until you pick one.");
+  await expect(line("Keeper")).toContainText("it needs a model that can use tools");
+  await jobs.getByRole("combobox", { name: "Keeper" }).selectOption("Hearth, Attic, explicit stories allowed");
+  await expect(line("Keeper")).not.toContainText("can use tools");
+  // It blocks nothing: either can be picked.
+  await story.selectOption("Candle, Attic");
+  await expect(story.locator("option:checked")).toHaveText("Candle, Attic");
+});
+
 test("with nothing from the admin, each job leads to an AI of one's own", async ({ page }) => {
   await join(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();

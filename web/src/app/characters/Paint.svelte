@@ -39,7 +39,7 @@
   import TextField from "../../ui/TextField.svelte";
   import { sessionEnded } from "../account";
   import { AiError, explain, makePicture, pictureWords, type Readers, sameService, staysHere } from "../ai";
-  import type { Choice, Models } from "../ai/mine.svelte";
+  import { type Choice, labelOf, type Models } from "../ai/mine.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import { ASKED } from "../together/words";
   import { address } from "../shell/address";
@@ -283,7 +283,7 @@
         {/if}
         <Select
           label="Painted by"
-          options={models.painters.map((one) => ({ value: key(one), label: `${one.name}, ${one.service}` }))}
+          options={models.painters.map((one) => ({ value: key(one), label: labelOf(one) }))}
           hint={local
             ? "It stays on your computer."
             : `${painter.service} gets this text, and may keep it for a while. OpenAI, for example, keeps it for up to 30 days.`}
@@ -317,7 +317,7 @@
           hint="The one that usually paints is not there. Nothing goes to another by itself."
           options={[
             { value: "", label: "Pick another", disabled: true },
-            ...models.painters.map((one) => ({ value: key(one), label: `${one.name}, ${one.service}` })),
+            ...models.painters.map((one) => ({ value: key(one), label: labelOf(one) })),
           ]}
           bind:value={() => "", (value) => (picked = value)}
         />

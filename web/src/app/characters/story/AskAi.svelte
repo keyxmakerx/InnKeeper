@@ -3,6 +3,7 @@
   import Dialog from "../../../ui/Dialog.svelte";
   import Select from "../../../ui/Select.svelte";
   import { toast } from "../../../ui/toasts.svelte";
+  import { labelOf } from "../../ai/mine.svelte";
   import { ASKED } from "../../together/words";
   import type { Assistant } from "./assistant.svelte";
   import type { Editing } from "../editing.svelte";
@@ -32,7 +33,7 @@
   {#if choice}
     <Select
       label="AI model"
-      options={choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` }))}
+      options={choices.map((one) => ({ value: keyOf(one), label: labelOf(one) }))}
       bind:value={() => keyOf(choice), (value) => (picked = value)}
     />
     <p>

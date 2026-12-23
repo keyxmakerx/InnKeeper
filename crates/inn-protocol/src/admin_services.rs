@@ -149,4 +149,8 @@ pub struct AvailableModel {
     /// As far as the service says. Most do not.
     pub purpose: ModelPurpose,
     pub context_tokens: Option<u32>,
+    /// Whether it can call tools, if the service says.
+    pub tools: Option<bool>,
+    /// It only copies the text out of pictures, as far as its name shows.
+    pub reads_scans: bool,
 }

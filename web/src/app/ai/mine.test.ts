@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { Item } from "../data";
 import { readerOf, stream } from "./index";
-import { Models, type MyService, type Records } from "./mine.svelte";
+import { labelOf, Models, type MyService, type Records } from "./mine.svelte";
 
 const service = (id: string, name: string, models = ["small"]): MyService => ({
   id,
@@ -273,6 +273,11 @@ test("a job goes to what the user picked, then to what the admin begins with", a
   });
   const theirs = (model: string) => ({ service: { global: S2 }, model });
   const mine = (model: string) => ({ service: { own: S1 }, model });
+  const ticked = { ...offer("ticked", "chat", []), name: "Ticked" };
+  const one = { target: { global: ticked }, name: "Ticked", service: "Attic" };
+  expect(labelOf(one)).toBe("Ticked, Attic, explicit stories allowed");
+  const without = { global: { ...ticked, explicit_allowed: false } };
+  expect(labelOf({ ...one, target: without })).toBe("Ticked, Attic");
   const jobs = ["keeper", "director", "background", "pictures"] as const;
   for (const job of jobs) expect(models.forJob(job)).toBeUndefined();
 
