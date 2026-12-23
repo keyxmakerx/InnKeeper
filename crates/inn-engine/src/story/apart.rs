@@ -114,7 +114,7 @@ fn where_personas_are(
 /// group now, so everything is back once they meet. None if there is no such group.
 ///
 /// What was made from messages that are left out, such as memories and lines of the
-/// Ledger, is for the caller to leave out as well.
+/// Ledger, has to stay out as well: [`left_out`] says which messages those are.
 pub fn as_group(
     roleplay: &SavedRoleplay,
     branch: &[SavedMessage],
@@ -129,19 +129,13 @@ pub fn as_group(
     }
     let groups = Groups::of(roleplay);
     let here = groups.people(group)?;
-    let personas = where_personas_are(roleplay, branch, &groups);
-    let is_left_out = |message: &SavedMessage| {
-        // What the user wants to hold from then on holds everywhere.
-        let holds = message.out_of_character.is_some_and(|mark| mark.standing);
-        let heard = heard_by(roleplay, message);
-        let mut by = personas.iter().filter(|(id, _)| heard.contains(id));
-        let is_elsewhere = by.clone().next().is_some() && by.all(|(_, at)| *at != group);
-        is_elsewhere && !(holds && !by_player(roleplay, message))
-    };
-    let branch = branch.iter().map(|message| match is_left_out(message) {
-        true => left_out(message),
-        false => message.clone(),
-    });
+    let gone = gone_from(roleplay, branch, &groups, group);
+    let branch = branch
+        .iter()
+        .map(|message| match gone.contains(&message.id) {
+            true => emptied(message),
+            false => message.clone(),
+        });
     let branch = branch.collect();
 
     let mut view = roleplay.clone();
@@ -170,6 +164,87 @@ pub fn as_group(
         branch,
         user,
     })
+}
+
+/// The messages that this group is not given.
+fn gone_from(
+    roleplay: &SavedRoleplay,
+    branch: &[SavedMessage],
+    groups: &Groups,
+    group: Option<Uuid>,
+) -> HashSet<Uuid> {
+    let personas = where_personas_are(roleplay, branch, groups);
+    let is_gone = |message: &&SavedMessage| {
+        // What the user wants to hold from then on holds everywhere.
+        let holds = message.out_of_character.is_some_and(|mark| mark.standing);
+        let heard = heard_by(roleplay, message);
+        let mut by = personas.iter().filter(|(id, _)| heard.contains(id));
+        let is_elsewhere = by.clone().next().is_some() && by.all(|(_, at)| *at != group);
+        is_elsewhere && !(holds && !by_player(roleplay, message))
+    };
+    let gone = branch.iter().filter(is_gone);
+    gone.map(|message| message.id).collect()
+}
+
+/// The messages of which this voice is told nothing now, because they were heard only
+/// in other groups. Give them to the Ledger and to memory for each request, with the
+/// whole branch. `roleplay` is the one that [`as_group`] gives for the group whose turn
+/// it is.
+pub fn left_out(roleplay: &SavedRoleplay, branch: &[SavedMessage], voice: Audience) -> Vec<Uuid> {
+    if roleplay.elsewhere.is_empty() {
+        return Vec::new();
+    }
+    let group = group_seen(roleplay, branch, voice);
+    let gone = gone_from(roleplay, branch, &Groups::of(roleplay), group);
+    let gone = branch.iter().filter(|one| gone.contains(&one.id));
+    gone.map(|one| one.id).collect()
+}
+
+/// For each group, the one on stage first, the messages that it is not given. Empty
+/// for a story that is not split. Memory never joins what two groups know.
+pub fn left_out_of_each(roleplay: &SavedRoleplay, branch: &[SavedMessage]) -> Vec<Vec<Uuid>> {
+    if roleplay.elsewhere.is_empty() {
+        return Vec::new();
+    }
+    let groups = Groups::of(roleplay);
+    let all = groups.0.iter().map(|(group, _)| {
+        let gone = gone_from(roleplay, branch, &groups, *group);
+        let gone = branch.iter().filter(|one| gone.contains(&one.id));
+        gone.map(|one| one.id).collect()
+    });
+    all.collect()
+}
+
+/// Somebody was not there for this message after all: "Stay here", once the others have
+/// gone on. They do not hear it, and what the AI noted about them in it is gone. What
+/// they wrote themselves stays theirs. Memory has to hear of it too:
+/// [`crate::memory::Action::Unheard`].
+///
+/// Call it only while [`Present`] is known. Where it is not, nothing changes.
+pub fn unheard(message: &SavedMessage, who: Uuid) -> SavedMessage {
+    let mut message = message.clone();
+    let is_own = matches!(message.from,
+        Speaker::Persona(id) | Speaker::Character(id) if id == who);
+    if let Present::Known(ids) = &mut message.present
+        && !is_own
+    {
+        ids.retain(|id| *id != who);
+        let notes = &mut message.ledger.changes;
+        notes.retain(|note| note.whose != who || note.by_hand);
+    }
+    message
+}
+
+/// The group on stage, or for a question out of character that of the player who has
+/// asked.
+fn group_seen(roleplay: &SavedRoleplay, branch: &[SavedMessage], voice: Audience) -> Option<Uuid> {
+    let mut newest = branch.iter().rev();
+    let newest = newest.find(|one| !one.hidden && !one.text.expose().trim().is_empty());
+    let asker = newest.filter(|one| voice == Audience::Outside && one.out_of_character.is_some());
+    match asker.map(|one| one.from) {
+        Some(Speaker::Persona(id)) => Groups::of(roleplay).with(id).flatten(),
+        _ => None,
+    }
 }
 
 fn by_player(roleplay: &SavedRoleplay, message: &SavedMessage) -> bool {
@@ -204,7 +279,7 @@ fn place(roleplay: &mut SavedRoleplay, here: &HashSet<Uuid>) {
 }
 
 /// Keeps the place in the branch, so that positions still fit, and says nothing.
-fn left_out(message: &SavedMessage) -> SavedMessage {
+fn emptied(message: &SavedMessage) -> SavedMessage {
     let over = |change: &EventChange| {
         // An event is told where it began. It must not begin here a second time.
         let change = match change.change {
@@ -232,13 +307,7 @@ pub(crate) fn as_seen(story: &Story, voice: Audience) -> Cow<'_, Story> {
     if saved.elsewhere.is_empty() {
         return Cow::Borrowed(story);
     }
-    let mut newest = story.branch.iter().rev();
-    let newest = newest.find(|one| !one.hidden && !one.text.expose().trim().is_empty());
-    let asker = newest.filter(|one| voice == Audience::Outside && one.out_of_character.is_some());
-    let group = match asker.map(|one| one.from) {
-        Some(Speaker::Persona(id)) => Groups::of(saved).with(id).flatten(),
-        _ => None,
-    };
+    let group = group_seen(saved, &story.branch, voice);
     let view = as_group(saved, &story.branch, group);
     // Never the whole story because a group is not found.
     let on_stage = || as_group(saved, &story.branch, None);

@@ -961,21 +961,26 @@ whatever else matters, such as a wound.
   always private to the character and the narrator, and any other line can be.
 - **Place is shown but not stored in it.** It is the stamp for those on stage,
   and for others the last one from when they were there.
-- **How it changes.** After a round, when it is the user's turn again, the model
-  for background work gets one short request with the new messages and the pages
-  of those on stage. While characters talk among themselves it comes after every
-  5 replies and at the end. One request holds only messages that the same people
-  were present at. It answers with changes only, and the engine drops any about
-  somebody who was not there, a locked or removed line, or a message that was
-  not sent. The next reply does not wait for it.
+- **How it changes.** The model for background work gets one short request with
+  the new messages and the pages of those on stage: when four messages wait, and
+  at once when somebody came or left, the place changed or the user opens the
+  Ledger. One request holds only messages that the same people were present at.
+  It asks for a **filled-in form** for each person, as things stand now, and the
+  engine finds what changed, because small models that are asked what changed
+  mostly say nothing. With more than four people it asks only for those who
+  spoke or are named. The next reply does not wait for it.
+- **A form forgets.** What it leaves out stays, unless these messages name it.
+  A thing that only moved to the list of somebody else does not change hands
+  without a word about it. What the request did not show, because not everybody
+  there knows it, is not compared, or a change could give it away. A locked or
+  removed line stays as it is.
 - **In the prompt** the pages stand just before the newest message, as the
   speaker knows them, in a tenth of the room that is always kept for them. Those
   who are away are left out unless somebody just spoke of them.
 - It is AI text that comes back in later prompts, so it is untrusted and cleaned
   as the stamp is. Out-of-character and hidden messages are never in the request,
   and its service is a reader like any other.
-- It costs one extra request after each message of the user's, which the setting
-  says. It can be off, or run only on a press.
+- It costs one extra request every few messages, which the setting says. It can be off, or run only on a press.
 - Beside memory: the Ledger says what is so now and is overwritten. Memory says
   what happened and stays.
 

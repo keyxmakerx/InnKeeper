@@ -55,6 +55,8 @@ export const MOST_PICKED = 500;
 const TICK_MS = 100;
 /** Replies between two times that one has to wait for memory. */
 const BETWEEN_CATCHING_UP = 10;
+/** The same for the Ledger. Twenty messages after a change it would be too late. */
+const BETWEEN_NOTING = 5;
 
 export interface PlayingOptions {
   data: Data;
@@ -248,6 +250,8 @@ export class Playing {
   readonly stream: typeof stream;
   /** Replies since one last had to wait for that. */
   private sinceCaughtUp = BETWEEN_CATCHING_UP;
+  /** The same for the Ledger. */
+  private sinceNoted = BETWEEN_NOTING;
   private running: Promise<void> | undefined;
   /** Ends one reply, and not the stretch it belongs to. */
   private reply: Reply | undefined;
@@ -587,16 +591,16 @@ export class Playing {
 
   /** What is done beside the story, one after another. On a computer at home it
    * waits until nothing has been asked for a while. */
-  private async read(talking = false): Promise<void> {
+  private async read(): Promise<void> {
     clearTimeout(this.later);
     if (this.story.state !== "open") return;
     if (this.isOneAtATime) {
       if (!this.stretch) this.later = setTimeout(() => void this.readNow(), quiet.ms);
-    } else await this.readNow(talking);
+    } else await this.readNow();
   }
 
-  private async readNow(talking = false): Promise<void> {
-    await this.ledger.read(talking);
+  private async readNow(): Promise<void> {
+    await this.ledger.read();
     await this.memory.read();
   }
 
@@ -622,7 +626,7 @@ export class Playing {
       this.reply = { task, stopping: new AbortController() };
       const written = await this.write(stretch, this.reply);
       if (written === "stop" || task.speaker === "outside") return;
-      if (written === "saved") void this.read(true);
+      if (written === "saved") void this.read();
       this.reply = task = undefined;
     }
   }
@@ -654,8 +658,14 @@ export class Playing {
         return this.finish(stretch, turn.stop);
       }
       if (this.mustCatchUp) {
-        spent += await this.catchUp(stretch);
+        spent += await this.catchUp(stretch, (signal) => this.memory.catchUp(signal));
+        this.sinceCaughtUp = 0;
         // The user may have picked somebody meanwhile.
+        continue;
+      }
+      if (this.mustNote(stretch)) {
+        spent += await this.catchUp(stretch, (signal) => this.ledger.catchUp(signal));
+        this.sinceNoted = 0;
         continue;
       }
       const { speaker, more, left: nearing } = turn.speak;
@@ -695,8 +705,25 @@ export class Playing {
     );
   }
 
-  /** Lets memory read one round before the next reply. Gives how long it took. */
-  private async catchUp(stretch: Stretch): Promise<number> {
+  /**
+   * The same for the Ledger, which reads only the newest messages: while they talk among
+   * themselves, what somebody took off at the beginning would never be noted. The answer
+   * to the user's own message does not wait for it.
+   */
+  private mustNote({ ids }: Stretch): boolean {
+    return (
+      ids.length > 0 &&
+      this.sinceNoted >= BETWEEN_NOTING &&
+      this.isOneAtATime &&
+      this.ledger.isBehind
+    );
+  }
+
+  /** Lets something be read before the next reply. Gives how long it took. */
+  private async catchUp(
+    stretch: Stretch,
+    read: (signal: AbortSignal) => Promise<void>,
+  ): Promise<number> {
     const began = Date.now();
     const skipping = new AbortController();
     const signal = AbortSignal.any([stretch.signal, skipping.signal]);
@@ -704,13 +731,12 @@ export class Playing {
     this.catchingUp = skipping;
     try {
       const ended = new Promise<void>((done) => signal.addEventListener("abort", () => done()));
-      await Promise.race([this.memory.catchUp(signal), ended]);
+      await Promise.race([read(signal), ended]);
     } finally {
       this.catchingUp = undefined;
     }
     // Sending a message ends it too. Then it is still to be done.
     stretch.signal.throwIfAborted();
-    this.sinceCaughtUp = 0;
     return Date.now() - began;
   }
 
@@ -1022,6 +1048,7 @@ export class Playing {
       }
       stretch.ids = [...stretch.ids, id];
       this.sinceCaughtUp += 1;
+      this.sinceNoted += 1;
       // Before `said` changes: this is about the reply before.
       stretch.waited = cameOut(scene, stretch.said);
       if (task.chosen) stretch.rested = null;

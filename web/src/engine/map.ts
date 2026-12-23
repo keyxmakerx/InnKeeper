@@ -8,7 +8,7 @@ import type { MapPlace } from "../protocol/MapPlace";
 import type { MapSettings } from "../protocol/MapSettings";
 import type { StoryMap } from "../protocol/StoryMap";
 import * as core from "../wasm/inn_wasm";
-import { answer } from "./call";
+import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
@@ -47,6 +47,14 @@ export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known
  */
 export const whereabouts = (question: MapQuestion, sent: MapSent): Whereabouts[] =>
   answer(() => core.whereabouts(json(question), json(sent)));
+
+/**
+ * Whether the persona of the question is where this other person is, as far as the
+ * messages say. Then their groups are one: `joinGroups`. It looks at the whole story, so
+ * do not show the answer to anybody before they meet.
+ */
+export const isSamePlace = (question: MapQuestion, other: string): boolean =>
+  run(() => core.isSamePlace(json(question), json(other)));
 
 /** The floor that a map begins with. */
 export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";
