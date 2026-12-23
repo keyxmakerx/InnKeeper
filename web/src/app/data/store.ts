@@ -472,6 +472,11 @@ export class Data {
     }
   }
 
+  /** See `OpenVault.idFor`. */
+  idFor(what: string): Promise<string> {
+    return this.vault.idFor(what);
+  }
+
   // Pictures
 
   /**

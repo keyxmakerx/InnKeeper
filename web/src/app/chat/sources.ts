@@ -124,6 +124,14 @@ export function unplaced(
   });
 }
 
+/**
+ * The id of the version that a person's first change to a piece makes, on top of the
+ * version that holds, if there is one. Two devices that begin it at the same time make
+ * the same record, so that the person is asked, as with everything else.
+ */
+export const ownId = (data: Pick<Data, "idFor">, story: string, piece: string, on = "") =>
+  data.idFor(`own ${story} ${piece} ${on}`);
+
 /** Loads them from the store. Give `held` if the memories are open already. */
 export async function sourcesOf(
   data: Pick<Data, "get" | "list">,
@@ -192,7 +200,7 @@ function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T
 }
 
 /** The versions that open, and the pieces of those that do not. */
-function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
+export function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
   const broken = new Set<string>();
   const unknown: string[] = [];
   const own = items.flatMap((item) => {

@@ -23,6 +23,7 @@
   import UsageField from "../../../ui/UsageField.svelte";
   import { address } from "../../shell/address";
   import type { Assistant } from "./assistant.svelte";
+  import OwnHere from "./OwnHere.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
   import type { Editing } from "../editing.svelte";
@@ -80,7 +81,6 @@
   const likes = $derived(
     persona && (!story || story.personas.some((one) => one.id === id && one.kind === "persona")),
   );
-  const own = $derived(member !== undefined && story?.newest === null);
   const plan = $derived(piece.plan && planValue(piece.plan));
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
@@ -103,8 +103,15 @@
     return choices;
   });
   const usage = $derived(story ? usageIn(story, piece) : piece.usage);
-  const refused = $derived(page.refused.get(id));
+  const refused = $derived(page.refusedFor(id));
   const group = $derived(story?.groups.find((one) => one.id === member?.group)?.name ?? "");
+
+  /** What an id in a text is called. */
+  const names = (one: string) =>
+    page.piece(one)?.name ??
+    inside?.original(one)?.name ??
+    page.kinds.find((kind) => kind.id === one)?.name ??
+    inside?.books.find(({ book }) => book.id === one)?.book.name;
 
   const showsOf = (section: string) => piece.sections.find((one) => one.id === section)?.shows ?? null;
 
@@ -134,8 +141,6 @@
 <OpenPiece
   item={{ ...line, line: piece.summary }}
   waiting={page.waiting(id)}
-  {stories}
-  onown={own ? () => onopen(inside!.ownCopy(id)) : undefined}
   onname={(name) => edit("name", { name }, true)}
   online={(summary) => edit("name", { summary }, true)}
   linereaders={[
@@ -146,15 +151,16 @@
   ].join(" ")}
   ondone={() => onopen(undefined)}
 >
-  {#snippet undo()}{@render back("name", piece.name)}{@render back("own", "the separate copy")}{/snippet}
+  {#snippet undo()}{@render back("name", piece.name)}{/snippet}
   {#if refused}
     <div class="gap"><Notice look="warning" title="Not saved">{whyNot(refused)}</Notice></div>
   {/if}
-  {#if inside ? !own && stories > 1 : stories}
+  {#if inside}
+    <OwnHere page={inside} {id} {names} />
+  {:else if stories}
     <div class="gap">
       <Notice>
-        {#if inside}Used in {stories} stories. Changes to the text, words and links show in all of them.
-        {:else if stories === 1}One story uses this. Changes show there too.
+        {#if stories === 1}One story uses this. Changes show there too.
         {:else}Used in {stories} stories. Changes show in all of them.{/if}
       </Notice>
     </div>
@@ -196,6 +202,9 @@
     {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} inset />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
+  {#if inside && !inside.isNew(id)}
+    <p class="mut">Who may read a section counts for the whole story, also when you go back in it.</p>
+  {/if}
   {#if piece.sections.length > 1}
     <HowLong length={lengthOf(lengths, "whole")} of="All sections together" />
   {/if}

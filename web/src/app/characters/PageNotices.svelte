@@ -31,6 +31,12 @@
       {whyNot(page.refused.get(id)!)}
     </Notice>
   {/if}
+  {#if page.arriving}
+    <Notice>
+      The story is still arriving on this device. Whoever was changed in a part that is missing shows
+      here once it is there.
+    </Notice>
+  {/if}
   {#if page.unreadable}
     <Notice look="warning">
       {page.unreadable === 1 ? "One thing" : `${page.unreadable} things`} in this {what} could not be

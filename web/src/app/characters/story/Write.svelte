@@ -9,6 +9,8 @@
   import Button from "../../../ui/Button.svelte";
   import Empty from "../../../ui/Empty.svelte";
   import Fold from "../../../ui/Fold.svelte";
+  import Notice from "../../../ui/Notice.svelte";
+  import NotSure from "../../../ui/NotSure.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
   import OptionCards from "../../../ui/OptionCards.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
@@ -45,6 +47,7 @@
   import PageNotices from "../PageNotices.svelte";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
+  import { waitingIn } from "./scribe";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
@@ -197,6 +200,20 @@
     page.edit(partOf(piece), adjust(story, id, { usage: { ...usageIn(story, piece), enabled } }));
   }
 
+  /** What the Scribe would change but asks about first. */
+  const asked = $derived(
+    waitingIn(page, (id) => page.piece(id)?.name ?? page.kinds.find((kind) => kind.id === id)?.name),
+  );
+  let unanswered = $state(false);
+  async function answer(changes: string[], yes: boolean) {
+    unanswered = false;
+    try {
+      for (const change of changes) await page.answer(change, yes);
+    } catch {
+      unanswered = true;
+    }
+  }
+
   // Pictures
 
   /** Whose picture is being chosen: the story itself, or a piece. */
@@ -338,6 +355,8 @@
     {/snippet}
 
     <PageNotices {data} {page} {problem} {id} what="story" />
+    <NotSure items={asked} onanswer={(change, yes) => answer([change], yes)} onleave={() => answer(asked.map(({ id }) => id), false)} />
+    {#if unanswered}<Notice look="problem">That did not work. Nothing has changed. Try again in a moment.</Notice>{/if}
 
     <StoryFront
       title={story.name}

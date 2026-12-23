@@ -163,6 +163,38 @@ test("when somebody else joins, the other tabs close", async ({ context }) => {
   await expect(heading(there, "Welcome back")).toBeVisible();
 });
 
+// The old session ends a moment before this browser has the new one. A tab that asks
+// then is told that nobody is signed in, before or after the other tab is inside.
+for (const when of ["before", "after"] as const) {
+  test(`a tab that hears of no session ${when} the new one is here looks again`, async ({ context }) => {
+    const here = await context.newPage();
+    const { email } = await join(here);
+    await leave(here, "Sign out");
+    await expect(heading(here, "Sign in")).toBeVisible();
+    const there = await context.newPage();
+    await join(there);
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let told = 0;
+    await there.route("**/api/auth/session", async (route) => {
+      if (told++) return route.continue();
+      if (when === "after") await released;
+      await route.fulfill({ status: 401, json: { code: "unauthorized" } });
+    });
+    await here.bringToFront();
+    await here.getByLabel("Email").fill(email);
+    await password(here).fill(PASSWORD);
+    await button(here, "Sign in").click();
+    await inside(here);
+    release();
+    await expect(heading(there, "Welcome back")).toBeVisible();
+    // Also a moment later.
+    await there.waitForTimeout(500);
+    await expect(heading(there, "Welcome back")).toBeVisible();
+    expect(told).toBeGreaterThan(1);
+  });
+}
+
 /** Holds back the answers to these requests until the returned function is called. */
 async function holdBack(context: BrowserContext, addresses: RegExp) {
   let release = () => {};
