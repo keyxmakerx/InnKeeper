@@ -111,7 +111,8 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |
 | `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes. With `onoutfit` it can put on the `outfits` of a page and save what is worn under a name |
 | `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
-| `LedgerNews` | After a round: what the Ledger took from it. Opens it |
+| `LedgerNews` | After a round: what the Ledger took from it. Opens it. With the Scribe's changes among its `news`, give it `label="Written down"` and open a `Dialog` with `WrittenDown` instead |
+| `WrittenDown` | What the Ledger and the Scribe wrote down by themselves, each with Undo. One `Written` (`written.ts`) for each change |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
@@ -138,6 +139,8 @@ gallery, or `/?screens#memory` for one of them.
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |
 | `StorySoFar`, `MemoryNews`, `WriteMemory` | The summaries along a line, what the AI wrote down lately, and a memory in your own words |
+| `WrittenHistory` | On the memory page, in a `Fold`: every change of the Scribe by date, 50 at a time |
+| `NotSure` | On the memory page, closed: what the Scribe would do but left alone. Keep it on the page when it is empty |
 | `Differing` | A text with what changed in it marked |
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
