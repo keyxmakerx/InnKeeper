@@ -3430,6 +3430,7 @@ mod tests {
             &chat,
             Viewer::Character(&viewer),
             first_line,
+            &[],
             limits,
         );
         assert!(found.len() > 2);

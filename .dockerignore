@@ -4,6 +4,7 @@ data
 web/node_modules
 web/dist
 web/src/wasm
+web/src/models
 .env
 backups
 *.secret

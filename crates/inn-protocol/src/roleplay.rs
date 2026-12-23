@@ -651,6 +651,9 @@ pub struct MemoryUse {
     /// It begins after the messages of a chat that was brought in from a file.
     /// Reading those too can take many requests, so the user decides it.
     pub skips_imported: bool,
+    /// Old messages are found by their meaning too, not only by their words. A
+    /// small model in the browser does it, and each device downloads that once.
+    pub by_meaning: bool,
 }
 
 impl Default for MemoryUse {
@@ -660,6 +663,7 @@ impl Default for MemoryUse {
             every: 30,
             seen: None,
             skips_imported: false,
+            by_meaning: true,
         }
     }
 }

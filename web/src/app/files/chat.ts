@@ -287,7 +287,7 @@ export function storyOf(found: FoundChat, { name, who, note, now }: Wishes): { i
     personas: [...personas.values()],
     playing: playing ?? [...personas.keys()].at(-1)!,
     note: (note && found.note) || null,
-    memory: { on: true, every: 30, seen: null, skips_imported: true },
+    memory: { on: true, every: 30, seen: null, skips_imported: true, by_meaning: true },
     seed: newSeed(),
     newest: after,
   };
