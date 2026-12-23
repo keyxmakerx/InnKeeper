@@ -315,5 +315,5 @@ function said(thrown: unknown): string {
   if (thrown instanceof AiError && thrown.problem === "model_gone") {
     return "This voice is no longer there. Pick another one.";
   }
-  return explain(thrown instanceof AiError ? thrown.problem : "service_failed");
+  return explain(thrown instanceof AiError ? thrown : "service_failed");
 }
