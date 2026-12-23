@@ -9,6 +9,10 @@ export type MapSent = {
  */
 personas: Array<string>, 
 /**
+ * Those whom other people play, or did before they left.
+ */
+players: Array<string>, 
+/**
  * The messages that the players have, their own too: each `of` in what
  * `shared_messages` gave.
  */

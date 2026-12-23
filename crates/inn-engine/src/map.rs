@@ -181,6 +181,8 @@ pub struct WayTo {
 pub struct MapSent {
     /// All personas that play in it, the host's too.
     pub personas: Vec<Uuid>,
+    /// Those whom other people play, or did before they left.
+    pub players: Vec<Uuid>,
     /// The messages that the players have, their own too: each `of` in what
     /// `shared_messages` gave.
     pub messages: Vec<Uuid>,
@@ -560,6 +562,35 @@ impl<'a> Gazetteer<'a> {
         }
     }
 
+    /// Whether this place is hidden, or lies inside a hidden one, and the reader has
+    /// not been there yet.
+    fn is_shut(&self, place: &MapPlace) -> bool {
+        for place in self.maps.around(place) {
+            let found = self.position(place).map(|at| &self.found[at]);
+            if found.is_some_and(|found| found.known == MapKnown::Visited) {
+                return false;
+            }
+            let mut pieces = self.pieces.iter();
+            if pieces.any(|one| one.spoiler && *place == MapPlace::Piece(one.id)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The place that a player's own words lead to. They open nothing that is shut.
+    fn at_by_player(&mut self, place: &str, known: MapKnown) -> Option<usize> {
+        let id = match self.fit(place) {
+            Some(piece) => MapPlace::Piece(self.pieces[piece].id),
+            None => self.loose(place)?,
+        };
+        if !self.is_shut(&id) {
+            return self.at(place, known);
+        }
+        let heard = |at: &usize| self.found[*at].known >= MapKnown::Named;
+        self.position(&id).filter(heard)
+    }
+
     /// The place that these words stand for. It is on the map from now on.
     fn at(&mut self, place: &str, known: MapKnown) -> Option<usize> {
         if let Some(piece) = self.fit(place) {
@@ -594,8 +625,8 @@ impl<'a> Gazetteer<'a> {
     }
 
     /// The reader reads or hears this. Of two places with the same name, it speaks
-    /// of the nearer one.
-    fn hear(&mut self, text: &str) {
+    /// of the nearer one. What a player says of a place that is shut tells nothing.
+    fn hear(&mut self, text: &str, by_player: bool) {
         let mut named: HashMap<&str, usize> = HashMap::new();
         for at in self.called.find(&text.to_lowercase()) {
             let nearest = named.entry(&self.names[at]).or_insert(at);
@@ -606,7 +637,9 @@ impl<'a> Gazetteer<'a> {
         let mut named: Vec<usize> = named.into_values().collect();
         named.sort_unstable();
         for at in named {
-            self.add_piece(at, MapKnown::Named);
+            if !by_player || !self.is_shut(&MapPlace::Piece(self.pieces[at].id)) {
+                self.add_piece(at, MapKnown::Named);
+            }
         }
     }
 
@@ -708,11 +741,13 @@ impl<'a> Gazetteer<'a> {
     }
 }
 
-/// Which stored map lies in which, whatever anybody knows of them. It only decides
-/// between places with the same name.
+/// Which stored map lies in which, whatever anybody knows of them. It decides between
+/// places with the same name, and what lies inside a hidden one.
 struct Nested {
     first: Uuid,
     on: HashMap<MapPlace, Uuid>,
+    /// Places in a bigger one on the same map.
+    within: HashMap<MapPlace, MapPlace>,
     inside: HashMap<Uuid, MapPlace>,
 }
 
@@ -723,6 +758,7 @@ impl Nested {
         let mut nested = Self {
             first: first_map(story),
             on: HashMap::new(),
+            within: HashMap::new(),
             inside: HashMap::new(),
         };
         for map in maps {
@@ -730,6 +766,9 @@ impl Nested {
             for place in spots.chain(map.within.iter().map(|one| &one.place)) {
                 nested.on.entry(place.clone()).or_insert(map.id);
             }
+            let within = map.within.iter();
+            let within = within.map(|one| (one.place.clone(), one.inside.clone()));
+            nested.within.extend(within);
             if let Some(place) = &map.inside {
                 nested.inside.insert(map.id, place.clone());
             }
@@ -740,6 +779,17 @@ impl Nested {
     fn map_of(&self, place: Option<&MapPlace>) -> Uuid {
         let on = place.and_then(|place| self.on.get(place));
         on.copied().unwrap_or(self.first)
+    }
+
+    /// A place and those that it lies in, outwards. A circle ends.
+    fn around<'p>(&'p self, place: &'p MapPlace) -> impl Iterator<Item = &'p MapPlace> {
+        let next = |place: &&'p MapPlace| {
+            let map = self.on.get(*place);
+            let within = self.within.get(*place);
+            within.or_else(|| self.inside.get(map?))
+        };
+        let most = self.within.len() + self.inside.len() + 1;
+        std::iter::successors(Some(place), next).take(most)
     }
 
     /// A map and those that it lies in, outwards. A circle ends.
@@ -835,6 +885,8 @@ struct Sources<'a> {
     former_names: &'a [MapName],
     people: &'a [MapName],
     memories: &'a [MapMemory],
+    /// Whom other people play, if this is for them.
+    players: &'a [Uuid],
 }
 
 /// The story as one reader knows it.
@@ -956,20 +1008,29 @@ impl<'a> Chart<'a> {
             }
             let Scene { time, place } = scenes[at];
             places.reading = Some(at);
+            // No more than the host, a character or the narrator has told them.
+            let is_player = |at: usize| {
+                let speaker = messages[at].speaker;
+                own.is_some() && speaker.is_some_and(|id| sources.players.contains(&id))
+            };
+            let by_player = is_player(at);
             let moment = MapMoment {
                 message: message.id,
                 time: time.to_owned(),
             };
             if own.is_some() {
-                places.hear(&text);
-                places.hear(place);
+                places.hear(&text, by_player);
+                places.hear(place, by_player);
                 let named = names.find(&text.to_lowercase());
                 heard.extend(named.into_iter().map(|at| ids[at]));
             }
             places.scene = last.map(|at| places.found[at].id.clone());
             // Whoever comes in sees where they are, also if the story went there
             // without them.
-            let here = places.at(place, MapKnown::Visited);
+            let here = match by_player {
+                true => places.at_by_player(place, MapKnown::Visited),
+                false => places.at(place, MapKnown::Visited),
+            };
             if let Some(here) = here {
                 places.found[here].stamped = true;
                 places.found[here].last_there = Some(moment.clone());
@@ -998,7 +1059,10 @@ impl<'a> Chart<'a> {
             now = Some(at);
             places.scene = last.map(|at| places.found[at].id.clone());
             while let Some(note) = notes.next_if(|note| note.at <= at) {
-                let to = note.to.and_then(|to| places.at(to, MapKnown::Named));
+                let to = note.to.and_then(|to| match is_player(note.at) {
+                    true => places.at_by_player(to, MapKnown::Named),
+                    false => places.at(to, MapKnown::Named),
+                });
                 leaves.entry(note.whose).or_default().push(Leaves {
                     since: note.at,
                     to,
@@ -1249,6 +1313,7 @@ impl MapQuestion {
             former_names: &self.former_names,
             people: &self.people,
             memories: &self.memories,
+            players: &[],
         }
     }
 
@@ -1437,6 +1502,10 @@ impl MapQuestion {
             ..self.sources()
         };
         let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
+        let sources = Sources {
+            players: &sent.players,
+            ..sources
+        };
         // What stayed with the host tells nobody of a place or of a person.
         let is_sent = |id: &Uuid| self.shared_ids.contains_key(id) && sent.messages.contains(id);
         let open = self.sent_ledger(sent);
@@ -1638,6 +1707,7 @@ pub(crate) fn whereabouts_told(
         former_names: &map.former_names,
         people: &names,
         memories: &[],
+        players: &[],
     };
     let chart = Chart::new(ledger, &sources, reader);
     let told = chart.people.iter().filter_map(|(who, person)| {

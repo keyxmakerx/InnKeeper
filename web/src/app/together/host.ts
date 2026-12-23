@@ -818,8 +818,9 @@ export class HostStore implements StoryStore {
   /**
    * Where somebody's message goes, and with whom. Undefined if it goes nowhere, or if
    * anything of that does not fit, and their browser is not told which. A name that they
-   * type goes as they wrote it. If the host has such a place, their map then marks it as
-   * hidden, as when somebody says the name, and holds nothing else about it.
+   * type goes as they wrote it. If the host has hidden such a place, or it lies inside a
+   * hidden one, they get nothing of it until the host, a character or the narrator has
+   * written a message there.
    */
   private async goes(
     going: Going | null,
@@ -1241,7 +1242,8 @@ export class HostStore implements StoryStore {
     const unseen = known.unseen.map(asSame(same));
     const gone = new Set(people.flatMap((one) => (one.gone && one.persona ? [one.persona.id] : [])));
     const personas = story.personas.map(({ id }) => id).filter((id) => !gone.has(id));
-    const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, unseen, ids };
+    const players = story.personas.filter(({ kind }) => kind === "player").map(({ id }) => id);
+    const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, players, unseen, ids };
     return (key) => ({ ...what, since: key, sent: sent.filter((one) => one.key >= key).map(({ message }) => message) });
   }
 

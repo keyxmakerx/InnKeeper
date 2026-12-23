@@ -47,6 +47,8 @@ export interface Going {
   people: readonly Piece[];
   /** The personas that play in it now. */
   personas: string[];
+  /** Those whom other people play, or did before they left. */
+  players: string[];
   unseen: string[];
   /** The shared ids of people. */
   ids: Readonly<Record<string, string>>;
@@ -141,7 +143,7 @@ export class MapsOut {
   }
 
   private async asked(going: Going): Promise<Asked> {
-    const { story, books, same, messages, told, sent, people, ids, unseen, personas, names } = going;
+    const { story, books, same, messages, told, sent, people, ids, unseen, personas, players, names } = going;
     const maps = (this.maps ??= await this.stored(story.id));
     const shelf = shelfOf(story, people);
     for (const book of this.lore.keys()) if (!shelf.has(book)) this.lore.delete(book);
@@ -153,7 +155,7 @@ export class MapsOut {
       : [...shelf].flatMap((book) => this.lore.get(book)!);
     const called = people.map(({ id, name, voice }) => ({ id, name: voice?.called || name }));
     const { map: settings, ledger, playing, stamps } = story;
-    const small = JSON.stringify([settings, ledger, playing, stamps, called, unseen, personas, ids, same, books && pieces]);
+    const small = JSON.stringify([settings, ledger, playing, stamps, called, unseen, personas, players, ids, same, books && pieces]);
     const from = [small, maps, ...(books ? [] : pieces), null, ...messages, null, ...sent];
     const ask = async () => {
       const shared_ids: Record<string, string> = { ...ids };
@@ -177,7 +179,7 @@ export class MapsOut {
         shared_ids,
         shared_seed: await seedOf(this.nameFor),
       };
-      return { question, what: { personas, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown" } };
+      return { question, what: { personas, players, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown" } };
     };
     return { from, pieces, ask };
   }

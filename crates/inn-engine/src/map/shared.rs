@@ -6,6 +6,10 @@
 //! persona knows, as the host's does. So a player's device can hold what another
 //! persona has seen, like the covered messages, and never what only the host knows.
 //!
+//! A hidden place opens for them when the story goes there, which means that the host, a
+//! character or the narrator has written a message in it. What the players write
+//! themselves opens nothing.
+//!
 //! Something of a map goes along only if it shows on the drawing for one of the
 //! personas. As in `story/together.rs`, the types are taken apart field by field, all
 //! ids are new, and what has no new id stays behind.
@@ -155,6 +159,7 @@ impl MapQuestion {
         let ledger = self.sent_ledger(sent);
         let sources = Sources {
             memories: &[],
+            players: &sent.players,
             ..self.sources()
         };
         let readers = sent.personas.iter().copied().map(LedgerReader::Character);
