@@ -1067,6 +1067,55 @@ fn the_rubber_takes_only_what_was_laid_and_one_thing_can_be_lifted_out() {
 }
 
 #[test]
+fn whoever_hides_a_wood_hides_its_trees() {
+    let mut page = Page::new(&["mill"]);
+    let wood = MapItem::Shape(id(1));
+    page.done(&[
+        MapStep::Ground {
+            id: id(1),
+            ground: MapGround::Growth,
+            size: MapSize::Usual,
+            place: None,
+            at: MapWhere::Anywhere,
+            floor: Uuid::nil(),
+        },
+        scatter(2, MapArea::In(wood.clone())),
+        MapStep::Belongs {
+            item: wood,
+            place: Some(place("mill")),
+        },
+    ]);
+    assert!(page.stored().sown[0].belongs == Some(place("mill")));
+}
+
+#[test]
+fn a_river_goes_around_a_house() {
+    for river in 1..12 {
+        let mut page = Page::new(&[]);
+        let middle = MapPoint(2048, 2048);
+        page.done(&[
+            MapStep::Thing {
+                id: id(99),
+                thing: MapThingKind::Dwelling,
+                form: String::new(),
+                at: MapWhere::Exactly(middle),
+                floor: Uuid::nil(),
+            },
+            MapStep::Line {
+                id: id(river),
+                ground: MapGround::Water,
+                from: MapWhere::Exactly(MapPoint(2048, 600)),
+                to: MapWhere::Exactly(MapPoint(2048, 3500)),
+                width: 160,
+                floor: Uuid::nil(),
+            },
+        ]);
+        let water = Cells::of(&page.stored().shapes[0]).wider(80);
+        assert!(!water.holds(middle), "{river}");
+    }
+}
+
+#[test]
 fn a_brush_goes_where_words_say() {
     let mut page = Page::new(&["mill", "harbour"]);
     let river = MapStep::Line {

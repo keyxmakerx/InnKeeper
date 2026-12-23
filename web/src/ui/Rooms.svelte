@@ -30,7 +30,12 @@
 {#snippet ground(one: Room)}
   {#if one.high !== undefined && !one.ground}<path class={["part", one.high > 0 ? "up" : "sunk", proposed[one.id]]} d={edge(one)} style:--high={Math.abs(one.high)} />
   {:else if one.line !== undefined}<path class={["line", one.ground, proposed[one.id]]} d={edge(one)} style:stroke={fill(one)} stroke-width={Math.max(3, one.line * scale)} />
-  {:else}<path class={["ground", one.ground, { soft: soft && one.ground !== "building", up: one.high! > 0, sunk: one.high! < 0 }, proposed[one.id]]} d={edge(one)} style:fill={fill(one)} style:--high={Math.abs(one.high ?? 0)} />{/if}
+  {:else}<path class={["ground", one.ground, { soft: soft && one.ground !== "building", up: one.high! > 0, sunk: one.high! < 0 }, proposed[one.id]]} d={edge(one)} style:fill={fill(one)} style:--high={Math.abs(one.high ?? 0)} />
+    {#if one.ground === "building" && one.edges?.[0]?.length === 4}
+      <!-- A roof with two sides, or it would look like a rug. -->
+      {const [a, b] = $derived([px({ x: one.x, y: one.y + one.deep / 2 }), px({ x: one.x + one.wide, y: one.y + one.deep })])}
+      <path class={["ridge", proposed[one.id]]} d="M{a.x} {a.y}H{b.x}V{b.y}H{a.x}z" />
+    {/if}{/if}
 {/snippet}
 
 <g class="mist">{#each whole as one (one.id)}<path d={edge(one)} />{/each}</g>
@@ -81,6 +86,9 @@
   }
   .soft {
     filter: blur(2px);
+  }
+  .ridge {
+    fill: #0002;
   }
   .building,
   .rise {

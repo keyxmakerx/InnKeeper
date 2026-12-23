@@ -7,7 +7,7 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Lift from "./Lift.svelte";
-  import { cover, type Disc, gaps, spaced, sparse } from "./land";
+  import { bridges, cover, type Disc, gaps, spaced, sparse } from "./land";
   import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
   import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
@@ -245,12 +245,30 @@
   const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = drawn(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
   const land = $derived([...spots.values()].map((spot) => drawn(spot)));
 
+  /** Names of woods, waters and other ground, where they are large enough and nothing else is written there. */
+  const written = $derived.by(() => {
+    if (picture) return [];
+    const taken: Spot[] = around.map((one) => spots.get(one.id)!);
+    const isFree = (at: Spot) => taken.every((one) => Math.abs(one.x - at.x) * scale > 100 || Math.abs(one.y - at.y) * scale > 30);
+    const named = here.filter((one) => one.name && one.ground && one.ground !== "colour" && !one.place);
+    // A river has more than one spot for its name, so it comes last.
+    return named.sort((a, b) => Number(a.line !== undefined) - Number(b.line !== undefined)).flatMap((one) => {
+      const line = one.line === undefined ? undefined : outlines(one)[0];
+      if ((line ? lengthOf(line) : one.wide) * scale < 90) return [];
+      const at = (line ? [0.5, 0.3, 0.7, 0.15, 0.85].flatMap((part) => onPath(line, part) ?? []) : [middleOf(one)]).find(isFree);
+      if (!at) return [];
+      taken.push(at);
+      return [{ id: one.id, name: one.name!, at, high: high(middleOf(one)) }];
+    });
+  });
+  const bridged = $derived(indoors || picture ? [] : bridges(spots, ways));
   /** What lies between all of it, laid out once like the ways. */
   const filled = $derived.by(() => {
     if (solid || indoors || picture) return [];
     const discs: Disc[] = [
       ...[...spots.values()].map((spot) => ({ ...spot, wide: 0.56 })),
       ...[...things.filter((one) => !one.sown && one.kind !== "exit"), ...sparse(things.filter((one) => one.sown))].map(({ x, y }) => ({ x, y, wide: 0.42 })),
+      ...bridged,
       ...legs.flatMap(({ from, to, bend, line }) => (line ? spaced(line, 0.25) : Array.from({ length: 13 }, (_, index) => between(from, to, bend, index / 12))).map(({ x, y }) => ({ x, y, wide: 0.31 }))),
       ...here.filter((one) => one.ground && one.ground !== "colour").flatMap((one) => cover(one).map(([spot, wide]) => ({ ...spot, wide }))),
       ...painted.filter((one) => one.ground).flatMap((one) => spaced(one.line, 0.25).map(({ x, y }) => ({ x, y, wide: one.wide / 2 + 0.08 }))),
@@ -377,6 +395,7 @@
           if (line) return Array.from({ length: count - 1 }, (_, index) => onPath(line, (index + 1) / count)!);
           return Array.from({ length: count - 1 }, (_, index) => between(from, to, bend, (index + 1) / count));
         }),
+        bridged,
         scenery: things,
         painted,
         rich,
@@ -821,7 +840,7 @@
                   {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each filled as one, index (index)}{const { x, y } = $derived(drawn(one))}<circle cx={x} cy={y} r={one.wide * scale + (layer === "land" ? 0 : 6)} />{/each}
+                  {#each [...bridged, ...filled] as one, index (index)}{const { x, y } = $derived(drawn(one))}<circle cx={x} cy={y} r={one.wide * scale + (layer === "land" ? 0 : 6)} />{/each}
                   <path class="dots" d={grounded} style:--wide="{scale * 0.84}px" />
                 </g>
               {/each}
@@ -861,6 +880,10 @@
           <img class="standing" src={one.made && "src" in one.made ? one.made.src : undefined} alt="" draggable="false" style:left="{x}px" style:top="{y}px" style:width="{0.4 * scale * (one.size ?? 1)}px" style:z-index={Math.max(0, Math.round(y))} />
         {/each}
       {/if}
+      {#each written as one (one.id)}
+        {const { x, y } = $derived(px(one.at, one.high))}
+        <span class={["written", proposed[one.id]]} style:left="{x}px" style:top="{y}px">{one.name}</span>
+      {/each}
       {#each steps as one (one.id)}
         {const { x, y } = $derived(px(one))}
         {const { up, to } = $derived(leads(one))}
@@ -971,6 +994,8 @@
   .map {
     --dark: light-dark(0, 1);
     position: relative;
+    /* Its marks lie over each other by large numbers, which must not count outside of it. */
+    isolation: isolate;
     display: flex;
     min-height: 0;
     height: 100%;
@@ -1426,6 +1451,21 @@
   .mark:hover .sign,
   .mark[aria-expanded="true"] .sign {
     border-color: var(--acc);
+  }
+  /* On the ground, as on a printed map: no button, and under every mark. */
+  .written {
+    position: absolute;
+    max-width: 160px;
+    translate: -50% -50%;
+    color: var(--ink);
+    font: italic 500 16px/1.15 var(--head);
+    text-align: center;
+    text-shadow: 0 0 3px var(--panel), 0 0 5px var(--panel), 0 0 9px var(--panel);
+    text-wrap: balance;
+    pointer-events: none;
+  }
+  .changing .written {
+    translate: -50% 14px;
   }
   .name {
     margin-top: 3px;

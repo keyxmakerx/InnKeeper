@@ -56,7 +56,7 @@ export const styleOf = ({ day, night }: MapTheme) => paints.map((name) => `--m-$
 const hints: [ThemeId, RegExp][] = [
   ["space", /\b(space ?ship|starship|space|orbit|airlock|shuttle|moon base|galaxy|planet)\b/i],
   ["sea", /\b(under ?water|reef|coral|kelp|seabed|sunken|abyss)\b/i],
-  ["snow", /\b(snow|ice|icy|frost|frozen|glacier|winter|tundra)\b/i],
+  ["snow", /\b(snow(ed|y|bound|fall|drifts?|storm)?|blizzard|ice|icy|frost|frozen|glacier|winter|tundra)\b/i],
   ["desert", /\b(desert|dunes?|oasis|bazaar|sands?|caravan|canyon)\b/i],
   ["city", /\b(city|downtown|subway|metro|skyscraper|apartment|office|airport|mall|nightclub|penthouse|highway)\b/i],
   ["country", /\b(village|farm|meadow|mill|forest|woods?|castle|harbou?r|tavern|inn|barn|orchard)\b/i],

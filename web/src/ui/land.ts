@@ -30,6 +30,29 @@ export function cover(room: Room): [Spot, number][] {
   return spots.map((spot) => [spot, step * 0.8]);
 }
 
+/** Places further apart than this lie on land of their own. */
+const FAR = 5;
+/** Land from each place to the next one, where no way leads there. A few places are one country and no islands. */
+export function bridges(spots: ReadonlyMap<string, Spot>, ways: readonly (readonly [string, string, ...unknown[]])[]): Disc[] {
+  const joined = new Set(ways.flatMap(([a, b]) => [`${a}\n${b}`, `${b}\n${a}`]));
+  const left = new Map([...spots].map(([id, spot]) => [id, { id, spot, far: Infinity, from: spot }]));
+  const out: Disc[] = [];
+  // Always the nearest one next, seen from all that belong together already.
+  while (left.size) {
+    const next = [...left.values()].reduce((a, b) => (b.far < a.far ? b : a));
+    left.delete(next.id);
+    if (next.far > 0 && next.far <= FAR) {
+      const line = spaced([next.from, next.spot], 0.25);
+      out.push(...line.map((spot, index) => ({ ...spot, wide: 0.32 + 0.2 * Math.abs((2 * index) / (line.length - 1) - 1) })));
+    }
+    for (const one of left.values()) {
+      const far = joined.has(`${next.id}\n${one.id}`) ? 0 : Math.hypot(one.spot.x - next.spot.x, one.spot.y - next.spot.y);
+      if (far < one.far) Object.assign(one, { far, from: next.spot });
+    }
+  }
+  return out;
+}
+
 /** Bays that are narrower than twice this are land too. */
 const NARROW = 0.5;
 /** No finer than this many squares, however large the map is. */

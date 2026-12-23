@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Disc, gaps, spaced, sparse } from "./land";
+import { bridges, type Disc, gaps, spaced, sparse } from "./land";
+import type { Spot } from "./map";
 
 const along = (...line: [number, number][]): Disc[] => spaced(line.map(([x, y]) => ({ x, y })), 0.2).map((spot) => ({ ...spot, wide: 0.33 }));
 const isLand = (land: readonly Disc[], x: number, y: number) => land.some((one) => Math.hypot(one.x - x, one.y - y) <= one.wide);
@@ -23,6 +24,20 @@ test("a narrow bay is land, and a wide one stays open", () => {
 test("two places far from each other stay two pieces of land", () => {
   expect(gaps([{ x: 0, y: 0, wide: 0.5 }, { x: 5, y: 0, wide: 0.5 }, { x: 0, y: 5, wide: 0.5 }])).toEqual([]);
   expect(gaps([])).toEqual([]);
+});
+
+test("a few places are one country, also where no way leads", () => {
+  const spots = new Map([["inn", { x: 0, y: 0 }], ["pass", { x: 2.5, y: 0 }], ["mill", { x: 1, y: 2.4 }], ["far", { x: 40, y: 0 }]]);
+  const [inn, pass, mill] = [...spots.values()] as [Spot, Spot, Spot];
+  const reaches = (land: readonly Disc[], a: Spot, b: Spot) => spaced([a, b], 0.1).every(({ x, y }) => isLand(land, x, y));
+  const more = bridges(spots, []);
+  expect(reaches(more, inn, pass) && reaches(more, inn, mill)).toBe(true);
+  // Not a web of land, and none to a place far away.
+  expect(reaches(more, pass, mill)).toBe(false);
+  expect(more.every(({ x }) => x < 3)).toBe(true);
+  // A way brings its own.
+  expect(bridges(spots, [["pass", "inn"], ["inn", "mill"]])).toEqual([]);
+  expect(bridges(new Map(), [])).toEqual([]);
 });
 
 test("a map of any size takes no time", () => {

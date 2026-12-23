@@ -463,7 +463,11 @@ impl Desk {
         } else {
             let spots = map.spots.iter();
             let spots = spots.filter(|spot| map.floor(spot.floor) == map.floor(line.floor));
-            let spots: Vec<MapPoint> = spots.map(|spot| spot.at).collect();
+            let houses = map.things.iter().filter(|one| {
+                one.thing == MapThingKind::Dwelling && map.floor(one.floor) == map.floor(line.floor)
+            });
+            let spots = spots.map(|spot| spot.at);
+            let spots: Vec<MapPoint> = spots.chain(houses.map(|one| one.at)).collect();
             winding(Random::from_text(0, &line.id.to_string()), from, to, &spots)
         };
         let shape = MapShape {
@@ -567,7 +571,7 @@ fn frame(map: &StoryMap, floor: Uuid) -> Area {
     }
 }
 
-/// A line with two gentle bends. Of a few, the one furthest from any place.
+/// A line with two gentle bends. Of a few, the one furthest from any place or house.
 fn winding(mut random: Random, from: MapPoint, to: MapPoint, spots: &[MapPoint]) -> Vec<MapPoint> {
     let (x, y) = (f64::from(from.0), f64::from(from.1));
     let (dx, dy) = (f64::from(to.0) - x, f64::from(to.1) - y);

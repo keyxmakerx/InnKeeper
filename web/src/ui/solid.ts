@@ -1,5 +1,5 @@
 import { type Camera, down, flat, measures, near, rise } from "./camera";
-import { cover, gaps, spaced, sparse } from "./land";
+import { cover, type Disc, gaps, spaced, sparse } from "./land";
 import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
 import { type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
@@ -30,6 +30,8 @@ export type World = {
   places: readonly (Spot & { id: string; building: Building; loose?: boolean; now?: boolean })[];
   /** Points along each way. */
   ways: readonly (readonly Spot[])[];
+  /** More land, see `bridges`. */
+  bridged?: readonly Disc[];
   scenery: readonly Scenery[];
   painted?: readonly Painted[];
   /** Roofs, trunks and windows. Otherwise one shape in one colour for each thing. */
@@ -44,7 +46,7 @@ export type World = {
   below?: readonly Room[];
 };
 /** Everything as triangles: place, direction and colour, nine numbers for each corner. `part` leaves out the things, or gives only those. */
-export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
+export function shape({ places, ways, bridged = [], scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
   const out: number[] = [];
   /** Mixed into every colour while something of a draft is drawn. */
@@ -176,6 +178,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     if (!indoors) {
       for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
       for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
+      for (const { x, y, wide } of bridged) disc(x, y, wide, large ? 7 : 14);
     }
     for (const way of ways) {
       way.forEach((spot, index) => {
