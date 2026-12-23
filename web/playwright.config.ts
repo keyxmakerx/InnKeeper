@@ -146,5 +146,10 @@ export default defineConfig({
     },
     newServer(8098, "target/e2e-new-data"),
     newServer(8099, "target/e2e-restored-data"),
+    {
+      // What it logs goes into a file, which the test through the whole app reads.
+      ...newServer(8100, "target/e2e-whole-data"),
+      command: `rm -rf target/e2e-whole-data && ${server.command} > target/e2e-whole.log 2>&1`,
+    },
   ],
 });

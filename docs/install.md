@@ -19,8 +19,9 @@ Below, `inn.example` stands for your own name.
 4. [Connect an AI](#connect-an-ai)
 5. [Back up](#back-up)
 6. [Update](#update)
-7. [With commands](#with-commands)
-8. [If something does not work](#if-something-does-not-work)
+7. [An admin cannot get in any more](#an-admin-cannot-get-in-any-more)
+8. [With commands](#with-commands)
+9. [If something does not work](#if-something-does-not-work)
 
 ## First start
 
@@ -398,6 +399,25 @@ To stay on one version, give it in `INNKEEPER_VERSION`, such as `0.1.0`. Now and
 then, compare your file with the newest [compose.yaml](../compose.yaml), because
 settings are added.
 
+## An admin cannot get in any more
+
+An admin who lost the authenticator or the password needs a new account, and only
+whoever runs the server can allow one:
+
+1. Add the [setting](#settings) `INNKEEPER_ADMIN_CODE` with a new word of your own, such
+   as `INNKEEPER_ADMIN_CODE=lantern-2`. Then press Redeploy in Arcane, Update the stack
+   in Portainer or Deploy in Dockge. A plain restart does not read new settings. A
+   compose file from before this setting needs its line from the newest
+   [compose.yaml](../compose.yaml) first.
+2. Look into the log. It shows one link, which works once and for a day. Open it and
+   make the new admin account.
+3. Remove the lost account in `/admin` under Admins.
+4. Take the setting out again. The same word never makes a second link, so for another
+   one write another word.
+
+Until the link is opened, whoever can read the log can use it, so open it right away.
+Every admin sees a notice that a link was made. Nobody's account changes by it.
+
 ## With commands
 
 Everything above also works without such a program. Put `compose.yaml` into a folder
@@ -411,10 +431,7 @@ it again.
 | See the log | `docker compose logs innkeeper` |
 | A new way in for an admin who lost the authenticator | `docker compose exec innkeeper innkeeper admin-code` |
 
-The last one in Portainer: open the container's console, and set it to run
-`innkeeper admin-code` in place of a shell. The image has no shell, so Arcane's and
-Dockge's own do not open. There it needs a terminal on the machine:
-`docker exec innkeeper-innkeeper-1 innkeeper admin-code`.
+The last one also works [without a command](#an-admin-cannot-get-in-any-more).
 
 Never add `-v` to `docker compose down`. It deletes everything.
 

@@ -181,6 +181,19 @@ test("a service that may not read the story gets nothing before a press", async 
   expect(drafting.lines).toHaveLength(1);
 });
 
+test("an AI without credit gives the words back, and the map stays", async () => {
+  const { drafting, talk, names } = await open();
+  const before = names();
+  ai.moves = [{ status: 402, body: "{}" }, "MAP\nadd river\nEND"];
+  expect(await talk.askMap("A river")).toBe("A river");
+  expect(talk.problem).toContain("wants to be paid");
+  expect(talk.said).toEqual([]);
+  expect([drafting.draft, names()]).toEqual([undefined, before]);
+  // Paid again, or another one was picked.
+  expect(await talk.askMap("A river")).toBeUndefined();
+  expect(drafting.lines).toHaveLength(1);
+});
+
 /** The story as the host's, with one player who has not agreed to any service. */
 function shared(story: string) {
   const people = [{ player: "p1", gone: false, agreed: { services: [] } }];

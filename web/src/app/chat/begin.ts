@@ -1,5 +1,6 @@
 import { fillPlaceholders, tidyReply } from "../../engine";
 import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { ModelRef } from "../../protocol/ModelRef";
 import type { Opening } from "../../protocol/Opening";
 import type { Piece } from "../../protocol/Piece";
 import type { Present } from "../../protocol/Present";
@@ -18,16 +19,23 @@ const MOST_OPENINGS = 200;
 
 const nobodySet = () => ({ model: null, length: null, settings: {} });
 
+/** A new story with the scene director that the user has for all of them. */
+export const directedBy = (story: SavedRoleplay, model: ModelRef | null): SavedRoleplay => ({
+  ...story,
+  director: { ...story.director, model },
+});
+
 /**
  * A new roleplay from a scene. Takes over a copy of what the scene says, so that
- * the scene can change or go later. No model is chosen here, and nobody is
- * allowed to read it yet.
+ * the scene can change or go later. Nobody is allowed to read it yet, also not the
+ * scene director, which is copied in so that the story says whether one reads along.
  */
 export function beginFrom(
   scene: Scene,
   persona: Piece,
   opening: SceneOpening | undefined,
   cast: ReadonlyMap<string, Piece>,
+  director: ModelRef | null = null,
 ): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
   const members = scene.cast.map(({ piece }) => piece);
   const named = opening?.stage.filter((id) => members.includes(id)) ?? [];
@@ -61,7 +69,8 @@ export function beginFrom(
     drafted_from_private: scene.drafted_from_private,
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
-  const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
+  const opened = openRoleplay(JSON.stringify(settled));
+  const roleplay = withStarts(directedBy(opened, director), [persona, ...joining]);
   if (!opening?.text.trim()) return { roleplay, first: undefined };
 
   const present = { known: [persona.id, ...stage] };
@@ -102,7 +111,12 @@ export function openingMessage(
  * A new roleplay that comes from no scene, with these characters, the first few of
  * them on stage. Their own greetings become the ways to begin it.
  */
-export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): SavedRoleplay {
+export function beginOwn(
+  name: string,
+  persona: Piece,
+  cast: readonly Piece[],
+  director: ModelRef | null = null,
+): SavedRoleplay {
   // Some greetings are written for several at once.
   const fits = ({ text, group }: Opening) => text.trim() !== "" && (!group || cast.length > 1);
   const openings = cast.flatMap(({ id, voice }) =>
@@ -132,7 +146,7 @@ export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): 
     seed: newSeed(),
     drafted_from_private: cast.some((one) => one.drafted_from_private),
   };
-  return withStarts(openRoleplay(JSON.stringify(own)), [persona, ...cast]);
+  return withStarts(directedBy(openRoleplay(JSON.stringify(own)), director), [persona, ...cast]);
 }
 
 /** What to save, in one go. */

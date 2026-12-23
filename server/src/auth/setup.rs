@@ -140,7 +140,7 @@ impl fmt::Debug for Setup {
 
 impl Setup {
     /// Takes the code from the settings. If there is none, makes one and logs it,
-    /// which is the one secret that is ever logged.
+    /// which only the link of `INNKEEPER_ADMIN_CODE` shares: no other secret is logged.
     pub fn new(app: AppState, config: Config) -> Result<Self, String> {
         let no_random = |_| "the system has no random numbers".to_owned();
         let code = match &config.setup_code {

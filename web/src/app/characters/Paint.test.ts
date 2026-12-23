@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import type { ModelRef } from "../../protocol/ModelRef";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { initSync } from "../../wasm/inn_wasm";
 import { AiError, makePicture } from "../ai";
@@ -49,14 +50,20 @@ const painter = {
   target: { own: { base_url: "http://127.0.0.1:9/v1" } },
 } as Choice;
 
-function show(subject: Partial<Subject> = {}, allow = true) {
+/** `usual` is the model that the user picked for pictures, which may be gone. */
+function show(subject: Partial<Subject> = {}, allow = true, usual: ModelRef | null = null) {
   const readers: ServiceRef[] = [];
   const onkeep = vi.fn(async (_picture: Uint8Array, _words: string) => {});
   const page = mount(Paint, {
     target: document.body,
     props: {
       subject: { title: "A door", shape: "wide", people: [], ...subject },
-      models: { painters: [painter], ready: true } as unknown as Models,
+      models: {
+        painters: [painter],
+        ready: true,
+        wantedFor: () => usual,
+        forJob: () => undefined,
+      } as unknown as Models,
       get readers() {
         return [...readers];
       },
@@ -165,4 +172,11 @@ test("each picture of one's own keeps its own words", async () => {
   await settle();
   await press("Keep this one");
   expect(onkeep).toHaveBeenCalledWith(expect.any(Uint8Array), "The door of the inn");
+});
+
+test("a painter that was picked and is gone is not replaced", async () => {
+  show({}, true, { service: { own: crypto.randomUUID() }, model: "easel" });
+  expect(text()).toContain("The one that usually paints is not there.");
+  expect(text()).not.toContain("paint with Attic");
+  expect(painting).not.toHaveBeenCalled();
 });
