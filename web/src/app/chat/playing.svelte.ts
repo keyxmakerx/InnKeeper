@@ -46,9 +46,11 @@ import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
+import { StoryPlaces } from "./places.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+import { unsentIn } from "./unsent";
 
 /** After this long without a word, the screen says that the AI is still busy. */
 const SLOW_MS = 15_000;
@@ -227,8 +229,13 @@ export class Playing {
   private readonly maps: StoredMaps;
   readonly memory: StoryMemory;
   readonly director: StoryDirector;
+  readonly places: StoryPlaces;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
+  /** What is in it is about the story, and not part of it. */
+  aside = $state(false);
+  /** Who else reads that, once the user has picked. */
+  picked = $state<string>();
   writing = $state<Writing>();
   /** Who is about to write. There is still time to cut in. */
   soon = $state.raw<Audience>();
@@ -282,7 +289,11 @@ export class Playing {
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const beside = { story: this.story, models, fallback, background, stream: this.stream, busy };
     this.maps = new StoredMaps(options.data, options.id);
-    this.ledger = new StoryLedger({ ...beside, maps: () => this.maps.all });
+    this.ledger = new StoryLedger({
+      ...beside,
+      maps: () => this.maps.all,
+      onsetout: (headings) => this.places.setOut(headings),
+    });
     const writing = () => this.writing !== undefined;
     this.memory = new StoryMemory({
       ...beside,
@@ -290,6 +301,10 @@ export class Playing {
       writing,
       compare: (...asked) => this.director.compare(...asked),
     });
+    const { data, id } = options;
+    const { story, memory } = this;
+    const isShared = () => options.isShared();
+    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger, isShared });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,
@@ -306,14 +321,37 @@ export class Playing {
 
   async open(): Promise<void> {
     await this.story.open();
-    await Promise.all([this.memory.open(), this.maps.open()]);
+    this.takeUp();
+    await Promise.all([this.memory.open(), this.maps.open(), this.places.open()]);
   }
 
   close(): void {
     this.story.close();
   }
 
+  /** Puts back what the user had typed when they left the story. */
+  private takeUp(): void {
+    const { data, id } = this.options;
+    const unsent = this.story.saved && unsentIn(data).get(id);
+    if (!unsent) return;
+    unsentIn(data).delete(id);
+    ({ text: this.draft, aside: this.aside, picked: this.picked, going: this.places.going } = {
+      picked: undefined,
+      going: undefined,
+      ...unsent,
+    });
+  }
+
+  private leaveUnsent(): void {
+    const { data, id } = this.options;
+    const { draft: text, aside, picked, places } = this;
+    if (!text.trim() || data.problem === "closed") return;
+    const { going } = places;
+    unsentIn(data).set(id, { text, aside, ...(picked && { picked }), ...(going && { going }) });
+  }
+
   private letGo(): void {
+    this.leaveUnsent();
     this.stretch?.stopping.abort();
     this.stretch = undefined;
     clearTimeout(this.later);
@@ -321,9 +359,12 @@ export class Playing {
     this.maps.close();
     this.memory.close();
     this.director.close();
+    this.places.close();
     this.clear();
     this.writing = this.soon = this.chosen = this.push = undefined;
     this.draft = "";
+    this.aside = false;
+    this.picked = undefined;
   }
 
   private clear(): void {
@@ -386,7 +427,11 @@ export class Playing {
     // Only here, at the moment of sending. Elsewhere these are ordinary signs.
     const marked = typedOutOfCharacter(typed);
     const reader = aside ?? (marked === undefined ? undefined : story.usualReader);
+    // Nobody goes anywhere by what is said about the story.
+    const going = reader === undefined && this.places.on ? this.places.going : undefined;
+    const trip = going && this.places.arrive(going);
     const message = story.message({
+      ...trip?.message,
       from: { persona: story.saved.playing },
       name: story.persona?.name ?? "",
       text: marked ?? typed.trim(),
@@ -396,9 +441,17 @@ export class Playing {
     // An event that was changed here could begin by its old words.
     if (before && !story.unsure) message.events = eventsOf(before, message);
     this.clear();
-    const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
+    const saved = await story.trySave([message], (now) => ({
+      ...(trip?.change(now) ?? now),
+      newest: message.id,
+    }));
     if (!saved) return;
+    // The user left while it was being saved, so it is not unsent after all.
+    if (story.isClosed()) return void unsentIn(this.options.data).delete(this.options.id);
+    this.places.news = [];
+    if (going) this.places.going = undefined;
     void rememberEnds(this, message.id, message.events);
+    await this.places.follow(message, true);
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
     const isDue = this.isHintDue();
@@ -465,6 +518,7 @@ export class Playing {
     const { ended } = this;
     if (!ended || this.stretch) return;
     this.clear();
+    this.places.news = [];
     this.chosen = undefined;
     await this.story.rewind(ended.from);
   }
@@ -518,6 +572,7 @@ export class Playing {
 
   private async leave(): Promise<void> {
     await this.halt();
+    this.places.news = [];
     this.clear();
     this.chosen = undefined;
   }
@@ -1124,6 +1179,8 @@ export class Playing {
         if (hint && !problem) message.hints = [{ hint: hint.hint, what: "given" }];
         await save([message], (now) => ({ ...onStage(now, then), newest: id }));
         void rememberEnds(this, id, message.events);
+        // Whoever is where the scene goes hears what comes next.
+        await this.places.follow(message);
       }
       if (problem) throw problem;
       if (stopping.signal.aborted) return "stop";

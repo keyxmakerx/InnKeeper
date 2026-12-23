@@ -9,6 +9,7 @@
   import Said from "../../../src/ui/Said.svelte";
   import Stage from "../../../src/ui/Stage.svelte";
   import Stamp from "../../../src/ui/Stamp.svelte";
+  import StoryMap from "../../../src/ui/StoryMap.svelte";
   import StoryNote from "../../../src/ui/StoryNote.svelte";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import { faces, lantern } from "./data";
@@ -32,7 +33,7 @@
   let arrived = $state<string>();
   let here = $state(false);
   let text = $state("");
-  let going = $state.raw<MapPlace>();
+  let going = $state.raw<Pick<MapPlace, "id" | "name">>();
   let comes = $state<Record<string, boolean>>({});
   const beat = $derived(lines[at]!);
   const cast = $derived(all.filter((one) => stage.includes(one.id)));
@@ -46,7 +47,9 @@
     { id: "ottoline", name: "Ottoline", src: faces.ottoline.src, accent: "teal", place: "market", seen: "Day 2, morning" },
   ]);
   const plain = (one: { name: string }) => one.name.replace(/^The /, "the ");
-  function go(to: MapPlace) {
+  const spot = (id: string) => start.places.find((one) => one.id === id)!;
+  const near = $derived(start.ways.flatMap(([a, b]) => (a === place ? [b] : b === place ? [a] : [])));
+  function go(to: Pick<MapPlace, "id" | "name">) {
     going = to;
     comes = Object.fromEntries(stage.map((id) => [id, true]));
     text = `I go to ${plain(to)}.`;
@@ -85,5 +88,7 @@
 </Stage>
 
 <Dialog title="Here" side bind:open={here}>
-  <Here {...start} theme={themeOf("country")} {people} onmap={() => (location.hash = "map-drawn")} ongo={go} onwrong={() => toast("Pick the place, or write a new one")} />
+  <Here here={spot(place)} company={cast} coming={people.filter((one) => one.heading?.to === place)} {people} near={near.map(spot)} onmap={() => (location.hash = "map-drawn")} ongo={go} onwrong={() => toast("Pick the place, or write a new one")}>
+    {#snippet map()}<StoryMap {...start} theme={themeOf("country")} {people} peek />{/snippet}
+  </Here>
 </Dialog>

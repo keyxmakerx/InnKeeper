@@ -82,7 +82,7 @@ function one(page: StoryPage, version: OwnPiece, names: Names): Written & { at: 
 export interface Asked {
   id: string;
   ask: string;
-  texts: { label: string; text: string }[];
+  texts: { label: string; text: string; before?: string }[];
   /** Undefined if it can only be turned down. */
   yes?: string;
   no: string;
@@ -128,7 +128,7 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
         ask,
         texts: [
           before,
-          { label: "The Scribe would write", text: said.text || "Nothing" },
+          { label: "The Scribe would write", text: said.text || "Nothing", ...(said.text && { before: said.before }) },
           ...(together.length ? [{ label: "And", text: `${together.length} more that belong to it` }] : []),
         ],
         yes: "Take it",

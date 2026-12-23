@@ -47,8 +47,9 @@ interface Screens {
   begin?: Component<Inside & { scene: string }>;
   /** Makes a story of a chat from another program. */
   bring?: Component<Inside>;
-  /** Playing a story. Fills the window and has its own way back. */
-  play?: Component<Inside & { story: string }>;
+  /** Playing a story. Fills the window and has its own way back. `under` while the
+   * page of its map lies over it. */
+  play?: Component<Inside & { story: string; under?: boolean }>;
   /** The page where a story is written. */
   write?: Component<Inside & { story: string; piece?: string }>;
   /** Where the places of a story lie. Fills the window and has its own way back. */

@@ -78,6 +78,20 @@ export const isDeleted = ({ hidden, text }: SavedMessage): boolean => hidden && 
 export const speakerId = (from: Speaker): string =>
   typeof from === "string" ? from : "persona" in from ? from.persona : from.character;
 
+/** The changes to each story, one after another. The chat and the page of its map
+ * have the same story open side by side, and neither may save over the other. */
+const changes = new WeakMap<Data, Map<string, Promise<unknown>>>();
+function queuesOf(data: Data): Map<string, Promise<unknown>> {
+  const known = changes.get(data) ?? new Map<string, Promise<unknown>>();
+  changes.set(data, known);
+  return known;
+}
+/** For a store that stands before these data: whatever opens a story by either waits
+ * for the other. */
+export function takeTurnsWith(store: Data, data: Data): void {
+  changes.set(store, queuesOf(data));
+}
+
 /** The most pictures that can be named as in use. */
 const MOST_KEPT = 1000;
 
@@ -137,7 +151,6 @@ export class Story {
   /** Messages that may still have pictures nobody uses. */
   private readonly unclean = new Set<string>();
   private readonly unsubscribe: () => void;
-  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly data: Data,
@@ -198,7 +211,7 @@ export class Story {
       while (!this.whole && !this.isClosed()) {
         // What arrives is announced, and `heard` takes it in.
         const next = await data.fetchPage("message", id, before);
-        await this.queue;
+        await this.inTurn(async () => {});
         if (next === null) return;
         before = next;
       }
@@ -369,8 +382,9 @@ export class Story {
 
   /** One change after another, so that none is made from old content. */
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(task);
-    this.queue = result.catch(() => undefined);
+    const queues = queuesOf(this.data);
+    const result = (queues.get(this.id) ?? Promise.resolve()).then(task);
+    queues.set(this.id, result.catch(() => undefined));
     return result;
   }
 

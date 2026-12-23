@@ -18,6 +18,7 @@
   import { toast } from "../../ui/toasts.svelte.ts";
   import { opener } from "../assistant/opener.svelte";
   import { Pictures } from "../characters/pictures.svelte";
+  import { journey } from "../chat/journey.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -394,7 +395,7 @@
       {#if from}
         <a href={address.write(id)} aria-label="Back to the story’s page"><Icon name="back" size={20} /></a>
       {:else}
-        <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
+      <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
       {/if}
       <div class="title">
         <h1>{maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
@@ -494,6 +495,12 @@
             onkeep={maps.canChange ? makePiece : undefined}
             {homes}
             onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
+            ongo={maps.changing
+              ? undefined
+              : ({ name }) => {
+                  journey.begin(id, name);
+                  location.hash = address.play(id);
+                }}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}

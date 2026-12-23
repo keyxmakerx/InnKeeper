@@ -325,11 +325,12 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(button(ada, "Stop")).toHaveCount(0);
     expect(JSON.stringify(service.asked.at(-1)!.messages)).toContain("who is steering");
 
+    // An AI on somebody's own computer reads the story only after 20 quiet seconds.
+    await expect(ada.getByText("Tobias Fenn leaves for Far Lighthouse.")).toBeVisible({ timeout: 45_000 });
     await button(ada, "Ledger").click();
     const ledger = dialog(ada, "Ledger");
-    // An AI on somebody's own computer reads the story only after 20 quiet seconds.
-    const oilskin = ledger.getByRole("button", { name: /oilskin/ }).first();
-    await expect(oilskin).toBeVisible({ timeout: 45_000 });
+    await ledger.getByRole("button", { name: /^Tobias Fenn/ }).click();
+    await expect(ledger.getByRole("button", { name: /oilskin/ }).first()).toBeVisible();
     await ada.keyboard.press("Escape");
     service.finds = [
       [{ title: "The whistle", kind: "item", text: "Tobias keeps a brass whistle.", about: ["Tobias Fenn"], known_by: ["everyone"], messages: [2] }],
@@ -354,17 +355,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     const map = ada.url();
 
     // He said where he is heading, and once the story goes on without him he walks there.
-    const goes = async (where: string) => {
-      await ada.goto(map.replace(/\/map$/, "/write"));
-      // Whoever is away is folded in.
-      if (where === "In the scene") await ada.getByRole("button", { name: /^Elsewhere/ }).click();
-      await ada.locator("button[data-row]").filter({ hasText: "Tobias Fenn" }).first().click();
-      await ada.getByRole("radio", { name: where, exact: true }).check();
-      await button(ada, "Done").click();
-      await saved(ada);
-    };
     const story = map.replace(/\/map$/, "");
-    await goes("Away");
     await ada.goto(story);
     service.answers = [say("Mirelle coils the wet rope.\n[Next: Quillon]")];
     await box(ada).fill("Quillon watches the lamp go.");
@@ -376,7 +367,13 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     // On a small map two messages are enough. Quillon did not see him arrive.
     await expect(place("Far Lighthouse")).toContainText(/Tobias Fenn\s*Said to be here/);
     await expect(place("Kelder Jetty")).not.toContainText("Tobias");
-    await goes("In the scene");
+    // Back in the scene for what follows. Whoever is away is folded in.
+    await ada.goto(`${story}/write`);
+    await ada.getByRole("button", { name: /^Elsewhere/ }).click();
+    await ada.locator("button[data-row]").filter({ hasText: "Tobias Fenn" }).first().click();
+    await ada.getByRole("radio", { name: "In the scene", exact: true }).check();
+    await button(ada, "Done").click();
+    await saved(ada);
     await ada.goto(story);
   });
 

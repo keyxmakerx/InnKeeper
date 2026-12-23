@@ -12,7 +12,7 @@
   import { finish, type HostRoom, openAsHost, sharedAs } from "./room.svelte";
   import { why } from "./words";
 
-  let { data, vault, story }: Inside & { story: string } = $props();
+  let { data, vault, story, under = false }: Inside & { story: string; under?: boolean } = $props();
 
   let room = $state.raw<HostRoom>();
   let problem = $state("");
@@ -89,7 +89,7 @@
 {#await opening}
   <p class="quiet" role="status">Opening…</p>
 {:then}
-  {#if room}<HostPlay {data} {room} {story} />
+  {#if room}<HostPlay {data} {room} {story} {under} />
   {:else if left}
     <div class="quiet">
       <Notice look="problem" title="Some of what the others wrote could not be taken in">
@@ -103,7 +103,7 @@
         {problem}{noKeys ? "" : " It opens once there is a connection. Reload the page to try again."}
       </Notice>
     </div>
-  {:else}<Play {data} {story} />{/if}
+  {:else}<Play {data} {story} {under} />{/if}
 {/await}
 
 <style>

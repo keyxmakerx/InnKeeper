@@ -88,6 +88,13 @@
     line-height: 1.2;
     text-align: center;
   }
+  /* Five short ones fit on a phone. Nothing would say that there are more behind the edge. */
+  @media (max-width: 480px) {
+    fieldset:has(label:nth-of-type(5)) span {
+      padding-inline: 7px;
+      font-size: 14px;
+    }
+  }
   /* Invisible but in place, so that touch and screen readers find it there. */
   input {
     position: absolute;

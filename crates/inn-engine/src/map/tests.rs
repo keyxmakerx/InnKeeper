@@ -1080,13 +1080,16 @@ fn a_shared_story_draws_the_same_stay_in_every_browser() {
 #[test]
 fn ground_of_a_map_shows_only_to_those_who_were_there() {
     let mut question = question();
-    let ground: MapShape = serde_json::from_value(json!({
-        "id": id(70), "ground": "water", "points": [[0, 0], [900, 0], [900, 900]],
-    }))
-    .unwrap();
+    let ground = |number: u128, belongs: Option<MapPlace>| -> MapShape {
+        let shape = json!({
+            "id": id(number), "ground": "water", "points": [[0, 0], [900, 0], [900, 900]],
+            "belongs": belongs,
+        });
+        serde_json::from_value(shape).unwrap()
+    };
     let mut cellar = StoryMap::new(id(32), "Below".to_owned().into());
     cellar.inside = Some(on(INN));
-    cellar.shapes = vec![ground];
+    cellar.shapes = vec![ground(70, Some(on(DEN))), ground(71, None)];
     cellar.spots = vec![MapSpot {
         place: on(DEN),
         floor: Uuid::nil(),
@@ -1098,12 +1101,15 @@ fn ground_of_a_map_shows_only_to_those_who_were_there() {
         let map = maps.into_iter().find(|map| map.map == id(32));
         map.map(|map| map.shapes.len())
     };
-    question.say("The Inn", &[TOM], "Tom drinks.");
+    question.say("The Inn", &[MARA], "Mara drinks.");
     assert_eq!(below(&question), None);
-    question.say("", &[TOM], "They whisper of the Grey Den.");
-    assert_eq!(below(&question), Some(0));
-    question.say("The Grey Den", &[TOM], "Tom goes down.");
+    question.say("The Inn", &[TOM], "Tom drinks.");
+    // The map lies inside the inn, and he was there. What belongs to the Den is another matter.
     assert_eq!(below(&question), Some(1));
+    question.say("", &[TOM], "They whisper of the Grey Den.");
+    assert_eq!(below(&question), Some(1));
+    question.say("The Grey Den", &[TOM], "Tom goes down.");
+    assert_eq!(below(&question), Some(2));
 }
 
 #[test]

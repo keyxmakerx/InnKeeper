@@ -6,15 +6,11 @@
   import type { PieceLine } from "./PieceList.svelte";
   import Portrait from "./Portrait.svelte";
   import SavedNote from "./SavedNote.svelte";
-  import SharedNote from "./SharedNote.svelte";
 
   type Props = {
     item: PieceLine;
     /** A change that the server has not got yet. */
     waiting?: boolean;
-    /** How many stories use it, this one included. */
-    stories?: number;
-    onown?: () => void;
     onname: (name: string) => void;
     online: (line: string) => void;
     /** Who may be told that line. */
@@ -31,8 +27,6 @@
   let {
     item,
     waiting,
-    stories = 1,
-    onown,
     onname,
     online,
     linereaders,
@@ -79,7 +73,6 @@
     </div>
     <Button look="main" onclick={ondone}>Done</Button>
   </div>
-  {#if onown}<SharedNote {stories} {onown} />{/if}
   <div class="body">
     <div>{@render children()}</div>
     <div class="side">{@render side()}</div>

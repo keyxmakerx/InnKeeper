@@ -18,6 +18,10 @@ describe("what only one side has", () => {
   it("finds what is shared between two changes", () => {
     expect(marked("one two three four five", "1 two three 4 five")).toBe("[one] two three [four] five");
   });
+  it("does not leave out a word that both only happen to have", () => {
+    expect(marked("Gruff first, and kind second.", "Counts everything twice, and says so.")).toBe("[Gruff first, and kind second.]");
+    expect(marked("Gruff first, and kind second.", "Gruff at first and kind.")).toBe("Gruff [first, and kind second.]");
+  });
   it("marks everything when nothing is shared", () => {
     expect(marked("Critical", "Important")).toBe("[Critical]");
     expect(marked("Critical", "")).toBe("[Critical]");

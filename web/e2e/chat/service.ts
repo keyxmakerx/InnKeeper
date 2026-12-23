@@ -19,6 +19,9 @@ type Answer = (response: ServerResponse, asked: Asked) => void | Promise<void>;
 const piece = (content: string, finish_reason: string | null = null) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason }] })}\n\n`;
 
+/** What the Ledger can read and that changes nothing. An empty answer would be asked for again. */
+const NOTHING_NEW = { changes: [] };
+
 /** Says all of it. */
 export const say =
   (...words: string[]): Answer =>
@@ -141,7 +144,7 @@ export class PretendService {
         const asked = JSON.parse(body) as Asked;
         if (asked.max_tokens === 1250) {
           service.read.push(asked);
-          return void say(JSON.stringify(service.forms.shift() ?? {}))(response, asked);
+          return void say(JSON.stringify(service.forms.shift() ?? NOTHING_NEW))(response, asked);
         }
         if (asked.max_tokens === 2000) {
           service.remembering.push(asked);

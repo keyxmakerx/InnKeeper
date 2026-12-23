@@ -73,9 +73,6 @@
     gap: 6px;
     max-width: 100%;
   }
-  .two .stamp {
-    min-width: 0;
-  }
   .stamp {
     position: relative;
     display: flex;
@@ -103,6 +100,19 @@
     border-radius: 50%;
     background: currentColor;
   }
+  /* Next to each other each stays on one line, and what is too long is cut. */
+  .two .stamp {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .two span:not(.unseen) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .two :global(svg) {
+    flex: none;
+  }
   form {
     display: grid;
     gap: 16px;
@@ -114,6 +124,10 @@
   @media (max-width: 640px) {
     button {
       min-height: 44px;
+    }
+    /* Where the story is says more than when. */
+    .two .stamp:first-child {
+      flex-shrink: 4;
     }
   }
 </style>

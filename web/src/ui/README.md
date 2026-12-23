@@ -86,8 +86,7 @@ Everything is changed where it stands: no tabs, no second screen, no Save button
 - Keep one `History` for the page. Call `add` before each change, with a name for
   the place, and put an `UndoButton` with that name there. Only the one beside
   the last change shows.
-- `SavedNote` says when a change has not reached the server. `SharedNote` says
-  that other stories use a piece too.
+- `SavedNote` says when a change has not reached the server.
 
 ## Playing a story
 

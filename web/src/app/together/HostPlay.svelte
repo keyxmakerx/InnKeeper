@@ -12,7 +12,7 @@
   import type { HostRoom } from "./room.svelte";
   import WhoPlays from "./WhoPlays.svelte";
 
-  let { data, room, story }: { data: Data; room: HostRoom; story: string } = $props();
+  let { data, room, story, under }: { data: Data; room: HostRoom; story: string; under: boolean } = $props();
 
   // Whoever opens the story again is asked again.
   untrack(() => room.store.goOnWithout([]));
@@ -43,6 +43,7 @@
 <Play
   data={room.store as unknown as Data}
   {story}
+  {under}
   others={{
     menu,
     now,
