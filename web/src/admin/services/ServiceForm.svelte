@@ -100,15 +100,13 @@
       required
       bind:value={address}
     />
-    <!-- Browsers ignore "off" on a password field and fill in a saved password. -->
     {#if !noKey}
       <TextField
         label="Key"
-        type="password"
+        type="key"
         hint={service?.has_key
           ? "One is stored. Leave this empty to keep it."
           : "Leave this empty if it needs none. It is stored encrypted and never shown again."}
-        autocomplete="new-password"
         bind:value={key}
       />
     {/if}

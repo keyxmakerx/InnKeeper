@@ -42,7 +42,7 @@ part on one page at http://localhost:5176.
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
-| `TextField`, `TextArea`, `Select`, `Slider` | Fields, with label, hint and error |
+| `TextField`, `TextArea`, `Select`, `Slider` | Fields, with label, hint and error. `type="key"` for a secret that is not the person's password |
 | `Field` | The label, hint and error around a control of your own |
 | `Switch` | On or off at once, or with `look="box"` a box to tick in a form |
 | `Segments`, `OptionCards` | Choosing one of a few. Cards when each needs a sentence |

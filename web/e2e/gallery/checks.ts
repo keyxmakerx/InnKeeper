@@ -28,6 +28,11 @@ export const settled = (page: Page) =>
 
 export async function expectAccessible(page: Page) {
   await settled(page); // or a colour is measured halfway
+  // What does not fit in a window is cut off, and nothing says so.
+  const cut = await page.evaluate(() =>
+    [...document.querySelectorAll("dialog[open] .body")].filter((body) => body.scrollWidth > body.clientWidth).map((body) => body.closest("dialog")!.querySelector("h2")?.textContent),
+  );
+  expect(cut, "windows that are too narrow for what is in them").toEqual([]);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
 }
