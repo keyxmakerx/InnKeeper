@@ -144,6 +144,32 @@ test("notes for no AI and spoilers are neither told nor found by their words", a
   expect(ai.sent).not.toMatch(/PRIVATE|To do|Heir|The twist/);
 });
 
+test("what a persona wishes and does not want is not told, nor that there is any", async () => {
+  const about = { summary: "A ferry pilot.", sections: [section("Looks", "Tall.")] };
+  const hint = { id: crypto.randomUUID(), text: "MARKED hint" };
+  const secret = {
+    limits: [{ id: crypto.randomUUID(), text: "MARKED limit", firmness: "never" as const }],
+    wishes: [{ id: crypto.randomUUID(), text: "MARKED wish", on: true, covered: true, hints: [hint] }],
+  };
+  const sentAbout = async (piece: ReturnType<typeof person>) => {
+    store.put("persona", piece);
+    const talk = begin();
+    ai.moves = [
+      { search: { words: "marked" }, "search#2": { words: "ferry" } },
+      { read: { ref: "persona-1" } },
+      "Wren pilots a ferry.",
+    ];
+    const before = ai.asked.length;
+    await talk.send("Who is Wren?");
+    return JSON.stringify(ai.asked.slice(before).map(({ messages }) => messages.map(({ content }) => content)));
+  };
+  const wren = person("Wren", about);
+  const plain = await sentAbout(wren);
+  expect(plain).toContain("Tall.");
+  // Word for word the same with them.
+  expect(await sentAbout({ ...wren, ...secret })).toBe(plain);
+});
+
 test("a story goes only to a service that may read it, and what is kept back is not hinted at", async () => {
   const { saved, marta } = story("The Lantern", [{ own: AWAY }]);
   const talk = begin();
