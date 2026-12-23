@@ -353,6 +353,12 @@ export const roomForModel = (context: number) =>
 export const promptWindow = (scene: Roleplay, turn: Turn) =>
   answer<Window>(() => core.window(json(scene), json(turn)));
 
+/**
+ * The request for one turn. With the aim "suggest" it is for the user's own next
+ * message: the speaker is whom they play, the scene is `sceneFor` that same one, and
+ * `draft` in it holds what is in the message box. Put what comes back there, and
+ * never send it.
+ */
 export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
 

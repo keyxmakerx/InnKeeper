@@ -149,4 +149,9 @@ own_nudge?: string | null,
  * For this turn: how close "Let them talk" is to its limit. Near the end,
  * the model is asked to bring the scene to a close.
  */
-left?: Left | null, };
+left?: Left | null, 
+/**
+ * Only for [`Aim::Suggest`]: what the user has in the message box. The whole
+ * message is then made of it.
+ */
+draft?: string | null, };

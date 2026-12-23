@@ -1396,3 +1396,32 @@ fn a_part_of_the_scene_beside_the_characters_has_its_title() {
         assert_eq!(text.contains("The bell"), !before.is_empty());
     }
 }
+
+#[test]
+fn a_suggestion_is_told_what_the_persona_may_read() {
+    let mut story = story();
+    let sam = &mut story.characters[3];
+    sam.sections = sections("Sam");
+    let mut habit = section(71, "", "Sam-Among", Reader::Everyone);
+    habit.place = Some(PromptPlace::AmongMessages { below: 0 });
+    sam.sections.push(habit);
+    let scene = scene_for(&story, Audience::Character(id(9))).unwrap();
+    let speaker = Speaker::Character(id(9));
+    let prompt = build_prompt(&scene, speaker, Aim::Suggest, ROOM).unwrap();
+    let texts = prompt.messages.iter().map(|m| m.content.expose().as_str());
+    let text = texts.collect::<Vec<_>>().join("\n---\n");
+    holds(&text, &["Sam-Everyone", "Sam-Character", "Teodor-Everyone"]);
+    lacks(
+        &text,
+        &[
+            "Sam-Narrator",
+            "Sam-Nobody",
+            "Teodor-Character",
+            "Teodor-Narrator",
+            "Wren-Character",
+        ],
+    );
+    assert_eq!(text.matches("Sam-Among").count(), 1);
+    // Whoever the user plays is written by no AI otherwise.
+    assert!(build_prompt(&scene, speaker, Aim::Reply, ROOM).is_err());
+}
