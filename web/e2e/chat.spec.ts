@@ -315,6 +315,7 @@ test("what is remembered is read, shown with who knows it, and corrected", async
   await button(page, "What is remembered").click();
   const memory = page.getByRole("dialog", { name: "What is remembered" });
   await expect(memory.getByText("Nothing is remembered yet.")).toBeVisible();
+  await expect(memory.getByText("What is remembered", { exact: true })).toHaveCount(1);
   service.finds = [
     [{ title: "The ring", kind: "item", text: "A silver ring lies under the third stair.", about: ["Marta Quill"], known_by: ["everyone"], messages: [2] }],
   ];

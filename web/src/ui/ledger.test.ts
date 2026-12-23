@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { count, gist, isFresh, type LedgerPage, wears } from "./ledger";
+import { count, gist, headingOf, isFresh, type LedgerPage, wears } from "./ledger";
 
 const page: LedgerPage = {
   who: { id: "wren", name: "Wren" },
@@ -7,7 +7,14 @@ const page: LedgerPage = {
   lines: [{ id: "worn", name: "Clothing", pieces: [{ id: "a", name: "Apron", state: "worn" }] }],
 };
 
-test("a page is told by its first words, or by the place", () => {
+test("where somebody only wants to go is never shown as the place where they are", () => {
+  const going = { ...page, lines: [{ id: "a", name: "Doing", text: "" }, { id: "b", name: "Heading to", text: "Greywether Pass" }, { id: "c", name: "Carries", text: "A lantern" }] };
+  expect(gist(going)).toBe("The common room");
+  expect(headingOf(going)).toBe("Heading to Greywether Pass");
+  expect(headingOf(page)).toBe("");
+});
+
+test("a page is told by what they are doing, or by the place", () => {
   expect(gist(page)).toBe("The common room");
   expect(gist({ ...page, lines: [...page.lines, { id: "b", name: "Doing", text: "Counting" }] })).toBe("Counting");
 });

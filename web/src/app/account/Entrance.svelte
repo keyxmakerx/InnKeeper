@@ -87,11 +87,14 @@
     <div class="actions"><Button look="main" onclick={start}>Try again</Button></div>
   </Doorstep>
 {:else if place.at === "locked"}
-  <Unlock
-    account={place.account}
-    unopened={place.copies !== undefined}
-    signOutFailed={place.signOutFailed}
-  />
+  <!-- Another person starts with an empty page. -->
+  {#key place.account.user}
+    <Unlock
+      account={place.account}
+      unopened={place.copies !== undefined}
+      signOutFailed={place.signOutFailed}
+    />
+  {/key}
 {:else if place.at === "recovery"}
   <OtherWays {...place} />
 {:else if place.at === "changed"}

@@ -35,8 +35,11 @@ export type Place =
   | { at: "starting" }
   /** The server could not be reached. */
   | { at: "failed" }
-  /** `deleted`: with their account, a moment ago. */
-  | { at: "out"; deleted?: true }
+  /**
+   * `deleted`: with their account, a moment ago. `follows`: nobody signed out in
+   * this tab, so it opens the next page when somebody signs in in another one.
+   */
+  | { at: "out"; deleted?: true; follows?: true }
   /** Signed in, but the vault is closed. */
   /** `copies` came with a passkey that could not open any of them. */
   | ({ at: "locked"; account: Account; copies?: WrappedCopy[] } & StillHere)
@@ -85,12 +88,29 @@ export async function start(): Promise<void> {
   }
 }
 
-async function look(): Promise<Place> {
+/** Tells the other tabs that this browser has a new session. */
+const signedIn = new BroadcastChannel("innkeeper-signed-in");
+/** Rises with every new session that another tab has started. */
+let sessions = 0;
+signedIn.onmessage = () => {
+  sessions += 1;
+  void lookAgain(false);
+};
+
+/** What a request for signing in answers. The browser has its new cookie by then. */
+async function announced<T>(request: Promise<T>): Promise<T> {
+  const answer = await request;
+  signedIn.postMessage(null);
+  return answer;
+}
+
+/** `open`: whether the vault may open, if this device can open it by itself. */
+async function look(open = true): Promise<Place> {
   const account = await api.currentAccount();
   if (!account) return { at: "out" };
   if (await changed(account)) return { at: "changed", account };
   const { sessionKey } = account;
-  if (sessionKey?.vault === account.vault) {
+  if (open && sessionKey?.vault === account.vault) {
     // Storage may be blocked. Then nothing was kept, and the password is needed.
     const vault = await reopenOnDevice(sessionKey.blob).catch(() => undefined);
     if (vault?.id === account.vault) return inside(account, vault);
@@ -161,15 +181,17 @@ export function join(
     const all = [password?.unlocker, passkey?.unlocker, recovery].filter((one) => one !== undefined);
     const { vault, copies, proof } = await createVault(all);
     await lockOthers();
-    const { account } = await api.signUp({
-      invite,
-      email,
-      ...(password && { password }),
-      ...(passkey && { passkey: passkey.proof }),
-      copies,
-      vaultProof: proof,
-      trusted,
-    });
+    const { account } = await announced(
+      api.signUp({
+        invite,
+        email,
+        ...(password && { password }),
+        ...(passkey && { passkey: passkey.proof }),
+        copies,
+        vaultProof: proof,
+        trusted,
+      }),
+    );
     // The one made here, whatever the server says.
     await rememberVault({ user: account.user, email }, vault.id);
     place = await enter(account, copies, first, trusted);
@@ -194,13 +216,13 @@ export function signIn(
   return alone(async () => {
     const keys = await enterPassword(password, await api.passwordHint(email));
     await lockOthers();
-    const answer = await api.signIn(email, keys, trusted);
+    const answer = await announced(api.signIn(email, keys, trusted));
     if ("ticket" in answer) {
       return {
         finish: (code) =>
           alone(async () => {
             await lockOthers();
-            const { account, copies } = await api.signInWithCode(answer.ticket, code);
+            const { account, copies } = await announced(api.signInWithCode(answer.ticket, code));
             place = await enterBy(account, copies, { keys, password, email }, trusted);
           }),
         drop: () => dropUnlocker(keys.unlocker),
@@ -221,7 +243,9 @@ export function resetPassword(
   return alone(async () => {
     const keys = await newPassword(password);
     await lockOthers();
-    const { account, copies } = await api.finishReset({ token, password: keys, code, trusted });
+    const { account, copies } = await announced(
+      api.finishReset({ token, password: keys, code, trusted }),
+    );
     place = await enterBy(account, copies, { keys, password, email: account.email }, trusted);
   });
 }
@@ -231,7 +255,7 @@ export function signInWithPasskey(trusted: boolean): Promise<void> {
     const { proof, unlocker } = await usePasskey(await api.startPasskeySignIn());
     try {
       await lockOthers();
-      const { account, copies } = await api.signInWithPasskey(proof, trusted);
+      const { account, copies } = await announced(api.signInWithPasskey(proof, trusted));
       if (await changed(account)) return void (place = { at: "changed", account });
       const next = unlocker && (await enter(account, copies, unlocker, trusted));
       const unopened = !next || next.at === "recovery";
@@ -519,6 +543,7 @@ export function signOut(): Promise<void> {
       }
     }
     await sessionEnded();
+    place = { at: "out" };
   });
 }
 
@@ -542,7 +567,7 @@ export function deleteAccount(account: Account): Promise<void> {
 export async function sessionEnded(): Promise<void> {
   if (place.at === "recovery" && place.password) dropUnlocker(place.password.unlocker);
   await lock();
-  place = { at: "out" };
+  place = { at: "out", follows: true };
 }
 
 onLock((vaults) => {
@@ -550,7 +575,7 @@ onLock((vaults) => {
   // At once, because text already on the screen is outside the vault.
   place = { at: "locked", account: place.account };
   // Another tab may have signed out.
-  if (!busy) void lookAgain();
+  if (!busy) void lookAgain(false);
 });
 
 /** What opens the new, empty vault beside the recovery code. One of the two. */
@@ -724,12 +749,21 @@ export async function newLock(
 
 const isConflict = (error: unknown) => error instanceof ApiFailure && error.code === "conflict";
 
-/** For a locked tab: another one may have unlocked or signed out since. */
-export async function lookAgain(): Promise<void> {
-  if (busy || place.at !== "locked") return;
-  const next = await look().catch(() => undefined);
-  if (!next || busy || place.at !== "locked") return;
+const waits = () => place.at === "locked" || (place.at === "out" && place.follows);
+
+/**
+ * For a closed tab: another one may have unlocked, signed out or signed in since.
+ * `seen`: somebody has just turned to this tab. Until then it stays closed.
+ */
+export async function lookAgain(seen = true): Promise<void> {
+  if (busy || !waits()) return;
+  const before = sessions;
+  const next = await look(seen).catch(() => undefined);
+  // While another tab signs in, the old session is gone and the new one is not
+  // here yet. Its message has this tab look once more, and that answer counts.
+  if (!next || busy || !waits() || sessions !== before) return;
   // Still the same, and what came with the passkey is worth keeping.
-  if (next.at === "locked" && place.copies && next.account.user === place.account.user) return;
-  place = next;
+  const copies = place.at === "locked" && place.copies && place.account.user;
+  if (next.at === "locked" && copies === next.account.user) return;
+  place = next.at === "out" ? { at: "out", follows: true } : next;
 }
