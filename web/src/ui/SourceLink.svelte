@@ -10,8 +10,10 @@
      are here too, so that they can be read before joining and at any time after. -->
 <p>
   InnKeeper is free software under the AGPL.
-  <a href={source} target="_blank" rel="noopener noreferrer">Source code</a>
-  <button type="button" aria-haspopup="dialog" onclick={() => (reading = true)}>Terms</button>
+  <span>
+    <a href={source} target="_blank" rel="noopener noreferrer">Source code</a>
+    <button type="button" aria-haspopup="dialog" onclick={() => (reading = true)}>Terms</button>
+  </span>
 </p>
 
 <Dialog bind:open={reading} title="Terms" wide><Terms /></Dialog>
@@ -20,6 +22,10 @@
   p {
     color: var(--mut);
     font-size: 14px;
+  }
+  /* On a narrow page both go to the next line together. */
+  span {
+    white-space: nowrap;
   }
   a,
   button {
