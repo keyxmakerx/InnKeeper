@@ -70,6 +70,16 @@ test("the address and the key of an AI service are never mixed", () => {
   });
 });
 
+test("of a deleted section the narrower reader counts, and nobody is asked", () => {
+  const gone = (reader?: string) => ({ id: "own", gone: reader ? [{ id: "a", reader }] : [] });
+  for (const was of [undefined, gone(), gone("character"), gone("narrator")]) {
+    for (const [here, there] of [["narrator", "nobody"], ["nobody", "narrator"]]) {
+      const { joined, clashes } = compare(was, gone(here), gone(there));
+      expect([joined, clashes]).toEqual([gone("nobody"), []]);
+    }
+  }
+});
+
 test("a reader closes by itself, and opens only when asked", () => {
   const was = section("a", "x", "character");
   const narrow = compare(was, { ...was, reader: "narrator" }, { ...was, text: "y" });
