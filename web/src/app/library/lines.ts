@@ -164,11 +164,10 @@ function triggers(out: Lines, label: string, words: Triggers) {
 }
 
 function usage(out: Lines, value: Usage) {
-  const { enabled, always, words, when_it_fits, when_linked, chance, order, ...rest } = value;
+  const { enabled, always, words, when_it_fits: _, when_linked, chance, order, ...rest } = value;
   nothingElse(rest);
   out.setting("In use", yes(enabled));
   out.setting("Always sent", yes(always));
-  out.setting("Comes in when it fits", yes(when_it_fits));
   out.setting("Comes in when linked", yes(when_linked));
   out.setting("Chance out of 100", chance);
   out.setting("Order", order);

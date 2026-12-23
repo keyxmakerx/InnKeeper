@@ -33,7 +33,7 @@ export async function describeMoment(
     if (!moment) throw new NotAdjusted("This message is not here any more.");
     const { roleplay, branch, pieces, books } = moment;
     const { instructions, question } = pictureOfTheMoment(
-      { roleplay, branch, characters: [...pieces.values()], books: [...books], fits: [], turn_seed: 0 },
+      { roleplay, branch, characters: [...pieces.values()], books: [...books], turn_seed: 0 },
       false,
     );
     const chat = {

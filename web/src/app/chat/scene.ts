@@ -1,4 +1,5 @@
 import { keptBack, sceneFor } from "../../engine";
+import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import type { Story } from "../../engine/types/Story";
@@ -28,9 +29,15 @@ export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
  * What the AI that writes as `voice` may be told, and nothing else. Make a new
  * one for every voice. Never put a prompt together from pieces in any other way,
  * because only the engine knows who may read which section and message.
+ * `chosen` is the lore that the scene director chose for this reply.
  */
-export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay {
-  const scene = sceneFor(storyOf(moment, seed), voice);
+export function sceneOf(
+  moment: Moment,
+  voice: Audience,
+  seed: number,
+  chosen?: ChosenLore,
+): Roleplay {
+  const scene = sceneFor({ ...storyOf(moment, seed), chosen }, voice);
   if (!scene) throw new NoPersona();
   return scene;
 }
@@ -39,12 +46,11 @@ export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay
 export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
-const storyOf = ({ roleplay, branch, pieces, books, met }: Moment, seed: number): Story => ({
+export const storyOf = ({ roleplay, branch, pieces, books, met }: Moment, seed: number): Story => ({
   roleplay,
   branch,
   characters: [...pieces.values()],
   books: [...books],
-  fits: [],
   ...(met && { met: [...met] }),
   turn_seed: seed,
 });

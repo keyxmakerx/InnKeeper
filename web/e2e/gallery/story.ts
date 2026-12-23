@@ -52,7 +52,6 @@ const section = (id: string, title: string, text: string, reader: Reader = "ever
 });
 const usage = (part: Partial<UsageValue> = {}): UsageValue => ({
   always: false,
-  fits: false,
   linked: false,
   words: [],
   ...part,
