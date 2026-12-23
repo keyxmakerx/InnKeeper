@@ -402,6 +402,13 @@ test("the list says where somebody is, and beside it where they are heading", as
   const { ledger } = inn.playing;
   const marta = inn.who.Marta.character;
   await ledger.change(marta, { id: "new", name: "Heading to", text: "The mill" });
+  // Whoever sets out leaves the scene, until the user puts them back.
+  const list = () => ledger.pages((id) => ({ id, name: id })).find(({ who }) => who.id === marta);
+  expect(list()?.seen).toBe("just now");
+  await inn.playing.story.trySave([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "stage" } : one)),
+  }));
   const { place } = page(inn, marta);
   const nothing = () => {};
   const pages = ledger.pages((id) => ({ id, name: id }));

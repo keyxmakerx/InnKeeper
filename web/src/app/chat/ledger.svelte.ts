@@ -56,6 +56,8 @@ function named(name: string): LedgerLine {
 }
 const isPiece = (line: LedgerLine): line is { piece: string } =>
   typeof line === "object" && "piece" in line;
+const seenAgo = (messages: number): string =>
+  messages === 0 ? "just now" : `${messages} ${messages === 1 ? "message" : "messages"} ago`;
 const nameOf = (line: LedgerLine): string => {
   if (line === "heading") return lineNames.heading;
   if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
@@ -451,7 +453,7 @@ export class StoryLedger {
         {
           who: face(whose),
           place: page.place?.place || "Somewhere",
-          seen: away ? `${ago} ${ago === 1 ? "message" : "messages"} ago` : undefined,
+          seen: away ? seenAgo(ago) : undefined,
           lines: this.lines(whose, page.lines),
           removed: saved.ledger.kept
             .filter((one) => one.whose === whose && one.how === "removed")
