@@ -183,6 +183,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
                 })
             })
             .collect(),
+        lore_fits: story.lore_fits,
         messages,
         note: story.note.as_ref().filter(|_| choice.note).map(|note| {
             let AuthorNote { text, below } = note;
@@ -240,6 +241,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         cast,
         groups,
         books,
+        // With the messages, apart from the scene.
+        lore_fits: _,
         // Already in the pieces.
         adjusted: _,
         // Those that messages name go along by themselves.
@@ -511,6 +514,7 @@ fn copy_play(
     let SharedPlay {
         people,
         places,
+        lore_fits,
         messages,
         note,
         instructions,
@@ -664,6 +668,7 @@ fn copy_play(
             })
             .collect(),
         books: scene.books.clone(),
+        lore_fits: *lore_fits,
         adjusted: Vec::new(),
         personas: own,
         playing: me.id,
@@ -876,6 +881,7 @@ mod tests {
             ],
             groups: Vec::new(),
             books: vec![id(40)],
+            lore_fits: false,
             adjusted: vec![
                 AdjustedPiece {
                     piece: id(WREN),

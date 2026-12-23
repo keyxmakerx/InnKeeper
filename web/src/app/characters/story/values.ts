@@ -152,9 +152,8 @@ export function adjust(
   };
 }
 
-export const usageValue = ({ always, when_it_fits, when_linked, words }: Usage): UsageValue => ({
+export const usageValue = ({ always, when_linked, words }: Usage): UsageValue => ({
   always,
-  fits: when_it_fits,
   linked: when_linked,
   words: words.any,
 });
@@ -163,7 +162,6 @@ export const usageValue = ({ always, when_it_fits, when_linked, words }: Usage):
 export const toUsage = (value: UsageValue, before: Usage): Usage => ({
   ...before,
   always: value.always,
-  when_it_fits: value.fits,
   when_linked: value.linked,
   words: { ...before.words, any: value.words },
 });

@@ -105,7 +105,6 @@ test("a stored roleplay becomes a prompt for one voice", () => {
       { id: sam, kind: { built_in: "person" }, name: "Sam" } as unknown as Piece,
     ],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   const scene = engine.sceneFor(story, { character: wren });
@@ -198,7 +197,6 @@ test("lore of somebody off stage offers to bring them in", () => {
     ],
     characters: [],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   // Whom the user plays is missing, so there is no scene yet.
@@ -366,4 +364,11 @@ test("a group splits up and meets again", () => {
   expect(engine.asGroup(apart, [message], id(42))).toBeNull();
   expect(engine.groupsAt(apart, [message]).elsewhere).toHaveLength(1);
   expect(engine.joinGroups(apart, null, harbour).elsewhere).toEqual([]);
+});
+
+test("the box for main instructions and the advice on lengths have what they need", () => {
+  const { usual, always } = engine.mainInstructions("none");
+  expect(usual).toContain("{{user}}");
+  expect(always.join()).toContain("adult");
+  expect(engine.mainInstructions("voices_everyone").usual).not.toBe(usual);
 });
