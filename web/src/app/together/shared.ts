@@ -747,6 +747,11 @@ export class Shared {
 
   // Keys, for the host
 
+  /** Which of the keys it is, from the oldest on. -1 if it is not here. */
+  ageOf(vault: string | undefined): number {
+    return this.chapters.findIndex(({ key }) => key.vault === vault);
+  }
+
   /** Without one that was made for a change that did not happen. */
   get keys(): together.StoryKey[] {
     return this.chapters.filter(({ closing, key }) => closing || key.vault === this.vault).map(({ key }) => key);

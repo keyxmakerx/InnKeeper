@@ -2,7 +2,7 @@ import { whereWishesStand } from "../../../engine";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
-import { inTurnFor } from "../../chat/story.svelte";
+import { inTurnFor } from "../../chat/one-by-one";
 import { Tree } from "../../chat/tree";
 import type { Data } from "../../data";
 

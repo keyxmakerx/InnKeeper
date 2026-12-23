@@ -62,6 +62,7 @@
           title={name || "A story"}
           line={lineOf(row)}
           cast={[{ name: persona.name, src: pictures.src(persona.picture), accent: persona.accent ?? undefined }]}
+          whole={false}
           href={hrefOf(row)}
         />
       </li>

@@ -31,6 +31,8 @@ interface Places {
   same: () => readonly Same[];
   /** What the map shows. A step cannot touch anything else. */
   knowing: (maps: StoryMap[]) => Knowing;
+  /** Whoever looks at it may change nothing. */
+  isFixed?: () => boolean;
   /** Saves where people go when they have nothing else to do. */
   saveHomes: (homes: MapSettings["homes"]) => Promise<boolean>;
 }
@@ -112,7 +114,7 @@ export class Maps {
   }
 
   get canChange(): boolean {
-    return this.state === "open";
+    return this.state === "open" && !this.places.isFixed?.();
   }
 
   /** The map with this id. One on which nothing is known yet is blank. */

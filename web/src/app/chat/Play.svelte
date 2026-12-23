@@ -28,6 +28,7 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { SCRIBE } from "../ai/jobs";
+  import type { MapOthers } from "../map/page.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
   import AloudNote from "../aloud/AloudNote.svelte";
@@ -82,6 +83,8 @@
     waits: () => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
+    /** What the map needs, so that all of them see the same. */
+    map: () => MapOthers | undefined;
     /** The host goes on without what does not open, see `Story.goOnWithout`. */
     goOnWithout: (records: readonly string[]) => void;
     /** What asks an AI, once everybody has agreed to it. */
@@ -113,7 +116,7 @@
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
         waits: () => others?.waits() ?? false,
-        ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
+        ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory, places } = playing;

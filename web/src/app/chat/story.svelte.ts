@@ -37,6 +37,7 @@ import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { groupThatHeard, isCovered, peopleIn } from "./groups";
+import { inTurnFor } from "./one-by-one";
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
@@ -77,27 +78,6 @@ export const isDeleted = ({ hidden, text }: SavedMessage): boolean => hidden && 
 /** The id a speaker has on screen. */
 export const speakerId = (from: Speaker): string =>
   typeof from === "string" ? from : "persona" in from ? from.persona : from.character;
-
-/** The changes to each story, one after another. The chat and the page of its map
- * have the same story open side by side, and neither may save over the other. */
-const changes = new WeakMap<Data, Map<string, Promise<unknown>>>();
-function queuesOf(data: Data): Map<string, Promise<unknown>> {
-  const known = changes.get(data) ?? new Map<string, Promise<unknown>>();
-  changes.set(data, known);
-  return known;
-}
-/** Changes a stored story once every change before this one is done. */
-export function inTurnFor<T>(data: Data, story: string, task: () => Promise<T>): Promise<T> {
-  const queues = queuesOf(data);
-  const result = (queues.get(story) ?? Promise.resolve()).then(task);
-  queues.set(story, result.catch(() => undefined));
-  return result;
-}
-/** For a store that stands before these data: whatever opens a story by either waits
- * for the other. */
-export function takeTurnsWith(store: Data, data: Data): void {
-  changes.set(store, queuesOf(data));
-}
 
 /** The most pictures that can be named as in use. */
 const MOST_KEPT = 1000;

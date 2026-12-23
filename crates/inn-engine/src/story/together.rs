@@ -256,7 +256,7 @@ pub(super) fn open_messages<'a>(
     all.map(|(message, _)| message).collect()
 }
 
-fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
+pub(crate) fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
     let open = |section: &Section| {
         let Section {
             id: _,
@@ -693,7 +693,12 @@ fn person(id: Uuid, name: &Private<String>) -> Piece {
     piece
 }
 
-fn section(piece: Uuid, at: usize, title: &Private<String>, text: &Private<String>) -> Section {
+pub(crate) fn section(
+    piece: Uuid,
+    at: usize,
+    title: &Private<String>,
+    text: &Private<String>,
+) -> Section {
     Section {
         id: numbered(piece, at),
         title: title.clone(),

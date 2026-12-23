@@ -10,7 +10,7 @@
   import Table from "./Table.svelte";
   import { why } from "./words";
 
-  let { data, vault, place }: Inside & { place: string } = $props();
+  let { data, vault, place, map = false }: Inside & { place: string; map?: boolean } = $props();
 
   let room = $state.raw<PlayerRoom>();
   let problem = $state("");
@@ -39,7 +39,7 @@
 
 <!-- Playing in a story of somebody else's. -->
 {#if room}
-  <Table {data} {room} {place} />
+  <Table {data} {room} {place} {vault} {map} />
 {:else}
   <div class="quiet">
     {#if problem}

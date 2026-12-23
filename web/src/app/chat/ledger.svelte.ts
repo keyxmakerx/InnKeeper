@@ -19,6 +19,7 @@ import type { Speaker } from "../../ui/cast";
 import { type Garment, type LedgerLine as ShownLine, type LedgerPage as Shown, lineNames, type Outfit } from "../../ui/ledger";
 import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
+import type { MapOthers } from "../map/page.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
 import type { Heading } from "./places.svelte";
 import { calledIn, hereIn, type Moment } from "./scene";
@@ -83,6 +84,8 @@ interface Options {
   stream: typeof stream;
   /** The story's maps, so that a prompt says the same as the map of whoever reads it. */
   maps: () => readonly StoryMap[];
+  /** What the map takes beside it while several people play. */
+  others?: () => MapOthers | undefined;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
   /** Somebody sets out for another place. */
@@ -186,9 +189,9 @@ export class StoryLedger {
   }
 
   /** What a prompt about this moment needs to say how far somebody is on their way. */
-  private map({ roleplay, books, same }: Told): LedgerMap | null {
+  private map({ roleplay, pieces, books, same, whole }: Told): LedgerMap | null {
     if (!roleplay?.map.on) return null;
-    const { story, maps } = this.options;
+    const { story, maps, others } = this.options;
     const [all, homes] = mapsHere([...maps()], roleplay.map.homes, same);
     return {
       story: story.id,
@@ -196,6 +199,7 @@ export class StoryLedger {
       maps: all,
       pieces: books.flatMap(({ pieces }) => pieces),
       former_names: story.formerNames({ books, same }),
+      ...others?.()?.asked(whole, [...pieces.keys()]),
     };
   }
 

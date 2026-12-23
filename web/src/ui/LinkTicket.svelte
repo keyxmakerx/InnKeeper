@@ -14,11 +14,13 @@
     ends: string;
     /** It leads nowhere any more. */
     stopped?: boolean;
+    /** It has been opened, so nobody else can use it. Says what happens now. */
+    used?: string | undefined;
     /** Copying and stopping it. */
     children: Snippet;
   };
 
-  let { title, src, cast = [], link, ends, stopped = false, children }: Props = $props();
+  let { title, src, cast = [], link, ends, stopped = false, used, children }: Props = $props();
 </script>
 
 <!-- A link that opens once. -->
@@ -35,8 +37,11 @@
     <h2>{title}</h2>
     {#if stopped}<p>Stopped. The link leads nowhere now.</p>
     {:else}
-      <code>{link}</code>
-      <p class="once"><b>Opens once</b><span>{ends}</span></p>
+      {#if used}<p>{used}</p>
+      {:else}
+        <code>{link}</code>
+        <p class="once"><b>Opens once</b><span>{ends}</span></p>
+      {/if}
       <div class="do">{@render children()}</div>
     {/if}
   </div>

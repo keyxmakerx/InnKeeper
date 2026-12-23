@@ -135,6 +135,24 @@ export class Desk {
     await this.server.stopLink({ story: this.shared.seat.story, id });
   }
 
+  /**
+   * The links by which somebody has asked and waits at the door. A link that the server
+   * no longer has leads nowhere: that ask was taken back or refused.
+   */
+  async usedLinks(): Promise<ReadonlySet<string>> {
+    // One that is made meanwhile is not in the list.
+    const open = this.book.now.links.filter(({ state }) => state === "open").map(({ id }) => id);
+    const there = await this.server.links(this.shared.seat.story);
+    const gone = open.filter((id) => !there.some((one) => one.id === id));
+    if (gone.length > 0) {
+      await this.book.change((now) => ({
+        ...now,
+        links: now.links.map((one) => (gone.includes(one.id) && one.state === "open" ? { ...one, state: "used" } : one)),
+      }));
+    }
+    return new Set(there.flatMap(({ id, used }) => (used ? [id] : [])));
+  }
+
   private markLink(id: string, state: OpenLink["state"]): Promise<HostBook> {
     return this.book.change((now) => ({ ...now, links: now.links.map((one) => (one.id === id ? { ...one, state } : one)) }));
   }
@@ -204,6 +222,8 @@ export class Desk {
       }
       await this.markLink(link, "used");
       await shared.refresh();
+      const first = since === "from here on" ? shared.vault : shared.keys[0]!.vault;
+      await book.change((now) => ({ ...now, people: now.people.map((one) => (one.player === player ? { ...one, since: first } : one)) }));
     });
   }
 

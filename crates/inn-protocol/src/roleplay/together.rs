@@ -8,7 +8,9 @@
 
 use super::*;
 use crate::text::only_what_shows;
-use crate::{Accent, LedgerChange, PublicReader, TogetherAuthor, TurnOrder};
+use crate::{
+    Accent, LedgerChange, MapMade, MapOwnThing, PublicReader, StoryMap, TogetherAuthor, TurnOrder,
+};
 
 type Checked = Result<(), StoryProblem>;
 
@@ -204,6 +206,46 @@ pub struct PlayerSection {
     pub reader: PublicReader,
 }
 
+/// What goes for all maps of the shared story, each of which has a record of its
+/// own. Without this one the story has no maps for the players. Somebody's usual place
+/// stays with the host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TogetherMaps {
+    /// Not the host's own number.
+    pub seed: u32,
+    /// The host has switched on that everybody sees where all others are.
+    pub everyone: bool,
+}
+
+/// A place that one of the personas has heard of. Each player's browser shows it only
+/// if their own persona has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TogetherPlace {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// Whoever has only heard of it gets to know its name and nothing else.
+    pub hidden: bool,
+    /// Empty for a hidden one, as on the host's own map.
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    /// This, the picture and the colour of a hidden one only once a persona was there.
+    pub sections: Vec<TogetherSection>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub picture: Option<Uuid>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub accent: Option<Accent>,
+    /// What else the story has called it, in messages that the players have.
+    #[ts(as = "Vec<String>")]
+    pub also: Vec<Private<String>>,
+    /// Others of these that it is linked with.
+    pub links: Vec<Uuid>,
+}
+
 fn section(meter: &mut Meter, title: &Private<String>, text: &Private<String>) -> Checked {
     let part = StoryPart::Sections;
     meter.text(part, title, STORY_LIMITS.title)?;
@@ -300,6 +342,38 @@ impl TogetherNotes {
             changes,
         }
         .check()
+    }
+}
+
+impl TogetherPlace {
+    pub fn check(&self) -> Checked {
+        let mut meter = meter();
+        meter.heading(&self.name, &self.summary, &[])?;
+        sections(&mut meter, &self.sections)?;
+        let part = StoryPart::Triggers;
+        count(part, self.also.len(), STORY_LIMITS.words)?;
+        let mut also = self.also.iter();
+        also.try_for_each(|word| meter.text(part, word, STORY_LIMITS.word))?;
+        count(StoryPart::Links, self.links.len(), STORY_LIMITS.links)?;
+        unique(StoryPart::Links, self.links.iter())
+    }
+}
+
+/// A map of a shared story is an ordinary [`StoryMap`], and some of it is never for
+/// the players.
+pub fn check_shared_map(map: &StoryMap) -> Checked {
+    map.check()?;
+    let part = StoryPart::Map;
+    let is_own_picture = |own: &MapOwnThing| matches!(own.made, MapMade::Picture(_));
+    let is_clean = map.markers.is_empty()
+        && map.brushes.is_empty()
+        && map.thought_of.is_empty()
+        && map.theme.name.expose().is_empty()
+        && map.floors.iter().all(|floor| floor.picture.is_none())
+        && !map.own.iter().any(is_own_picture);
+    match is_clean {
+        true => Ok(()),
+        false => Err(StoryProblem::Unused { part }),
     }
 }
 

@@ -1,16 +1,34 @@
 import { personaToSend, takeMessage, viewMessage, viewStory, withNotes } from "../../engine";
+import { viewMap, viewMapSettings, viewPlace, viewWhereabouts } from "../../engine/map";
 import { openRoleplay } from "../../engine/saved";
 import type { Arrived } from "../../engine/types/Arrived";
+import type { Whereabouts } from "../../engine/types/Whereabouts";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { emptyBook } from "../characters/records";
 import { isDeleted, isPerson, speakerId } from "../chat/story.svelte";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { Album, type Draw, drawAnew, shownIn, withPictureId } from "./album";
 import type { Bookmark, PlayerBook } from "./book";
 import { fieldsOf, serviceFrom } from "./desk";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
-import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
+import type {
+  Agreed,
+  CastRecord,
+  HostMessage,
+  MapRecord,
+  MapsRecord,
+  NotesRecord,
+  OthersMessage,
+  PlaceRecord,
+  SecretRecord,
+  ServiceShown,
+  StoryRecord,
+  StoryStore,
+  WhereRecord,
+} from "./parts";
+import { heldBy } from "./parts";
 import { type Entry, isAboutContent, type Shared, type Write } from "./shared";
 import { isOldEnough } from "./words";
 
@@ -43,6 +61,8 @@ export class PlayerStore implements StoryStore {
   private readonly listeners = new Set<(changes: Change[]) => void>();
   private readonly stop: (() => void)[];
   private people: readonly CastRecord[] = [];
+  /** Where everybody is. Only while the host shows it to all. */
+  told: readonly Whereabouts[] | undefined;
   private readonly album: Album;
 
   constructor(
@@ -123,10 +143,9 @@ export class PlayerStore implements StoryStore {
   keepPictures = async (): Promise<void> => {};
 
   async loadPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
-    for (const { state, vault, content } of (["message", "cast", "story"] as const).flatMap((kind) => this.shared.all(kind))) {
+    for (const { state, vault, content } of (["message", "cast", "story", "ledger"] as const).flatMap((kind) => this.shared.all(kind))) {
       if (state !== "open" || content === null) continue;
-      const { cast, story } = content as Partial<CastRecord & StoryRecord>;
-      const shown = shownIn(cast ?? story ?? content);
+      const shown = shownIn(heldBy(content));
       if (shown?.id === id) return (await this.draw(await this.shared.getPicture(shown, vault))) as Uint8Array<ArrayBuffer>;
     }
     return this.data.loadPicture(id);
@@ -148,7 +167,8 @@ export class PlayerStore implements StoryStore {
     const { shared } = this;
     // Under a new key they are written anew.
     const isNow = ({ state, vault }: Entry) => state === "open" && vault === shared.vault;
-    const found = shared.all("story").find(isNow);
+    const parts = shared.all("story").filter((one) => isNow(one) && typeof one.content === "object" && one.content !== null);
+    const found = parts.find(({ content }) => "story" in (content as object));
     if (!found) return;
     const record = storyFrom(found.content);
     const people = shared.all("cast").filter((one) => isNow(one) && one.content !== null).map(({ content }) => content as CastRecord);
@@ -162,8 +182,12 @@ export class PlayerStore implements StoryStore {
     const secrets = new Map<string, SecretRecord["ledger"]>();
     const isOpen = ({ state }: Entry) => state === "open";
     for (const { content } of shared.all("notes").filter(isOpen)) notes.set((content as NotesRecord).message, (content as NotesRecord).notes);
+    /** What this person has read of the maps before others came. */
+    const earlier: object[] = [];
     for (const { only, content } of shared.all("ledger").filter(isOpen)) {
-      if (only !== null) secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
+      if (only === null || typeof content !== "object" || content === null) continue;
+      if ("ledger" in content) secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
+      else earlier.push(content);
     }
     const theirs = people.filter(({ player }) => player !== null && player !== shared.host).map(({ cast }) => cast.id);
     const hosts = people.filter(({ player }) => player === shared.host).map(({ cast }) => cast.id);
@@ -208,8 +232,16 @@ export class PlayerStore implements StoryStore {
     const cast = people.map((one) => withPictureId(one.cast));
     const persona = this.persona(this.book.now.persona.picture);
     const { roleplay, pieces } = viewStory({ id: this.id, story: withPictureId(record.story), cast, playing: mine, persona, newest: after });
-    next.set(this.id, this.item("chat", this.id, roleplay));
+    const drawn = mapsFrom([...earlier, ...parts.map(({ content }) => content as object)]);
+    this.told = drawn.map.everyone ? drawn.where : undefined;
+    const books = drawn.places.length > 0 ? [...roleplay.books, PLACES.id] : roleplay.books;
+    next.set(this.id, this.item("chat", this.id, { ...roleplay, map: drawn.map, books }));
     for (const piece of pieces) next.set(piece.id, this.item("persona", piece.id, piece));
+    // Whatever ids the host's browser gave them, they take the place of nothing else.
+    const add = (item: Item) => next.has(item.id) || next.set(item.id, item);
+    for (const map of drawn.maps) add(this.item("map", map.id, map, this.id));
+    if (drawn.places.length > 0) add(this.item("lorebook", PLACES.id, PLACES));
+    for (const place of drawn.places) add(this.item("lore", place.id, place, PLACES.id));
 
     const before = this.items;
     this.items = next;
@@ -329,6 +361,30 @@ function asPlayers(
   const { name: _, ...words } = content as OthersMessage;
   const message = takeMessage(withPictureId(words), by?.id ?? author, by?.name ?? "Someone", arrived, { known: everybody });
   return notes ? withNotes(message, notes, secret) : message;
+}
+
+/** Holds the places of the story. It is only here, and nobody sees it. */
+const PLACES = { ...emptyBook(), name: "Places" };
+
+/** The maps as they came. One part that is none is left out, and the rest shows. */
+function mapsFrom(parts: readonly object[]) {
+  const taken = <T>(take: () => T): T[] => {
+    try {
+      return [take()];
+    } catch (error) {
+      if (!isAboutContent(error)) throw error;
+      return [];
+    }
+  };
+  const all = <T>(name: string) => parts.flatMap((one) => (name in one ? [(one as Record<string, T>)[name]!] : []));
+  const [map] = all<MapsRecord["maps"]>("maps").flatMap((one) => taken(() => viewMapSettings(one)));
+  const [where = []] = all<WhereRecord["where"]>("where").flatMap((one) => taken(() => viewWhereabouts(one)));
+  return {
+    map: map ?? { on: false, seed: 0, everyone: false, homes: [] },
+    where,
+    maps: all<MapRecord["map"]>("map").flatMap((one) => taken(() => viewMap(one))),
+    places: all<PlaceRecord["place"]>("place").flatMap((one) => taken(() => viewPlace(withPictureId(one)))),
+  };
 }
 
 /** What the host's browser says about the story, in the shape that the rest counts on. */

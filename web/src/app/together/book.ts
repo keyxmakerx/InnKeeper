@@ -30,6 +30,9 @@ export interface Person {
   persona: Piece | null;
   /** The picture on it, as it was brought and as it was saved among the host's own. */
   portrait: { hash: string; own: string } | null;
+  /** The oldest key of the shared story that they have. If it is not known, they count
+   * as having only the newest. */
+  since?: string;
   /** They left or were taken out. Their persona stays in the story. */
   gone: boolean;
 }

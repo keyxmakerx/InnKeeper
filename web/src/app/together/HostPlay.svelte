@@ -5,14 +5,19 @@
   import Play from "../chat/Play.svelte";
   import type { Playing } from "../chat/playing.svelte";
   import type { Data } from "../data";
+  import type { MapOthers } from "../map/page.svelte";
   import { Company } from "./company.svelte";
   import { Conductor } from "./conduct.svelte";
   import { gate } from "./gate";
   import NowLine from "./NowLine.svelte";
   import type { HostRoom } from "./room.svelte";
+  import { hostsMap } from "./walk.svelte";
   import WhoPlays from "./WhoPlays.svelte";
 
   let { data, room, story, under }: { data: Data; room: HostRoom; story: string; under: boolean } = $props();
+
+  let map = $state.raw<MapOthers>();
+  void hostsMap(untrack(() => room.book), untrack(() => room.shared.me)).then((made) => (map = made));
 
   // Whoever opens the story again is asked again.
   untrack(() => room.store.goOnWithout([]));
@@ -50,6 +55,7 @@
     playedBy,
     waits: () => conductor?.waits ?? true,
     met: () => room.store.known,
+    map: () => map,
     goOnWithout: (records) => room.store.goOnWithout(records),
     asks: gate(room.store, { stream, decide, makePicture, speak }),
     onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),

@@ -15,6 +15,7 @@
   let { page, open = $bindable(), view = $bindable() }: Props = $props();
 
   const { ground, maps } = $derived(page);
+  let asking = $state(false);
   const theme = $derived(themeCalled(ground.theme.from));
 
   // Trying out colours is one step of Undo, for as long as this stays open.
@@ -59,25 +60,38 @@
         bind:own={() => ownOf(ground.theme), (own) => setTheme(theme, own ?? {})}
       />
     {/if}
-    <Switch
-      label="Show hidden places"
-      hint="Also those that your character has not heard of. Only until you leave this page."
-      bind:checked={page.showHidden}
-    />
-    {#if page.showHidden}
-      <Notice look="warning">This can give away what the story still keeps from you.</Notice>
-    {/if}
+    {#if page.others?.guest}
+      <Notice>
+        {maps.settings?.everyone
+          ? "Whoever began the story shows everyone: all of you see where all others are, also where your character goes in secret."
+          : "You see what your character knows. Whoever began the story can change the map."}
+      </Notice>
+    {:else}
+      <Switch
+        label="Show hidden places"
+        hint="Also those that your character has not heard of. Only until you leave this page."
+        bind:checked={page.showHidden}
+      />
+      {#if page.showHidden}
+        <Notice look="warning">This can give away what the story still keeps from you.</Notice>
+      {/if}
 
-    <Switch
-      label="Show everyone"
-      hint="Also where people really are when your character cannot know it. This can give away where somebody is hiding."
-      bind:checked={() => maps.settings?.everyone ?? false, (on) => void page.showEveryone(on)}
-    />
-    {#if page.isStill}
-      <p>
-        People mostly stand still on this map, because this story keeps no Ledger. You can turn it on in the
-        settings of the story. It costs one more short AI request after each round.
-      </p>
+      <Switch
+        label="Show everyone"
+        hint={page.others
+          ? "For everybody in this story. The others see that it is on. What they have seen stays seen."
+          : "Also where people really are when your character cannot know it. This can give away where somebody is hiding."}
+        bind:checked={() => maps.settings?.everyone ?? false, (on) => {
+          if (on && page.others) asking = true;
+          else void page.showEveryone(on);
+        }}
+      />
+      {#if page.isStill}
+        <p>
+          People mostly stand still on this map, because this story keeps no Ledger. You can turn it on in the
+          settings of the story. It costs one more short AI request after each round.
+        </p>
+      {/if}
     {/if}
 
     {#if page.leftOff.length && maps.canChange}
@@ -133,12 +147,30 @@
         <Button type="submit" icon="up" disabled={!around.trim()}>Make the larger map</Button>
       </form>
     {/if}
-    <Switch
-      label="This story has a map"
-      hint="Turned off, it is put away. Nothing on it is lost."
-      bind:checked={() => maps.settings?.on ?? false, (on) => void page.turn(on)}
-    />
+    {#if !page.others?.guest}
+      <Switch
+        label="This story has a map"
+        hint="Turned off, it is put away. Nothing on it is lost."
+        bind:checked={() => maps.settings?.on ?? false, (on) => void page.turn(on)}
+      />
+    {/if}
   </div>
+</Dialog>
+<Dialog title="Show everyone to all of you?" bind:open={asking}>
+  <p>
+    Everyone can see where all others are, also where your persona goes in secret. This can give
+    away where somebody is hiding.
+  </p>
+  {#snippet actions()}
+    <Button onclick={() => (asking = false)}>Cancel</Button>
+    <Button
+      look="main"
+      onclick={() => {
+        asking = false;
+        void page.showEveryone(true);
+      }}>Show everyone</Button
+    >
+  {/snippet}
 </Dialog>
 
 <style>

@@ -231,7 +231,7 @@
   {:else if screen.name === "joined" && Joined}
     {#key screen.place}<Joined {...inside} place={screen.place} />{/key}
   {:else if screen.name === "seat" && Seat}
-    {#key screen.place}<Seat {...inside} place={screen.place} />{/key}
+    {#key screen.place}<Seat {...inside} place={screen.place} map={screen.map} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
   {:else if (screen.name === "play" || screen.name === "map") && Play && StoryMap}

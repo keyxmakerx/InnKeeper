@@ -45,6 +45,7 @@ mod ground;
 mod paint;
 mod room;
 mod same;
+mod shared;
 mod steps;
 mod wording;
 mod words;
@@ -53,6 +54,9 @@ pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
 };
 pub use same::maps_here;
+pub use shared::{
+    SharedMaps, SharedPlace, map_ids, view_map, view_map_settings, view_place, view_whereabouts,
+};
 pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
@@ -116,6 +120,11 @@ pub struct MapQuestion {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub shared_ids: HashMap<Uuid, Uuid>,
+    /// Goes with them: the random number of the shared story. The own one still says
+    /// where places lie, so that nothing moves when the story is opened to others.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub shared_seed: Option<u32>,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -177,6 +186,8 @@ pub struct MapSent {
     pub messages: Vec<Uuid>,
     /// Those whom the host has marked as not shown yet.
     pub unseen: Vec<Uuid>,
+    /// The players get the times and places of the messages too.
+    pub stamps: bool,
 }
 
 /// The map as it is shown.
@@ -324,6 +335,9 @@ struct Found<'a> {
     stamped: bool,
     /// The words it was first found by.
     words: String,
+    /// The position of the message in which the reader first heard of it. None if it
+    /// was known from the start.
+    since: Option<usize>,
     /// A place known before it, which it lies near to.
     near: Option<MapPlace>,
     last_there: Option<MapMoment>,
@@ -368,6 +382,8 @@ struct Gazetteer<'a> {
     own: HashMap<String, MapPlace>,
     /// Where the reader is now.
     scene: Option<MapPlace>,
+    /// The position of the message that is being read.
+    reading: Option<usize>,
     macros: Macros,
     work: Work,
     knows_all: bool,
@@ -402,6 +418,7 @@ impl<'a> Gazetteer<'a> {
                 .map(|(id, name)| (bare(main_part(name)), id.clone()))
                 .collect(),
             scene: None,
+            reading: None,
             macros: Macros {
                 char: String::new(),
                 user: persona.to_owned(),
@@ -449,6 +466,7 @@ impl<'a> Gazetteer<'a> {
         }
         self.push(Found {
             near: self.scene.clone(),
+            since: self.reading,
             ..place
         })
     }
@@ -468,6 +486,7 @@ impl<'a> Gazetteer<'a> {
             known,
             stamped: false,
             words: String::new(),
+            since: None,
             near: None,
             last_there: None,
         })
@@ -533,6 +552,7 @@ impl<'a> Gazetteer<'a> {
                     known: MapKnown::Own,
                     stamped: false,
                     words: name.to_owned(),
+                    since: None,
                     near: None,
                     last_there: None,
                 });
@@ -552,6 +572,7 @@ impl<'a> Gazetteer<'a> {
             known,
             stamped: false,
             words: place.to_owned(),
+            since: None,
             near: None,
             last_there: None,
         }))
@@ -809,6 +830,7 @@ struct Sources<'a> {
     settings: &'a MapSettings,
     maps: &'a [StoryMap],
     shared_ids: &'a HashMap<Uuid, Uuid>,
+    shared_seed: Option<u32>,
     pieces: &'a [Piece],
     former_names: &'a [MapName],
     people: &'a [MapName],
@@ -933,6 +955,7 @@ impl<'a> Chart<'a> {
                 continue;
             }
             let Scene { time, place } = scenes[at];
+            places.reading = Some(at);
             let moment = MapMoment {
                 message: message.id,
                 time: time.to_owned(),
@@ -1187,7 +1210,8 @@ impl<'a> Chart<'a> {
         let shared = |id: Uuid| sources.shared_ids.get(&id).copied().unwrap_or(id);
         let lot = format!("{}:{}", shared(leaves.message), shared(who));
         let settings = sources.settings;
-        let stay = STAY + Random::from_text(settings.seed, &lot).below(STAY_MORE + 1);
+        let seed = sources.shared_seed.unwrap_or(settings.seed);
+        let stay = STAY + Random::from_text(seed, &lot).below(STAY_MORE + 1);
         let away = takes + stay as u32;
         let home = settings.homes.iter().find(|home| home.who == who);
         // A home that the reader has not heard of is not given away.
@@ -1220,6 +1244,7 @@ impl MapQuestion {
             settings: &self.settings,
             maps: &self.maps,
             shared_ids: &self.shared_ids,
+            shared_seed: self.shared_seed,
             pieces: &self.pieces,
             former_names: &self.former_names,
             people: &self.people,
@@ -1414,19 +1439,12 @@ impl MapQuestion {
         let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
         // What stayed with the host tells nobody of a place or of a person.
         let is_sent = |id: &Uuid| self.shared_ids.contains_key(id) && sent.messages.contains(id);
-        let messages = self.messages.iter().filter(|one| is_sent(&one.id));
-        let mut open = Ledger::new(self.ledger.clone());
-        open.set_chat(0, messages.map(Into::into).collect());
+        let open = self.sent_ledger(sent);
         let readers = sent.personas.iter().copied().map(LedgerReader::Character);
         let mut charts: Vec<Chart> = readers
             .map(|reader| Chart::new(&open, &sources, reader))
             .collect();
-        // A place without a piece is called by the words of the story. Its stored id
-        // can hold more of what the host typed.
-        let shared = |found: &Found| match &found.id {
-            MapPlace::Piece(id) => self.shared_ids.get(id).copied().map(MapPlace::Piece),
-            MapPlace::Loose(_) => Some(MapPlace::loose(&bare(main_part(&found.words)))),
-        };
+        let shared = |found: &Found| self.shared_place(found);
         // A spoiler can stand on their maps under the words of the stamp.
         let stamped: HashMap<Uuid, MapPlace> = truth
             .people
@@ -1548,6 +1566,9 @@ pub struct LedgerMap {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub shared_ids: HashMap<Uuid, Uuid>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub shared_seed: Option<u32>,
 }
 
 private_debug!(LedgerMap);
@@ -1612,6 +1633,7 @@ pub(crate) fn whereabouts_told(
         settings: &map.settings,
         maps: &map.maps,
         shared_ids: &map.shared_ids,
+        shared_seed: map.shared_seed,
         pieces: &map.pieces,
         former_names: &map.former_names,
         people: &names,

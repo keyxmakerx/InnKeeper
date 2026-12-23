@@ -21,6 +21,7 @@ import type { MapPoint } from "../../protocol/MapPoint";
 import type { MapTheme } from "../../protocol/MapTheme";
 import type { MapThingKind } from "../../protocol/MapThingKind";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { StoryMap } from "../../protocol/StoryMap";
 import { type Laid, ownOf, themeCalled } from "../../ui/ground";
 import { themeFor, themeOf } from "../../ui/map-themes";
@@ -58,6 +59,17 @@ const MOST_OWN = 60;
 /** What a new floor is called. */
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
 
+/** What is different while several people play the story, each in their own browser. */
+export interface MapOthers {
+  /** Somebody else's story. The map is the host's, and only they change it. */
+  readonly guest?: boolean;
+  /** What the engine needs beside the story, so that all of them see the same. */
+  asked: (
+    messages: readonly SavedMessage[],
+    people: readonly string[],
+  ) => Pick<MapQuestion, "shared_ids" | "shared_seed" | "told">;
+}
+
 /** The map of one story, while its page is open: what shows, and what one does to it. */
 export class MapPage {
   readonly story: Story;
@@ -81,6 +93,8 @@ export class MapPage {
     id: string,
     /** A story that is open already. Whoever opened it closes it. */
     private readonly openStory?: { story: Story; memory: StoryMemory },
+    /** Read again each time, because it can arrive later. */
+    private readonly getOthers: () => MapOthers | undefined = () => undefined,
   ) {
     this.pictures = new Pictures(data);
     this.story = openStory?.story ?? new Story(data, id);
@@ -100,9 +114,14 @@ export class MapPage {
         const view = this.showHidden ? this.everything : this.known;
         return view ? knowingOf(view) : { places: [], ways: [] };
       },
+      isFixed: () => this.others?.guest ?? false,
       saveHomes: (homes) =>
         this.story.trySave([], (now) => ({ ...now, map: { ...now.map, homes } })),
     });
+  }
+
+  get others(): MapOthers | undefined {
+    return this.getOthers();
   }
 
   async open(): Promise<void> {
@@ -137,13 +156,15 @@ export class MapPage {
     const { roleplay } = story;
     const settings = this.maps.settings;
     if (!roleplay || !settings) return undefined;
+    const people = peopleIn(story).map(({ id }) => id);
     return {
+      ...this.others?.asked(story.told, people),
       story: story.id,
       persona: roleplay.playing,
       settings,
       maps,
       hidden,
-      people: peopleIn(story).map(({ id }) => ({ id, name: story.nameOf({ character: id }) })),
+      people: people.map((id) => ({ id, name: story.nameOf({ character: id }) })),
       pieces: this.pieces,
       former_names: story.formerNames(),
       messages: [...story.told],

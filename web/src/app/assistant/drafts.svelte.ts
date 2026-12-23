@@ -7,6 +7,7 @@ import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
+import { inTurnFor } from "../chat/one-by-one";
 import type { Data } from "../data";
 import {
   check,
@@ -318,15 +319,16 @@ export class Drafts {
     draft.problem = "";
     const joining = this.queue.then(async () => {
       try {
-        const item = await this.data.get(story);
-        if (item?.state !== "open") throw new NotApplied("gone");
-        const now = opened("chat", item.content) as SavedRoleplay;
-        if (!now.cast.some(({ piece }) => piece === draft.id)) {
+        await inTurnFor(this.data, story, async () => {
+          const item = await this.data.get(story);
+          if (item?.state !== "open") throw new NotApplied("gone");
+          const now = opened("chat", item.content) as SavedRoleplay;
+          if (now.cast.some(({ piece }) => piece === draft.id)) return;
           const cast = [...now.cast, { piece: draft.id, place: "stage" }];
           const content = opened("chat", { ...now, cast });
           check("chat", content);
           await this.data.save({ id: story, collection: "chat", content });
-        }
+        });
         draft.joined = story;
       } catch (error) {
         draft.problem = wordsFor(error);

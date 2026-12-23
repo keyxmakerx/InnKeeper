@@ -8,6 +8,8 @@ use super::*;
 use crate::memory::Limits;
 use crate::story::testing::{id, piece, section};
 
+mod shared;
+
 const TOM: Uuid = Uuid::from_u128(1);
 const MARA: Uuid = Uuid::from_u128(2);
 const ILSE: Uuid = Uuid::from_u128(3);
@@ -71,6 +73,7 @@ fn question() -> MapQuestion {
         maps: vec![first],
         hidden: false,
         shared_ids: HashMap::new(),
+        shared_seed: None,
         people: vec![
             person(TOM, "Tom"),
             person(MARA, "Mara Venn"),
@@ -552,6 +555,7 @@ fn ids(host: &MapQuestion) -> impl Iterator<Item = Uuid> + use<> {
 fn everything(host: &MapQuestion, personas: &[Uuid]) -> MapSent {
     MapSent {
         personas: personas.to_vec(),
+        stamps: true,
         messages: host.messages.iter().map(|one| one.id).collect(),
         unseen: Vec::new(),
     }
@@ -760,6 +764,7 @@ fn told_without(question: &MapQuestion, reader: LedgerReader, left_out: &[Uuid])
         pieces: question.pieces.clone(),
         former_names: question.former_names.clone(),
         shared_ids: HashMap::new(),
+        shared_seed: None,
     }));
     let person =
         |name: &MapName| serde_json::from_value(json!({"id": name.id, "name": name.name})).unwrap();
@@ -1137,6 +1142,7 @@ fn a_place_that_the_user_put_on_the_map_is_there_and_tells_nothing() {
     assert!(record(&question, &[TOM])[1].at.is_none());
     question.say("the mill", &[TOM], "Tom looks for her.");
     assert_eq!(mill(&question), MapKnown::Visited);
+    // By the words of the story: the user's own can say more.
     assert_eq!(record(&question, &[TOM])[1].at, Some(loose("mill")));
     assert_eq!(question.places().len(), question.view().known.len());
     // What else the user wrote in its name stays with them, on the way there too.

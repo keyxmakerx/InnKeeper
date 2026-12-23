@@ -15,20 +15,24 @@ import type { NowDoing } from "../../protocol/NowDoing";
 import type { PlayHere } from "../../protocol/PlayHere";
 import type { ReportMessage } from "../../protocol/ReportMessage";
 import type { PlayerMessage } from "../../protocol/PlayerMessage";
+import type { StoryMap } from "../../protocol/StoryMap";
 import type { StartTogether } from "../../protocol/StartTogether";
 import type { StopJoinLink } from "../../protocol/StopJoinLink";
 import type { TogetherBatch } from "../../protocol/TogetherBatch";
 import type { TogetherCast } from "../../protocol/TogetherCast";
 import type { TogetherInfo } from "../../protocol/TogetherInfo";
 import type { TogetherList } from "../../protocol/TogetherList";
+import type { TogetherMaps } from "../../protocol/TogetherMaps";
 import type { TogetherMessage } from "../../protocol/TogetherMessage";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { TogetherPage } from "../../protocol/TogetherPage";
 import type { TogetherPicture } from "../../protocol/TogetherPicture";
+import type { TogetherPlace } from "../../protocol/TogetherPlace";
 import type { TogetherPlayer } from "../../protocol/TogetherPlayer";
 import type { TogetherQuery } from "../../protocol/TogetherQuery";
 import type { TogetherStory } from "../../protocol/TogetherStory";
+import type { Whereabouts } from "../../engine/types/Whereabouts";
 import type { Data } from "../data";
 import type { together } from "../vault";
 
@@ -117,6 +121,28 @@ export interface StoryRecord {
   off: string[];
 }
 
+/** Three other kinds of the record `story`, so that the server does not learn what they
+ * are. None if nobody may have it any more. */
+export interface MapsRecord {
+  maps: TogetherMaps;
+}
+export interface MapRecord {
+  map: StoryMap;
+}
+export interface PlaceRecord {
+  place: Pictured<TogetherPlace>;
+}
+/** One more, which is there only while the host shows everyone. */
+export interface WhereRecord {
+  where: Whereabouts[];
+}
+
+/** The record of one's picture in it, and whatever else a record holds. */
+export const heldBy = (content: unknown): unknown => {
+  const { cast, story, place } = (content ?? {}) as Partial<CastRecord & StoryRecord & PlaceRecord>;
+  return cast ?? story ?? place ?? content;
+};
+
 /** A record `cast`. None if the host no longer shows them. */
 export interface CastRecord {
   cast: Pictured<TogetherCast>;
@@ -140,7 +166,9 @@ export interface NotesRecord {
   notes: TogetherNotes;
 }
 
-/** A record `ledger` for one player alone: lines that only they may know. */
+/** A record `ledger` for one player alone: lines that only they may know. Another kind of
+ * it holds a [`MapRecord`], a [`PlaceRecord`] or a [`WhereRecord`]: what they have read of
+ * the maps under an older key, which whoever came later must not get. */
 export interface SecretRecord {
   message: string;
   ledger: LedgerChange[];

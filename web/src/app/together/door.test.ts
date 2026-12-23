@@ -387,3 +387,22 @@ test("whoever asks can take it back, and nobody else can do it for them", async 
   expect(await inn.desk.knocks()).toEqual([]);
   expect(await whereAt(server, book)).toBe("gone");
 });
+
+test("a link by which somebody waits is told from one that nobody has used", async () => {
+  const inn = await openInn();
+  const { link: open } = await inn.desk.invite("for later", await inn.says());
+  const una = await inn.knock("Una");
+  const tom = await inn.knock("Tom");
+  const links = () => Object.fromEntries(inn.book.now.links.map(({ label, state }) => [label, state]));
+  const [, unas, toms] = inn.book.now.links.map(({ id }) => id);
+  expect(await inn.desk.usedLinks()).toEqual(new Set([unas, toms]));
+  expect(new Set(Object.values(links()))).toEqual(new Set(["open"]));
+
+  // Whether the host says no or somebody takes it back, that link leads nowhere now.
+  const knocks = await inn.desk.knocks();
+  await inn.desk.refuse(knocks.find(({ name }) => name === "Una")!);
+  await tom.server.refuse({ story: inn.story, player: knocks.find(({ name }) => name === "Tom")!.member.player });
+  expect(await inn.desk.usedLinks()).toEqual(new Set());
+  expect(links()).toEqual({ "for later": "open", "for Una": "used", "for Tom": "used" });
+  await expect(readInvite(una.server, open)).resolves.toBeDefined();
+});

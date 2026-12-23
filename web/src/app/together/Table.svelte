@@ -21,6 +21,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { nudges } from "../chat/nudges";
+  import { placeInWords } from "../chat/places.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
@@ -35,12 +36,23 @@
   import LedgerSeen from "./LedgerSeen.svelte";
   import NowLine from "./NowLine.svelte";
   import type { PlayerRoom } from "./room.svelte";
+  import StoryMap from "../map/Map.svelte";
+  import type { OpenVault } from "../vault";
+  import { PlayersMap } from "./walk.svelte";
   import type { Wish } from "./table.svelte";
   import WhoPlays from "./WhoPlays.svelte";
   import { MISSING, why, wroteWhat } from "./words";
 
-  type Props = { data: Data; room: PlayerRoom; /** This person's record of the story. */ place: string };
-  let { data, room, place }: Props = $props();
+  type Props = {
+    data: Data;
+    vault: OpenVault;
+    room: PlayerRoom;
+    /** This person's record of the story. */
+    place: string;
+    /** Its map lies over it. What is being written stays. */
+    map: boolean;
+  };
+  let { data, vault, room, place, map }: Props = $props();
 
   const { store, table, book } = untrack(() => room);
   // It takes nothing but what a `PlayerStore` has.
@@ -48,6 +60,7 @@
   const story = new Story(records, store.id);
   const pictures = new Pictures(records);
   const company = new Company(untrack(() => room));
+  const others = new PlayersMap(store);
   // Nobody here has said yes to a service of this person's own, so only the device itself reads.
   const aloud = untrack(
     () =>
@@ -68,6 +81,7 @@
     aloud.close();
     story.close();
     company.close();
+    others.close();
     pictures.close();
     draft = "";
   });
@@ -230,6 +244,9 @@
   {#if saved && saved.ledger.runs !== "off"}
     <IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => (keeping = true)} />
   {/if}
+  {#if saved?.map.on}
+    <IconButton icon="place" label="Map" onclick={() => (location.hash = address.seatMap(place))} />
+  {/if}
 {/snippet}
 
 {#snippet notes(id: string | null)}
@@ -296,6 +313,23 @@
   </Message>
 {/snippet}
 
+{#if map}
+  <StoryMap
+    data={records}
+    {vault}
+    story={store.id}
+    {others}
+    back={address.seat(place)}
+    ongo={mayWrite
+      ? (to) => {
+          const words = `I go to ${placeInWords(to)}.`;
+          draft = draft.trim() ? `${draft.trimEnd()}\n\n${words}` : words;
+          location.hash = address.seat(place);
+        }
+      : undefined}
+  />
+{/if}
+<div class="table" hidden={map}>
 {#await opened}
   <p class="quiet" role="status">Opening…</p>
 {:then}
@@ -395,6 +429,7 @@
     <Notice look="problem" title="This story could not be opened">Reload the page to try again.</Notice>
   </div>
 {/await}
+</div>
 
 {#snippet spoken()}
   {#if beat}<ReadAloud {aloud} line={lineOf(beat)} />{/if}
@@ -436,6 +471,9 @@
 </Dialog>
 
 <style>
+  .table:not([hidden]) {
+    display: contents;
+  }
   .quiet {
     display: grid;
     gap: 14px;

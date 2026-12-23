@@ -2,7 +2,7 @@ import { ApiError } from "../data";
 import { NotAPicture, redraw } from "../characters/pictures.svelte";
 import { VaultError } from "../vault";
 import { cleanPicture } from "../../wasm/inn_wasm";
-import type { Shown } from "./parts";
+import { heldBy, type Shown } from "./parts";
 import type { Shared } from "./shared";
 
 export type Draw = (picture: Uint8Array) => Promise<Uint8Array>;
@@ -59,7 +59,7 @@ export class Album {
     const record = await shared.idOf(seed);
     const id = await shared.idOf(`picture/${seed}/${own}`);
     const known = shared.get(record);
-    const now = known?.state === "open" ? shownIn(known.content) : null;
+    const now = known?.state === "open" ? shownIn(heldBy(known.content)) : null;
     if (now?.id === id) return now;
     const made = this.ready.get(id);
     if (made) return made;

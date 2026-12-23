@@ -4,6 +4,10 @@ import { ApiError } from "../data";
 import { type Key, RecordApi } from "../data/api";
 import type { Server } from "./parts";
 
+/** The host's story waits for a guest's portrait. On a bad connection it is tried again
+ * later. */
+const PICTURE_MS = 60_000;
+
 /** The server's routes for several people in one story. Everything passed in is
  * already locked. */
 export function togetherApi(
@@ -44,7 +48,8 @@ export function togetherApi(
       await api.put("/api/together/pictures", headers, blob);
     },
     getPicture: async (picture) => {
-      const response = await send("pictures/get", picture);
+      const limit = AbortSignal.timeout(PICTURE_MS);
+      const response = await api.send("/api/together/pictures/get", picture, limit);
       const bytes = await response.arrayBuffer().catch(() => undefined);
       if (!bytes) throw new ApiError("offline");
       return new Uint8Array(bytes);

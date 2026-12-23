@@ -4,14 +4,16 @@
 use std::collections::HashSet;
 
 use inn_engine::map::{
-    KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe, draw,
-    draw_to_change, maps_here, read_steps,
+    self, KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe,
+    draw, draw_to_change, maps_here, read_steps,
 };
-use inn_protocol::{MapHome, MapPlace, MapSettings, StoryMap, first_map};
+use inn_protocol::{
+    MapHome, MapPlace, MapSettings, StoryMap, TogetherMaps, TogetherPlace, first_map,
+};
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::engine::{Answer, read, write};
+use crate::engine::{Answer, failed, read, write};
 
 #[wasm_bindgen(js_name = firstMap)]
 pub fn first(story: &str) -> Answer {
@@ -27,6 +29,39 @@ pub fn story_map(question: &str) -> Answer {
 pub fn whereabouts(question: &str, sent: &str) -> Answer {
     let sent: MapSent = read(sent)?;
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
+}
+
+/// The ids in these maps that need a new one in a shared story.
+#[wasm_bindgen(js_name = mapIds)]
+pub fn map_ids(story: &str, maps: &str) -> Answer {
+    write(&map::map_ids(read(story)?, &read::<Vec<StoryMap>>(maps)?))
+}
+
+/// `shared` is the id of the shared story.
+#[wasm_bindgen(js_name = sharedMaps)]
+pub fn shared_maps(question: &str, sent: &str, shared: &str) -> Answer {
+    let sent: MapSent = read(sent)?;
+    write(&read::<MapQuestion>(question)?.shared(&sent, read(shared)?))
+}
+
+#[wasm_bindgen(js_name = viewMap)]
+pub fn view_map(map: &str) -> Answer {
+    write(&map::view_map(read(map)?).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = viewMapSettings)]
+pub fn view_map_settings(given: &str) -> Answer {
+    write(&map::view_map_settings(read::<TogetherMaps>(given)?))
+}
+
+#[wasm_bindgen(js_name = viewWhereabouts)]
+pub fn view_whereabouts(given: &str) -> Answer {
+    write(&map::view_whereabouts(read(given)?).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = viewPlace)]
+pub fn view_place(given: &str) -> Answer {
+    write(&map::view_place(&read::<TogetherPlace>(given)?).map_err(failed)?)
 }
 
 #[wasm_bindgen(js_name = isSamePlace)]
