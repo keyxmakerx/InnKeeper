@@ -109,10 +109,12 @@ pub(super) async fn run(
         match made {
             None => {}
             Some(Ok((picture, place))) => {
+                state.relay.troubles.over(chosen.service_id);
                 let _ = timeout(SENDING, send(&sender, picture)).await;
                 drop(place);
             }
             Some(Err(code)) => {
+                state.relay.troubles.failed(chosen.service_id, code);
                 // That a description broke content rules is a fact about it.
                 if code != RelayErrorCode::Refused {
                     tracing::warn!(service = %chosen.service_id, ?code, "an AI service failed");

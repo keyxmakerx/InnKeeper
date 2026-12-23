@@ -91,7 +91,7 @@ export function whenIs(time: number, now = Date.now()): string {
 export const clockAt = (at: Date) =>
   at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-const dayAndMonth = (at: Date, timeZone?: string) =>
+export const dayAndMonth = (at: Date, timeZone?: string) =>
   at.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(timeZone && { timeZone }) });
 
 /** Whole calendar days, also where a day of the clock change has 23 hours. */

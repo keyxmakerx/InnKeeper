@@ -33,7 +33,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
 import type { Tuning } from "../../protocol/Tuning";
-import { AiError, decide, explain, type Problem, stream } from "../ai";
+import { AiError, askAgain, checkWorks, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
@@ -625,6 +625,7 @@ export class Playing {
 
   private run(stretch: Stretch, task?: Task): void {
     this.stretch = stretch;
+    askAgain();
     this.makeWay();
     stretch.failed = [];
     this.ledger.news = [];
@@ -919,6 +920,7 @@ export class Playing {
     const signal = AbortSignal.any([stretch.signal, late.signal]);
     const chat = { messages, params: { max_tokens: MOST_PICKED }, isBackground: true };
     try {
+      checkWorks(model.target);
       let answer = "";
       for await (const event of this.stream(model.target, chat, this.readers, signal)) {
         if (event.type === "delta") answer += event.text;
@@ -945,7 +947,7 @@ export class Playing {
     this.waiting = stretch;
     if (error instanceof AiError) {
       const { problem, detail } = error;
-      this.failure = { task, problem, detail, why: explain(problem) };
+      this.failure = { task, problem, detail, why: explain(error) };
     } else if (error instanceof Unwritten || error instanceof NoPersona) {
       const why = error instanceof Unwritten ? error.why : "persona";
       this.failure = { task, problem: why, detail: null, why: UNWRITTEN[why] };

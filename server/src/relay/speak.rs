@@ -87,7 +87,11 @@ pub(super) async fn run(
         }
         drop(turn);
         let Some(said) = said else { return };
+        if said.is_ok() {
+            state.relay.troubles.over(chosen.service_id);
+        }
         let said = said.map_err(|(code, _)| {
+            state.relay.troubles.failed(chosen.service_id, code);
             // That a text broke content rules is a fact about it.
             if code != RelayErrorCode::Refused {
                 tracing::warn!(service = %chosen.service_id, ?code, "an AI service failed");

@@ -215,6 +215,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
             context_tokens: Some(8192),
             explicit_allowed: true,
             accepts: shown.accepts.clone(),
+            starts_as: Vec::new(),
         }]
     );
     let body = std::str::from_utf8(&body).unwrap();
@@ -275,7 +276,7 @@ async fn a_refusal_shows_nothing_of_the_admin_s_account() {
             429,
             "Organization org-9 has $0.13 left",
             "insufficient_quota",
-            RelayErrorCode::ServiceFailed,
+            RelayErrorCode::OutOfCredit,
         ),
         (
             502,

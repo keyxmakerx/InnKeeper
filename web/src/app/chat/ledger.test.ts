@@ -5,7 +5,8 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
-import { AiError } from "../ai";
+import { AiError, askAgain } from "../ai";
+import { failed } from "../ai/spent";
 import { YOU } from "./ledger.svelte";
 import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
@@ -82,6 +83,17 @@ test("a failure stops nothing, and switched off it asks nothing", async () => {
   await say(inn, "Anyone?");
   expect(inn.read).toHaveLength(before);
   expect(inn.playing.ledger.on).toBe(false);
+});
+
+test("a model that wants money is left alone until somebody writes", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  const { ledger } = inn.playing;
+  failed(inn.model.target, new AiError("out_of_credit"));
+  await ledger.read();
+  expect(inn.read).toEqual([]);
+  await say(inn, "Hello.");
+  expect(inn.read.length).toBeGreaterThan(0);
+  askAgain();
 });
 
 test("a service that was not allowed is not sent the story", async () => {
