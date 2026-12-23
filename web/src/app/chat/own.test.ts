@@ -295,6 +295,35 @@ test("what the person hid stays hidden when they go back, and when the message i
   expect(given.sections.every(({ reader }) => reader === "nobody")).toBe(true);
 });
 
+test.each([1, 2])("a deletion that broke off after %i removals leaves no version behind", async (count) => {
+  const { story, playing, store, readers } = await hidden();
+  const last = story.branch.at(-1)!;
+  // The story goes another way, so the message goes with the one it followed.
+  await story.rewind(story.branch.at(-2)!.after);
+  playing.draft = "Is there soup?";
+  await playing.send(undefined);
+  const find = () => story.branch.find(({ text }) => text === "Is there soup?");
+  await vi.waitFor(() => expect(find()).toBeDefined());
+  playing.stop();
+  const own = () => JSON.stringify([...store.items.values()].filter(({ collection }) => collection === "own"));
+  expect(own()).toContain("the Bold");
+
+  const soup = find()!;
+  const { remove } = store;
+  let left = count;
+  store.remove = async (id) => {
+    if (left-- <= 0) throw new Error("offline");
+    return remove(id);
+  };
+  expect(await story.delete(soup)).toBe(false);
+  expect(readers()).toEqual(new Set(["nobody"]));
+  store.remove = remove;
+  expect(await story.delete(soup)).toBe(true);
+  expect(store.items.has(last.id)).toBe(false);
+  expect(own()).not.toContain("the Bold");
+  expect(readers()).toEqual(new Set(["nobody"]));
+});
+
 test.each(["is missing", "does not open"])("no AI is asked while a message that a change rests on %s", async (how) => {
   const inn = await hidden(["Sit down."]);
   const { story, playing, store, data } = inn;
