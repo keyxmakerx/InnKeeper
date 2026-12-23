@@ -114,6 +114,8 @@ const PASSAGES_HEADING: &str = "# Earlier in the story, word for word
 From old messages, the oldest first. Where two differ, the later one holds now.";
 const SCENARIO: &str = "# Scenario";
 const OPENING: &str = "[The roleplay begins.]";
+/// How the note for a suggestion ends.
+const NO_NAME: &str = "Do not put a name in front.";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
@@ -1767,14 +1769,15 @@ impl Build<'_> {
             1 => "one sentence".to_owned(),
             many => format!("about {many} sentences"),
         };
+        // Tried with free models: with other words, more of the draft got lost.
         let what = match draft {
             Some(draft) => format!(
-                "The person has noted this for {name}'s next message:\n{}\nWrite it out as the whole message, as {name} only. Keep all that it says, and add nothing that changes it.",
+                "A draft of {name}'s next message:\n{}\nWrite the finished message from this draft, as {name} only. All that the draft says or does has to be in it, and nothing that goes against it.",
                 unmarked(draft)
             ),
             None => format!("Write {name}'s next message, as {name} only."),
         };
-        format!("[{what} Make it {length}. Do not put a name in front.]")
+        format!("[{what} Make it {length}. {NO_NAME}]")
     }
 
     fn examples(&self, budget: usize) -> String {
@@ -1982,21 +1985,50 @@ fn first_line(text: &str) -> &str {
 }
 
 /// Cleans up a finished reply of one voice among several. Some models put their own name in
-/// front, set all of it in brackets like our notes, or go on to write someone else's
-/// reply.
+/// front, set all of it in brackets like our notes, repeat such a note, or go on to
+/// write someone else's reply.
 pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
-    let reply = unwrapped(reply.trim());
+    let reply = unwrapped(without_notes(reply, speaker));
     let own = without_label(reply, speaker).unwrap_or(reply);
+    let own = without_notes(own, speaker);
     let begins = |line: &str| {
         others
             .iter()
             .any(|name| without_label(line, name).is_some())
+            || without_notes(line, speaker).len() < line.trim().len()
     };
     let end = own
         .match_indices('\n')
         .find(|(at, _)| begins(&own[at + 1..]))
         .map_or(own.len(), |(at, _)| at);
     own[..end].trim().to_owned()
+}
+
+/// Without the notes of ours that a small model says again before it begins: that the
+/// roleplay begins, and what a suggestion was asked for with.
+fn without_notes<'a>(reply: &'a str, speaker: &str) -> &'a str {
+    let name = plain_name(speaker);
+    let asked = [
+        format!("[Write {name}'s next message, as "),
+        format!("[A draft of {name}'s next message:"),
+    ];
+    let bare = OPENING.trim_matches(['[', ']']);
+    let mut rest = reply.trim();
+    loop {
+        let after = if let Some(after) = rest.strip_prefix(OPENING) {
+            after
+        } else if first_line(rest).trim() == bare {
+            &rest[first_line(rest).len()..]
+        } else if asked.iter().any(|note| rest.starts_with(note.as_str())) {
+            let end = format!("{NO_NAME}]");
+            let end = rest.find(&end).map(|at| at + end.len());
+            // One that breaks off is all there is of its paragraph.
+            &rest[end.or(rest.find("\n\n")).unwrap_or(rest.len())..]
+        } else {
+            return rest;
+        };
+        rest = after.trim_start();
+    }
 }
 
 /// Without one pair of square brackets around all of it. Words out of character
@@ -2165,7 +2197,7 @@ mod tests {
 
         scene.draft = Some(" yes, two sugars ".into());
         let sent = all(&suggest(&scene, 1000).unwrap());
-        assert!(sent.contains("next message:\nyes, two sugars\nWrite it out"));
+        assert!(sent.contains("next message:\nyes, two sugars\nWrite the finished"));
 
         // Before anything was said, and with a narrator who writes everyone.
         scene.branch.clear();
@@ -2744,6 +2776,37 @@ mod tests {
             ("[]", ""),
         ] {
             assert_eq!(tidy_reply(reply, "Tam", &[]), tidy);
+        }
+    }
+
+    #[test]
+    fn a_reply_loses_our_notes_that_it_repeats() {
+        let asked = "[Write Tam's next message, as Tam only. Make it one sentence. Do not put a name in front.]";
+        let draft = "[A draft of Tam's next message:\nnod [once]\n\nleave\nWrite the finished message from this draft, as Tam only. Do not put a name in front.]";
+        for (reply, tidy) in [
+            ("[The roleplay begins.]\n\nI nod.".to_owned(), "I nod."),
+            ("The roleplay begins.".into(), ""),
+            ("The roleplay begins.\nI nod.".into(), "I nod."),
+            ("Tam: [The roleplay begins.] I nod.".into(), "I nod."),
+            (
+                format!("[The roleplay begins.]\n{asked}\nTam: I nod."),
+                "I nod.",
+            ),
+            (format!("{draft}\n\nI nod."), "I nod."),
+            (format!("I nod.\n\n{asked}"), "I nod."),
+            (asked.into(), ""),
+            ("[Write Tam's next message, as Tam only. Make".into(), ""),
+            // The story may say so itself.
+            (
+                "The roleplay begins. I nod.".into(),
+                "The roleplay begins. I nod.",
+            ),
+            (
+                "[Tam nods.] Write Tam's name.".into(),
+                "[Tam nods.] Write Tam's name.",
+            ),
+        ] {
+            assert_eq!(tidy_reply(&reply, "Tam", &[]), tidy, "{reply}");
         }
     }
 
