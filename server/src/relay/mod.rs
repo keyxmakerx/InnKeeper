@@ -40,7 +40,8 @@ use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::{
-    AppState, answers::Answers, auth::CurrentUser, error::ApiError, input::Input, uploads::Upload,
+    AppState, answers::Answers, auth::vaults::Unlocked, error::ApiError, input::Input,
+    uploads::Upload,
 };
 pub use decide::time_director;
 use troubles::Troubles;
@@ -135,17 +136,17 @@ pub fn api() -> Router<AppState> {
 }
 
 async fn models(
-    _: CurrentUser,
+    _: Unlocked,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OfferedModel>>, ApiError> {
     Ok(Json(services::offered(&state.db, &state.secret).await?))
 }
 
 async fn own_usage(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
 ) -> Result<Json<OwnUse>, ApiError> {
-    Ok(Json(usage::own(&state.db, user.id).await?))
+    Ok(Json(usage::own(&state.db, session.user).await?))
 }
 
 /// Counts the request and reads what the user sends. In this order, so that
@@ -161,45 +162,45 @@ async fn receive(
 }
 
 async fn decide(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<Decided>, ApiError> {
-    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
-    Ok(Json(decide::run(state, user.id, turn, upload).await?))
+    let (turn, upload) = receive(&state.relay.limits, session.user, &state, request).await?;
+    Ok(Json(decide::run(state, session.user, turn, upload).await?))
 }
 
 /// See [`SpeakRequest`](inn_protocol::SpeakRequest) for the answer.
 async fn speak(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
     answers: Answers,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, upload) = receive(&state.relay.speech_limits, user.id, &state, request).await?;
-    speak::run(state, user.id, turn, upload, answers).await
+    let (turn, upload) = receive(&state.relay.speech_limits, session.user, &state, request).await?;
+    speak::run(state, session.user, turn, upload, answers).await
 }
 
 async fn voices(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
     Input(request): Input<VoicesRequest>,
 ) -> Result<Json<Voices>, ApiError> {
-    let _turn = state.relay.limits.start(user.id)?;
+    let _turn = state.relay.limits.start(session.user)?;
     Ok(Json(speak::voices(&state, request).await?))
 }
 
 /// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
 /// stream has begun, problems arrive as its last event.
 async fn chat(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
+    let (turn, upload) = receive(&state.relay.limits, session.user, &state, request).await?;
     let body = upload.body.clone();
     let request = apart(move || read(&body)).await??;
-    usage::check_allowance(&state.db, user.id).await?;
+    usage::check_allowance(&state.db, session.user).await?;
     let chosen = services::for_model(
         &state.db,
         &state.secret,
@@ -228,19 +229,26 @@ async fn chat(
     // The task ends when the browser hangs up, which drops the receiver.
     let (sender, receiver) = mpsc::channel(4);
     tokio::spawn(stream::run(
-        state, user.id, turn, service_id, service, call, sender,
+        state,
+        session.user,
+        turn,
+        service_id,
+        service,
+        call,
+        sender,
     ));
     Ok(streamed("text/event-stream", receiver))
 }
 
 /// See [`PictureRequest`](inn_protocol::PictureRequest) for the answer.
 async fn picture(
-    user: CurrentUser,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, upload) = receive(&state.relay.picture_limits, user.id, &state, request).await?;
-    let frames = pictures::run(state, user.id, turn, upload).await?;
+    let (turn, upload) =
+        receive(&state.relay.picture_limits, session.user, &state, request).await?;
+    let frames = pictures::run(state, session.user, turn, upload).await?;
     // Whatever a service sent, no browser may open it as a page of ours.
     Ok(streamed("application/octet-stream", frames))
 }

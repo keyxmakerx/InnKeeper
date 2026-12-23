@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     AppState,
     answers::Answers,
-    auth::CurrentUser,
+    auth::{CurrentUser, vaults::Unlocked},
     error::ApiError,
     input::{Input, fixed_bytes},
     records::is_padded_length,
@@ -67,7 +67,7 @@ impl FromRequestParts<AppState> for Sender {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let user = Unlocked::from_request_parts(parts, state).await?.user();
         Ok(Self::new(state, user))
     }
 }

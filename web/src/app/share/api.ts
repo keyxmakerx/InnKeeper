@@ -3,11 +3,12 @@ import type { OpenShare } from "../../protocol/OpenShare";
 import type { ShareDone } from "../../protocol/ShareDone";
 import type { ShareInfo } from "../../protocol/ShareInfo";
 import type { StopShare } from "../../protocol/StopShare";
+import { fetchShown } from "../account/shown";
 import { ApiError } from "../data";
 
 /** The calls about private shares. The server never gets a link's secret, except in a report. */
 export class ShareApi {
-  constructor(private readonly fetch: typeof globalThis.fetch = (...all) => globalThis.fetch(...all)) {}
+  constructor(private readonly fetch: typeof globalThis.fetch = fetchShown) {}
 
   /** `conflict` if this very copy was shared before. Seal it again. */
   async make(findHash: string, blob: Uint8Array<ArrayBuffer>): Promise<ShareInfo> {

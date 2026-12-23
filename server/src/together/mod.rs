@@ -37,7 +37,10 @@ use uuid::Uuid;
 use crate::{
     AppState,
     answers::Answers,
-    auth::sessions::{CurrentSession, in_background},
+    auth::{
+        sessions::{CurrentSession, in_background},
+        vaults::Unlocked,
+    },
     error::ApiError,
     input::Input,
     records::{MAX_PICTURE, MAX_RECORD, check_sealed, id, is_padded_length},
@@ -119,7 +122,7 @@ impl FromRequestParts<AppState> for Visitor {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let session = CurrentSession::from_request_parts(parts, state).await?;
+        let Unlocked(session) = Unlocked::from_request_parts(parts, state).await?;
         Ok(Self {
             db: state.db.clone(),
             rooms: state.rooms.clone(),
