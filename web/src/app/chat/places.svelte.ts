@@ -5,7 +5,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Data } from "../data";
-import { MapPage } from "../map/page.svelte";
+import { type MapOthers, MapPage } from "../map/page.svelte";
 import type { StoryMemory } from "../memory/memory.svelte";
 import type { StoryLedger } from "./ledger.svelte";
 import { speakerId, type Story } from "./story.svelte";
@@ -49,6 +49,8 @@ interface Options {
   story: Story;
   memory: StoryMemory;
   ledger: () => StoryLedger;
+  /** While several people play the story. */
+  others?: () => MapOthers | undefined;
   /** Whether others are playing in it too. */
   isShared: () => boolean;
 }
@@ -84,7 +86,7 @@ export class StoryPlaces {
   constructor(private readonly options: Options) {
     const { data, id, story, memory } = options;
     this.story = story;
-    this.map = new MapPage(data, id, { story, memory });
+    this.map = new MapPage(data, id, { story, memory }, options.others);
   }
 
   async open(): Promise<void> {

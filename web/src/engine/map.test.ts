@@ -68,7 +68,7 @@ test("the page gets only what the persona knows, and the editor may ask for all"
 
 test("the host's record of who is where holds places and no text", () => {
   const shared_ids = Object.fromEntries([1, 2, 3, 10, 20].map((n) => [id(n), id(n + 500)]));
-  const sent = { personas: [SAM], messages: [id(20)], unseen: [] };
+  const sent = { personas: [SAM], messages: [id(20)], unseen: [], stamps: true };
   const all = whereabouts(question({ shared_ids }), sent);
   expect(all.find((one) => one.who === id(503))?.at).toBe(`piece:${id(510)}`);
   expect(JSON.stringify(all)).not.toContain("evening");

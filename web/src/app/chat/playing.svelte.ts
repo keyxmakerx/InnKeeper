@@ -39,6 +39,7 @@ import type { Tuning } from "../../protocol/Tuning";
 import { AiError, askAgain, checkWorks, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
+import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
@@ -89,6 +90,8 @@ export interface PlayingOptions {
   waits?: () => boolean;
   /** Whom other people in the story have met. An answer to them tells of nobody else. */
   met?: () => readonly string[];
+  /** What the map of a story with other people needs. */
+  mapOthers?: () => MapOthers | undefined;
 }
 
 /** A push for one reply: one of ours, or one in the user's own words. */
@@ -292,6 +295,7 @@ export class Playing {
     this.ledger = new StoryLedger({
       ...beside,
       maps: () => this.maps.all,
+      ...(options.mapOthers && { others: options.mapOthers }),
       onsetout: (headings) => this.places.setOut(headings),
     });
     const writing = () => this.writing !== undefined;
@@ -299,7 +303,8 @@ export class Playing {
     const { data, id } = options;
     const { story, memory } = this;
     const isShared = () => options.isShared();
-    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger, isShared });
+    const others = options.mapOthers;
+    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger, isShared, ...(others && { others }) });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,

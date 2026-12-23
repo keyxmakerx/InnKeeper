@@ -23,6 +23,7 @@
   /** Counts how often it was opened, so that an earlier time changes nothing any more. */
   let times = 0;
   let known: string | undefined;
+  const SEALED = "sealed";
 
   function close() {
     times++;
@@ -42,6 +43,7 @@
       book = await sharedAs(data, story);
     } catch (error) {
       if (isGone()) return;
+      known = SEALED;
       noKeys = error instanceof NoKeys;
       problem = why(error);
       return;
@@ -76,8 +78,9 @@
   // without knowing who has agreed to what.
   const forget = untrack(() => data).subscribe(async (changes) => {
     if (!changes.some(({ collection }) => collection === "together")) return;
-    const book = await sharedAs(data, story).catch(() => null);
-    if (book?.id !== known) opening = open();
+    // One that does not open is not the same as none.
+    const now = await sharedAs(data, story).then((book) => book?.id, () => SEALED);
+    if (now !== known) opening = open();
   });
   onDestroy(() => {
     forget();

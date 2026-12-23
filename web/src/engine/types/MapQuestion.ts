@@ -66,4 +66,9 @@ told?: Array<Whereabouts> | null,
  * For the host of a shared story: the shared ids of people, messages and places. How
  * long somebody stays is drawn from ids, and all browsers must draw the same.
  */
-shared_ids?: { [key in string]: string }, };
+shared_ids?: { [key in string]: string }, 
+/**
+ * Goes with them: the random number of the shared story. The own one still says
+ * where places lie, so that nothing moves when the story is opened to others.
+ */
+shared_seed?: number | null, };

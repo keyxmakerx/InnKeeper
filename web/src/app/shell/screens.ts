@@ -9,8 +9,8 @@ import type { OpenVault } from "../vault";
 import Change from "../characters/collection/Change.svelte";
 import Collection from "../characters/collection/Collection.svelte";
 import Likes from "../characters/likes/Likes.svelte";
+import MapOwn from "../together/MapOwn.svelte";
 import Bring from "../files/Bring.svelte";
-import Map from "../map/Map.svelte";
 import Library from "../library/Library.svelte";
 import Followed from "../share/Followed.svelte";
 import Send from "../share/Send.svelte";
@@ -71,7 +71,7 @@ interface Screens {
   /** A story of somebody else's: waiting to be let in, and what is left at the end. */
   joined?: Component<Inside & { place: string }>;
   /** Playing one of those. Fills the window. */
-  seat?: Component<Inside & { place: string }>;
+  seat?: Component<Inside & { place: string; map?: boolean }>;
   /** Those stories, on the start page. Shows nothing while there are none. */
   joinedStories?: Component<Inside>;
   /** What people on this server publish for each other. */
@@ -92,7 +92,7 @@ export const screens: Screens = {
   collection: Collection,
   followed: Followed,
   library: Library,
-  map: Map,
+  map: MapOwn,
   services: Services,
   share: Send,
   together: Invite,

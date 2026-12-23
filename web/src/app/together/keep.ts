@@ -43,6 +43,8 @@ export async function keepCopy(
   // Nobody else is in it any more. An AI may play the others once the user says so.
   let told = renamed(shown);
   told = { ...told, personas: told.personas.map((one) => (one.id === told.playing ? one : { ...one, kind: "left" })) };
+  // Its map draws itself anew from where they were. The places on the host's stay there.
+  told = { ...told, books: [], map: { on: told.map.on, seed: told.map.seed, everyone: false, homes: [] } };
   for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "stands_by");
   const start = Date.now() - messages.length;
   const kept: Kept[] = [

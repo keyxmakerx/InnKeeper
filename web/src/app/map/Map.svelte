@@ -32,20 +32,26 @@
   import { again, freshName, type Making, toStore } from "./own/making";
   import Own from "./own/Own.svelte";
   import PaintWhere from "./PaintWhere.svelte";
-  import { MapPage } from "./page.svelte";
+  import { type MapOthers, MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
   import UsualPlace from "./UsualPlace.svelte";
 
-  type Props = Inside & {
+  type Props = Omit<Inside, "account"> & {
     story: string;
     /** Whoever came from the story's page goes back there. */
-    from?: "write";
+    from?: "write" | undefined;
+    /** While several people play it. */
+    others?: MapOthers | undefined;
+    /** Where one came from, if it is not the user's own story. */
+    back?: string;
+    /** Puts it in the message box of whoever plays along. */
+    ongo?: ((place: string) => void) | undefined;
   };
-  let { data, story: id, from }: Props = $props();
+  let { data, story: id, from, others, back = address.play(id), ongo }: Props = $props();
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
-  const page = new MapPage(data, id);
+  const page = new MapPage(data, id, undefined, () => others);
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
@@ -227,9 +233,10 @@
   /** The map that this one lies in. */
   const outer = $derived(page.trail.at(-2));
   const subtitle = $derived.by(() => {
-    const line = page.showHidden
+    const known = page.showHidden
       ? "with hidden places"
       : `as ${story.persona?.name || "your character"} knows it`;
+    const line = maps.settings?.everyone && others ? `${known}. All of you see where everyone is` : known;
     return outer ? line : line[0]!.toUpperCase() + line.slice(1);
   });
 
@@ -390,12 +397,12 @@
     <div><Button look="main" href={address.start}>Your stories</Button></div>
   </div>
 {:else}
-  <div class={["page", { helped: !opener.away }]}>
+  <div class={["page", { helped: !opener.away && !others?.guest }]}>
     <header>
       {#if from}
         <a href={address.write(id)} aria-label="Back to the story’s page"><Icon name="back" size={20} /></a>
       {:else}
-      <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
+        <a href={back} aria-label="Back to the story"><Icon name="back" size={20} /></a>
       {/if}
       <div class="title">
         <h1>{maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
@@ -421,7 +428,7 @@
       {/if}
     </header>
     <div class="notices">
-      <SyncNotice {data} {problem} />
+      {#if !others?.guest}<SyncNotice {data} {problem} />{/if}
       {#if maps.failed}
         <Notice look="problem" title="Your last change is only on this page">
           <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
@@ -448,19 +455,23 @@
 
     {#if !maps.settings.on}
       <div class="none">
-        <Empty icon="place" title="This story has no map." line="It was turned off. Nothing on it is lost.">
-          <Button look="main" onclick={() => page.turn(true)}>Turn the map on</Button>
-        </Empty>
+        {#if others?.guest}
+          <Empty icon="place" title="This story has no map." line="Whoever began the story can turn it on." />
+        {:else}
+          <Empty icon="place" title="This story has no map." line="It was turned off. Nothing on it is lost.">
+            <Button look="main" onclick={() => page.turn(true)}>Turn the map on</Button>
+          </Empty>
+        {/if}
       </div>
     {:else if !ground.spots.length && !maps.changing && !maps.atlas.maps.length}
       <div class="none">
         <Empty
           icon="place"
           title="No place is known yet."
-          line="The map draws itself as the story goes from place to place. You can also begin it yourself."
+          line="The map draws itself as the story goes from place to place.{others?.guest ? '' : ' You can also begin it yourself.'}"
         >
           {#if maps.canChange}<Button look="main" icon="edit" onclick={begin}>Begin the map</Button>{/if}
-          <Button href={address.write(id)}>Add a place to the story</Button>
+          {#if !others?.guest}<Button href={address.write(id)}>Add a place to the story</Button>{/if}
         </Empty>
       </div>
     {:else}
@@ -495,13 +506,16 @@
             onkeep={maps.canChange ? makePiece : undefined}
             {homes}
             onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
-            ongo={maps.changing
+            ongo={maps.changing || (others?.guest && !ongo)
               ? undefined
               : ({ name }) => {
+                  if (ongo) return ongo(name);
                   journey.begin(id, name);
                   location.hash = address.play(id);
                 }}
-            onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
+            onwrite={others?.guest
+              ? undefined
+              : (place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}
               {const offered = $derived(actions(id))}

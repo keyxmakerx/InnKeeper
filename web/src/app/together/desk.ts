@@ -204,6 +204,8 @@ export class Desk {
       }
       await this.markLink(link, "used");
       await shared.refresh();
+      const first = since === "from here on" ? shared.vault : shared.keys[0]!.vault;
+      await book.change((now) => ({ ...now, people: now.people.map((one) => (one.player === player ? { ...one, since: first } : one)) }));
     });
   }
 

@@ -1197,6 +1197,14 @@ joins by a link that works once and plays a persona of their own.
   browser. What players write never counts as an instruction to an AI.
 - **Covered.** What happened without one's persona is covered until one opens it.
   That is for suspense and is no lock, because everybody has the key.
+- **The map.** The host's browser works out what goes: only places that somebody's
+  persona has heard of, of a hidden one the name alone, and never the host's own
+  signs, notes or pictures under a map, or where somebody usually is. Each
+  player's browser then shows what their own persona knows, by the same
+  `story_map` as in any other story. Where everybody is goes along only while the
+  host has "Show everyone" on. Whoever comes in "from here on" gets no place that
+  only earlier messages tell of: under a key goes what follows from the messages
+  under it, and the others get the rest alone. Only the host changes the map.
 - **Reports.** A player can hand single messages to the admin, each with a key
   that opens only this one. Browsers and the server read a message with the same
   function, `read_message`, so nothing can show that a report would not.

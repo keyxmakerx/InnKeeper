@@ -361,7 +361,7 @@ impl MapPlace {
         Self::Loose(words.join(" ").to_lowercase().into())
     }
 
-    fn check(&self) -> Checked {
+    pub fn check(&self) -> Checked {
         match self {
             Self::Loose(name) if !is_line(name.expose(), 1, MAP_LIMITS.name as usize) => {
                 Err(StoryProblem::Hidden { part: PART })

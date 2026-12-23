@@ -23,4 +23,4 @@ former_names?: Array<MapName>,
 /**
  * As in [`MapQuestion::shared_ids`].
  */
-shared_ids?: { [key in string]: string }, };
+shared_ids?: { [key in string]: string }, shared_seed?: number | null, };

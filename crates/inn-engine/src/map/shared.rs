@@ -1,0 +1,761 @@
+//! The maps of a story that several people play: what of them leaves the host's
+//! browser, and what a player's browser makes of it.
+//!
+//! It holds what the personas together know, worked out from the messages that the
+//! players have. Each player's browser then asks [`MapQuestion::view`] what their own
+//! persona knows, as the host's does. So a player's device can hold what another
+//! persona has seen, like the covered messages, and never what only the host knows.
+//!
+//! Something of a map goes along only if it shows on the drawing for one of the
+//! personas. As in `story/together.rs`, the types are taken apart field by field, all
+//! ids are new, and what has no new id stays behind.
+
+use std::hash::Hash;
+
+use inn_protocol::{
+    LedgerChange, LedgerNotes, LedgerSettings, LedgerValue, MapCalled, MapFloor, MapMade, MapMix,
+    MapOwnThing, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind, MapUsual,
+    MapWay, MapWithin, MessageStamp, Private, STORY_LIMITS, Stamp, StoryPart, StoryProblem,
+    TogetherMaps, TogetherPlace, check_shared_map, seen,
+};
+
+use super::*;
+use crate::ledger::{open_notes, open_starts};
+use crate::story::{new_piece, open_sections, shown_section};
+
+/// What the players get of the maps.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct SharedMaps {
+    pub settings: TogetherMaps,
+    pub maps: Vec<StoryMap>,
+    pub places: Vec<SharedPlace>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct SharedPlace {
+    /// The piece, by the host's id. Not to be sent.
+    pub of: Uuid,
+    pub place: TogetherPlace,
+}
+
+private_debug!(SharedMaps, SharedPlace);
+
+/// Every id in these maps that needs a new one. Not of the first map, which gets the
+/// one that belongs to the shared story, nor of markers, which stay.
+pub fn map_ids(story: Uuid, maps: &[StoryMap]) -> Vec<Uuid> {
+    let mut ids: Vec<Uuid> = Vec::new();
+    for map in maps {
+        ids.extend((map.id != first_map(story)).then_some(map.id));
+        ids.extend(map.floors.iter().map(|one| one.id));
+        ids.extend(map.stairs.iter().map(|one| one.id));
+        ids.extend(map.shapes.iter().map(|one| one.id));
+        ids.extend(map.things.iter().map(|one| one.id));
+        ids.extend(map.sown.iter().map(|one| one.id));
+        ids.extend(map.own.iter().map(|one| one.id));
+    }
+    // The floor that a map begins with is the same in every story.
+    ids.retain(|id| !id.is_nil());
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// In the words that the players get.
+fn as_sent(change: LedgerChange) -> LedgerChange {
+    let now = change.now.map(|now| match now {
+        LedgerValue::Words(words) => LedgerValue::Words(seen(&words)),
+        LedgerValue::Number(_) | LedgerValue::Step(_) => now,
+    });
+    LedgerChange { now, ..change }
+}
+
+fn made_seen(made: &MapMade) -> MapMade {
+    let mut made = made.clone();
+    match &mut made {
+        MapMade::Form { form, colours, .. } => {
+            *form = seen(form);
+            *colours = usual_seen(colours);
+        }
+        MapMade::Solids(solids) => {
+            for solid in solids {
+                solid.colour = seen(&solid.colour);
+            }
+        }
+        MapMade::Outline { colour, .. } => *colour = seen(colour),
+        MapMade::Picture(_) => {}
+    }
+    made
+}
+
+fn usual_seen(all: &[MapUsual]) -> Vec<MapUsual> {
+    let shown = all.iter().map(|MapUsual { part, word }| MapUsual {
+        part: seen(part),
+        word: seen(word),
+    });
+    shown.collect()
+}
+
+/// Two places of the host's can be one in the words of the story. The first counts.
+fn once<T, K: Eq + Hash>(all: impl Iterator<Item = T>, key: impl Fn(&T) -> K) -> Vec<T> {
+    let mut before = HashSet::new();
+    all.filter(|one| before.insert(key(one))).collect()
+}
+
+impl MapQuestion {
+    /// The story as the players have it, without any secret line: one can name a place
+    /// that nobody has spoken of.
+    pub(super) fn sent_ledger(&self, sent: &MapSent) -> Ledger {
+        let settings = LedgerSettings {
+            starts: open_starts(&[], &self.ledger),
+            ..self.ledger.clone()
+        };
+        let notes = open_notes(&self.messages, &self.ledger);
+        let all: Vec<SavedMessage> = self
+            .messages
+            .iter()
+            .zip(notes)
+            .filter(|(one, _)| self.shared_ids.contains_key(&one.id))
+            .filter(|(one, _)| sent.messages.contains(&one.id))
+            .map(|(one, ledger)| SavedMessage {
+                ledger: LedgerNotes {
+                    changes: ledger.changes.into_iter().map(as_sent).collect(),
+                    ..ledger
+                },
+                stamp: one.stamp.clone().filter(|_| sent.stamps).map(|one| {
+                    let Stamp { time, place } = one.stamp;
+                    let (time, place) = (seen(&time), seen(&place));
+                    MessageStamp {
+                        stamp: Stamp { time, place },
+                        ..one
+                    }
+                }),
+                ..one.clone()
+            })
+            .collect();
+        let mut ledger = Ledger::new(settings);
+        ledger.set_chat(0, all.iter().map(Into::into).collect());
+        ledger
+    }
+
+    /// What a place is called in the shared story. One without a piece goes by the words
+    /// of the story, because the host may have given it a name that says more.
+    pub(super) fn shared_place(&self, found: &Found) -> Option<MapPlace> {
+        match &found.id {
+            MapPlace::Piece(id) => self.shared_ids.get(id).copied().map(MapPlace::Piece),
+            MapPlace::Loose(_) => Some(MapPlace::loose(&bare(main_part(&found.words)))),
+        }
+    }
+
+    /// What the players get of the maps. `story` is the id of the shared one. The
+    /// question needs `shared_ids`, also for all of [`map_ids`] and for the pictures of
+    /// places, and `shared_seed`.
+    pub fn shared(&self, sent: &MapSent, story: Uuid) -> SharedMaps {
+        let ledger = self.sent_ledger(sent);
+        let sources = Sources {
+            memories: &[],
+            ..self.sources()
+        };
+        let readers = sent.personas.iter().copied().map(LedgerReader::Character);
+        let charts: Vec<Chart> = readers
+            .map(|reader| Chart::new(&ledger, &sources, reader))
+            .collect();
+        let settled = self.settled(&charts);
+        let known = Known::new(self, &charts, &settled);
+        let maps = settled.iter().filter_map(|map| known.map(map, story));
+        // With all spots written out, one that was full can have become too large.
+        let maps = maps.filter(|map| check_shared_map(map).is_ok());
+        SharedMaps {
+            settings: TogetherMaps {
+                seed: self.shared_seed.unwrap_or_default(),
+                everyone: self.settings.everyone,
+            },
+            maps: maps.collect(),
+            places: self
+                .pieces
+                .iter()
+                .filter_map(|piece| known.piece(piece))
+                .collect(),
+        }
+    }
+
+    /// The host's maps, with a spot for each place that one of these knows. The players
+    /// get the spots written out, so that they see each place where the host does.
+    /// Places that are no secret take part before anybody was there, as they do on the
+    /// host's screen. A hidden one that nobody has heard of never does.
+    fn settled(&self, charts: &[Chart]) -> Vec<StoryMap> {
+        type When = (Option<usize>, usize);
+        let mut heard: HashMap<&MapPlace, (When, KnownPlace)> = HashMap::new();
+        for chart in charts {
+            let found = chart.places.found.iter().zip(chart.places.known());
+            for (at, (found, known)) in found.enumerate() {
+                let when = (found.since, at);
+                let (first, before) = heard.entry(&found.id).or_insert((when, known.clone()));
+                before.been |= known.been;
+                before.open |= known.open;
+                if when < *first {
+                    *first = when;
+                    before.near = known.near;
+                }
+            }
+        }
+        let mut all: Vec<(When, KnownPlace)> = heard.into_values().collect();
+        // Two that begin alike in two charts are told apart by their ids.
+        all.sort_by_cached_key(|(when, one)| (*when, String::from(one.place.clone())));
+        let all: Vec<KnownPlace> = all.into_iter().map(|(_, one)| one).collect();
+        let atlas = ground::draw(self.story, self.settings.seed, &self.maps, &all, &[]);
+
+        let mut maps = self.maps.clone();
+        let first = first_map(self.story);
+        maps.sort_unstable_by_key(|map| (map.id != first, map.id));
+        let has_spot = |place: &MapPlace| {
+            let mut spots = self.maps.iter().flat_map(|map| &map.spots);
+            spots.any(|spot| spot.place == *place)
+        };
+        for ground in atlas.maps {
+            let at = maps.iter().position(|map| map.id == ground.map);
+            let at = at.unwrap_or_else(|| {
+                maps.push(StoryMap::new(ground.map, String::new().into()));
+                maps.len() - 1
+            });
+            let fresh = ground.spots.into_iter();
+            maps[at]
+                .spots
+                .extend(fresh.filter(|spot| !has_spot(&spot.place)));
+        }
+        maps
+    }
+}
+
+/// What the personas know, and what of the maps shows to one of them.
+struct Known<'a> {
+    question: &'a MapQuestion,
+    charts: &'a [Chart<'a>],
+    /// What each place that one of them has heard of is called for the players.
+    places: HashMap<&'a MapPlace, MapPlace>,
+    atlases: Vec<Atlas>,
+}
+
+impl<'a> Known<'a> {
+    fn new(question: &'a MapQuestion, charts: &'a [Chart<'a>], maps: &[StoryMap]) -> Self {
+        let is_heard = |found: &Found| found.known >= MapKnown::Named;
+        let places = charts.iter().flat_map(|chart| &chart.places.found);
+        let places = places.filter(|found| is_heard(found));
+        let places = places.filter_map(|one| Some((&one.id, question.shared_place(one)?)));
+        let atlases = charts.iter().map(|chart| {
+            let found = chart.places.found.iter();
+            let heard: HashSet<&MapPlace> = found
+                .filter(|found| is_heard(found))
+                .map(|found| &found.id)
+                .collect();
+            let known = chart.places.known().into_iter();
+            let known: Vec<KnownPlace> = known.filter(|one| heard.contains(&one.place)).collect();
+            let ways = chart.places.pairs(&chart.ways).into_iter();
+            let ways: Vec<[MapPlace; 2]> = ways
+                .filter(|ends| ends.iter().all(|end| heard.contains(end)))
+                .collect();
+            ground::draw(question.story, question.settings.seed, maps, &known, &ways)
+        });
+        Self {
+            question,
+            charts,
+            places: places.collect(),
+            atlases: atlases.collect(),
+        }
+    }
+
+    fn id(&self, id: Uuid) -> Option<Uuid> {
+        self.question.shared_ids.get(&id).copied()
+    }
+
+    fn floor(&self, id: Uuid) -> Option<Uuid> {
+        if id.is_nil() { Some(id) } else { self.id(id) }
+    }
+
+    fn place(&self, place: &MapPlace) -> Option<MapPlace> {
+        self.places.get(place).cloned()
+    }
+
+    /// Whom something belongs to. None if it may not go along, `Some(None)` if it
+    /// belongs to nothing.
+    fn belongs(&self, belongs: &Option<MapPlace>) -> Option<Option<MapPlace>> {
+        match belongs {
+            None => Some(None),
+            Some(place) => self.place(place).map(Some),
+        }
+    }
+
+    /// Whether one of them has heard of both, and may know more of them than a name.
+    fn joins(&self, one: &MapPlace, other: &MapPlace) -> bool {
+        self.charts.iter().any(|chart| {
+            [one, other].into_iter().all(|place| {
+                let found = chart.places.position(place);
+                let found = found.map(|at| &chart.places.found[at]);
+                found.is_some_and(|one| one.known >= MapKnown::Named && Gazetteer::is_open(one))
+            })
+        })
+    }
+
+    fn thing(&self, thing: MapThingKind) -> MapThingKind {
+        match thing {
+            MapThingKind::Own(id) => self.id(id).map_or(MapThingKind::Other, MapThingKind::Own),
+            _ => thing,
+        }
+    }
+
+    fn own_things(&self) -> Vec<MapOwnThing> {
+        let mut own: Vec<MapOwnThing> = Vec::new();
+        for MapOwnThing { id, name, made } in self.atlases.iter().flat_map(|atlas| &atlas.own) {
+            // A picture stays with the host, and then a plain mark is drawn.
+            let Some(id) = self
+                .id(*id)
+                .filter(|_| !matches!(made, MapMade::Picture(_)))
+            else {
+                continue;
+            };
+            if own.iter().all(|one| one.id != id) {
+                own.push(MapOwnThing {
+                    id,
+                    name: seen(name),
+                    made: made_seen(made),
+                });
+            }
+        }
+        own
+    }
+
+    /// How the host spells a place, if that is all there is to it.
+    fn called(&self, called: &[MapCalled]) -> Vec<MapCalled> {
+        let spelled = called.iter().filter_map(|MapCalled { place, name }| {
+            let place = self.place(place)?;
+            let same = MapPlace::loose(name.expose()) == place;
+            same.then(|| MapCalled {
+                place,
+                name: seen(name),
+            })
+        });
+        once(spelled, |one| one.place.clone())
+    }
+
+    /// None if none of them knows anything on it.
+    fn map(&self, map: &StoryMap, story: Uuid) -> Option<StoryMap> {
+        let StoryMap {
+            id,
+            name,
+            inside,
+            distance,
+            look,
+            theme,
+            floors,
+            stairs,
+            spots,
+            within,
+            left_off,
+            ways,
+            shapes,
+            things,
+            sown,
+            // The host's own notes.
+            markers: _,
+            own: _,
+            brushes: _,
+            called,
+            thought_of: _,
+            suggested: _,
+        } = map;
+        let is_first = *id == first_map(self.question.story);
+        let grounds = self.atlases.iter().flat_map(|atlas| &atlas.maps);
+        let grounds: Vec<&Ground> = grounds.filter(|ground| ground.map == *id).collect();
+        let left_off = left_off.iter().filter_map(|one| self.place(one));
+        let left_off = once(left_off, MapPlace::clone);
+        let own = if is_first {
+            self.own_things()
+        } else {
+            Vec::new()
+        };
+        let called = self.called(called);
+        // What goes for the whole story stands on the first map, also if nobody knows
+        // anything on that one.
+        if grounds.is_empty() && left_off.is_empty() && own.is_empty() && called.is_empty() {
+            return None;
+        }
+        let new = match is_first {
+            true => first_map(story),
+            false => self.id(*id)?,
+        };
+        let shown = |ids: fn(&Ground) -> Vec<Uuid>| -> HashSet<Uuid> {
+            grounds.iter().flat_map(|ground| ids(ground)).collect()
+        };
+        let shapes_shown = shown(|ground| ground.shapes.iter().map(|one| one.id).collect());
+        let things_shown = shown(|ground| ground.things.iter().map(|one| one.id).collect());
+        let sown_shown = shown(|ground| ground.sown.iter().map(|one| one.id).collect());
+        let names_a_floor = |floor: &MapFloor| {
+            let floors = grounds.iter().flat_map(|ground| &ground.floors);
+            let mut same = floors.filter(|one| one.id == floor.id).peekable();
+            let is_shown = same.peek().is_some();
+            is_shown.then(|| same.any(|one| !one.name.expose().is_empty()))
+        };
+        let new_floors = floors.iter().filter_map(|floor| {
+            let MapFloor {
+                id,
+                name,
+                // It can show what no persona knows.
+                picture: _,
+            } = floor;
+            let has_name = names_a_floor(floor)?;
+            Some(MapFloor {
+                id: self.floor(*id)?,
+                name: if has_name {
+                    seen(name)
+                } else {
+                    Private::default()
+                },
+                picture: None,
+            })
+        });
+        // If only a hidden place tells of a floor, it is drawn on another one for whoever
+        // has just heard of it.
+        let drawn_on = |place: &MapPlace, floor: Uuid| {
+            let spots = grounds.iter().flat_map(|ground| &ground.spots);
+            let mut floors = spots.filter(|one| one.place == *place).map(|one| one.floor);
+            let first = floors.next()?;
+            let is_drawn = first == floor || floors.any(|one| one == floor);
+            Some(if is_drawn { floor } else { first })
+        };
+        Some(StoryMap {
+            id: new,
+            name: match grounds.iter().any(|ground| !ground.name.is_empty()) {
+                true => seen(name),
+                false => Private::default(),
+            },
+            inside: match inside {
+                Some(place) if grounds.iter().any(|ground| ground.inside.is_some()) => {
+                    self.place(place)
+                }
+                // It lies somewhere that none of them knows, so it names a place that
+                // is not there.
+                Some(_) => Some(MapPlace::Piece(new)),
+                None => None,
+            },
+            distance: *distance,
+            look: *look,
+            theme: {
+                let MapTheme {
+                    from,
+                    name: _,
+                    colours,
+                    forms,
+                } = theme.clone();
+                MapTheme {
+                    from: seen(&from),
+                    name: Private::default(),
+                    colours: usual_seen(&colours),
+                    forms: usual_seen(&forms),
+                }
+            },
+            floors: new_floors.collect(),
+            stairs: stairs
+                .iter()
+                .filter_map(|one| self.stairs(one, &grounds))
+                .collect(),
+            spots: once(
+                spots.iter().filter_map(|MapSpot { place, at, floor }| {
+                    Some(MapSpot {
+                        place: self.place(place)?,
+                        at: *at,
+                        floor: self.floor(drawn_on(place, map.floor(*floor))?)?,
+                    })
+                }),
+                |one| one.place.clone(),
+            ),
+            within: once(
+                within
+                    .iter()
+                    .filter(|one| grounds.iter().any(|ground| ground.within.contains(one)))
+                    .filter_map(|MapWithin { place, inside }| {
+                        Some(MapWithin {
+                            place: self.place(place)?,
+                            inside: self.place(inside)?,
+                        })
+                    }),
+                |one| one.place.clone(),
+            ),
+            left_off,
+            ways: once(
+                ways.iter()
+                    .filter(|way| self.joins(&way.from, &way.to))
+                    .filter_map(|way| {
+                        let MapWay {
+                            from,
+                            to,
+                            bends,
+                            gone,
+                        } = way;
+                        let (from, to) = (self.place(from)?, self.place(to)?);
+                        (from != to).then(|| MapWay {
+                            from,
+                            to,
+                            bends: bends.clone(),
+                            gone: *gone,
+                        })
+                    }),
+                |way| {
+                    let mut ends = [String::from(way.from.clone()), way.to.clone().into()];
+                    ends.sort_unstable();
+                    ends
+                },
+            ),
+            shapes: shapes
+                .iter()
+                .filter(|one| shapes_shown.contains(&one.id))
+                .filter_map(|shape| {
+                    let MapShape {
+                        id,
+                        ground,
+                        points,
+                        mask,
+                        line,
+                        width,
+                        height,
+                        name,
+                        form,
+                        colour,
+                        theme,
+                        floor,
+                        belongs,
+                    } = shape.clone();
+                    Some(MapShape {
+                        id: self.id(id)?,
+                        ground,
+                        points,
+                        mask,
+                        line,
+                        width,
+                        height,
+                        name: seen(&name),
+                        form: seen(&form),
+                        colour: seen(&colour),
+                        theme: seen(&theme),
+                        floor: self.floor(map.floor(floor))?,
+                        belongs: self.belongs(&belongs)?,
+                    })
+                })
+                .collect(),
+            things: things
+                .iter()
+                .filter(|one| things_shown.contains(&one.id))
+                .filter_map(|one| {
+                    let MapThing {
+                        id,
+                        thing,
+                        form,
+                        colour,
+                        at,
+                        size,
+                        tall,
+                        turn,
+                        floor,
+                        belongs,
+                    } = one.clone();
+                    Some(MapThing {
+                        id: self.id(id)?,
+                        thing: self.thing(thing),
+                        form: seen(&form),
+                        colour: seen(&colour),
+                        at,
+                        size,
+                        tall,
+                        turn,
+                        floor: self.floor(map.floor(floor))?,
+                        belongs: self.belongs(&belongs)?,
+                    })
+                })
+                .collect(),
+            sown: sown
+                .iter()
+                .filter(|one| sown_shown.contains(&one.id))
+                .filter_map(|one| {
+                    let MapSown {
+                        id,
+                        mix,
+                        // All of them: a gap would tell of what stands there.
+                        laid,
+                        floor,
+                        belongs,
+                    } = one.clone();
+                    let mix = mix.into_iter().map(|mix| {
+                        let MapMix {
+                            thing,
+                            form,
+                            colour,
+                            many,
+                        } = mix;
+                        MapMix {
+                            thing: self.thing(thing),
+                            form: seen(&form),
+                            colour: seen(&colour),
+                            many,
+                        }
+                    });
+                    Some(MapSown {
+                        id: self.id(id)?,
+                        mix: mix.collect(),
+                        laid,
+                        floor: self.floor(map.floor(floor))?,
+                        belongs: self.belongs(&belongs)?,
+                    })
+                })
+                .collect(),
+            markers: Vec::new(),
+            own,
+            brushes: Vec::new(),
+            called,
+            thought_of: Vec::new(),
+            suggested: Vec::new(),
+        })
+    }
+
+    /// Only to the floors that one of them knows it leads to.
+    fn stairs(&self, stairs: &MapStairs, grounds: &[&Ground]) -> Option<MapStairs> {
+        let MapStairs {
+            id,
+            kind,
+            at,
+            floors,
+            belongs,
+        } = stairs;
+        let shown = grounds.iter().flat_map(|ground| &ground.stairs);
+        let shown = shown.filter(|one| one.id == *id);
+        let shown: HashSet<Uuid> = shown.flat_map(|one| one.floors.clone()).collect();
+        let floors = floors.iter().filter(|floor| shown.contains(floor));
+        let floors: Vec<Uuid> = floors.filter_map(|floor| self.floor(*floor)).collect();
+        (floors.len() > 1).then_some(MapStairs {
+            id: self.id(*id)?,
+            kind: *kind,
+            at: *at,
+            floors,
+            belongs: self.belongs(belongs)?,
+        })
+    }
+
+    /// A place of the story, as far as one of them knows it.
+    fn piece(&self, piece: &Piece) -> Option<SharedPlace> {
+        let own = MapPlace::Piece(piece.id);
+        let found = self.charts.iter().filter_map(|chart| {
+            let at = chart.places.position(&own)?;
+            let found = &chart.places.found[at];
+            (found.known >= MapKnown::Named).then_some(found)
+        });
+        let mut found = found.peekable();
+        found.peek()?;
+        let is_open = found.any(Gazetteer::is_open);
+        let linked = piece.links.iter().filter(|to| {
+            let to = MapPlace::Piece(**to);
+            to != own && self.joins(&own, &to)
+        });
+        let mut links: Vec<Uuid> = linked.filter_map(|to| self.id(*to)).collect();
+        links.sort_unstable();
+        links.dedup();
+        Some(SharedPlace {
+            of: piece.id,
+            place: TogetherPlace {
+                id: self.id(piece.id)?,
+                name: seen(&piece.name),
+                hidden: piece.spoiler,
+                summary: match piece.spoiler {
+                    true => Private::default(),
+                    false => seen(&piece.summary),
+                },
+                sections: match is_open {
+                    true => open_sections(&piece.sections),
+                    false => Vec::new(),
+                },
+                picture: piece.picture.filter(|_| is_open).and_then(|id| self.id(id)),
+                accent: piece.accent.filter(|_| is_open),
+                also: self.also(piece),
+                links,
+            },
+        })
+    }
+
+    /// What the messages call it, if one of its trigger words called it by that. The
+    /// other words stay with the host.
+    fn also(&self, piece: &Piece) -> Vec<Private<String>> {
+        let mut also = BTreeSet::new();
+        for places in self.charts.iter().map(|chart| &chart.places) {
+            for ((words, _), fit) in &places.fits {
+                let Some(at) = fit.filter(|at| places.pieces[*at].id == piece.id) else {
+                    continue;
+                };
+                if find_word(&words.to_lowercase(), &places.names[at]).is_none() {
+                    also.insert(bare(main_part(words)));
+                }
+            }
+        }
+        let also = also.into_iter().map(|word| seen(&word.into()));
+        also.take(STORY_LIMITS.words as usize).collect()
+    }
+}
+
+/// A map from the host, in a player's browser.
+pub fn view_map(map: StoryMap) -> Result<StoryMap, StoryProblem> {
+    check_shared_map(&map).map(|()| map)
+}
+
+/// For the roleplay of a player's browser.
+pub fn view_map_settings(given: TogetherMaps) -> MapSettings {
+    let TogetherMaps { seed, everyone } = given;
+    MapSettings {
+        on: true,
+        seed,
+        everyone,
+        homes: Vec::new(),
+    }
+}
+
+/// Where everybody is, in a player's browser.
+pub fn view_whereabouts(given: Vec<Whereabouts>) -> Result<Vec<Whereabouts>, StoryProblem> {
+    let is_way = |to: &WayTo| to.done <= to.takes;
+    let people: HashSet<Uuid> = given.iter().map(|one| one.who).collect();
+    let ways = given.iter().filter_map(|one| one.to.as_ref());
+    if people.len() < given.len() || !ways.clone().all(is_way) {
+        let part = StoryPart::Map;
+        return Err(StoryProblem::OutOfRange { part });
+    }
+    let places = given.iter().filter_map(|one| one.at.as_ref());
+    let mut places = places.chain(ways.map(|to| &to.place));
+    places.try_for_each(MapPlace::check)?;
+    Ok(given)
+}
+
+/// A place from the host, in a player's browser.
+pub fn view_place(given: &TogetherPlace) -> Result<Piece, StoryProblem> {
+    given.check()?;
+    let TogetherPlace {
+        id,
+        name,
+        hidden,
+        summary,
+        sections,
+        picture,
+        accent,
+        also,
+        links,
+    } = given;
+    let kind = KindRef::BuiltIn(BuiltInKind::Place);
+    let mut piece = new_piece(kind, &[], &mut || *id);
+    piece.name = name.clone();
+    piece.summary = summary.clone();
+    piece.spoiler = *hidden;
+    piece.picture = *picture;
+    piece.accent = *accent;
+    piece.usage.words.any = also.clone();
+    piece.links = links.clone();
+    let sections = sections.iter().enumerate();
+    piece.sections = sections
+        .map(|(at, one)| shown_section(*id, at, &one.title, &one.text))
+        .collect();
+    piece.check()?;
+    Ok(piece)
+}

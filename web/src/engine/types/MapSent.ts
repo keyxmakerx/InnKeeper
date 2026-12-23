@@ -16,4 +16,8 @@ messages: Array<string>,
 /**
  * Those whom the host has marked as not shown yet.
  */
-unseen: Array<string>, };
+unseen: Array<string>, 
+/**
+ * The players get the times and places of the messages too.
+ */
+stamps: boolean, };

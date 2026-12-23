@@ -18,8 +18,8 @@ export type Screen =
   | { name: "together"; story: string }
   /** Somebody else's story that this person asked to join, or was in. */
   | { name: "joined"; place: string }
-  /** Playing it. */
-  | { name: "seat"; place: string }
+  /** Playing it. With `map` its map lies over it. */
+  | { name: "seat"; place: string; map?: true }
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
@@ -53,6 +53,7 @@ export const address = {
   together: (story: string) => `#/story/${story}/together`,
   joined: (place: string) => `#/together/${place}`,
   seat: (place: string) => `#/together/${place}/play`,
+  seatMap: (place: string) => `#/together/${place}/map`,
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
@@ -106,6 +107,7 @@ export function screenAt(hash: string): Screen {
     if (kind === "story" && page === "together") return { name: "together", story: id };
     if (kind === "together" && page === undefined) return { name: "joined", place: id };
     if (kind === "together" && page === "play") return { name: "seat", place: id };
+    if (kind === "together" && page === "map") return { name: "seat", place: id, map: true };
   }
   return { name: "missing" };
 }

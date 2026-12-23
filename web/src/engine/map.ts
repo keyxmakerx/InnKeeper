@@ -6,7 +6,10 @@
 import type { MapHome } from "../protocol/MapHome";
 import type { MapPlace } from "../protocol/MapPlace";
 import type { MapSettings } from "../protocol/MapSettings";
+import type { Piece } from "../protocol/Piece";
 import type { StoryMap } from "../protocol/StoryMap";
+import type { TogetherMaps } from "../protocol/TogetherMaps";
+import type { TogetherPlace } from "../protocol/TogetherPlace";
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
@@ -19,6 +22,7 @@ import type { MapView } from "./types/MapView";
 import type { NamedPlace } from "./types/NamedPlace";
 import type { ReadSteps } from "./types/ReadSteps";
 import type { Same } from "./types/Same";
+import type { SharedMaps } from "./types/SharedMaps";
 import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
@@ -49,6 +53,29 @@ export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known
  */
 export const whereabouts = (question: MapQuestion, sent: MapSent): Whereabouts[] =>
   answer(() => core.whereabouts(json(question), json(sent)));
+
+/**
+ * The maps and places that the players of a shared story get: what their personas
+ * together know, and nothing that only the host does. `shared` is the id of the shared
+ * story. The question needs `shared_seed`, and `shared_ids` also for places, for
+ * everything in `mapIds` and for the pictures of places.
+ */
+export const sharedMaps = (question: MapQuestion, sent: MapSent, shared: string): SharedMaps =>
+  answer(() => core.sharedMaps(json(question), json(sent), json(shared)));
+
+/** The ids in these maps that need a new one in a shared story. */
+export const mapIds = (story: string, maps: readonly StoryMap[]): string[] =>
+  answer(() => core.mapIds(json(story), json(maps)));
+
+// In a player's browser. Each refuses what no host's browser would send.
+
+export const viewMap = (map: StoryMap): StoryMap => answer(() => core.viewMap(json(map)));
+export const viewMapSettings = (given: TogetherMaps): MapSettings =>
+  answer(() => core.viewMapSettings(json(given)));
+export const viewWhereabouts = (given: Whereabouts[]): Whereabouts[] =>
+  answer(() => core.viewWhereabouts(json(given)));
+export const viewPlace = (given: TogetherPlace): Piece =>
+  answer(() => core.viewPlace(json(given)));
 
 /**
  * Whether the persona of the question is where this other person is, as far as the

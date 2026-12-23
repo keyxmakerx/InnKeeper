@@ -1,0 +1,547 @@
+use inn_protocol::{
+    MapBrush, MapCalled, MapFloor, MapLaid, MapMade, MapMarker, MapMix, MapOwnThing, MapSown,
+    MapStairs, MapThing, MapThingKind, MapWay, Private, TogetherPlace,
+};
+
+use super::*;
+
+const SHARED: Uuid = Uuid::from_u128(0x5000_0000);
+
+fn new(id: Uuid) -> Uuid {
+    if id.is_nil() {
+        return id;
+    }
+    Uuid::from_u128(id.as_u128() ^ (0xabc << 100))
+}
+
+impl MapQuestion {
+    /// With a new id for everything that may get one.
+    fn hosted(mut self) -> Self {
+        let own = self.people.iter().map(|one| one.id);
+        let own = own.chain(self.pieces.iter().map(|one| one.id));
+        let own = own.chain(self.pieces.iter().filter_map(|one| one.picture));
+        let own = own.chain(self.messages.iter().map(|one| one.id));
+        let own = own.chain(map_ids(self.story, &self.maps));
+        self.shared_ids = own.map(|id| (id, new(id))).collect();
+        self.shared_seed = Some(77);
+        self
+    }
+
+    fn to_players(&self, personas: &[Uuid]) -> SharedMaps {
+        self.shared(&everything(self, personas), SHARED)
+    }
+
+    /// What the browser of this persona's player asks, from what it got.
+    fn of_player(&self, persona: Uuid, personas: &[Uuid]) -> MapQuestion {
+        let SharedMaps {
+            settings,
+            maps,
+            places,
+        } = self.to_players(personas);
+        let maps = maps.into_iter().map(|map| view_map(map).unwrap());
+        let places = places.iter().map(|one| view_place(&one.place).unwrap());
+        let mut question = MapQuestion {
+            story: SHARED,
+            persona: new(persona),
+            settings: view_map_settings(settings),
+            maps: maps.collect(),
+            pieces: places.collect(),
+            memories: Vec::new(),
+            shared_ids: HashMap::new(),
+            shared_seed: None,
+            ..self.clone()
+        };
+        for person in &mut question.people {
+            person.id = new(person.id);
+        }
+        for message in &mut question.messages {
+            message.id = new(message.id);
+            if let Present::Known(ids) = &mut message.present {
+                ids.iter_mut().for_each(|id| *id = new(*id));
+            }
+            message.ledger.changes.retain(|change| !change.secret);
+            for change in &mut message.ledger.changes {
+                change.whose = new(change.whose);
+            }
+        }
+        question
+    }
+}
+
+fn text(given: &SharedMaps) -> String {
+    let places: Vec<&TogetherPlace> = given.places.iter().map(|one| &one.place).collect();
+    serde_json::to_string(&(&given.settings, &given.maps, places)).unwrap()
+}
+
+fn names(given: &SharedMaps) -> Vec<&str> {
+    let mut names: Vec<&str> = given
+        .places
+        .iter()
+        .map(|one| one.place.name.expose().as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+fn spot(place: MapPlace, x: u16, floor: Uuid) -> MapSpot {
+    MapSpot {
+        place,
+        at: MapPoint(x, 1_000),
+        floor,
+    }
+}
+
+fn ground(number: u128, name: &str, floor: Uuid, belongs: Option<MapPlace>) -> MapShape {
+    serde_json::from_value(json!({
+        "id": id(number), "ground": "water", "points": [[0, 0], [900, 0], [900, 900]],
+        "name": name, "floor": floor, "belongs": belongs,
+    }))
+    .unwrap()
+}
+
+/// The inn has a cellar with the den in it. Everything about the den, and everything
+/// that is only for the host, is called QUILL.
+fn full() -> MapQuestion {
+    let mut question = question();
+    let (cellar, plan) = (id(500), id(501));
+    for piece in &mut question.pieces {
+        if piece.id == id(DEN) {
+            piece.name = "The QUILL Den".to_owned().into();
+            piece.usage.words.any = vec!["QUILL mill".to_owned().into()];
+            piece.picture = Some(id(900));
+            piece.sections[0].text = "QUILL".to_owned().into();
+        }
+        piece.summary = format!("{} in short", piece.name.expose()).into();
+        for section in &mut piece.sections[1..] {
+            section.text = "QUILL".to_owned().into();
+        }
+    }
+    let den = Some(on(DEN));
+    let thing = |number, thing, belongs| MapThing {
+        id: id(number),
+        thing,
+        form: Private::default(),
+        colour: Private::default(),
+        at: MapPoint(2_000, 2_000),
+        size: 100,
+        tall: 100,
+        turn: 0,
+        floor: Uuid::nil(),
+        belongs,
+    };
+    let own = |number, name: &str, made| MapOwnThing {
+        id: id(number),
+        name: name.to_owned().into(),
+        made,
+    };
+    let form = || MapMade::Form {
+        form: Private::default(),
+        colours: Vec::new(),
+        size: 100,
+        tall: 100,
+    };
+    let first = &mut question.maps[0];
+    first.name = "Saltmarsh".to_owned().into();
+    first.theme.name = "QUILL look".to_owned().into();
+    first.spots = vec![spot(on(INN), 1_000, Uuid::nil())];
+    first.shapes = vec![ground(510, "Sea", Uuid::nil(), None)];
+    first.things = vec![
+        thing(520, MapThingKind::Own(id(530)), None),
+        thing(521, MapThingKind::Own(id(531)), den.clone()),
+        thing(522, MapThingKind::Own(id(532)), None),
+    ];
+    first.sown = vec![MapSown {
+        id: id(540),
+        mix: vec![MapMix {
+            thing: MapThingKind::Own(id(530)),
+            form: Private::default(),
+            colour: Private::default(),
+            many: false,
+        }],
+        laid: vec![MapLaid(3_000, 3_000, 0, 100, 0)],
+        floor: Uuid::nil(),
+        belongs: None,
+    }];
+    first.own = vec![
+        own(530, "Net", form()),
+        own(531, "QUILL trap", form()),
+        own(532, "QUILL picture", MapMade::Picture(id(901))),
+    ];
+    first.brushes = vec![MapBrush {
+        id: id(550),
+        name: "QUILL brush".to_owned().into(),
+        mix: Vec::new(),
+    }];
+    first.markers = vec![MapMarker {
+        id: id(560),
+        sign: "danger".to_owned().into(),
+        own: None,
+        colour: Private::default(),
+        note: "QUILL".to_owned().into(),
+        at: MapPoint(5, 5),
+        floor: Uuid::nil(),
+        belongs: None,
+    }];
+    first.thought_of = vec![loose("quill lighthouse")];
+    first.called = vec![MapCalled {
+        place: loose("quill lighthouse"),
+        name: "QUILL Lighthouse".to_owned().into(),
+    }];
+    first.left_off = vec![loose("quill tower"), loose("shed")];
+    let mut inner = StoryMap::new(plan, "Plan of the inn".to_owned().into());
+    inner.inside = Some(on(INN));
+    inner.floors = vec![
+        MapFloor {
+            id: cellar,
+            name: "QUILL cellar".to_owned().into(),
+            picture: Some(id(902)),
+        },
+        MapFloor {
+            name: "Ground floor".to_owned().into(),
+            picture: Some(id(903)),
+            ..MapFloor::default()
+        },
+    ];
+    inner.spots = vec![
+        spot(on(DEN), 1_000, cellar),
+        spot(loose("common room"), 2_000, Uuid::nil()),
+    ];
+    inner.stairs = vec![MapStairs {
+        id: id(570),
+        kind: inn_protocol::MapStairsKind::Stairs,
+        at: MapPoint(7, 7),
+        floors: vec![cellar, Uuid::nil()],
+        belongs: den.clone(),
+    }];
+    inner.shapes = vec![
+        ground(511, "QUILL floor", cellar, den.clone()),
+        ground(512, "Rug", Uuid::nil(), Some(loose("common room"))),
+    ];
+    inner.ways = vec![MapWay {
+        from: loose("common room"),
+        to: on(DEN),
+        bends: vec![MapPoint(9, 9)],
+        gone: false,
+    }];
+    question.maps.push(inner);
+    question.settings.homes = vec![
+        MapHome {
+            who: MARA,
+            place: on(DEN),
+        },
+        MapHome {
+            who: DUKE,
+            place: on(INN),
+        },
+    ];
+    question
+}
+
+#[test]
+fn nothing_that_only_the_host_knows_leaves() {
+    let mut host = full();
+    host.say("The Inn", &[TOM, MARA], "Rain.");
+    host.say("Common room", &[TOM, MARA], "Rain.");
+    // Nobody is there who plays.
+    host.say("QUILL chapel", &[MARA, DUKE], "QUILL");
+    heads(
+        host.say("", &[TOM, MARA], "Rain."),
+        TOM,
+        Some("QUILL wharf"),
+        true,
+    );
+    let mut host = host.hosted();
+    host.shared_ids.remove(&host.messages[2].id);
+    let given = host.to_players(&[TOM, ILSE]);
+    let all = text(&given);
+    assert!(!all.to_uppercase().contains("QUILL"), "{all}");
+    assert_eq!(names(&given), ["The Inn"]);
+    for own in host.shared_ids.keys().chain([&host.story]) {
+        assert!(!all.contains(&own.to_string()), "{own} in {all}");
+    }
+    // A map's own id would tell the story's.
+    let ids: Vec<Uuid> = given.maps.iter().map(|map| map.id).collect();
+    assert_eq!(ids, [first_map(SHARED), new(id(501))]);
+    let [first, inner] = &given.maps[..] else {
+        panic!()
+    };
+    assert_eq!(first.name.expose(), "Saltmarsh");
+    assert_eq!(first.shapes.len() + first.things.len(), 3);
+    assert_eq!(first.own.len(), 1);
+    assert_eq!(first.sown.len(), 1);
+    assert_eq!(inner.floors.len(), 1);
+    assert_eq!(inner.shapes.len(), 1);
+    assert!(inner.stairs.is_empty() && inner.ways.is_empty());
+    assert_eq!(given.settings.seed, 77);
+    for map in given.maps {
+        view_map(map).unwrap();
+    }
+}
+
+#[test]
+fn a_hidden_place_goes_along_by_name_and_then_with_all_that_belongs_to_it() {
+    let mut host = full();
+    host.say("Common room", &[TOM, MARA], "They speak of the QUILL Den.");
+    let host_then = host.clone().hosted();
+    let given = host_then.to_players(&[TOM]);
+    let den = given.places.iter().find(|one| one.of == id(DEN)).unwrap();
+    let den = &den.place;
+    assert!(den.hidden && den.sections.is_empty() && den.picture.is_none());
+    assert!(den.summary.expose().is_empty() && den.also.is_empty());
+    assert!(!text(&given).contains("mill"));
+    let inner = given.maps.iter().find(|map| map.id == new(id(501)));
+    let inner = inner.unwrap();
+    let floors: Vec<Uuid> = inner.floors.iter().map(|floor| floor.id).collect();
+    assert_eq!(floors, [Uuid::nil()]);
+    assert!(inner.spots.iter().all(|one| floors.contains(&one.floor)));
+    assert_eq!(inner.spots.len(), 2);
+
+    host.say("The QUILL Den", &[ILSE, MARA], "Dark.");
+    let host = host.hosted();
+    // Somebody else in the story was there, so it is on Tom's device and not on screen.
+    let given = host.to_players(&[TOM, ILSE]);
+    let den = given.places.iter().find(|one| one.of == id(DEN)).unwrap();
+    assert_eq!(den.place.sections.len(), 1);
+    assert_eq!(den.place.picture, Some(new(id(900))));
+    assert!(den.place.summary.expose().is_empty());
+    let [first, inner] = &given.maps[..] else {
+        panic!()
+    };
+    assert_eq!((first.things.len(), first.own.len()), (3, 2));
+    // Only Tom has been on the ground floor, and only Ilse in the den.
+    assert_eq!((inner.ways.len(), inner.stairs.len()), (0, 0));
+    assert!(inner.floors.iter().all(|floor| floor.picture.is_none()));
+
+    let tom = host.of_player(TOM, &[TOM, ILSE]).json();
+    assert!(!tom.contains("trap") && !tom.contains("Dark"));
+    let ilse = host.of_player(ILSE, &[TOM, ILSE]).view();
+    let den = ilse
+        .places
+        .iter()
+        .find(|one| one.id == MapPlace::Piece(new(id(DEN))));
+    assert_eq!(den.unwrap().known, MapKnown::Visited);
+
+    let mut host = host;
+    host.say("Common room", &[ILSE], "Light.");
+    let given = host.hosted().to_players(&[TOM, ILSE]);
+    let inner = &given.maps[1];
+    assert_eq!(
+        (inner.floors.len(), inner.stairs.len(), inner.ways.len()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn a_player_sees_each_place_where_the_host_does() {
+    let mut host = question();
+    // Tom has heard of another one before.
+    host.say("Old Gate", &[MARA], "Rain.");
+    for stamp in [
+        "The Inn",
+        "The pier",
+        "Market",
+        "Old Mill",
+        "Chapel, inside",
+    ] {
+        host.say(stamp, &[TOM, MARA], "Rain.");
+    }
+    heads(
+        host.say("The Inn", &[TOM, MARA], "Bye."),
+        MARA,
+        Some("the pier"),
+        false,
+    );
+    host.pass(2, &[TOM]);
+    let mut host = host.hosted();
+    host.shared_ids.remove(&host.messages[0].id);
+    let player = host.of_player(TOM, &[TOM]);
+    let spots = |view: &MapView| -> Vec<(String, MapPoint)> {
+        let name = |place: &MapPlace| {
+            let one = view.places.iter().find(|one| one.id == *place).unwrap();
+            one.name.clone()
+        };
+        let spots = view.atlas.maps.iter().flat_map(|map| &map.spots);
+        let mut spots: Vec<_> = spots.map(|one| (name(&one.place), one.at)).collect();
+        spots.sort_by(|a, b| a.0.cmp(&b.0));
+        spots
+    };
+    let (own, theirs) = (host.view(), player.view());
+    assert_eq!(spots(&own), spots(&theirs));
+    assert_eq!(theirs.places.len(), 5);
+    // "The pier" is one of the harbour's trigger words, and nobody has seen the others.
+    let harbour = host.to_players(&[TOM]);
+    let harbour = harbour.places.iter().find(|one| one.of == id(HARBOUR));
+    let also: Vec<&str> = harbour
+        .unwrap()
+        .place
+        .also
+        .iter()
+        .map(|one| one.expose().as_str())
+        .collect();
+    assert_eq!(also, ["pier"]);
+    // And the same walk.
+    let walk = |view: &MapView, who| {
+        let person = view.people.iter().find(|one| one.id == who).unwrap();
+        let walk = person.walk.as_ref().map(|walk| (walk.begun, walk.takes));
+        (walk, person.at.is_some())
+    };
+    assert_eq!(walk(&own, MARA), walk(&theirs, new(MARA)));
+}
+
+#[test]
+fn a_place_goes_by_the_words_of_the_story() {
+    let mut host = question();
+    host.maps[0].thought_of = vec![
+        loose("the mill, where the prince sleeps"),
+        loose("the gate"),
+    ];
+    host.maps[0].called = vec![
+        MapCalled {
+            place: loose("the mill, where the prince sleeps"),
+            name: "The Mill, where the prince sleeps".to_owned().into(),
+        },
+        MapCalled {
+            place: loose("the gate"),
+            name: "The Gate".to_owned().into(),
+        },
+        MapCalled {
+            place: loose("yard"),
+            name: "Yard".to_owned().into(),
+        },
+    ];
+    host.maps[0].spots = vec![spot(
+        loose("the mill, where the prince sleeps"),
+        1_234,
+        Uuid::nil(),
+    )];
+    host.say("Mill", &[TOM, MARA], "Rain.");
+    host.say("yard", &[TOM, MARA], "Rain.");
+    host.say("Gate", &[TOM, MARA], "Rain.");
+    let host = host.hosted();
+    let given = host.to_players(&[TOM]);
+    assert!(!text(&given).contains("prince"));
+    let [map] = &given.maps[..] else { panic!() };
+    assert_eq!(map.spots[0].place, loose("mill"));
+    // "The Gate" without its article is spelled as in the story.
+    assert_eq!(map.called.len(), 1);
+    assert_eq!(map.called[0].name.expose(), "Yard");
+    let player = host.of_player(TOM, &[TOM]).view();
+    let spots = &player.atlas.maps[0].spots;
+    let mill = spots.iter().find(|one| one.place == loose("mill"));
+    assert_eq!(mill.unwrap().at, MapPoint(1_234, 1_000));
+
+    let mut shown = host.clone();
+    shown.settings.everyone = true;
+    let told = shown.whereabouts(&everything(&shown, &[TOM]));
+    assert_eq!(told[1].at, Some(loose("gate")));
+    shown.messages.truncate(1);
+    let told = shown.whereabouts(&everything(&shown, &[TOM]));
+    assert_eq!(told[1].at, Some(loose("mill")));
+}
+
+#[test]
+fn a_map_inside_an_unknown_place_lies_somewhere() {
+    let mut host = full();
+    host.pieces.iter_mut().for_each(|piece| {
+        if piece.id == id(INN) {
+            piece.spoiler = true;
+            piece.name = "QUILL Inn".to_owned().into();
+        }
+    });
+    host.maps[1].name = "QUILL plan".to_owned().into();
+    host.maps[1].spots.push(spot(on(INN), 100, Uuid::nil()));
+    host.maps[0].spots.clear();
+    host.say("Common room", &[TOM], "Rain.");
+    let host = host.hosted();
+    let given = host.to_players(&[TOM]);
+    assert!(!text(&given).to_uppercase().contains("QUILL"));
+    let inner = given
+        .maps
+        .iter()
+        .find(|map| map.id == new(id(501)))
+        .unwrap();
+    assert!(inner.name.expose().is_empty());
+    let player = host.of_player(TOM, &[TOM]).view();
+    assert!(player.atlas.maps.iter().any(|map| map.somewhere));
+}
+
+#[test]
+fn a_story_that_hides_its_stamps_names_no_place_by_them() {
+    let mut host = question();
+    host.say("QUILL chapel", &[TOM], "Rain at the Harbour.");
+    let host = host.hosted();
+    let sent = MapSent {
+        stamps: false,
+        ..everything(&host, &[TOM])
+    };
+    let given = host.shared(&sent, SHARED);
+    assert_eq!(names(&given), ["Harbour"]);
+    assert!(!text(&given).to_uppercase().contains("QUILL"));
+}
+
+#[test]
+fn a_story_in_which_nobody_has_been_anywhere_tells_nothing() {
+    let mut host = question();
+    host.say("", &[TOM], "Rain.");
+    let given = host.hosted().to_players(&[TOM]);
+    assert!(given.maps.is_empty() && given.places.is_empty());
+}
+
+#[test]
+fn a_player_takes_no_record_of_who_is_where_that_the_map_cannot_hold() {
+    let to = |done, takes| WayTo {
+        place: loose("gate"),
+        since: id(1),
+        done,
+        takes,
+    };
+    let one = |who, to| Whereabouts {
+        who,
+        at: Some(on(INN)),
+        to,
+    };
+    let fine = vec![one(TOM, None), one(MARA, Some(to(1, 2)))];
+    assert!(view_whereabouts(fine.clone()).unwrap() == fine);
+    assert!(view_whereabouts(vec![one(TOM, None), one(TOM, None)]).is_err());
+    assert!(view_whereabouts(vec![one(TOM, Some(to(3, 2)))]).is_err());
+}
+
+#[test]
+fn the_look_of_a_map_holds_no_words_that_do_not_show() {
+    let mut host = full();
+    host.say("The Inn", &[TOM, MARA], "Rain.");
+    let hidden = || Private::from("red\u{e0041}\u{200b}".to_owned());
+    let usual = || {
+        vec![inn_protocol::MapUsual {
+            part: hidden(),
+            word: hidden(),
+        }]
+    };
+    let first = &mut host.maps[0];
+    first.theme.from = hidden();
+    (first.theme.colours, first.theme.forms) = (usual(), usual());
+    let shape = &mut first.shapes[0];
+    (shape.form, shape.colour, shape.theme) = (hidden(), hidden(), hidden());
+    let mix = &mut first.sown[0].mix[0];
+    (mix.form, mix.colour) = (hidden(), hidden());
+    for thing in &mut first.things {
+        (thing.form, thing.colour) = (hidden(), hidden());
+    }
+    first.own[0].made = MapMade::Form {
+        form: hidden(),
+        colours: usual(),
+        size: 100,
+        tall: 100,
+    };
+    first.own[2].made = MapMade::Outline {
+        points: vec![MapPoint(1, 1), MapPoint(9, 1), MapPoint(9, 9)],
+        colour: hidden(),
+        upright: true,
+        thick: 100,
+    };
+    let given = host.hosted().to_players(&[TOM]);
+    assert_eq!(given.maps[0].own.len(), 2);
+    let all = text(&given);
+    assert!(all.contains("red"));
+    assert!(!all.contains(['\u{e0041}', '\u{200b}']), "{all}");
+}

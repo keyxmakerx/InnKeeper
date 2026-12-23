@@ -4,6 +4,7 @@ import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } fr
 import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
 import type { Same } from "../../engine/types/Same";
+import type { StoryBook } from "../../engine/types/StoryBook";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -21,12 +22,30 @@ import { ask, type Describe, missingFor } from "./agreed.svelte";
 import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from "./album";
 import type { Bookmark, HostBook, Known, Person } from "./book";
 import { agreedFrom } from "./desk";
-import type { CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, Shown, StoryRecord, StoryStore } from "./parts";
+import { MapsOut, type Out } from "./maps";
+import type {
+  CastRecord,
+  HostMessage,
+  MapRecord,
+  MapsRecord,
+  NotesRecord,
+  OthersMessage,
+  PlaceRecord,
+  SecretRecord,
+  ServiceShown,
+  Shown,
+  StoryRecord,
+  StoryStore,
+  WhereRecord,
+} from "./parts";
+import { heldBy } from "./parts";
 import { type Entry, isAboutContent, type Shared, type Write } from "./shared";
 import { isOldEnough } from "./words";
 
 /** The server takes this many writes at once. */
 const AT_ONCE = 100;
+/** And 8 MiB. A letter can take three bytes, and locked they take a third more. */
+const MOST_TEXT = 1_500_000;
 /** Others may write while the host's browser does. */
 const ROUNDS = 10;
 
@@ -64,6 +83,9 @@ interface Given {
   roleplay: SavedRoleplay;
   /** The host's own, and whoever was met and has left the cast. */
   pieces: ReadonlyMap<string, Piece>;
+  /** As they are here. Undefined if the story has nothing of its own, so that nobody has
+   * to read them all. */
+  books?: readonly StoryBook[];
   same: readonly Same[];
   /** Changes in this story that do not open, and nobody knows what they are about. */
   unknown: readonly string[];
@@ -113,6 +135,7 @@ export class HostStore implements StoryStore {
   /** What was compared with the shared story before, so that a long one is not done anew. */
   private compared = new Map<string, { own: SavedMessage; entry: Entry | undefined; vault: string }>();
   private readonly album: Album;
+  private readonly maps: MapsOut;
   private readonly draw: Draw;
   /** Portraits that somebody brought and that are none. */
   private readonly notTaken = new Set<string>();
@@ -136,6 +159,7 @@ export class HostStore implements StoryStore {
     this.plays = plays;
     this.draw = draw;
     this.album = new Album(shared, (own) => data.loadPicture(own), draw);
+    this.maps = new MapsOut(data, (own) => this.nameFor(own));
     this.unsubscribe = [data.subscribe((changes) => this.heard(changes)), shared.subscribe(() => this.kick())];
   }
 
@@ -143,6 +167,7 @@ export class HostStore implements StoryStore {
     this.closed = true;
     for (const stop of this.unsubscribe) stop();
     this.listeners.clear();
+    this.maps.close();
     this.tree = new Tree();
   }
 
@@ -177,8 +202,8 @@ export class HostStore implements StoryStore {
   keepPictures: Data["keepPictures"] = (...used) => this.data.keepPictures(...used);
 
   async get<T>(id: string): Promise<Item<T> | undefined> {
-    const theirs = this.book.now.people.find(({ persona }) => persona?.id === id)?.persona;
-    if (theirs) return { id, collection: "persona", parent: null, synced: true, state: "open", content: theirs as T };
+    const theirs = personaIn(this.book.now, id);
+    if (theirs) return theirs as Item<T>;
     const item = await this.data.get<T>(id);
     if (id !== this.book.now.chat || item?.state !== "open") return item;
     // Also if something else has written to the record.
@@ -407,11 +432,11 @@ export class HostStore implements StoryStore {
     const sources = await sourcesOf(this, whole);
     this.parts = sources.named;
     const { pieces, same } = storyHere(whole, messages, sources, true);
-    const { roleplay } = storyHere(story, messages, sources, true);
+    const { roleplay, books } = storyHere(story, messages, sources, true);
     this.sameNow = same;
     // Nobody but themselves says who somebody else's persona is.
     const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, (id) => !!tree.get(id))];
-    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown };
+    return { roleplay, pieces: new Map([...pieces, ...theirs]), books, same, unknown };
   }
 
   /** The host has seen that changes in the story do not open, and goes on without these. */
@@ -432,7 +457,7 @@ export class HostStore implements StoryStore {
       content,
       story: story.id,
     }));
-    return marked([{ collection: "chat", parent: null, content: story }, ...pieces]);
+    return marked([{ collection: "chat", parent: null, content: story }, ...pieces, ...this.maps.pieces(story.id)]);
   }
 
   /** Leaves everything until now with the host, for whoever comes in first. Once
@@ -480,7 +505,7 @@ export class HostStore implements StoryStore {
 
   private heard(changes: readonly Change[]): void {
     const { chat, known: { met } } = this.book.now;
-    let ours = false;
+    let ours = this.maps.heard(changes, chat);
     for (const { id, collection, parent } of changes) {
       if (collection === "message" && parent === chat) this.stale.add(id);
       ours ||= parent === chat || id === chat || id === this.book.id || met.includes(id) || this.parts.has(id) || (parent !== null && this.parts.has(parent));
@@ -563,7 +588,7 @@ export class HostStore implements StoryStore {
         return;
       }
       const unnamed = this.unnamed.splice(0);
-      for (let at = 0; at < writes.length; at += AT_ONCE) await this.shared.write(writes.slice(at, at + AT_ONCE));
+      for (const some of inParts(writes)) await this.shared.write(some);
       await this.shared.removePictures(unnamed);
     }
   }
@@ -886,6 +911,7 @@ export class HostStore implements StoryStore {
     await this.putCast(given, writes);
     await this.putMessages(given.roleplay, told, branch, writes);
     await this.putStory(given.roleplay, told, branch, writes);
+    await this.putMaps(given, messages, told, writes);
     return writes;
   }
 
@@ -1054,6 +1080,94 @@ export class HostStore implements StoryStore {
     await this.put(writes, "story", seed, content);
   }
 
+  /**
+   * The maps with what a persona knows of them, and the places on them. Under the key in
+   * use goes only what follows from the messages under it, or whoever came with it could
+   * read there what was told before. Whoever has an older key gets the rest alone.
+   */
+  private async putMaps(given: Given, messages: readonly SavedMessage[], told: readonly SavedMessage[], writes: Write[]): Promise<void> {
+    const { shared, book } = this;
+    const { roleplay: story, books, same } = given;
+    const { known, people } = book.now;
+    const names = new Map<string, string>();
+    const sent: { message: SavedMessage; key: number }[] = [];
+    for (const message of messages) {
+      const name = await this.nameOf(message);
+      const entry = shared.get(name);
+      // Those that leave only now count once they are there.
+      if (entry?.state !== "open" || entry.content === null) continue;
+      names.set(message.id, this.isFromOthers(message) ? message.id : name);
+      sent.push({ message, key: shared.ageOf(entry.vault) });
+    }
+    const ids = await this.idsOf(story, known);
+    const all = new Set([...story.cast.map(({ piece }) => piece), ...story.personas.map(({ id }) => id)]);
+    const pieces = [...all].flatMap((id) => given.pieces.get(id) ?? []);
+    const unseen = known.unseen.map(asSame(same));
+    const gone = new Set(people.flatMap((one) => (one.gone && one.persona ? [one.persona.id] : [])));
+    const personas = story.personas.map(({ id }) => id).filter((id) => !gone.has(id));
+    const since = async (key: number): Promise<Out | undefined> => {
+      const theirs = sent.filter((one) => one.key >= key).map(({ message }) => message);
+      const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, unseen, ids };
+      const out = await this.maps.of({ ...what, since: key, sent: theirs });
+      if (out?.pieces.some(({ piece }) => piece.drafted_from_private)) throw new NotYet("private");
+      return out;
+    };
+
+    const { vault } = shared;
+    const now = new Set<string>();
+    const put = async (seed: string, content: MapsRecord | MapRecord | PlaceRecord | WhereRecord, only: string | null = null) => {
+      now.add(await this.nameFor(seed));
+      await this.put(writes, only === null ? "story" : "ledger", seed, content, only);
+    };
+    /** `of`: the key, or the one player who gets it. */
+    const putOut = async (out: Out, of: string, only: string | null, besides?: Out) => {
+      const isThere = (one: unknown, others: readonly unknown[] = []) => others.some((other) => isSame(one, other));
+      for (const map of out.maps.maps) {
+        if (!isThere(map, besides?.maps.maps)) await put(`map/${of}/${map.id}`, { map }, only);
+      }
+      const pictures = new Map(out.pieces.map(({ piece }) => [piece.id, piece.picture]));
+      for (const one of out.maps.places) {
+        if (isThere(one, besides?.maps.places)) continue;
+        const seed = `place/${of}/${one.of}`;
+        const picture = await this.album.show(seed, one.place.picture && (pictures.get(one.of) ?? null), only !== null);
+        await put(seed, { place: { ...one.place, picture } }, only);
+      }
+      if (!out.where || (besides && isSame(out.where, besides.where))) return;
+      // Taken away for good each time that it is switched off, so it needs a new place.
+      let time = 0;
+      const seed = () => `where/${of}/${time}`;
+      while (!["open", undefined].includes(shared.get(await this.nameFor(seed()))?.state)) time++;
+      const where = out.where.map((one) => (one.to ? { ...one, to: { ...one.to, since: this.given.get(one.to.since) ?? one.to.since } } : one));
+      await put(seed(), { where }, only);
+    };
+
+    const key = shared.ageOf(vault);
+    const out = await since(key);
+    if (out) {
+      await put(`maps/${vault}`, { maps: out.maps.settings });
+      await putOut(out, vault, null);
+      for (const { player, gone: isGone, since: first } of people) {
+        const oldest = isGone ? -1 : shared.ageOf(first);
+        if (oldest < 0 || oldest >= key) continue;
+        const theirs = await since(oldest);
+        if (theirs) await putOut(theirs, player, player, out);
+      }
+    }
+    const isGone = new Set(people.flatMap((one) => (one.gone ? [one.player] : [])));
+    for (const { id, kind, state, content, only, vault: its } of [...shared.all("story"), ...shared.all("ledger")]) {
+      if (state !== "open" || now.has(id) || content === null || typeof content !== "object") continue;
+      const isWhere = "where" in content;
+      if (!isWhere && !["maps", "map", "place"].some((one) => one in content)) continue;
+      // Nothing can be written for somebody who left.
+      if (only !== null && isGone.has(only)) continue;
+      // Without its place on the server it could not come back.
+      const isLeft = !isWhere && (only !== null || its === vault);
+      writes.push({ kind, id, only, content: isLeft ? null : undefined });
+      const picture = isLeft && pictureOf(content);
+      if (picture) this.unnamed.push(picture);
+    }
+  }
+
   /** So that the engine says whether it may go along. Each record names it by an id of
    * its own, or two of them would show that they have the same picture. */
   private async withPicture(ids: Ids, own: string | null): Promise<Ids> {
@@ -1076,6 +1190,12 @@ export class HostStore implements StoryStore {
     }
     else if (content === null || content === undefined) writes.push({ kind, seed, only, content: undefined });
   }
+}
+
+/** Somebody else's persona, as if it stood among the host's own records. */
+export function personaIn({ people }: HostBook, id: string): Item<Piece> | undefined {
+  const theirs = people.find(({ persona }) => persona?.id === id)?.persona;
+  return theirs ? { id, collection: "persona", parent: null, synced: true, state: "open", content: theirs } : undefined;
 }
 
 const NO_VOICE = { model: null, length: null, settings: {} };
@@ -1102,8 +1222,23 @@ function wordsOf(content: unknown): unknown {
 
 /** The id of the picture that a record of the host's names. */
 function pictureOf(content: unknown): string | undefined {
-  const { cast, story } = (content ?? {}) as Partial<CastRecord & StoryRecord>;
-  return shownIn(cast ?? story ?? content)?.id;
+  return shownIn(heldBy(content))?.id;
+}
+
+/** As many together as the server takes. */
+function inParts(writes: readonly Write[]): Write[][] {
+  const parts: Write[][] = [];
+  let left = 0;
+  for (const write of writes) {
+    const length = JSON.stringify(write.content ?? null).length;
+    if (length > left || parts.at(-1)?.length === AT_ONCE) {
+      parts.push([]);
+      left = MOST_TEXT;
+    }
+    parts.at(-1)!.push(write);
+    left -= length;
+  }
+  return parts;
 }
 
 const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
