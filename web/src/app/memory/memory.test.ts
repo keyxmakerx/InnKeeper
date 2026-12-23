@@ -431,7 +431,7 @@ test.each([
   await put(change ? { ...before, content: change(before.content as object) } : damaged(before));
   const left = evening.store.items.get(ring);
   const hidden = async (memory: StoryMemory) => {
-    expect(memory.problem).toContain("cannot be read");
+    expect(memory.unreadable.damaged + memory.unreadable.others).toBe(1);
     expect(memory.shown().find(({ id }) => id === ring)).toMatchObject({ unreadable: true });
     const marta = who.Marta.character;
     await memory.act({ type: "pin", memory: ring, pinned: true });
@@ -469,6 +469,36 @@ test("a round that cannot be read is read again, but not for whoever was taken o
   expect(facts(memory)).toHaveLength(1);
   expect(await evening.told("narrator")).toContain(RING);
   expect(await evening.told(who.Marta)).not.toContain(RING);
+});
+
+test("deleting what is damaged lets everybody be told new things again", async () => {
+  const evening = await takenOff();
+  const { memory, finds, store, who, ring, run, put, stored, damaged } = evening;
+  await put(damaged(stored(run)));
+  // From a newer InnKeeper, so it can be read one day.
+  const newer: Stored = { id: crypto.randomUUID(), collection: "memory", parent: evening.story.id, synced: true, state: "newer" };
+  finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  const learn = async (words: string, text: string) => {
+    await evening.say(`Marta, ${words}`);
+    const [one] = about(evening, words, text).memories;
+    finds.push({ scenes: [{ text: "They talked." }], memories: [{ ...one, title: words }] });
+    await memory.remember();
+  };
+  await learn("the blue kettle leaks", "The blue kettle leaks at the spout.");
+  expect(await evening.told(who.Marta)).not.toContain("leaks at the spout");
+  await put(newer);
+  expect(memory.unreadable).toEqual({ damaged: 1, others: 1 });
+  expect(await memory.dropDamaged()).toBe(true);
+  expect(memory.unreadable).toEqual({ damaged: 0, others: 1 });
+  expect(store.items.has(run)).toBe(false);
+  expect(store.items.has(ring) && store.items.has(newer.id)).toBe(true);
+  store.items.delete(newer.id);
+  store.tell([newer]);
+  await later(10);
+  expect(memory.unreadable).toEqual({ damaged: 0, others: 0 });
+  await learn("the green door sticks", "The green door sticks in the rain.");
+  expect(await evening.told(who.Marta)).toContain("sticks in the rain");
 });
 
 test("an old message is found by its meaning, but only for whoever heard it", async () => {

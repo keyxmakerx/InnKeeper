@@ -108,6 +108,27 @@ test("a memory whose note cannot be read says so, and can only be deleted", asyn
   expect(memory.core.shown().some(({ id }) => id === tea.id)).toBe(false);
 });
 
+test("what is damaged is deleted only after a question, and what is newer is not offered", async () => {
+  const { memory } = await show();
+  memory.unreadable = { damaged: 0, others: 1 };
+  await settle();
+  expect(text()).toContain("some characters may not be told new things");
+  expect(text()).toContain("loading this page again may help");
+  expect(find("Delete what cannot be read")).toBeUndefined();
+  memory.unreadable = { damaged: 1, others: 0 };
+  await settle();
+  expect(text()).not.toContain("loading this page again may help");
+  const drop = vi.spyOn(memory, "dropDamaged");
+  await press("Delete what cannot be read");
+  expect(text()).toContain("they may be told it again");
+  await press("Cancel");
+  expect(drop).not.toHaveBeenCalled();
+  await press("Delete what cannot be read");
+  await press("Delete for good");
+  expect(drop).toHaveBeenCalledOnce();
+  expect(text()).not.toContain("some characters may not be told new things");
+});
+
 test("typing is saved once they pause, and an empty field is left alone", async () => {
   const { memory } = await show();
   await press("Marta counts the cups.");

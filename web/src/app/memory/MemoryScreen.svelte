@@ -4,6 +4,7 @@
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
   import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName } from "../../ui/memory";
+  import Dialog from "../../ui/Dialog.svelte";
   import Fold from "../../ui/Fold.svelte";
   import MemoryNews from "../../ui/MemoryNews.svelte";
   import Notice from "../../ui/Notice.svelte";
@@ -50,6 +51,7 @@
   let chosen = $state<string>();
   let words = $state("");
   let writing = $state(false);
+  let dropping = $state(false);
   let chapter = $state<string>();
 
   const who = $derived(people.some(({ id }) => id === chosen) ? chosen : undefined);
@@ -185,6 +187,11 @@
     if (await set({ skips_imported: false })) await read();
   }
 
+  async function drop() {
+    dropping = false;
+    if (await memory.dropDamaged()) toast("Deleted");
+  }
+
   async function readAgain(run: string) {
     if (await memory.act({ type: "read_again", run })) await read();
   }
@@ -267,6 +274,22 @@
   {/if}
   {#if memory.problem}
     <div class="gap"><Notice look="problem">{memory.problem}</Notice></div>
+  {/if}
+  {#if memory.unreadable.damaged + memory.unreadable.others > 0}
+    <div class="gap">
+      <Notice look="warning" title="Some of what was remembered cannot be read">
+        It was left as it is. As long as that is so, some characters may not be told new things, or
+        you are asked who knows them.
+        {#if memory.unreadable.others}
+          If InnKeeper was just updated, loading this page again may help.
+        {/if}
+        {#if memory.unreadable.damaged}
+          <span class="do">
+            <Button small icon="remove" onclick={() => (dropping = true)}>Delete what cannot be read</Button>
+          </span>
+        {/if}
+      </Notice>
+    </div>
   {/if}
   {#if memory.asking}
     <div class="gap">
@@ -464,6 +487,23 @@
 {/snippet}
 
 <WriteMemory bind:open={writing} {people} onkeep={keep} />
+
+<Dialog bind:open={dropping} title="Delete what cannot be read?">
+  <p>
+    {memory.unreadable.damaged === 1
+      ? "One record of this story's memory is damaged and goes"
+      : `${memory.unreadable.damaged} records of this story's memory are damaged and go`} for good. Your
+    messages stay.
+  </p>
+  <p class="gap">
+    If you had taken somebody off one of those memories, that can be lost with it, and they may be
+    told it again. After that, everything is remembered as before.
+  </p>
+  {#snippet actions()}
+    <Button onclick={() => (dropping = false)}>Cancel</Button>
+    <Button look="danger" onclick={drop}>Delete for good</Button>
+  {/snippet}
+</Dialog>
 
 <style>
   .page {

@@ -21,6 +21,7 @@ export class PretendKeeping implements Keeping {
   asking: Keeping["asking"] = $state.raw();
   waits: string | undefined = $state();
   problem: string | undefined = $state();
+  unreadable: Keeping["unreadable"] = $state.raw({ damaged: 0, others: 0 });
   reading = $state(false);
   old: ReturnType<Keeping["oldPart"]> = $state.raw();
   /** Whether saving works. */
@@ -45,6 +46,10 @@ export class PretendKeeping implements Keeping {
     if (!this.saves) return false;
     this.current().act(action);
     this.version += 1;
+    return true;
+  };
+  dropDamaged = async () => {
+    this.unreadable = { ...this.unreadable, damaged: 0 };
     return true;
   };
   remember = async () => {

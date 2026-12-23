@@ -7,16 +7,16 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Held } from "../chat/sources";
 import type { Data, Item } from "../data";
 
-/** Hands stored records to the engine, and says how many of them cannot be read. The
+/** Hands stored records to the engine, and gives those that cannot be read. The
  * engine is told which, because one can say that somebody does not know a memory. */
-export function takeIn(core: RoleplayMemory, items: readonly Item[]): number {
+export function takeIn(core: RoleplayMemory, items: readonly Item[]): Item[] {
   const isRead = (item: Item) => item.state === "open" && !core.put([JSON.stringify(item.content)]).length;
   const unreadable = items.filter((item) => !isRead(item));
   for (const item of unreadable) {
     const type = item.state === "open" ? (item.content as { type?: unknown } | null)?.type : "run";
     core.setUnreadable(item.id, type !== "run");
   }
-  return unreadable.length;
+  return unreadable;
 }
 
 /** What a story remembers while it is not open. */
