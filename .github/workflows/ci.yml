@@ -11,13 +11,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   CARGO_TERM_COLOR: always
 
+# A newer commit stops the older one's jobs, each its own. Not the whole run: that
+# would wait until the older "Web" below had found a machine too.
 # A draft gets only the secret scan. The rest runs once it is marked ready.
 jobs:
   # A change to documents alone needs none of the jobs below. They are skipped
@@ -27,6 +25,9 @@ jobs:
     name: What to check
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-changes-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.files.outputs.code }}
@@ -43,12 +44,16 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # "not false": if the job above fails, everything runs.
+  # "not false": if the job above fails, everything runs. If it was cancelled, there
+  # is a newer commit, and jobs started late here would stop that one's.
   rust:
     name: Rust and dependency audit
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-rust-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,8 +80,11 @@ jobs:
   web-units:
     name: Web types and unit tests
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-web-units-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,8 +111,11 @@ jobs:
   web-browser:
     name: Browser tests (${{ matrix.part }} of 3)
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-web-browser-${{ matrix.part }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     strategy:
       # One run shows everything that fails.
