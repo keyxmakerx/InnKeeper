@@ -420,9 +420,9 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
     }
   };
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await part.getByRole("button", { name: "Copy the file" }).click();
-  const file = await page.evaluate(() => navigator.clipboard.readText());
-  expect(file).toContain("  scene-director-model:\n");
+  await part.getByRole("button", { name: "Copy the line" }).click();
+  const line = await page.evaluate(() => navigator.clipboard.readText());
+  expect(line).toBe("COMPOSE_PROFILES=director");
   await part.getByRole("button", { name: "Look for it" }).click();
   await expect(part.getByText("Nothing answers yet.")).toBeVisible();
   await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);

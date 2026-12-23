@@ -2,7 +2,7 @@
 //! InnKeeper is there, offering it to everyone, and how fast it is.
 //!
 //! An admin switches the container on outside of the app, in the settings of
-//! Docker. See `compose.director.yaml`.
+//! Docker. See `compose.yaml`.
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use inn_protocol::{DirectorTime, ErrorCode, ModelPurpose, ProviderKind, TimeDirector};

@@ -244,16 +244,69 @@ networks:
   innkeeper_default: { external: true }
 ```
 
+### Helpers
+
+Three optional programs are in the compose file and switched off. One
+[setting](#settings) switches them on, with a comma between two:
+
+```
+COMPOSE_PROFILES=director,voices
+```
+
+| Word | What it does | Needs |
+|---|---|---|
+| `director` | [Chooses who speaks next](#the-scene-director) | 3 GB of memory, 1 GB of disk |
+| `director-vulkan` | The same, on a graphics chip | 3 GB of memory, 1 GB of disk |
+| `voices` | [Reads replies aloud](#voices) | 2 GB of memory, 2 GB of disk |
+| `maple` | [For the AI service Maple](#maple) | Very little |
+
+Then start the project again, with Redeploy in Arcane, and add the helper in `/admin`
+under AI services.
+
+Arcane then says "Partially running", because the small program that downloads
+something first has done its work and ended.
+
+**To switch one off,** remove its service in `/admin` first. Docker leaves a helper
+running if only its word is gone, so it takes these steps. Nothing that is stored gets
+lost:
+
+- **Arcane:** press Down, take the word away in `.env`, press Save, then Up.
+- **Portainer:** take the word away, press Update the stack, then stop the stack and
+  start it again.
+- **Dockge:** choose "Stop & Inactive", take the word away, then Deploy.
+
+The scene director and the voices each use 4 processor threads. **On a machine with
+fewer,** set `INNKEEPER_DIRECTOR_CPUS` or `INNKEEPER_VOICE_CPUS` to as many as it has,
+or Docker refuses to start them.
+
+### The scene director
+
+A small AI that only chooses, for example who speaks next. It runs on this machine.
+Once it is started, press "Look for it" in `/admin` under AI services.
+
+On a graphics chip it needs a driver for Vulkan, which Linux has for chips by AMD and
+Intel. If there are two chips, name the other one in `INNKEEPER_DIRECTOR_CHIP`, such
+as `/dev/dri/renderD129`. What to do without internet access stands in the compose
+file.
+
+### Voices
+
+A small program that reads replies aloud, with 54 voices in English, Spanish, French,
+Hindi, Italian, Japanese, Portuguese and Chinese. It runs on this machine, on the
+processor. The first start downloads the voices, about 350 MB. After that nothing goes
+out, and nothing that is read aloud is kept or logged. Add it as "Voices on this server".
+
+People can also use a service of their own that reads aloud in OpenAI's format, or the
+voices of their device. For those, nothing has to be switched on here.
+
 ### Maple
 
 Maple says that it runs its models on protected computers, where nobody can read
 along. It works only through a small program of its own, which locks the text before
 it leaves. InnKeeper checks neither.
 
-**To offer it to everybody,** switch the helper on: open the compose file, find the
-note about Maple's helper, and take the `# ` away from the lines that it names.
-Start the stack, and add "Maple" in `/admin` under AI services with your key. The
-key does not belong in the compose file. What people write is readable inside the
+**To offer it to everybody,** switch the helper `maple` on, and add "Maple" with your
+key. The key does not belong in the settings. What people write is readable inside the
 helper for a moment, as with every AI that you offer. Maple's terms allow serving
 others only through its paid API, under conditions
 ([section 5.4](https://maple.ai/terms)).
@@ -263,43 +316,6 @@ others only through its paid API, under conditions
 the server, or the server's owner could read along. Enter the key in InnKeeper and
 leave it out of Maple's program: otherwise every website you visit could write with
 your account. This does not work on a phone.
-
-### Voices
-
-A small program that reads replies aloud, with 54 voices in English, Spanish, French,
-Hindi, Italian, Japanese, Portuguese and Chinese. It is optional and runs on this
-machine, on the processor. It needs Docker 28 or newer, 2 GB of free memory and 2 GB of
-disk. The first start downloads the voices, about 350 MB. After that nothing goes out,
-and nothing that is read aloud is kept or logged.
-
-To switch it on, open the compose file, find the note about the voices, and take the
-`# ` away from the lines that it names. Start the stack, and add "Voices on this
-server" in `/admin` under AI services. It uses 4 processor threads. **On a machine with
-fewer, set `INNKEEPER_VOICE_CPUS`** to as many as it has, or Docker refuses to start the
-voices. With fewer threads, people wait longer for the first words.
-
-People can also use a service of their own that reads aloud in OpenAI's format, or the
-voices of their device. For those, nothing has to be switched on here.
-
-### The scene director
-
-A small AI that only chooses, for example who speaks next. It is optional and
-runs on this machine, on the processor or on a graphics chip. It needs Docker 28
-or newer, 3 GB of free memory and 1 GB of disk. InnKeeper without it runs on older
-versions too.
-
-To switch it on, open the stack and put all of
-[compose.director.yaml](../compose.director.yaml) in the place of what is there.
-It is the same file with the scene director beside it, so your data and your
-environment variables stay. **What you changed in the file itself does not.** Carry
-those lines over, such as your proxy's network and above all
-`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How
-to use a graphics chip, and what to do without internet access, stands in the file.
-
-It uses four processor threads. If your machine has fewer, set
-`INNKEEPER_DIRECTOR_CPUS` to the number it has, or Docker refuses to start the
-director. Then start the stack, and press "Look for it" in `/admin` under AI
-services.
 
 ## Back up
 
@@ -336,9 +352,10 @@ This works only on a server that has not been set up yet, so nothing can be
 overwritten by mistake.
 
 1. If InnKeeper still runs, stop its stack, but do not delete it.
-2. Make a new stack as in [First start](#first-start), under another name, such as
-   `innkeeper2`. Its storage is new and empty. Leave the scene director out for
-   now. A proxy in a container can reach it by the same name as before.
+2. Make a new one as in [First start](#first-start), under another name, such as
+   `innkeeper2`, with the same [settings](#settings) and one more,
+   `INNKEEPER_HELPER_RANGE=10.214`. Without it, Docker says "Pool overlaps". Its
+   storage is new and empty. Your proxy reaches it like the old one.
 3. Open the address. Enter the setup code, choose to bring back a backup, and give
    the file and its restore code.
 4. When all is well, delete the old stack and its volumes.
@@ -447,7 +464,8 @@ docker compose up -d
 
 ## If something does not work
 
-The container's log says what went wrong. It never holds anything people write.
+The container's log says what went wrong. It never holds anything people write. If it
+does not even start, Arcane says "failed" in a corner: press View beside it.
 
 | What you see | Why |
 |---|---|
@@ -457,6 +475,8 @@ The container's log says what went wrong. It never holds anything people write.
 | Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
 | `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
 | It does not start because a port is taken | Give another one as `INNKEEPER_PORT`, such as `8090`, and send your proxy there |
+| "unknown gateway mode isolated" | Docker is older than version 28. Update it. If you cannot, add the [setting](#settings) `INNKEEPER_HELPER_GATEWAY=nat`. A helper that is broken into could then reach other programs on this machine, but the scene director and the voices still not the internet. With Docker 26 and older that is always so |
+| "Pool overlaps with other one on this address space" | Another InnKeeper on this machine, or something else, uses the same addresses. Add the [setting](#settings) `INNKEEPER_HELPER_RANGE=10.214` |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
 | It starts again by itself while many people are busy | It reached its limit of 1.5 GB of memory. Give it more with `INNKEEPER_MEMORY`, such as `3g` |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
