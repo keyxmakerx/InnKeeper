@@ -8,6 +8,8 @@ import { address, type Screen } from "../shell/address";
 import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import type { Published } from "./published";
+import { mapLines } from "../../engine/map";
+import type { OpenMap, Proposed } from "./onmap.svelte";
 import { find } from "./search";
 import { givenAway, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
@@ -58,6 +60,10 @@ export interface DeskOptions {
   showLink: (link: Link) => unknown;
   showDraft: (draft: Draft) => unknown;
   showAnswers: (answers: readonly string[]) => unknown;
+  /** The map that is open. */
+  map: () => OpenMap | undefined;
+  /** What the person wrote last. */
+  asked: () => string;
 }
 
 /** The most things that one search names. */
@@ -188,6 +194,14 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
 ];
 
+/** Only offered while a map is open. */
+export const MAP_TOOL: ToolDefinition = tool(
+  "map",
+  "The story's map that is open. Without changes it gives the map in words, and how to write changes. With changes it shows the person a draft of them on the map, in place of the last draft. They keep or throw away each one.",
+  { changes: { type: "string", description: "Only after you were given the map. One change on each line." } },
+  [],
+);
+
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
@@ -221,7 +235,14 @@ export class Desk {
   /** What the AI has read a page of. */
   private readonly seen = new Set<string>();
   /** It holds text that somebody else may have written. Never false again. */
-  private outside = false;
+  private texts = false;
+  /** It holds the names of a map, some of which an AI may have made up in a story. */
+  private readonly maps = new Set<string>();
+  private get outside(): boolean {
+    return this.texts || this.maps.size > 0;
+  }
+  /** Maps in words that it was given since the person last wrote. */
+  private readonly toldOf = new Set<string>();
   /** It holds something that others have published. Never false again. */
   private published = false;
 
@@ -230,6 +251,7 @@ export class Desk {
   /** The person wrote something of their own. A no from before no longer counts. */
   begin(): void {
     this.refused.clear();
+    this.toldOf.clear();
     this.waits = false;
     this.options.published.expire();
   }
@@ -306,11 +328,67 @@ export class Desk {
         return this.draft(wanted, service);
       case "offer":
         return this.offer(wanted);
+      case "map":
+        return this.map(wanted, service);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
         return problem("There is no such tool.");
     }
+  }
+
+  /** What it can do now. */
+  get tools(): readonly ToolDefinition[] {
+    return this.options.map()?.canChange ? [...TOOLS, MAP_TOOL] : TOOLS;
+  }
+
+  // The map
+
+  /** The open map in words, if this service may read its story. Asks if it may not. */
+  async mapInWords(service: ServiceRef): Promise<string | undefined> {
+    const { things, map } = this.options;
+    await things.ready();
+    const story = things.get(map()?.story ?? "");
+    if (!story) return undefined;
+    // Names of the map that it already has tell nothing new.
+    const strange = this.texts || [...this.maps].some((one) => one !== story.id);
+    const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id));
+    if (needsYes && !(await this.askFor([story], service, false))) return undefined;
+    await things.ready();
+    const now = things.get(story.id);
+    const open = map();
+    // The person may have gone to another page while the question was open.
+    if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange) return undefined;
+    this.take(now, true);
+    this.maps.add(story.id);
+    this.toldOf.add(story.id);
+    return open.tell();
+  }
+
+  /** Changes nothing. The person keeps what they like, on the map. */
+  proposeOnMap(changes: string): Proposed {
+    const open = this.options.map();
+    if (!open || !this.toldOf.has(open.story)) return { shown: 0, problems: ["The map is not open any more."] };
+    // The names on the map do not count here, or no draft of one could be kept at once.
+    const strange = this.texts || [...this.maps].some((one) => one !== open.story);
+    return open.propose(changes, this.options.asked(), strange);
+  }
+
+  private async map({ changes }: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const open = this.options.map();
+    if (!open?.canChange) return problem("No map is open that can be changed.");
+    const text = Array.isArray(changes) ? changes.filter((one) => typeof one === "string").join("\n") : textIn(changes)?.trim();
+    if (!text || !this.toldOf.has(open.story)) {
+      const map = await this.mapInWords(service);
+      if (map === undefined) return problem("The person did not let you read the map. Go on without it.");
+      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), map, changes: mapLines() };
+    }
+    const { shown, problems } = this.proposeOnMap(text);
+    if (!shown) return notDrafted(problems.join(" "));
+    return {
+      note: "The person sees it on the map and decides about each change. Nothing is saved yet. Other changes take the place of these, so give all of them again.",
+      ...(problems.length ? { problems } : {}),
+    };
   }
 
   // The tools
@@ -366,7 +444,7 @@ export class Desk {
     const told = all.slice(0, MOST_FOUND);
     showPublished(told);
     if (!told.length) return NOTHING;
-    this.outside = this.published = true;
+    this.texts = this.published = true;
     return {
       found: told.map((entry) => ({
         ref: this.itemRefOf(entry),
@@ -596,7 +674,7 @@ export class Desk {
   /** Text of this thing goes to the AI from here on. */
   private take(thing: Thing, onlyName = false): void {
     this.sources.set(thing.id, thing);
-    this.outside ||= this.options.things.isFromOutside(thing, onlyName);
+    this.texts ||= this.options.things.isFromOutside(thing, onlyName);
   }
 
   /** Those of a list inside another thing that may be named along with it. */

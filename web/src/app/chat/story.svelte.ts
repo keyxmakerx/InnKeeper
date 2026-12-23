@@ -508,7 +508,8 @@ export class Story {
   }
 
   /** What lore was called before it got another name in this story or turned out to be
-   * another, by the id that it has now. */
+   * another, by the id that it has now. Without names of hidden lore, because that it
+   * is the same as something open can be the secret. */
   readonly formerNames = $derived.by(() => {
     void this.pieces;
     const { books, own } = this.sources;
@@ -517,9 +518,13 @@ export class Story {
     const versions = own.flatMap(({ now, what }) =>
       "piece" in now && what === "lore" ? [now.piece] : [],
     );
-    return [...originals, ...versions].flatMap(({ id, name }) => {
+    const all = [...originals, ...versions];
+    const plain = (name: string) => name.trim().toLowerCase();
+    const hidden = new Set(all.flatMap(({ name, spoiler }) => (spoiler ? [plain(name)] : [])));
+    return all.flatMap(({ id, name }) => {
       const is = this.same.find(({ piece }) => piece === id)?.is ?? id;
-      return this.pieceHere(is)?.name === name ? [] : [{ id: is, name }];
+      const isNow = this.pieceHere(is)?.name === name;
+      return isNow || hidden.has(plain(name)) ? [] : [{ id: is, name }];
     });
   });
 

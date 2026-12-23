@@ -1200,6 +1200,38 @@ fn a_large_wood_is_kept_in_several_patches_and_a_mix_can_be_kept() {
 }
 
 #[test]
+fn what_an_ai_named_is_told_apart_until_the_user_names_it() {
+    let mut page = Page::new(&["inn"]);
+    let suggested = |page: &Page| {
+        let mut maps = page.maps.iter();
+        let first = maps.find(|map| map.id == first_map(STORY));
+        first.unwrap().suggested.clone()
+    };
+    page.done(&[put("tower", MapWhere::Anywhere)]);
+    let all = ["inn", "mill", "barn", "nowhere"].map(place);
+    page.done(&[
+        put("mill", MapWhere::Anywhere),
+        put("barn", MapWhere::Anywhere),
+        MapStep::Suggested(all.to_vec()),
+    ]);
+    // Neither what the story named nor what is not there.
+    assert_eq!(suggested(&page), [place("mill"), place("barn")]);
+    for name in ["tower", "mill", "barn"] {
+        page.knows(name);
+        page.known.last_mut().unwrap().been = false;
+    }
+    let call = |old: &str, new: &str| MapStep::Look {
+        item: at(old),
+        looks: MapLooks {
+            name: Some(new.to_owned()),
+            ..MapLooks::default()
+        },
+    };
+    page.done(&[call("mill", "Black Mill"), call("barn", "Barn")]);
+    assert_eq!(suggested(&page), []);
+}
+
+#[test]
 fn what_the_user_made_is_kept_on_the_first_map_and_can_stand_on_all_of_them() {
     let mut page = Page::new(&["mill"]);
     let flag = |name: &str| MapOwnThing {
