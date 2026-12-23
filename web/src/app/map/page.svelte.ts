@@ -283,7 +283,9 @@ export class MapPage {
     const { floors, spots } = this.ground;
     const isThere = floors.some(({ id }) => id === this.lookedAt);
     if (this.lookedAt !== undefined && isThere) return this.lookedAt;
-    return spots.find(({ place }) => place === this.here)?.floor ?? floors[0]?.id ?? FIRST_FLOOR;
+    // Not the lowest one: whoever looks into a house from outside does not begin in the cellar.
+    const first = floors.find(({ id }) => id === FIRST_FLOOR) ?? floors[0];
+    return spots.find(({ place }) => place === this.here)?.floor ?? first?.id ?? FIRST_FLOOR;
   }
   set floor(floor: string | undefined) {
     this.lookedAt = floor;

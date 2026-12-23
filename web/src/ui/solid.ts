@@ -1,7 +1,8 @@
 import { type Camera, down, flat, measures, near, rise } from "./camera";
+import { cover, type Disc, gaps, spaced, sparse } from "./land";
 import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
-import { inside, type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
+import { type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
 
 /**
  * The map in three dimensions, drawn by a few hundred lines of our own: no
@@ -14,9 +15,12 @@ const hex = (text: string): Rgb => [0, 2, 4].map((at) => parseInt(text.slice(at,
 /** The colours of a theme as numbers, with those that only three dimensions need. */
 function coloursOf(theme: MapTheme, dark: boolean) {
   const all = dark ? theme.night : theme.day;
+  // Boards, not grass: the land around a house has to look different from its floor. In the dark they are darker than the walls.
+  const floor = (way: number) => blend(blend(blend(all.land, all.wall, 0.86), all.way, way), "#120b12", dark ? 0.45 : 0);
   return {
     ...(Object.fromEntries(Object.entries(all).map(([name, colour]) => [name, hex(colour.slice(1))])) as Record<keyof typeof all, Rgb>),
-    room: hex(blend(all.land, all.wall, 0.5).slice(1)),
+    room: hex(floor(0.16).slice(1)),
+    hall: hex(floor(0.32).slice(1)),
     side: hex(blend(all.shore, "#000000", 0.22).slice(1)),
     shade: hex(blend(all.land, all.shore, 0.55).slice(1)),
   };
@@ -26,6 +30,8 @@ export type World = {
   places: readonly (Spot & { id: string; building: Building; loose?: boolean; now?: boolean })[];
   /** Points along each way. */
   ways: readonly (readonly Spot[])[];
+  /** More land, see `bridges`. */
+  bridged?: readonly Disc[];
   scenery: readonly Scenery[];
   painted?: readonly Painted[];
   /** Roofs, trunks and windows. Otherwise one shape in one colour for each thing. */
@@ -40,17 +46,18 @@ export type World = {
   below?: readonly Room[];
 };
 /** Everything as triangles: place, direction and colour, nine numbers for each corner. `part` leaves out the things, or gives only those. */
-export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
+export function shape({ places, ways, bridged = [], scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
   const out: number[] = [];
   /** Mixed into every colour while something of a draft is drawn. */
   let soft: Rgb | undefined;
   const drafts = (id: string) => (soft = proposed[id] === "gone" ? paint.back : proposed[id] ? paint.lamp : undefined);
-  const face = (corners: readonly P[], colour: Rgb) => {
+  /** `facing`: lit as if it looked this way, whichever way it does. */
+  const face = (corners: readonly P[], colour: Rgb, facing?: P) => {
     const [a, b, c] = corners as [P, P, P];
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
     const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const;
+    const n = facing ?? [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const long = Math.hypot(...n) || 1;
     const shown = soft ? colour.map((part, index) => part * 0.4 + soft![index]! * 0.6) : colour;
     for (let at = 2; at < corners.length; at++) for (const p of [a, corners[at - 1]!, corners[at]!]) out.push(...p, n[0] / long, n[1] / long, n[2] / long, ...shown);
@@ -149,8 +156,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       if (!edge?.length) continue;
       const high = one.high ?? 0;
       if (walled(one)) {
-        upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.shade));
-        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
+        upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.hall));
+        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.way);
       } else if (one.ground === "wall" || (one.ground === "building" && one.line !== undefined)) {
         edge.slice(1).forEach((b, index) => line(edge[index]!, b, one.line ?? 0.06, 0, 0.14 + Math.max(0, high) * rise, own ?? paint.stone));
       } else if (one.line !== undefined) continue;
@@ -171,13 +178,15 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     if (!indoors) {
       for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
       for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
+      for (const { x, y, wide } of bridged) disc(x, y, wide, large ? 7 : 14);
     }
     for (const way of ways) {
       way.forEach((spot, index) => {
         if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
-        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, large ? 4 : 6, paint.way);
+        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.045, 0.045, 6, paint.way);
       });
     }
+    if (!indoors) for (const { x, y } of every(sparse(scenery.filter((one) => one.sown)), 1500)) disc(x, y, 0.42, 7);
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
     // Where there is very much of it, every piece gets fewer and larger ones.
     const grounds = rooms.filter((one) => one.ground && one.ground !== "colour").map(cover);
@@ -185,6 +194,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     const fits = fairShare(grounds.map((all) => all.length), mostLand - discs.length);
     for (const all of grounds) for (const [spot, wide] of thinned(all, fits)) disc(spot.x, spot.y, wide, 9);
     for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
+    if (!indoors) for (const { x, y, wide } of gaps(discs)) disc(x, y, wide, wide > 0.6 ? 16 : 9);
     // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
     // Each square of one step knows the land that reaches into it, or a large map would take seconds here.
     const squares = new Map<string, typeof discs>();
@@ -196,6 +206,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
         } else squares.set(key, [one]);
       }
     }
+    // The rim is made of many small rounds. Lit one by one, they would look like folded card.
+    const front: P = [0, 0.8, 0.6];
     const hidden = (spot: Spot, own: Spot) => !!squares.get(`${Math.floor(spot.x)} ${Math.floor(spot.y)}`)?.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
     for (const one of discs) {
       const ring = (wide: number, high: number) => Array.from({ length: one.sides }, (_, i): P => [one.x + wide * Math.cos((i * 2 * Math.PI) / one.sides), one.y + wide * Math.sin((i * 2 * Math.PI) / one.sides), high]);
@@ -204,7 +216,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       const covered = under.map(([x, y]) => hidden({ x, y }, one));
       under.forEach((corner, i) => {
         const next = (i + 1) % one.sides;
-        if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side);
+        if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side, front);
       });
       if (covered.includes(false)) face(over, paint.land);
       face(ring(one.wide, 0), paint.land);
@@ -337,25 +349,6 @@ export function rings(line: readonly Spot[]): (readonly Spot[])[] {
   }
   return count > 2 ? [line] : [];
 }
-/** Points along a line that are no further apart than this. */
-function spaced(line: readonly Spot[], apart: number): Spot[] {
-  const out = line.slice(0, 1);
-  for (const [index, b] of line.slice(1).entries()) {
-    const a = line[index]!;
-    const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.05, apart)));
-    for (let i = 1; i <= count; i++) out.push({ x: a.x + ((b.x - a.x) * i) / count, y: a.y + ((b.y - a.y) * i) / count });
-  }
-  return out;
-}
-/** Circles that leave no gap over some ground, about as many for a large piece as for a small one. */
-export function cover(room: Room): [Spot, number][] {
-  if (room.line !== undefined) return outlines(room).flatMap((edge) => spaced(edge, 0.3).map((spot): [Spot, number] => [spot, room.line! / 2 + 0.16]));
-  const step = Math.max(0.26, Math.sqrt((room.wide * room.deep) / 60));
-  const spots: Spot[] = outlines(room).flatMap((edge) => (edge.length ? spaced([...edge, edge[0]!], step * 0.45) : []));
-  for (let x = room.x + step / 2; x < room.x + room.wide; x += step) for (let y = room.y + step / 2; y < room.y + room.deep; y += step) if (inside(room, { x, y })) spots.push({ x, y });
-  return spots.map((spot) => [spot, step * 0.8]);
-}
-
 export type Sheet = { image: HTMLCanvasElement; x: number; y: number; wide: number; deep: number };
 /** Everything that lies flat on the ground as one picture, however much of it there is. */
 function sheetOf({ rooms = [], painted = [], theme = themes.plain }: World, dark: boolean): Sheet | undefined {

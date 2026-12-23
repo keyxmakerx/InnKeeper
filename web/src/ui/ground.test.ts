@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { drawnFrom, type Ground, idOf, itemOf, lookOf, ownOf, type OwnThing, themeCalled, toPoint, toSpot, usualsOf } from "./ground";
 import { inside, walls } from "./map";
-import { themeOf } from "./map-themes";
+import { themeFor, themeOf } from "./map-themes";
 import { recipes } from "./map-things";
 import { onTheWay } from "./walk";
 
@@ -33,6 +33,28 @@ test("a lake with an island is not touched on the island", () => {
   expect(inside(lake!, toSpot([1200, 1200]))).toBe(true);
   expect(inside(lake!, toSpot([2000, 2000]))).toBe(false);
   expect(inside(lake!, toSpot([500, 2000]))).toBe(false);
+});
+
+test("water and woods have no corners, walls and roads of stone keep theirs", () => {
+  const line: [number, number][] = [[1000, 0], [2000, 1000], [1000, 2000], [1500, 4000]];
+  const wood = Array.from({ length: 12 }, (_, n): [number, number] => [Math.round(2000 + 500 * Math.cos((n * Math.PI) / 6)), Math.round(2000 + 500 * Math.sin((n * Math.PI) / 6))]);
+  const [river, wall, trees] = drawnFrom({ ...empty, shapes: [{ ...shape, id: "a", ground: "water", line: true, edges: [line] }, { ...shape, id: "b", ground: "wall", line: true, edges: [line] }, { ...shape, id: "c", ground: "growth", edges: [wood] }] }, [], []).rooms;
+  /** The sharpest turn, in degrees. */
+  const turn = (edge: readonly { x: number; y: number }[]) => Math.max(...edge.slice(1, -1).map((b, index) => {
+    const [a, c] = [edge[index]!, edge[index + 2]!];
+    const by = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
+    return Math.abs(Math.atan2(Math.sin(by), Math.cos(by))) * (180 / Math.PI);
+  }));
+  expect(turn(wall!.edges![0]!)).toBeGreaterThan(85);
+  expect(turn(river!.edges![0]!)).toBeLessThan(35);
+  expect(turn(trees!.edges![0]!)).toBeLessThan(20);
+  expect(river!.edges![0]!.at(0)).toEqual(toSpot(line[0]!));
+  expect(river!.edges![0]!.at(-1)).toEqual(toSpot(line[3]!));
+});
+
+test("a story in the snow begins with snow", () => {
+  expect(themeFor(["Snowed In at the Lantern", "The Lantern Inn", "Greywether Pass"])).toBe("snow");
+  expect(themeFor(["The Lantern Inn", "Greywether Pass"])).toBe("country");
 });
 
 test("a door leaves a gap in both rooms that touch", () => {

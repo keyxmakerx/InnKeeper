@@ -465,7 +465,7 @@
     <PagePart id="world" title="World" count={world.length}>
       {#snippet action()}
         {@render back("world", "the world")}
-        <Button small icon="place" href={address.map(id)}>Map</Button>
+        <Button small icon="place" href={address.map(id, "write")}>Map</Button>
         <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
           New place
         </Button>

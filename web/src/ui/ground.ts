@@ -93,6 +93,23 @@ export const usualsOf = ({ colours = {}, tree, house }: OwnTheme): { colours: Us
   forms: [...(tree ? [{ part: "tall_plant", word: tree }] : []), ...(house ? [{ part: "dwelling", word: house }] : [])],
 });
 
+/** Ground that nobody built has no corners. */
+const soft: ReadonlySet<string | null> = new Set(["ground", "water", "growth", "open", "rise"]);
+/** More corners than this are round enough. */
+const FINE = 40;
+/** The same line with each corner cut off, `times` over. A closed one has no ends to keep. */
+function rounded(edge: readonly Spot[], closed: boolean, times: number): readonly Spot[] {
+  let line = edge;
+  for (let time = 0; time < times && line.length > (closed ? 4 : 2) && line.length <= FINE; time++) {
+    const cut = line.flatMap((a, index) => {
+      const b = line[index + 1] ?? (closed ? line[0] : undefined);
+      return b ? [0.25, 0.75].map((part) => ({ x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part })) : [];
+    });
+    line = closed ? cut : [line[0]!, ...cut.slice(1, -1), line.at(-1)!];
+  }
+  return line;
+}
+
 export type Drawn = {
   theme: MapTheme; indoors: boolean;
   places: MapPlace[]; ways: Way[]; moved: Record<string, Spot>; people: MapPerson[];
@@ -121,8 +138,9 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     const [xs, ys] = [edges.flat().map(({ x }) => x), edges.flat().map(({ y }) => y)];
     const [left, top] = [least(xs), least(ys)];
     const room = one.ground === "room";
+    const isSoft = soft.has(one.ground) || (one.line && one.ground === "paved");
     return {
-      id: one.id, x: left, y: top, wide: -least(xs.map((x) => -x)) - left, deep: -least(ys.map((y) => -y)) - top, edges, ...on(one.floor),
+      id: one.id, x: left, y: top, wide: -least(xs.map((x) => -x)) - left, deep: -least(ys.map((y) => -y)) - top, edges: isSoft ? edges.map((edge) => rounded(edge, !one.line, one.line ? 3 : 2)) : edges, ...on(one.floor),
       ...(room ? { doors: doorsOf(edges, doors.filter(({ floor }) => floor === one.floor)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
       ...((room || one.ground === "building") && one.belongs && spots.has(one.belongs) ? { place: one.belongs } : {}),
       ...(one.line ? { line: one.width ? one.width / STEP : one.ground === "wall" ? 0.06 : 0.16 } : {}),

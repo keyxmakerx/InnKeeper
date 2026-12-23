@@ -30,7 +30,12 @@
 {#snippet ground(one: Room)}
   {#if one.high !== undefined && !one.ground}<path class={["part", one.high > 0 ? "up" : "sunk", proposed[one.id]]} d={edge(one)} style:--high={Math.abs(one.high)} />
   {:else if one.line !== undefined}<path class={["line", one.ground, proposed[one.id]]} d={edge(one)} style:stroke={fill(one)} stroke-width={Math.max(3, one.line * scale)} />
-  {:else}<path class={["ground", one.ground, { soft: soft && one.ground !== "building", up: one.high! > 0, sunk: one.high! < 0 }, proposed[one.id]]} d={edge(one)} style:fill={fill(one)} style:--high={Math.abs(one.high ?? 0)} />{/if}
+  {:else}<path class={["ground", one.ground, { soft: soft && one.ground !== "building", up: one.high! > 0, sunk: one.high! < 0 }, proposed[one.id]]} d={edge(one)} style:fill={fill(one)} style:--high={Math.abs(one.high ?? 0)} />
+    {#if one.ground === "building" && one.edges?.[0]?.length === 4}
+      <!-- A roof with two sides, or it would look like a rug. -->
+      {const [a, b] = $derived([px({ x: one.x, y: one.y + one.deep / 2 }), px({ x: one.x + one.wide, y: one.y + one.deep })])}
+      <path class={["ridge", proposed[one.id]]} d="M{a.x} {a.y}H{b.x}V{b.y}H{a.x}z" />
+    {/if}{/if}
 {/snippet}
 
 <g class="mist">{#each whole as one (one.id)}<path d={edge(one)} />{/each}</g>
@@ -82,15 +87,23 @@
   .soft {
     filter: blur(2px);
   }
+  .ridge {
+    fill: #0002;
+  }
   .building,
   .rise {
     filter: drop-shadow(0 calc(3px + var(--high, 0) * 1px) 4px #0005);
   }
   .floor {
-    fill: color-mix(in srgb, var(--m-wall) 58%, var(--m-land));
+    --boards: color-mix(in srgb, var(--m-way) 16%, color-mix(in srgb, var(--m-wall) 86%, var(--m-land)));
   }
   .hall {
-    fill: color-mix(in srgb, var(--m-wall) 30%, color-mix(in srgb, var(--m-land) 70%, var(--m-shore)));
+    --boards: color-mix(in srgb, var(--m-way) 32%, color-mix(in srgb, var(--m-wall) 86%, var(--m-land)));
+  }
+  .floor,
+  .hall {
+    /* In the dark, darker than the walls. */
+    fill: light-dark(var(--boards), color-mix(in srgb, var(--boards), #120b12 45%));
   }
   .part.up {
     fill: color-mix(in srgb, var(--m-wall) 88%, #fff);
