@@ -13,14 +13,21 @@ import type { ShortForm } from "../protocol/ShortForm";
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { BranchStep } from "./types/BranchStep";
+import type { LoreCheck } from "./types/LoreCheck";
+import type { LorePair } from "./types/LorePair";
 import type { Leaving } from "./types/Leaving";
+import type { NewFact } from "./types/NewFact";
 import type { OwnBefore } from "./types/OwnBefore";
 import type { OwnEdit } from "./types/OwnEdit";
 import type { OwnWrites } from "./types/OwnWrites";
+import type { PairAnswer } from "./types/PairAnswer";
 import type { PiecesHere } from "./types/PiecesHere";
 import type { Same } from "./types/Same";
+import type { ShortQuestion } from "./types/ShortQuestion";
+import type { Story } from "./types/Story";
 import type { TreeStep } from "./types/TreeStep";
 import type { WithOwn } from "./types/WithOwn";
+import type { Writing } from "./types/Writing";
 
 const json = JSON.stringify;
 
@@ -84,3 +91,63 @@ export const shortForm = (
 
 /** For a short form's `of`. */
 export const printOfText = (text: string): string => core.printOfText(text);
+
+/**
+ * Which changes to lore do not stand any more, because the memory behind them is gone or
+ * somebody is in the story who does not know it. `facts` is all that memory holds.
+ */
+export const checkLore = (story: Story, own: OwnPiece[], facts: NewFact[]): LoreCheck[] =>
+  answer(() => core.checkLore(json(story), json(own), json(facts)));
+
+/**
+ * Every version there is, without the lines from a memory that may not be read here,
+ * whoever wrote the version. The pieces of a story are worked out from these. `facts` is
+ * all that memory holds.
+ */
+export const loreThatStands = (story: Story, own: OwnPiece[], facts: NewFact[]): OwnPiece[] =>
+  answer(() => core.loreThatStands(json(story), json(own), json(facts)));
+
+/**
+ * Which lore to ask about, because memory has just written down something that is about
+ * the same. `story` holds the lore from `piecesHere`. Nothing is asked if the story has
+ * tidying switched off.
+ */
+export const askAboutLore = (story: Story, own: OwnPiece[], facts: NewFact[]): LorePair[] =>
+  answer(() => core.askAboutLore(json(story), json(own), json(facts)));
+
+/**
+ * What the answers change in the lore, for `addOwn`, each a change of its own. Those with
+ * the state "waits" need the person's yes.
+ */
+export const loreSince = (
+  story: Story,
+  own: OwnPiece[],
+  asked: LorePair[],
+  answers: (PairAnswer | null)[],
+  writing: Writing,
+): OwnPiece[] =>
+  answer(() =>
+    core.loreSince(json(story), json(own), json(asked), json(answers), json(writing)),
+  );
+
+/**
+ * The longest text in use that has no short form yet, to be asked of a model that writes.
+ * Null if there is none, or if the story has tidying switched off.
+ */
+export const askForShort = (story: Story, own: OwnPiece[]): ShortQuestion | null =>
+  answer(() => core.askForShort(json(story), json(own)));
+
+/**
+ * The short form to write, for `addOwn`. Null if the answer lost something or is no
+ * shorter: then do not ask for the same text again while the story is open. `id` and
+ * `change` are new ones, and `now` is in milliseconds.
+ */
+export const readShort = (
+  story: Story,
+  asked: ShortQuestion,
+  written: string,
+  id: string,
+  change: string,
+  now: number,
+): OwnPiece | null =>
+  answer(() => core.readShort(json(story), json(asked), written, json(id), json(change), now));

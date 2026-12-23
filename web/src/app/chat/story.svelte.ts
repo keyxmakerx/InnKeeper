@@ -20,7 +20,9 @@ import type { Holding } from "../../engine/types/Holding";
 import type { MapName } from "../../engine/types/MapName";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
+import type { ShortHere } from "../../engine/types/ShortHere";
 import type { Same } from "../../engine/types/Same";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { MemoryMark } from "../../protocol/MemoryMark";
 import type { MessageReader } from "../../protocol/MessageReader";
@@ -41,7 +43,8 @@ import { inTurnFor } from "./one-by-one";
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
-import { ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
+import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
+import { isAdded } from "./standing";
 
 type State =
   | "opening"
@@ -105,6 +108,8 @@ export class Story {
   same = $state.raw<readonly Same[]>([]);
   /** Which of the story's own versions each piece comes from. */
   holding = $state.raw<readonly Holding[]>([]);
+  /** What an AI is sent in place of a long text. */
+  short = $state.raw<readonly ShortHere[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
   /** Whether one of the user's own personas is among those, so that no AI can be told
@@ -123,6 +128,10 @@ export class Story {
   readonly arriving = $derived.by(() => this.unsure && this.fetching && !this.isOpen(this.unknown));
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
+
+  /** The memories of this story while they are open, and as they are at this very
+   * moment. Without them, those in the store count. Call `lookAgain` when they change. */
+  memories: ((branch: readonly SavedMessage[]) => readonly ShownMemory[]) | undefined;
 
   private tree = new Tree();
   /** Messages in it that do not open any more, as they were before. */
@@ -211,7 +220,7 @@ export class Story {
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
-    const sources = await sourcesOf(this.data, saved);
+    const sources = await sourcesOf(this.data, saved, this.heldNow);
     if (this.isClosed()) return;
     this.sources = sources;
     this.damaged = sources.damaged;
@@ -258,7 +267,7 @@ export class Story {
     this.pieces = new Map();
     this.books = [];
     this.roleplay = undefined;
-    this.same = this.holding = [];
+    this.same = this.holding = this.short = [];
     this.damaged = [];
     this.limitsUnknown = false;
     this.unknown = this.unplaced = [];
@@ -288,7 +297,9 @@ export class Story {
       ({ id, parent, collection }) =>
         named.has(id) ||
         (parent !== null && named.has(parent)) ||
-        (collection === "own" && parent === this.id),
+        (collection === "own" && parent === this.id) ||
+        // Of a story whose memories are open, `lookAgain` is told.
+        (collection === "memory" && parent === this.id && !this.memories && this.sources.own.some(isAdded)),
     );
     // While it opens, what arrives may be too late for what is being read.
     const opening = this.state === "opening" && changes.length > 0;
@@ -326,6 +337,17 @@ export class Story {
     this.show();
   }
 
+  private get heldNow(): Held | undefined {
+    if (!this.memories) return undefined;
+    return (branch, same) => this.memories?.(this.asHere(branch, same)) ?? [];
+  }
+
+  /** Something was remembered, forgotten or told to somebody. What lore got from that
+   * may count again, or not any more. */
+  lookAgain(): void {
+    if (this.state === "open" && this.sources.own.some(isAdded)) this.show();
+  }
+
   /** Works out what is on screen. */
   private show(): void {
     if (!this.saved) return;
@@ -335,7 +357,7 @@ export class Story {
     const missing = newest !== null && !tree.get(newest);
     if (missing) newest = tree.latest();
     const { messages, whole } = tree.branch(newest);
-    const { roleplay, pieces, books, same, holding } = storyHere(this.saved, messages, this.sources);
+    const { roleplay, pieces, books, same, holding, short } = storyHere(this.saved, messages, this.sources);
     this.branch = messages;
     this.whole = whole && !missing;
     const { shut } = this;
@@ -346,6 +368,7 @@ export class Story {
     this.books = books;
     this.same = same;
     this.holding = holding;
+    this.short = short;
   }
 
   // Saving
@@ -375,7 +398,7 @@ export class Story {
       const joining = peopleOf(after).filter((one) => !known.has(one));
       if (joining.length > 0) {
         // As they are in this story, if it had them before.
-        const sources = await sourcesOf(data, after);
+        const sources = await sourcesOf(data, after, this.heldNow);
         if (this.isClosed()) throw new ApiError("closed");
         const { pieces } = storyHere(after, this.branch, sources);
         after = withStarts(after, joining.flatMap((one) => pieces.get(one) ?? []));
@@ -593,7 +616,7 @@ export class Story {
     const { data, id: story } = this;
     if (this.isClosed() || !this.saved) throw new ApiError("closed");
     // Another tab may have written some since.
-    const { own } = await sourcesOf(data, this.saved);
+    const { own } = await sourcesOf(data, this.saved, this.heldNow);
     if (this.isClosed()) throw new ApiError("closed");
     const personas = this.saved.personas.map(({ id }) => id);
     const messages = this.tree.messages().map(treeStepOf);
@@ -933,9 +956,9 @@ export class Story {
     const now = then ?? this.saved;
     if (!now) return undefined;
     const { messages } = this.tree.branch(newest);
-    const { roleplay, pieces, books, same } = storyHere(now, messages, this.sources);
+    const { roleplay, pieces, books, same, short } = storyHere(now, messages, this.sources);
     const whole = this.asHere(messages, same);
-    const shared = { whole, group, pieces, books, same };
+    const shared = { whole, group, pieces, books, same, short };
     if (group === null && roleplay.elsewhere.length === 0) {
       return { roleplay, branch: stampedHere(roleplay, whole), ...shared };
     }
@@ -1039,6 +1062,7 @@ const NOTHING: Sources = {
   unknown: [],
   limitsUnknown: false,
   named: new Set(),
+  held: () => [],
 };
 
 /** A message that does not open any more shows what it last said. It counts as

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { storyRecords } from "../../src/app/characters/story/testing";
   import { partedRecords } from "../../src/app/map/testing";
+  import { withMemories } from "../../src/app/memory/accept";
   import { newPiece } from "../../src/engine";
   import { printOf } from "../../src/engine/own";
+  import type { Knowers } from "../../src/engine/types/Knowers";
   import type { OwnPiece } from "../../src/protocol/OwnPiece";
   import type { Piece } from "../../src/protocol/Piece";
   import type { SavedRoleplay } from "../../src/protocol/SavedRoleplay";
@@ -48,6 +50,16 @@
       version(osric, "he has a scar on his left hand.", { state: "waits" }),
     ];
     await data.saveAll(written.map((one) => ({ id: one.id, collection: "own" as const, parent: story.id, content: one })));
+    // It comes from what is remembered. Osric was not there when the others spoke of his scar.
+    const everybody = [...story.cast.map(({ piece }) => piece), ...story.personas.map(({ id }) => id)];
+    const others = everybody.filter((id) => id !== osric.id);
+    const remember = (text: string, known_by: Knowers) =>
+      withMemories(data, story.id, (memory) => {
+        const wording = { title: "", text, about: [], pieces: [], keywords: [], known_by };
+        return memory.act({ type: "write", kind: "item", wording });
+      });
+    await remember("the bridge is gone.", "everyone");
+    await remember("he has a scar on his left hand.", { only: others });
     location.hash = address.write(story.id);
   }
   const records = <T,>(items: Item<T>[]) => items.flatMap((one) => (one.state === "open" ? [one.content] : []));

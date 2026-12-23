@@ -52,6 +52,7 @@ fn story() -> Story {
         what: HintStep::Given,
     }];
     Story {
+        short: Vec::new(),
         roleplay,
         branch: vec![
             sam(100, "Quiet night."),

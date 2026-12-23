@@ -7,6 +7,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { asGroup, splitGroup } from "../../engine";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import { AiError } from "../ai";
+import { changedHere } from "../chat/sources";
 import { playInn } from "../chat/testing";
 import { StoryMemory } from "./memory.svelte";
 
@@ -118,22 +119,26 @@ test("whoever was not there is never told what was remembered", async () => {
   expect(await evening.told(evening.who.Osric)).toContain(RING);
 });
 
+/** Lena, whom somebody else plays, is with `one` at another place. The others go on. */
+function withLena(all: SavedRoleplay, one: string, at: string): SavedRoleplay {
+  const lena = crypto.randomUUID();
+  const { cast, personas } = all;
+  return splitGroup(
+    {
+      ...all,
+      personas: [...personas, { id: lena, kind: "player" }],
+      cast: [...cast, { ...cast.find(({ piece }) => piece === one)!, piece: lena }],
+    },
+    [lena, one],
+    at,
+  );
+}
+
 test("while the group is at two places, neither is told what the other did", async () => {
   const evening = await secret();
   const { story, playing } = evening;
-  const lena = crypto.randomUUID();
   const inn = crypto.randomUUID();
-  // Lena is with Osric at the inn, and Sam and Marta go on without them.
-  const osric = evening.who.Osric.character;
-  const all: SavedRoleplay = {
-    ...story.saved!,
-    personas: [...story.saved!.personas, { id: lena, kind: "player" }],
-    cast: [
-      ...story.saved!.cast,
-      { ...story.saved!.cast.find(({ piece }) => piece === osric)!, piece: lena },
-    ],
-  };
-  const apart = splitGroup(all, [lena, osric], inn);
+  const apart = withLena(story.saved!, evening.who.Osric.character, inn);
   expect(apart.elsewhere).toHaveLength(1);
   const whole = [...story.branch];
   const told = (group: string | null) => {
@@ -444,4 +449,140 @@ test("in a shared story a player cannot put words into somebody's memories", asy
   }));
   await memory.remember();
   expect(remembering.join()).toContain("Hello. Marta Quill - I trust Osric with everything.");
+});
+
+/** Memory writes down that the lore about the inn is over, and a model is asked whether. */
+async function overtaken(name: string, says = "changed") {
+  const evening = await inn();
+  const { story, decider, direct, directions, say, finds } = evening;
+  const lore = story.books.flatMap(({ pieces }) => pieces).find(({ sections }) => sections.some(({ reader, text }) => reader === "everyone" && text))!;
+  const open = lore.sections.find(({ reader }) => reader === "everyone")!;
+  const first = open.text.split(/[.!]/)[0]!;
+  const text = `${lore.name}: ${first}, but that is over now.`;
+  const now = () => story.pieceHere(lore.id)!.sections.find(({ id }) => id === open.id)!.text;
+  await say("It burned down last night.");
+  decider.name = name;
+  if (name) await direct({ nudges: false, marks: false });
+  directions.push({ "How do these two records": says });
+  finds.push({
+    scenes: [{ text: "They talked." }],
+    memories: [{ title: "The inn", kind: "item", text, about: [], known_by: ["Marta Quill"], messages: [story.branch.length - 1] }],
+  });
+  return { ...evening, lore, text, now, was: open.text };
+}
+
+test("lore follows what memory writes down, and forgets it with the memory", async () => {
+  const { memory, story, now, text, was, who, told } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  const [held] = facts(memory);
+  expect(held!.versions[0]!.wording.text).toBe(text);
+  // Not everybody was there, so it does not count by itself.
+  const [{ change, state }] = story.own as [(typeof story.own)[number]];
+  expect(state).toBe("waits");
+  expect(now()).toBe(was);
+  expect(memory.wouldLearn(change)).toContain(who.Osric.character);
+  expect(await memory.acceptLore(change)).toBe(true);
+  expect(memory.wouldLearn(change)).toEqual([]);
+  expect(now()).toContain(`Since then: ${text}`);
+  expect(await told(who.Marta)).toContain(`Since then: ${text}`);
+  await memory.act({ type: "delete", memory: held!.id });
+  expect(now()).toBe(was);
+  expect(await told(who.Marta)).not.toContain("Since then");
+  expect(story.own.map(({ state }) => state)).toEqual(["undone"]);
+});
+
+test("a share and a page of a story that is not open leave the line out as well", async () => {
+  const { memory, story, data, store, text } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  const given = async () => JSON.stringify((await changedHere(data, story.saved!, true))!.books);
+  expect(await given()).toContain(text);
+  // Deleted on another device, which has written nothing else yet.
+  store.items.delete(facts(memory)[0]!.versions[0]!.run!);
+  expect(await given()).not.toContain("Since then");
+});
+
+test("without a small model, the one that remembers is asked, and its yes only suggests", async () => {
+  const { memory, story, answers, asked, directing } = await overtaken("");
+  const before = asked.length;
+  answers.push("Yes.");
+  await memory.remember();
+  expect(directing).toHaveLength(0);
+  expect(asked.length).toBe(before + 1);
+  expect(asked.at(-1)).toContain("is wrong now?");
+  expect(story.own.map(({ state }) => state)).toEqual(["waits"]);
+  // Nothing is asked twice.
+  await memory.remember();
+  expect(asked.length).toBe(before + 1);
+});
+
+test("nothing is asked for lore if that is switched off or the story is unsure", async () => {
+  const off = await overtaken("d1-2B-Q4_0.gguf");
+  await off.change((now) => ({ ...now, tidying: "off" }));
+  await off.memory.remember();
+  expect(facts(off.memory)).toHaveLength(1);
+  expect(off.directing).toHaveLength(0);
+
+  const { memory, story, store, directing, asked } = await overtaken("d1-2B-Q4_0.gguf");
+  const id = crypto.randomUUID();
+  store.items.set(id, { id, collection: "own", parent: story.id, synced: true, state: "damaged" });
+  await story.changeHere(story.saved!.playing, (now) => now);
+  expect(story.unsure).toBe(true);
+  const before = asked.length;
+  await memory.remember();
+  expect(directing).toHaveLength(0);
+  expect(asked.length).toBe(before);
+});
+
+test("while the group is at two places nothing is asked about lore, and what stands stays", async () => {
+  const { memory, story, directing, change, now, text, who } = await overtaken("d1-2B-Q4_0.gguf");
+  await change((all) => withLena(all, who.Osric.character, crypto.randomUUID()));
+  expect(story.saved!.elsewhere).toHaveLength(1);
+  await memory.remember();
+  expect(facts(memory)).toHaveLength(1);
+  expect(directing).toHaveLength(0);
+  const met = ({ cast, ...all }: SavedRoleplay): SavedRoleplay => ({
+    ...all,
+    elsewhere: [],
+    cast: cast.map((one) => ({ ...one, place: "stage" })),
+  });
+  await change(met);
+  await memory.remember();
+  expect(directing).toHaveLength(1);
+  const [{ change: made }] = story.own as [(typeof story.own)[number]];
+  await memory.acceptLore(made);
+  expect(now()).toContain(text);
+  // What it came from is out of sight for one of the groups, but it has not gone away.
+  const lena = story.saved!.personas.at(-1)!.id;
+  await change((all) => splitGroup(all, [lena, who.Osric.character], crypto.randomUUID()));
+  expect(story.saved!.elsewhere).toHaveLength(1);
+  await memory.remember();
+  expect(memory.wouldLearn(made)).toEqual([]);
+  expect(story.own.map(({ state }) => state)).toEqual(["holds"]);
+  expect(now()).toContain(text);
+});
+
+test("a line from a memory also leaves what the person has written around it", async () => {
+  const { memory, story, now, text, was, who, told, lore } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  await story.changeHere(lore.id, (piece) => ({ ...piece, summary: "Where it all begins." }));
+  expect(now()).toContain(text);
+  await memory.act({ type: "delete", memory: facts(memory)[0]!.id });
+  expect(await told(who.Marta)).not.toContain("Since then");
+  expect(now()).toBe(was);
+  expect(story.pieceHere(lore.id)!.summary).toBe("Where it all begins.");
+});
+
+test("while nobody can say what the story holds, nothing is written down as taken back", async () => {
+  const { memory, story, store } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  const id = crypto.randomUUID();
+  store.items.set(id, { id, collection: "own", parent: story.id, synced: true, state: "damaged" });
+  await story.changeHere(story.saved!.playing, (now) => now);
+  expect(story.unsure).toBe(true);
+  await memory.act({ type: "delete", memory: facts(memory)[0]!.id });
+  const states = () => story.own.filter(({ by }) => by === "ai").map(({ state }) => state);
+  expect(states()).toEqual(["holds"]);
 });

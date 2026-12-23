@@ -32,7 +32,7 @@ import { peopleIn } from "../chat/scene";
 import { peopleOf } from "../chat/sources";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
-import { StoryMemory } from "../memory/memory.svelte";
+import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
 import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
 import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
@@ -98,15 +98,7 @@ export class MapPage {
   ) {
     this.pictures = new Pictures(data);
     this.story = openStory?.story ?? new Story(data, id);
-    this.memory = openStory?.memory ?? new StoryMemory({
-      data,
-      story: this.story,
-      models: () => [],
-      fallback: () => null,
-      stream: () => {
-        throw new Error("no AI here");
-      },
-    });
+    this.memory = openStory?.memory ?? new StoryMemory({ data, story: this.story, ...WITHOUT_AI });
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
       same: () => this.story.same,

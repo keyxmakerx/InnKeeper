@@ -2,7 +2,8 @@
 //! and `web/src/engine/own.ts` gives them types.
 
 use inn_engine::story::{
-    add_own, edit_own, keep_originals, messages_here, pieces_here, print_of, print_of_text,
+    add_own, ask_about_lore, ask_for_short, check_lore, edit_own, keep_originals, lore_since,
+    lore_that_stands, messages_here, pieces_here, print_of, print_of_text, read_short,
     settle_change, short_form,
 };
 use inn_protocol::{OwnContent, OwnPiece, SavedMessage};
@@ -76,4 +77,64 @@ pub fn print_text(text: &str) -> String {
 #[wasm_bindgen(js_name = printOf)]
 pub fn print(piece: &str) -> Answer {
     Ok(print_of(&read(piece)?))
+}
+
+/// `facts` is all that memory holds.
+#[wasm_bindgen(js_name = checkLore)]
+pub fn check_added(story: &str, own: &str, facts: &str) -> Answer {
+    let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
+    write(&check_lore(&read(story)?, &own, &facts))
+}
+
+/// `facts` is all that memory holds.
+#[wasm_bindgen(js_name = loreThatStands)]
+pub fn that_stands(story: &str, own: &str, facts: &str) -> Answer {
+    let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
+    write(&lore_that_stands(&read(story)?, &own, &facts))
+}
+
+/// `facts` is what memory has just written down.
+#[wasm_bindgen(js_name = askAboutLore)]
+pub fn about_lore(story: &str, own: &str, facts: &str) -> Answer {
+    let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
+    write(&ask_about_lore(&read(story)?, &own, &facts))
+}
+
+#[wasm_bindgen(js_name = loreSince)]
+pub fn since(story: &str, own: &str, asked: &str, answers: &str, writing: &str) -> Answer {
+    let (own, asked, answers): (Vec<_>, Vec<_>, Vec<_>) =
+        (read(own)?, read(asked)?, read(answers)?);
+    write(&lore_since(
+        &read(story)?,
+        &own,
+        &asked,
+        &answers,
+        &read(writing)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = askForShort)]
+pub fn for_short(story: &str, own: &str) -> Answer {
+    write(&ask_for_short(&read(story)?, &read::<Vec<_>>(own)?))
+}
+
+/// `now` is the time in milliseconds.
+#[wasm_bindgen(js_name = readShort)]
+pub fn take_short(
+    story: &str,
+    asked: &str,
+    answer: &str,
+    id: &str,
+    change: &str,
+    now: f64,
+) -> Answer {
+    let (story, asked) = (read(story)?, read(asked)?);
+    write(&read_short(
+        &story,
+        &asked,
+        answer,
+        read(id)?,
+        read(change)?,
+        now as u64,
+    ))
 }

@@ -87,6 +87,7 @@ fn story() -> Story {
         ],
         books: Vec::new(),
         chosen: None,
+        short: Vec::new(),
         met: Vec::new(),
         user: None,
         turn_seed: 1,

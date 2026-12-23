@@ -1,8 +1,9 @@
-import { openOwn, piecesHere } from "../../engine/own";
+import { openOwn, piecesHere, stepOf } from "../../engine/own";
 import { openMessage } from "../../engine/saved";
-import type { BranchStep } from "../../engine/types/BranchStep";
 import type { Holding } from "../../engine/types/Holding";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { Same } from "../../engine/types/Same";
+import type { ShortHere } from "../../engine/types/ShortHere";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Book } from "../../protocol/Book";
 import type { OwnPiece } from "../../protocol/OwnPiece";
@@ -10,7 +11,12 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Data, Item } from "../data";
+import { memoriesOf } from "../memory/stored";
+import { isAdded, standingOwn } from "./standing";
 import { Tree } from "./tree";
+
+/** What memory holds at the end of a branch. */
+export type Held = (branch: readonly SavedMessage[], same: readonly Same[]) => readonly ShownMemory[];
 
 /**
  * All that the pieces of a story are worked out from. Only `piecesHere` says what
@@ -33,6 +39,8 @@ export interface Sources {
   limitsUnknown: boolean;
   /** The ids of everything that was looked for, whether it is here yet or not. */
   named: ReadonlySet<string>;
+  /** Only looked at if a memory has added something to lore. */
+  held: Held;
 }
 
 export const peopleOf = (saved: SavedRoleplay): string[] => [
@@ -53,16 +61,21 @@ export interface Here {
   books: readonly StoryBook[];
   same: readonly Same[];
   holding: readonly Holding[];
+  /** What an AI is sent in place of a long text. */
+  short: readonly ShortHere[];
 }
 
 /**
  * What the pieces of a story are at the end of `branch`. Everybody who needs them
  * asks here. Say `giving` for anything that leaves the story.
+ *
+ * What a memory added to lore is left out here, for every AI, page and share alike, as
+ * soon as that memory does not stand any more or somebody in the story does not know it.
  */
 export function storyHere(
   saved: SavedRoleplay,
-  branch: readonly BranchStep[],
-  { characters, books, own }: Pick<Sources, "characters" | "books" | "own">,
+  branch: readonly SavedMessage[],
+  { characters, books, own, held }: Pick<Sources, "characters" | "books" | "own" | "held">,
   giving = false,
 ): Here {
   if (own.length === 0) {
@@ -73,19 +86,24 @@ export function storyHere(
       pieces: new Map(characters.flatMap((one) => (people.has(one.id) ? [[one.id, one]] : []))),
       books: books.filter(({ book }) => shelf.has(book.id)),
       same: [],
+      short: [],
       holding: [],
     };
   }
-  // Messages come here whole.
-  const steps = branch.map(({ id, revision, hidden }) => ({ id, revision, hidden }));
-  const here = piecesHere({ roleplay: saved, branch: steps, characters, books, own, giving });
+  const steps = branch.map(stepOf);
+  const work = (own: OwnPiece[]) =>
+    piecesHere({ roleplay: saved, branch: steps, characters, books, own, giving });
+  let here = work(own);
+  if (own.some(isAdded)) {
+    here = work(standingOwn(here.roleplay, branch, own, held(branch, here.same)));
+  }
   const pieces = new Map(here.characters.map((piece) => [piece.id, piece]));
   for (const { piece, is } of here.same) {
     const other = pieces.get(is);
     if (other) pieces.set(piece, other);
   }
-  const { roleplay, same, holding } = here;
-  return { roleplay, pieces, books: here.books, same, holding };
+  const { roleplay, same, short, holding } = here;
+  return { roleplay, pieces, books: here.books, same, short, holding };
 }
 
 /**
@@ -118,10 +136,11 @@ export function unplaced(
 export const ownId = (data: Pick<Data, "idFor">, story: string, piece: string, on = "") =>
   data.idFor(`own ${story} ${piece} ${on}`);
 
-/** Loads them from the store. */
+/** Loads them from the store. Give `held` if the memories are open already. */
 export async function sourcesOf(
   data: Pick<Data, "get" | "list">,
   saved: SavedRoleplay,
+  held?: Held,
 ): Promise<Sources> {
   const damaged: string[] = [];
   const { own, broken, unknown } = versionsIn(await data.list<OwnPiece>("own", saved.id), damaged);
@@ -150,7 +169,8 @@ export async function sourcesOf(
     }),
   );
   const named = new Set([...people, ...shelf]);
-  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, named };
+  held ??= own.some(isAdded) ? await memoriesOf(data, saved) : () => [];
+  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, named, held };
 }
 
 /**

@@ -77,6 +77,7 @@ fn story() -> Story {
     wren.voice = Some(Voice::default());
     wren.sections = vec![section(100, "Looks", "Tall.", Reader::Everyone)];
     Story {
+        short: Vec::new(),
         roleplay: roleplay.unwrap(),
         branch: Vec::new(),
         characters: vec![wren, sam],

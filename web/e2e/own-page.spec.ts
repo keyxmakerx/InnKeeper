@@ -148,6 +148,7 @@ test("what the Scribe changed is marked and taken back, and what it asks waits",
   await button(page, "Let the Scribe write").click();
   await page.getByRole("button", { name: /The Scribe wasn’t sure/ }).click();
   await expect(page.getByText("Change “Profile” of Osric Vane in this story?")).toBeVisible();
+  await expect(page.getByText("Osric Vane does not know this yet, and will with your yes.")).toBeVisible();
   await looksRight(page, "own-asks");
   await button(page, "Take it").click();
   await expect(page.getByText("Nothing is open with the Scribe any more.")).toBeVisible();

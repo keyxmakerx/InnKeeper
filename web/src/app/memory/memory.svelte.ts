@@ -3,7 +3,6 @@ import { RoleplayMemory } from "../../engine/memory";
 import type { MapMemory } from "../../engine/types/MapMemory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { MemoryAsked } from "../../engine/types/MemoryAsked";
-import type { MemoryMessage } from "../../engine/types/MemoryMessage";
 import type { MemoryPiece } from "../../engine/types/MemoryPiece";
 import type { MemoryReader } from "../../engine/types/MemoryReader";
 import type { MemoryTouched } from "../../engine/types/MemoryTouched";
@@ -20,8 +19,21 @@ import { askAgain, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "../chat/models";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
+import {
+  bringLoreUpToDate,
+  type Compare,
+  type Compared,
+  keepLoreInStep,
+  mayCompare,
+  type NotShorter,
+  shortenOne,
+  standing,
+  tellingAll,
+  whoWouldLearn,
+} from "../chat/scribe";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
+import { forMemory } from "./stored";
 import { startWorker } from "../workers";
 import { Meaning } from "./meaning/meaning";
 
@@ -40,6 +52,8 @@ const MOST_JOINED = 3;
 const MOST_TEXT = 6_000;
 const EACH_REQUEST = 2_500;
 const EACH_MESSAGE = 10;
+/** For a yes or a no, and for a model that thinks before it. */
+export const MOST_COMPARED = 501;
 
 interface How {
   on: boolean;
@@ -57,9 +71,20 @@ interface Options {
   stream: typeof stream;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
+  /** Asks a model that only chooses whether lore is still right, if there is one. */
+  compare?: Compare;
   /** Whether a reply is being written now. */
   writing?: () => boolean;
 }
+
+/** For a page that only shows and changes memories. */
+export const WITHOUT_AI = {
+  models: () => [],
+  fallback: () => null,
+  stream: () => {
+    throw new Error("no AI here");
+  },
+} satisfies Partial<Options>;
 
 /**
  * The automatic memory of the open story. Has an AI read what is new now and
@@ -103,10 +128,15 @@ export class StoryMemory {
   /** How often in a row a request was ended for a reply. */
   private interrupted = 0;
   private unsubscribe: (() => void) | undefined;
+  /** Rounds whose memories were not compared with the lore yet. */
+  private fresh: string[] = [];
+  private readonly notShorter: NotShorter = new Set();
   /** Compares messages by their meaning, once the story no longer fits its prompt. */
   private meaning: Meaning | undefined;
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    options.story.memories = (branch) => this.current(branch)?.shown() ?? [];
+  }
 
   /** Loads what is remembered. Call it once the story is open. */
   async open(): Promise<void> {
@@ -118,7 +148,7 @@ export class StoryMemory {
       const items = await data.list("memory", story.id);
       if (this.isClosed) return;
       this.put(items);
-      this.version += 1;
+      this.changed();
     });
   }
 
@@ -132,7 +162,15 @@ export class StoryMemory {
     this.known = [];
     this.wanted = this.problem = this.stuck = undefined;
     this.reading = false;
+    this.fresh = [];
+    this.notShorter.clear();
     this.version += 1;
+  }
+
+  /** Something is remembered that was not, or the other way round. */
+  private changed(): void {
+    this.version += 1;
+    this.options.story.lookAgain();
   }
 
   /** An AI service that would have to be allowed first. Nothing was sent to it. */
@@ -172,7 +210,7 @@ export class StoryMemory {
       else this.core?.takeOut([id]);
     }
     if (this.core) this.meaning?.learn(this.core.comparable());
-    this.version += 1;
+    this.changed();
   }
 
   private put(items: readonly Item[]): void {
@@ -421,6 +459,61 @@ export class StoryMemory {
       last = came === "taken" ? undefined : run;
     }
     await this.join();
+    await this.tidy();
+  }
+
+  // The Scribe's part in lore
+
+  /** Compares what was remembered with the lore, and has one long text shortened. All of
+   * it can wait, so it ends as soon as a reply would have to. */
+  private async tidy(): Promise<void> {
+    const { story } = this.options;
+    if (story.saved?.tidying === "off" || story.unsure || !(await this.isWhole())) return;
+    await keepLoreInStep(story, this.shown());
+    while (this.fresh.length > 0 && mayCompare(story)) {
+      if (this.isClosed || this.options.busy?.()) return;
+      const run = this.fresh.shift()!;
+      await bringLoreUpToDate(story, run, () => this.shown(), (...asked) => this.stillRight(...asked));
+    }
+    if (this.isClosed || !story.saved?.memory.on) return;
+    await shortenOne(story, this.notShorter, async ({ instructions, text, most_tokens }) => {
+      const written = await this.send(instructions, text, most_tokens);
+      return typeof written === "object" ? written.text : null;
+    });
+  }
+
+  /** By the model that was made for it, or else by the one that remembers. */
+  private async stillRight(...[pairs, stands]: Parameters<Compare>): ReturnType<Compare> {
+    const compared = await this.options.compare?.(pairs, stands);
+    if (compared) return compared;
+    const answers: Compared["answers"] = [];
+    for (const pair of pairs) {
+      if (!stands(pair)) {
+        answers.push(null);
+        continue;
+      }
+      const said = await this.send("", pair.in_words, MOST_COMPARED);
+      if (typeof said !== "object") return null;
+      answers.push({ said: said.text });
+    }
+    return { answers, isMeasured: false };
+  }
+
+  /** Who does not know yet what a suggested change to lore tells everybody. */
+  wouldLearn(change: string): string[] {
+    void this.version;
+    return whoWouldLearn(this.options.story, change, this.shown());
+  }
+
+  /** The yes to a suggested or undone change to lore. Everybody knows it from then on. False if
+   * the memory behind it is gone or it could not be saved. */
+  async acceptLore(change: string): Promise<boolean> {
+    const { story } = this.options;
+    const actions = tellingAll(story, change, this.shown());
+    if (!actions) return false;
+    for (const action of actions) if (!(await this.act(action))) return false;
+    await story.acceptOwn(change);
+    return true;
   }
 
   /** Joins the oldest summaries once there are many. */
@@ -456,14 +549,9 @@ export class StoryMemory {
     write: (core: RoleplayMemory, tokens: number) => MemoryAsked | null,
     ahead?: AbortSignal,
   ): Promise<{ text: string } | "nothing" | "stop"> {
-    const { story, models, fallback, background } = this.options;
     const core = this.current();
-    const { saved } = story;
-    if (!core || !saved || story.unsure || (!ahead && this.options.busy?.())) return "stop";
-    const model = backgroundModel(saved, models(), fallback(), background?.());
-    const gone = model ? null : wantedInBackground(saved, background?.());
-    this.stuck = gone ? { ref: gone, why: NOT_THERE } : undefined;
-    if (!model) return "stop";
+    const model = this.asked(ahead);
+    if (!core || !model) return "stop";
     const context = model.context_tokens ?? SMALL_CONTEXT;
     const most = Math.min(MOST_ASKED, context - Math.min(MOST_REMEMBERED, context / 2));
     // A slow computer gets less at once, or it would never come to an end.
@@ -472,15 +560,38 @@ export class StoryMemory {
     if (!asked) return "nothing";
     const { system, user, send } = asked.request;
     if (!send) return { text: "" };
+    return this.send(system, user, MOST_REMEMBERED, ahead);
+  }
+
+  /** The model that remembers, unless nothing may be asked now. */
+  private asked(ahead?: AbortSignal): Choice | undefined {
+    const { story, models, fallback, background, busy } = this.options;
+    const { saved } = story;
+    if (!saved || story.unsure || this.isClosed || (!ahead && busy?.())) return undefined;
+    const model = backgroundModel(saved, models(), fallback(), background?.());
+    const gone = model ? null : wantedInBackground(saved, background?.());
+    this.stuck = gone ? { ref: gone, why: NOT_THERE } : undefined;
+    return model;
+  }
+
+  private async send(
+    system: string,
+    user: string,
+    max_tokens: number,
+    ahead?: AbortSignal,
+  ): Promise<{ text: string } | "stop"> {
+    const { saved } = this.options.story;
+    const model = this.asked(ahead);
+    if (!saved || !model) return "stop";
     this.wanted = model;
     if (!mayRead(saved, model.ref)) return "stop";
     checkWorks(model.target);
     this.reading = true;
     const messages = [
-      { role: "system" as const, content: system },
+      ...(system ? [{ role: "system" as const, content: system }] : []),
       { role: "user" as const, content: user },
     ];
-    const chat = { messages, params: { max_tokens: MOST_REMEMBERED }, isBackground: true };
+    const chat = { messages, params: { max_tokens }, isBackground: true };
     let text = "";
     const round = (this.round = new AbortController());
     const signal = AbortSignal.any([this.stopping.signal, round.signal, ...(ahead ? [ahead] : [])]);
@@ -509,7 +620,9 @@ export class StoryMemory {
         const isLate = error.problem === "outdated" || error.problem === "already_read";
         return isLate ? "stop" : "unusable";
       }
-      return (await this.store({ saved: [run], deleted: [] })) ? "taken" : "stop";
+      if (!(await this.store({ saved: [run], deleted: [] }))) return "stop";
+      this.fresh.push(run);
+      return "taken";
     });
   }
 
@@ -536,11 +649,15 @@ export class StoryMemory {
 
   /** Does what the user asks. True once it is saved, false if nothing changed. */
   async act(action: MemoryAction): Promise<boolean> {
+    const { story } = this.options;
+    const before = standing(story, this.shown());
     const isDone = await this.change((core) => core.act(action));
     if (isDone && action.type === "delete") {
       // A short form says the same.
-      await this.options.story.dropOwn(({ now, piece }) => "short" in now && piece === action.memory);
+      await story.dropOwn(({ now, piece }) => "short" in now && piece === action.memory);
     }
+    // No AI is told any more by now, whether this can be saved or not.
+    if (isDone) await keepLoreInStep(story, this.shown(), before).catch(() => {});
     return isDone;
   }
 
@@ -580,7 +697,7 @@ export class StoryMemory {
       this.problem = "What was remembered could not be saved on this device.";
       return false;
     } finally {
-      this.version += 1;
+      this.changed();
     }
   }
 }
@@ -596,25 +713,4 @@ function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
 function savesData(): boolean {
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
   return connection?.saveData === true;
-}
-
-/** What memory needs of a stored message. */
-function forMemory(message: SavedMessage): MemoryMessage {
-  const { id, revision, from, text, hidden, present, stamp, mark } = message;
-  const isPersona = typeof from === "object" && "persona" in from;
-  let speaker: string | null = null;
-  if (typeof from === "object") speaker = "persona" in from ? from.persona : from.character;
-  return {
-    id,
-    revision,
-    speaker,
-    text,
-    by_ai: !isPersona,
-    out_of_character: message.out_of_character !== null || from === "outside",
-    hidden,
-    // Of a message nobody knows the listeners of, no character is told.
-    present: typeof present === "object" ? present.known : [],
-    stamp: stamp?.stamp ?? null,
-    mark,
-  };
 }

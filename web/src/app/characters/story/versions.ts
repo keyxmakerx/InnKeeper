@@ -1,8 +1,8 @@
-import { type Here, storyHere } from "../../chat/sources";
-import type { BranchStep } from "../../../engine/types/BranchStep";
+import { type Here, type Held, storyHere } from "../../chat/sources";
 import type { StoryBook } from "../../../engine/types/StoryBook";
 import type { OwnPiece } from "../../../protocol/OwnPiece";
 import type { Piece } from "../../../protocol/Piece";
+import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import { same } from "./merge";
 
@@ -12,10 +12,11 @@ export const isVersion = ({ now }: OwnPiece) => !("short" in now);
 
 export interface Everything {
   saved: SavedRoleplay;
-  branch: readonly BranchStep[];
+  branch: readonly SavedMessage[];
   characters: Piece[];
   books: StoryBook[];
   own: OwnPiece[];
+  held: Held;
 }
 
 /**
@@ -23,13 +24,13 @@ export interface Everything {
  * has a version here, because every other entry is its original anyway, and a long
  * lorebook would hold up each letter.
  */
-export function whatIsHere({ saved, branch, characters, books, own }: Everything): Here {
+export function whatIsHere({ saved, branch, characters, books, own, held }: Everything): Here {
   const versions = own.filter(isVersion);
   // An entry that is another one changes what others say about it.
-  if (versions.some(isAnother)) return storyHere(saved, branch, { characters, books, own: versions });
+  if (versions.some(isAnother)) return storyHere(saved, branch, { characters, books, own: versions, held });
   const changed = new Set(versions.map(({ piece }) => piece));
   const few = books.map(({ book, pieces }) => ({ book, pieces: pieces.filter(({ id }) => changed.has(id)) }));
-  const here = storyHere(saved, branch, { characters, books: few, own: versions });
+  const here = storyHere(saved, branch, { characters, books: few, own: versions, held });
   const whole = here.books.map(({ book, pieces }): StoryBook => {
     const before = books.find((one) => one.book.id === book.id)?.pieces ?? [];
     const now = new Map(pieces.map((piece) => [piece.id, piece]));

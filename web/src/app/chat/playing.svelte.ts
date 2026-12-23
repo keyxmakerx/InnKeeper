@@ -357,7 +357,12 @@ export class Playing {
       onsetout: (headings) => this.places.setOut(headings),
     });
     const writing = () => this.writing !== undefined;
-    this.memory = new StoryMemory({ ...beside, data: options.data, writing });
+    this.memory = new StoryMemory({
+      ...beside,
+      data: options.data,
+      writing,
+      compare: (...asked) => this.director.compare(...asked),
+    });
     const { data, id } = options;
     const { story, memory } = this;
     this.places = new StoryPlaces({

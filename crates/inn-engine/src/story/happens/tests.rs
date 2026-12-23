@@ -64,6 +64,7 @@ fn story(events: Vec<Piece>, texts: &[&str]) -> Story {
             pieces: events,
         }],
         chosen: None,
+        short: Vec::new(),
         met: Vec::new(),
         user: None,
         turn_seed: 1,

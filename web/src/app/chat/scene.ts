@@ -3,6 +3,7 @@ import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import type { Same } from "../../engine/types/Same";
+import type { ShortHere } from "../../engine/types/ShortHere";
 import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
@@ -31,6 +32,8 @@ export interface Moment {
   same: readonly Same[];
   /** Whom other people in the story have met, without those who are kept out of sight. */
   met?: readonly string[] | undefined;
+  /** What an AI is sent in place of a long text. The person never sees these there. */
+  short: readonly ShortHere[];
 }
 
 /** Everyone once. */
@@ -75,12 +78,16 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
 /** For the engine. */
-export const storyOf = ({ roleplay, branch, user, pieces, books, met }: Omit<Moment, "same" | "whole" | "group">, seed: number): Story => ({
+export const storyOf = (
+  { roleplay, branch, user, pieces, books, short = [], met }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
+  seed: number,
+): Story => ({
   roleplay,
   branch,
   characters: peopleIn({ pieces }),
   books: [...books],
   ...(met && { met: [...met] }),
+  short: [...short],
   user,
   turn_seed: seed,
 });

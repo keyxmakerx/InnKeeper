@@ -7,8 +7,10 @@ import type { Section } from "../../../protocol/Section";
 import type { SavedMessage } from "../../../protocol/SavedMessage";
 import { openPiece } from "../../../engine";
 import { openMessage } from "../../../engine/saved";
+import type { Wording } from "../../../engine/types/Wording";
 import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
+import { withMemories } from "../../memory/accept";
 import { lockAllTabs } from "../../vault/lock";
 import { examples } from "../examples";
 import { removeOriginal } from "../removing";
@@ -516,6 +518,58 @@ test("what the Scribe asks changes nothing before the yes", async () => {
   await vi.waitFor(() => expect(asked()).toEqual([]));
   expect(page.piece(marta.id)?.summary).toBe("Later");
   expect(page.piece(other.id)?.summary).toBe(other.summary);
+  page.close();
+});
+
+test("a yes to what a memory adds to lore tells everybody, and a gone memory leaves only a no", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const [marta, osric] = page.cast.map(({ piece }) => piece) as [Piece, Piece];
+  const lore = page.lore.find(({ sections }) => sections.some(({ text }) => text))!;
+  const known = "The inn burned down last night.";
+  const [first, ...rest] = lore.sections;
+  const added = { ...lore, sections: [{ ...first!, text: `${first!.text}\nSince then: ${known}` }, ...rest] };
+  const book = page.books[0]!.book.id;
+  const version = byScribe(added, { what: "lore", book, state: "waits" });
+  await write(data, id, version);
+  const wording: Wording = { title: "The inn", text: known, about: [], pieces: [], keywords: [], known_by: { only: [marta.id] } };
+  await withMemories(data, id, (memory) => memory.act({ type: "write", kind: "item", wording }));
+  const asked = () => waitingIn(page, (one) => page.piece(one)?.name)[0];
+  const text = () => page.piece(lore.id)!.sections[0]!.text;
+  await vi.waitFor(() => expect(asked()?.yes).toBe("Take it"));
+  expect(asked()!.note).toContain(osric.name);
+  expect(asked()!.note).not.toContain(marta.name);
+  expect(text()).toBe(first!.text);
+
+  await page.answer(version.change, true);
+  await vi.waitFor(() => expect(text()).toContain(known));
+  expect(page.learnersOf(version.change)).toEqual([]);
+
+  // Taken back and brought back, it still counts, and what is typed stands on it.
+  await page.answer(version.change, false);
+  await vi.waitFor(() => expect(text()).toBe(first!.text));
+  await page.answer(version.change, true);
+  await vi.waitFor(() => expect(text()).toContain(known));
+  page.editPiece(lore.id, "a", { summary: "Mine" }, true);
+  await page.flush();
+  expect(text()).toContain(known);
+
+  // Nothing of it is left on the page once the memory is deleted, and it cannot come back.
+  await withMemories(data, id, (memory) => memory.act({ type: "delete", memory: memory.shown()[0]!.id }));
+  await vi.waitFor(() => expect(text()).toBe(first!.text));
+  expect(page.piece(lore.id)!.summary).toBe("Mine");
+  await vi.waitFor(() => expect(writtenOf(page, lore.id, () => undefined)[0]).toMatchObject({ undone: true, settled: expect.anything() }));
+  expect(JSON.stringify(writtenOf(page, lore.id, () => undefined))).not.toContain(known);
+  await expect(page.answer(version.change, true)).rejects.toThrow();
+
+  const late = byScribe(added, { what: "lore", book, state: "waits", turn: 9 });
+  await write(data, id, late);
+  await vi.waitFor(() => expect(asked()).toBeDefined());
+  expect(asked()!.yes).toBeUndefined();
+  expect(JSON.stringify(asked())).not.toContain(known);
+  await page.answer(late.change, false);
+  await vi.waitFor(() => expect(asked()).toBeUndefined());
   page.close();
 });
 

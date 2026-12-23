@@ -23,6 +23,7 @@ import { AiError, checkWorks, type decide, explain, lasts, type stream } from ".
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead, NOT_THERE, stillStuck, type Stuck } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
+import type { Compare, Compared } from "./scribe";
 import { isDeleted, type Story } from "./story.svelte";
 
 /** Its answer is still good for a mark long after the pause it was wanted in. */
@@ -37,6 +38,8 @@ const UNTIL_CALM = 3;
 const TO_THINK = 500;
 /** What a model that only decides takes in one request. */
 const MOST_ASKED = 16;
+/** The model whose word about changed lore was measured: 1 wrong of 40. */
+const MEASURED = /\bd1-2b\b/i;
 const NO_NUMBERS =
   "It wrote something else than the numbers it was asked for. A small, quick model that does not think first suits this best.";
 
@@ -239,6 +242,29 @@ export class StoryDirector {
       .slice(-LORE_LASTS)
       .some((message) => message.id === lore?.about && !isDeleted(message));
     return isRecent ? lore?.chosen : undefined;
+  }
+
+  /**
+   * Whether lore is still right, for the Scribe. Only the kind of model that chooses is
+   * asked here. Null if this story has none, or if it may not read the story.
+   */
+  async compare(...[pairs, stands]: Parameters<Compare>): ReturnType<Compare> {
+    const { model } = this;
+    if (!model || this.writes) return null;
+    const answers: Compared["answers"] = [];
+    // Each by itself, as it was measured, and never while a reply waits for it.
+    for (const pair of pairs) {
+      await this.busy;
+      if (this.closed || this.asking || this.options.story.unsure) return null;
+      if (!stands(pair)) {
+        answers.push(null);
+        continue;
+      }
+      const signal = AbortSignal.timeout(LATEST_MS);
+      const [likely] = (await this.ask(model, pair.state, [pair.question], signal, false)) ?? [];
+      answers.push(likely ? { likely } : null);
+    }
+    return { answers, isMeasured: MEASURED.test(model.ref.model) || MEASURED.test(model.name) };
   }
 
   /** It answers, whatever the answer is worth. */

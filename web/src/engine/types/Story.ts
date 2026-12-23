@@ -3,6 +3,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ChosenLore } from "./ChosenLore";
+import type { ShortHere } from "./ShortHere";
 import type { StoryBook } from "./StoryBook";
 
 /**
@@ -27,6 +28,11 @@ books: Array<StoryBook>,
  * Lore that the scene director chose, from [`crate::read_which_lore`].
  */
 chosen?: ChosenLore | null, 
+/**
+ * Shorter texts for some sections, from [`super::pieces_here`]. An AI is sent them
+ * in place of the long ones.
+ */
+short?: Array<ShortHere>, 
 /**
  * Only with other people in the story: whom they have met, without those who
  * are not shown yet. When one of them asks the AI beside the story something,
