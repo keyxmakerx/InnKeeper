@@ -83,8 +83,8 @@ test("nothing that is sent holds a private id", async () => {
     book,
     pieces: lore.filter(({ parent }) => parent === book.id).map(({ content }) => content as Piece),
   }));
-  const story = of<Holdings["stories"][number]>("chat")[0]!;
-  const all = holdings({ characters: of<Piece>("character"), stories: [story], books });
+  const story = of<Holdings["stories"][number]["content"]>("chat")[0]!;
+  const all = holdings({ characters: of<Piece>("character"), stories: [{ content: story }], books });
   const own = { kind: "story", content: story } as const;
   const ticked = booksOf(own, all).map(({ book }) => book.id);
   expect(ticked.length).toBeGreaterThan(0);
@@ -178,13 +178,13 @@ test("someone else's hand in it is noticed", () => {
 
 test("what nobody has read over is asked about, wherever it goes along", async () => {
   const records = await storyRecords();
-  const story = records.find(({ collection }) => collection === "chat")!.content as Holdings["stories"][number];
+  const story = records.find(({ collection }) => collection === "chat")!.content as Holdings["stories"][number]["content"];
   const people = records.filter(({ collection }) => collection === "character").map((one) => one.content as Piece);
   const book = records.find(({ collection }) => collection === "lorebook")!.content as Holdings["books"][number]["book"];
   const mark = <T,>(one: T): T => ({ ...one, drafted_from_private: true });
   const books = [{ book: mark(book), pieces: [mark(wren()), wren()] }];
   const characters = people.map((one) => mark({ ...one, voice: one.voice && { ...one.voice, books: [book.id] } }));
-  const all = holdings({ characters, stories: [mark(story)], books });
+  const all = holdings({ characters, stories: [{ content: mark(story) }], books });
   const found = (...given: Parameters<typeof unreadIn>) =>
     unreadIn(...given).map(({ collection, parent }) => [collection, parent]);
 

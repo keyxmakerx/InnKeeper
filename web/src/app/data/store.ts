@@ -479,10 +479,9 @@ export class Data {
    * keep in that record. The picture is deleted together with the record. It
    * never changes: a new one gets a new id. Needs a connection.
    */
-  async savePicture(record: string, bytes: Uint8Array): Promise<string> {
+  async savePicture(record: string, bytes: Uint8Array, id = crypto.randomUUID() as string): Promise<string> {
     // The server takes a picture only for a record it has.
     if (!(await this.local.find(record)).confirmed) await this.sync();
-    const id = crypto.randomUUID();
     const blob = await this.vault.seal(picture(id), bytes);
     if (blob.length > MAX_PICTURE) throw new ApiError("too_large");
     await this.api.putPicture(id, record, blob);
@@ -1716,6 +1715,7 @@ const PARENTS: Partial<Record<Collection, Collection>> = {
   message: "chat",
   memory: "chat",
   map: "chat",
+  own: "chat",
   lore: "lorebook",
 };
 
@@ -1726,7 +1726,8 @@ function checkParent(
 ): void {
   const wanted = PARENTS[collection];
   if (!parent) {
-    if (collection === "lore" || collection === "map") throw new TypeError(`A ${collection} needs a parent`);
+    const alone = ["lore", "map", "own"].includes(collection);
+    if (alone) throw new TypeError(`A ${collection} needs a parent`);
     return;
   }
   const { pending, confirmed } = found.get(parent)!;

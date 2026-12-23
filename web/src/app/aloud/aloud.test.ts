@@ -106,10 +106,14 @@ function setUp({ speakers = [speaker], allowed = true } = {}) {
   const asked: Asked[] = [];
   const store = records();
   const readers = new SvelteSet(allowed ? [service] : []);
+  const unsure = new SvelteSet<string>();
   const tale: Tale = {
     id: "t1",
     get readers() {
       return [...readers];
+    },
+    get unsure() {
+      return unsure.size > 0;
     },
     people: [
       { id: "odile", name: "Odile" },
@@ -126,7 +130,7 @@ function setUp({ speakers = [speaker], allowed = true } = {}) {
     askTry: ask,
     list: async () => ({ voices: VOICES, mixes: false }),
   });
-  return { aloud, asked, store, readers };
+  return { aloud, asked, store, readers, unsure };
 }
 const line = { id: "m1", author: "odile", text: "She looks up. “Come in.” The door shuts." };
 
@@ -151,6 +155,19 @@ test("each part is read in the voice of whoever says it", async () => {
     ["af_heart", "The door shuts."],
   ]);
   expect(asked.every(([, , readers]) => readers[0] === service)).toBe(true);
+});
+
+test("no service gets a word while something in the story does not open", async () => {
+  const { aloud, asked, unsure } = setUp();
+  unsure.add("a record");
+  aloud.toggle(line);
+  await settled();
+  expect(asked).toHaveLength(0);
+  expect(aloud.problem).toContain("does not open");
+  unsure.clear();
+  aloud.toggle(line);
+  await settled();
+  expect(asked).toHaveLength(2);
 });
 
 test("a yes that is taken back while it reads holds for the next part", async () => {

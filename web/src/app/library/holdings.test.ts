@@ -32,7 +32,7 @@ function store() {
   };
 }
 
-const names = (own: InstanceType<typeof Own>) => own.all.stories.map(({ name }) => name);
+const names = (own: InstanceType<typeof Own>) => own.all.stories.map(({ content }) => content.name);
 const soon = () => new Promise((resolve) => setTimeout(resolve));
 
 test("what changes while it opens, or while it is read again, is not missed", async () => {

@@ -9,6 +9,7 @@
 import { MemoryKeeper } from "../wasm/inn_wasm";
 import { EngineError, answer, run } from "./call";
 import type { ChosenMemory } from "./types/ChosenMemory";
+import type { MapMemory } from "./types/MapMemory";
 import type { MemoryAction } from "./types/MemoryAction";
 import type { MemoryAsked } from "./types/MemoryAsked";
 import type { MemoryMessage } from "./types/MemoryMessage";
@@ -142,6 +143,11 @@ export class RoleplayMemory {
   /** Everything remembered on this branch, for the screen. */
   shown(): ShownMemory[] {
     return answer(() => this.#core.shown());
+  }
+
+  /** What somebody knows by heart, for the map as they know it. */
+  knownTo(who: string): MapMemory[] {
+    return answer(() => this.#core.knownTo(who));
   }
 
   /** Does what the user asks. Store and delete the records it names. */

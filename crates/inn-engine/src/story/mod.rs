@@ -19,6 +19,7 @@ mod kinds;
 mod lengths;
 mod names;
 mod near;
+mod own;
 mod publish;
 mod reading;
 mod scene;
@@ -42,6 +43,11 @@ pub use happens::{Watched, read_the_watched, watch_for, what_events_do, where_ev
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
 pub use lengths::{TextLength, WhichText, text_lengths};
+pub use own::{
+    BranchStep, Holding, Leaving, OwnBefore, OwnEdit, OwnWrites, PiecesHere, Same, ShortHere,
+    TreeStep, WithOwn, add_own, edit_own, keep_originals, messages_here, pieces_here, print_of,
+    print_of_text, settle_change, short_form,
+};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{

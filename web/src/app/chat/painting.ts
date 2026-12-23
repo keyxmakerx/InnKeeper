@@ -6,6 +6,7 @@ import { AiError, explain, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { peopleIn } from "../characters/story/values";
 import type { Data } from "../data";
+import { storyOf } from "./scene";
 import type { Story } from "./story.svelte";
 
 /** Enough for a paragraph, also from a model that thinks first. */
@@ -31,11 +32,12 @@ export async function describeMoment(
     const message = story.find(id);
     const moment = message && story.moment(id, message.present);
     if (!moment) throw new NotAdjusted("This message is not here any more.");
-    const { roleplay, branch, pieces, books } = moment;
-    const { instructions, question } = pictureOfTheMoment(
-      { roleplay, branch, characters: [...pieces.values()], books: [...books], turn_seed: 0 },
-      false,
-    );
+    if (story.unsure) {
+      throw new NotAdjusted(
+        "Something that you changed in this story does not open. Look at the note in the story first.",
+      );
+    }
+    const { instructions, question } = pictureOfTheMoment(storyOf(moment, 0), false);
     const chat = {
       messages: [
         { role: "system" as const, content: instructions },
@@ -44,7 +46,7 @@ export async function describeMoment(
       params: { max_tokens: MOST_DESCRIBED },
       isBackground: true,
     };
-    for await (const event of ask(writer.target, chat, roleplay.readers, signal)) {
+    for await (const event of ask(writer.target, chat, moment.roleplay.readers, signal)) {
       if (event.type === "delta") answer += event.text;
     }
   } catch (error) {
@@ -63,7 +65,7 @@ export async function describeMoment(
 /** Everyone in the story whose name can stand in a description, also those who are
  * not there. */
 export const everybodyIn = ({ pieces, books }: Story): Piece[] =>
-  peopleIn([...pieces.values(), ...books.flatMap((one) => one.pieces)], []);
+  peopleIn([...new Set(pieces.values()), ...books.flatMap((one) => one.pieces)], []);
 
 /** Saves a picture with a message. Rejects if it is not there afterwards. */
 export async function keepWithMessage(

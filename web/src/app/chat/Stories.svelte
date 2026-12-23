@@ -10,6 +10,7 @@
   import { address } from "../shell/address";
   import ChangeStory from "./ChangeStory.svelte";
   import { Pictures } from "./pictures.svelte";
+  import { changedHere } from "./sources";
   import { foldersOf, inShelfOrder, NOWHERE, type Place, readPlaces } from "./shelf";
   import { whenPlayed } from "./when";
 
@@ -24,7 +25,7 @@
     cast: Pick<Piece, "name" | "picture" | "accent">[];
   }
   const FACES = 4;
-  const LISTED = new Set(["chat", "character", "settings"]);
+  const LISTED = new Set(["chat", "character", "own", "settings"]);
 
   let rows = $state.raw<Row[]>([]);
   let unreadable = $state(0);
@@ -69,15 +70,33 @@
   async function rowOf(chat: SavedRoleplay, place: Place): Promise<Row> {
     const { id, name, picture, cast, newest } = chat;
     const last = newest ? await data.get<SavedMessage>(newest) : undefined;
-    const pieces = await Promise.all(cast.map(({ piece }) => data.get<Piece>(piece)));
+    const here = await facesHere(chat);
+    const pieces = here ?? (await Promise.all(cast.map(({ piece }) => originalOf(piece)))).flat();
     return {
       id,
       name,
       picture: picture ?? null,
       place,
       played: last?.state === "open" ? last.content.written : 0,
-      cast: pieces.flatMap((piece) => (piece?.state === "open" ? [piece.content] : [])),
+      cast: pieces,
     };
+  }
+
+  async function originalOf(id: string): Promise<Piece[]> {
+    const item = await data.get<Piece>(id);
+    return item?.state === "open" ? [item.content] : [];
+  }
+
+  /** Who is in a story that has something of its own. */
+  async function facesHere(chat: SavedRoleplay): Promise<Piece[] | undefined> {
+    try {
+      const here = await changedHere(data, chat);
+      return here?.roleplay.cast.flatMap(({ piece }) => here.pieces.get(piece) ?? []);
+    } catch (error) {
+      if (closed()) throw error;
+      // It does not open here, and the list still shows the rest.
+      return undefined;
+    }
   }
 
   // One reading at a time, and once more if something changed in the meantime.

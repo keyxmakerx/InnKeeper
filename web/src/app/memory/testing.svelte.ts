@@ -1,5 +1,6 @@
 import { RoleplayMemory } from "../../engine/memory";
 import type { MemoryMessage } from "../../engine/types/MemoryMessage";
+import type { MemoryPiece } from "../../engine/types/MemoryPiece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Story } from "../chat/story.svelte";
 import { playInn } from "../chat/testing";
@@ -28,7 +29,7 @@ export class PretendKeeping implements Keeping {
 
   constructor(
     private readonly story: Story,
-    private readonly pieces: { id: string; name: string }[],
+    private readonly pieces: MemoryPiece[],
   ) {}
 
   private current() {
@@ -81,8 +82,8 @@ export async function innRemembered() {
     const last = [...inn.store.items.values()].at(-1)!.id;
     await story.goTo(last);
   }
-  const pieces = [...inn.pieces.values()].map(({ id, name }) => ({ id, name }));
-  const memory = new PretendKeeping(story, [...pieces, { id: sam, name: "Sam" }]);
+  const pieces = [...inn.pieces.values()].map(({ id, name }) => ({ id, name, by_player: false }));
+  const memory = new PretendKeeping(story, [...pieces, { id: sam, name: "Sam", by_player: false }]);
   const people = pieces.map(({ id, name }) => ({ id, name }));
   return { ...inn, memory, people, marta, osric, sam };
 }

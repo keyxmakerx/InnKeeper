@@ -20,6 +20,8 @@
     /** A line below the text. "Folded" puts it behind a button beside the reader. */
     more?: Snippet<[section: SectionValue]>;
     has?: "shown" | "folded";
+    /** Right below the text, such as advice on it. */
+    below?: Snippet<[section: SectionValue]>;
     /** Beside the reader, for an `UndoButton`. */
     undo?: Snippet;
     onchange: (section: SectionValue, typing: boolean) => void;
@@ -27,7 +29,7 @@
     onremove: () => void;
   };
 
-  let { section, first, last, adjust, asks, readers, hint, more, has, undo, onchange, onmove, onremove }: Props = $props();
+  let { section, first, last, adjust, asks, readers, hint, more, has, below, undo, onchange, onmove, onremove }: Props = $props();
 
   const id = $props.id();
   const wishes = ["Shorter", "Darker", "Funnier", "More detail"];
@@ -214,6 +216,7 @@
     value={section.text}
     oninput={(event) => change({ text: event.currentTarget.value }, true)}
   ></textarea>
+  {@render below?.(section)}
   {#if more && (has === "shown" || (has && unfolded))}<div id="{id}-more">{@render more(section)}</div>{/if}
 
   <div class="foot">

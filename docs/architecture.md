@@ -439,7 +439,8 @@ device itself.
   counts for one story. Locking, leaving the page and a second tap stop it.
 - **A voice service is one more reader.** It needs the same yes for each story as any
   other AI service. In a shared story everybody has to agree, through the same `gate`.
-  Whoever plays in somebody else's story hears it only from their own device.
+  Whoever plays in somebody else's story hears it only from their own device. While a
+  change of the story does not open, no service is asked, as for every other AI.
 - **What is covered is never read aloud.** Neither is what is hidden.
 - **Of the device's voices, only those count that the browser calls local**, because the
   others send the text to the browser's maker. Chromium on Android calls every voice
@@ -1061,6 +1062,44 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### What is different in one story
+
+Every story is a session of its own (owner, 2026-12-22). A change there leaves the
+original and every other story as they were.
+
+- **Stored** is only what changed, in records of the kind `own` below their story.
+  One holds a whole character, persona or piece of lore as it is here, or names
+  another piece that this one turned out to be (`same_as`), or a short form of one
+  text for the AI. Messages, cast, links, the Ledger and maps go on naming the id
+  of the piece.
+- **What holds** is the version with the latest message on the branch on screen,
+  and otherwise the original. So rewinding or another answer takes a change back.
+  What an AI brought up to date also stops holding when a message it was read from
+  is edited, hidden or deleted.
+- **One function works it out:** `pieces_here` in `inn-engine` (`story/own.rs`). In
+  the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
+  Nobody else reads these records or takes the originals of a story directly.
+- **A version that does not open** takes its piece out of the story, with a notice.
+  The original does not stand in, because what changed may be a secret. If this
+  device never knew which piece it is about, no AI is asked in that story until
+  the person has said to go on without it. It is never shared or published so.
+- **A reply that is written again** and what is told beside it (the Ledger, the
+  memory) take every name and piece from that moment, not from the newest one.
+- **What an AI did** stays in a list, with what stood there before. Each version is
+  `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
+  counts. A person's change stands above an AI's as a version of its own.
+- **Leaving the story:** what is shared or published is the version of the story.
+  The youngest age below 18 counts, of the originals and versions of everybody who
+  is the same here. Short forms stay.
+- **Playing with others:** the others get everybody as they are in the story, from
+  `asGiven` in `web/src/app/together/host.ts`. While a change does not open, they
+  get nothing new until the host has said to go on without it. Two who turned out
+  to be the same are one for them, and out of sight if either of them is.
+- **Deleting an original** gives every story that uses it a copy first, with its
+  picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
+  person wrote and never one that holds at some end of the story.
+
 ### The map of a story
 
 The owner asked for it on 2026-12-22. It shows the places of a story as far as
@@ -1090,6 +1129,12 @@ of a place is a map of its own, with rooms and floors.
   drawing leaves out what lies under one of those once it shows. So a gap never
   tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
+- **Things of one's own** are kept with the first map and can stand on all of them:
+  one of the app's in other colours, up to 24 solid shapes, an outline that a finger
+  drew, or a small picture, which belongs to the first map's record. A picture that
+  no map shows any more is deleted when the page closes, because until then Undo can
+  bring it back. One from another story is copied, with a new id and a picture of its
+  own, and nothing joins the two afterwards.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.

@@ -74,6 +74,8 @@
     waits: () => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
+    /** The host goes on without what does not open, see `Story.goOnWithout`. */
+    goOnWithout: (records: readonly string[]) => void;
     /** What asks an AI, once everybody has agreed to it. */
     asks: Asks;
     /** Called while the screen is being made, with what plays the story. */
@@ -108,7 +110,7 @@
           const { cast = [], personas = [], readers = [] } = story.saved ?? {};
           const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
           const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
-          return { id, readers, people };
+          return { id, readers, people, unsure: story.unsure };
         },
       }),
   );
@@ -241,7 +243,7 @@
     keeping = true;
   }
   const offStage = $derived(
-    (saved?.cast ?? [])
+    (story.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
@@ -253,7 +255,7 @@
     offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
   $effect(() => {
-    const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const ids = bringing || everybody ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
     pictures.want([saved?.picture, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
 
@@ -369,6 +371,11 @@
     where = undefined;
     void playing.send(aside ? readerOf(picked ?? usual) : undefined);
   }
+  function goOnWithout() {
+    others?.goOnWithout(story.goOnWithout());
+    if (playing.failure?.problem === "unsure") playing.retry();
+  }
+
   function talk() {
     where = undefined;
     playing.talk();
@@ -531,6 +538,15 @@
   {#if story.damaged.length > 0}
     <Notice look="warning" title="Something does not open any more">
       {story.damaged.join(", ")}. No AI is told about it.
+    </Notice>
+  {/if}
+  {#if story.unsure}
+    <Notice look="warning" title="A change of yours does not open">
+      <p>
+        Something is different in this story, and this device cannot read what. An AI could be told
+        what you have hidden here, so none is asked for now. Another device may still open it.
+      </p>
+      <Button small onclick={goOnWithout}>Go on without the change</Button>
     </Notice>
   {/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
@@ -850,7 +866,7 @@
       {memory}
       {story}
       {saved}
-      people={saved.cast.map(({ piece }) => shown({ character: piece }))}
+      people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
       models={models.choices}
       onopen={(message) => {
         remembering = false;
