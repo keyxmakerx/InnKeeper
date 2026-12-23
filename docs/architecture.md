@@ -1574,7 +1574,11 @@ for them.
   and day. It holds no name, text or theme, and goes when the account goes. The
   screen for withdrawing always says that this can happen, but not whether
   someone has reported the item.
-- Private stories have no level, because nobody else sees them.
+- A story of one's own has no such mark, because nobody else sees it. Its settings
+  can hold a level that only tells the AI how openly to write. Without one the AI
+  goes by how openly the user writes. The level stays in the story and goes into no
+  copy. While anybody in the story is said to be under 18, no level invites a sexual
+  scene, and the rule about adults is sent with every request as before.
 
 **Rules.** Browsing needs an account on the server **[default]**. Characters in
 NSFW and Edge items must have a stated age of 18 or over, and the publishing

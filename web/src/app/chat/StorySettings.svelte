@@ -9,6 +9,7 @@
   import type { Choice } from "../ai/mine.svelte";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
+  import Level from "./Level.svelte";
   import type { Playing } from "./playing.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
@@ -48,8 +49,14 @@
 
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
+  const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
 </script>
 
+<Level
+  value={saved.level}
+  {minors}
+  onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
+/>
 <TurnOrder
   turns={turnsOf(saved.turns.order)}
   onturns={(turns) => setOrder(orders[turns])}

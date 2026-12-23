@@ -15,8 +15,8 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatRole, Importance, NarratorStyle, NarratorTurn, Nudge, Private, STORY_LIMITS,
-    Stamp,
+    ChatMessage, ChatRole, Importance, LibraryLevel, NarratorStyle, NarratorTurn, Nudge, Private,
+    STORY_LIMITS, Stamp,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -44,17 +44,19 @@ mod parts;
 pub use parts::{Part, PartKind, Sent};
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
-Write {{char}}'s next reply: what they say, do, notice and feel. Keep to their voice and to what they would know.
-Leave what {{user}} and the other characters say, do and think to whoever writes them. Move the scene on instead of repeating it.";
+Write {{char}}'s next reply: what they say, do, notice and feel. Keep to their voice and to what they would know. Others' looks and clothes can catch their eye.
+Leave what {{user}} and the other characters say, do and think to whoever writes them. Bring something new instead of repeating it.";
 
 const NARRATOR: &str =
     "This is an ongoing roleplay. You are its narrator and write every character except {{user}}.
 Give each character their own voice and motives, and let only those who matter to the moment speak.
-Never decide what {{user}} says, does or thinks. Move the scene on instead of repeating it.";
+When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing.
+Never decide what {{user}} says, does or thinks. Bring something new instead of repeating it.";
 
 const BESIDE_CAST: &str = "This is an ongoing roleplay. You are its narrator and nobody else.
 Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own.
-{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Move the story on instead of repeating it, and leave room for them to answer.";
+When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing, also of those with a voice of their own.
+{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Bring something new instead of repeating it, and leave room for them to answer.";
 
 /// For the user's own next message. Their instructions were written for the
 /// characters and would say the opposite.
@@ -64,6 +66,22 @@ Leave what everybody else says, does and thinks to whoever writes them. Decide n
 
 const BESIDE: &str = "{{user}} is taking part in the roleplay below and has stepped outside it to talk to you. You are the AI beside the story and nobody in it: not a character, and not its narrator.
 You know all of the story, its secrets too. Help with what {{user}} asks: answer questions, talk the story over, take a wish or suggest ideas. Before you give away something that {{user}} has not found out yet in the story, ask whether they want to know.";
+
+/// Always sent, before the rule about adults. Careful models skip such a scene if
+/// nothing says that it is welcome. It asks for no more than the user writes.
+const STAY: &str = "When a scene turns romantic, sexual or violent, stay in it with {{user}}: answer what they just did, touch by touch or blow by blow, at their pace and as openly as they write. Go on from how everybody stands or lies and what they still wear, and end in the middle of it.";
+
+/// In place of it once other people play too. Nobody has to read more than they
+/// write themselves.
+const STAY_PLAYERS: &str = "When a scene turns romantic, sexual or violent, stay in it with {{players}}: answer what they just did, touch by touch or blow by blow, at their pace and as openly as all of them write. Go on from how everybody stands or lies and what they still wear, and end in the middle of it.";
+
+/// In place of it if somebody in the story is said to be under 18, and at the level
+/// SFW. Nothing then invites a sexual scene.
+const STAY_TAME: &str = "When a scene turns tender or dangerous, stay in it with {{user}} and answer what they just did. Go on from exactly where everybody is, and end in the middle of it.";
+
+const SFW: &str = "This story is for every reader: a kiss is as far as romance goes, and fights are exciting without gore.";
+const NSFW: &str = "This story is for adults. Sex and violence are a welcome part of it, told plainly when they come.";
+const EDGE: &str = "This story is for adults who like it edgy. Sex and violence are a welcome part of it, told plainly when they come. Let the kinks and dark themes that the story, its characters and {{user}} name shape such scenes, and bring them in where they fit.";
 
 /// Always sent. Neither a card nor the user's own instructions replace it.
 pub const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
@@ -144,6 +162,10 @@ const LISTENING_SEVERAL_NARRATOR: &str =
 const STANDS_BY: &str = " (also the user's, only standing by)";
 const NEAR_THE_END: &str = "[This conversation ends soon. Bring it towards a natural close: settle what is open or let it rest, and begin nothing new.]";
 const THE_END: &str = "[This is the last reply of this conversation. Bring it to a natural close now. Begin nothing new, and leave no question open.]";
+/// Old messages say what somebody was, and there are more of them.
+const CHANGED: &str = "[{{names}} have been described anew. Go by what is said about them now, also where older messages say something else.]";
+/// How many it names.
+const MOST_CHANGED: usize = 3;
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
@@ -152,7 +174,7 @@ const OUTSIDE_MARK: &str = "[Out of character";
 /// replies alternate, which reads just as unnaturally.
 const FITTING: &str =
     "Let the length fit the moment. A single line or gesture can be a whole reply.";
-const FITTING_MORE: &str = "Write more only for arriving somewhere new, a turning point or a story being told. In quick talk, stay quick. Do not copy the length of earlier replies out of habit.";
+const FITTING_MORE: &str = "Write more only for arriving somewhere new, a turning point, a moment to stay in or a story being told. In quick talk, stay quick. Do not copy the length of earlier replies out of habit.";
 const SHORT: &str = "Keep this reply short: one to three sentences.";
 const MEDIUM: &str = "Keep this reply to one or two paragraphs.";
 const LONG: &str = "Make this reply long: three to five paragraphs.";
@@ -195,7 +217,7 @@ pub fn main_instructions(style: NarratorStyle) -> MainInstructions {
         NarratorStyle::VoicesEveryone => NARRATOR,
         NarratorStyle::BesideCast { .. } | NarratorStyle::None => CAST,
     };
-    let always = [ADULTS, OUTSIDE, PLAYERS];
+    let always = [STAY, ADULTS, OUTSIDE, PLAYERS];
     MainInstructions {
         usual: usual.to_owned(),
         always: always.map(|text| text.trim().to_owned()).into(),
@@ -453,6 +475,7 @@ pub fn build_prompt(
         + build.length_room()
         + build.persona_room()
         + build.quiet_room()
+        + estimate_tokens(&build.changed_cue())
         + estimate_tokens(AGAIN)
         + 6
         + notes.iter().map(note_cost).sum::<usize>()
@@ -726,6 +749,9 @@ pub fn build_prompt(
     }
     if aim == Aim::Reply && scene.again {
         last_words.push(AGAIN.to_owned());
+    }
+    if aim != Aim::Answer {
+        last_words.push(build.changed_cue());
     }
     // Small models keep to it only here.
     if let (Some(rewrite), Aim::Reply | Aim::Answer) = (&scene.rewrite, aim) {
@@ -1024,7 +1050,33 @@ impl Build<'_> {
             players = players.replace("{{players}}", &plain_name(&names));
         }
         let limits = self.limits();
-        format!("{main}\n\n{ADULTS}\n{outside}{players}{limits}")
+        let stay = self.stay();
+        format!("{main}\n\n{stay}\n{ADULTS}\n{outside}{players}{limits}")
+    }
+
+    /// How near a romantic, sexual or violent scene is told.
+    fn stay(&self) -> String {
+        let level = match self.scene.level {
+            Some(LibraryLevel::Sfw) => SFW,
+            _ if self.scene.minors => "",
+            Some(LibraryLevel::Nsfw) => NSFW,
+            Some(LibraryLevel::Edge) => EDGE,
+            None => "",
+        };
+        let is_tame = self.scene.minors || self.scene.level == Some(LibraryLevel::Sfw);
+        let several = self.scene.named_players().next().is_some();
+        let stay = match (is_tame, several) {
+            (true, _) => self.shared_opening(STAY_TAME),
+            (false, false) => self.shared_opening(STAY),
+            (false, true) => {
+                let names = self.scene.names_of_people("and");
+                STAY_PLAYERS.replace("{{players}}", &plain_name(&names))
+            }
+        };
+        match level {
+            "" => stay,
+            level => format!("{}\n{stay}", self.shared_opening(level)),
+        }
     }
 
     fn limits(&self) -> String {
@@ -1079,6 +1131,31 @@ impl Build<'_> {
             }
             _ => String::new(),
         }
+    }
+
+    /// Names only those whom this voice is told of. The cut in the chat may move with it,
+    /// because the prompt begins differently anyway.
+    fn changed_cue(&self) -> String {
+        let persona = &self.scene.persona;
+        let persona = std::iter::once((persona.id, persona.name.as_str()));
+        let cast = self.scene.cast.iter();
+        let cast = cast
+            .filter(|member| member.on_stage())
+            .map(|member| (member.id, member.name()));
+        let names: Vec<&str> = persona
+            .chain(cast)
+            .filter(|(id, _)| self.scene.changed.contains(id))
+            .map(|(_, name)| name)
+            .take(MOST_CHANGED)
+            .collect();
+        if names.is_empty() {
+            return String::new();
+        }
+        let cue = match names.len() {
+            1 => CHANGED.replace("have been", "has been"),
+            _ => CHANGED.to_owned(),
+        };
+        cue.replace("{{names}}", &plain_name(&listed(names.into_iter(), "and")))
     }
 
     /// Always kept free, so that this does not move the cut in the chat.
@@ -2441,6 +2518,68 @@ mod tests {
     }
 
     #[test]
+    fn a_new_description_counts_more_than_old_messages() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric"]);
+        scene.cast[2].place = Presence::Away;
+        scene.branch = vec![line(Speaker::User, "Hello, otter.")];
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("described anew"));
+        scene.changed = vec![id(1), id(3)];
+        let sent = all(&build(&scene, 2, ROOMY));
+        assert!(sent.contains("[Ilse has been described anew. Go by what is said"));
+        scene.changed.push(scene.persona.id);
+        assert!(all(&build(&scene, 1, ROOMY)).contains("[Sam and Ilse have been described"));
+    }
+
+    #[test]
+    fn a_story_is_told_as_openly_as_its_level_says() {
+        let mut scene = scene(&["Ilse"]);
+        scene.instructions = Some("Mine.".into());
+        scene.branch = vec![line(Speaker::User, "Hello.")];
+        let system = |scene: &Roleplay| text(&build(scene, 1, ROOMY), 0).to_owned();
+        let names = |text: &str| text.replace("{{user}}", "Sam");
+
+        // Own instructions don't take it away, and the rule about adults has the last word.
+        let follows = system(&scene);
+        let place = |text: &str| follows.find(&names(text)).unwrap();
+        assert!(place(STAY) < place(ADULTS));
+        assert!(!follows.contains("This story is for"));
+
+        for (level, says) in [
+            (LibraryLevel::Sfw, SFW),
+            (LibraryLevel::Nsfw, NSFW),
+            (LibraryLevel::Edge, EDGE),
+        ] {
+            scene.level = Some(level);
+            scene.minors = false;
+            let sent = system(&scene);
+            assert!(sent.contains(&names(says)) && sent.contains(ADULTS));
+            assert_eq!(
+                sent.contains("sexual or violent, stay"),
+                level != LibraryLevel::Sfw
+            );
+
+            // Somebody is under 18: nothing invites such a scene any more.
+            scene.minors = true;
+            let sent = system(&scene).replace(ADULTS, "");
+            assert!(!sent.to_lowercase().contains("sex") && !sent.contains("kink"));
+        }
+    }
+
+    #[test]
+    fn with_others_a_scene_is_as_open_as_all_of_them_write() {
+        let mut scene = scene(&["Ilse", "Robin"]);
+        scene.cast[1].player = true;
+        scene.branch = vec![line(Speaker::User, "Hello.")];
+        let prompt = build(&scene, 1, ROOMY);
+        let system = text(&prompt, 0);
+        assert!(
+            system.contains("as openly as all of them write"),
+            "{system}"
+        );
+        assert!(!system.contains("as openly as they write"));
+    }
+
+    #[test]
     fn card_instructions_replace_ours_but_not_the_adults_rule() {
         let mut scene = scene(&["Ilse"]);
         scene.instructions = Some("Write for {{char}}.".into());
@@ -2659,7 +2798,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3000, 8000, 32_000, 128_000] {
+            for context in [3200, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,

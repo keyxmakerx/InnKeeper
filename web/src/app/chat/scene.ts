@@ -1,5 +1,6 @@
 import { keptBack, sceneFor } from "../../engine";
 import type { ChosenLore } from "../../engine/types/ChosenLore";
+import type { Holding } from "../../engine/types/Holding";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import type { Same } from "../../engine/types/Same";
@@ -7,6 +8,7 @@ import type { ShortHere } from "../../engine/types/ShortHere";
 import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -34,6 +36,27 @@ export interface Moment {
   met?: readonly string[] | undefined;
   /** What an AI is sent in place of a long text. The person never sees these there. */
   short: readonly ShortHere[];
+  /** Whom the user has described anew, while old messages still say what they were. */
+  changed?: readonly string[];
+}
+
+/** For so many messages an AI is told that somebody was described anew. After that,
+ * enough of them go by it. */
+const NEWS_FOR = 30;
+
+/** Those whom the user has described anew in this story since most of it was written. */
+export function describedAnew(
+  messages: readonly SavedMessage[],
+  own: readonly OwnPiece[],
+  holding: readonly Holding[],
+): string[] {
+  const byId = new Map(own.map((one) => [one.id, one]));
+  return holding.flatMap(({ piece, version }) => {
+    const one = byId.get(version);
+    if (!one || one.by !== "person" || one.what === "lore") return [];
+    const since = messages.filter(({ written }) => written > one.written).length;
+    return since < messages.length && since < NEWS_FOR ? [piece] : [];
+  });
 }
 
 /** Everyone once. */
@@ -79,7 +102,7 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
 
 /** For the engine. */
 export const storyOf = (
-  { roleplay, branch, user, pieces, books, short = [], met }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
+  { roleplay, branch, user, pieces, books, short = [], met, changed }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
   seed: number,
 ): Story => ({
   roleplay,
@@ -88,6 +111,7 @@ export const storyOf = (
   books: [...books],
   ...(met && { met: [...met] }),
   short: [...short],
+  ...(changed && { changed: [...changed] }),
   user,
   turn_seed: seed,
 });

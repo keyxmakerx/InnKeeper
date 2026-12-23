@@ -1,6 +1,7 @@
 use inn_protocol::{
-    Again, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength, RoleplayGroup,
-    RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings, Wordiness,
+    Again, LibraryLevel, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength,
+    RoleplayGroup, RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings,
+    Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
@@ -90,6 +91,7 @@ fn story() -> Story {
         short: Vec::new(),
         met: Vec::new(),
         user: None,
+        changed: Vec::new(),
         turn_seed: 1,
     }
 }
@@ -187,6 +189,26 @@ fn each_voice_is_told_what_it_may_read() {
             ],
         );
         lacks(&text, &["-Nobody"]);
+    }
+}
+
+#[test]
+fn no_level_invites_sexual_scenes_while_somebody_is_under_18() {
+    let mut story = story();
+    story.roleplay.level = Some(LibraryLevel::Edge);
+    for voice in [wren(), Audience::Narrator] {
+        holds(
+            &sent(&story, voice),
+            &["Sex and violence are a welcome part"],
+        );
+    }
+    // Also if they are only away.
+    story.characters[2].age = Some(17);
+    for voice in [wren(), Audience::Narrator] {
+        lacks(
+            &sent(&story, voice),
+            &["Sex and violence", "kinks", "as openly as"],
+        );
     }
 }
 
