@@ -186,6 +186,8 @@ test("a long title ends before the buttons beside it", async ({ page }) => {
   await title.fill(name);
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
   const [text, pencil] = [heading(page, name), button(page, "Change the map")];
+  // The page of the story has the same title, and goes a moment later.
+  await expect(pencil).toBeVisible();
   await expect(text).toBeVisible();
   // Also what runs out of its box counts, unless it is cut off there.
   const right = await text.evaluate((one) => {
