@@ -9,7 +9,7 @@ use axum::{
 };
 use inn_protocol::{
     AdminNoticeKind, CancelInvite, ErrorCode, InviteInfo, MakeInvite, NewInvite, NewResetLink,
-    NoticeKind, SwitchUser, UserId, UserInfo,
+    NoticeKind, SetVisitor, SwitchUser, UserId, UserInfo,
 };
 use sqlx::Row;
 
@@ -18,7 +18,7 @@ use crate::{
     auth::{
         self,
         admin::{ConfirmedAdmin, CurrentAdmin, tell_others},
-        invites, links, notices, reset, second, sessions,
+        invites, joining, links, notices, reset, second, sessions,
     },
     error::ApiError,
     input::Input,
@@ -32,6 +32,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/invites/cancel", post(cancel_invite))
         .route("/users", get(list_users))
         .route("/users/switch", post(switch_user))
+        .route("/users/visitor", post(set_visitor))
         .route("/users/remove", post(remove_user))
         .route("/users/remove-codes", post(remove_codes))
         .route("/users/reset-link", post(make_reset_link))
@@ -86,7 +87,7 @@ async fn list_users(
     _: CurrentAdmin,
 ) -> Result<Json<Vec<UserInfo>>, ApiError> {
     let rows = sqlx::query(
-        "SELECT id, email, created_at, disabled,
+        "SELECT id, email, created_at, disabled, visitor,
                 EXISTS (SELECT 1 FROM authenticators WHERE user_id = users.id) AS authenticator,
                 EXISTS (SELECT 1 FROM share_stopped WHERE user_id = users.id) AS stopped_sharing,
                 EXISTS (SELECT 1 FROM library_stopped WHERE user_id = users.id)
@@ -105,6 +106,7 @@ async fn list_users(
             email: row.try_get::<String, _>("email")?.into(),
             created_at: row.try_get("created_at")?,
             off: row.try_get("disabled")?,
+            visitor: row.try_get("visitor")?,
             authenticator: row.try_get("authenticator")?,
             stopped_sharing: row.try_get("stopped_sharing")?,
             stopped_publishing: row.try_get("stopped_publishing")?,
@@ -142,6 +144,19 @@ async fn switch_user(
     }
     db.commit().await?;
     tracing::warn!(off = input.off, "a user was switched");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What they may use changes at once. What they have stays.
+async fn set_visitor(
+    State(state): State<AppState>,
+    admin: CurrentAdmin,
+    Input(input): Input<SetVisitor>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = admin.write(&state.db).await?;
+    joining::set_visitor(&mut db, input.id, input.visitor).await?;
+    db.commit().await?;
+    tracing::info!("what a user may use was changed");
     Ok(StatusCode::NO_CONTENT)
 }
 

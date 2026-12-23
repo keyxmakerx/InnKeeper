@@ -370,6 +370,10 @@ pub(crate) async fn prepare(file: &Path, secret: Option<&ServerSecret>) -> Resul
             .execute(&pool)
             .await?;
     }
+    // An admin may have closed the sign-up since.
+    sqlx::query("UPDATE joining SET open = 0")
+        .execute(&pool)
+        .await?;
     // An old copy can bring back a player who was taken out since.
     sqlx::query("UPDATE together_stories SET waiting = 1")
         .execute(&pool)

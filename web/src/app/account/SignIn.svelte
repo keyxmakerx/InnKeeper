@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import type { JoinInfo } from "../../protocol/JoinInfo";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { type CodeStep, signIn, signInWithPasskey } from "./account.svelte";
-  import { ApiFailure } from "./api";
+  import { ApiFailure, joinInfo } from "./api";
+  import AskToJoin from "./AskToJoin.svelte";
   import CodeField from "./CodeField.svelte";
   import Doorstep from "./Doorstep.svelte";
   import ForgotPassword from "./ForgotPassword.svelte";
@@ -17,6 +19,8 @@
   let { reason }: { reason?: string } = $props();
 
   let forgot = $state(false);
+  let joining = $state(false);
+  let info = $state.raw<JoinInfo>();
   let email = $state("");
   let password = $state("");
   let trusted = $state(false);
@@ -61,6 +65,8 @@
     return signInWithPasskey(trusted);
   }
 
+  // Without an answer the page is as if there were only invites.
+  onMount(() => joinInfo().then((said) => (info = said), () => {}));
   onDestroy(() => step?.drop());
 </script>
 
@@ -80,6 +86,8 @@
   </Doorstep>
 {:else if forgot}
   <ForgotPassword {email} onback={() => (forgot = false)} />
+{:else if joining}
+  <AskToJoin sharedAi={info?.shared_ai ?? false} onback={() => (joining = false)} />
 {:else}
   <Doorstep title="Sign in">
     {#if reason}<Notice>{reason}</Notice>{/if}
@@ -113,7 +121,12 @@
       </div>
     </form>
     <div><Button small onclick={() => (forgot = true)}>I forgot my password</Button></div>
-    <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
+    {#if info?.open}
+      <p>New here? Make an account, or open the link of your invite if you have one.</p>
+      <div><Button small icon="add" onclick={() => (joining = true)}>Make an account</Button></div>
+    {:else}
+      <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
+    {/if}
     <p>
       Do you run it? The admin account doesn't work here. To play, send yourself an invite from the
       admin pages.

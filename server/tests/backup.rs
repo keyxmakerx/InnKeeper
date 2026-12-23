@@ -108,6 +108,10 @@ async fn used() -> Inn {
             .await
             .unwrap();
     }
+    sqlx::query("UPDATE joining SET open = 1")
+        .execute(&inn.db)
+        .await
+        .unwrap();
     let mut desk = Browser::admin(&inn);
     let (status, _) = set_up_admin(&inn, &mut desk, "desk@inn.example").await;
     assert_eq!(status, 200);
@@ -178,6 +182,9 @@ async fn a_running_server_is_copied_and_brought_back_elsewhere() {
         // It takes nothing new before its host has looked who is in it.
         assert_eq!(waiting(&data).await, [false]);
         assert_eq!(waiting(&new).await, [true]);
+        // An admin may have closed it since.
+        assert_eq!(count(&data, "joining WHERE open").await, 1);
+        assert_eq!(count(&new, "joining WHERE open").await, 0);
         assert_eq!(left(&new), 0);
     }
 }
@@ -341,6 +348,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "backup_codes",
         "backup_settings",
         "blobs",
+        "joining",
         "library_activity",
         "library_clock",
         "library_corrections",

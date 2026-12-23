@@ -600,6 +600,7 @@ async fn refused_account_calls(browser: &mut Browser) {
     });
     for path in [
         "/api/auth/invite",
+        "/api/auth/join/ask",
         "/api/auth/sign-up",
         "/api/auth/password/hint",
         "/api/auth/password/sign-in",
@@ -1354,6 +1355,8 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("invites", json!({ "note": [MARK] })),
         ("invites/cancel", json!({ "id": MARK })),
         ("users/switch", json!({ "id": MARK, "off": MARK })),
+        ("users/visitor", json!({ "id": MARK, "visitor": MARK })),
+        ("joining/save", json!({ "open": MARK, "places": MARK })),
         ("users/remove", json!({ "id": MARK })),
         ("users/remove-codes", json!({ "id": MARK })),
         ("users/reset-link", json!({ "id": MARK })),
@@ -1401,6 +1404,14 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     }
     assert_eq!(desk.get("/admin/api/allowances").await.0, 200);
     for (path, body) in [
+        (
+            "visitor",
+            json!({ "id": id, "visitor": true, "note": MARK }),
+        ),
+        (
+            "visitor",
+            json!({ "id": id, "visitor": false, "note": MARK }),
+        ),
         ("switch", json!({ "id": id, "off": true, "note": MARK })),
         ("switch", json!({ "id": id, "off": false, "note": MARK })),
         ("remove-codes", json!({ "id": id, "note": MARK })),
@@ -1550,9 +1561,21 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     assert_eq!(browser.get("/api/auth/notices").await.0, 200);
+    let (_, joining) = desk.get("/admin/api/joining").await;
+    let mut open = joining["settings"].clone();
+    open["open"] = true.into();
+    open["note"] = MARK.into();
+    assert_eq!(desk.post("/admin/api/joining/save", open).await.0, 204);
+    assert_eq!(browser.get("/api/auth/join").await.0, 200);
+    let mut visitor = from_afar(Browser::new(inn));
+    let email = format!("visitor-{EMAIL_MARK}@post.example");
+    account_call(&mut visitor, "join/ask", json!({ "email": email })).await;
+    let join = mail.link().await;
+    account_call(&mut visitor, "invite", json!({ "invite": join })).await;
+    account_call(&mut visitor, "sign-up", sign_up_body(&join, &email)).await;
     let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
     assert_eq!(removed, 204);
-    vec![confirm, reset, by_admin]
+    vec![confirm, reset, by_admin, join]
 }
 
 /// Sends a passkey's answer with marked text where its data belongs. The library

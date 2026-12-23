@@ -39,7 +39,7 @@ export class Post {
   }
 
   /** The address in the newest letter with this page's link, once it is there. */
-  async link(to: string, page: "reset" | "confirm-email"): Promise<string> {
+  async link(to: string, page: "reset" | "confirm-email" | "join"): Promise<string> {
     for (let tries = 0; tries < 50; tries += 1) {
       const at = this.letters.findLastIndex(
         (letter) => letter.to === to && letter.text.includes(`/${page}#`),

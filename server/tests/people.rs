@@ -65,7 +65,8 @@ async fn an_admin_invites_someone_who_then_joins() {
             "shared_bytes",
             "shared_stories",
             "stopped_publishing",
-            "stopped_sharing"
+            "stopped_sharing",
+            "visitor"
         ],
         "nothing more is told"
     );

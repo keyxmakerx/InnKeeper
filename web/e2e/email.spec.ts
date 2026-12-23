@@ -1,10 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   button,
+  finish,
   heading,
   inside,
   join,
   leave,
+  openDatabase,
   openSecurity,
   PASSWORD,
   password,
@@ -15,6 +17,7 @@ import {
   someone,
   totp,
 } from "./account/people";
+import { setUp } from "./account/desk";
 import { Post } from "./account/post";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -436,6 +439,93 @@ test("a reset link warns someone whose stories are open right here", async ({ pa
   await expect(page.getByText("Your stories are open in this browser")).toBeVisible();
   await button(page, "Cancel").click();
   await inside(page);
+});
+
+/** The same page on each size and in each colour, for the eye and for screen readers. */
+async function looks(page: Page, name: string) {
+  for (const [size, viewport] of Object.entries(sizes)) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await expectAccessible(page);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(wide).toBeLessThanOrEqual(0);
+      const folder = process.env.PICTURES;
+      if (folder) await page.screenshot({ path: `${folder}/${name}-${size}-${colorScheme}.png`, fullPage: true });
+    }
+  }
+}
+
+test("a stranger signs up without the shared AI, until an admin makes them a member", async ({
+  browser,
+  page,
+}) => {
+  test.slow();
+  // A run that stopped halfway leaves its choices behind.
+  const database = openDatabase(DATA);
+  database.exec("UPDATE joining SET open = 0; UPDATE users SET visitor = 0; DELETE FROM invites");
+  database.close();
+  const desk = await (await browser.newContext()).newPage();
+  await setUp(desk, DATA);
+  const invited = await join(page, undefined, DATA);
+  await leave(page, "Sign out");
+  await expect(page.getByText("You need an invite")).toBeVisible();
+  await expect(button(page, "Make an account")).toHaveCount(0);
+
+  await desk.getByRole("link", { name: "Sign-up" }).click();
+  const open = desk.getByLabel("Anyone can sign up");
+  await expect(open).not.toBeChecked();
+  await open.check();
+  await expect(desk.getByText("Anyone can sign up now.")).toBeVisible();
+  await expect(desk.getByText("0 of 50 places for visitors are taken.")).toBeVisible();
+  await expect(desk.getByText("Anyone can sign up now.")).toBeHidden({ timeout: 15_000 });
+  await looks(desk, "sign-up");
+
+  await page.goto("/");
+  await expect(button(page, "Make an account")).toBeVisible();
+  await looks(page, "sign-in");
+  await button(page, "Make an account").click();
+  await expect(page.getByText("You bring your own AI")).toBeVisible();
+  await looks(page, "ask");
+  const email = someone();
+  await page.getByLabel("Email").fill(email);
+  await button(page, "Send me a link").click();
+  await expect(heading(page, "Look in your mailbox")).toBeVisible();
+  await page.goto(await post.link(email, "join"));
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+  await expect(page.getByLabel("Email")).not.toBeEditable();
+  await password(page).fill(PASSWORD);
+  await page.getByLabel("I am 18 or older").check();
+  await button(page, "Next: your recovery code").click();
+  await finish(page);
+  await inside(page);
+  const shared = () =>
+    page.evaluate(async () => {
+      const usage = await fetch("/api/relay/usage");
+      const ask = await fetch("/api/relay/chat", { method: "POST" });
+      return [usage.status, ask.status];
+    });
+  expect(await shared()).toEqual([200, 403]);
+
+  await desk.getByRole("navigation").getByRole("link", { name: "People" }).click();
+  const rows = desk.getByRole("list", { name: "People" }).getByRole("listitem");
+  const theirs = rows.filter({ hasText: email });
+  await expect(theirs).toContainText("Visitor");
+  await expect(rows.filter({ hasText: invited.email })).not.toContainText("Visitor");
+  await looks(desk, "people");
+  await theirs.getByRole("button").click();
+  const dialog = desk.getByRole("dialog", { name: email });
+  await expect(dialog.getByText("They cannot use it, like other visitors.")).toBeVisible();
+  await looks(desk, "visitor");
+  await button(desk, "Make them a member").click();
+  await expect(theirs).not.toContainText("Visitor");
+  const [, status] = await shared();
+  expect(status).not.toBe(403);
+
+  await desk.getByRole("link", { name: "Sign-up" }).click();
+  await open.uncheck();
+  await expect(desk.getByText("People join only with an invite now.")).toBeVisible();
+  await desk.context().close();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {

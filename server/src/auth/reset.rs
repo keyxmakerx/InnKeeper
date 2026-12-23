@@ -60,12 +60,18 @@ pub(super) async fn request(
     // In the background, so that the time this takes does not show whether the
     // address has an account. Failures are logged where they happen.
     // The wait hides it from the next one who writes to the database, too.
-    let wait = LONGEST_WAIT.mul_f64(f64::from(u16::from_le_bytes(token::random()?)) / 65535.0);
+    let wait = some_time()?;
     tokio::spawn(async move {
         tokio::time::sleep(wait).await;
         send(&state, &email).await
     });
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// How long a message waits before it leaves.
+pub(super) fn some_time() -> Result<Duration, ApiError> {
+    let part = f64::from(u16::from_le_bytes(token::random()?)) / 65535.0;
+    Ok(LONGEST_WAIT.mul_f64(part))
 }
 
 async fn send(state: &AppState, email: &str) -> Result<(), ApiError> {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Allowances } from "../../protocol/Allowances";
+  import type { JoinSettings } from "../../protocol/JoinSettings";
   import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
@@ -19,24 +20,30 @@
   type Props = {
     /** Whose account is open. */
     user?: UserInfo;
+    /** For people of their kind. */
     limits: Allowances;
+    /** What visitors may do. */
+    visitors: JoinSettings | undefined;
     /** Opens the form for this user's limit. */
     limit: (of: Shared) => void;
     changed: () => void;
   };
 
-  let { user = $bindable(), limits, limit, changed }: Props = $props();
+  let { user = $bindable(), limits, visitors, limit, changed }: Props = $props();
   const id = $props.id();
   let removing = $state.raw<UserInfo>();
   let typed = $state("");
   let resetting = $state.raw<UserInfo>();
+
+  const noAi = $derived(user?.visitor === true && !visitors?.shared_ai);
+  const noPublishing = $derived(user?.visitor === true && !visitors?.publish);
 
   function theirs(of: Shared) {
     const { own, everyone } = limits[of];
     const set = own.find((one) => one.user === user?.id);
     return set
       ? `${inADay(set.daily, of)}, set for them alone`
-      : `${inADay(everyone, of)}, like everyone`;
+      : `${inADay(everyone, of)}, like ${user?.visitor ? "other visitors" : "everyone"}`;
   }
 
   /** Closed first, because the question for proof is a dialog too. */
@@ -72,12 +79,34 @@
         {/if}
       </p>
       <section>
-        <h3>Shared AI</h3>
-        <p>Text: {theirs("tokens")}.<br />Pictures: {theirs("pictures")}.</p>
-        <div class="both">
-          <Button onclick={() => limit("tokens")}>Change the text limit</Button>
-          <Button onclick={() => limit("pictures")}>Change the picture limit</Button>
+        <h3>{user.visitor ? "Visitor" : "Member"}</h3>
+        <p>
+          {user.visitor
+            ? "They have what you allow visitors under “Sign-up”. As a member they have what the people you invited have, also your shared AI."
+            : "They have what the people you invited have. As a visitor they have only what you allow visitors under “Sign-up”. Nothing of theirs is deleted."}
+        </p>
+        <div>
+          <Button
+            look={user.visitor ? "main" : "plain"}
+            onclick={() =>
+              user?.visitor
+                ? run((id) => api.setVisitor(id, false), "is a member now.")
+                : run((id) => api.setVisitor(id, true), "is a visitor now.")}
+            >{user.visitor ? "Make them a member" : "Make them a visitor"}</Button
+          >
         </div>
+      </section>
+      <section>
+        <h3>Shared AI</h3>
+        {#if noAi}
+          <p>They cannot use it, like other visitors.</p>
+        {:else}
+          <p>Text: {theirs("tokens")}.<br />Pictures: {theirs("pictures")}.</p>
+          <div class="both">
+            <Button onclick={() => limit("tokens")}>Change the text limit</Button>
+            <Button onclick={() => limit("pictures")}>Change the picture limit</Button>
+          </div>
+        {/if}
       </section>
       <section>
         <h3>Sharing and publishing</h3>
@@ -86,15 +115,19 @@
             : "They can send private links and invite others to their stories."}
           {user.stopped_publishing
             ? "They cannot publish in the library."
+            : noPublishing
+              ? "They cannot publish in the library, like other visitors."
             : "They can publish in the library."}
         </p>
         <div class="both">
           <Button onclick={() => stop("sharing", !user?.stopped_sharing)}
             >{user.stopped_sharing ? "Allow sharing" : "Stop sharing"}</Button
           >
-          <Button onclick={() => stop("publishing", !user?.stopped_publishing)}
-            >{user.stopped_publishing ? "Allow publishing" : "Stop publishing"}</Button
-          >
+          {#if user.stopped_publishing || !noPublishing}
+            <Button onclick={() => stop("publishing", !user?.stopped_publishing)}
+              >{user.stopped_publishing ? "Allow publishing" : "Stop publishing"}</Button
+            >
+          {/if}
         </div>
       </section>
       <section>

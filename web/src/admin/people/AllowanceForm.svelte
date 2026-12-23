@@ -14,13 +14,15 @@
   type Props = {
     of: Shared;
     now: Allowance;
+    /** Whose number they have without one of their own, such as "everyone". */
+    like?: string;
     /** Whose. Without it, this is about everyone without a number of their own. */
     user?: UserInfo;
     onclose: () => void;
     saved: () => void;
   };
 
-  let { of, now, user, onclose, saved }: Props = $props();
+  let { of, now, like = "everyone", user, onclose, saved }: Props = $props();
   const id = $props.id();
   const HINTS = {
     tokens:
@@ -37,7 +39,7 @@
   // svelte-ignore state_referenced_locally
   let number = $state(String(daily ?? { tokens: 500_000, pictures: 20 }[of]));
   const options = $derived([
-    ...(user ? [{ value: "same", label: `Like everyone: ${inADay(now.everyone, of)}` }] : []),
+    ...(user ? [{ value: "same", label: `Like ${like}: ${inADay(now.everyone, of)}` }] : []),
     { value: "none", label: "No limit" },
     { value: "some", label: user ? "A limit of their own" : "A limit for each person" },
   ]);

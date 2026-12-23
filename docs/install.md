@@ -401,7 +401,8 @@ overwritten by mistake.
 4. When all is well, delete the old stack and its volumes.
 
 Everybody has to sign in again. Open invites, emailed links and links to shared
-stories stop working. Browsers that have newer things than the backup notice it
+stories stop working, and nobody can sign up without an invite until you allow it
+again. Browsers that have newer things than the backup notice it
 and offer to send them again. A backup from an older version works in a newer
 one, but not the other way round.
 

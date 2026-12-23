@@ -558,7 +558,7 @@
     } catch (error) {
       failure = library.say(error, {
         bad_request: "The server did not take it. Look at the level and the themes, and try again.",
-        forbidden: `Whoever runs this server has stopped you from publishing, or takes nothing above ${levelNames[highest]}.`,
+        forbidden: `Whoever runs this server lets your account publish nothing, or takes nothing above ${levelNames[highest]}.`,
         conflict: "It was updated from somewhere else in the meantime. Load this page again.",
         too_large: "There is no room for it. You can have 500 things and 512 MB in the library.",
         rate_limited: "That was a lot for one day. Try again tomorrow.",
@@ -624,7 +624,7 @@
   {:else if !opened || !mine}<p role="status">Opening…</p>
   {:else if mine.stopped}
     <Notice look="warning" title="You cannot publish">
-      Whoever runs this server has stopped you from publishing.
+      Whoever runs this server has not opened publishing to your account, or has stopped it.
     </Notice>
   {:else if before && isAbove(before.entry.level, highest)}
     <Notice look="warning" title="This cannot be updated">

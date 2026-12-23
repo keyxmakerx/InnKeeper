@@ -6,6 +6,7 @@ import type { OwnAllowance } from "./OwnAllowance";
  */
 export type Allowance = { 
 /**
- * For everyone without a number of their own. None: no limit.
+ * For everyone without a number of their own, but not for visitors. None: no
+ * limit.
  */
 everyone: number | null, own: Array<OwnAllowance>, };

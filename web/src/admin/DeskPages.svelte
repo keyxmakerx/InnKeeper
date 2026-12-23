@@ -11,6 +11,7 @@
   import Backups from "./backups/Backups.svelte";
   import Confirm from "./Confirm.svelte";
   import { desk } from "./desk.svelte";
+  import Joining from "./joining/Joining.svelte";
   import Email from "./mail/Email.svelte";
   import People from "./people/People.svelte";
   import Reports from "./reports/Reports.svelte";
@@ -21,6 +22,7 @@
 
   const pages = [
     { id: "people", label: "People", icon: "people", href: "#people", part: People },
+    { id: "sign-up", label: "Sign-up", icon: "door", href: "#sign-up", part: Joining },
     { id: "reports", label: "Reports", icon: "eye", href: "#reports", part: Reports },
     { id: "services", label: "AI services", icon: "key", href: "#services", part: Services },
     { id: "email", label: "Email", icon: "mail", href: "#email", part: Email },
