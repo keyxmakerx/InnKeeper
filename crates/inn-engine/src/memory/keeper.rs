@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
-use super::recall::newest;
+use super::recall::{Comparable, Likeness, asks, newest};
 use super::request::{Limits, Message, Pending, PieceRef, Request};
 use super::view::{Branch, Settings, Version, View};
 use crate::{Passage, estimate_tokens, private_debug};
@@ -396,9 +396,22 @@ impl Keeper {
         &self,
         reader: &MemoryReader,
         history_from: usize,
+        alike: &[Likeness],
         tokens: usize,
     ) -> Vec<Passage> {
-        self.look(|view| view.recall(&self.chat, reader.viewer(), history_from, room(tokens)))
+        let viewer = reader.viewer();
+        self.look(|view| view.recall(&self.chat, viewer, history_from, alike, room(tokens)))
+    }
+
+    /// What [`Self::recall`] looks for, for a search by meaning.
+    pub fn asks(&self, reader: &MemoryReader, history_from: usize) -> Vec<String> {
+        asks(&self.chat, reader.viewer(), history_from)
+    }
+
+    /// Every message and summary that can be compared by meaning. Not for a
+    /// prompt: it says nothing about who may read them.
+    pub fn comparable(&self) -> Vec<Comparable> {
+        self.look(|view| view.comparable(&self.chat))
     }
 
     /// Everything remembered on this branch, for the screen.
