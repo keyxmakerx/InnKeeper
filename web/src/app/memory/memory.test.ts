@@ -1,3 +1,6 @@
+import type { Field } from "../assistant/apply";
+import { doIt, undoIt } from "../assistant/correct";
+import { whereIs } from "../assistant/instory";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -101,6 +104,32 @@ async function secret() {
   await long(evening);
   return evening;
 }
+
+test("what Keeper takes back of an AI's memory can come back, and older words do not stand in", async () => {
+  const evening = await inn();
+  const { data, story, memory } = evening;
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  const [ring] = facts(memory);
+  const { run } = ring!.versions[0]!;
+  const now = () => facts(memory)[0]!.versions.map(({ undone, wording }) => (undone ? "undone" : wording.text));
+  const part = (does: "reword" | "forget", before: string, text: string): Field =>
+    ({ id: "part", what: "memory", title: "", before, text, kept: { does, at: whereIs(story.saved!, story.branch), memory: ring!.id, run } });
+  const reword = part("reword", RING, "The silver ring is gone.");
+  const undo = await doIt(data, story.id, reword);
+  expect(undo).toEqual({ reworded: "dropped" });
+  await vi.waitFor(() => expect(now()).toEqual(["The silver ring is gone."]));
+
+  const forget = part("forget", "The silver ring is gone.", "No longer counts");
+  const back = await doIt(data, story.id, forget);
+  expect(back).toEqual({ runs: [run] });
+  await vi.waitFor(() => expect(now()).toEqual(["undone"]));
+  await undoIt(data, story.id, { ...forget, undo: back });
+  await vi.waitFor(() => expect(now()).toEqual(["The silver ring is gone."]));
+  await undoIt(data, story.id, { ...reword, undo });
+  await vi.waitFor(() => expect(now()).toEqual([RING]));
+});
 
 test("whoever was not there is never told what was remembered", async () => {
   const evening = await secret();

@@ -658,3 +658,90 @@ test("on the page of a story a change stays in that story, and it leads to what 
   await page.goto(story);
   await expect(page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first()).toContainText("telescope");
 });
+
+for (const size of ["computer", "phone"] as const) {
+  test(`in the middle of a story it changes the Ledger and what is remembered, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    // The Ledger notes things on a message.
+    ai.moves = ["The fire crackles.", "The fire crackles.", "The fire crackles."];
+    await page.getByRole("textbox", { name: "Your message" }).fill("I sit down by the fire.");
+    await button(page, "Send").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByText("The fire crackles.").first()).toBeVisible();
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { read: { ref: "story-1", part: "ledger" }, "read#2": { ref: "story-1", part: "remembered" } },
+      {
+        correct: {
+          ledger: [
+            { who: "Marta Quill", line: "wears wool shawl", now: "wrapped twice" },
+            { who: "Marta Quill", line: "heading to", now: "the pass" },
+          ],
+          remembered: [{ text: "Marta keeps a spare key under the bench.", learns: ["Marta Quill"] }],
+        },
+      },
+      "Look at the draft.",
+    ];
+    await ask(page, "Marta puts on her shawl, and remember the spare key");
+    const draft = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(draft).toContainText("wrapped twice");
+    await expect(draft).toContainText(/Known to:? .*Marta Quill/);
+    // Where she is heading is changed on the map, by the person.
+    await expect(panel(page).getByRole("link", { name: /map/i })).toBeVisible();
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-corrects-${size}.png` });
+    await draft.getByRole("button", { name: "Keep Marta Quill: wears wool shawl" }).click();
+    await draft.getByRole("button", { name: "Keep New memory" }).click();
+    await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    await button(page, "Close Keeper").click();
+
+    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    const ledger = page.getByRole("dialog", { name: "Ledger" });
+    if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
+    await expect(ledger).toContainText("wrapped twice");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-corrected-${size}.png` });
+  });
+}
+
+test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
+  await enter(page);
+  await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
+  await button(page, "Ask Keeper").click();
+  const line = page.getByRole("textbox", { name: "In one line", exact: true });
+  ai.moves = [
+    { read: { ref: "character-2" } },
+    { draft: { ref: "character-2", line: "An otter who keeps the inn.", sections: [{ title: "Tail", text: "A long otter tail." }] } },
+    "She is an otter now.",
+  ];
+  await ask(page, "Make her an animal");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Quill" });
+  await expect(draft).toContainText("Nothing changes until you keep it.");
+  for (const part of ["In one line", "Tail"]) await draft.getByRole("button", { name: `Keep ${part}` }).click();
+  await expect(line).toHaveValue("An otter who keeps the inn.");
+  await expect(draft).not.toContainText("Nothing changes");
+
+  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } }, "She is a badger now."];
+  await ask(page, "Make her a badger");
+  await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
+  await expect(draft).not.toContainText("“lantern”");
+  // The card is there before the answer has gone back to the AI.
+  await expect(panel(page)).toContainText("She is a badger now.");
+  expect(ai.sent).toContain("“otter” in the line");
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await draft.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-otter-${viewport.width}.png` });
+  }
+  await page.setViewportSize(sizes.computer);
+  ai.moves = [{ draft: { ref: "draft-1", line: "A badger who keeps the inn." } }, "There too."];
+  await draft.getByRole("button", { name: "Change it there too" }).click();
+  await expect(draft).toContainText("A badger who keeps the inn.");
+  await expect(draft).not.toContainText("still stands");
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await expect(line).toHaveValue("A badger who keeps the inn.");
+});

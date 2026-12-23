@@ -43,12 +43,12 @@ export const YOU = "you";
 /** Only the words count in a name, as in the engine: "Bite-mark" is "bite mark". */
 const wordsOf = (name: string): string =>
   name.toLowerCase().match(/[\p{Alphabetic}\p{N}]+/gu)?.join(" ") ?? name.toLowerCase();
-const keyOf = (line: LedgerLine): string => {
+export const keyOf = (line: LedgerLine): string => {
   if (typeof line === "string") return line;
   return JSON.stringify("piece" in line ? { piece: wordsOf(line.piece) } : { other: wordsOf(line.other) });
 };
 /** The line that the user means by a name. Built-in ones have rules of their own. */
-function named(name: string): LedgerLine {
+export function named(name: string): LedgerLine {
   const words = wordsOf(name);
   if (words === "doing" || words === "feeling") return words;
   if (words === "heading to" || words === "heading") return "heading";
@@ -746,12 +746,16 @@ export class StoryLedger {
 
   /** Whether they are in the newest message of the story. */
   private newestKnows(whose: string): boolean {
-    const newest = this.options.story.told.findLast(
-      ({ hidden, out_of_character }) => !hidden && !out_of_character,
-    );
-    const present = newest?.present;
-    return typeof present === "object" && "known" in present && present.known.includes(whose);
+    return isThere(this.options.story.told, whose);
   }
+}
+
+/** Whether somebody was at the newest message. News about whoever was not stays
+ * between them and the narrator. */
+export function isThere(told: readonly SavedMessage[], whose: string): boolean {
+  const newest = told.findLast(({ hidden, out_of_character }) => !hidden && !out_of_character);
+  const present = newest?.present;
+  return typeof present === "object" && "known" in present && present.known.includes(whose);
 }
 
 function newsOf({ line, now: said }: LedgerChange, name: string, sum: string): string {
