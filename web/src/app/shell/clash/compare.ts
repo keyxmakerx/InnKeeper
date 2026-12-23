@@ -80,6 +80,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["cells", "grid", "left", "top", "wide", "high"],
   // Things that a brush laid. Each says by its number which of the mix it is.
   ["mix", "laid"],
+  // A short form, and the text it was made from.
+  ["text", "of"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
   // Whom the user plays is in no other group.
