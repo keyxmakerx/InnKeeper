@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import { newPiece } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { MapPerson } from "../../ui/map";
@@ -15,6 +15,7 @@ import { emptyBook } from "../characters/records";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { MapPage } from "../map/page.svelte";
+import { Shared } from "./shared";
 import { type Guest, type Inn, openInn } from "./testing";
 import { hostsMap, PlayersMap, withPlayers } from "./walk.svelte";
 
@@ -477,4 +478,29 @@ test.each(["player", "left"] as const)("the words of somebody else are not the h
   await meet();
   expect(sent(tom)).toContain("Toll House");
   expect(sent(tom)).not.toMatch(/GOLDEN|Quill Mine/);
+});
+
+// The ids in a story that is open to others are made from these. With other words, the
+// host of one from before an update would write everything a second time. Never change one.
+test("the words that the ids of a shared story are made from stay the same", async () => {
+  const asked = vi.spyOn(Shared.prototype, "idOf");
+  const { inn, tom, tell, meet, settle, marta } = await openMapped();
+  await settle((now) => ({ ...now, map: { ...now.map, everyone: true } }));
+  await tell("They come in.", "Toll House");
+  const its = new Story(tom.store as unknown as Data, tom.store.id);
+  await its.open();
+  const words = its.message({ from: { persona: its.saved!.playing }, name: "Tom", text: "Is there tea?" });
+  await its.save([words], (now) => ({ ...now, newest: words.id }));
+  its.close();
+  await meet();
+  await inn.store.show({ own: crypto.randomUUID() });
+  const feeling: LedgerChange = { whose: inn.book.now.people[0]!.persona!.id, line: "feeling", now: "calm", secret: true, by_hand: false };
+  await tell("Marta nods.", "", [inn.own.saved!.playing, feeling.whose, marta], [feeling]);
+  const seeds = asked.mock.calls.map(([seed]) => seed.replace(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, "*").replace(/\d+/g, "#"));
+  asked.mockRestore();
+  expect([...new Set(seeds)].sort()).toEqual([
+    ...["cast/*", "cast/*/*", "map/*/*", "map/seed", "maps/*", "message/*", "notes/*", "persona"],
+    ...["picture/*", "picture/place/*/*/*", "place/*", "place/*/*", "secret/*/*"],
+    ...['service/{"own":"*"}', "story/*", "where/*/#", "yes"],
+  ]);
 });
