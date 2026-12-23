@@ -7,7 +7,7 @@
   import type { MapPlace } from "../../ui/map";
   import Segments from "../../ui/Segments.svelte";
   import { piecesOf } from "./lines";
-  import { readable } from "./reading";
+  import { readable } from "../characters/filled-in";
 
   type Props = {
     /** An item about maps. Drawn from nothing else, so whoever publishes it sees what everybody will. */

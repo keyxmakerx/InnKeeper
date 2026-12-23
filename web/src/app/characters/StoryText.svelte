@@ -5,14 +5,19 @@
   import { stampText } from "./drafted";
   import Shown from "./Shown.svelte";
 
-  let { story }: { story: SavedRoleplay | Scene } = $props();
+  type Props = {
+    story: SavedRoleplay | Scene;
+    /** How a text shows, and whose it is. As it is stored, if left out. */
+    say?: (text: string, speaker: string | null) => string;
+  };
+  let { story, say = (text) => text }: Props = $props();
 </script>
 
-{#snippet part(title: string, note: string, text: string)}
+{#snippet part(title: string, note: string, text: string, speaker: string | null = null)}
   <section>
-    <h3><Shown text={title} /></h3>
+    <h3><Shown text={say(title, speaker)} /></h3>
     {#if note}<p class="note"><Shown text={note} /></p>{/if}
-    <p class="text"><Shown {text} /></p>
+    <p class="text"><Shown text={say(text, speaker)} /></p>
   </section>
 {/snippet}
 {#snippet filled(title: string, note: string, text: string)}
@@ -23,8 +28,8 @@
 {#each story.sections as { id, title, reader, text } (id)}
   {@render part(title || "Untitled", readerNames[reader], text)}
 {/each}
-{#each story.openings as { id, title, stamp, text } (id)}
-  {@render part(title || "A way in", stampText(stamp), text)}
+{#each story.openings as { id, title, speaker, stamp, text } (id)}
+  {@render part(title || "A way in", stampText(stamp), text, speaker)}
 {/each}
 {@render filled("How the narrator tells it", readerNames.narrator, story.narrator.instructions)}
 {#if "note" in story}

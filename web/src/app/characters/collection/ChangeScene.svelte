@@ -325,6 +325,7 @@
       <div class="narrow">
         <WordsField
           label="Tags"
+          unseen
           placeholder="Add a tag"
           hint="To find it in your collection. No AI reads these."
           words={scene.tags}
