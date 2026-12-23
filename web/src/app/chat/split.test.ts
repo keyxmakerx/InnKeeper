@@ -425,3 +425,61 @@ test("a hint of a wish is given only where the one who wishes it is", async () =
   expect(asked.at(-1)).toContain(HINT);
   expect(story.branch.filter(({ hints }) => hints.length > 0)).toHaveLength(1);
 });
+
+test("a list in the Ledger that is written anew takes nothing along to the other place", async () => {
+  // Goes everywhere by chance, but the same way each time.
+  let seed = Number(process.env.SEED ?? 5);
+  const chance = (below: number) => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed % below;
+  };
+  const inn = await withLena();
+  const { playing, story, places, sam, lena, changes, known } = inn;
+  await story.save([], (now) => ({ ...now, ledger: { ...now.ledger, runs: "by_itself" } }));
+  const names = ["Marta Quill", "Osric Vane", "Pim Hallow"];
+  /** What each thing was called when it was hidden, and by which message. */
+  const things = new Map<string, string>();
+  /** An AI that gives every list back whole, with all it was shown. */
+  const whole = (asked: string) => {
+    const shown = [...new Set(asked.match(/pebble\d+/g))];
+    return Object.fromEntries(names.map((name) => [name, { hidden: shown, carries: shown.slice(0, 2) }]));
+  };
+  let told = 0;
+  for (let round = 0; round < 24; round++) {
+    await playing.play(chance(2) ? sam : lena);
+    const thing = `pebble${round}`;
+    if (chance(2)) {
+      const to = ["The harbour", "The common room", "The mill"][chance(3)]!;
+      if (to !== story.stamp?.place) {
+        playing.draft = places.goTo(to, "");
+        for (const one of story.stage) if (chance(2)) places.take(one, false);
+      }
+    }
+    const here = names[chance(3)]!;
+    const text = `${playing.draft}\n\n${here} hides ${thing} in a boot.`.trim();
+    changes.splice(0, changes.length, ...Array.from({ length: 9 }, () => whole));
+    await say(inn, text);
+    await playing.ledger.read(true);
+    const sent = story.branch.findLast((one) => one.text.includes(thing));
+    things.set(thing, sent!.id);
+
+    for (const who of [sam, lena]) {
+      await playing.play(who);
+      const group = new Set([who, ...story.stage]);
+      const voices = [...story.stage].map((character) => ({ character }));
+      for (const voice of ["narrator" as const, ...voices]) {
+        const sentThen = wholeText(playing.preview(voice) as Preview);
+        for (const [name, message] of things) {
+          if (!new RegExp(`${name}\\b`).test(sentThen)) continue;
+          told += 1;
+          const heard = known(story.find(message)!);
+          expect(heard.some((one) => group.has(one)), `${name} in round ${round}`).toBe(true);
+        }
+      }
+    }
+  }
+  expect(told).toBeGreaterThan(100);
+  const kept = story.branch.flatMap(({ ledger }) => ledger.changes);
+  // Several things on one line, or no list was ever written anew.
+  expect(kept.some(({ now }) => (String(now).match(/pebble/g) ?? []).length > 2)).toBe(true);
+}, 60_000);

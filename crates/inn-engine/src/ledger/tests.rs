@@ -1505,3 +1505,63 @@ fn a_prompt_for_one_place_says_nothing_of_what_was_noted_at_the_other() {
     let told = tell(&ledger, NARRATOR, &[ROBIN, MARA], &inn);
     assert!(told.contains("a forged letter"));
 }
+
+#[test]
+fn a_list_that_is_written_anew_takes_nothing_to_the_other_group() {
+    let mut ledger = Ledger::default();
+    let hides = |things: Value| json!({"Mara Venn": {"hidden": things}}).to_string();
+    let mut read = |ledger: &mut Ledger, present: &[Uuid], text: &str, things: Value| {
+        let from = ledger.messages.len();
+        let mut new = message(from as u128, present);
+        new.text = text.to_owned();
+        ledger.set_chat(from, vec![new]);
+        let due = ledger.due(from, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        ledger.answer(&hides(things)).unwrap();
+        ledger.messages[from].id
+    };
+    read(
+        &mut ledger,
+        &ALL,
+        "Mara Venn hides a coin.",
+        json!(["coin"]),
+    );
+    let harbour = [
+        read(
+            &mut ledger,
+            &[MARA, ROBIN],
+            "Mara Venn hides a brass key.",
+            json!(["brass key"]),
+        ),
+        read(
+            &mut ledger,
+            &[MARA, ROBIN],
+            "Mara Venn hides a map.",
+            json!(["map"]),
+        ),
+    ];
+    // All meet, and the list is written anew with everything on it.
+    let at = ledger.messages.len();
+    let text = "Mara Venn hides a ring beside the map. A key turns.";
+    read(&mut ledger, &ALL, text, json!(["ring"]));
+    let whole = "ring, coin, brass key, map";
+    let stored = &ledger.messages[at].notes.changes[0].now;
+    let stored = serde_json::to_string(stored).unwrap();
+    assert!(
+        whole.split(", ").all(|thing| stored.contains(thing)),
+        "{stored}"
+    );
+
+    let tell = |stage: &[Uuid], left_out: &[Uuid]| {
+        let told = ledger.tell(NARRATOR, stage, &people(), left_out, PLENTY);
+        told.join("\n")
+    };
+    let together = tell(&ALL, &[]);
+    assert!(together.contains("brass key"), "{together}");
+    let apart = tell(&[TEO, MARA], &harbour);
+    // They heard of the map when they met, and of no brass key.
+    for thing in ["coin", "ring", "map"] {
+        assert!(apart.contains(thing), "{apart}");
+    }
+    assert!(!apart.contains("key"), "{apart}");
+}

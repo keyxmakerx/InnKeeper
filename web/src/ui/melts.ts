@@ -1,10 +1,10 @@
 /**
  * Marks a row that scrolls sideways with `data-more` while something of it lies past
- * its end, so that it can fade out there. Use it as an attachment.
+ * its end, so that it can fade out there. Its own padding does not count. Use it as an attachment.
  */
 export function melts(row: HTMLElement): () => void {
   const look = () => {
-    row.toggleAttribute("data-more", row.scrollWidth - row.clientWidth - row.scrollLeft > 4);
+    row.toggleAttribute("data-more", row.scrollWidth - row.clientWidth - row.scrollLeft > 12);
   };
   const sizes = new ResizeObserver(look);
   const watch = () => {

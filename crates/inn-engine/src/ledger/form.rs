@@ -85,7 +85,7 @@ pub(super) fn without_secret(text: &str) -> (String, bool) {
 
 /// "coat (torn)", or a thing in a line such as "a letter (in the boot), two torches".
 #[derive(Clone)]
-struct Thing {
+pub(super) struct Thing {
     name: String,
     state: Option<String>,
     terms: BTreeSet<String>,
@@ -127,7 +127,7 @@ impl Thing {
                 && (self.terms.is_subset(&other.terms) || other.terms.is_subset(&self.terms))
     }
 
-    fn is_among(&self, others: &[Self]) -> bool {
+    pub(super) fn is_among(&self, others: &[Self]) -> bool {
         others.iter().any(|other| self.is(other))
     }
 
@@ -151,7 +151,12 @@ impl Thing {
         !is_many && !name.split(' ').any(is_count)
     }
 
-    fn written(&self) -> String {
+    /// Whether these words name all of it.
+    pub(super) fn is_in(&self, text: &str) -> bool {
+        !self.terms.is_empty() && self.terms.is_subset(&terms([text]))
+    }
+
+    pub(super) fn written(&self) -> String {
         match &self.state {
             Some(state) => format!("{} ({state})", self.name),
             None => self.name.clone(),
@@ -187,7 +192,7 @@ fn without_healed(hurt: &str) -> String {
 }
 
 /// The things of a line, without splitting what stands in brackets.
-fn things(text: &str) -> Vec<Thing> {
+pub(super) fn things(text: &str) -> Vec<Thing> {
     let mut depth = 0_i32;
     let parts = text.split(|c| {
         depth += i32::from(c == '(') - i32::from(c == ')');
