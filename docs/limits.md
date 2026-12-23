@@ -18,6 +18,9 @@ person who runs the server can and cannot see is in the
   words, and noticing that somebody gave a thing away. In other languages old messages
   are found by their words, and the thing can stay with both people in the Ledger until
   you take it off.
+- **Lore does not always keep up with the story.** In our made-up trials about three of
+  four changes were found, and with most AIs InnKeeper only suggests them. Look at your
+  lore now and then.
 - **A secret can slip through** when it is told in quite other words than before, or can
   be guessed from something else that happened.
 - **Limits are a strong instruction, not a guarantee.** No program can promise what an
@@ -57,7 +60,5 @@ person who runs the server can and cannot see is in the
 
 If something goes wrong for you, please
 [say so](https://github.com/keyxmakerx/innkeeper/issues), without anything private in it:
-everybody can read what stands there. A way to read what somebody else wrote, or to get
-into an account, belongs in a
-[private report](https://github.com/keyxmakerx/innkeeper/security/advisories/new)
-instead.
+everybody can read what stands there. If you found a way to read what somebody else wrote,
+or to get into an account, write only that you found one, and not how.

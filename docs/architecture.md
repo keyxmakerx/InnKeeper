@@ -367,8 +367,10 @@ it makes a change of speaker about four times quicker.
 ### Which AI does what
 
 Five jobs can each have an AI of their own (`AiJob`): writing the story, directing the
-scene, the work in the background (memory, the Ledger, keeping lore up to date), the
-assistant, and pictures. Voices have a page of their own ("Reading aloud").
+scene, the work in the background (memory, the Ledger, keeping lore up to date,
+shortening long texts), the assistant, and pictures. Voices have a page of their own
+("Reading aloud"). Whether lore still holds is asked of the scene director first, if the
+story has one that only chooses.
 
 - **What counts first** is what the story says, then the user's own choice, then what
   the admin offers as a start. A story keeps its scene director from when it began.
@@ -1061,9 +1063,9 @@ story goes on in both places. There is still one chain of messages. People who a
 together are a **group**, and who was present at a message says which one heard it.
 
 - **One function gives the story as one group sees it** (`as_group`, `story/apart.rs`),
-  and everything that asks an AI takes its result. So the narrator, memory, the Ledger,
-  events and pictures never tell one group what only the other knows. Once they meet,
-  everything is there again.
+  and every AI that speaks, chooses or paints takes its result. Memory reads each place
+  by itself, and no lore is brought up to date before everybody has met. So nobody tells
+  one group what only the other knows. Once they meet, everything is there again.
 - **Going** takes everybody along unless somebody is taken off. Another player who was
   taken along can press "Stay here" until something is written at the new place.
 - Two groups at the same place become one. Each still knows only what they heard.
@@ -1083,6 +1085,9 @@ A persona has a page, "Likes and limits", with two halves that never mix
 - **A secret wish** has hints from faint to plain. An AI that writes gets one hint, for
   one reply, without a reason, and never the wish itself. The player writes the hints,
   or lets an AI draft them, and that one reads the wish once.
+- **The scene director**, if the story has one, is asked whether the moment is calm,
+  without the hint, and later what became of a hint. For that it reads the hint that was
+  given, never the wish (`story/wondering.rs`).
 - What became of a hint is stored with the message, so going back undoes it. A wish that
   the story turns away twice is dropped there.
 - Neither ever leaves in a share, a published item, an exported character or a story
@@ -1164,6 +1169,11 @@ original and every other story as they were.
   the person has said to go on without it. It is never shared or published so.
 - **A reply that is written again** and what is told beside it (the Ledger, the
   memory) take every name and piece from that moment, not from the newest one.
+- **When the story has moved past some lore,** the memory's own sentence is added below
+  it: "Since then: ...". No AI writes that text. The line counts only while its memory is
+  there and everybody in the story knows it, or else it is left out for every AI, page
+  and share. Only the small model that was measured may add it by itself. With any other
+  it waits for a yes, and that yes tells everybody the memory.
 - **What an AI did** stays in a list, with what stood there before. Each version is
   `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
   counts. A person's change stands above an AI's as a version of its own.
