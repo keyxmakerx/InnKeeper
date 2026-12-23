@@ -30,7 +30,10 @@ mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
 pub(crate) use apart::as_seen;
-pub use apart::{GroupView, as_group, groups_at, join, play_elsewhere, split, stamp_of};
+pub use apart::{
+    GroupView, as_group, groups_at, join, left_out, left_out_of_each, play_elsewhere, split,
+    stamp_of, unheard,
+};
 pub use arrive::arrivals_in;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,

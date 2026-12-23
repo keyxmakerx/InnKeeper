@@ -1,4 +1,4 @@
-import { EngineError, estimateTokens } from "../../engine";
+import { EngineError, estimateTokens, leftOut, leftOutOfEach } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
 import type { MapMemory } from "../../engine/types/MapMemory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
@@ -68,6 +68,7 @@ export class StoryMemory {
   private wanted = $state.raw<Choice>();
   private core: RoleplayMemory | undefined;
   private known: readonly SavedMessage[] = [];
+  private personas = "";
   /** Goes up with everything that changes what is remembered. */
   private version = $state(0);
   /** Messages that no longer fitted in the last prompt. */
@@ -168,13 +169,17 @@ export class StoryMemory {
 
   /** The engine's memory, brought up to the story as it stands. */
   private current(branch: readonly SavedMessage[] = this.options.story.told): RoleplayMemory | undefined {
-    if (!this.core || !this.options.story.saved) return undefined;
-    if (this.known !== branch) {
+    const { roleplay } = this.options.story;
+    if (!this.core || !roleplay) return undefined;
+    const ids = roleplay.personas.map(({ id }) => id);
+    const isNew = this.personas !== ids.join();
+    if (this.known !== branch || isNew) {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
       const from = same < 0 ? branch.length : same;
-      if (from < branch.length || branch.length !== this.known.length) {
-        this.core.setChat(from, branch.slice(from).map(forMemory));
+      if (from < branch.length || branch.length !== this.known.length || isNew) {
+        this.core.setChat(from, branch.slice(from).map(forMemory), ids);
       }
+      this.personas = ids.join();
       this.known = branch;
     }
     return this.core;
@@ -199,28 +204,32 @@ export class StoryMemory {
       });
   }
 
+  /** Everybody who takes part now, wherever they are. */
   private get here(): string[] {
     const { roleplay } = this.options.story;
-    return roleplay ? hereIn(roleplay) : [];
+    return roleplay ? [...hereIn(roleplay), ...roleplay.elsewhere.flatMap(({ people }) => people)] : [];
   }
 
   // For a reply
 
   /**
    * Gives a scene what this voice remembers, and old messages that it heard and
-   * that fit the moment, as things stood then.
+   * that fit the moment, as things stood then. While the group is at several places,
+   * nothing that only the others heard.
    */
   fill(scene: Roleplay, voice: Audience, window: Window, moment: Moment): void {
-    const core = this.current(moment.branch);
+    const { roleplay, whole } = moment;
+    const core = this.current(whole);
     if (!core) return;
     const reader = readerFor(voice, moment.same);
     const history_from = window.first_line ?? 0;
     if (typeof voice === "object") this.room = window.memories;
-    const stage = hereIn(moment.roleplay);
-    const wanted = { reader, pieces: this.pieces(moment), stage, history_from };
+    const left_out = leftOut(roleplay, whole, voice);
+    const stage = hereIn(roleplay);
+    const wanted = { reader, pieces: this.pieces(moment), stage, history_from, left_out };
     scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
     scene.passages =
-      window.passages > 0 ? core.recall(reader, history_from, window.passages) : [];
+      window.passages > 0 ? core.recall(wanted, window.passages) : [];
   }
 
   /** What was left out of a prompt is read soon, before it is forgotten. */
@@ -361,11 +370,13 @@ export class StoryMemory {
   /** Joins the oldest summaries once there are many. */
   private async join(): Promise<void> {
     const { room } = this;
-    if (room === undefined || !this.options.story.saved?.memory.on) return;
+    const { roleplay, told } = this.options.story;
+    if (room === undefined || !roleplay?.memory.on) return;
+    const apart = leftOutOfEach(roleplay, told);
     for (let count = 0; count < MOST_JOINED; count += 1) {
       const run = crypto.randomUUID();
       const answered = await this.ask((core, tokens) =>
-        core.askToCondense(run, this.here, room, tokens),
+        core.askToCondense(run, this.here, apart, room, tokens),
       );
       if (answered === "stop" || answered === "nothing") return;
       if ((await this.take(run, answered)) !== "taken") return;

@@ -58,9 +58,9 @@ export class PretendService {
   readonly asked: Asked[] = [];
   /** One for each request to come. After the last, it nods. */
   answers: Answer[] = [];
-  /** What the Ledger asked, and the changes it is told, one list for each request. */
+  /** What the Ledger asked, and the forms it gets back by name, one object for each request. */
   readonly read: Asked[] = [];
-  changes: object[][] = [];
+  forms: Record<string, object>[] = [];
   /** What memory asked, and what it is told to remember, one for each request. */
   readonly remembering: Asked[] = [];
   finds: object[][] = [];
@@ -91,10 +91,9 @@ export class PretendService {
           return void response.end(JSON.stringify({ data: [{ b64_json: service.picture }] }));
         }
         const asked = JSON.parse(body) as Asked;
-        if (asked.max_tokens === 1000) {
+        if (asked.max_tokens === 1250) {
           service.read.push(asked);
-          const changes = service.changes.shift() ?? [];
-          return void say(JSON.stringify({ changes }))(response, asked);
+          return void say(JSON.stringify(service.forms.shift() ?? {}))(response, asked);
         }
         if (asked.max_tokens === 2000) {
           service.remembering.push(asked);

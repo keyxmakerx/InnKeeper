@@ -95,12 +95,17 @@ export class RoleplayLedger {
   }
 
   /**
-   * The messages to read now, or null if fewer than `atLeast` wait. Use 1 after a
-   * round and 5 while characters talk among themselves. `from` is 0, or after a
+   * The messages to read now, or null if fewer than `atLeast` wait. `from` is 0, or after a
    * failed answer the end of what it covered.
    */
   due(from: number, atLeast: number): LedgerDue | null {
     return answer(() => this.#core.due(from, atLeast));
+  }
+
+  /** Whether somebody came or left, or the place changed, in what waits. Then do not
+   * wait for more messages. */
+  hasMoved(from: number): boolean {
+    return run(() => this.#core.hasMoved(from));
   }
 
   /**
@@ -141,11 +146,18 @@ export class RoleplayLedger {
 
   /**
    * The lines for a prompt, one for each person, just before the newest message.
-   * A tenth of the prompt is enough for `tokens`.
+   * A tenth of the prompt is enough for `tokens`. `leftOut` is what the function of
+   * that name gives: nothing that was noted in those messages is told.
    */
-  tell(reader: LedgerReader, stage: string[], people: LedgerPerson[], tokens: number): string[] {
+  tell(
+    reader: LedgerReader,
+    stage: string[],
+    people: LedgerPerson[],
+    leftOut: string[],
+    tokens: number,
+  ): string[] {
     return answer(() =>
-      this.#core.tell(json(reader), json(stage), json(people), tokens),
+      this.#core.tell(json(reader), json(stage), json(people), json(leftOut), tokens),
     );
   }
 

@@ -16,6 +16,9 @@ export interface Moment {
   /** The whole branch, oldest first, hidden messages included. The engine
    * decides what each AI may read. */
   branch: SavedMessage[];
+  /** The branch as it is stored, for memory and the Ledger. It differs from `branch`
+   * while the group is at several places: that has only what one of them heard. */
+  whole: SavedMessage[];
   /** The cast and the personas as they are in the story, by id. Whoever turned out
    * to be another is under both ids, so take them from `peopleIn`. */
   pieces: ReadonlyMap<string, Piece>;
@@ -68,7 +71,7 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
 /** For the engine. */
-export const storyOf = ({ roleplay, branch, pieces, books, met }: Omit<Moment, "same">, seed: number): Story => ({
+export const storyOf = ({ roleplay, branch, pieces, books, met }: Omit<Moment, "same" | "whole">, seed: number): Story => ({
   roleplay,
   branch,
   characters: peopleIn({ pieces }),

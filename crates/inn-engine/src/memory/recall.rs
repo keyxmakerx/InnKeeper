@@ -91,8 +91,10 @@ impl Message {
 }
 
 /// The newest messages this reader may be given, for [`super::Moment`].
-pub(super) fn newest(chat: &[Message], viewer: Viewer) -> String {
-    let read = chat.iter().rev().filter_map(|m| m.read_by(viewer));
+pub(super) fn newest(chat: &[Message], viewer: Viewer, left_out: &[&str]) -> String {
+    let chat = chat.iter().rev();
+    let chat = chat.filter(|message| !left_out.contains(&message.at.id.as_str()));
+    let read = chat.filter_map(|message| message.read_by(viewer));
     let mut newest: Vec<String> = read.take(NEWEST).collect();
     newest.reverse();
     newest.join("\n")
@@ -115,7 +117,10 @@ impl View<'_> {
         limits: Limits,
     ) -> Vec<Passage> {
         let common = common_words();
-        let read = |message: &Message| message.read_by(viewer);
+        let read = |message: &Message| {
+            let is_told = !self.left_out.contains(message.at.id.as_str());
+            message.read_by(viewer).filter(|_| is_told)
+        };
 
         let newest = chat.iter().skip(history_from).rev();
         let newest: Vec<(bool, String)> = newest
@@ -357,7 +362,7 @@ pub(crate) fn each_term(text: &str, common: &HashSet<&str>, mut each: impl FnMut
 }
 
 /// The words that say something, without their endings.
-pub(super) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+pub(crate) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
     let common = common_words();
     let mut terms = BTreeSet::new();
     for text in texts {
@@ -370,7 +375,7 @@ pub(super) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// Takes off common English endings, so that "promised" finds "promise". Both
 /// sides are cut the same way, so it does no harm that the rest may be no word.
-fn root(word: &str) -> &str {
+pub(super) fn root(word: &str) -> &str {
     let ending = ["ing", "ed", "es", "ly", "s", "e"];
     let shorter = ending.iter().filter_map(|ending| word.strip_suffix(ending));
     let mut shorter = shorter.filter(|root| root.chars().count() >= 3);

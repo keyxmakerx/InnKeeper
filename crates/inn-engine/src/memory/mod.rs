@@ -8,7 +8,7 @@
 //! 2. [`View::due`] says which messages should be read now, if any.
 //! 3. [`View::ask`] writes the request. The app sends it.
 //! 4. [`Book::read_answer`] stores the result as one new [`Run`], or changes
-//!    nothing and says why.
+//!    nothing and says why. The answers to a [`Question`] that rode along come with it.
 //! 5. [`View::choose`] picks what the next speaker is told, and
 //!    [`View::recall`] the old messages that they are shown word for word.
 //!
@@ -47,7 +47,9 @@ mod book;
 mod choose;
 pub(crate) mod json;
 mod keeper;
+mod question;
 pub(crate) mod recall;
+mod repeat;
 mod request;
 pub(crate) mod text;
 mod view;
@@ -57,13 +59,15 @@ mod tests;
 
 pub use answer::{AnswerError, Outcome};
 pub use book::{
-    Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
+    Book, Change, Edit, Fact, Kind, Knowers, Link, LinkKind, LinkState, LinkedBy, MessageRef, Note,
+    Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
 pub use keeper::{
     Action, Asked, HeldChange, Keeper, MemoryReader, Remembering, ShownMemory, ShownVersion,
     SkippedRound,
 };
+pub use question::{Answered, Question, Subject};
 pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
 pub(crate) use request::{shorten, when_and_where};
 pub use view::{Branch, Cue, Remembered, Settings, Version, View};
