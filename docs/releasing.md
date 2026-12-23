@@ -18,6 +18,11 @@
    under Packages, innkeeper, Package settings, Change visibility, and the same
    for innkeeper-voice.
 
+To let somebody try a version before it is ready, tag a commit on main such as
+`v0.1.0-beta.1`. It passes the same checks and is published under that name, but
+never as `latest`: whoever wants it sets `INNKEEPER_VERSION=0.1.0-beta.1`. From
+then on no migration in it may change, because a database out there has run it.
+
 Anyone can check that an image was built here from this code:
 
 ```
