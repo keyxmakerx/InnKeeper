@@ -67,6 +67,7 @@ async function filled(): Promise<Share> {
       note: { text: "", below: 4 },
       instructions: "",
       closing: "",
+      lore_fits: true,
     },
   };
 }

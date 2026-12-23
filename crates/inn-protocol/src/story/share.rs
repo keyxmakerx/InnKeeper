@@ -60,6 +60,8 @@ pub struct SharedPlay {
     pub people: Vec<SharedPerson>,
     /// Where the cast is now. Whoever is not in the list is away.
     pub places: Vec<SharedPlace>,
+    /// See [`SavedRoleplay::lore_fits`](crate::SavedRoleplay::lore_fits).
+    pub lore_fits: bool,
     /// The branch on screen, oldest first.
     pub messages: Vec<SharedMessage>,
     #[serde(deserialize_with = "Option::deserialize")]

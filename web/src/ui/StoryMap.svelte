@@ -57,8 +57,8 @@
     brush?: Brush;
     /** `begins` with each new stroke, so that one step back takes away all of it. */
     onpaint?: (spot: Spot, begins: boolean) => void;
-    /** The finger is lifted, and a stroke is whole. */
-    onpainted?: () => void;
+    /** The finger is lifted, and a stroke is whole. `dropped` if it was only the first of two fingers. */
+    onpainted?: (dropped?: boolean) => void;
     onmove?: (id: string, spot: Spot) => void;
     onsize?: (id: string, wide: number, deep: number) => void;
     onfloor?: (where: "above" | "below") => void;
@@ -109,23 +109,54 @@
   /** A mark under the finger, before it is let go. */
   let held = $state.raw<{ id: string; spot: Spot; corner?: boolean }>();
   let seenOnce = false;
+  /** Whether the page has been shown once. Many things come only after that, or a slow phone shows nothing for a second. */
+  let settled = $state(false);
+  onMount(() => {
+    let after: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => (after = setTimeout(() => (settled = true))));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+    };
+  });
 
   const solid = $derived(look === "solid" && !flatOnly);
   const picture = $derived(look === "picture" ? src : undefined);
   const camera = $derived<Camera>({ middle, scale, turn, width, height });
+  // The drawing under the marks is made for a point close to the middle, and slides from there. Making it again for every
+  // small movement of a finger is too much for an older phone.
+  const slide = 150;
+  const fromX = $derived((Math.round((middle.x * scale) / slide) * slide) / scale);
+  const fromY = $derived((Math.round((middle.y * scale) / slide) * slide) / scale);
+  const drawn = (spot: Spot): Spot => ({ x: (spot.x - fromX) * scale + width / 2, y: (spot.y - fromY) * scale + height / 2 });
   /** Those in sight, the nearest last. Far out, only some of what brushes laid. */
   const visible = $derived.by(() => {
-    if (solid) return [];
-    const beyond = 60;
-    const seen = things.filter((one) => { const { x, y } = px(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
+    if (solid || (!settled && things.length > 200)) return [];
+    const beyond = 60 + slide / 2;
+    const seen = things.filter((one) => { const { x, y } = drawn(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
     const laid = seen.filter((one) => one.sown).length;
     const every = Math.ceil(laid / 260);
     return seen.filter((one, index) => !one.sown || index % every === 0).sort((a, b) => a.y - b.y);
   });
-  /** Those that bring a piece of land with them. A few of a wood are enough for all of it. */
+  /** Those that bring a piece of land with them. One of several that stand close together is enough. */
   const grounded = $derived.by(() => {
-    const every = Math.ceil(visible.filter((one) => one.sown).length / 40);
-    return visible.filter((one, index) => one.kind !== "exit" && (!one.sown || index % every === 0));
+    const taken = new Set<string>();
+    return visible.flatMap((one) => {
+      const near = `${Math.round(one.x / 0.35)} ${Math.round(one.y / 0.35)}`;
+      if (one.kind === "exit" || (one.sown && taken.has(near))) return [];
+      taken.add(near);
+      const { x, y } = drawn(one);
+      return [`M${x} ${y}h.1`];
+    }).join("");
+  });
+  /** Of a large map only the places in sight and close to it, or an older phone could not move it. The list has them all. */
+  const marks = $derived.by(() => {
+    if (around.length <= 60) return around;
+    const beyond = 160;
+    return around.filter((one) => {
+      const { x, y } = px(spots.get(one.id)!);
+      return one.id === open || one.id === picked || one.id === held?.id || (x > -beyond && x < width + beyond && y > -beyond && y < height + beyond);
+    });
   });
   const self = $derived(people.find((one) => one.self));
   const known = $derived(rooms.map((one): Room => {
@@ -192,11 +223,11 @@
   }));
   const roads = $derived(legs.map(({ from, to, bend, line }) => {
     if (line) return lineOf(line);
-    const [p, q] = [px(from), px(to)];
+    const [p, q] = [drawn(from), drawn(to)];
     return `M${p.x} ${p.y}Q${(p.x + q.x) / 2 + (q.y - p.y) * bend} ${(p.y + q.y) / 2 - (q.x - p.x) * bend} ${q.x} ${q.y}`;
   }));
-  const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = px(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
-  const land = $derived([...spots.values()].map((spot) => px(spot)));
+  const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = drawn(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
+  const land = $derived([...spots.values()].map((spot) => drawn(spot)));
 
   // Walking. The engine says how far somebody is, and here they glide on to it.
   type Gait = { from: string; to: string; done: number; path?: readonly Step[] };
@@ -309,7 +340,9 @@
         rich,
         theme: paint,
         proposed,
-        ...(indoors ? { rooms: here.filter((one) => !one.ground), stairs: steps.map((one) => ({ ...one, up: leads(one).up })), below: neighbour(-1) } : {}),
+        rooms: here,
+        stairs: steps.map((one) => ({ ...one, up: leads(one).up })),
+        below: neighbour(-1),
       },
       dark,
     );
@@ -325,6 +358,13 @@
 
   /** Everything in view, if it can still be read. Otherwise the persona's own place in the middle. */
   function fit() {
+    frame();
+    fitted = { middle, scale, turn };
+  }
+  /** As the map stood when it was last put into view. While it still does, there is no way back to offer. */
+  let fitted = $state.raw<{ middle: Spot; scale: number; turn: number }>();
+  const strayed = $derived(!!fitted && (fitted.scale !== scale || fitted.turn !== turn || Math.hypot(fitted.middle.x - middle.x, fitted.middle.y - middle.y) * scale > 40));
+  function frame() {
     if (!width || !height) return;
     turn = 0;
     if (self && floors.length) floor = floorOf(self.place);
@@ -343,7 +383,7 @@
     const high = Math.max(0.01, (box.bottom - box.top) * (solid ? 0.8 : 1));
     const all = Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
-    const enough = width < 640 ? 132 : 92;
+    const enough = width < 640 ? 96 : 92;
     scale = Math.max(Math.min(all, 180), enough);
     middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
     if (all < enough) goTo(self?.place ?? places[0]?.id);
@@ -397,13 +437,21 @@
   $effect(() => {
     const [was, now] = [stood, height];
     stood = height;
-    if (was && now && seenOnce && !solid) untrack(() => (middle = { x: middle.x, y: middle.y + (now - was) / 2 / scale }));
+    if (!was || !now || !seenOnce || solid || shown) return;
+    untrack(() => {
+      const lower = ({ x, y }: Spot): Spot => ({ x, y: y + (now - was) / 2 / scale });
+      middle = lower(middle);
+      if (fitted) fitted = { ...fitted, middle: lower(fitted.middle) };
+    });
   });
 
   // Fingers. One moves the map or a mark, two zoom and turn.
   const fingers = new Map<number, Spot>();
   let dragged = false;
   let from: Spot | undefined;
+  /** The finger that paints now, and since when. */
+  let painter: number | undefined;
+  let began = 0;
   let strewn: Spot | undefined;
   const neat = (value: number) => Math.round(value * 10) / 10;
   const fingerAt = (event: MouseEvent): Spot => {
@@ -411,9 +459,16 @@
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   function down(event: PointerEvent) {
-    if (event.button || (event.target as Element).closest(".still")) return;
+    // The middle button of a mouse always moves the map.
+    const moves = event.button === 1;
+    if ((event.button && !moves) || (event.target as Element).closest(".still")) return;
+    // Phones go back when a finger comes in from the side.
+    if (brush && event.pointerType === "touch" && Math.min(event.clientX, innerWidth - event.clientX) < 14) return;
+    if (moves) event.preventDefault();
     fingers.set(event.pointerId, fingerAt(event));
     dragged = fingers.size > 1;
+    if (painter !== undefined) finish(performance.now() - began < 400);
+    if (brush && !dragged && !moves) [painter, began] = [event.pointerId, performance.now()];
     from = fingerAt(event);
     strewn = undefined;
     held = undefined;
@@ -424,6 +479,12 @@
     if (!grip || (grip.corner ?? grip.mark) !== picked && room?.place !== picked) return;
     if (grip.corner && room) held = { id: room.id, spot: { x: room.x + room.wide, y: room.y + room.deep }, corner: true };
     else if (grip.mark) held = { id: grip.mark, spot: (room && middleOf(room)) ?? spots.get(grip.mark) ?? [...scenery, ...stairs, ...pins].find((one) => one.id === grip.mark)! };
+  }
+  /** The end of a stroke, if there is one. */
+  function finish(dropped: boolean) {
+    painter = undefined;
+    if (strewn) onpainted?.(dropped);
+    strewn = undefined;
   }
   function colour(spot: Spot) {
     if (!brush || (strewn && Math.hypot(spot.x - strewn.x, spot.y - strewn.y) < Math.min(0.24, brush.wide / 2.4))) return;
@@ -436,7 +497,7 @@
     const now = fingerAt(event);
     // A tap is never quite still.
     if (!dragged && Math.hypot(now.x - from.x, now.y - from.y) < 6) return;
-    if (!dragged) colour(ground(from));
+    if (!dragged && painter === event.pointerId) colour(ground(from));
     dragged = true;
     if (!view!.hasPointerCapture(event.pointerId)) view!.setPointerCapture(event.pointerId);
     const other = [...fingers].find(([one]) => one !== event.pointerId)?.[1];
@@ -449,7 +510,7 @@
       const turned = Math.atan2(Math.sin(angle), Math.cos(angle));
       change(Math.hypot(now.x - other.x, now.y - other.y) / before, solid ? turned : 0, { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 });
     } else if (held) held = { ...held, spot: { x: held.spot.x + b.x - a.x, y: held.spot.y + b.y - a.y } };
-    else if (brush) colour(b);
+    else if (painter === event.pointerId) colour(b);
     else {
       middle = { x: middle.x + a.x - b.x, y: middle.y + a.y - b.y };
       keep();
@@ -457,10 +518,10 @@
   }
   function up(event: PointerEvent) {
     if (!fingers.delete(event.pointerId)) return;
+    if (painter === event.pointerId) finish(event.type !== "pointerup");
     if (dragged && event.type === "pointerup") {
       const room = held?.corner && known.find((one) => one.id === held!.id);
-      if (brush) onpainted?.();
-      else if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
+      if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
       else if (held) onmove?.(held.id, held.spot);
     }
     held = undefined;
@@ -471,13 +532,18 @@
     const spot = ground({ x: event.clientX - rect.left, y: event.clientY - rect.top });
     if (brush) {
       colour(spot);
-      onpainted?.();
-      return;
+      return finish(false);
     }
-    const laid = under(things.filter((one) => one.sown && !one.fixed), fingerAt(event), (one) => px(one, 0.12));
+    const laid = under(things.filter((one) => one.sown), fingerAt(event), (one) => px(one, 0.12));
     if (laid) return void (picked = laid.id);
     const room = here.findLast((one) => inside(one, spot));
     picked = room?.place ?? room?.id;
+  }
+  /** Closer with one finger, and all the way out again. */
+  function twice(event: MouseEvent) {
+    if (editing || (event.target as Element).closest("button, .still")) return;
+    if (scale >= 250) fit();
+    else change(1.6, 0, fingerAt(event));
   }
   function wheel(event: WheelEvent) {
     event.preventDefault();
@@ -588,7 +654,7 @@
 {/snippet}
 
 {#snippet own(place: MapPlace)}
-  {#if place.map}<span class="own"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
+  {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} /></span>{/if}
 {/snippet}
 
 {#if list}
@@ -626,6 +692,7 @@
       onpointerup={up}
       onpointercancel={up}
       onclick={tapped}
+      ondblclick={twice}
     >
       <div class={["earth", { stars: paint.stars && !solid, themed: !picture }]}>
         {#if picture}
@@ -645,7 +712,7 @@
         {/if}
         {#if look === "solid" && !flatOnly}<canvas bind:this={canvas} aria-hidden="true"></canvas>
         {:else}
-          <svg aria-hidden="true">
+          <svg aria-hidden="true" style:transform="translate({(fromX - middle.x) * scale}px, {(fromY - middle.y) * scale}px)">
             {#if !picture}{#if !indoors}
               <!-- What the persona knows is one piece of land. It grows with the story. -->
               {#each ["mist", "shore", "land"] as layer (layer)}
@@ -654,14 +721,14 @@
                   {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each grounded as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
+                  <path class="dots" d={grounded} style:--wide="{scale * 0.84}px" />
                 </g>
               {/each}
               {/if}
-              {#if here.length || indoors}<Rooms rooms={here} below={neighbour(-1)} {px} {scale} {proposed} picked={chosen?.room?.id} />{/if}
+              {#if here.length || indoors}<Rooms rooms={here} below={neighbour(-1)} px={drawn} {scale} {proposed} picked={chosen?.room?.id} />{/if}
               <g class="painted">{#each painted as one (one.id)}<path d={lineOf(one.line)} style:stroke={paintOf(one)} stroke-width={one.wide * scale} />{/each}</g>
               {#each visible as one (one.id)}
-                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing {...one} tree={paint.tree} house={paint.house} /></g>
+                <g class={["thing", proposed[one.id]]} transform="translate({drawn(one).x} {drawn(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing {...one} tree={paint.tree} house={paint.house} /></g>
               {/each}
             {/if}
             <g class="ways">{#each roads as road, index (index)}<path d={road} />{/each}</g>
@@ -706,7 +773,7 @@
           <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}><Icon name={one.icon} size={16} /></button>
         {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px"><Icon name={one.icon} size={16} /></span>{/if}
       {/each}
-      {#each around as place (place.id)}
+      {#each marks as place (place.id)}
         {const spot = $derived(spots.get(place.id)!)}
         {const room = $derived(here.find((one) => one.place === place.id))}
         {const low = $derived(px(room ? labelAt(room) : spot, high(spot)))}
@@ -723,21 +790,20 @@
           style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : place.loose || !place.building || place.building === "open" ? 0.2 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
           aria-expanded={editing ? undefined : place.id === open}
           aria-pressed={editing ? picked === place.id : undefined}
-          aria-label="{place.name}{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ''}"
           onclick={() => pick(place.id)}
           onkeydown={(event) => nudge(event, place.id, spot)}
           onfocus={(event) => reached(event, spot)}
         >
           {#if solid}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
             <span class="room"></span>
           {:else}
-            {#if !indoors}<span class="sign">
-              {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={22} />{/if}
+            {#if !indoors}<span class={["sign", { bare: !place.src }]}>
+              {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={19} />{/if}
             </span>{/if}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
           {/if}
-          {#if crowd.length}<span class="crowd">{@render faces(crowd)}</span>{/if}
+          {#if crowd.length}<span class="crowd" aria-hidden="true">{@render faces(crowd)}</span>{/if}
         </button>
       {/each}
       <!-- The places say in words who is on the way. -->
@@ -765,10 +831,13 @@
       {#if indoors && !here.length}<p class="none">Nothing is on this floor yet.{editing ? " “Add” puts the first room here." : " The pencil lets you draw rooms."}</p>{/if}
       {#if level && !peek}<div class="lifts still"><Lift {floors} bind:floor={() => level!, (to) => (floor = to)} self={self && floorOf(self.place)} people={crowds} onadd={editing ? onfloor : undefined} /></div>{/if}
       {#if !peek}<div class="zoom still">
+        <!-- Fingers do these three themselves: two of them, or two taps to come closer. While one changes the map, two taps do something else. -->
+        <div class={["hands", { always: editing }]}>
         <IconButton icon="add" label="Closer" disabled={scale >= most} onclick={() => change(1.35)} />
         <IconButton icon="less" label="Further away" disabled={scale <= least} onclick={() => change(1 / 1.35)} />
         {#if solid}<IconButton icon="retry" label="Turn it" onclick={() => change(1, Math.PI / 6)} />{/if}
-        <IconButton icon="home" label="Back to where you are" onclick={fit} />
+        </div>
+        {#if !shown && (strayed || (self && !lit))}<button type="button" class="me" onclick={fit}><Icon name={self ? "place" : "map"} size={19} />{self ? "Find me" : "All of it"}</button>{/if}
       </div>{/if}
     </div>
     {#if shown}
@@ -848,6 +917,10 @@
     mask-image: linear-gradient(#0000, #000 12%, #000 88%, #0000), linear-gradient(90deg, #0000, #000 9%, #000 91%, #0000);
     mask-composite: intersect;
   }
+  .earth > svg {
+    overflow: visible;
+    will-change: transform;
+  }
   .earth > svg path {
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -870,7 +943,7 @@
   .shore path {
     stroke-width: calc(var(--wide) + 26px);
   }
-  .mist :is(ellipse, circle) {
+  .mist ellipse {
     stroke-width: 40px;
   }
   .shore {
@@ -878,7 +951,7 @@
     fill: var(--m-shore);
     filter: blur(5px);
   }
-  .shore :is(ellipse, circle) {
+  .shore ellipse {
     stroke-width: 22px;
   }
   .land {
@@ -886,7 +959,7 @@
     fill: var(--m-land);
     filter: blur(2.5px);
   }
-  .land :is(ellipse, circle) {
+  .land ellipse {
     stroke: none;
   }
   .ways path {
@@ -998,7 +1071,7 @@
     left: 12px;
     z-index: 3000;
     display: flex;
-    gap: 8px;
+    max-width: calc(100% - 24px);
     cursor: default;
   }
   .none {
@@ -1202,6 +1275,13 @@
     border-color: var(--brass);
     box-shadow: 0 0 22px 4px color-mix(in srgb, var(--lamplight) 60%, #0000);
   }
+  /* A place without a picture is a small sign, so that the pictures and faces stand out. */
+  .sign.bare {
+    width: 36px;
+    height: 36px;
+    margin-top: 7px;
+    border-radius: 50%;
+  }
   .loose .sign {
     border: 2px dashed var(--edge);
     background: var(--soft);
@@ -1259,12 +1339,33 @@
     position: absolute;
     right: calc(12px + var(--free-right, 0px));
     bottom: 12px;
-    display: grid;
+    display: flex;
     z-index: 3000;
     border-radius: 12px;
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
     cursor: default;
+  }
+  .hands {
+    display: flex;
+  }
+  .me {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px 0 11px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .me:hover {
+    background: var(--soft);
+  }
+  @media (hover: none) and (pointer: coarse) {
+    .hands:not(.always) {
+      display: none;
+    }
   }
   .note {
     flex: none;

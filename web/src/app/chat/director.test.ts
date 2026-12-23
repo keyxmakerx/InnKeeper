@@ -157,6 +157,80 @@ test("a message that was changed meanwhile gets no mark", async () => {
   await stop(inn);
 });
 
+/** The number that a form gives to an answer of the question that begins like this. */
+function numberOf(form: string, ask: string, name: string): string {
+  const question = form.split("\n\nQuestion ").find((part) => part.includes(ask))!;
+  const answer = question.split("\n").find((line) => line.includes(` = ${name}`))!;
+  return `${question.split(":")[0]}: ${answer.split(" ")[0]}`;
+}
+const LORE = "Which background knowledge";
+
+/** Has the model that writes the story direct it too. */
+const directByWriter = ({ story, model }: Inn) =>
+  story.save([], (now) => ({ ...now, director: { ...now.director, model: model.ref } }));
+
+test("a model that writes can direct too, with one form for everything", async () => {
+  const inn = await open();
+  await directByWriter(inn);
+  expect(inn.playing.director.writes).toBe(true);
+  inn.fills.push((form) =>
+    ["Sure!", numberOf(form, NEXT, "Pim"), numberOf(form, LORE, "The white hare")].join("\n"),
+  );
+  inn.playing.chosen = inn.who.Marta;
+  inn.playing.talk();
+  await later(6500);
+  await stop(inn);
+  expect(speakers(inn)[1]).toContain("Pim");
+  // One request for the first reply, about lore too, and that comes in with the next.
+  expect(inn.forms[0]).toContain(LORE);
+  expect(inn.forms.filter((form) => form.includes(NEXT))).toHaveLength(inn.forms.length);
+  expect(inn.asked[0]).not.toContain("a white hare sits in your light");
+  expect(inn.asked[1]).toContain("a white hare sits in your light");
+  // Nothing that it writes is shown or kept.
+  expect(JSON.stringify(inn.story.branch)).not.toContain("Sure!");
+  expect(inn.directing).toHaveLength(0);
+});
+
+test("the small model picks lore after it has said who is next, and only for a new list", async () => {
+  const inn = await open();
+  await inn.direct();
+  inn.lore.push("The white hare");
+  inn.playing.chosen = inn.who.Marta;
+  inn.playing.talk();
+  await later(3500);
+  expect(inn.directing[0]?.asks.some((ask) => ask.startsWith(LORE))).toBe(false);
+  expect(inn.loreAsked).toHaveLength(1);
+  await later(9000);
+  await stop(inn);
+  expect(inn.asked[1]).toContain("a white hare sits in your light");
+  const lists = inn.loreAsked.map(({ names }) => [...names].sort().join());
+  lists.slice(1).forEach((list, at) => expect(list).not.toBe(lists[at]));
+});
+
+test("no lore is asked for when the story has that switched off", async () => {
+  const inn = await open();
+  await inn.direct();
+  await inn.story.save([], (now) => ({ ...now, lore_fits: false }));
+  inn.playing.talk();
+  await later(7000);
+  await stop(inn);
+  expect(inn.directing.length).toBeGreaterThan(0);
+  expect(inn.loreAsked).toHaveLength(0);
+});
+
+test("what is no number is no answer, and the page says so", async () => {
+  const inn = await open();
+  await directByWriter(inn);
+  inn.fills.push("I cannot help with that.", "I cannot help with that.", "I cannot help with that.");
+  inn.playing.talk();
+  await later(7000);
+  expect(inn.asked).toHaveLength(2);
+  expect(inn.playing.failure).toBeUndefined();
+  expect(inn.playing.director.problem).toMatch(/numbers/);
+  expect(inn.playing.director.problem).not.toContain("cannot help");
+  await stop(inn);
+});
+
 test("closing the story ends what it was asked", async () => {
   const inn = await open();
   await inn.direct();

@@ -115,7 +115,8 @@
     justify-content: space-between;
     gap: 14px;
     padding: 10px 0;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li div {
     min-width: 0;

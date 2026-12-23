@@ -27,8 +27,10 @@
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { NAME } from "../assistant/name";
+  import { calledFor, whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
+  import SearchStory from "../search/SearchStory.svelte";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -98,6 +100,9 @@
   let casting = $state(false);
   let looking = $state(false);
   let remembering = $state(false);
+  let searching = $state(false);
+  /** What `StoryLog` goes to, once for each time it is set. */
+  let spot = $state.raw<{ key: string }>();
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
   /** The message whose picture is shown or made. */
@@ -115,6 +120,7 @@
       casting ||
       looking ||
       remembering ||
+      searching ||
       nudging ||
       picturing !== undefined ||
       choosing !== undefined ||
@@ -185,6 +191,11 @@
     (saved?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
+  );
+  const newest = $derived(story.branch.at(-1));
+  const happened = $derived(newest && whatHappened(story, newest));
+  const called_for = $derived(
+    offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
   $effect(() => {
     const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
@@ -288,6 +299,13 @@
     return { src, alt: picture.description || "no description", onopen: () => (pictured = id) };
   }
 
+  /** Goes to a message of the branch. On stage, unless it is not part of what is played. */
+  function show({ id, hidden, out_of_character }: SavedMessage) {
+    active = where = id;
+    reading ||= hidden || out_of_character !== null;
+    spot = reading ? { key: id } : undefined;
+  }
+
   function send() {
     where = undefined;
     void playing.send(aside ? readerOf(picked ?? usual) : undefined);
@@ -360,6 +378,10 @@
       action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
     />
   {/if}
+  {#if happened}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each called_for as { id, name } (id)}
+    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
+  {/each}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -521,10 +543,13 @@
       oncall={call}
       onmodel={(id) => (choosing = voiceOf(id))}
       onbring={() => (bringing = true)}
-      onscene={() => (reading = false)}
+      onscene={() => {
+        reading = false;
+        spot = undefined;
+      }}
       {write}
     >
-      <StoryLog items={lines} key={(line) => line.id}>
+      <StoryLog items={lines} key={(line) => line.id} at={spot}>
         {#snippet top()}
           {#if !story.whole}<StoryNote text="Something before this has not arrived or cannot be read." />{/if}
         {/snippet}
@@ -647,12 +672,22 @@
 <DeleteMessage {playing} bind:message={deleting} />
 <Dialog title="Turns and settings" side bind:open={settings}>
   {#if saved}
+    <div>
+      <Button
+        icon="search"
+        onclick={() => {
+          settings = false;
+          searching = true;
+        }}>Search this story</Button
+      >
+    </div>
     <StorySettings
       {playing}
       {saved}
       {cast}
       models={[...models.choices, ...models.deciders, ...models.painters]}
       deciders={models.deciders}
+      writers={models.choices}
     />
     <div class="look">
       <!-- Only once there is such a page. -->
@@ -672,6 +707,13 @@
     </div>
   {/if}
 </Dialog>
+<SearchStory
+  {data}
+  {story}
+  bind:open={searching}
+  onshow={show}
+  onflip={(message, at) => playing.flip(message, at)}
+/>
 <Dialog title="What will be sent" wide bind:open={looking}>
   {#if looking}<NextRequest {playing} voices={voices()} />{/if}
 </Dialog>

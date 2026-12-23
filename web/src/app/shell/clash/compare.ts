@@ -82,6 +82,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["mix", "laid"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
+  // Whom the user plays is in no other group.
+  ["playing", "elsewhere"],
 ];
 
 /** What was made from a message's text, and says nothing beside another text. */

@@ -33,7 +33,7 @@ const COUNTED: Partial<Record<PartKind, [string, string]>> = {
   notes: ["note", "notes"],
   wishes: ["message", "messages"],
 };
-const WHY: Record<Exclude<Sent, "all" | "in_part" | "name_only">, string> = {
+const WHY: Record<Exclude<Sent, "all" | "fits" | "in_part" | "name_only">, string> = {
   no_room: "There was no room.",
   not_called_for: "Nothing in the last messages calls for it.",
   chance: "It comes up only now and then, and not this time.",
@@ -55,7 +55,7 @@ const amount = ({ what, count }: Part): string | undefined => {
   const words = COUNTED[what];
   return words && `${count.toLocaleString()} ${words[count === 1 ? 0 : 1]}`;
 };
-const wasSent = ({ sent }: Part) => sent === "all" || sent === "in_part" || sent === "name_only";
+const wasSent = ({ sent }: Part) => !(sent in WHY);
 
 /**
  * The next request in words for the user: what is sent, and what stays out and
@@ -89,6 +89,7 @@ export function explainRequest(
       part.title && NAMES[part.what],
       amount(part),
       part.sent === "in_part" && "only what fits",
+      part.sent === "fits" && "because it fits the scene",
       part.sent === "name_only" && "only the name",
     ].filter(Boolean);
     const from = about.length > 0 ? about.join(", ") : undefined;

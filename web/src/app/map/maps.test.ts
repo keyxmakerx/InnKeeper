@@ -79,8 +79,7 @@ test("a whole stroke is one step, also if it did nothing at first", async () => 
           paint: {
             id: "11111111-1111-4111-8111-111111111111",
             paint: { ground: "water", form: "", colour: "", wipe: false },
-            points,
-            width: 200,
+            area: { stroke: { points, width: 200 } },
             floor: FIRST_FLOOR,
             belongs: null,
           },
