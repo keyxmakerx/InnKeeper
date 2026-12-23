@@ -36,7 +36,7 @@
   import type { Library } from "./library.svelte";
   import { differences, partsOf, peopleOf } from "./lines";
   import { type Link, saveLink, type Source } from "./notes";
-  import { OwnMaps, stillThere, usualPick } from "./own-map.svelte";
+  import { OwnMaps, pickAgain, stillThere, usualPick, withoutNames } from "./own-map.svelte";
   import PenNames from "./PenNames.svelte";
   import PickMap from "./PickMap.svelte";
   import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
@@ -50,6 +50,7 @@
     frontOf,
     makersOf,
     makersOfMaps,
+    othersIn,
     type Own,
     type OwnMap,
     PictureProblem,
@@ -173,8 +174,7 @@
     look = ownMaps.lookOf(map);
     const offered = offerMaps(ownMaps.whole, map);
     const last = link?.source.kind === "map" && link.source.id === map ? link.pick : undefined;
-    // A picture under the map stays, whatever an older pick says.
-    pick = last ? { ...stillThere(last, offered), pictures: [] } : usualPick(offered, map);
+    pick = last ? pickAgain(last, offered, before?.story) : usualPick(offered, map);
     if (ownMap) choose({ kind: "map", content: ownMap });
   }
   let part = $state<Own["kind"]>("character");
@@ -282,8 +282,7 @@
     if (!own) return [];
     const maps =
       own.kind === "map" ? makersOfMaps(own.content, library.notes.taken, (item) => library.entry(item)) : [];
-    const all = new Set([...maps, ...makersOf(own, owned.all, books)]);
-    return [...all].filter((one) => !mine?.creators.some(({ name }) => name === one));
+    return othersIn([...maps, ...makersOf(own, owned.all, books)], mine?.creators ?? []);
   });
   const highest = $derived(mine?.highest_level ?? "edge");
   const mature = $derived(level === "nsfw" || level === "edge");
@@ -545,7 +544,7 @@
     failure = "";
     const item = ready;
     // Taken now, because the page stays open to changes while it is sent.
-    const kept = { source: sourceOf(own), books: [...books], words: changedWords(), ...(ownMap && { pick: ownMap.pick }) };
+    const kept = { source: sourceOf(own), books: [...books], words: changedWords(), ...(ownMap && { pick: withoutNames(ownMap.pick) }) };
     try {
       const { id, pictures } = await sender.send(item);
       // From here on it must not look as if it could be sent again.

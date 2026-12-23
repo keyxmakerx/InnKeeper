@@ -98,9 +98,31 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   test.slow();
   const ada = await person(browser);
   const sam = await person(browser);
-  const [name, mill] = [`Pass ${own()}`, `Mill ${own()}`];
+  const [name, mill, lake] = [`Pass ${own()}`, `Mill ${own()}`, `Lake ${own()}`];
+  const complaints: string[] = [];
+  ada.page.on("console", (one) => one.type() === "error" && complaints.push(one.text()));
 
   const story = (await storyWith(ada.page, mill)).match(/story\/([^/]+)/)![1]!;
+  await button(ada.page, "Change the map").click();
+  await button(ada.page, "Add").click();
+  await button(ada.page, "Paint").click();
+  await ada.page.getByRole("button", { name: /^Paints/ }).click();
+  await ada.page.getByRole("radio", { name: "Ground" }).check();
+  await button(ada.page, "Water").click();
+  const ground = (await ada.page.locator(".hold").boundingBox())!;
+  const [x, y] = [ground.x + ground.width / 2, ground.y + 120];
+  await ada.page.mouse.move(x - 150, y);
+  await ada.page.mouse.down();
+  await ada.page.mouse.move(x + 150, y + 10, { steps: 12 });
+  await ada.page.mouse.up();
+  await button(ada.page, "Finished painting").click();
+  await ada.page.mouse.click(x, y + 5);
+  await beside(ada.page, "What is picked").getByRole("button", { name: "Look" }).click();
+  await ada.page.getByRole("textbox", { name: "Name", exact: true }).fill(lake);
+  await ada.page.keyboard.press("Tab");
+  await ada.page.keyboard.press("Escape");
+  await button(ada.page, "Done").click();
+  await saved(ada.page);
   await settings(ada.page);
   await ada.page.getByRole("link", { name: "Put it in the library" }).click();
   await expect(ada.page.getByRole("heading", { name: "What goes along" })).toBeVisible();
@@ -113,11 +135,21 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await box(ada.page, "The Lantern Inn").check();
   await expect(mark(ada.page, "The Lantern Inn")).toBeVisible();
   await box(ada.page, "With its text: The Lantern Inn").check();
+  // The water goes along, and what it is called only if she says so.
+  const seen = ada.page.getByRole("region", { name: "What goes along" }).locator(".hold");
+  await expect(box(ada.page, lake)).not.toBeChecked();
+  await expect(seen).not.toContainText(lake);
+  await box(ada.page, lake).check();
+  await expect(seen).toContainText(lake);
+  await box(ada.page, lake).uncheck();
+  await expect(seen).not.toContainText(lake);
   await expect(ada.page.getByRole("img").first()).toBeVisible();
   await shot(ada.page, "map-publish");
   await accessible(ada.page);
   const body = await publish(ada.page, name);
   expect(body).toContain(mill);
+  expect(body).not.toContain(lake);
+  expect(complaints).toEqual([]);
   // Neither the story nor its first map, whose id gives the story away.
   expect(body).not.toContain(story);
   expect(body).not.toContain(ada.email);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
-import { differences, partsOf, peopleOf } from "./lines";
+import { differences, partsOf, peopleOf, secretsIn } from "./lines";
 import { full, fullMap, piece } from "./testing";
 
 beforeAll(() => {
@@ -87,6 +87,17 @@ test("what only the narrator knows is marked as a secret", () => {
   expect(secrets).toContain("Keep it calm");
   expect(secrets).not.toContain("Wren wears a green coat");
   expect(parts.find(({ title }) => title === "The flood")?.secret).toBe(true);
+});
+
+test("a secret section that nobody filled in is not counted as one", () => {
+  const story = fullMap();
+  const lore = story.books[0]!.pieces[0]!;
+  lore.spoiler = false;
+  lore.sections = [{ title: "Secrets", text: "", reader: "narrator", place: null, shows: null }];
+  const count = () => secretsIn(partsOf(story).filter(({ group }) => group === "lore"));
+  expect(count()).toBe(0);
+  lore.sections[0]!.text = "The lamp is hollow";
+  expect(count()).toBe(1);
 });
 
 test("what only a character knows is a secret in a scene, not on its own page", () => {

@@ -16,6 +16,7 @@ import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { cleanPicture } from "../../wasm/inn_wasm";
+import { MADE_BY } from "../characters/examples";
 import { redraw } from "../characters/pictures.svelte";
 import { changedHere } from "../chat/sources";
 import type { Data } from "../data";
@@ -154,6 +155,10 @@ export const makersOfMaps = (
   taken
     .filter(({ record }) => record === pick.map || pick.inner.includes(record))
     .flatMap(({ item }) => entry(item)?.creator.name ?? []);
+
+/** Those who are to be asked first: neither the user nor InnKeeper with its examples. */
+export const othersIn = (makers: Iterable<string>, mine: readonly { name: string }[]): string[] =>
+  [...new Set(makers)].filter((one) => one !== MADE_BY && !mine.some(({ name }) => name === one));
 
 /** Who made it, as far as it says so. Empty if the user did. */
 export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {

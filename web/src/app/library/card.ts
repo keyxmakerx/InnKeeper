@@ -130,7 +130,9 @@ async function painted(
     const now = getComputedStyle(one);
     const to = after[at]!;
     to.removeAttribute("class");
-    to.setAttribute("style", LOOKS.map((name) => `${name}:${now.getPropertyValue(name)}`).join(";"));
+    to.removeAttribute("style");
+    // One by one, because the page's own rules refuse a whole style in words.
+    for (const name of LOOKS) to.style.setProperty(name, now.getPropertyValue(name));
   });
   // Pictures of the user's own things have an address that only this page knows.
   for (const image of copy.querySelectorAll("image")) image.remove();
@@ -140,7 +142,7 @@ async function painted(
   copy.removeAttribute("style");
   // Not on the drawing itself, or what is moved into sight would be cut off.
   const moved = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  moved.setAttribute("style", `transform:${from.style.transform}`);
+  moved.style.transform = from.style.transform;
   moved.append(...copy.childNodes);
   copy.append(moved);
   copy.removeAttribute("class");
