@@ -144,6 +144,30 @@ test.each<[string, Answer]>([
   expect(inn.story.branch.slice(1).map(({ text }) => text)).toEqual([NIGHT, NIGHT]);
 });
 
+test("what is hidden while a reply is prepared or written again is not sent", async () => {
+  const inn = await playInn([NIGHT]);
+  const { playing, asked, answers, story } = inn;
+  const first = story.branch[0]!;
+  const words = first.text.slice(0, 30);
+  answers.push(() => {
+    void story.hide(first.id, true);
+    return NIGHT;
+  }, talkOf(1)[0]!);
+  playing.talk();
+  await later(20_000);
+  expect(asked[1]).toContain(words);
+  expect(asked[2]).not.toContain(words);
+
+  const other = await playInn(talkOf(1));
+  const hidden = other.story.branch[0]!;
+  vi.spyOn(other.playing.memory, "prepare").mockImplementation(async () => {
+    await other.story.hide(hidden.id, true);
+  });
+  await say(other, "Good evening.");
+  expect(other.asked[0]).toContain("Good evening.");
+  expect(other.asked[0]).not.toContain(words);
+});
+
 test("a second try waits while it is held, and stopping keeps what was there", async () => {
   const inn = await playInn([NIGHT]);
   const { playing, asked, answers, story } = inn;

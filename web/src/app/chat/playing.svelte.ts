@@ -256,7 +256,8 @@ export class Playing {
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
     this.ledger = new StoryLedger(background);
-    this.memory = new StoryMemory({ ...background, data: options.data });
+    const writing = () => this.writing !== undefined;
+    this.memory = new StoryMemory({ ...background, data: options.data, writing });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
   }
@@ -883,6 +884,10 @@ export class Playing {
     // an earlier reply for those who were there.
     const isLast = again?.id === this.newest;
     const then = again && !isLast ? again.present : undefined;
+    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
+    await this.memory.prepare(speaker, this.moment(after, then));
+    if (signal.aborted || this.story.state !== "open") return "stop";
+    // Only now: something may have been hidden during that wait.
     const moment = this.moment(after, then);
     const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
     if (!found) {
@@ -897,8 +902,6 @@ export class Playing {
       return "stop";
     }
     this.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
-    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
-
     const { scene, turn, params } = this.ready(task, moment, model);
     // Whoever comes in while it is being written has not heard how it began.
     const present = then ?? this.story.present;
@@ -912,7 +915,12 @@ export class Playing {
       const { talk } = stretch;
       const mayRepeat = talk !== null && talk > 1 && !got.problem && !signal.aborted;
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
-        got = (await this.again(stretch, ask)) ?? got;
+        // What was hidden while the first one was written is not sent again.
+        const anew = () => {
+          const moment = this.moment(after, then);
+          return { ...ask, moment, ...this.ready(task, moment, model) };
+        };
+        got = (await this.again(stretch, signal, anew)) ?? got;
       }
       if (this.story.state !== "open") return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
@@ -984,10 +992,15 @@ export class Playing {
    * again. Undefined if no words come of it, and then the first one stands: it
    * was good enough to show.
    */
-  private async again(stretch: Stretch, ask: Ask): Promise<Got | undefined> {
+  private async again(
+    stretch: Stretch,
+    signal: AbortSignal,
+    anew: () => Ask,
+  ): Promise<Got | undefined> {
     try {
-      await this.until(stretch, 0, () => ask.signal.aborted);
-      if (ask.signal.aborted) return undefined;
+      await this.until(stretch, 0, () => signal.aborted);
+      if (signal.aborted) return undefined;
+      const ask = anew();
       const got = await this.attempt({ ...ask, scene: { ...ask.scene, again: true } });
       const refused = got.problem instanceof AiError && got.problem.problem === "refused";
       return !refused && hasWords(got.text) ? got : undefined;

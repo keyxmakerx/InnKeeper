@@ -145,7 +145,7 @@ full themes, ratings and comments in the library, a timeline of the story, a map
 of it that shows only what the persona knows, several people in one chat (both in
 architecture section 11), thinking templates, DreamJourney card import.
 
-Third: semantic recall, slash commands, co-authors for lorebooks and scenes,
+Third: slash commands, co-authors for lorebooks and scenes,
 changing backgrounds with music and a location
 banner, visual novel mode, expressions, translation, notifications that carry no
 content.
