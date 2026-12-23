@@ -400,3 +400,28 @@ test("lore that was chosen for one place is not told in the other", async () => 
   expect(at(null)).toBeDefined();
   expect(at(lenas(inn))).toBeUndefined();
 });
+
+test("a hint of a wish is given only where the one who wishes it is", async () => {
+  const HINT = "somebody hums a dance tune";
+  const inn = await apart(["The waves are high." + YOURS, "Marta shrugs." + LENAS, "A gull cries." + YOURS]);
+  const { playing, story, store, sam, lena, persona, asked } = inn;
+  const hints = [HINT, "somebody holds out a hand"].map((text) => ({ id: crypto.randomUUID(), text }));
+  const wish = { id: crypto.randomUUID(), text: "To be asked to dance", on: true, covered: false, hints };
+  const { collection, parent } = store.items.get(sam)!;
+  await store.saveAll([{ id: sam, collection, parent, content: { ...persona, wishes: [wish] } }]);
+  await vi.waitFor(() => expect(story.persona?.wishes).toHaveLength(1));
+  for (let at = 0; at < 12; at++) {
+    const from = at % 2 ? inn.who.Osric : { persona: sam };
+    const said = story.message({ from, name: "", text: `They count the boats, ${at}.` });
+    await story.save([said], (now) => ({ ...now, newest: said.id }));
+  }
+  await playing.play(lena);
+  await say(inn, "And now?");
+  expect(asked.at(-1)).toContain("And now?");
+  expect(asked.at(-1)).not.toContain(HINT);
+  await playing.play(sam);
+  await say(inn, "What a night.");
+  expect(asked.at(-1)).toContain("What a night.");
+  expect(asked.at(-1)).toContain(HINT);
+  expect(story.branch.filter(({ hints }) => hints.length > 0)).toHaveLength(1);
+});
