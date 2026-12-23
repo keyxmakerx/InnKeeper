@@ -146,6 +146,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub left: Option<Left>,
+    /// Only for [`Aim::Suggest`]: what the user has in the message box. The whole
+    /// message is then made of it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub draft: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -330,6 +335,10 @@ pub enum Aim {
     /// Answer the user's last message, which is out of character. Only for the
     /// voice outside the story, and the only thing it does. Store the reply as the prompt's `out_of_character` says.
     Answer,
+    /// Suggest the user's own next message. Only for whom they play now, as a
+    /// character, and with a scene made for them. It goes into the message box and
+    /// is never sent or stored by itself.
+    Suggest,
 }
 
 /// How much the chosen model can take, in tokens.
@@ -425,6 +434,15 @@ impl Roleplay {
             Speaker::User | Speaker::Outside => false,
         };
         self.stamps != Stamps::Off && in_the_scene
+    }
+
+    /// Where and when the story is, as far as `audience` has read it.
+    pub(crate) fn stamp_for(&self, audience: Audience) -> Option<&Stamp> {
+        self.messages_for(audience)
+            .rev()
+            .filter(|(_, line)| line.aside().is_none())
+            .filter_map(|(_, line)| line.stamp.as_ref())
+            .find(|stamp| is_valid(stamp))
     }
 
     /// Those on stage who wait for a person: the user's personas whom nobody plays
