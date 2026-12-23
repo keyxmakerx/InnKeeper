@@ -35,6 +35,12 @@ test("the mark of a draft from private things stays if either side has it", () =
   expect(merge(base, mine, base)).toEqual(mine);
 });
 
+test("what both sides added keeps ours, with the narrower reader", () => {
+  const [mine, theirs] = [section("a", "x", "narrator"), section("a", "y", "nobody")];
+  expect(merge({ gone: [] as object[] }, { gone: [mine] }, { gone: [theirs] })).toEqual({ gone: [section("a", "x", "nobody")] });
+  expect(merge([] as object[], [theirs], [mine])).toEqual([theirs]);
+});
+
 test("a section that both changed keeps the narrower reader", () => {
   const readers: [Reader, Reader, Reader, Reader][] = [
     // Before, here, there, and what comes out.

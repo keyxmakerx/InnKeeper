@@ -71,8 +71,8 @@ export class StoryPage extends Editing {
    * typed now would go under them once it comes. */
   private readonly unplaced = $derived.by(() => {
     if (!this.messagesRead) return [];
-    const { whole } = this.tree.branch(this.story?.newest ?? null);
-    return unplaced(this.ofOwn, whole, (id) => this.tree.get(id) !== undefined);
+    const { messages, whole } = this.tree.branch(this.story?.newest ?? null);
+    return unplaced(this.ofOwn, whole, messages);
   });
   /** Whom nobody can show or change here now. */
   private readonly hidden = $derived(
@@ -268,7 +268,7 @@ export class StoryPage extends Editing {
     if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [] });
     const isThere = this.records.has(version.id);
     const others = versions.filter((one) => one.id !== version.id);
-    if (!isNeeded(others) && isOriginal(version, original)) {
+    if (!isNeeded(others, version) && isOriginal(version, original)) {
       // Typing may go on in it.
       this.ids.set(placeOf(id), version.id);
       return isThere ? [[version.id, undefined]] : [];
@@ -330,7 +330,7 @@ export class StoryPage extends Editing {
     for (const one of this.ofOwn) {
       if (this.hidden.has(one.piece)) continue;
       const others = this.versionsAt(one.piece).filter(({ id }) => id !== one.id);
-      if (one.written > old || isNeeded(others) || !isOriginal(one, this.original(one.piece))) continue;
+      if (one.written > old || isNeeded(others, one) || !isOriginal(one, this.original(one.piece))) continue;
       // If it says something of its own, the original only came to say the same later.
       if ("piece" in one.now && one.original !== printOf(one.now.piece)) continue;
       await this.data.remove(one.id);
@@ -396,13 +396,34 @@ export class StoryPage extends Editing {
     const { links } = version.now.piece;
     const { limits, wishes } = original;
     const content: Piece = { ...piece, picture, links, limits, wishes };
+    const word = this.lastWord(content, version, all);
+    const isAbove = stays.some(({ by, state }) => by === "person" && state === "holds");
     // One that does not open could be such a word of theirs too.
-    const said = this.unsure || stays.some(({ by, state }) => by === "person" && state === "holds")
-      ? [lastWord(content, version, all)]
-      : [];
+    const said = this.unsure || isAbove || (stays.length > 0 && word.gone.length > 0) ? [word] : [];
     const kept = said.map((one): Entries[number] => [one.id, { collection: "own", parent: this.id, content: one }]);
     this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes), ...kept]);
     await this.flush();
+  }
+
+  /**
+   * Who may read a piece is what the person said last in the whole story. That went into
+   * the original, but an older version of theirs on another branch would now be the last
+   * word, and an AI's can have a section that they deleted. So this one stays above
+   * them. It rests on a message that never was, which is its own id, so it holds nowhere
+   * and has no texts.
+   */
+  private lastWord(original: Piece, version: OwnPiece, all: readonly OwnPiece[]): OwnPiece {
+    const id = crypto.randomUUID();
+    const { what, book, change } = version;
+    const piece = inVersion(original);
+    const now = Date.now();
+    // What the original hid until now counts where the person had said nothing here.
+    const before = this.original(piece.id) ?? null;
+    const edit = { piece, what, book, own_picture: false, original: before, id, change, now };
+    const said = editOwn(this.branch, [...all], edit);
+    if (!said) throw new ApiError("closed");
+    const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
+    return saveOwn({ ...said, id, from: id, own_picture: false, original: null, now: { piece: { ...piece, summary: "", sections } } });
   }
 
   /** The story follows the original again, on every branch. */
@@ -658,26 +679,13 @@ export class StoryPage extends Editing {
 /**
  * Whether a version has to stay beside these, also when it says what the original
  * says. An AI's would hold again without it. And what the person last said about who
- * may read a section would again be what stands in an older one.
+ * may read a section would again be what stands in an older one. One that was taken back
+ * can still have a section that the person has deleted.
  */
-const isNeeded = (others: readonly OwnPiece[]) =>
-  others.some(({ by, state }) => by === "person" || state === "holds");
+const isNeeded = (others: readonly OwnPiece[], { gone }: OwnPiece) =>
+  others.some(({ by, state }) => by === "person" || state === "holds") || (others.length > 0 && gone.length > 0);
 
 const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
-
-/**
- * Who may read a piece is what the person said last in the whole story. That went into
- * the original, but an older version of theirs on another branch would now be the last
- * word. So this one stays above it. It rests on a message that never was, which is its
- * own id, so it holds nowhere and has no texts.
- */
-function lastWord(original: Piece, version: OwnPiece, all: readonly OwnPiece[]): OwnPiece {
-  const id = crypto.randomUUID();
-  const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
-  const written = Math.max(Date.now(), ...all.map((one) => one.written + 1));
-  const now = { piece: { ...inVersion(original), summary: "", sections } };
-  return saveOwn({ ...version, id, from: id, by: "person", did: null, because: [], own_picture: false, original: null, written, now });
-}
 
 const placeOf = (piece: string, holding = "") => `${piece} ${holding}`;
 

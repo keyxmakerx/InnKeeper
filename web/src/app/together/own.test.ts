@@ -34,6 +34,7 @@ function same(story: Story, piece: string, other: string): OwnPiece {
     did: "joined",
     because: [{ message, revision }],
     original: null,
+    gone: [],
   };
 }
 

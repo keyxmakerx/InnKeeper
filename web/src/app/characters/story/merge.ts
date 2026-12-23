@@ -9,6 +9,7 @@ const isObject = (value: unknown): value is Fields =>
 
 /** Widest first. Each of them reads all that the ones after it do. */
 const READERS: readonly unknown[] = ["everyone", "character", "narrator", "nobody"];
+const narrower = (one: unknown, two: unknown) => READERS[Math.max(READERS.indexOf(one), READERS.indexOf(two))];
 
 /** What tells the entries of a list apart. Undefined if nothing does. */
 function keyOf(entry: unknown): string | undefined {
@@ -65,12 +66,18 @@ function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
     fields.map((field) => [field, both(base[field], mine[field], theirs[field])]),
   );
   if ("reader" in merged) {
-    merged.reader = READERS[Math.max(READERS.indexOf(mine.reader), READERS.indexOf(theirs.reader))];
+    merged.reader = narrower(mine.reader, theirs.reader);
   }
   if ("drafted_from_private" in merged) {
     merged.drafted_from_private = mine.drafted_from_private || theirs.drafted_from_private;
   }
   return merged;
+}
+
+/** Added on both sides: there is nothing to compare with, so ours stays. */
+function added(mine: unknown, theirs: unknown): unknown {
+  if (!isObject(mine) || !isObject(theirs) || !("reader" in mine) || !("reader" in theirs)) return mine;
+  return { ...mine, reader: narrower(mine.reader, theirs.reader) };
 }
 
 function lists(
@@ -84,8 +91,7 @@ function lists(
   for (const key of new Set([...ours.keys(), ...others.keys()])) {
     const [here, there] = [ours.get(key), others.get(key)];
     if (here !== undefined && there !== undefined) {
-      // Added on both sides: there is nothing to compare with.
-      merged.set(key, was.has(key) ? both(was.get(key), here, there) : here);
+      merged.set(key, was.has(key) ? both(was.get(key), here, there) : added(here, there));
     } else {
       // Taken out on one side. It stays only if the other changed it.
       const left = here ?? there;

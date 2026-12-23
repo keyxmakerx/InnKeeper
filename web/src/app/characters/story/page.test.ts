@@ -451,7 +451,7 @@ test("the original's text by hand lets the story follow the original again", asy
 const byScribe = (piece: Piece, part: Partial<OwnPiece> = {}): OwnPiece => ({
   id: crypto.randomUUID(), piece: piece.id, what: "character", book: null, now: { piece: { ...piece, picture: null, drafted_from_private: true } },
   own_picture: false, from: null, turn: 1, change: crypto.randomUUID(), written: 1, by: "ai",
-  state: "holds", did: "updated", because: [], original: null, ...part,
+  state: "holds", did: "updated", because: [], original: null, gone: [], ...part,
 });
 const write = (data: Data, story: string, ...all: OwnPiece[]) =>
   data.saveAll(all.map((one) => ({ id: one.id, collection: "own" as const, parent: story, content: one })));
@@ -634,6 +634,39 @@ test("what is hidden here stays hidden when somebody goes back in the story", as
   await open.flush();
   expect(open.piece(marta.id)!.sections[0]!.reader).toBe("everyone");
   open.close();
+});
+
+test.each([false, true])("what was hidden and then deleted is not shown on another branch, original too: %s", async (also) => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const marta = start.cast[0]!.piece;
+  start.close();
+  const everyone = marta.sections.map((one) => ({ ...one, reader: "everyone" as const }));
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, sections: everyone } });
+  const first = said(null);
+  const [one, two] = [said(first.id), said(first.id)];
+  await data.saveAll([first, one, two].map((content) => ({ id: content.id, collection: "message" as const, parent: id, content })));
+  const goTo = async (newest: string) =>
+    data.save({ id, collection: "chat", content: { ...((await stored(data, id)) as unknown as SavedRoleplay), newest } });
+  await write(data, id, byScribe({ ...marta, sections: everyone, summary: "Later" }, { from: one.id }));
+  await goTo(two.id);
+  let page = await openPage(data, id);
+  const [hidden, ...others] = page.piece(marta.id)!.sections;
+  page.editPiece(marta.id, "a", { sections: [{ ...hidden!, reader: "nobody" }, ...others] });
+  page.editPiece(marta.id, "b", { sections: others });
+  await page.flush();
+  if (also) await page.alsoOriginal(marta.id);
+  expect(page.isOwn(marta.id)).toBe(!also);
+  expect(page.piece(marta.id)!.sections).toEqual(others);
+  page.close();
+
+  await goTo(one.id);
+  page = await openPage(data, id);
+  expect(page.piece(marta.id)).toMatchObject({ summary: "Later" });
+  const [again, next] = page.piece(marta.id)!.sections;
+  expect([again!.id, again!.reader, next!.reader]).toEqual([hidden!.id, "nobody", "everyone"]);
+  page.close();
 });
 
 test("what went into the original stays hidden on every other branch", async () => {

@@ -350,8 +350,8 @@ export class Story {
     this.branch = messages;
     this.whole = whole && !missing;
     const { shut } = this;
-    const opens = this.whole && !messages.some(({ id }) => shut.has(id));
-    this.unplaced = unplaced(this.sources.own, opens, (id) => !!tree.get(id) && !shut.has(id));
+    const open = messages.filter(({ id }) => !shut.has(id));
+    this.unplaced = unplaced(this.sources.own, this.whole && open.length === messages.length, open);
     this.roleplay = roleplay;
     this.pieces = pieces;
     this.books = books;
@@ -798,7 +798,7 @@ export class Story {
         const mine = others.filter((other) => other.by === "person");
         if (mine.some(({ written }) => written > one.written)) return [];
         const isOpen = !now.piece.spoiler && now.piece.sections.every(({ reader }) => reader === "everyone");
-        if (isOpen && mine.length === 0) return [];
+        if (isOpen && one.gone.length === 0 && mine.length === 0) return [];
         const base =
           originals.find(({ id }) => id === piece) ?? others.flatMap(({ now }) => ("piece" in now ? [now.piece] : []))[0];
         // Nothing of it is left that somebody could read.

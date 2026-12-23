@@ -43,6 +43,7 @@ function version(story: Story, now: OwnPiece["now"], piece: string, what: OwnPie
     did: "same_as" in now ? "joined" : "updated",
     because: [{ message, revision }],
     original: null,
+    gone: [],
   };
 }
 
@@ -354,6 +355,60 @@ test.each(["is missing", "does not open"])("no AI is asked while a message that 
   store.items.set(item.id, item);
   store.tell([item]);
   await vi.waitFor(() => expect(story.unsure).toBe(false));
+});
+
+test("no AI is asked while a newer message is missing than the one a change rests on", async () => {
+  const { story, playing, store, data } = await hidden(["Sit down."]);
+  playing.draft = "Is there soup?";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(story.branch.length).toBeGreaterThan(3));
+  await vi.waitFor(() => expect(playing.ended).toBeTruthy());
+  const soup = story.branch.find(({ text }) => text === "Is there soup?")!;
+  const item = store.items.get(soup.id)!;
+  expect(story.unsure).toBe(false);
+  // The message of the change is still here, but nothing says that it is on this branch.
+  store.items.delete(soup.id);
+  const again = new Story(data, story.id);
+  await again.open();
+  expect(again.find(soup.after!)).toBeDefined();
+  expect(again.unsure).toBe(true);
+  expect((await changedHere(data, again.saved!))!.unknown).toHaveLength(2);
+  expect(await storiesIn(data)).toEqual([]);
+  expect(await new Things(data, () => undefined).messagesOf(again.saved!)).toEqual([]);
+  store.items.set(item.id, item);
+  store.tell([item]);
+  await vi.waitFor(() => expect(again.unsure).toBe(false));
+});
+
+test("what was hidden and then deleted stays hidden on another branch", async () => {
+  const { story, id, readers } = await hidden();
+  const last = story.branch.at(-1)!;
+  await story.rewind(last.after);
+  await story.changeHere(id, (now) => ({ ...now, sections: [] }));
+  expect(story.pieces.get(id)!.sections).toEqual([]);
+  // There the version of the AI holds, which still has them.
+  await story.goTo(last.id);
+  expect(story.pieces.get(id)!.name).toBe("Marta the Bold");
+  expect(story.pieces.get(id)!.sections.length).toBeGreaterThan(0);
+  expect(readers()).toEqual(new Set(["nobody"]));
+});
+
+test("what was hidden and then deleted stays hidden when its message is deleted for good", async () => {
+  const { story, playing, store, id, marta, readers } = await hidden();
+  await story.changeHere(id, (now) => ({ ...now, sections: [] }));
+  const last = story.branch.at(-1)!;
+  // The story goes another way, so the message goes with the one it followed.
+  await story.rewind(story.branch.at(-2)!.after);
+  playing.draft = "Is there soup?";
+  await playing.send(undefined);
+  const soup = () => story.branch.find(({ text }) => text === "Is there soup?");
+  await vi.waitFor(() => expect(soup()).toBeDefined());
+  playing.stop();
+  expect(await story.delete(soup()!)).toBe(true);
+  expect(store.items.has(last.id)).toBe(false);
+  expect(story.own).toHaveLength(1);
+  expect(story.pieces.get(id)!.sections).toHaveLength(marta.sections.length);
+  expect(readers()).toEqual(new Set(["nobody"]));
 });
 
 test("while the rest of a story is being fetched there is nothing to decide", async () => {
