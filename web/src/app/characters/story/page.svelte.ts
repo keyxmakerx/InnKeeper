@@ -625,6 +625,7 @@ export class StoryPage extends Editing {
     const piece = { ...newPiece(kind, this.kinds), name };
     const cast = [onStage(piece.id), ...this.story!.cast];
     this.made.add(piece.id);
+    this.unnamed.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],
       ...this.with(this.id, { cast }),
@@ -687,6 +688,7 @@ export class StoryPage extends Editing {
     const piece = { ...newPiece(kind, this.kinds), name };
     const entries: Entries = [];
     this.made.add(piece.id);
+    this.unnamed.add(piece.id);
     let book = this.story!.books.find((id) => this.records.has(id));
     if (!book) {
       const content: Book = { ...emptyBook(), name: this.story!.name || "Lore" };

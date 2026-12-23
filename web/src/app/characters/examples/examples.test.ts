@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { checkStory, EngineError } from "../../../engine";
+import { storyMap } from "../../../engine/map";
 import type { PublicStory } from "../../../protocol/PublicStory";
 import { initSync } from "../../../wasm/inn_wasm";
+import { beginFrom } from "../../chat/begin";
+import { newPersona } from "../personas";
 import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
 
@@ -82,6 +85,43 @@ describe.each(examples)("$name", (example) => {
     const others = new Set(ids(two));
     expect(ids(one).filter((id) => others.has(id))).toEqual([]);
   });
+});
+
+/** What an AI may well call a room later on, and the place that it belongs to. */
+const rooms: Record<string, string[]> = {
+  "lantern-inn": ["The common room", "Marta's kitchen"],
+  "station-nine": ["The radio room", "The mess", "Workshop"],
+  "marrow-street": ["The shop", "The back of the shop"],
+};
+
+test.each(examples)("the map of $name has one place where the story begins", async (example) => {
+  const { subject, books } = await copyExample(example, []);
+  if (typeof subject === "string" || !("scene" in subject)) throw new Error("a scene");
+  const [scene, cast] = subject.scene;
+  const persona = newPersona("Sam", "");
+  const pieces = [...cast, ...books.flatMap((book) => book.pieces)];
+  for (const opening of scene.openings) {
+    const { roleplay, first } = beginFrom(scene, persona, opening, new Map(cast.map((one) => [one.id, one])));
+    const later = rooms[example.id]!.map((place) => ({
+      ...first!,
+      id: crypto.randomUUID(),
+      stamp: { stamp: { time: "Later", place }, by_hand: false },
+    }));
+    const { places } = storyMap({
+      story: roleplay.id,
+      persona: persona.id,
+      settings: roleplay.map,
+      maps: [],
+      people: [persona, ...cast].map(({ id, name }) => ({ id, name })),
+      pieces,
+      messages: [first!, ...later],
+      ledger: roleplay.ledger,
+    });
+    const names = places.map(({ name }) => name);
+    const own = pieces.map(({ name }) => name);
+    expect(names.filter((name) => !own.includes(name)), opening.title).toEqual([]);
+    expect(names.length).toBeGreaterThan(0);
+  }
 });
 
 test("an item that breaks a rule is refused with a code", async () => {

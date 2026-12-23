@@ -7,6 +7,9 @@ import { openRoleplay } from "../../../engine/saved";
 import type { Plan } from "../../../protocol/Plan";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import { initSync } from "../../../wasm/inn_wasm";
+import type { TurnOrder } from "../../../protocol/TurnOrder";
+import { turnNames } from "../../../ui/TurnOrder.svelte";
+import { turnsOf } from "../../chat/turns";
 import { inherited, rows, settingsOf, toSettings } from "./settings";
 import { adjust, namingOf, peopleIn, planValue, putInGroup, toPlan, toSections, toUsage, usageIn, usageValue } from "./values";
 
@@ -117,4 +120,11 @@ test("a new story has the usual settings, and what is set comes back", () => {
   expect(rows.map(({ id }) => id).sort()).toEqual(Object.keys(inherited).sort());
   const values = { length: "short", order: "list", most: 5, talk: 10, pause: 0, stamps: "off" };
   expect(settingsOf({ ...story, ...toSettings(values, story) })).toEqual(values);
+});
+
+test("who speaks next is called the same as while playing", () => {
+  const row = rows.find(({ id }) => id === "order");
+  const options = row?.type === "choice" ? row.options : [];
+  const playing = options.map(({ value }) => turnNames[turnsOf(value as TurnOrder)]);
+  expect(options.map(({ label }) => label)).toEqual(playing);
 });

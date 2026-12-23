@@ -2,7 +2,7 @@
   import Button from "../../ui/Button.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
   import { shortened } from "../characters/personas";
-  import { openingMessage } from "./begin";
+  import { openingMessage, openingText } from "./begin";
   import type { Story } from "./story.svelte";
 
   let { story }: { story: Story } = $props();
@@ -11,6 +11,7 @@
   const ways = $derived((story.saved?.openings ?? []).filter(({ text }) => text.trim()));
   let picked = $state<string>();
   const way = $derived(ways.find(({ id }) => id === picked) ?? ways[0]);
+  const cast = $derived((story.saved?.cast ?? []).flatMap(({ piece }) => story.pieces.get(piece) ?? []));
   let busy = $state(false);
 
   /** Whoever stands on the story's page as being there is there, and who speaks too. */
@@ -19,7 +20,6 @@
     if (!saved || !persona || !way) return;
     busy = true;
     const { speaker } = way;
-    const cast = saved.cast.flatMap(({ piece }) => story.pieces.get(piece) ?? []);
     const here = new Set([saved.playing, ...story.stage]);
     if (cast.some(({ id }) => id === speaker)) here.add(speaker!);
     const first = openingMessage(saved, way, persona, cast, { known: [...here] });
@@ -37,10 +37,10 @@
   <div class="ways">
     <OptionCards
       label="How it begins"
-      options={ways.map(({ id, title, text }, index) => ({
-        value: id,
-        label: title || `Opening ${index + 1}`,
-        about: shortened(text, LINE),
+      options={ways.map((one, index) => ({
+        value: one.id,
+        label: one.title || `Opening ${index + 1}`,
+        about: shortened(openingText(story.saved!, one, story.persona, cast).text, LINE),
       }))}
       bind:value={() => way.id, (id) => (picked = id)}
     />

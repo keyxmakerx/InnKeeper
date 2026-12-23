@@ -33,10 +33,12 @@
     /** The user plays them. A file or a share is for characters. */
     persona?: boolean;
     src?: string;
+    /** Where it came from, if another one has the same name. */
+    origin?: string;
     uses: () => Promise<number>;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, persona, src, uses, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -156,7 +158,8 @@
           </p>
         {/if}
         {#if piece.tags.length}<p class="note"><Shown text={piece.tags.join(", ")} /></p>{/if}
-        {#if piece.creator}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
+        {#if origin}<p class="note"><Shown text={origin} /></p>{/if}
+        {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
       </div>
     </div>
     <PieceText {piece} />

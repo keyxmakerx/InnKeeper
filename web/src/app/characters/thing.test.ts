@@ -34,7 +34,9 @@ test("a new character is changed, saved and taken back outside of any story", as
   const page = await openPage(data, record.id);
   expect(page.person?.voice).not.toBeNull();
   expect(page.storiesWith(record.id)).toBe(0);
+  expect(page.isUnnamed(record.id)).toBe(true);
   page.editPiece(record.id, "name", { name: "Wren" }, true);
+  expect(page.isUnnamed(record.id)).toBe(false);
   await page.flush();
   expect(await stored(data, record.id)).toMatchObject({ name: "Wren" });
   page.undo();

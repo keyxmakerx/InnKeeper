@@ -103,6 +103,9 @@ export abstract class Editing {
   /** In how many of them a piece has a version of its own. */
   private apart: ReadonlyMap<string, number> = new Map();
 
+  /** Made here, and never opened since. */
+  protected readonly unnamed = new Set<string>();
+
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly unsubscribe: () => void;
@@ -197,6 +200,11 @@ export abstract class Editing {
   /** How many stories show a change to a piece. Those with a version of their own do not. */
   storiesWith(id: string): number {
     return Math.max(0, this.usesOf(id) - (this.apart.get(id) ?? 0));
+  }
+
+  /** Whether it was just made here and still has the name that everything new has. True once. */
+  isUnnamed(id: string): boolean {
+    return this.unnamed.delete(id);
   }
 
   // Opening and closing

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { newPiece, textLengths } from "../../../engine";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
@@ -33,6 +33,7 @@
   import Starting from "../Starting.svelte";
   import { asksFor, offersShows } from "../traits";
   import { StoryPage } from "./page.svelte";
+  import { selectName } from "../select-name";
   import {
     adjust,
     importanceIn,
@@ -121,6 +122,11 @@
   const edit = (where: string, part: Partial<Piece>, typing = false) =>
     page.editPiece(id, `${id}/${where}`, part, typing);
 
+  let whole: HTMLElement;
+  onMount(() => {
+    if (page.isUnnamed(id)) selectName(whole);
+  });
+
   function takeOut() {
     onopen(undefined);
     inside?.takeOut(id);
@@ -138,6 +144,7 @@
   <UndoButton at={`${id}/${at}`} last={page.changedAt} {what} onclick={() => page.undo()} />
 {/snippet}
 
+<div class="whole" bind:this={whole}>
 <OpenPiece
   item={{ ...line, line: piece.summary }}
   waiting={page.waiting(id)}
@@ -423,8 +430,12 @@
     {@render more?.()}
   {/snippet}
 </OpenPiece>
+</div>
 
 <style>
+  .whole {
+    display: contents;
+  }
   .gap {
     margin-bottom: 22px;
   }

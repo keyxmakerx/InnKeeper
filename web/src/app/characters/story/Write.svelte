@@ -33,6 +33,7 @@
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
+  import { openingText } from "../../chat/begin";
   import { personaLine, shortened } from "../personas";
   import AskAi from "./AskAi.svelte";
   import { Assistant } from "./assistant.svelte";
@@ -255,13 +256,16 @@
 
   // Ways in
 
-  const ways = $derived(
-    (story?.openings ?? []).map(({ id, title, text }) => ({
-      id,
-      name: title,
-      line: shortened(text, 90),
-    })),
-  );
+  /** With the names in place, as the story will begin. */
+  const ways = $derived.by(() => {
+    const played = page.personas.find(({ id }) => id === story?.playing);
+    const cast = page.cast.map(({ piece }) => piece);
+    return (story?.openings ?? []).map((one) => ({
+      id: one.id,
+      name: one.title,
+      line: shortened(openingText(story!, one, played, cast).text, 90),
+    }));
+  });
 
   function setWay(id: string, part: Partial<SceneOpening>, typing = false) {
     const openings = story!.openings.map((one) => (one.id === id ? { ...one, ...part } : one));
@@ -423,7 +427,7 @@
       {#snippet action()}
         {@render back("people", "the people")}
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>
-          New person
+          New character
         </Button>
         <Button small onclick={() => (bringing = "character")}>From your collection</Button>
       {/snippet}

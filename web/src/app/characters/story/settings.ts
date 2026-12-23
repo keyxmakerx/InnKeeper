@@ -3,6 +3,7 @@ import type { ReplyLength } from "../../../protocol/ReplyLength";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Stamps } from "../../../protocol/Stamps";
 import type { TurnOrder } from "../../../protocol/TurnOrder";
+import { turnNames } from "../../../ui/TurnOrder.svelte";
 import type { Inherited, SettingRow, SettingValue } from "../../../ui/settings";
 
 type Values = Record<string, SettingValue>;
@@ -16,11 +17,12 @@ const lengths: Record<ReplyLength, string> = {
   medium: "Medium",
   long: "Long",
 };
+/** Here and below, the names that they have while the story is played. */
 const orders: Record<TurnOrder, string> = {
-  natural: "Natural",
-  list: "One after another",
-  pooled: "Everyone once, mixed",
-  manual: "Only when I pick",
+  natural: turnNames.natural,
+  list: turnNames.list,
+  pooled: turnNames.random,
+  manual: turnNames.choose,
 };
 const stamps: Record<Stamps, string> = {
   shown: "Shown",
@@ -38,14 +40,14 @@ export const rows: readonly SettingRow[] = [
   },
   {
     id: "order",
-    label: "Who speaks",
+    label: "Who speaks next",
     help: "Natural means whoever was spoken to, then the more talkative ones.",
     type: "choice",
     options: options(orders),
   },
   {
     id: "most",
-    label: "Replies before it is your turn",
+    label: "Replies after your message",
     help: "Each reply is a request to the AI.",
     type: "number",
     min: 1,
@@ -54,7 +56,7 @@ export const rows: readonly SettingRow[] = [
   },
   {
     id: "talk",
-    label: "Most replies when you let them talk",
+    label: "Limit for “Let them talk”",
     help: "They usually come to an end by themselves before that.",
     type: "number",
     min: 5,
@@ -63,7 +65,7 @@ export const rows: readonly SettingRow[] = [
   },
   {
     id: "pause",
-    label: "Pause between two replies",
+    label: "Pause before each reply",
     help: "Time for you to step in.",
     type: "number",
     min: 0,

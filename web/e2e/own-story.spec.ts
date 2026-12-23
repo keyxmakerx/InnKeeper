@@ -66,7 +66,7 @@ test("a story of one's own begins with nobody in it, and is written and played",
   await expect(people).toContainText("Nobody is in it yet.");
   await people.scrollIntoViewIfNeeded();
   await looksRight(page, "own-story-nobody");
-  await button(page, "New person").click();
+  await button(page, "New character").click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Tobias Fenn");
   await expect(people).not.toContainText("Nobody is in it yet.");
   await button(page, "Done").click();
