@@ -45,6 +45,9 @@ export function whatIsHere({ saved, branch, characters, books, own }: Everything
   return { ...here, books: whole };
 }
 
+/** It only says who may read, and holds nowhere. See `lastWord`. */
+export const isLastWord = ({ id, from }: OwnPiece) => from === id;
+
 /** Whether a version says nothing else than the original. It then goes, so that the
  * story follows the original again. */
 export function isOriginal({ now, own_picture, from, by }: OwnPiece, original: Piece | undefined): boolean {

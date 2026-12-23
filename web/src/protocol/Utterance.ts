@@ -5,7 +5,7 @@
  */
 export type Utterance = { 
 /**
- * Up to 2,000 letters.
+ * Up to 600 letters.
  */
 text: string, 
 /**

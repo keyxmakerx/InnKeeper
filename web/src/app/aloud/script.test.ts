@@ -175,3 +175,18 @@ test("a long text with many people is split in no time", () => {
   expect(script(long, { author: "p1", people: crowd }).length).toBeGreaterThan(2000);
   expect(performance.now() - began).toBeLessThan(1500);
 });
+
+test("a long number goes out in short parts, and a short one stays whole", () => {
+  const parts = script(`The label says ${"9081726354".repeat(24)}.`, { author: "p1", people: [] });
+  expect(parts.length).toBeGreaterThan(5);
+  expect(parts.every(({ text }) => text.replace(/\D/g, "").length <= 40)).toBe(true);
+  const digits = parts.map(({ text }) => text.replace(/\D/g, "")).join("");
+  expect(digits).toBe("9081726354".repeat(24));
+
+  const prices = "They paid 12,345 coins at 10:45 and 67,890 at 11:30, ".repeat(6);
+  const said = script(prices, { author: "p1", people: [] });
+  expect(said.length).toBeGreaterThan(1);
+  for (const { text } of said) {
+    expect(text.match(/\d[\d,:]*\d/g)?.every((one) => /^\d\d(,\d{3}|:\d\d)$/.test(one))).toBe(true);
+  }
+});

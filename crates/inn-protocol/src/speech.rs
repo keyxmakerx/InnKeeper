@@ -10,7 +10,7 @@ use crate::{Private, RelayErrorCode};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Utterance {
-    /// Up to 2,000 letters.
+    /// Up to 600 letters.
     #[ts(as = "String")]
     pub text: Private<String>,
     /// The service's own name for it, such as `af_heart`. At a service that mixes

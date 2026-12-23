@@ -16,6 +16,7 @@ import {
   treeStepOf,
 } from "../../engine/own";
 import type { Holding } from "../../engine/types/Holding";
+import type { MapName } from "../../engine/types/MapName";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
 import type { Same } from "../../engine/types/Same";
@@ -538,25 +539,24 @@ export class Story {
   /** What lore was called before it got another name in this story or turned out to be
    * another, by the id that it has now. Without names of hidden lore, because that it
    * is the same as something open can be the secret. */
-  readonly formerNames = $derived.by(() => {
-    void this.pieces;
+  formerNames({ books: here, same }: Pick<Moment, "books" | "same"> = this): MapName[] {
+    const now = new Map(here.flatMap(({ pieces }) => pieces).map(({ id, name }) => [id, name]));
     const { books, own } = this.sources;
     const changed = new Set(own.map(({ piece }) => piece));
     const originals = books.flatMap(({ pieces }) => pieces).filter(({ id }) => changed.has(id));
     const versions = own.flatMap(({ now, what, state }) =>
-      "piece" in now && what === "lore" ? [{ ...now.piece, waits: state === "waits" }] : [],
+      "piece" in now && what === "lore" ? [{ ...now.piece, holds: state === "holds" }] : [],
     );
-    const all = [...originals.map((one) => ({ ...one, waits: false })), ...versions];
+    const all = [...originals.map((one) => ({ ...one, holds: true })), ...versions];
     const plain = (name: string) => name.trim().toLowerCase();
     const hidden = new Set(all.flatMap(({ name, spoiler }) => (spoiler ? [plain(name)] : [])));
-    return all.flatMap(({ id, name, waits }) => {
-      // Nobody has called it that yet.
-      if (waits) return [];
-      const is = this.same.find(({ piece }) => piece === id)?.is ?? id;
-      const isNow = this.pieceHere(is)?.name === name;
-      return isNow || hidden.has(plain(name)) ? [] : [{ id: is, name }];
+    return all.flatMap(({ id, name, holds }) => {
+      // It waits for a yes, or the person said no to it.
+      if (!holds) return [];
+      const is = same.find(({ piece }) => piece === id)?.is ?? id;
+      return now.get(is) === name || hidden.has(plain(name)) ? [] : [{ id: is, name }];
     });
-  });
+  }
 
   /** The version that a person's change goes into. */
   private async versionWith(piece: Piece): Promise<OwnPiece> {
@@ -733,8 +733,11 @@ export class Story {
     const versions = this.versions(message).map(({ id }) => id);
     const pictures = this.versions(message).flatMap(({ picture }) => picture?.picture ?? []);
     try {
-      // First, and the last ones before those they follow. If it breaks off, what
-      // is left can still be reached and deleted again.
+      // While the messages still tell which versions rest on them. If it breaks off,
+      // the next try finds the rest.
+      await this.dropResting(lost, versions);
+      // The last ones before those they follow. If it breaks off, what is left can
+      // still be reached and deleted again.
       for (const id of lost.reverse()) await this.data.remove(id);
       // The message stays as an empty place, so its pictures do not go by themselves.
       const others = await this.picturesBut(versions);
@@ -747,19 +750,25 @@ export class Story {
     }
     const saved = await this.trySave(() => this.tree.some(versions).map(emptyMessage));
     if (saved) void this.clean(versions);
-    // What an AI wrote down from it says the same in other words.
-    const gone = new Set([...lost, ...versions]);
-    const goes = ({ from, because }: OwnPiece) =>
-      (from !== null && lost.includes(from)) || because.some((one) => gone.has(one.message));
     try {
-      const going = new Set(this.sources.own.filter(goes).map(({ id }) => id));
-      await this.keepLimits(going);
-      await this.dropOwn(({ id }) => going.has(id));
+      // What was written from them in the meantime.
+      await this.dropResting(lost, versions);
     } catch {
       if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
       return false;
     }
     return saved;
+  }
+
+  /** Deletes the story's own versions that began at the messages in `lost`, or that an
+   * AI wrote down from any of these messages. They say the same in other words. */
+  private async dropResting(lost: readonly string[], emptied: readonly string[]): Promise<void> {
+    const gone = new Set([...lost, ...emptied]);
+    const goes = ({ from, because }: OwnPiece) =>
+      (from !== null && lost.includes(from)) || because.some((one) => gone.has(one.message));
+    const going = new Set(this.sources.own.filter(goes).map(({ id }) => id));
+    await this.keepLimits(going);
+    await this.dropOwn(({ id }) => going.has(id));
   }
 
   /** What the person said about who may read a piece counts for the whole story, so it
