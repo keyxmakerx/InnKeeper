@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { MapArea } from "../../engine/types/MapArea";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
@@ -435,4 +436,75 @@ test("there is a limit to how many are kept, and it says so", async () => {
   expect(page.made).toHaveLength(60);
   // Those that are there can still be changed.
   expect(page.keepOwn({ ...page.made[3]!, name: "Banner" })).toBe(true);
+});
+
+/** A person's change to one story. */
+const version = (now: OwnPiece["now"], piece: string, book: string): OwnPiece => ({
+  id: crypto.randomUUID(),
+  piece,
+  what: "lore",
+  book,
+  now,
+  own_picture: false,
+  from: null,
+  turn: 0,
+  change: crypto.randomUUID(),
+  written: 1,
+  by: "person",
+  state: "holds",
+  did: null,
+  because: [],
+  original: null,
+});
+
+test("a place with another name in this story has only that one on its map", async () => {
+  const { page, store, placeOf, placed } = await open("Fog.", { place: "Greywether Pass" });
+  const place = placeOf("Greywether Pass")!;
+  const id = place.slice("piece:".length);
+  await page.story.changeHere(id, (now) => ({ ...now, name: "Broken Pass" }));
+  expect(placed()).toEqual(["Broken Pass", "The Lantern Inn"]);
+  expect(page.here).toBe(place);
+  expect(store.items.get(id)).toMatchObject({ content: { name: "Greywether Pass" } });
+  // A new name from the map is for every story, and for this one.
+  await page.rename(place, "High Pass");
+  expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
+  expect(store.items.get(id)).toMatchObject({ content: { name: "High Pass" } });
+});
+
+test("who walked to one of two places that are the same stands at the other", async () => {
+  const { records, story, other } = await partedRecords(false, 30);
+  const { data, store } = pretendData();
+  const { id: book } = records.find(({ collection }) => collection === "lorebook")!;
+  const ridge: Piece = { ...newPiece({ built_in: "place" }, []), name: "Stone Ridge" };
+  await store.saveAll([
+    ...records,
+    { id: ridge.id, collection: "lore", parent: book, content: ridge },
+  ]);
+  const page = new MapPage(data, story);
+  await page.open();
+  const named = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)!;
+  const pass = named("Greywether Pass").place;
+  const isAt = () => page.crowd.people.find(({ id }) => id === other)?.place;
+  expect(isAt()).toBe(pass);
+  page.begin();
+  page.move({ place: pass }, [900, 800]);
+  page.takeOff({ place: `piece:${ridge.id}` });
+  page.putBack(`piece:${ridge.id}`);
+  page.setHome(other, pass);
+  page.finish();
+  await page.maps.flush();
+
+  const same = version({ same_as: ridge.id }, pass.slice("piece:".length), book);
+  await page.story.writeOwn([same]);
+  expect(page.ground.spots.map(({ place }) => page.nameOf(place)).sort()).toEqual([
+    "Stone Ridge",
+    "The Lantern Inn",
+  ]);
+  expect(isAt()).toBe(`piece:${ridge.id}`);
+  expect(page.homes.get(other)).toBe(`piece:${ridge.id}`);
+  expect(page.piece(pass)?.name).toBe("Stone Ridge");
+  await page.story.undoOwn(same.change);
+  expect(isAt()).toBe(pass);
+  expect(named("Greywether Pass").at).toEqual([900, 800]);
 });

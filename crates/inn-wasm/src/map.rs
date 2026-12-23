@@ -1,8 +1,10 @@
 //! The maps of a story. Values cross as JSON text, and `web/src/engine/map.ts`
 //! gives them types.
 
-use inn_engine::map::{KnownPlace, MapQuestion, MapSent, MapStep, change, draw, draw_to_change};
-use inn_protocol::{MapPlace, MapSettings, StoryMap, first_map};
+use inn_engine::map::{
+    KnownPlace, MapQuestion, MapSent, MapStep, change, draw, draw_to_change, maps_here,
+};
+use inn_protocol::{MapHome, MapPlace, MapSettings, StoryMap, first_map};
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -22,6 +24,14 @@ pub fn story_map(question: &str) -> Answer {
 pub fn whereabouts(question: &str, sent: &str) -> Answer {
     let sent: MapSent = read(sent)?;
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
+}
+
+/// `maps` and the homes of the people, as a pair, and gives back the same.
+#[wasm_bindgen(js_name = mapsHere)]
+pub fn maps(maps: &str, same: &str) -> Answer {
+    let (mut maps, mut homes): (Vec<StoryMap>, Vec<MapHome>) = read(maps)?;
+    maps_here(&mut maps, &mut homes, &read::<Vec<_>>(same)?);
+    write(&(maps, homes))
 }
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.

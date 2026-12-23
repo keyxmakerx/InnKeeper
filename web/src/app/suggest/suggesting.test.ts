@@ -47,6 +47,19 @@ test("a suggestion goes into the box, is never sent, and can be undone", async (
   expect(playing.draft).toBe("");
 });
 
+test("nothing is asked while nobody knows what a change of the person's own says", async () => {
+  const { suggesting, playing, story, store, chats } = await inn("I ask for tea.");
+  const id = crypto.randomUUID();
+  store.items.set(id, { id, collection: "own", parent: story.id, synced: true, state: "damaged" });
+  await story.open();
+  await suggesting.suggest();
+  expect(suggesting.problem).toContain("does not open");
+  expect(chats).toEqual([]);
+  story.goOnWithout();
+  await suggesting.suggest();
+  expect(playing.draft).toBe("I ask for tea.");
+});
+
 test("what stands in the box is written out, and comes back", async () => {
   const { suggesting, playing, chats, sent } = await inn("I ask for tea, and wait.");
   playing.draft = "ask for tea";

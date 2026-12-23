@@ -14,6 +14,8 @@
 
   let { data, room, story }: { data: Data; room: HostRoom; story: string } = $props();
 
+  // Whoever opens the story again is asked again.
+  untrack(() => room.store.goOnWithout([]));
   const company = untrack(() => new Company(room));
   let conductor = $state.raw<Conductor>();
   let who = $state(false);
@@ -47,6 +49,7 @@
     playedBy,
     waits: () => conductor?.waits ?? true,
     met: () => room.store.known,
+    goOnWithout: (records) => room.store.goOnWithout(records),
     asks: gate(room.store, { stream, decide, makePicture }),
     onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
   }}
