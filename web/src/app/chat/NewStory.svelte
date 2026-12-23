@@ -9,6 +9,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { Models } from "../ai/mine.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import { Pictures } from "../characters/pictures.svelte";
   import { readable } from "../characters/records";
@@ -26,7 +27,11 @@
   let { data, having = [], onclose }: Props = $props();
 
   const pictures = untrack(() => new Pictures(data));
-  onDestroy(() => pictures.close());
+  const models = untrack(() => new Models(data));
+  onDestroy(() => {
+    pictures.close();
+    models.close();
+  });
 
   let open = $state(true);
   let name = $state("");
@@ -63,10 +68,12 @@
   async function make() {
     const played = personas.find(({ id }) => id === persona);
     if (!played) return;
+    // Whoever leaves meanwhile takes these from the page.
+    const [called, people] = [name.trim() || usual, cast];
     busy = true;
     failed = false;
     try {
-      const story = beginOwn(name.trim() || usual, played, cast);
+      const story = beginOwn(called, played, people, await models.directorForNew());
       const content = JSON.parse(saveRoleplay(story)) as unknown;
       await data.save({ id: story.id, collection: "chat", parent: null, content });
       if (!open) return;

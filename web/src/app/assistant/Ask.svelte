@@ -16,10 +16,13 @@
   let choosing = $state(false);
   const keyOf = (one: (typeof models.choices)[number]) => JSON.stringify(one.ref);
 
-  function send() {
+  async function send() {
     if (!text.trim() || talk.busy || !talk.choice) return;
-    void talk.send(text);
+    const sent = talk.send(text);
     text = "";
+    const back = await sent;
+    // Unless something else was written in the meantime.
+    if (back) text ||= back;
   }
   function pick(key: string | undefined) {
     const choice = models.choices.find((one) => keyOf(one) === key);
@@ -53,6 +56,17 @@
       <Button type="submit" look="main" small aria-disabled={!text.trim()}>Ask</Button>
     {/if}
   </div>
+  {#if !talk.choice && models.ready && models.choices.length > 0}
+    <Select
+      label="Which AI answers here"
+      hint="The one you picked for {NAME} is not there. Nothing goes to another by itself."
+      options={[
+        { value: "", label: "Pick another", disabled: true },
+        ...models.choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` })),
+      ]}
+      bind:value={() => "", pick}
+    />
+  {/if}
   {#if talk.choice}
     <div class="goes">
       <!-- Which AI gets what is written here. -->

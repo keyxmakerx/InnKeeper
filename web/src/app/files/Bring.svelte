@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import type { Piece } from "../../protocol/Piece";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import {
@@ -20,6 +22,8 @@
   } from "./chat";
 
   let { data }: Inside = $props();
+  const models = untrack(() => new Models(data));
+  onDestroy(() => models.close());
 
   const faults: Record<FileFault, string> = {
     too_big: "The file is bigger than 50 MB.",
@@ -121,11 +125,14 @@
 
   async function make() {
     if (!found) return;
+    // Whoever leaves meanwhile takes these from the page.
+    const [file, wishes] = [found, { name, who, note }];
     [busy, problem] = [true, undefined];
-    // The button shows that it is busy before the page is.
-    await new Promise((resolve) => setTimeout(resolve, 30));
     try {
-      const { id, drafts } = storyOf(found, { name, who, note, now: Date.now() });
+      const director = await models.directorForNew();
+      // The button shows that it is busy before the page is.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const { id, drafts } = storyOf(file, { ...wishes, now: Date.now(), director });
       await data.saveAll(drafts);
       location.hash = address.play(id);
     } catch {
