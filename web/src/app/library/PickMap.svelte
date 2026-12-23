@@ -2,7 +2,7 @@
   import type { MapOffer } from "../../engine/types/MapOffer";
   import type { MapPick } from "../../engine/types/MapPick";
   import type { NamedPart } from "../../engine/types/NamedPart";
-import type { OfferedPlace } from "../../engine/types/OfferedPlace";
+  import type { OfferedPlace } from "../../engine/types/OfferedPlace";
   import type { MapPlace } from "../../protocol/MapPlace";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";

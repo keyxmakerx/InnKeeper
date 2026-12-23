@@ -136,7 +136,8 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await expect(mark(ada.page, "The Lantern Inn")).toBeVisible();
   await box(ada.page, "With its text: The Lantern Inn").check();
   // The water goes along, and what it is called only if she says so.
-  const seen = ada.page.getByRole("region", { name: "What goes along" }).locator(".hold");
+  // The drawing leaves out a name that has no room, so the list says it.
+  const seen = ada.page.getByRole("region", { name: "Everything that goes along" });
   await expect(box(ada.page, lake)).not.toBeChecked();
   await expect(seen).not.toContainText(lake);
   await box(ada.page, lake).check();
