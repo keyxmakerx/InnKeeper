@@ -10,8 +10,9 @@ const REPORTABLE_FOR: i64 = 90 * DAY;
 /// How many shares one user may make in that week, opened or not.
 const MOST: i64 = 50;
 /// Reported copies wait for the admin and count towards nobody's storage, so
-/// without a limit they could fill the disk while the admin is away.
-const MOST_REPORTS_ABOUT_ONE: i64 = 20;
+/// without a limit they could fill the disk while the admin is away. How much
+/// one account may report in a day is limited too, but never how much about one
+/// sender: they could report themselves until there is no room for others.
 const MOST_REPORTED: i64 = 2 << 30;
 
 /// One user's own shares.
@@ -199,6 +200,7 @@ pub async fn done(db: &SqlitePool, find: Hash, token: Hash) -> Result<i64, ApiEr
 /// Reporting it again changes nothing, also after the admin has closed it.
 pub async fn report(
     state: &AppState,
+    reporter: CurrentUser,
     secret: &Private<[u8; SECRET]>,
     copy: &[u8],
 ) -> Result<(), ApiError> {
@@ -214,20 +216,20 @@ pub async fn report(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError(ErrorCode::NotFound))?;
-    let (known, about_sender, stored): (bool, i64, i64) = sqlx::query_as(
-        "SELECT coalesce(max(copy_hash = ?), 0), count(*) FILTER (WHERE user_id = ?), \
-         coalesce(sum(size), 0) FROM share_reports",
+    let (known, stored): (bool, i64) = sqlx::query_as(
+        "SELECT coalesce(max(copy_hash = ?), 0), coalesce(sum(size), 0) FROM share_reports",
     )
     .bind(&copy_hash[..])
-    .bind(sender)
     .fetch_one(&mut *tx)
     .await?;
     if closed || known {
         return Ok(());
     }
-    if about_sender >= MOST_REPORTS_ABOUT_ONE || stored + size > MOST_REPORTED {
+    if stored + size > MOST_REPORTED {
         return Err(ApiError(ErrorCode::RateLimited));
     }
+    // Together with their reports from shared stories.
+    state.rooms.count_report(reporter.id, copy.len())?;
     sqlx::query(
         "INSERT INTO share_reports (id, copy_hash, user_id, day, size, secret, data) \
          VALUES (?, ?, ?, ?, ?, ?, ?)",

@@ -12,7 +12,7 @@ use axum::{
 use inn_protocol::{
     AddModel, AddService, AvailableModel, AvailableModels, ChangeModel, ChangeService, ErrorCode,
     ModelSettings, PictureSetup, Private, ReadWorkflow, ServiceId, ServiceInfo, ServiceKeyChange,
-    ServiceModel, ServiceSettings, WorkflowParts,
+    ServiceMeter, ServiceModel, ServiceSettings, WorkflowParts,
 };
 use inn_providers::setup_fits;
 
@@ -21,7 +21,7 @@ use crate::{
     auth::admin::{ConfirmedAdmin, CurrentAdmin},
     error::ApiError,
     input::Input,
-    relay::{self, services},
+    relay::{self, services, usage},
 };
 
 const LONGEST_NAME: usize = 60;
@@ -35,6 +35,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/services/change", post(change))
         .route("/services/remove", post(remove))
         .route("/services/available", post(available))
+        .route("/services/usage", post(ask_usage))
         .route("/services/workflow", post(read_workflow))
         .route("/models", post(add_model))
         .route("/models/change", post(change_model))
@@ -46,11 +47,13 @@ async fn list(
     _: CurrentAdmin,
 ) -> Result<Json<Vec<ServiceInfo>>, ApiError> {
     let mut models = services::list_models(&state.db).await?;
+    let mut totals = usage::totals(&state.db).await?;
     let list = services::list(&state.db).await?.into_iter().map(|service| {
         let on_it = models.extract_if(.., |model| model.service_id == service.id);
         ServiceInfo {
             id: service.id,
             has_key: service.has_key,
+            weeks: totals.take(service.id),
             models: on_it
                 .map(|model| ServiceModel {
                     id: model.id,
@@ -133,6 +136,16 @@ async fn available(
             },
         },
     ))
+}
+
+/// Asks the service what it says about the account. The admin's page may not contact
+/// it, and has no key.
+async fn ask_usage(
+    State(state): State<AppState>,
+    _: CurrentAdmin,
+    Input(input): Input<ServiceId>,
+) -> Result<Json<ServiceMeter>, ApiError> {
+    Ok(Json(relay::meter(&state, input.id).await?))
 }
 
 /// Finds the places in a pasted workflow. The admin's page cannot do this itself,

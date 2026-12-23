@@ -16,6 +16,7 @@ import type { PublicScene } from "../../protocol/PublicScene";
 import type { PublicSection } from "../../protocol/PublicSection";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { PublicVoice } from "../../protocol/PublicVoice";
+import type { Shows } from "../../protocol/Shows";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Usage } from "../../protocol/Usage";
@@ -128,14 +129,17 @@ function place(at: PromptPlace): string {
   return typeof at === "string" ? sentence(at) : `Among the messages, ${at.among_messages.below} from the end`;
 }
 
+const shownAs: Record<Shows, string> = { hint: "A hint", noticeable: "Noticeable", strong: "Strong" };
+
 /** What a character knows alone is a secret from whoever plays in the scene, but not from someone who looks at the character. */
 function sections(out: Lines, all: readonly PublicSection[], inScene: boolean, own?: string) {
-  for (const { title, text, reader, place: at, ...rest } of all) {
+  for (const { title, text, reader, place: at, shows, ...rest } of all) {
     nothingElse(rest);
     const label = title || "Untitled";
     const who = reader === "character" && own ? own : readers[reader];
     out.prose(label, text || "Empty", who, reader === "narrator" || (inScene && reader === "character"), title);
     if (at !== null) out.setting(`Where "${label}" stands`, place(at));
+    if (shows) out.setting(`How strongly "${label}" shows`, shownAs[shows]);
   }
 }
 

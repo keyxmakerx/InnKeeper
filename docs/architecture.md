@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures someone asked of the global services each day. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -198,7 +198,7 @@ parallel.
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
-  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`). `parent_id`
+  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`, `map`). `parent_id`
   groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
@@ -290,6 +290,16 @@ inside the ciphertext. Lists therefore load and decrypt in the browser.
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
 
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time.
+
 ## 7. AI connections
 
 | Whose service | Path | Who sees the text |
@@ -297,6 +307,8 @@ regenerating, swiping between replies, editing and branching share one model.
 | Global, offered by the admin (external or on their network) | Browser, server, service | Server memory while it runs, and the service |
 | The user's own external service **[default]** | Browser, service | The service |
 | On the user's own computer | Browser, `localhost` | Nobody else |
+| Maple, with the admin's key | Browser, server, its helper beside the server, Maple | Server and helper while they run, and Maple as far as its protected hardware does not keep it out |
+| Maple, with the user's own key | Browser, its program on the user's own computer, Maple | The same, without our server |
 
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
@@ -444,7 +456,8 @@ and users can connect their own, which the browser calls directly.
   account, by browser and by address. An account is never locked, but an address
   that has used up its share is refused for up to ten minutes. A browser that
   has signed in before has its own count, so a stranger cannot keep the owner
-  out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
+  out of it, and some places for the slow check of an admin's password are kept
+  for browsers that an admin has used. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, and leaves
@@ -463,7 +476,12 @@ and users can connect their own, which the browser calls directly.
   within the same program (`restart.rs`).
 - `innkeeper admin-code`, run on the machine itself, makes a link for an admin
   who is locked out. It works only on a server that is set up.
-- Users see a notice for each admin action on their account.
+- Users see a notice for each admin action on their account. They also see one,
+  and get an email if their address is confirmed, when a passkey is added or
+  removed, the password changes or goes, codes are switched off or moved to
+  another app, emailed resets are allowed, or the lock changes. It says what,
+  when and from roughly which kind of browser ("Firefox on Windows"), in fixed
+  words of the server. Nobody can clear the list, which goes back 90 days.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an
   emailed reset or a fresh start, or whoever controls the mailbox could destroy
@@ -996,25 +1014,36 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
-### Second version: a map of the story
+### The map of a story
 
-The owner asked for it on 2026-12-22. It shows where people are, as far as the
-user's persona knows.
+The owner asked for it on 2026-12-22. It shows the places of a story as far as
+the user's persona knows them. A story has as many maps as it needs: the inside
+of a place is a map of its own, with rooms and floors.
 
-- **Places** are the pieces of the kind "place" and the stamps of the story. A
-  stamp belongs to a place if it holds its name or one of its trigger words. One
-  that fits none can be made into a place with a tap.
-- **The picture.** The map starts as a simple sketch that the page draws itself
-  from the places and their links, without an AI. The user can put their own or
-  an AI's picture under it, and move the pins.
-- **Where someone stands** is worked out again each time from what is stored
-  with the messages, so rewinding undoes it. It is the place of the last message
-  at which both they and the persona were present, with "last seen" once the
-  story has moved on. A memory that the persona knows, such as "Mara left for
-  the harbour", may move them too, and is shown as "said to be".
-- **Never a secret.** Where someone is that only the narrator or other
-  characters know is not shown, and neither is that something is hidden. A place
-  marked as a spoiler appears once the persona has been there or heard of it.
+- **Places** are the pieces of the kind "place" and the names in the stamps of
+  the story. A name that belongs to no piece is a loose place. It becomes a
+  piece only when the user says so.
+- **Stored** are the maps in records of the kind `map` below their story: only
+  what somebody chose or drew. Where everything else lies is worked out from
+  the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
+  wait, and looks the same on every device.
+- **Who knows a place** comes from the messages, so rewinding undoes it. Only the
+  places that the user thought of themselves have a list of their own on the
+  first map (`thought_of`), because no message names them.
+- **Changes** are steps, such as "put a room beside this one". Hands and the
+  assistant use the same steps, and they are checked in one place. A step can
+  name only what its user can see. All steps of one change are one Undo.
+- **Never a secret, and never a hint of one.** What the persona does not know is
+  left out before anything is drawn, and leaves no gap. That goes for rooms and
+  things that belong to such a place too. "Show hidden places" is the user's own
+  choice, and is off again when they leave the page.
+- **Signs** that the user puts on a map are for themselves. No AI is told.
+- **On the screen** the map draws itself from words: a theme, forms and colours
+  (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
+  list as well, without pointing at a drawing.
+- Where people are, and how they walk from place to place, comes from the
+  messages, so rewinding undoes it. It is not built yet, and neither are the map
+  in three dimensions and a picture under it.
 
 ### Second version: several people in one chat
 
@@ -1369,6 +1398,9 @@ their account since, the report says so.
   longer.
 - The admin's page treats it as hostile: text only, and pictures after a press,
   only PNG, JPEG or WebP within set dimensions. It shows every field.
+- What one account may report in a day is limited, together with its reports from
+  shared stories. This is counted in memory only. How often somebody is reported
+  has no limit, or they could use it up themselves.
 - The admin can stop a user from sharing.
 
 **Format.** The link holds one random 32-byte secret for this share only, never

@@ -20,6 +20,7 @@ documentation and are not recordings.
 | Infermatic | [Overview](https://ui.infermatic.ai/docs) |
 | Hemmingway Unlocked | [Guide](https://hemmingway.io/blog/hemmingway-unlocked-api/), [privacy](https://hemmingway.io/privacy/), [terms](https://hemmingway.io/terms/#additional-rules-for-hemmingway-unlocked) |
 | Lebrel | [Docs](https://lebrel.ai/docs), [privacy](https://lebrel.ai/privacy), [terms](https://lebrel.ai/terms) |
+| Maple | [Its program](https://maple.ai/docs/proxy), [settings](https://maple.ai/docs/proxy/configuration), [privacy](https://maple.ai/privacy), [terms](https://maple.ai/terms) |
 
 ## Choices that are easy to undo by accident
 
@@ -112,6 +113,29 @@ each says about itself, and names who says it.
 - Featherless, Arli AI and RedPill do not say whether they train on text. Featherless's
   page on privacy is from June 2024.
 
+## Maple
+
+Maple works only through its own program, which locks the text for Maple's protected
+computers and says that it checks their proof. Inside the program the text is readable, so
+what counts is who runs it. Nobody had a key: everything was tested with a stand-in.
+
+- **For everybody**, the program runs beside the server as `maple-proxy` (`compose.yaml`).
+  Only this name may be asked without https and still not count as "run by whoever runs
+  this server" (`stays_nearby`), because Maple reads the text. At another address in the
+  home network nobody can tell, so the form in `/admin` says to leave the address alone.
+- **With a key of one's own**, it runs on the person's own computer. The service carries
+  `through: "maple"`, and InnKeeper refuses every address but this computer's, in the form
+  and again before each request. So no such key reaches the program beside the server,
+  whose owner could read along, and the content policy needs no new address. `staysHere` says
+  whether text stays on the computer. Use it, not `isLocal`, for anything people read.
+- **The key goes into InnKeeper, never into the program.** With web pages let in, the
+  program takes a key only from each request. It has no setting for which pages. "Maple
+  Research" and the Docker image let web pages in, "Maple Work" does not.
+- **Name no setting for Maple's address** in the app or the guide. With plain http to the
+  same computer, the program stops checking Maple's proof.
+- For adult stories take its DeepSeek and not its Inkling, whose maker
+  [forbids explicit content](https://thinkingmachines.ai/model-acceptable-use-policy/).
+
 ## A user's own services
 
 `Models` (`web/src/app/ai/mine.svelte.ts`) holds every model a person can use, and
@@ -133,6 +157,27 @@ its address, key and the models the person picked. The default model is in a
   the list of models, 15 minutes for a reply.
 - **Ollama with its MLX engine**, so on a Mac, keeps conversations on disk for
   24 hours. `OLLAMA_KV_CACHE_DISK_SIZE=0` turns that off, and the form says so.
+
+## How much was used
+
+One line for each service, `ui/Usage.svelte`, shows what the service says and what
+InnKeeper counted. `meter.ts` puts it into words for both the app and `/admin`.
+
+- **RedPill, NanoGPT and OpenRouter say how much was used** (`usage_call`). The browser
+  asks for a person's own key, and the server for one that the admin pays for. The question
+  needs the key, so it also shows a wrong one while a person adds a service. Nobody has seen a
+  real answer. All others say nothing, and the line says so.
+- **A person's own replies** are counted by their browser for each service of their own,
+  each model the admin offers, and each day (`uses.svelte.ts`). Each browser keeps one
+  encrypted `settings` record, `about: "ai_use"`, for seven days. It names no story. The
+  server stores how often a record was saved, so the counts wait in memory for up to 15
+  minutes, or until the tab is hidden or this page opens. A browser that is not used again
+  keeps its last days for longer.
+- **The server** counts requests to each global service by week, for everyone together. It
+  shows the admin only finished weeks, rounded up to tens, and only those that began after
+  three of the people who are here now had joined. It asks a service about its own meter
+  only when the admin presses. It writes down what one
+  person used only while they have a daily limit, and only for today.
 
 ## Errors
 

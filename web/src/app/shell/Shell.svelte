@@ -6,6 +6,7 @@
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
+  import { keepCount } from "../ai/uses.svelte";
   import Keeper from "../assistant/Keeper.svelte";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
@@ -27,6 +28,7 @@
 
   onMount(() => {
     let gone = false;
+    let stopCount = () => {};
     const wait = setTimeout(() => (slow = true), 4000);
     Data.open({ user: account.user, vault }).then(
       (opened) => {
@@ -47,6 +49,7 @@
         opened.start();
         data = opened;
         conflicts = new Conflicts(opened);
+        stopCount = keepCount(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -56,6 +59,7 @@
     return () => {
       gone = true;
       clearTimeout(wait);
+      stopCount();
       conflicts?.close();
       data?.close();
     };
@@ -70,6 +74,7 @@
     change: Change,
     followed: Followed,
     library: Library,
+    map: StoryMap,
     services: Services,
     share: Share,
   } = screens;
@@ -100,6 +105,7 @@
     bring: "Bring in a chat",
     play: "Story",
     write: "Story",
+    map: "Map",
     changed: "Changed in two places",
     collection: "Your collection",
     change: "Your collection",
@@ -113,12 +119,15 @@
 
   const arrived = $derived(Followed !== undefined && isFollowed());
   const playing = $derived(Play !== undefined && screen.name === "play" && !arrived);
+  const mapping = $derived(StoryMap !== undefined && screen.name === "map" && !arrived);
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
+  /** It uses the whole window, and says itself what stands in the way of saving. */
+  const full = $derived(playing || writing || mapping);
   const current = $derived.by(() => {
     if (arrived) return "";
     if (screen.name === "change") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
-    if (playing || writing || ["begin", "bring", "changed"].includes(screen.name)) return "start";
+    if (full || ["begin", "bring", "changed"].includes(screen.name)) return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -139,9 +148,9 @@
 <svelte:head><title>{arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
 <svelte:window onhashchange={moved} />
 
-<Frame {items} {current} slim={playing || writing} bare={playing || writing} alone={playing}>
+<Frame {items} {current} slim={full} bare={full} alone={playing || mapping}>
   <!-- A screen that fills the window says it in its own way. -->
-  {#if data && !playing && !writing}
+  {#if data && !full}
     <div class="notices">
       <SyncNotice
         {data}
@@ -185,7 +194,9 @@
   {:else if screen.name === "play" && Play}
     {#key screen.story}<Play {...inside} story={screen.story} />{/key}
   {:else if screen.name === "write" && Write}
-    {#key screen.story}<Write {...inside} story={screen.story} />{/key}
+    {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
+  {:else if screen.name === "map" && StoryMap}
+    {#key screen.story}<StoryMap {...inside} story={screen.story} />{/key}
   {:else}
     <div class="missing">
       <h1>Nothing here</h1>
@@ -194,7 +205,7 @@
     </div>
   {/if}
   {#snippet helper()}
-    {#if data}<Keeper {data} {screen} {has} unseen={playing} />{/if}
+    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
   {/snippet}
 </Frame>
 <Toasts />

@@ -3,6 +3,7 @@ import type { Decided } from "../../protocol/Decided";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { OwnUse } from "../../protocol/OwnUse";
 import type { Picture } from "../../protocol/Picture";
 import type { PictureFailed } from "../../protocol/PictureFailed";
 import type { Question } from "../../protocol/Question";
@@ -23,6 +24,12 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
 export async function listGlobalModels(signal?: AbortSignal): Promise<OfferedModel[]> {
   const response = await ask("/api/relay/models", {}, signal);
   return (await response.json()) as OfferedModel[];
+}
+
+/** What the user has used today of the daily limits they have here. */
+export async function limitsUsed(signal?: AbortSignal): Promise<OwnUse> {
+  const response = await ask("/api/relay/usage", {}, signal);
+  return (await response.json()) as OwnUse;
 }
 
 /**

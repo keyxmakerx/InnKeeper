@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { compare } from "./compare";
-import { canKeepBoth, nameOf, titleOf, valueText } from "./words";
+import { canKeepBoth, nameOf, nameOnMap, titleOf, valueText } from "./words";
 
 const FERRY = "0192c7a0-0000-7000-8000-000000000001";
 const names = (id: string) => (id === FERRY ? "The ferry" : undefined);
@@ -45,4 +45,16 @@ test("values are shown in words", () => {
 test("a key is never shown whole", () => {
   const shown = valueText({ base_url: "https://ai.example/v1", key: "aaaaaaaaaaaa1234" }, names);
   expect(shown).toBe("Address: https://ai.example/v1\nKey: ends in 1234");
+});
+
+test("a clash on a map names no place and no floor", () => {
+  const map = (x: number, floor: string) => ({
+    name: "Under the inn",
+    inside: "loose:crypt",
+    spots: [{ place: "loose:crypt", at: [x, 1] }],
+    floors: [{ id: "1", name: floor }],
+  });
+  const { clashes } = compare(map(1, "Hall"), map(2, "Vault"), map(3, "Secret hall"));
+  expect(clashes.map(nameOnMap).sort()).toEqual(["Floors", "Where places lie"]);
+  expect(titleOf("map", map(1, "Hall"))).toBe("A map inside a place");
 });

@@ -5,7 +5,10 @@
 
 use std::collections::HashSet;
 
-use axum::{extract::State, http::StatusCode};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
 use inn_protocol::{ChangeVault, ErrorCode, NoticeKind, UnlockKind, WrappedKey};
 use uuid::Uuid;
 
@@ -19,6 +22,7 @@ use crate::{AppState, error::ApiError, input::Input, records};
 pub(super) async fn change(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<ChangeVault>,
 ) -> Result<StatusCode, ApiError> {
     let vault = new_vault(&input)?;
@@ -64,8 +68,9 @@ pub(super) async fn change(
     links::cancel_all(&mut db, user).await?;
     sessions::end_all_but(&mut db, user, session.id).await?;
     sessions::forget_key(&mut db, session.id).await?;
-    notices::add(&mut db, user, NoticeKind::LockChanged).await?;
+    let news = notices::changed(&mut db, user, NoticeKind::LockChanged, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("vault key changed");
     Ok(StatusCode::NO_CONTENT)
 }

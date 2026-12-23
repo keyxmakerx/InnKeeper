@@ -37,8 +37,8 @@ export const piece = (number: number, name: string): PublicPiece => ({
   tags: ["cosy"],
   age: 40,
   sections: [
-    { title: "Looks", text: `${name} wears a green coat`, reader: "everyone", place: null },
-    { title: "Secret", text: `${name} hid the lamp`, reader: "narrator", place: "end" },
+    { title: "Looks", text: `${name} wears a green coat`, reader: "everyone", place: null, shows: "hint" },
+    { title: "Secret", text: `${name} hid the lamp`, reader: "narrator", place: "end", shows: null },
   ],
   importance: "standard",
   usage: {
@@ -65,7 +65,7 @@ export const full = (): PublicStory => ({
       summary: "A house on a cliff",
       picture: 0,
       tags: ["sea"],
-      sections: [{ title: "Tonight", text: "The lamp is out", reader: "character", place: null }],
+      sections: [{ title: "Tonight", text: "The lamp is out", reader: "character", place: null, shows: null }],
       cast: [
         {
           piece: {

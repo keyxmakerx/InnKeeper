@@ -14,6 +14,7 @@ const THINGS: Record<Collection, string> = {
   provider: "An AI service",
   settings: "A setting",
   memory: "A memory",
+  map: "A map of a story",
   scene: "A scene",
   kind: "A kind of your own",
   share: "Something you shared or were given",
@@ -34,6 +35,7 @@ const FIELDS: Record<string, string> = {
   importance: "How important",
   usage: "Comes in",
   place: "Where the AI reads it",
+  shows: "How strongly it shows",
   links: "Goes with",
   spoiler: "Hidden from you at first",
   voice: "How they speak",
@@ -85,10 +87,25 @@ const FIELDS: Record<string, string> = {
   out_of_character: "Outside of the story",
   no_retention: "Only companies that do not keep the text",
   unnoticed: "Nobody notices",
+  inside: "Lies inside",
+  distance: "How far apart places are",
+  look: "How it is drawn",
+  spots: "Where places lie",
+  within: "Places inside of others",
+  left_off: "Taken off the map",
+  thought_of: "Places that you thought of",
+  ways: "Ways",
+  shapes: "Rooms and painted ground",
+  things: "Things",
+  sown: "Things laid with the brush",
+  markers: "Your signs",
+  own: "Things of your own",
+  brushes: "Your brushes",
   secret: "Secret",
   now: "What it is now",
   told: "Told all the same",
   forgotten: "Never told",
+  "playing+elsewhere": "Who you play now, and who is somewhere else",
   "now+secret": "What it is now, and whether it is a secret",
   "service+model": "AI model",
   "text+known_by": "What it says, and who knows it",
@@ -103,7 +120,7 @@ const fieldName = (name: string) =>
   FIELDS[name] ?? (name.startsWith("text+") ? FIELDS.text! : human(name));
 
 /** Fields that hold one word out of a few, which the program chose. */
-const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule"]);
+const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows"]);
 
 /** The name of another record, if it is here and opens. */
 export type Names = (id: string) => string | undefined;
@@ -113,6 +130,8 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 /** What to call a record on the page. Never in the address or the page's title. */
 export function titleOf(collection: Collection, content: unknown): string {
   if (!isFields(content)) return THINGS[collection];
+  // Its name can tell of a place that nobody should know of yet.
+  if (collection === "map" && content.inside) return "A map inside a place";
   if (collection === "message") return `A message${text(content.name) && ` from ${text(content.name)}`}`;
   if (collection === "settings") {
     if (content.about === "ai") return "Your usual AI model";
@@ -150,6 +169,14 @@ export function nameOf({ path }: Clash, whole: unknown, names: Names): string {
   // A section's text goes by its title alone.
   if (parts.length > 1 && path.at(-1) === "text") parts.pop();
   return parts.filter(Boolean).join(": ") || "What it says";
+}
+
+/** What a clash on a map is about. No name and no value, because the user may have
+ * hidden that place from themselves. */
+export function nameOnMap({ path }: Clash): string {
+  const field = path.find((step) => typeof step === "string" && step !== "content");
+  if (field === "called") return "What places are called";
+  return typeof field === "string" ? fieldName(field) : "What is on it";
 }
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;

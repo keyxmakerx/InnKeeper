@@ -2,4 +2,10 @@
 import type { ServiceModel } from "./ServiceModel";
 import type { ServiceSettings } from "./ServiceSettings";
 
-export type ServiceInfo = { id: string, settings: ServiceSettings, has_key: boolean, models: Array<ServiceModel>, };
+export type ServiceInfo = { id: string, settings: ServiceSettings, has_key: boolean, models: Array<ServiceModel>, 
+/**
+ * How often everyone together asked it, in each of the last finished weeks, the
+ * oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
+ * Nothing while there are too few people for that.
+ */
+weeks: Array<number> | null, };

@@ -74,6 +74,8 @@ pub struct PublicSection {
     pub text: Private<String>,
     pub reader: PublicReader,
     pub place: Option<PromptPlace>,
+    #[serde(default)]
+    pub shows: Option<Shows>,
 }
 
 /// [`Reader`] without `nobody`. Such a section is never published.
