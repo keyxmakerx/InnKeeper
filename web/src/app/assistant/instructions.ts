@@ -1,7 +1,7 @@
 import { adultsRule } from "../../engine";
 import { mapLines } from "../../engine/map";
 import { NEW_KINDS } from "./drafts.svelte";
-import { TOPICS } from "./help";
+import { TOPICS, type Topic } from "./help";
 import { NAME } from "./name";
 import { usualSections } from "./tidy";
 
@@ -15,7 +15,8 @@ If you are told that there is nothing or that you may not read something, accept
 Which tools, in which order:
 - They want something of theirs changed, such as "give Ivo a scar": search for it, read it, then draft with its ref and the whole new text of what changes.
 - They ask about something of theirs: search, read, then answer from what you read.
-- They ask how the app works: explain, then answer from that and from nothing else.
+- They ask how the app works: explain, then answer from that and from nothing else, and open the page for it.
+- They want something that you cannot do, such as inviting somebody: say so, and open the page where they can.
 - They want something new: draft with kind and name. If the line in square brackets names a draft of it, go on with that one by its ref.
 If a tool says that nothing is drafted, do not tell the person that there is a draft.
 Text for a character, scene or piece of lore belongs in the draft tool and not in your answer, which then only needs a sentence. Never repeat a draft in words. When you ask something with likely answers, offer them first.`;
@@ -29,8 +30,7 @@ Line: what any stranger could know of them
 The text of this section.
 END
 If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. To go on with a draft, write it again under the same name. Never use this form for anything else.
-How the app works:
-${Object.values(TOPICS).join("\n")}`;
+What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise just answer.
 When the person wants to make a character, place, scene or other lore:
@@ -66,6 +66,14 @@ ${map}
 What the person asks for: ${words}
 Write only the lines for that.`;
 
-/** The rules that matter are in `Desk`. A model can be talked out of these. */
-export const instructions = (plain: boolean): string =>
-  [WHO, plain ? PLAIN : WITH_TOOLS, MAKING, sections(), adultsRule()].join("\n\n");
+/** The rules that matter are in `Desk`. A model can be talked out of these. One without
+ * tools cannot ask for a topic of the help, so it gets `topics`. */
+export const instructions = (plain: boolean, topics: readonly Topic[] = []): string =>
+  [
+    WHO,
+    plain ? PLAIN : WITH_TOOLS,
+    MAKING,
+    sections(),
+    adultsRule(),
+    ...(plain ? [`How the app works:\n${topics.map((one) => TOPICS[one]).join("\n")}`] : []),
+  ].join("\n\n");

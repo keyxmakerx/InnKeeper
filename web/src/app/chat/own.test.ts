@@ -350,7 +350,7 @@ test.each(["is missing", "does not open"])("no AI is asked while a message that 
   expect(inn.asked).toHaveLength(length);
   expect(await storiesIn(data)).toEqual([]);
   expect((await changedHere(data, story.saved!))!.unknown).toHaveLength(2);
-  expect(await new Things(data, () => undefined).messagesOf(story.saved!)).toEqual([]);
+  expect(await new Things(data, () => undefined).inStory(story.saved!)).toBeUndefined();
   // It clears by itself when the message is there again.
   store.items.set(item.id, item);
   store.tell([item]);
@@ -374,7 +374,7 @@ test("no AI is asked while a newer message is missing than the one a change rest
   expect(again.unsure).toBe(true);
   expect((await changedHere(data, again.saved!))!.unknown).toHaveLength(2);
   expect(await storiesIn(data)).toEqual([]);
-  expect(await new Things(data, () => undefined).messagesOf(again.saved!)).toEqual([]);
+  expect(await new Things(data, () => undefined).inStory(again.saved!)).toBeUndefined();
   store.items.set(item.id, item);
   store.tell([item]);
   await vi.waitFor(() => expect(again.unsure).toBe(false));

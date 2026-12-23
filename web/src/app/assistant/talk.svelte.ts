@@ -10,11 +10,12 @@ import { type Choice, type Models, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "../library/api";
 import { explain as explainLibrary } from "../library/words";
-import type { Screen } from "../shell/address";
+import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import { Desk, type Found, type Link, type Question } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
+import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
 import { placeOf } from "./links";
@@ -122,6 +123,9 @@ export class Talk {
 
   // For the screen, which shows more than the AI is told.
   placeOf = (thing: Pick<Thing, "id" | "collection">): string => placeOf(thing, this.options.has);
+  /** Where a draft went: the page of the story, if it counts only there. */
+  draftPlace = (draft: Draft): string =>
+    draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : this.placeOf(draft);
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
@@ -484,10 +488,16 @@ export class Talk {
     if (all && desk === this.desk) this.update(() => ({ text: said }));
   }
 
+  /** Texts about the app for a model that cannot ask for them. */
+  private topics(): readonly Topic[] {
+    if (!this.plain) return [];
+    return topicsFor(this.said.findLast(({ from }) => from === "person")?.text ?? "", this.options.screen().name);
+  }
+
   private request(messages: readonly ChatMessage[], { context_tokens }: Choice): Chat {
     const context = context_tokens ?? SMALL_CONTEXT;
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
-    const system: ChatMessage = { role: "system", content: instructions(this.plain) };
+    const system: ChatMessage = { role: "system", content: instructions(this.plain, this.topics()) };
     const tools = this.plain ? [] : [...this.desk.tools];
     const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
