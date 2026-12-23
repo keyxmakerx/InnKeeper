@@ -312,7 +312,7 @@ export class Playing {
 
   /** How many replies may follow the user's message. */
   get usual(): number {
-    const saved = this.story.saved;
+    const saved = this.story.roleplay;
     if (!saved) return 1;
     if (saved.turns.order !== "list") return saved.turns.most;
     const able = saved.cast.filter(
@@ -366,7 +366,8 @@ export class Playing {
       out_of_character: reader === undefined ? null : { reader, standing: false },
     });
     const before = story.moment(this.newest);
-    if (before) message.events = eventsOf(before, message);
+    // An event that was changed here could begin by its old words.
+    if (before && !story.unsure) message.events = eventsOf(before, message);
     this.clear();
     const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
     if (!saved) return;
@@ -715,7 +716,7 @@ export class Playing {
 
   /** Everything the user can change while they wait. */
   private choices(): string {
-    const { turns, cast } = this.story.saved ?? {};
+    const { turns, cast } = this.story.roleplay ?? {};
     return JSON.stringify([this.chosen, turns, cast]);
   }
 
@@ -879,6 +880,7 @@ export class Playing {
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
+    if (this.story.unsure) throw new Unwritten("unsure");
     return { ...moment, met: this.met };
   }
 
@@ -898,14 +900,15 @@ export class Playing {
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params };
   }
 
   /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
   preview(speaker: Audience): Preview | "no_model" {
-    const moment = this.moment(this.newest);
+    const moment = this.story.moment(this.newest);
+    if (!moment) throw new Unwritten("prompt");
     const { models, fallback } = this.options;
     const found = modelFor(moment.roleplay, speaker, models(), fallback());
     if (!found) return "no_model";
@@ -1146,4 +1149,5 @@ const UNWRITTEN = {
   empty: "No words came back. Try again, or use another model.",
   prompt: "This turn could not be put together. A character here may be too long for the model.",
   persona: "The persona you play here was deleted.",
+  unsure: "Something that you changed in this story does not open. Look at the note about it first.",
 };

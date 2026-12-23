@@ -4,16 +4,18 @@
   import AgesField from "../../ui/AgesField.svelte";
   import { grown } from "../../ui/library";
   import Segments from "../../ui/Segments.svelte";
+  import { saveAge } from "../chat/change";
   import { Pictures } from "../chat/pictures.svelte";
   import type { Data } from "../data";
 
   type Props = {
     data: Data;
+    story: string;
     /** Everybody of the host's in the story, characters and personas, by the kind of their record. */
     people: readonly { collection: "character" | "persona"; piece: Piece }[];
     sexual: "yes" | "no" | "";
   };
-  let { data, people, sexual = $bindable() }: Props = $props();
+  let { data, story, people, sexual = $bindable() }: Props = $props();
 
   const pictures = untrack(() => new Pictures(data));
   onDestroy(() => pictures.close());
@@ -37,12 +39,10 @@
   /** Saves the ages that were typed, with the people themselves. */
   export async function saveAges(): Promise<void> {
     if (sexual !== "yes") return;
-    for (const [at, { collection, piece }] of people.entries()) {
+    for (const [at, { piece }] of people.entries()) {
       const { age } = shown[at]!;
       if (age === (piece.age ?? undefined)) continue;
-      const item = await data.get<Piece>(piece.id);
-      if (item?.state !== "open") continue;
-      await data.save({ id: piece.id, collection, parent: item.parent, content: { ...item.content, age: age ?? null } });
+      await saveAge(data, story, piece.id, age ?? null);
     }
   }
 </script>

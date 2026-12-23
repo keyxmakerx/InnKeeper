@@ -146,6 +146,7 @@ impl Message {
         let may_read = match viewer {
             Viewer::Narrator => true,
             Viewer::Character(who) => self.witnessed_by(who),
+            Viewer::Joined(all) => all.iter().any(|who| self.witnessed_by(who)),
         };
         self.story().filter(|_| may_read)
     }
@@ -298,7 +299,7 @@ impl Picked<'_> {
             // For a narrator the prompt adds the names of all who heard it.
             let heard_by = match self.viewer {
                 Viewer::Narrator => NAME * self.chat[at].witnesses().count(),
-                Viewer::Character(_) => 0,
+                Viewer::Character(_) | Viewer::Joined(_) => 0,
             };
             let room = self.left.saturating_sub(spare + heard_by).min(LONGEST);
             let part = best_part(text, room, self.count, |text| worth(at, text));

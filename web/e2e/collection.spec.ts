@@ -87,12 +87,23 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await expect(page.getByText("No lore yet.")).toBeVisible();
 });
 
-test("a character that a story uses says so before it is deleted", async ({ page }) => {
+test("a story keeps a character that is deleted from the collection", async ({ page }) => {
   await collection(page, true);
+  await page.goto("/#/");
+  const story = page.getByRole("main").getByRole("link", { name: /cast of \d+/ });
+  const people = /cast of \d+/.exec(await story.innerText())![0];
+  await page.goto("/#/collection");
   await page.getByRole("searchbox").fill("marta");
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
   await button(page, "Delete").click();
-  await expect(dialog(page)).toContainText("One story uses it and will go on without it.");
+  await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
+  await button(page, "Delete for good").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(list(page, "Characters").getByRole("button", { name: "Marta Quill" })).toHaveCount(0);
+
+  await page.goto("/#/");
+  await expect(story).toHaveCount(1);
+  await expect(story).toContainText(people);
 });
 
 test("a file takes a lorebook and sections along only as ticked", async ({ page }) => {

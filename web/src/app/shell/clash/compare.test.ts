@@ -260,7 +260,7 @@ test("somebody has decided about every field that could say who reads", () => {
       if (!known.has(field!)) open.push(`${type}.${field}`);
     }
   };
-  ["Piece", "Book", "Kind", "Scene", "SavedRoleplay", "SavedMessage", "StoryMap"].forEach(look);
+  ["Piece", "Book", "Kind", "Scene", "SavedRoleplay", "SavedMessage", "StoryMap", "OwnPiece"].forEach(look);
   // Failed? Put it into GUARDS if it decides who may read something, or below.
   expect(open).toEqual([]);
   expect(seen.size).toBeGreaterThan(50);
@@ -273,6 +273,8 @@ const HARMLESS = [
   "skips_imported",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
+  // Of a story's own version: whose picture it shows, and that the whole text is sent.
+  "own_picture", "off",
   // Of a map: how things look, and what the persona still has to know first.
   "floors", "gone", "line", "main", "many", "upright",
   // Of memory: whether the user's own browser looks by meaning too.

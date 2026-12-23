@@ -1,4 +1,5 @@
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { Data } from "../data";
 import type { Part } from "./lines";
@@ -136,6 +137,13 @@ export async function readMine(data: Pick<Data, "list">): Promise<Mine> {
   const said: string[] = [];
   for (const { id, state } of await data.list("chat")) {
     missed ||= state !== "open";
+    // A persona may have another name in one story, or be only there by now.
+    for (const own of await data.list<OwnPiece>("own", id)) {
+      if (own.state !== "open") missed = true;
+      else if (own.content.what === "persona" && "piece" in own.content.now) {
+        names.add(own.content.now.piece.name);
+      }
+    }
     for (const item of await data.list<SavedMessage>("message", id)) {
       if (item.state !== "open") {
         missed = true;

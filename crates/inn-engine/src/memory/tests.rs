@@ -200,6 +200,43 @@ fn branches_do_not_see_each_other() {
 }
 
 #[test]
+fn somebody_who_turned_out_to_be_another_knows_what_both_knew() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 10);
+    chat[3] = message("a3", "ilse", &["user", "ilse"]);
+    let mut lantern = fact("Lantern", "Mara hid it.");
+    lantern["known_by"] = json!(["Mara"]);
+    lantern["messages"] = json!([1, 2]);
+    let mut key = fact("Key", "It opens the cellar.");
+    key["messages"] = json!([4]);
+    read(&mut book, "r1", &chat, 0, &answer(vec![lantern, key]));
+
+    let told = |book: &Book| {
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let moment = Moment {
+            pieces: &cast(),
+            stage: &[],
+            recent: "They look at the lantern and the key.",
+            history_from: None,
+        };
+        let both = ["ilse".to_owned(), "mara".to_owned()];
+        let view = book.view(&branch);
+        let chosen = view.choose(Viewer::Joined(&both), &moment, PLENTY);
+        let texts = chosen.into_iter().map(|chosen| chosen.text);
+        texts.collect::<Vec<_>>()
+    };
+    let lantern = "Lantern: Mara hid it.".to_owned();
+    let before = told(&book);
+    assert!(before.contains(&lantern) && before.contains(&"Key: It opens the cellar.".into()));
+
+    // The user's no holds for them, although the other one knew it.
+    let id = "r1-2";
+    book.set_knows(id, Some("r1"), "ilse", false);
+    assert!(!told(&book).contains(&lantern));
+}
+
+#[test]
 fn a_character_knows_only_what_they_were_there_for() {
     let mut book = Book::default();
     let mut chat = talk("a", 10);
@@ -1927,8 +1964,10 @@ fn recalled_alike(
 ) -> Vec<Passage> {
     let refs = refs(chat);
     let branch = Branch::new(&refs);
+    let joined: Vec<String> = who.split(" and ").map(str::to_owned).collect();
     let viewer = match who {
         "narrator" => Viewer::Narrator,
+        _ if joined.len() > 1 => Viewer::Joined(&joined),
         who => Viewer::Character(who),
     };
     let limits = Limits { tokens, ..PLENTY };
@@ -2081,6 +2120,12 @@ fn an_old_message_is_found_by_its_meaning_in_quite_other_words() {
     missed[3].present = vec!["user".into(), "mara".into()];
     assert!(!find(&missed, "teo", &close_to(&book, &missed, "raft")));
     assert!(find(&missed, "mara", &close_to(&book, &missed, "raft")));
+    // If they turn out to be the same person, both have heard it.
+    assert!(find(
+        &missed,
+        "teo and mara",
+        &close_to(&book, &missed, "raft")
+    ));
     // Nor once it is hidden or says something else, whatever was found out before.
     let mut hidden = chat.clone();
     hidden[3].at.hidden = true;

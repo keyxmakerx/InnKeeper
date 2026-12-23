@@ -16,6 +16,7 @@ import type { Section } from "./Section";
 import type { ServiceRef } from "./ServiceRef";
 import type { Stamps } from "./Stamps";
 import type { Talk } from "./Talk";
+import type { Tidying } from "./Tidying";
 import type { Turns } from "./Turns";
 import type { VoiceSettings } from "./VoiceSettings";
 
@@ -23,7 +24,8 @@ import type { VoiceSettings } from "./VoiceSettings";
  * One roleplay. A record of the kind `chat`. Its messages are records below it.
  *
  * Characters, personas and lorebooks are named by id, so a change to one shows
- * up in every roleplay. What came from a scene is copied, because the scene may
+ * up in every roleplay that has no version of its own, an
+ * [`OwnPiece`](crate::OwnPiece). What came from a scene is copied, because the scene may
  * be changed or deleted.
  *
  * Never publish or share this. It names AI services and private records.
@@ -113,6 +115,10 @@ readers: Array<ServiceRef>, turns: Turns, talk: Talk, director: SceneDirector,
  * The user's own, for pressing by hand.
  */
 nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse, 
+/**
+ * Whether an AI may join, bring up to date and shorten what is known here.
+ */
+tidying: Tidying, 
 /**
  * The maps are in records of their own.
  */
