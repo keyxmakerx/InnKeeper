@@ -847,7 +847,7 @@ test("an admin makes someone a link for a new password", async ({ page, browser 
   await expect(guest.getByText("Links for a new password are off")).toBeVisible();
   await make();
   await expect(page.getByText("They have switched such links off")).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await guest.context().close();
 });
 
