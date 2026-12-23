@@ -105,6 +105,24 @@ async fn a_request_that_never_begins_or_ends_is_given_up() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_head_that_is_too_long_is_refused() {
+    let server = server();
+    for (length, status) in [(50_000, "200"), (100_000, "431")] {
+        let mut connection = server.connect().await;
+        let long = "a".repeat(length);
+        let head = format!("GET /who HTTP/1.1\r\nLong: {long}\r\nConnection: close\r\n\r\n");
+        // The server hangs up before it has all of it.
+        let _ = connection.write_all(head.as_bytes()).await;
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).await.unwrap();
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{answer}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_slow_request_and_a_long_answer_are_left_alone() {
     let server = server();
     let mut slow = server.connect().await;

@@ -18,9 +18,14 @@ use tower_http::add_extension::AddExtension;
 /// next request over it is an error page for somebody.
 const HEAD: Duration = Duration::from_secs(150);
 
+/// How much of a request or an answer waits in memory for one connection. A longer
+/// head is refused.
+const WAITING: usize = 64 << 10;
+
 /// How many files and connections the program may have open, if the system lets it.
+/// So many times [`WAITING`] is well within the memory that `compose.yaml` gives.
 #[cfg(unix)]
-const OPEN: u64 = 1 << 16;
+const OPEN: u64 = 1 << 13;
 
 /// Takes room for more connections than the usual 1024. A program may do that up to
 /// a limit that the system sets, without any rights. If it cannot, less has to do.
@@ -46,7 +51,9 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     ended: impl Future<Output = ()>,
 ) {
     let mut http = Builder::new();
-    http.timer(TokioTimer::new()).header_read_timeout(HEAD);
+    http.timer(TokioTimer::new())
+        .header_read_timeout(HEAD)
+        .max_buf_size(WAITING);
     let open = GracefulShutdown::new();
     let mut ended = pin!(ended);
     loop {
