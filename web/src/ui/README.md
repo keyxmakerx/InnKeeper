@@ -102,7 +102,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 |---|---|
 | `Said` | On the stage: one moment, with steps to earlier and later ones |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, and a quiet line that nobody says |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it |

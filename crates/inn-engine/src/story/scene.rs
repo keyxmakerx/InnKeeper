@@ -5,13 +5,14 @@ use std::collections::{HashMap, HashSet};
 use inn_protocol::{
     Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, NarratorStyle,
     PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember, SavedMessage, SavedRoleplay,
-    Section, Triggers, Usage,
+    Section, Shows, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
+use super::apart::as_seen;
 use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
@@ -49,6 +50,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub met: Vec<Uuid>,
+    /// From [`crate::story::as_group`]: whose name `{{user}}` stands for in the texts of
+    /// the story while only other people play in this group.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<Uuid>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -75,6 +81,7 @@ private_debug!(Story, StoryBook, KeptBack);
 /// of them.
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
+    let story = &*as_seen(story, voice);
     let plain;
     let story = match story
         .roleplay
@@ -156,6 +163,9 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let mut scene = Roleplay {
         made_for: Some(voice),
         asked_by,
+        user: story
+            .user
+            .and_then(|id| Some(find(id)?.name.expose().clone())),
         narrator,
         cast,
         persona,
@@ -236,6 +246,7 @@ pub enum WhyKept {
 /// What [`scene_for`] leaves out for this voice. The rest of what is left out is
 /// in the prompt's `parts`. Only for the user, who may see all of it.
 pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
+    let story = &*as_seen(story, voice);
     let saved = &story.roleplay;
     let (telling, ..) = Telling::begin(story, voice);
     let voice = telling.voice;
@@ -612,13 +623,33 @@ impl<'a> Telling<'a> {
                 let title = one_line(section.title.expose());
                 let title = if several { title } else { String::new() };
                 let text = section.text.expose().trim();
+                let text = match self.how_it_shows(piece, section) {
+                    Some((above, below)) => format!("{above}{text}\n{below}"),
+                    None => text.to_owned(),
+                };
                 match format!("{title}{secret}").trim() {
-                    "" => text.to_owned(),
+                    "" => text,
                     heading => format!("## {heading}\n{text}"),
                 }
             })
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
+    }
+
+    /// Only for an AI that writes for them, so for no persona. What stands above and
+    /// below the section, always the same: near the newest message, small models overdo it.
+    fn how_it_shows(&self, piece: &Piece, section: &Section) -> Option<(String, String)> {
+        let mut personas = self.story.roleplay.personas.iter();
+        let writes = self.is_own(piece) || self.voice == Audience::Narrator;
+        if piece.voice.is_none() || !writes || personas.any(|one| one.id == piece.id) {
+            return None;
+        }
+        let (above, below) = match section.shows? {
+            Shows::Hint => (format!("{SHOWS_SELDOM}\n"), SHOWS_A_HINT),
+            Shows::Noticeable => (String::new(), SHOWS_NOTICEABLY),
+            Shows::Strong => (String::new(), SHOWS_STRONGLY),
+        };
+        Some((above, below.replace("{{char}}", called(piece))))
     }
 
     /// Only names, unless the voice may know more.
@@ -758,7 +789,13 @@ impl<'a> Telling<'a> {
             let place = section.place.unwrap_or_default();
             let with_scenario = matches!(place, PromptPlace::Auto | PromptPlace::Scenario);
             let secret = self.knows_all() && section.reader != Reader::Everyone;
-            let heading = match (with_scenario && saved.sections.len() > 1, secret) {
+            // Beside the characters it would read as if it were about one of them.
+            let beside_characters = matches!(
+                place,
+                PromptPlace::BeforeCharacters | PromptPlace::AfterCharacters
+            );
+            let is_named = beside_characters || (with_scenario && saved.sections.len() > 1);
+            let heading = match (is_named, secret) {
                 (_, true) => format!("{title} (no character knows this)"),
                 (true, false) => title.clone(),
                 (false, false) => String::new(),
@@ -941,6 +978,7 @@ impl<'a> Telling<'a> {
         // A piece without text can still bring in what it links to.
         let known = self.may_name(piece);
         let name = one_line(called(piece));
+        let is_rule = piece.kind == KindRef::BuiltIn(BuiltInKind::Rule);
         for text in &mut texts {
             let begin = text.text.lines().next().unwrap_or_default().to_lowercase();
             let says_so = find_word(&begin, &name.to_lowercase()).is_some();
@@ -953,6 +991,8 @@ impl<'a> Telling<'a> {
             let heading = match (piece.plan.is_some(), about.as_str()) {
                 (true, "") => "Happening now".to_owned(),
                 (true, name) => format!("Happening now, {name}"),
+                // Alone it would read as if it went on about whoever stands above it.
+                (false, "") if !known && !is_rule => UNNAMED.to_owned(),
                 (false, "") => continue,
                 (false, name) => name.to_owned(),
             };
@@ -1044,6 +1084,12 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
     open
 }
 
+/// Tried with small models. The first two belong together.
+const SHOWS_SELDOM: &str = "Seldom seen, only when something really brings it out:";
+const SHOWS_A_HINT: &str = "In everyday talk {{char}} is easy company, like most people. But when somebody does something that would bring it out, do not smooth it over: let it show in what {{char}} says, for a moment, and then let it pass. The rest of the time do not write about it at all, not even that it is hidden.";
+const SHOWS_NOTICEABLY: &str = "This is one side of {{char}} among others. It colours some of what {{char}} says and does, and shows plainly when something brings it out. With people {{char}} loves it is softer.";
+const SHOWS_STRONGLY: &str = "This is the first thing anybody notices about {{char}}. Show it clearly in nearly every reply, in what {{char}} says and does. With people {{char}} loves the softer side comes first, and only the edge of this is left.";
+
 /// The name that prompts use.
 fn called(piece: &Piece) -> &str {
     let called = piece.voice.as_ref().map(|voice| voice.called.expose());
@@ -1051,6 +1097,10 @@ fn called(piece: &Piece) -> &str {
         .filter(|called| !called.trim().is_empty())
         .unwrap_or(piece.name.expose())
 }
+
+/// Stands in for the name of a piece that this voice may not know. The same for
+/// everything, because what it is can be the secret.
+const UNNAMED: &str = "Something else";
 
 /// Added to the app's own words, unless the text says where those belong.
 fn beside_the_usual(text: String) -> String {

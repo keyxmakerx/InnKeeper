@@ -47,6 +47,7 @@ fn roleplay() -> SavedRoleplay {
             reader: Reader::Everyone,
             locked: false,
             place: None,
+            shows: None,
         }],
         openings: vec![SceneOpening {
             id: id(5),
@@ -88,6 +89,11 @@ fn roleplay() -> SavedRoleplay {
             },
         ],
         playing: id(41),
+        elsewhere: vec![Elsewhere {
+            id: id(60),
+            people: vec![id(40)],
+        }],
+        may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {
                 speaks: NarratorTurn::WhenNeeded,
@@ -422,4 +428,38 @@ fn an_emptied_message_keeps_only_its_place() {
         (emptied.id, emptied.after, emptied.from, emptied.events),
         (before.id, before.after, before.from, before.events)
     );
+}
+
+#[test]
+fn nobody_is_in_two_places() {
+    let with = |groups: &[(u128, &[u128])]| {
+        let group = |(at, people): &(u128, &[u128])| Elsewhere {
+            id: id(*at),
+            people: people.iter().map(|n| id(*n)).collect(),
+        };
+        let elsewhere = groups.iter().map(group).collect();
+        SavedRoleplay {
+            elsewhere,
+            ..roleplay()
+        }
+        .check()
+    };
+    let part = StoryPart::Elsewhere;
+    assert_eq!(with(&[]), Ok(()));
+    assert_eq!(with(&[(60, &[40])]), Ok(()));
+    // One who is said to be on stage as well, and one who has left the cast.
+    assert_eq!(with(&[(60, &[40, 10, 77])]), Ok(()));
+    // Played, and in two groups.
+    let twice: [&[(u128, &[u128])]; 3] = [
+        &[(60, &[40, 41])],
+        &[(60, &[40]), (61, &[40])],
+        &[(60, &[40, 40])],
+    ];
+    for groups in twice {
+        assert_eq!(with(groups), Err(StoryProblem::Repeated { part }));
+    }
+    // Nobody whom a person plays.
+    for people in [&[][..], &[10], &[77]] {
+        assert_eq!(with(&[(60, people)]), Err(StoryProblem::Missing { part }));
+    }
 }

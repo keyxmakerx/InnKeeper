@@ -93,6 +93,7 @@
     gap: 8px 16px;
     padding-top: 18px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
     color: var(--mut);
   }
 </style>
