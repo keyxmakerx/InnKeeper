@@ -15,6 +15,11 @@
     /** One line in the opened question, such as which AI will read the section. */
     asks?: Snippet<[section: SectionValue]>;
     readers: readonly Reader[];
+    /** What an empty text asks for. */
+    hint?: string;
+    /** A line below the text. "Folded" puts it behind a button beside the reader. */
+    more?: Snippet<[section: SectionValue]>;
+    has?: "shown" | "folded";
     /** Beside the reader, for an `UndoButton`. */
     undo?: Snippet;
     onchange: (section: SectionValue, typing: boolean) => void;
@@ -22,7 +27,7 @@
     onremove: () => void;
   };
 
-  let { section, first, last, adjust, asks, readers, undo, onchange, onmove, onremove }: Props = $props();
+  let { section, first, last, adjust, asks, readers, hint, more, has, undo, onchange, onmove, onremove }: Props = $props();
 
   const id = $props.id();
   const wishes = ["Shorter", "Darker", "Funnier", "More detail"];
@@ -32,6 +37,7 @@
   const named = $derived(section.title.trim() || "Untitled section");
 
   let asking = $state(false);
+  let unfolded = $state(false);
   let wish = $state("");
   let asked = "";
   let running = $state<AbortController>();
@@ -203,11 +209,12 @@
     class="text"
     aria-label="{named}, text"
     rows="1"
-    placeholder="Nothing written yet"
+    placeholder={hint ?? "Nothing written yet"}
     readonly={section.locked}
     value={section.text}
     oninput={(event) => change({ text: event.currentTarget.value }, true)}
   ></textarea>
+  {#if more && (has === "shown" || (has && unfolded))}<div id="{id}-more">{@render more(section)}</div>{/if}
 
   <div class="foot">
     <label for="{id}-reader">Read by</label>
@@ -217,6 +224,15 @@
       options={readerOptions}
       bind:value={() => section.reader, (value) => change({ reader: value as Reader })}
     />
+    {#if more && has === "folded"}
+      <IconButton
+        icon="more"
+        label="More for {named}"
+        aria-expanded={unfolded}
+        aria-controls={unfolded ? `${id}-more` : undefined}
+        onclick={() => (unfolded = !unfolded)}
+      />
+    {/if}
     {@render undo?.()}
     <span class="moves">
       <IconButton

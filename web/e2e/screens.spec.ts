@@ -3,7 +3,7 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "scribe", "scribe-history", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
   "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone", "map-shapes", "map-shapes-city-rich"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
@@ -25,6 +25,17 @@ for (const [size, viewport] of Object.entries(sizes)) {
         await page.getByRole("button", { name: /^Ivo promised/ }).click();
         await expect(page.getByRole("group", { name: "Who knows it" })).toBeVisible();
         await expectAccessible(page);
+
+        await go(page, "scribe");
+        await page.getByRole("button", { name: /^Written down: Wren/ }).click();
+        await page.getByRole("button", { name: "Undo: Lore: The mill bridge" }).click();
+        await expectAccessible(page);
+
+        await go(page, "scribe-history");
+        await page.getByRole("button", { name: /^The Scribe wasn’t sure/ }).click();
+        await page.getByRole("button", { name: /^Everything the Scribe changed/ }).click();
+        await expectAccessible(page);
+        expect(await page.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth)).toBe(0);
 
         await go(page, "library");
         await page.getByRole("button", { name: /^You see SFW/ }).click();
@@ -155,6 +166,44 @@ test("answering as the one who was asked changes who is played", async ({ page }
   await expect(page.getByRole("button", { name: /^Tam/ })).toHaveAttribute("aria-current", "true");
   await page.getByRole("radio", { name: "Leaves" }).first().check();
   await expect(page.getByText("Does not see what happens meanwhile.").first()).toBeVisible();
+});
+
+test("what the Scribe did is taken back and brought back by keyboard", async ({ page }) => {
+  await go(page, "scribe");
+  await page.getByRole("button", { name: /^Written down: Wren’s apron is off and 3 more/ }).focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("dialog", { name: "Written down just now" });
+  await panel.getByRole("button", { name: "Undo: Lore: The mill bridge" }).focus();
+  await page.keyboard.press("Enter");
+  const again = panel.getByRole("button", { name: "Bring back: Lore: The mill bridge" });
+  await expect(again).toBeFocused();
+  await expect(panel.getByText("Taken back. It is as it was before.")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("Added below your text, only in this story.")).toBeVisible();
+});
+
+test("the Scribe's changes stand by date, fifty at a time, and can be narrowed", async ({ page }) => {
+  await go(page, "scribe-history");
+  await page.getByRole("button", { name: "Everything the Scribe changed 66" }).click();
+  await expect(page.getByRole("region", { name: "Yesterday" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Undo: Lore: The ferry" })).toHaveCount(0);
+  await expect(page.locator("li time")).toHaveCount(50);
+  await page.getByRole("button", { name: "Show more" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("li time")).toHaveCount(66);
+  await expect(page.getByText("That is all of them.")).toBeFocused();
+  await page.getByRole("radio", { name: "Lore" }).check({ force: true });
+  await expect(page.locator("li time")).toHaveCount(23);
+});
+
+test("what the Scribe wasn't sure about can be answered or left, and the keyboard keeps its place", async ({ page }) => {
+  await go(page, "scribe-history");
+  await page.getByRole("button", { name: /^The Scribe wasn’t sure/ }).click();
+  await page.getByRole("article", { name: "Do these say the same thing?" }).getByRole("button", { name: "They are two things" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Nothing was changed/)).toBeFocused();
+  await page.getByRole("button", { name: "Leave them all as they are" }).click();
+  await expect(page.getByText("Nothing is open with the Scribe any more.")).toBeFocused();
 });
 
 test("a face shows only what that person knows", async ({ page }) => {
