@@ -237,6 +237,14 @@ export class Maps {
     return refused;
   }
 
+  /** Where people go when they have nothing else to do. One Undo takes it back. */
+  settle(homes: MapSettings["homes"]): void {
+    if (!this.canChange || !this.settings) return;
+    this.stroke = undefined;
+    this.history.add("map", { maps: new Map(), homes: this.settings.homes });
+    this.put(new Map(), homes);
+  }
+
   /** That stroke was none. */
   drop(stroke: string): void {
     if (this.stroke?.key === stroke && this.stroke.done) this.undo();

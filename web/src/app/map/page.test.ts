@@ -11,6 +11,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
 import { MapPage } from "./page.svelte";
+import { partedRecords } from "./testing";
 
 beforeAll(() => {
   initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
@@ -245,6 +246,46 @@ test("a mix is kept with the story's map, and can be forgotten", async () => {
   expect(page.sowing.mixes.some(({ own }) => own)).toBe(false);
 });
 
+/** The innkeeper says where she is heading, and then the two part. */
+async function parted(secret: boolean, after = 1) {
+  const { data, store } = pretendData();
+  const { records, story, self, other } = await partedRecords(secret, after);
+  await store.saveAll(records);
+  const page = new MapPage(data, story);
+  await page.open();
+  const named = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
+  const who = () => page.crowd.people.find((one) => one.id === other);
+  return { page, who, self, other, inn: named("The Lantern Inn"), pass: named("Greywether Pass") };
+}
+
+test("somebody walks where they said they would, and arrives", async () => {
+  const { page, who, inn, pass, self } = await parted(false);
+  expect(page.crowd.people.find(({ id }) => id === self)).toMatchObject({ self: true, place: inn });
+  expect(who()).toMatchObject({ said: true, place: inn, heading: { to: pass } });
+  const { done, path } = who()!.heading!;
+  expect(done).toBeGreaterThan(0);
+  expect(done).toBeLessThan(1);
+  expect(path!.length).toBeGreaterThan(1);
+  // While the map is changed nobody walks along an old way.
+  page.begin();
+  expect(who()!.heading).not.toHaveProperty("path");
+
+  const later = await parted(false, 12);
+  expect(later.who()).toMatchObject({ said: true, place: later.pass });
+  expect(later.who()).not.toHaveProperty("heading");
+});
+
+test("a secret walk shows only with everyone, and moves nobody otherwise", async () => {
+  const { page, who, inn } = await parted(true);
+  expect(who()).toMatchObject({ seen: "Day 1", place: inn });
+  expect(who()).not.toHaveProperty("heading");
+  await page.showEveryone(true);
+  expect(who()).toMatchObject({ revealed: true, heading: {} });
+  await page.showEveryone(false);
+  expect(who()).not.toHaveProperty("heading");
+});
+
 test("a map that was changed keeps the look that was guessed", async () => {
   const { page } = await open();
   const { guessed } = page;
@@ -256,6 +297,21 @@ test("a map that was changed keeps the look that was guessed", async () => {
   expect(from()).toBe(guessed);
   page.undo();
   expect(from()).toBe("");
+});
+
+test("somebody with a usual place goes there after a while, and Undo takes it back", async () => {
+  const { page, who, inn, pass, other } = await parted(false, 40);
+  expect(who()).toMatchObject({ place: pass });
+  expect(page.haunts).toEqual([pass, inn]);
+  page.setHome(other, inn);
+  expect(page.homes.get(other)).toBe(inn);
+  expect(who()).toMatchObject({ place: inn });
+  page.undo();
+  expect(page.homes.size).toBe(0);
+  expect(who()).toMatchObject({ place: pass });
+  page.setHome(other, inn);
+  await page.maps.flush();
+  await expect.poll(() => page.story.saved?.map.homes).toEqual([{ who: other, place: inn }]);
 });
 
 test("something of one's own is kept, put down and changed, and goes with one Undo each", async () => {
