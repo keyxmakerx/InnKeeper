@@ -9,7 +9,6 @@
   import Dialog from "../../ui/Dialog.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { typedOutOfCharacter } from "../../engine";
-  import { stream } from "../ai";
   import type { Models } from "../ai/mine.svelte";
   import type { Playing } from "../chat/playing.svelte";
   import { Suggesting } from "./suggesting.svelte";
@@ -33,7 +32,6 @@
         models: () => models.choices,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
-        stream,
       }),
   );
   onDestroy(() => suggesting.close());

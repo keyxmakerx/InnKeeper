@@ -108,6 +108,33 @@ test("what is covered says only that something is there", async () => {
   expect(searchIn(story, ["breaks"], { most: 9, nameOf: () => "", covered }).covered).toBe(false);
 });
 
+test("a story that has the words only where they are covered is not found among all", async () => {
+  const wren = [{ id: "sam", kind: "persona" }, { id: "wren", kind: "left" }] as SavedRoleplay["personas"];
+  const attic = {
+    story: { id: "attic", name: "The attic", newest: "m92", personas: wren },
+    messages: [
+      message("m90", null, "The lantern goes out.", { present: { known: ["wren"] }, stamp: stamp("Midnight") }),
+      message("m91", "m90", "I hide the violin.", { from: { persona: "wren" }, name: "Wren", present: { known: ["wren"] } }),
+      message("m92", "m91", "The lantern burns."),
+    ],
+  };
+  const { data } = await shelf([attic]);
+  expect(await all(data, "violin")).toMatchObject({ found: [], steps: [{ done: 1, partly: false }] });
+  expect(await searchOne(data, "attic", ["violin"])).toMatchObject({ hits: [], count: 0 });
+  const { found } = await all(data, "lantern");
+  expect(found).toMatchObject([{ id: "attic", count: 1, hits: [{ message: "m92" }] }]);
+  expect(JSON.stringify(found)).not.toMatch(/goes out|Midnight|Wren/);
+});
+
+test("whoever cannot go to another branch finds only what is on theirs", async () => {
+  const { data, store } = await shelf([inn]);
+  const story = await openStory(data, (store.items.get("inn") as { content: SavedRoleplay }).content);
+  const covered = ({ id }: SavedMessage) => id === "m4";
+  const found = searchIn(story, ["key"], { most: 9, nameOf: () => "", covered, onlyHere: true });
+  expect(found.hits.map(({ message }) => message)).toEqual(["m3", "m2", "m1"]);
+  expect(found).toMatchObject({ count: 3, covered: false });
+});
+
 test("what no longer opens is searched as it last was, and what is missing is told", async () => {
   const { data, store } = await shelf([inn]);
   const { content, ...rest } = store.items.get("m2") as { content: SavedMessage } & Record<string, unknown>;

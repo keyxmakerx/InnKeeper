@@ -204,7 +204,9 @@ export class StoryMemory {
         const { id } = piece;
         const name = pieces.has(id) ? story.nameOf({ character: id }) : piece.name;
         const other_names = piece.name === name ? [] : [piece.name];
-        return { id, name, other_names, importance: importanceOf(id) ?? piece.importance };
+        const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
+        const importance = importanceOf(id) ?? piece.importance;
+        return { id, name, other_names, importance, by_player };
       });
   }
 

@@ -2,6 +2,8 @@
   import Button from "../../../ui/Button.svelte";
   import Dialog from "../../../ui/Dialog.svelte";
   import Select from "../../../ui/Select.svelte";
+  import { toast } from "../../../ui/toasts.svelte";
+  import { ASKED } from "../../together/words";
   import type { Assistant } from "./assistant.svelte";
   import type { Editing } from "../editing.svelte";
 
@@ -12,6 +14,14 @@
   let picked = $state<string>();
   const choice = $derived(choices.find((one) => keyOf(one) === picked) ?? assistant.choice);
   const known = $derived(choice && page.allows(choice.ref.service));
+  /** Nobody can say yes for the others in the story. */
+  const waits = $derived(page.isShared && !known);
+
+  function use() {
+    if (!choice) return;
+    if (waits) toast(ASKED);
+    assistant.use(choice);
+  }
 </script>
 
 <Dialog
@@ -27,7 +37,7 @@
     />
     <p>
       <b>{choice.service}</b>
-      {known ? "may already read" : "will be able to read"}
+      {known ? "may already read" : waits ? "has to be agreed to by everybody in this story before it reads" : "will be able to read"}
       {page.story ? "this story and its chat." : "what you ask about here, until you leave this page."}
       {#if assistant.gets === "picture"}
         For a description it gets only what everyone may read about this. Your notes for no AI are
@@ -40,8 +50,8 @@
   {/if}
   {#snippet actions()}
     <Button onclick={() => assistant.close()}>Not now</Button>
-    <Button look="main" disabled={!choice} onclick={() => choice && assistant.use(choice)}>
-      {known ? "Use this one" : "Let it read"}
+    <Button look="main" disabled={!choice} onclick={use}>
+      {known ? "Use this one" : waits ? "Ask the others" : "Let it read"}
     </Button>
   {/snippet}
 </Dialog>

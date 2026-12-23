@@ -78,6 +78,7 @@ calls.
 | N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
+| T. Several people in one story (architecture section 11) | `web/src/app/together`. Its formats: A. `server/src/together`: C. What may leave the host's records: E | A, C, E, F, G |
 | S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
 | Q. Installing: backup command, guide, upgrade test, ready image, licences | `Dockerfile`, `compose.yaml`, `scripts/`, `.github/workflows/`, `docs/install.md`, `server/src/{backup,copies,locked,restore}.rs` | |
 | R. The scene director's container and its download step | `compose.director.yaml` | D |
@@ -142,8 +143,8 @@ container), and several personas in one story (E, G, F).
 Second version: subscribing to creators, suggested replies,
 chat search, saved messages, read aloud,
 full themes, ratings and comments in the library, a timeline of the story, a map
-of it that shows only what the persona knows, several people in one chat (both in
-architecture section 11), thinking templates, DreamJourney card import.
+of it that shows only what the persona knows (architecture section 11), thinking
+templates, DreamJourney card import.
 
 Third: slash commands, co-authors for lorebooks and scenes,
 changing backgrounds with music and a location

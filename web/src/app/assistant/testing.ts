@@ -70,6 +70,8 @@ export const modelsOf = (choices: Choice[]): Models => {
   const picked = new SvelteMap<"keeper", ModelRef | null>();
   return {
     choices,
+    services: [],
+    offered: [],
     get keeper() {
       return picked.get("keeper") ?? null;
     },

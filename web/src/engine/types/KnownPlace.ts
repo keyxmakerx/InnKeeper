@@ -14,4 +14,9 @@ near?: MapPlace | null,
 /**
  * They were there, and did not only hear of it.
  */
-been: boolean, };
+been: boolean, 
+/**
+ * More of it may show than its name and its spot. Not so for a spoiler that
+ * they have only heard of.
+ */
+open: boolean, };

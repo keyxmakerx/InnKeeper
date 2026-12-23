@@ -297,6 +297,25 @@ test("a persona can have outfits too", async () => {
   expect(inn.playing.failure).toBeUndefined();
 });
 
+test("in a shared story a player cannot write lines for somebody else", async () => {
+  const inn = await playInn();
+  const { story, who } = inn;
+  const osric = who.Osric.character;
+  const text = "Hello.\nMarta Quill: I take off my apron.";
+  const write = () => {
+    const known = [osric, who.Marta.character, story.saved!.playing];
+    const said = story.message({ from: { persona: osric }, name: "", text, present: { known } });
+    return story.save([said], (now) => ({
+      ...now,
+      personas: [...now.personas, { id: osric, kind: "player" as const }],
+      newest: said.id,
+    }));
+  };
+  await write();
+  await inn.playing.ledger.read();
+  expect(inn.read.join()).toContain("Hello. Marta Quill - I take off my apron.");
+});
+
 test("what is being typed stays when the story is saved meanwhile", async () => {
   const inn = await playInn();
   const { ledger, story } = inn.playing;

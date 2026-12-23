@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
 import { FIRST_FLOOR } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
@@ -7,6 +8,7 @@ import type { MapLooks } from "../../engine/types/MapLooks";
 import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
 import type { MapWhere } from "../../engine/types/MapWhere";
+import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
 import type { MapTheme } from "../../protocol/MapTheme";
@@ -15,12 +17,14 @@ import type { Piece } from "../../protocol/Piece";
 import { type Laid, ownOf, themeCalled } from "../../ui/ground";
 import { themeFor, themeOf } from "../../ui/map-themes";
 import type { Brush } from "../../ui/map";
+import { Pictures } from "../characters/pictures.svelte";
 import { emptyBook } from "../characters/records";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
 import { loose, placesOf, withOwn } from "./knowing";
 import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
+import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
 
 const plain = (name: string) => name.trim().split(/\s+/).join(" ");
 const same = (one: string, two: string) => plain(one).toLowerCase() === plain(two).toLowerCase();
@@ -34,6 +38,9 @@ const REFUSED: Record<MapRefusal, string> = {
 
 /** One of the many that a brush laid is a thing of its own only once somebody changes it. */
 export type Picked = MapItem | { laid: Laid };
+
+/** So many things of one's own are stored for a story. */
+const MOST_OWN = 60;
 
 /** What a new floor is called. */
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
@@ -58,6 +65,7 @@ export class MapPage {
     private readonly data: Data,
     id: string,
   ) {
+    this.pictures = new Pictures(data);
     this.story = new Story(data, id);
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
@@ -76,6 +84,7 @@ export class MapPage {
   }
 
   close(): void {
+    this.pictures.close();
     this.maps.close();
     this.story.close();
   }
@@ -345,7 +354,7 @@ export class MapPage {
     const kept = this.maps.saved(this.maps.first)?.brushes ?? [];
     const { theme } = this.ground;
     const from = themeCalled(theme.from);
-    return sowing(themeOf(from, ownOf(theme)), from, kept);
+    return sowing(themeOf(from, ownOf(theme)), from, kept, this.made, this.addresses);
   });
   /** A hidden place to which everything belongs that is painted now, so that it is as hidden. */
   belongs = $state.raw<MapPlace>();
@@ -418,6 +427,110 @@ export class MapPage {
 
   forgetMix(id: string): void {
     this.take([{ take_off_brush: id }]);
+  }
+
+  // Things of one's own
+
+  /** All that the user made for the maps of this story, wherever they stand. */
+  readonly made = $derived.by(() => this.maps.saved(this.maps.first)?.own ?? []);
+  private readonly pictures: Pictures;
+  private readonly pictured = $derived.by(() =>
+    this.made.flatMap(({ made }) => ("picture" in made ? made.picture : [])),
+  );
+  /** Where their pictures are, by the id of each, once it is there. */
+  readonly addresses = $derived.by(() =>
+    Object.fromEntries(
+      [...this.pictured, ...this.shownElsewhere].flatMap((id) => {
+        const src = this.pictures.get(id);
+        return src ? [[id, src]] : [];
+      }),
+    ),
+  );
+  loadPictures(): void {
+    for (const id of this.pictured) this.pictures.want(id);
+  }
+
+  /**
+   * Keeps something that the user made. If it was kept before, all that stand on the
+   * maps change with it. What is at `where` becomes one of these, "new" puts one down,
+   * and "sign" a sign with its picture.
+   */
+  keepOwn(own: MapOwnThing, where?: MapItem | "new" | "sign"): boolean {
+    if (!this.hasRoomFor(own)) return false;
+    const [item, more] = this.putting(own.id, where);
+    const isKept = this.take([{ own }, ...more]);
+    if (isKept && item) this.picked = item;
+    return isKept;
+  }
+  private hasRoomFor({ id }: MapOwnThing): boolean {
+    if (this.made.length < MOST_OWN || this.made.some((one) => one.id === id)) return true;
+    this.problem = `A story has room for ${MOST_OWN} things of your own. Take one away first.`;
+    return false;
+  }
+  /** What puts it there, and what is picked then. */
+  private putting(own: string, where?: MapItem | "new" | "sign"): [MapItem | undefined, MapStep[]] {
+    const [id, thing] = [crypto.randomUUID(), { own }];
+    const spot = { at: this.near, floor: this.floor };
+    if (!where) return [undefined, []];
+    if (where === "new") return [{ thing: id }, [{ thing: { id, thing, form: "", ...spot } }]];
+    if (where === "sign") {
+      const item = { marker: id };
+      return [item, [{ marker: { id, sign: "pin", ...spot } }, { look: { item, looks: { own } } }]];
+    }
+    // Its colour is one of those that the user chose now.
+    const looks = "marker" in where ? { own } : { thing, form: "", colour: "" };
+    return [where, [{ look: { item: where, looks } }]];
+  }
+
+  /** Those that stand on a map become plain marks. */
+  forgetOwn(id: string): void {
+    this.take([{ take_off_own: id }]);
+  }
+
+  /** A picture that the user made, as a sign for themselves. */
+  addOwnMarker(own: string): void {
+    const [item, steps] = this.putting(own, "sign");
+    if (this.take(steps)) this.picked = item;
+  }
+
+  // From the other stories
+
+  private found = $state.raw<readonly Theirs[]>([]);
+  private shownElsewhere = $state.raw<readonly string[]>([]);
+  /** The copies that were made here, by the id of what they are copies of. */
+  private readonly copies = new SvelteMap<string, string>();
+  /** What the user made for other stories and does not have in this one. */
+  readonly elsewhere = $derived.by(() => {
+    const isHere = ({ key }: Theirs) => this.made.some(({ id }) => id === this.copies.get(key));
+    return newHere(this.found, this.made).filter((one) => !isHere(one));
+  });
+
+  /** When the stories cannot be read just now, there is nothing to offer. */
+  async lookElsewhere(): Promise<void> {
+    this.found = await madeElsewhere(this.data, this.story.id).catch(() => []);
+  }
+  /** Fetches the pictures of those that show. */
+  showElsewhere(theirs: readonly Theirs[]): void {
+    const shown = theirs.flatMap(({ own: { made } }) => ("picture" in made ? made.picture : []));
+    this.shownElsewhere = shown;
+    for (const id of shown) this.pictures.want(id);
+  }
+
+  /** Puts a copy of it on this map, or a sign with its picture. */
+  async copyFrom({ key, own }: Theirs, where: "new" | "sign"): Promise<void> {
+    if (!this.hasRoomFor(own)) return;
+    try {
+      const copies = await copied([own], {
+        there: this.made,
+        load: (picture) => this.data.loadPicture(picture),
+        keep: (bytes) => this.maps.savePicture(this.maps.first, bytes),
+      });
+      const copy = copies.get(own.id)!;
+      if (this.keepOwn(copy, where)) this.copies.set(key, copy.id);
+    } catch {
+      if (this.maps.isClosed()) return;
+      this.problem = "The picture could not be copied. Look whether you are connected, and try again.";
+    }
   }
 
   /** What is picked, and what has to happen first in the same step of Undo. */
