@@ -5,67 +5,18 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
-import { decide, makePicture, type Readers, speak } from "../ai";
-import { Playing } from "../chat/playing.svelte";
+import { decide, makePicture, type Readers } from "../ai";
 import { Story } from "../chat/story.svelte";
-import type { Answer } from "../chat/testing";
-import type { Data } from "../data";
-import { Conductor } from "./conduct.svelte";
 import type { HostBook } from "./book";
 import { gate } from "./gate";
-import type { HostRoom } from "./room.svelte";
-import { HostTable, PlayerTable } from "./table.svelte";
-import { openInn } from "./testing";
+import { closeAll, later, sit } from "./testing.svelte";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
   initSync({ module: readFileSync(file) });
 });
 
-const open: (() => void)[] = [];
-afterEach(() => {
-  for (const close of open.splice(0)) close();
-});
-
-/** The host's playing screen, with Tom at the table. */
-async function sit(answers: Answer[] = [], before?: Parameters<typeof openInn>[1]) {
-  const inn = await openInn(answers, before);
-  const tom = await inn.join("Tom");
-  const { shared, server, store, desk, book } = inn;
-  const table = new HostTable(shared, server.as("host"), store, desk, book);
-  void table.follow();
-  const toms = new PlayerTable(tom.shared, tom.server, tom.store, tom.book);
-  void toms.follow();
-  let conductor!: Conductor;
-  const playing = new Playing({ ...inn.options, isShared: () => true, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture, speak }) });
-  const room = { role: "host", server: server.as("host"), shared, desk, store, book, table, close: () => {} } satisfies HostRoom;
-  const stop = $effect.root(() => void (conductor = new Conductor(room, playing)));
-  open.push(() => {
-    conductor.close();
-    stop();
-    playing.close();
-    table.close();
-    toms.close();
-  });
-  await playing.open();
-  await vi.waitFor(() => expect(table.plays && table.people[0]?.persona).toBeTruthy());
-  /** Tom writes, as his screen does. */
-  const says = async (text: string, aside = false) => {
-    const story = new Story(tom.store as unknown as Data, tom.store.id);
-    await story.open();
-    // He answers what he has read. Otherwise the two would cross, and the reply come last.
-    const last = (one: Story) => one.branch.at(-1)?.text;
-    await vi.waitFor(() => expect(last(story)).toBe(last(playing.story)), { timeout: 4000 });
-    const about = { from: { persona: story.saved!.playing }, name: "Tom", text };
-    const message = story.message({ ...about, out_of_character: aside ? { reader: "everyone", standing: false } : null });
-    await story.save([message], (now) => ({ ...now, newest: message.id }));
-    story.close();
-  };
-  const isRead = (text: string) =>
-    vi.waitFor(() => expect(playing.story.branch.map((one) => one.text).join("\n")).toContain(text), { timeout: 4000 });
-  const pause = (ms = 400) => new Promise((done) => setTimeout(done, ms));
-  return { inn, tom, table, toms, conductor, playing, says, isRead, pause };
-}
+afterEach(closeAll);
 
 test("the characters answer somebody else by themselves, once", async () => {
   const { inn, says, isRead, pause } = await sit(["“Come in,” says Marta. [Next: Sam]"]);
@@ -78,6 +29,22 @@ test("the characters answer somebody else by themselves, once", async () => {
   await pause();
   expect(inn.asked).toHaveLength(1);
 });
+
+test("what comes in while a reply is being written is answered after it", async () => {
+  let finish!: (words: string) => void;
+  const waits = new Promise<string>((done) => (finish = done));
+  const { inn, says, isRead, pause, playing } = await sit([{ waits }, "“And?” [Next: Tom]"]);
+  await says("Good evening.");
+  await vi.waitFor(() => expect(inn.asked).toHaveLength(1), { timeout: 4000 });
+  await says("A room, please.");
+  await isRead("A room, please.");
+  finish("“Evening.” [Next: Tom]");
+  await vi.waitFor(() => expect(inn.asked).toHaveLength(2), { timeout: 9000 });
+  await vi.waitFor(() => expect(playing.stretch).toBeUndefined(), { timeout: 4000 });
+  expect(playing.story.branch.slice(-4).map(({ text }) => text)).toEqual(["Good evening.", "A room, please.", "“Evening.”", "“And?”"]);
+  await pause();
+  expect(inn.asked).toHaveLength(2);
+}, 20_000);
 
 test("they wait while somebody writes, and what is asked out of character waits for the host", async () => {
   const { inn, tom, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Sam]"]);
@@ -240,7 +207,7 @@ test("what somebody else writes sets off an event before it is answered, once", 
 
 test("what was deleted before its turn came holds up nobody", async () => {
   const { inn, says, isRead } = await sit(["“Yes?” [Next: Sam]"]);
-  inn.store.arrived = [crypto.randomUUID()];
+  inn.store.arrived = [{ id: crypto.randomUUID(), left: [] }];
   await says("Marta?");
   await isRead("Yes?");
   expect(inn.store.arrived).toEqual([]);
@@ -294,7 +261,7 @@ test("whoever is where the scene goes comes in only once the host says so", asyn
 test("the chat and the page of its map do not save over each other", async () => {
   const { inn, playing } = await sit();
   const map = new Story(inn.data, playing.story.id);
-  open.push(() => map.close());
+  later(() => map.close());
   await map.open();
   const talks = Array.from({ length: 6 }, (_, at) => [
     playing.story.save([], (now) => ({ ...now, talk: { ...now.talk, limit: 10 + at } })),

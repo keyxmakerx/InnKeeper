@@ -20,8 +20,8 @@ stop: Array<string>,
  */
 tokens: number, 
 /**
- * Position in the branch of the oldest message included. None if there
- * are no messages yet.
+ * Position in the branch of the oldest message included, or 0 as long as every
+ * message that the speaker heard fits. None if there are no messages yet.
  */
 first_line: number | null, lore: Array<ActiveEntry>, 
 /**

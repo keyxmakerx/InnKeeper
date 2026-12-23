@@ -1,4 +1,4 @@
-import { asGroup, groupsAt, stampOf } from "../../engine";
+import { asGroup, groupsAt } from "../../engine";
 import {
   emptyMessage,
   openMessage,
@@ -38,9 +38,10 @@ import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
-import { groupThatHeard, isCovered, peopleIn } from "./groups";
+import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
 import { calledIn, type Moment } from "./scene";
+import { isStampHere, stampAmong } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
@@ -676,27 +677,14 @@ export class Story {
   get stamp(): Stamp | undefined {
     const { saved } = this;
     if (!saved) return undefined;
-    if (saved.elsewhere.length) return this.stampAmong(this.heardHere, this.branch, null);
+    if (saved.elsewhere.length) return stampAmong(saved, this.heardHere, this.branch, null);
     return this.branch.findLast(isStampHere(saved))?.stamp?.stamp;
   }
 
   /** The time and place that hold in a group after the message `newest`. */
   stampIn(group: string | null, newest = this.branch.at(-1)?.id ?? null): Stamp | undefined {
     const moment = this.moment(newest, undefined, group);
-    return moment && this.stampAmong(moment.branch, moment.whole, group);
-  }
-
-  /** Of what a group heard. A persona who has just come in has heard nothing yet, and
-   * is where those are who are with them. */
-  private stampAmong(
-    heard: readonly SavedMessage[],
-    whole: readonly SavedMessage[],
-    group: string | null,
-  ): Stamp | undefined {
-    const here = this.saved ? peopleIn(this.saved, group) : [];
-    const byOthers = () =>
-      whole.filter(({ present }) => present !== "unknown" && present.known.some((one) => here.includes(one)));
-    return stampOf([...heard]) ?? stampOf(byOthers()) ?? undefined;
+    return moment && stampAmong(this.saved!, moment.branch, moment.whole, group);
   }
 
   /** Brings someone into the scene. They know nothing of what was said before. */
@@ -743,10 +731,16 @@ export class Story {
     return this.tree.versions(message);
   }
 
+  /** The message that a correction of the time and place goes on. A persona who has just
+   * come to another group has none yet. */
+  get stampable(): SavedMessage | undefined {
+    return this.heardHere.findLast((one) => !one.out_of_character && !this.isUnheard(one));
+  }
+
   /** The user's own correction, which no AI changes. It holds from the newest
    * message on. */
   async correctStamp(stamp: Stamp): Promise<void> {
-    const last = this.heardHere.findLast((one) => !one.out_of_character && !this.isUnheard(one));
+    const last = this.stampable;
     if (last) await this.alter(last.id, (now) => ({ ...now, stamp: { stamp, by_hand: true } }));
   }
 
@@ -1033,13 +1027,6 @@ function asOf(now: SavedRoleplay, messages: SavedMessage[]): SavedRoleplay {
   // Only a persona can be somewhere else than the others.
   if (now.may_split && now.personas.length > 1) return groupsAt(now, messages);
   return onStage(now, messages.findLast((message) => !isDeleted(message))?.present);
-}
-
-/** Whether it says where those are whom the user plays. A message can have gone
- * somewhere without them. */
-function isStampHere(saved: SavedRoleplay): (message: SavedMessage) => boolean {
-  const covered = isCovered(saved);
-  return (message) => message.stamp !== null && !covered(message);
 }
 
 /** The branch without where others have gone since. An AI would think that this is

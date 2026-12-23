@@ -944,8 +944,9 @@ background, or off. Shown is the default **[default]**.
   the message where it changed. Automatic memory notes the stamp of the messages
   it summarises.
 - It is AI text that comes back in every later prompt, so it is untrusted: one
-  line of up to 60 characters each, no invisible characters, shown as plain
-  text, and placed with the story, never with the instructions.
+  line each, up to 60 characters for the time and as many as a name for the
+  place, no invisible characters, shown as plain text, and placed with the
+  story, never with the instructions.
 - Everyone on stage is given the story's latest stamp, also someone who has just
   walked in, because they can see where they are. That includes a place the user
   types, and the field says so. Someone off stage is given the stamp of the

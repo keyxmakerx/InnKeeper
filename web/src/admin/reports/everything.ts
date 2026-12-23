@@ -55,9 +55,9 @@ export function linesOf(content: unknown, title: string): Line[] {
     else {
       const keys = Object.keys(value!);
       open.push({ label, depth, known, key, keys, values: Object.values(value!), at: 0 });
-      // The names were written by somebody too.
-      const empty = keys.filter((key) => isEmpty((value as Record<string, unknown>)[key]));
-      if (empty.length) say(depth + 1, "Left empty", empty.map(words).join(", "), empty.every((key) => FIELDS.has(key)));
+      // The names that are not ours were written by somebody too.
+      const empty = keys.filter((key) => !FIELDS.has(key) && isEmpty((value as Record<string, unknown>)[key]));
+      if (empty.length) say(depth + 1, "Left empty", empty.map(words).join(", "));
     }
   };
 

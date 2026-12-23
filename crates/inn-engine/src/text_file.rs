@@ -3,10 +3,14 @@
 //! Only what stands in the story as one reads it goes in. The AI's thinking, the
 //! Ledger, memory, secrets, instructions and services never do.
 
+use std::collections::HashMap;
+
 use inn_protocol::{SavedMessage, SavedRoleplay, Speaker, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::story::stamps_held;
 
 /// What goes into the file beside the story itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -32,6 +36,9 @@ pub fn story_as_text(
     let mut messages = String::new();
     let mut people: Vec<String> = Vec::new();
     let mut was_covered = false;
+    // Once the group was in several places, going back to one of them says so too.
+    let held: HashMap<_, _> = stamps_held(roleplay, branch).into_iter().collect();
+    let mut written = String::new();
     for message in branch.iter().filter(|message| goes_in(message, choice)) {
         if covered.contains(&message.id) {
             if !was_covered {
@@ -42,18 +49,22 @@ pub fn story_as_text(
         }
         was_covered = false;
 
-        let stamp = message.stamp.as_ref().map(|stamp| &stamp.stamp);
+        let stamp = match held.is_empty() {
+            true => message.stamp.as_ref().map(|stamp| &stamp.stamp),
+            false => held.get(&message.id),
+        };
         if let Some(stamp) = stamp.filter(|_| roleplay.stamps == Stamps::Shown) {
             let parts = [&stamp.time, &stamp.place].map(|part| one_line(part.expose(), markdown));
             let line = parts.into_iter().filter(|part| !part.is_empty());
             let line = line.collect::<Vec<_>>().join(", ");
-            if !line.is_empty() {
+            if !line.is_empty() && (held.is_empty() || line != written) {
                 messages.push_str("\n\n");
                 messages.push_str(&if markdown {
                     format!("*{line}*")
                 } else {
                     format!("[{line}]")
                 });
+                written = line;
             }
         }
 
@@ -272,6 +283,116 @@ mod tests {
             assert!(!text.contains(word), "{word}");
         }
         assert_eq!(text.matches("covered for you").count(), 1);
+    }
+
+    /// Sam goes to the pass, and Lena stays at the inn.
+    fn in_two_places() -> (SavedRoleplay, Vec<SavedMessage>) {
+        let (sam, lena, marta, osric) = (id(2), id(4), id(3), id(5));
+        let story = roleplay(json!({
+            "may_split": true,
+            "personas": [{ "id": sam, "kind": "persona" }, { "id": lena, "kind": "persona" }],
+        }));
+        let at = |place: &str| json!({ "stamp": { "time": "Evening", "place": place } });
+        let said = |number, who: Uuid, name, text, present: &[Uuid], place: Option<&str>| {
+            let from = match who == sam || who == lena {
+                true => json!({ "persona": who }),
+                false => json!({ "character": who }),
+            };
+            let more = json!({ "present": { "known": present }, "stamp": place.map(at) });
+            message(number, from, name, text, more)
+        };
+        let branch = vec![
+            said(
+                10,
+                marta,
+                "Marta",
+                "Soup?",
+                &[sam, lena, marta, osric],
+                Some("The inn"),
+            ),
+            said(11, sam, "Sam", "I go up.", &[sam, osric], Some("The pass")),
+            said(12, osric, "Osric", "Cold here.", &[sam, osric], None),
+            said(
+                13,
+                lena,
+                "Lena",
+                "Where is he?",
+                &[lena, marta],
+                Some("The inn"),
+            ),
+            said(14, marta, "Marta", "Gone up.", &[lena, marta], None),
+            said(15, sam, "Sam", "Look, the beacon.", &[sam, osric], None),
+            said(16, osric, "Osric", "I see it.", &[sam, osric], None),
+            said(17, lena, "Lena", "More soup.", &[lena, marta], None),
+        ];
+        (story, branch)
+    }
+
+    #[test]
+    fn after_a_split_each_part_says_where_it_was() {
+        let (story, branch) = in_two_places();
+        let text = story_as_text(&story, &branch, &[], ALL);
+        let (inn, pass) = ("[Evening, The inn]", "[Evening, The pass]");
+        let told = [
+            inn,
+            "Soup?",
+            pass,
+            "I go up.",
+            "Cold here.",
+            inn,
+            "Where is he?",
+            "Gone up.",
+            pass,
+            "Look, the beacon.",
+            "I see it.",
+            inn,
+            "More soup.",
+        ];
+        let mut rest = text.as_str();
+        for one in told {
+            let (_, after) = rest
+                .split_once(one)
+                .unwrap_or_else(|| panic!("{one}: {text}"));
+            rest = after;
+        }
+        assert_eq!(text.matches('[').count(), 5);
+
+        // What is covered names no place, and what follows it does.
+        let covered = [id(11), id(12), id(15), id(16)];
+        let text = story_as_text(&story, &branch, &covered, ALL);
+        assert!(!text.contains("The pass"), "{text}");
+        assert_eq!(text.matches(inn).count(), 1);
+
+        let mut story = story;
+        for stamps in [Stamps::Background, Stamps::Off] {
+            story.stamps = stamps;
+            assert!(!story_as_text(&story, &branch, &[], ALL).contains('['));
+        }
+    }
+
+    /// Each stamp stands where it is, also one that says the same again, whether the
+    /// group may split up or not.
+    #[test]
+    fn a_story_that_never_split_comes_out_as_it_always_did() {
+        let (story, mut branch) = in_two_places();
+        let all = branch[0].present.clone();
+        for message in &mut branch {
+            message.present = all.clone();
+        }
+        let expected = "The lantern inn\n\nWith Marta, Sam, Osric, Lena\n\n[Evening, The inn]\n\n\
+                        Marta:\nSoup?\n\n[Evening, The pass]\n\nSam:\nI go up.\n\nOsric:\nCold \
+                        here.\n\n[Evening, The inn]\n\nLena:\nWhere is he?\n\nMarta:\nGone \
+                        up.\n\nSam:\nLook, the beacon.\n\nOsric:\nI see it.\n\nLena:\nMore \
+                        soup.\n";
+        assert_eq!(story_as_text(&story, &branch, &[], ALL), expected);
+        branch[4].stamp = branch[3].stamp.clone();
+        let twice = expected.replace("Marta:\nGone", "[Evening, The inn]\n\nMarta:\nGone");
+        assert_eq!(story_as_text(&story, &branch, &[], ALL), twice);
+        let still = SavedRoleplay {
+            may_split: false,
+            ..story
+        };
+        assert_eq!(story_as_text(&still, &branch, &[], ALL), twice);
     }
 
     #[test]

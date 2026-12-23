@@ -1,6 +1,7 @@
-import { mapIds, mapsHere, sharedMaps, whereabouts } from "../../engine/map";
+import { mapIds, mapsHere, sharedMaps, storyMap, whereabouts } from "../../engine/map";
 import { openMap, SavedError } from "../../engine/saved";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
+import type { MapSent } from "../../engine/types/MapSent";
 import type { Same } from "../../engine/types/Same";
 import type { SharedMaps } from "../../engine/types/SharedMaps";
 import type { StoryBook } from "../../engine/types/StoryBook";
@@ -12,6 +13,8 @@ import type { StoryMap } from "../../protocol/StoryMap";
 import type { Marked } from "../characters/drafted";
 import { shelfOf } from "../chat/sources";
 import type { Change, Data } from "../data";
+
+const PIECE = "piece:";
 
 /** What people are called in a shared story, and all else of the host's. */
 type NameFor = (own: string) => Promise<string>;
@@ -62,6 +65,13 @@ interface Kept {
   piece: Piece;
 }
 
+interface Asked {
+  /** All that it was made from. */
+  from: readonly unknown[];
+  pieces: readonly Kept[];
+  ask: () => Promise<{ question: MapQuestion; what: MapSent }>;
+}
+
 /** What the others get of the host's maps. */
 export class MapsOut {
   /** The newest that was worked out, by the oldest key of those who get it. */
@@ -99,8 +109,39 @@ export class MapsOut {
 
   /** Goes through the whole story, but only if something in it is different. */
   async of(going: Going): Promise<Out | undefined> {
-    const { since, story, books, same, messages, told, sent, people, ids, unseen, personas, names, shared } = going;
-    if (!story.map.on) return void this.now.clear();
+    if (!going.story.map.on) return void this.now.clear();
+    const { since, shared } = going;
+    const { from, pieces, ask } = await this.asked(going);
+    const before = this.now.get(since);
+    if (before?.from.length === from.length && from.every((one, at) => one === before.from[at])) return before.out;
+    const { question, what } = await ask();
+    const theirs = sharedMaps(question, what, shared);
+    const gone = new Set(theirs.places.map(({ of }) => of));
+    const out: Out = {
+      maps: theirs,
+      where: question.settings.everyone ? whereabouts(question, what) : undefined,
+      pieces: pieces.filter(({ piece }) => gone.has(piece.id)),
+    };
+    this.now.set(since, { from, out });
+    return out;
+  }
+
+  /** The names of the places that this one of the personas has heard of, by the ids on
+   * the players' maps. */
+  async knownTo(persona: string, going: Going): Promise<Record<string, string>> {
+    const { question, what } = await (await this.asked(going)).ask();
+    const sent = new Set(what.messages);
+    const { places } = storyMap({ ...question, persona, messages: question.messages.filter(({ id }) => sent.has(id)) });
+    const known: Record<string, string> = {};
+    for (const { id, name, known: how } of places) {
+      const shared = id.startsWith(PIECE) ? question.shared_ids?.[id.slice(PIECE.length)] : undefined;
+      if (shared && (how === "named" || how === "visited")) known[shared] = name;
+    }
+    return known;
+  }
+
+  private async asked(going: Going): Promise<Asked> {
+    const { story, books, same, messages, told, sent, people, ids, unseen, personas, names } = going;
     const maps = (this.maps ??= await this.stored(story.id));
     const shelf = shelfOf(story, people);
     for (const book of this.lore.keys()) if (!shelf.has(book)) this.lore.delete(book);
@@ -114,40 +155,31 @@ export class MapsOut {
     const { map: settings, ledger, playing, stamps } = story;
     const small = JSON.stringify([settings, ledger, playing, stamps, called, unseen, personas, ids, same, books && pieces]);
     const from = [small, maps, ...(books ? [] : pieces), null, ...messages, null, ...sent];
-    const before = this.now.get(since);
-    if (before?.from.length === from.length && from.every((one, at) => one === before.from[at])) return before.out;
-
-    const shared_ids: Record<string, string> = { ...ids };
-    for (const { id } of sent) shared_ids[id] = names.get(id)!;
-    const [all, homes] = mapsHere([...maps], settings.homes, same);
-    for (const id of mapIds(story.id, all)) shared_ids[id] = await this.nameFor(`map/${id}`);
-    for (const { piece } of pieces) {
-      shared_ids[piece.id] = await this.nameFor(`place/${piece.id}`);
-      if (piece.picture) shared_ids[piece.picture] = await this.nameFor(`picture/${piece.picture}`);
-    }
-    const question: MapQuestion = {
-      story: story.id,
-      persona: playing,
-      settings: { ...settings, homes },
-      maps: all,
-      people: called,
-      pieces: pieces.map(({ piece }) => piece),
-      // No `former_names`: that two names are one place is for the host to tell.
-      messages: [...told],
-      ledger,
-      shared_ids,
-      shared_seed: await seedOf(this.nameFor),
+    const ask = async () => {
+      const shared_ids: Record<string, string> = { ...ids };
+      for (const { id } of sent) shared_ids[id] = names.get(id)!;
+      const [all, homes] = mapsHere([...maps], settings.homes, same);
+      for (const id of mapIds(story.id, all)) shared_ids[id] = await this.nameFor(`map/${id}`);
+      for (const { piece } of pieces) {
+        shared_ids[piece.id] = await this.nameFor(`place/${piece.id}`);
+        if (piece.picture) shared_ids[piece.picture] = await this.nameFor(`picture/${piece.picture}`);
+      }
+      const question: MapQuestion = {
+        story: story.id,
+        persona: playing,
+        settings: { ...settings, homes },
+        maps: all,
+        people: called,
+        pieces: pieces.map(({ piece }) => piece),
+        // No `former_names`: that two names are one place is for the host to tell.
+        messages: [...told],
+        ledger,
+        shared_ids,
+        shared_seed: await seedOf(this.nameFor),
+      };
+      return { question, what: { personas, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown" } };
     };
-    const what = { personas, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown" };
-    const theirs = sharedMaps(question, what, shared);
-    const gone = new Set(theirs.places.map(({ of }) => of));
-    const out: Out = {
-      maps: theirs,
-      where: settings.everyone ? whereabouts(question, what) : undefined,
-      pieces: pieces.filter(({ piece }) => gone.has(piece.id)),
-    };
-    this.now.set(since, { from, out });
-    return out;
+    return { from, pieces, ask };
   }
 
   /** One that does not open stays with the host. */

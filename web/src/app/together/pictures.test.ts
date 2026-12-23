@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
-import type { Data } from "../data";
+import { ApiError, type Data } from "../data";
+import { Story } from "../chat/story.svelte";
 import { type Guest, openInn } from "./testing";
 
 beforeAll(() => {
@@ -114,4 +115,44 @@ test("one that broke off on its way is sent again", async () => {
   await tom.shared.pull();
   expect(await shows(tom, (await pieceOf(tom.store, "Marta Quill", tom.store.id)).picture)).toBe("Marta Quill");
   expect(inn.record.pictures.size).toBe(1);
+});
+
+test("a portrait that does not arrive keeps nobody's messages away, and comes later", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const inn = await openInn();
+    const get = inn.shared.getPicture.bind(inn.shared);
+    let end!: () => void;
+    const tries = vi.spyOn(inn.shared, "getPicture");
+    tries.mockImplementationOnce(() => new Promise((_, fail) => (end = () => fail(new ApiError("offline")))));
+    const tom = await inn.join("Tom", "from the beginning", bytes("Tom"));
+    await meet(inn);
+    const toms = () => inn.book.now.people[0]!.persona!;
+    expect(toms().picture).toBeNull();
+
+    await tom.shared.pull();
+    const story = new Story(tom.store as unknown as Data, tom.store.id);
+    await story.open();
+    const message = story.message({ from: { persona: story.saved!.playing }, name: "Tom", text: "Tom knocks." });
+    await story.save([message], (now) => ({ ...now, newest: message.id }));
+    story.close();
+    await meet(inn);
+    const newest = await inn.data.list<SavedMessage>("message", inn.own.id);
+    expect(newest.some((one) => one.state === "open" && one.content.text === "Tom knocks.")).toBe(true);
+
+    end();
+    await meet(inn);
+    expect(tries).toHaveBeenCalledTimes(1);
+    tries.mockImplementation(get);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      await meet(inn);
+      expect(toms().picture).not.toBeNull();
+    });
+    expect(tries).toHaveBeenCalledTimes(2);
+    expect(text(inn.pictures.get(toms().picture!)!)).toBe("Tom");
+  } finally {
+    vi.useRealTimers();
+  }
 });

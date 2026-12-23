@@ -23,8 +23,8 @@ pub struct StoryLimits {
     pub point: u32,
     /// A trigger word or a tag.
     pub word: u32,
-    /// Each half of a time and place.
-    pub stamp: u32,
+    /// The time of a time and place. The place may be as long as the name of one.
+    pub time: u32,
 
     pub tags: u32,
     pub sections: u32,
@@ -70,7 +70,7 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     text: 100_000,
     point: 2_000,
     word: 500,
-    stamp: 60,
+    time: 60,
 
     tags: 100,
     sections: 100,
@@ -257,11 +257,14 @@ impl Meter {
 
     pub fn stamp(&mut self, stamp: Option<&Stamp>) -> Checked {
         let part = StoryPart::Stamp;
-        for text in stamp.into_iter().flat_map(|s| [&s.time, &s.place]) {
+        let Some(Stamp { time, place }) = stamp else {
+            return Ok(());
+        };
+        for (text, most) in [(time, STORY_LIMITS.time), (place, STORY_LIMITS.name)] {
             if text.expose().contains(['\n', '\r']) {
                 return Err(StoryProblem::NotOneLine { part });
             }
-            self.text(part, text, STORY_LIMITS.stamp)?;
+            self.text(part, text, most)?;
         }
         Ok(())
     }

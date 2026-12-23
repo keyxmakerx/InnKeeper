@@ -821,7 +821,13 @@ pub fn take_going(
     ids: &Ids,
 ) -> Option<Went> {
     let place = match &going.to {
-        Destination::Place(id) => known.get(id)?.clone(),
+        // An imported name can go over two lines, which a stamp cannot.
+        Destination::Place(id) => match known.get(id)?.expose() {
+            name if name.contains(['\n', '\r']) => {
+                name.split_whitespace().collect::<Vec<_>>().join(" ").into()
+            }
+            name => name.clone().into(),
+        },
         // It comes to stand in the time and place that every AI reads.
         Destination::Named(name) => match crate::players::plain_name(name.expose()) {
             name if seen(&name.clone().into()).expose().trim().is_empty() => return None,

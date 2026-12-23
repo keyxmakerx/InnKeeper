@@ -494,19 +494,31 @@ fn numbers_that_can_cost_money_have_limits() {
 #[test]
 fn a_time_and_place_are_one_short_line_each() {
     let part = StoryPart::Stamp;
-    for (value, problem) in [
-        ("a\nb".to_owned(), StoryProblem::NotOneLine { part }),
-        ("a".repeat(61), StoryProblem::TooLong { part, most: 60 }),
+    let of = |time: &str, place: &str| {
+        Some(Stamp {
+            time: text(time),
+            place: text(place),
+        })
+    };
+    let too_long = |most| Err(StoryProblem::TooLong { part, most });
+    let not_one_line = Err(StoryProblem::NotOneLine { part });
+    // Somebody can go to any place that has a name.
+    for (stamp, result) in [
+        (of(&"a".repeat(60), &"\u{3042}".repeat(200)), Ok(())),
+        (of("a\nb", ""), not_one_line),
+        (of("", "a\nb"), not_one_line),
+        (of(&"a".repeat(61), ""), too_long(60)),
+        (of("", &"a".repeat(201)), too_long(200)),
     ] {
         let mut private = piece();
-        private.voice.as_mut().unwrap().openings[0].stamp = stamp(&value);
-        assert_eq!(private.check(), Err(problem));
+        private.voice.as_mut().unwrap().openings[0].stamp = stamp.clone();
+        assert_eq!(private.check(), result);
         let mut private = scene();
-        private.openings[0].stamp = stamp(&value);
-        assert_eq!(private.check(), Err(problem));
+        private.openings[0].stamp = stamp.clone();
+        assert_eq!(private.check(), result);
         let mut public = public_scene();
-        scene_of(&mut public).openings[0].stamp = stamp(&value);
-        assert_eq!(public.check(true, 2), Err(problem));
+        scene_of(&mut public).openings[0].stamp = stamp;
+        assert_eq!(public.check(true, 2), result);
     }
 }
 

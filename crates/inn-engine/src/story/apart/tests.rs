@@ -148,6 +148,12 @@ fn going_back_finds_the_groups() {
     assert!(stage(&tom).contains(&SAM) && stage(&tom).contains(&WREN));
     let ada = groups_at(&now, &[message(60, &[ADA, TEODOR])]);
     assert_eq!(stage(&ada), [TEODOR, ADA, SAM]);
+    // Somebody whom another person played until they left counts as they did before.
+    let mut left = now.clone();
+    left.personas[2].kind = PersonaKind::Left;
+    let tom = groups_at(&left, &[message(60, &[TOM, TEODOR])]);
+    assert_eq!(elsewhere(&tom), [(60, vec![TEODOR, TOM])]);
+    assert!(stage(&tom).contains(&SAM) && !stage(&tom).contains(&TOM));
     // Nobody knows who was there.
     let mut unknown = branch.clone();
     unknown[5].present = Present::Unknown;
@@ -166,6 +172,23 @@ fn whoever_is_elsewhere_is_not_here_whatever_the_cast_says() {
     assert_eq!(stage(&here), [WREN, LENA, ADA, SAM]);
     let there = as_group(&apart, &[], Some(id(40))).unwrap().roleplay;
     assert_eq!(stage(&there), [TEODOR, TOM]);
+}
+
+#[test]
+fn a_group_is_told_from_the_side_of_the_users_own() {
+    let mut story = split(&story(), &[TOM, LENA, ADA].map(id), id(40));
+    // In this order: one whom another plays, one who has left, and the user's own.
+    story.personas.reverse();
+    story.personas[1].kind = PersonaKind::Left;
+    let told = |story: &SavedRoleplay| {
+        let view = as_group(story, &[], Some(id(40))).unwrap();
+        (view.roleplay.playing, view.user)
+    };
+    assert_eq!(told(&story), (id(ADA), None));
+    let without = split(&story, &[id(ADA)], id(41));
+    assert_eq!(told(&without), (id(TOM), None));
+    let without = split(&without, &[id(TOM)], id(42));
+    assert_eq!(told(&without), (id(LENA), Some(id(SAM))));
 }
 
 #[test]

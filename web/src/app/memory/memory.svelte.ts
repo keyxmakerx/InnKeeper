@@ -474,6 +474,8 @@ export class StoryMemory {
       if (this.isClosed || this.options.busy?.()) return;
       const run = this.fresh.shift()!;
       await bringLoreUpToDate(story, run, () => this.shown(), (...asked) => this.stillRight(...asked));
+      // The group parted on the way.
+      if (!mayCompare(story)) this.fresh.unshift(run);
     }
     if (this.isClosed || !story.saved?.memory.on) return;
     await shortenOne(story, this.notShorter, async ({ instructions, text, most_tokens }) => {

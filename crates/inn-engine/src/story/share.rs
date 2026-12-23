@@ -392,8 +392,8 @@ impl Sharer<'_> {
             stamp: stamp
                 .as_ref()
                 .map(|MessageStamp { stamp, by_hand: _ }| Stamp {
-                    time: self.words(&stamp.time, STORY_LIMITS.stamp),
-                    place: self.words(&stamp.place, STORY_LIMITS.stamp),
+                    time: self.words(&stamp.time, STORY_LIMITS.time),
+                    place: self.words(&stamp.place, STORY_LIMITS.name),
                 }),
         })
     }
@@ -615,8 +615,8 @@ fn copy_play(
                 present,
                 stamp: stamp.as_ref().map(|Stamp { time, place }| MessageStamp {
                     stamp: Stamp {
-                        time: short(time, STORY_LIMITS.stamp),
-                        place: short(place, STORY_LIMITS.stamp),
+                        time: short(time, STORY_LIMITS.time),
+                        place: short(place, STORY_LIMITS.name),
                     },
                     by_hand: false,
                 }),

@@ -3,20 +3,24 @@
 
 use inn_protocol::text::is_line;
 use inn_protocol::{STORY_LIMITS, Stamp};
-/// The most characters in each of the two texts.
-const MOST: usize = STORY_LIMITS.stamp as usize;
+/// The most characters in the time.
+const MOST_TIME: usize = STORY_LIMITS.time as usize;
+/// The place can be one with a name of its own on the map.
+const MOST_PLACE: usize = STORY_LIMITS.name as usize;
 const MARK: &str = "[now:";
 /// Some models set the line in bold or as code.
 const DRESSING: [char; 3] = ['*', '_', '`'];
 /// The two texts, with room for untidy spacing. A line that goes on for longer
 /// without closing is story that only looks like a stamp.
-const LONGEST: usize = 2 * MOST + 20;
+const LONGEST: usize = MOST_TIME + MOST_PLACE + 20;
 
 /// A stamp comes from a model or a shared scene, so it is untrusted. Only one
 /// with two short lines that hide nothing is ever used. Either may be empty.
 pub(crate) fn is_valid(stamp: &Stamp) -> bool {
-    let texts = [&stamp.time, &stamp.place].map(|text| text.expose().as_str());
-    texts.iter().all(|text| is_line(text, 0, MOST)) && texts != ["", ""]
+    let (time, place) = (stamp.time.expose(), stamp.place.expose());
+    is_line(time, 0, MOST_TIME)
+        && is_line(place, 0, MOST_PLACE)
+        && !(time.is_empty() && place.is_empty())
 }
 
 /// The fixed form, in which the texts cannot be taken for the end of it.
@@ -402,13 +406,24 @@ mod tests {
     }
 
     #[test]
+    fn a_place_may_be_as_long_as_a_name() {
+        let [time, place] = [MOST_TIME, MOST_PLACE].map(|most| "\u{3042}".repeat(most));
+        let line = format!("[Now: {time} | {place}]");
+        let (story, stamp) = read(&[&line, "\nShe nods."]);
+        assert_eq!(story, "She nods.");
+        let stamp = stamp.unwrap();
+        assert_eq!((stamp.time.expose(), stamp.place.expose()), (&time, &place));
+    }
+
+    #[test]
     fn a_broken_line_keeps_the_last_stamp() {
-        let long = "x".repeat(MOST + 1);
+        let [long, longer] = [MOST_TIME, MOST_PLACE].map(|most| "x".repeat(most + 1));
         for line in [
             "[Now: evening]".to_owned(),
             "[Now: | ]".to_owned(),
             "[Now: time | place]".to_owned(),
             format!("[Now: {long} | The bakery]"),
+            format!("[Now: Day 3 | {longer}]"),
             "[Now: Day 3 | The\u{200b} bakery]".to_owned(),
         ] {
             let (story, stamp) = read(&[&line, "\nShe nods."]);
@@ -418,7 +433,7 @@ mod tests {
 
     #[test]
     fn story_text_is_never_swallowed() {
-        let long = format!("[Now: Day 3 | The bakery. {}", "She waits. ".repeat(20));
+        let long = format!("[Now: Day 3 | The bakery. {}", "She waits. ".repeat(30));
         for story in [
             "",
             "Ilse",

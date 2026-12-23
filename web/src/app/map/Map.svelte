@@ -15,7 +15,7 @@
   import MapBrush from "../../ui/MapBrush.svelte";
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
-  import { toast } from "../../ui/toasts.svelte.ts";
+  import { toast, toasts } from "../../ui/toasts.svelte.ts";
   import { opener } from "../assistant/opener.svelte";
   import { Pictures } from "../characters/pictures.svelte";
   import { journey } from "../chat/journey.svelte";
@@ -45,7 +45,7 @@
     /** Where one came from, if it is not the user's own story. */
     back?: string;
     /** Puts it in the message box of whoever plays along. */
-    ongo?: ((place: string) => void) | undefined;
+    ongo?: ((name: string, place: string) => void) | undefined;
     /** The one of its maps to begin with. */
     map?: string | undefined;
   };
@@ -64,6 +64,8 @@
   });
   onDestroy(() => {
     page.close();
+    // What it offers to undo is on this map.
+    if (toasts.now?.undo) toasts.now = undefined;
     pictures.close();
   });
 
@@ -510,8 +512,8 @@
             onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
             ongo={maps.changing || (others?.guest && !ongo)
               ? undefined
-              : ({ name }) => {
-                  if (ongo) return ongo(name);
+              : ({ name, id: place }) => {
+                  if (ongo) return ongo(name, place);
                   journey.begin(id, name);
                   location.hash = address.play(id);
                 }}

@@ -214,8 +214,8 @@ pub struct Prompt {
     pub stop: Vec<Private<String>>,
     /// An estimate that leans high.
     pub tokens: usize,
-    /// Position in the branch of the oldest message included. None if there
-    /// are no messages yet.
+    /// Position in the branch of the oldest message included, or 0 as long as every
+    /// message that the speaker heard fits. None if there are no messages yet.
     pub first_line: Option<usize>,
     pub lore: Vec<ActiveEntry>,
     /// Everything above and what was left out, to show to the user.
@@ -516,7 +516,10 @@ pub fn build_prompt(
     };
     let start = first_kept(&costs, for_lines);
     let kept = &lines[start..];
-    let first_line = kept.first().map(|(at, ..)| *at);
+    // Whoever came late did not hear the first ones, and that leaves nothing out.
+    let first_line = kept
+        .first()
+        .map(|(at, ..)| if start == 0 { 0 } else { *at });
     // Whole blocks are dropped, so some of the messages' room is mostly empty.
     // Old ones may have it when they are asked about. That moves no cut.
     let empty = for_lines.saturating_sub(costs[start..].iter().sum());
@@ -1128,17 +1131,21 @@ impl Build<'_> {
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
-    /// chat.
+    /// chat. Only a place with an unusually long name takes more, while the story is
+    /// there.
     fn stamp_room(&self) -> usize {
         if self.scene.stamps == Stamps::Off {
             return 0;
         }
-        let widest = "\u{3042}".repeat(STORY_LIMITS.stamp as usize);
+        let widest = "\u{3042}".repeat(STORY_LIMITS.time as usize);
         let line = stamp::line(&Stamp {
             time: widest.clone().into(),
             place: widest.into(),
         });
-        estimate_tokens(&line) + estimate_tokens(STAMP_CUE) + 2
+        let now = self
+            .stamp()
+            .map_or(0, |now| estimate_tokens(&stamp::line(now)));
+        estimate_tokens(&line).max(now) + estimate_tokens(STAMP_CUE) + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -2513,6 +2520,17 @@ mod tests {
     }
 
     #[test]
+    fn nothing_was_left_out_for_somebody_who_came_late() {
+        let mut scene = scene(&["Ilse", "Bram"]);
+        scene.branch = vec![line(Speaker::User, "Word."); 4];
+        scene.branch[0].present = Present::Known(vec![id(2)]);
+        scene.branch[1].present = Present::Known(vec![id(2)]);
+        let prompt = build(&scene, 1, ROOMY);
+        assert_eq!(all(&prompt).matches("Word.").count(), 2);
+        assert_eq!(prompt.first_line, Some(0));
+    }
+
+    #[test]
     fn hidden_messages_stay_hidden() {
         let mut scene = scene(&["Ilse"]);
         scene.branch = vec![
@@ -3869,6 +3887,27 @@ mod tests {
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));
+    }
+
+    #[test]
+    fn a_long_name_of_a_place_still_fits() {
+        let long = "\u{3042}".repeat(STORY_LIMITS.name as usize);
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Background;
+        scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
+        scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
+        let small = Room {
+            context: 2000,
+            reply: 300,
+        };
+        let short = build(&scene, 1, small);
+        scene.branch[99].stamp = None;
+        assert_eq!(build(&scene, 1, small).first_line, short.first_line);
+        scene.branch[99] = stamped(Speaker::User, "Day 3", &long);
+        let prompt = build(&scene, 1, small);
+        assert!(all(&prompt).contains(&format!("[Now: Day 3 | {long}]")));
+        assert!(prompt.tokens <= small.context - small.reply);
+        assert!(prompt.first_line > short.first_line);
     }
 
     #[test]

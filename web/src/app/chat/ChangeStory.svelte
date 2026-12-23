@@ -33,6 +33,7 @@
   let picked = $state(untrack(() => String(folders.indexOf(story.place.folder ?? ""))));
   let another = $state("");
   let deleting = $state(false);
+  let asText = $state(false);
   let busy = $state(false);
   let problem = $state<string>();
 
@@ -89,6 +90,8 @@
       <Button look="danger" {busy} onclick={remove}>Delete the story</Button>
     {/snippet}
   </Dialog>
+{:else if asText}
+  <SaveAsText {data} story={story.id} onclose={() => (asText = false)} />
 {:else}
   <Dialog title="Change this story" bind:open={() => true, (open) => open || onclose()}>
     <div class="form">
@@ -117,8 +120,10 @@
         hint="Out of the way. You can still play it."
         bind:checked={archived}
       />
-      <SaveAsText {data} story={story.id} />
-      <div><Button icon="remove" onclick={() => (deleting = true)}>Delete the story</Button></div>
+      <div class="more">
+        <Button icon="scroll" onclick={() => (asText = true)}>Save as text</Button>
+        <Button icon="remove" onclick={() => (deleting = true)}>Delete the story</Button>
+      </div>
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     </div>
     {#snippet actions()}
@@ -132,5 +137,10 @@
   .form {
     display: grid;
     gap: 18px;
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 </style>

@@ -18,6 +18,8 @@ export const FIELDS = new Set(
   ground height high inside laid left line look made main many map maps mask mix named
   outline part points shapes size solid solids sown spots stairs tall theme thick thing
   things to top turn upright wall ways wide width within word grid
+  by covered drafted_from_private entry firmness hints kept ledger level limits line
+  lines locked now on other outfits revision revisions secret shows state wishes
   `.match(/\w+/g),
 );
 
@@ -46,6 +48,7 @@ export const CHOICES = new Map(
     present: "gone narrator",
     reader: "everyone character narrator",
     solid: "block cylinder cone dome disc roof ball",
+    shows: "hint noticeable strong",
     speaks: "when_needed first_each_round last_each_round when_asked",
     style: "none voices_everyone",
     wordiness: "few_words usual talkative",

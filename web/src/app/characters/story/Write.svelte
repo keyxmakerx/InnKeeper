@@ -119,8 +119,12 @@
   const loreIn = (part: "world" | "events" | "rules") =>
     page.lore.filter((piece) => partOf(piece) === part);
 
+  /** Whoever the user plays stands under "You", also once they are in the scene. */
+  const characters = $derived(
+    page.cast.filter(({ piece }) => !page.personas.some(({ id }) => id === piece.id)),
+  );
   const people = $derived(
-    page.cast.map(({ member, piece }) => ({
+    characters.map(({ member, piece }) => ({
       line: lineOf(piece),
       folded: story && placeOf(member, story),
     })),

@@ -66,6 +66,7 @@
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
+  import { headings } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
@@ -79,8 +80,8 @@
     now: Snippet;
     /** Who writes for somebody, if that is one of them. */
     playedBy: (piece: string) => string | undefined;
-    /** Whether they are still writing. */
-    waits: () => boolean;
+    /** Whether those in a group are still writing. */
+    waits: (group: string | null) => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
     /** What the map needs, so that all of them see the same. */
@@ -115,7 +116,7 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
-        waits: () => others?.waits() ?? false,
+        waits: (group) => others?.waits(group) ?? false,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
@@ -311,6 +312,9 @@
   /** What happened without whom the user plays is covered, and in a row it is one. */
   const isElsewhere = $derived(saved && !uncovered.always ? isCovered(saved) : () => false);
   const steps = (all: readonly SavedMessage[]) => inSteps(all, isElsewhere);
+  const headed = $derived(
+    reading && saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
+  );
   /** The steps that the user has uncovered, by their first message. */
   let uncoveredSteps = $state.raw<ReadonlySet<string>>(new Set());
   function uncover(id: string, open: boolean) {
@@ -458,6 +462,8 @@
       const place = places.elsewhere(one);
       return `${nameIn(one.who)} is ${place ? `at ${placeInWords(place)}` : "here"} too.`;
     }
+    if (one.what === "went") return `${nameIn(one.who)} leaves.`;
+    if (one.what === "stayed") return `${nameIn(one.who)} stays behind.`;
     if (one.what === "came") return `${nameIn(one.who)} is here.`;
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
@@ -570,7 +576,7 @@
     {:else}
       <StoryNote
         text={passed(one)}
-        action={{ label: "Not yet", onclick: () => void places.notYet(one) }}
+        action={places.canUndo(one) ? { label: "Not yet", onclick: () => void places.notYet(one) } : undefined}
       />
     {/if}
   {/each}
@@ -867,6 +873,8 @@
             {#if covered}
               {@render elsewhere(id, inside)}
             {:else}
+              {const said = $derived(headed.get(id))}
+              {#if said}<StoryNote text={said} />{/if}
               {@render message(inside[0])}
             {/if}
           {/snippet}

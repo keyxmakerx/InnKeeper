@@ -9,11 +9,11 @@ test("every value is in a line, whatever it is called", () => {
     body: { character: { name: "Mirelle", age: 31, picture: 1, tags: ["cosy", "baker"] } },
     look_back: false,
     surprise: { inside: [{ deep: "Flour on both sleeves." }] },
-    empty: { list: [], text: "", nothing: null },
+    empty: { list: [], text: "", nothing: null, "A name of theirs": "" },
   };
   const lines = linesOf(story, "Story");
   const texts = lines.flatMap(({ text }) => text ?? []);
-  expect(texts).toEqual(["Mirelle", "31", "1", "cosy", "baker", "false", "Flour on both sleeves.", "List, Text, Nothing"]);
+  expect(texts).toEqual(["Mirelle", "31", "1", "cosy", "baker", "false", "Flour on both sleeves.", "List, Nothing, A name of theirs"]);
   expect(lines.map(({ label }) => label)).toContain("Look back");
 });
 
@@ -101,6 +101,13 @@ test("a field of a map hides nothing that somebody wrote in it", () => {
   const story = { cells: "two words", at: ["here"], colour: "a colour of their own", ground: "mud", belongs: "Wren", floor: "third" };
   const texts = textsOf(linesOf(story, "Story")).slice(1).map(({ text }) => text).filter(Boolean);
   expect(texts).toEqual(["two words", "here", "a colour of their own", "mud", "Wren", "third"]);
+});
+
+test("an empty field of our own is not worth a line", () => {
+  const section = { title: "The parcel", text: "It ticks.", reader: "character", locked: false, place: null, shows: null };
+  const lines = linesOf({ sections: [section], tags: [], wishes: [], stamp: { time: "", place: "" } }, "Story");
+  expect(lines.map(({ label }) => label)).not.toContain("Left empty");
+  expect(lines.map(({ text }) => text)).toContain("It ticks.");
 });
 
 test("text that is not a story at all is shown too", () => {

@@ -45,7 +45,9 @@ const withOwn = (personas: SavedRoleplay["personas"], id: string): SavedRoleplay
  */
 export function playAs(now: SavedRoleplay, id: string): SavedRoleplay {
   if (id === now.playing) return now;
-  if (groupOf(now, id) !== null) return playElsewhere(now, id, crypto.randomUUID());
+  if (groupOf(now, id) !== null) {
+    return playElsewhere({ ...now, personas: withOwn(now.personas, id) }, id, crypto.randomUUID());
+  }
   const before = now.playing;
   const next = { ...now, personas: withOwn(now.personas, id), playing: id };
   const chosen = now.cast.some(({ piece }) => piece === before);

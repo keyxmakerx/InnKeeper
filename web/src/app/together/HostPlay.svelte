@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import Button from "../../ui/Button.svelte";
+  import HereNow from "../../ui/HereNow.svelte";
   import IconButton from "../../ui/IconButton.svelte";
   import { decide, makePicture, speak, stream } from "../ai";
   import Play from "../chat/Play.svelte";
@@ -23,6 +25,8 @@
   untrack(() => room.store.goOnWithout([]));
   const company = untrack(() => new Company(room));
   let conductor = $state.raw<Conductor>();
+  let playing = $state.raw<Playing>();
+  const stuck = $derived(playing?.stuck);
   let who = $state(false);
   onDestroy(() => {
     conductor?.close();
@@ -41,6 +45,12 @@
   <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
 {/snippet}
 {#snippet now()}
+  <!-- Without where and who, because whom the host plays does not know it. -->
+  {#if stuck?.failure}
+    <HereNow icon="door" text="Elsewhere in the story nobody could answer." more={stuck.failure.why}>
+      <Button small look="main" onclick={() => playing?.retry(stuck)}>Try again</Button>
+    </HereNow>
+  {/if}
   <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} owed={conductor?.owed} />
 {/snippet}
 
@@ -53,12 +63,15 @@
     menu,
     now,
     playedBy,
-    waits: () => conductor?.waits ?? true,
+    waits: (group) => conductor?.waits(group) ?? true,
     met: () => room.store.known,
     map: () => map,
     goOnWithout: (records) => room.store.goOnWithout(records),
     asks: gate(room.store, { stream, decide, makePicture, speak }),
-    onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
+    onopen: (opened: Playing) => {
+      playing = opened;
+      conductor = new Conductor(room, opened);
+    },
   }}
 />
 <WhoPlays {data} {company} bind:open={who} />

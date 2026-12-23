@@ -46,7 +46,7 @@ import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
-import { groupOf, groupThatHeard, isPersona, peopleIn } from "./groups";
+import { groupOf, groupThatHeard, isHeardIn, isPersona, ownOf, peopleIn } from "./groups";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { playAs } from "./personas";
 import { StoryPlaces } from "./places.svelte";
@@ -89,7 +89,7 @@ export interface PlayingOptions {
   decide?: typeof decide;
   /** Whether other people in the story are still writing. No reply begins before
    * they are done. */
-  waits?: () => boolean;
+  waits?: (group: string | null) => boolean;
   /** Whom other people in the story have met. An answer to them tells of nobody else. */
   met?: () => readonly string[];
   /** What the map of a story with other people needs. */
@@ -257,6 +257,8 @@ export class Group {
   reply: Reply | undefined;
   /** The stretch that a failure or a question interrupted. */
   waiting: Stretch | undefined;
+  /** Its id when it was last looked at. */
+  id: string | null = null;
 
   /** `who` is a persona who is there. The ids of groups change, but not that. */
   constructor(public who: string | undefined) {}
@@ -444,9 +446,10 @@ export class Playing {
   // The groups. What the screen shows is that of the one on stage.
 
   /** What goes on in a group. Null is the one on stage. */
-  private groupAt(id: string | null): Group {
+  groupAt(id: string | null): Group {
     const { saved } = this.story;
     void this.changes;
+    this.settle();
     const found = this.groups.find((one) => this.idOf(one) === id);
     if (found) return found;
     const people = saved ? peopleIn(saved, id) : [];
@@ -458,6 +461,42 @@ export class Playing {
       queueMicrotask(() => (this.changes += 1));
     }
     return made;
+  }
+
+  /** Another person can go off alone, or leave the story, whatever is under way. What
+   * was asked for in a group goes on for those who are left, and ends with the last
+   * whom anybody plays there. */
+  private settle(): void {
+    const { saved } = this.story;
+    if (!saved) return;
+    for (const group of this.groups) {
+      const { id } = group;
+      if (id !== null && this.idOf(group) !== id && !this.groups.some((one) => this.idOf(one) === id)) {
+        group.who = peopleIn(saved, id).find((one) => isPersona(saved, one)) ?? group.who;
+      }
+      group.id = this.idOf(group);
+    }
+    const over = this.groups.filter((group) => this.isOver(group));
+    if (over.length === 0) return;
+    for (const { stretch } of over) stretch?.stopping.abort();
+    this.groups = this.groups.filter((one) => !over.includes(one));
+  }
+
+  /** Whether nobody plays there any more. */
+  private isOver({ who }: Group): boolean {
+    const { saved } = this.story;
+    return !!saved && !!who && groupOf(saved, who) === null && !peopleIn(saved, null).includes(who);
+  }
+
+  /** A place where only other people play, and that cannot go on without the user. */
+  get stuck(): Group | undefined {
+    const { saved } = this.story;
+    if (!saved) return undefined;
+    const own = ownOf(saved);
+    const theirs = saved.elsewhere.filter(({ people }) => !people.some((one) => own.has(one)));
+    return theirs
+      .map(({ id }) => this.groupAt(id))
+      .find(({ failure, asking, modelless }) => failure || asking || modelless);
   }
 
   /** Whether the place where this persona is cannot go on without the user. */
@@ -510,11 +549,12 @@ export class Playing {
   get failure(): Failure | undefined {
     return this.here.failure;
   }
+  /** Nobody but the user can answer that, wherever it is asked. */
   get asking(): Group["asking"] {
-    return this.here.asking;
+    return this.here.asking ?? this.stuck?.asking;
   }
   get modelless(): Group["modelless"] {
-    return this.here.modelless;
+    return this.here.modelless ?? this.stuck?.modelless;
   }
   get standIn(): Group["standIn"] {
     return this.here.standIn;
@@ -531,7 +571,16 @@ export class Playing {
   private isHeld(group: Group): boolean {
     // Whoever types holds only those who are with them.
     const isTyping = this.draft.trim() !== "" && group === this.here;
-    return group.paused || group.mine || this.covered || isTyping || !!this.options.waits?.();
+    const isCovered = this.covered && this.isOurs(group);
+    return group.paused || group.mine || isCovered || isTyping || !!this.options.waits?.(this.idOf(group));
+  }
+
+  /** Whether the user plays somebody there, and can cut in. */
+  private isOurs(group: Group): boolean {
+    const { saved } = this.story;
+    if (!saved) return true;
+    const own = ownOf(saved);
+    return peopleIn(saved, this.idOf(group)).some((one) => own.has(one));
   }
 
   /** The user goes on as another of their own. If those are somewhere else, the
@@ -572,11 +621,11 @@ export class Playing {
 
   /** The last message, if a person wrote it and nobody has answered. */
   get unanswered(): boolean {
-    const last = this.last;
+    const { last, here } = this;
     return (
       last !== undefined &&
       isPerson(last.from) &&
-      !(this.stretch || this.ended || this.failure || this.asking || this.modelless)
+      !(here.stretch || here.ended || here.failure || here.asking || here.modelless)
     );
   }
 
@@ -650,7 +699,7 @@ export class Playing {
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
     const isDue = this.isHintDue();
     const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
-    this.answer(isDue ? look : undefined);
+    this.answer(null, isDue ? look : undefined);
   }
 
   /** Whether it is a message already, such as a reply that is being finished. */
@@ -658,34 +707,44 @@ export class Playing {
     return this.story.find(id) !== undefined;
   }
 
-  /** Has the last message answered. `look` is what the scene director was just asked
-   * about a hint that waits. */
-  answer(look?: Look): void {
-    const { last } = this;
+  /** Has the last message of a group answered. `look` is what the scene director was
+   * just asked about a hint that waits. */
+  answer(group: string | null = null, look?: Look): void {
+    const last = group === null ? this.last : this.lastIn(group);
     const aside = last?.out_of_character
       ? this.task({ speaker: "outside", aim: "answer" })
       : undefined;
-    const stretch = new Stretch(this.here, null, this.newest);
+    const stretch = new Stretch(this.groupAt(group), null, this.newest);
     stretch.moment = look;
     this.begin(stretch, aside);
   }
 
+  /** The last message that a group has heard and an AI is sent. */
+  lastIn(group: string | null): SavedMessage | undefined {
+    const { saved, branch } = this.story;
+    if (!saved) return undefined;
+    const isHeard = isHeardIn(saved, group);
+    return branch.findLast((one) => !one.hidden && isHeard(one));
+  }
+
   /** Lets the characters talk among themselves until the scene comes to rest, or after
    * `most` replies. */
-  talk(most = Infinity): void {
+  talk(most = Infinity, group: string | null = null): void {
     const limit = this.story.saved?.talk.limit;
-    this.begin(new Stretch(this.here, limit === undefined ? null : Math.min(limit, most), this.newest));
+    const talk = limit === undefined ? null : Math.min(limit, most);
+    this.begin(new Stretch(this.groupAt(group), talk, this.newest));
   }
 
   /** Makes someone the next to speak, once, or takes that back. */
-  call(who: Audience): void {
-    const back = this.chosen !== undefined && speakerId(this.chosen) === speakerId(who);
-    const { here } = this;
-    here.chosen = back ? undefined : who;
+  call(who: Audience, group: string | null = null): void {
+    const there = this.groupAt(group);
+    const { chosen, stretch } = there;
+    const back = chosen !== undefined && speakerId(chosen) === speakerId(who);
+    there.chosen = back ? undefined : who;
     // Somebody who was asked for with nobody talking gives that one reply.
-    if (!this.stretch) {
-      if (!back) this.begin(new Stretch(this.here, 1, this.newest));
-    } else if (back && this.stretch.talk === 1 && this.atWork !== here) void this.halt(here);
+    if (!stretch) {
+      if (!back) this.begin(new Stretch(there, 1, this.newest));
+    } else if (back && stretch.talk === 1 && this.atWork !== there) void this.halt(there);
   }
 
   /** Holds them after the reply being written, or lets them go on. */
@@ -695,9 +754,10 @@ export class Playing {
     here.mine = false;
   }
 
-  /** Nobody is looking any more. They do not go on by themselves. */
+  /** Nobody is looking any more. They do not go on by themselves. Where only other
+   * people play, those are looking. */
   away(): void {
-    for (const group of this.groups) if (group.stretch) group.paused = true;
+    for (const group of this.groups) if (group.stretch && this.isOurs(group)) group.paused = true;
   }
 
   /** Has the reply written before old messages are read. */
@@ -706,12 +766,12 @@ export class Playing {
   }
 
   /** Ends the reply and the stretch. What has been written stays. */
-  async stop(): Promise<void> {
-    const { here } = this;
-    const { stretch } = here;
+  async stop(group: string | null = null): Promise<void> {
+    const there = this.groupAt(group);
+    const { stretch } = there;
     if (!stretch) return;
-    await this.halt(here);
-    here.chosen = undefined;
+    await this.halt(there);
+    there.chosen = undefined;
     if (stretch.ids.length > 0) this.finish(stretch, "stopped");
   }
 
@@ -792,20 +852,20 @@ export class Playing {
 
   /** Asks the same speaker again after a failure, and keeps the count. What came
    * of the failed reply stays as a version. */
-  retry(): void {
-    if (this.failure) this.resume(this.here, this.failure.task);
+  retry(group = this.here): void {
+    if (group.failure) this.resume(group, group.failure.task);
   }
 
   /** The user agreed that this AI service reads the story. */
   async allow(): Promise<void> {
-    const { here } = this;
-    const { asking } = here;
-    if (!asking) return;
+    const { asking } = this;
+    const group = this.groups.find((one) => one.asking === asking);
+    if (!asking || !group) return;
     const saved = await this.story.allow(asking.model.ref);
-    if (!saved || here.asking !== asking) return;
+    if (!saved || group.asking !== asking) return;
     // In a story with others it waits for them too. The screen says for whom.
-    if (this.story.saved && mayRead(this.story.saved, asking.model.ref)) this.resume(here, asking.task);
-    else this.decline();
+    if (this.story.saved && mayRead(this.story.saved, asking.model.ref)) this.resume(group, asking.task);
+    else this.clear(group);
   }
 
   /** Tries once more to save a reply that could not be saved. */
@@ -822,7 +882,8 @@ export class Playing {
 
   /** The user did not agree, or chose no model. Nothing was sent. */
   decline(): void {
-    this.clear(this.here);
+    const { here, stuck } = this;
+    this.clear(here.asking || here.modelless || !stuck ? here : stuck);
   }
 
   /** Sets a model, and carries on with whatever was waiting for one. */
@@ -835,7 +896,9 @@ export class Playing {
       await group.running;
     }
     if (!(await this.story.trySave([], (now) => withModel(now, voice, model)))) return;
-    this.resume(group, slow?.task ?? (group.modelless ?? group.asking ?? group.failure)?.task);
+    const { stuck } = this;
+    this.resume(group, slow?.task ?? taskOf(group));
+    if (stuck && stuck !== group) this.resume(stuck, taskOf(stuck));
   }
 
   // One stretch
@@ -919,8 +982,11 @@ export class Playing {
 
   private async go(stretch: Stretch, task?: Task): Promise<void> {
     for (;;) {
+      this.settle();
+      stretch.signal.throwIfAborted();
       const { waits } = this.options;
-      if (waits?.()) await this.until(stretch, Infinity, () => !waits());
+      const isWaiting = () => waits?.(this.idOf(stretch.group)) ?? false;
+      if (isWaiting()) await this.until(stretch, Infinity, () => !isWaiting());
       task ??= await this.next(stretch);
       if (!task) return;
       const reply = (stretch.group.reply = { task, stopping: new AbortController() });
@@ -1271,6 +1337,8 @@ export class Playing {
 
   /** The moment as it is for a group. */
   private now(group: Group): Moment {
+    this.settle();
+    group.stretch?.signal.throwIfAborted();
     return this.moment(this.newest, undefined, this.idOf(group));
   }
 
@@ -1392,6 +1460,9 @@ export class Playing {
         got = (await this.again(stretch, signal, anew)) ?? got;
       }
       if (this.story.state !== "open") return "stop";
+      this.settle();
+      // Nobody would hear it.
+      if (this.isOver(group)) return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
       // The service marked it as a refusal, so these are nobody's words.
       if (problem instanceof AiError && problem.problem === "refused") throw problem;
@@ -1568,6 +1639,10 @@ export class Playing {
     return tidyReply(text, this.story.nameOf(speaker), others);
   }
 }
+
+/** The reply that something stands in the way of. */
+const taskOf = ({ modelless, asking, failure }: Group): Task | undefined =>
+  (modelless ?? asking ?? failure)?.task;
 
 /** The newest message that this group knows of. Those of others stand empty in the
  * branch, and one that was deleted stays. */
