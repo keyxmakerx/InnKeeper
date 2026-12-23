@@ -56,6 +56,28 @@ test("land lies under all of some ground, without a gap", () => {
   for (let x = 0; x <= 3; x += 0.05) for (let y = 0; y <= 2; y += 0.05) if (inside(lake, { x, y })) expect(circles.some(([spot, wide]) => Math.hypot(spot.x - x, spot.y - y) <= wide * least), `${x} ${y}`).toBe(true);
 });
 
+test("land under very much ground stays a small drawing, and lies under every piece", () => {
+  const land = (rooms: Room[]) => shape({ places: [], ways: [], scenery: [], rooms }, false, "land");
+  /** Many corners, close to each other. */
+  const star = (id: number, ground: "water" | "building"): Room => {
+    const edge = Array.from({ length: 300 }, (_, index) => ({ x: (id % 20) + Math.cos(index * 1.57) * 0.4, y: Math.floor(id / 20) + Math.sin(index * 1.57) * 0.4 }));
+    return { id: `${id}`, x: (id % 20) - 0.4, y: Math.floor(id / 20) - 0.4, wide: 0.8, deep: 0.8, ground, edges: [edge] };
+  };
+  const some = (count: number, ground: "water" | "building" = "water") => Array.from({ length: count }, (_, index) => star(index, ground));
+  const many = some(40);
+  expect(many.reduce((sum, one) => sum + cover(one).length, 0)).toBeGreaterThan(8000);
+  const drawn = land(many);
+  // 4,000 circles have at most 32 triangles each.
+  expect(drawn.length / 27).toBeLessThanOrEqual(4000 * 32);
+  const liesAt = (x: number, y: number) => drawn.some((_, at) => at % 9 === 0 && Math.hypot(drawn[at]! - x, drawn[at + 1]! - y) < 0.5);
+  expect(liesAt(19, 1)).toBe(true);
+  // 240 corners of something upright have at most three triangles each.
+  const [flat, high] = [land(some(1)).length / 27, land(some(1, "building")).length / 27];
+  expect(high - flat).toBeLessThanOrEqual(720);
+  // One piece is as it always was.
+  expect(flat).toBeGreaterThan(cover(many[0]!).length * 7);
+});
+
 test("land and things apart are the same as both together", () => {
   const world = {
     places: [{ id: "inn", x: 0, y: 0, building: "house" as const }],
