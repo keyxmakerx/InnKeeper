@@ -31,6 +31,48 @@ const BLOB: [u8; 197] = [0x31; 197];
 const SECRET: &str = "-- server secret: ";
 const TOTP: &str = "-- authenticator: ";
 
+/// A published character with a picture, and a story with others in it. The
+/// tables stand here in the order in which they refer to each other.
+const SHARED: &str = "
+    INSERT INTO library_creators (id, user_id, name, name_key)
+        SELECT zeroblob(16), id, 'Maren', 'maren' FROM users;
+    INSERT INTO library_items VALUES (zeroblob(16), zeroblob(16), 1, 'character', 'Orla',
+        'Keeps the ferry.', '[]', 'sfw', '[]', zeroblob(16), '[]', 1, '{}');
+    INSERT INTO library_revisions VALUES (zeroblob(16), 1, 'First', 20000);
+    INSERT INTO library_pictures (id, user_id, item_id, uploaded_at, format, data)
+        SELECT zeroblob(16), id, zeroblob(16), 0, 'webp', x'31' FROM users;
+    UPDATE library_clock SET seq = 1;
+    INSERT INTO together_stories (id, user_id, host, vault, list_number, list, latest, messages)
+        SELECT zeroblob(16), id, zeroblob(16), zeroblob(16), 1, x'31', 1, 1 FROM users;
+    INSERT INTO together_players (story, id, user_id, own_vault)
+        SELECT zeroblob(16), zeroblob(16), id, vault FROM users;
+    INSERT INTO together_vaults VALUES (zeroblob(16), zeroblob(16), 0);
+    INSERT INTO together_keys VALUES (zeroblob(16), zeroblob(16), zeroblob(16), x'31');
+    INSERT INTO together_records (story, id, kind, author, version, place, seq, vault, hash, blob)
+        VALUES (zeroblob(16), zeroblob(16), 'message', zeroblob(16), 1, 1, 1, zeroblob(16),
+            zeroblob(32), x'31');
+    INSERT INTO together_pictures
+        VALUES (zeroblob(16), zeroblob(16), zeroblob(16), zeroblob(16), x'31');
+";
+/// What an update must not lose a single row of. A migration that makes a table
+/// anew can empty the ones that refer to it.
+const KEPT: [&str; 14] = [
+    "users",
+    "wrapped_keys",
+    "records",
+    "blobs",
+    "library_creators",
+    "library_items",
+    "library_revisions",
+    "library_pictures",
+    "together_stories",
+    "together_players",
+    "together_vaults",
+    "together_keys",
+    "together_records",
+    "together_pictures",
+];
+
 #[tokio::test]
 #[expect(clippy::print_stdout, reason = "shown only on failure, names the file")]
 async fn databases_of_older_versions_open_in_this_one() {
@@ -93,6 +135,17 @@ async fn opens(stored: &str, brought_back: bool) {
     let new = inn(true).await;
     assert_eq!(shape(&upgraded.db).await, shape(&new.db).await);
 
+    for table in KEPT {
+        let row = format!("INSERT INTO {table} VALUES");
+        let before = stored.lines().filter(|line| line.starts_with(&row)).count();
+        let count = AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
+        let after: i64 = sqlx::query_scalar(count)
+            .fetch_one(&upgraded.db)
+            .await
+            .unwrap();
+        assert_eq!(after, i64::try_from(before).unwrap(), "{table}");
+    }
+
     // The password still works, which also takes the right secret.
     let mut browser = Browser::new(&upgraded);
     let body = json!({ "email": EMAIL, "proof": common::blob(1, 32), "trust_device": false });
@@ -152,14 +205,18 @@ async fn keep_the_database_of_this_version() {
     .execute(&inn.db)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO blobs VALUES (?, ?, ?, ?)")
-        .bind(user)
-        .bind(Uuid::new_v4())
-        .bind(record)
-        .bind(&BLOB[..])
-        .execute(&inn.db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO blobs (user_id, id, record_id, data, record_version)
+         VALUES (?, ?, ?, ?, 1)",
+    )
+    .bind(user)
+    .bind(Uuid::new_v4())
+    .bind(record)
+    .bind(&BLOB[..])
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    inn.db.execute(SHARED).await.unwrap();
     let mut desk = Browser::admin(&inn);
     let (status, authenticator) = set_up_admin(&inn, &mut desk, DESK).await;
     assert_eq!(status, 200);
