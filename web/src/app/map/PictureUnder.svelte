@@ -66,6 +66,9 @@
   {:else if !stored?.picture}
     <p>There is no picture for {what} yet, so it is drawn.</p>
   {/if}
+  {#if page.others}
+    <p>The others in this story see the map drawn, without a picture.</p>
+  {/if}
   {#if maps.canChange}
     <p class="mut">
       Move the places to fit it with “Change the map”. Your drawn map is kept, and “Drawn” shows it
