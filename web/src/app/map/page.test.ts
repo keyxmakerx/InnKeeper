@@ -11,6 +11,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import { describeMap } from "./describe";
 import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
 import { partedRecords } from "./testing";
@@ -570,4 +571,30 @@ test("what shows beyond the persona's knowledge never gets to the assistant", as
   expect(told).not.toContain(page.story.nameOf({ character: other }));
   expect(JSON.stringify(page.knows)).not.toMatch(/crypt/i);
   expect(page.unknown).toContain("loose:crypt");
+});
+
+test("what is told of a map leaves out all that is hidden, also while it shows", async () => {
+  const { page, placeOf } = await open();
+  const told = () => {
+    const { ground, nameOf } = page.toTell()!;
+    return describeMap(ground, page.floor, nameOf);
+  };
+  const before = told();
+  expect(before).toContain("The Lantern Inn");
+  expect(before).toContain("no writing");
+  page.showHidden = true;
+  await page.showEveryone(true);
+  expect(placeOf("Silver Mine")).toBeDefined();
+  // Painted for the mine, so it is as hidden.
+  const id = crypto.randomUUID();
+  const mine = placeOf("Silver Mine")!;
+  const area = { stroke: { points: [[600, 600], [900, 900]] as [number, number][], width: 300 } };
+  page.begin();
+  expect(
+    page.take([
+      { paint: { id, paint: { ground: "water", form: "", colour: "", wipe: false }, area, floor: page.floor, belongs: mine } },
+    ]),
+  ).toBe(true);
+  expect(page.ground.shapes).toHaveLength(1);
+  expect(told()).toBe(before);
 });

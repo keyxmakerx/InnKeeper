@@ -398,7 +398,8 @@ export class StoryPage extends Editing {
     const content: Piece = { ...piece, picture, links, limits, wishes };
     const word = this.lastWord(content, version, all);
     const isAbove = stays.some(({ by, state }) => by === "person" && state === "holds");
-    const said = isAbove || (stays.length > 0 && word.gone.length > 0) ? [word] : [];
+    // One that does not open could be such a word of theirs too.
+    const said = this.unsure || isAbove || (stays.length > 0 && word.gone.length > 0) ? [word] : [];
     const kept = said.map((one): Entries[number] => [one.id, { collection: "own", parent: this.id, content: one }]);
     this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes), ...kept]);
     await this.flush();
@@ -422,7 +423,7 @@ export class StoryPage extends Editing {
     const said = editOwn(this.branch, [...all], edit);
     if (!said) throw new ApiError("closed");
     const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
-    return saveOwn({ ...said, id, from: id, own_picture: false, original: null, now: { piece: { ...piece, sections } } });
+    return saveOwn({ ...said, id, from: id, own_picture: false, original: null, now: { piece: { ...piece, summary: "", sections } } });
   }
 
   /** The story follows the original again, on every branch. */

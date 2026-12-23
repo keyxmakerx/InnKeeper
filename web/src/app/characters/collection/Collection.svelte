@@ -425,6 +425,13 @@
   .search {
     flex: 1 1 240px;
   }
+  /* All five fit on a phone. Nothing would say that there are more behind the edge. */
+  @media (max-width: 480px) {
+    .find :global(fieldset span) {
+      padding-inline: 7px;
+      font-size: 14px;
+    }
+  }
   .count {
     margin: 0;
     color: var(--mut);
