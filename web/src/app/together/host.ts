@@ -93,6 +93,8 @@ export class HostStore implements StoryStore {
   private loading: Promise<void> | undefined;
   /** Those who turned out to be another, as the others know it. */
   private same: readonly Same[] = [];
+  /** The same, as the story is now, also before anything has gone out. */
+  private sameNow: readonly Same[] = [];
   /** What the story was put together from, apart from its messages. */
   private parts: ReadonlySet<string> = new Set();
   /** What the host goes on without. */
@@ -351,6 +353,7 @@ export class HostStore implements StoryStore {
       this.parts = new Set(all);
       const items = await Promise.all(all.map((id) => this.get<Piece>(id)));
       const found = items.flatMap((item) => (item?.state === "open" ? [[item.id, item.content] as const] : []));
+      this.sameNow = [];
       return { roleplay: story, pieces: new Map([...found, ...theirs]), same: [], unknown: [] };
     }
     await this.load();
@@ -362,6 +365,7 @@ export class HostStore implements StoryStore {
     this.parts = sources.named;
     const { pieces, same } = storyHere(whole, messages, sources, true);
     const { roleplay } = storyHere(story, messages, sources, true);
+    this.sameNow = same;
     // Nobody but themselves says who somebody else's persona is.
     return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown: sources.unknown };
   }
@@ -699,7 +703,7 @@ export class HostStore implements StoryStore {
   /** Those of the cast whom the others know. A question of theirs is answered only from
    * these. */
   get known(): readonly string[] {
-    return shownOf(this.book.now.known, this.same);
+    return shownOf(this.book.now.known, this.sameNow);
   }
 
   /** "Not shown yet": keeps somebody out of everything that the others get, until they
