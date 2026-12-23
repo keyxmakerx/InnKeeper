@@ -89,4 +89,9 @@ called: Array<MapCalled>,
  * Everything else on a map comes from the story, and goes when the story takes it
  * back. Only on the first map too.
  */
-thought_of: Array<MapPlace>, };
+thought_of: Array<MapPlace>, 
+/**
+ * Those of them that an AI named and the user only kept. Its names can come out of
+ * the story, so they are not published like the user's own.
+ */
+suggested: Array<MapPlace>, };

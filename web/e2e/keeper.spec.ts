@@ -182,6 +182,17 @@ test("without an AI it says where to choose one", async ({ page }) => {
   await button(page, "Ask Keeper").click();
   await expect(panel(page).getByRole("link", { name: "Choose one in AI services" })).toBeVisible();
   await expect(panel(page).getByRole("textbox", { name: "Ask Keeper" })).toBeDisabled();
+
+  // What was typed for the map waits until there is one.
+  await page.keyboard.press("Escape");
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Change the map").click();
+  await button(page, "Say what to change").click();
+  const words = page.getByRole("textbox", { name: "Say what to change" });
+  await words.fill("A river and a mill");
+  await page.keyboard.press("Enter");
+  await expect(panel(page).getByRole("link", { name: "Choose one in AI services" })).toBeVisible();
+  await expect(words).toHaveValue("A river and a mill");
 });
 
 for (const [name, size] of Object.entries(sizes)) {
@@ -355,6 +366,69 @@ for (const size of ["computer", "phone"] as const) {
     await expect(box).toHaveValue("");
   });
 }
+
+test("a map is changed in words: it shows as a draft, and only a press keeps it", async ({ page }) => {
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Change the map").click();
+  const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
+  const say = async (words: string) => {
+    await button(page, "Say what to change").click();
+    await expect(page.getByText("This goes to Small One at The Attic")).toBeVisible();
+    await page.getByRole("textbox", { name: "Say what to change" }).fill(words);
+    await page.keyboard.press("Enter");
+  };
+  const draft = page.getByRole("region", { name: "What Keeper would change" });
+
+  // The story asks once before a new service may read it.
+  ai.moves = ["MAP\nadd river from the north to the south\nadd place: Old Mill, north of The Lantern Inn\nscatter pines in the west\nEND"];
+  await say("A river, a mill and a wood");
+  const question = panel(page).getByRole("group", { name: /wants to read this/ });
+  await expect(question).toContainText("was never allowed to read this story");
+  expect(ai.asked).toHaveLength(0);
+  await question.getByRole("button", { name: "Let it read" }).click();
+  await expect(draft).toContainText("“A river, a mill and a wood”");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(mark("Old Mill")).toBeVisible();
+  await expectAccessible(page);
+  await draft.getByRole("checkbox", { name: "Scatter pines in the west" }).uncheck();
+  await draft.getByRole("button", { name: "Change it" }).click();
+  await expect(mark("Old Mill")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Say what to change" })).toHaveValue("A river, a mill and a wood");
+
+  await page.setViewportSize({ width: 411, height: 801 });
+  ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd dragon\nEND"];
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("There is no “dragon” on this map.")).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await expectAccessible(page);
+  await draft.getByRole("button", { name: "Keep" }).click();
+  await expect(draft).toHaveCount(0);
+  await expect(mark("Old Mill")).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(mark("Old Mill")).toHaveCount(0);
+
+  // It answers in words when it cannot tell what is meant.
+  ai.moves = ["Which side should it be on?"];
+  await say("A wood");
+  await expect(panel(page)).toContainText("Which side should it be on?");
+
+  // The bar covers Keeper's own button, so it has one too.
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(button(page, "Ask Keeper")).toHaveCount(1);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/bar-phone.png` });
+  await button(page, "Ask Keeper").click();
+  ai.moves = ["It has two places."];
+  await ask(page, "What is on it?");
+  await expect(panel(page)).toContainText("It has two places.");
+  await panel(page).getByRole("button", { name: "Close" }).click();
+
+  // Words that led to nothing come back.
+  ai.moves = ["MAP\nadd dragon\nEND", "MAP\nadd dragon\nEND"];
+  await say("A dragon");
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Say what to change" })).toHaveValue("A dragon");
+});
 
 test("it keeps the model that was picked for it", async ({ page }) => {
   await enter(page);
