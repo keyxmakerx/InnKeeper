@@ -63,6 +63,8 @@ async function reset(page: Page, email: string) {
   await expect(heading(page, "Look in your mailbox")).toBeVisible();
   await page.goto(await post.link(email, "reset"));
   await expect(heading(page, "Choose a new password")).toBeVisible();
+  // So that a password manager saves it for the right account.
+  await expect(page.getByLabel("Email")).toHaveValue(email);
   await page.getByLabel("New password", { exact: true }).fill(NEW);
 }
 
@@ -317,12 +319,12 @@ test("a new address counts once its link is opened, and by its owner only", asyn
 test("resets can be switched off, and then no link comes", async ({ page }) => {
   const { email } = await joinConfirmed(page);
   await openSecurity(page);
-  const allowed = page.getByLabel("Let me reset my password by email");
+  const allowed = page.getByLabel("Let me set a new password with a link");
   await expect(allowed).toBeChecked();
   await allowed.uncheck();
   await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
-  await button(page, "Turn resets off").click();
-  await expect(page.getByText("Resets by email are off")).toBeVisible();
+  await button(page, "Turn links off").click();
+  await expect(page.getByText("Links for a new password are off")).toBeVisible();
   await expect(allowed).not.toBeChecked();
   await leave(page, "Sign out");
   await expect(heading(page, "Sign in")).toBeVisible();
@@ -342,7 +344,7 @@ test("the switch for resets says when no reset can arrive", async ({ page }) => 
     route.fulfill({ json: { ...session, sends_email: false } }),
   );
   await page.reload();
-  await expect(page.getByLabel("Let me reset my password by email")).toBeChecked();
+  await expect(page.getByLabel("Let me set a new password with a link")).toBeChecked();
   await expect(page.getByText("This server cannot send email")).toBeVisible();
   const section = page.getByRole("region", { name: "If you cannot get in" });
   if (process.env.PICTURES) await section.screenshot({ path: `${process.env.PICTURES}/no-email.png` });
@@ -358,7 +360,69 @@ test("a dead link and a server without email are explained", async ({ page }) =>
   );
   await page.getByLabel("Email").fill("sam@inn.example");
   await button(page, "Send me a link").click();
+  await expect(heading(page, "Ask whoever runs this server")).toBeVisible();
   await expect(page.getByText("This server can't send email")).toBeVisible();
+  await expect(page.getByText("Have your recovery code ready")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+});
+
+test("whoever has not confirmed their address hears of it once", async ({ page }) => {
+  const reminder = page.getByText("Your email address is not confirmed yet");
+  const { email } = await join(page, undefined, DATA);
+  await expect(reminder).toBeVisible();
+  await page.reload();
+  await expect(reminder).toBeVisible();
+  await button(page, "Not now").click();
+  await expect(reminder).toBeHidden();
+  await page.reload();
+  await inside(page);
+  await expect(heading(page, "Your stories")).toBeVisible();
+  await expect(reminder).toBeHidden();
+
+  // On another device they do, until the address is confirmed.
+  const other = await (await page.context().browser()!.newContext()).newPage();
+  await signIn(other, email);
+  const again = other.getByText("Your email address is not confirmed yet");
+  await expect(again).toBeVisible();
+  await page.goto(await post.link(email, "confirm-email"));
+  await agree(page, email);
+  await other.reload();
+  await inside(other);
+  await expect(heading(other, "Your stories")).toBeVisible();
+  await expect(again).toBeHidden();
+  await other.context().close();
+});
+
+test("locked stories are named before an address that is not confirmed", async ({ page }) => {
+  await join(page, undefined, DATA);
+  const reminder = page.getByText("Your email address is not confirmed yet");
+  await expect(reminder).toBeVisible();
+  await button(page, "Write a story of your own").click();
+  const story = page.getByRole("dialog", { name: "Write a story of your own" });
+  await story.getByLabel("What it is called").fill("The lamp in the mill");
+  await story.getByRole("button", { name: "Add a persona" }).click();
+  const persona = page.getByRole("dialog", { name: "Add a persona" });
+  await persona.getByLabel("Name").fill("Sam");
+  await persona.getByRole("button", { name: "Add", exact: true }).click();
+  await button(page, "Make the story").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The lamp in the mill");
+
+  await openSecurity(page);
+  await press(page, "Start fresh");
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type start fresh to go on").fill("start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill(NEW);
+  await button(page, "Next: your new recovery code").click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Lock everything and begin again").click();
+  await expect(page.getByText("Your account was started fresh")).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByText("Your stories from before are still here, locked")).toBeVisible();
+  await expect(reminder).toBeHidden();
 });
 
 test("a reset link warns someone whose stories are open right here", async ({ page }) => {

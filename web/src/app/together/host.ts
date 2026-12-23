@@ -17,7 +17,7 @@ import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { groupOf, peopleIn } from "../chat/groups";
 import { meanwhileOf, withMeanwhile } from "../chat/personas";
-import { stampedNext, stampFor, stampIn } from "../chat/stamps";
+import { emptiedIn, stampedNext, stampFor, stampIn } from "../chat/stamps";
 import { type Marked, marked } from "../characters/drafted";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
@@ -752,8 +752,9 @@ export class HostStore implements StoryStore {
       if (own) {
         const next = this.asChanged(own, entry, person);
         if (next) {
-          const stamped = isDeleted(next) && stampedNext(story, tree.branch(newest).messages, [id]);
-          put(next);
+          const branch = tree.branch(newest).messages;
+          const stamped = isDeleted(next) && stampedNext(story, branch, [id]);
+          put(isDeleted(next) ? emptiedIn(story, branch, own) : next);
           if (stamped) put(stamped);
         }
         continue;

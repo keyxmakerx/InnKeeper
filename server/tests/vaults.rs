@@ -346,3 +346,97 @@ async fn a_new_vault_is_made_ready_before_the_lock_changes() {
     assert_eq!(all[0], vault(new, false, false));
     assert!(all.contains(&vault(given_up, false, true)));
 }
+
+/// What someone may do who has not unlocked, apart from what is below `/api/auth`.
+/// It tells nothing about them. Think twice before adding to it.
+const OPEN: [&str; 8] = [
+    "GET /api/health",
+    "GET /api/library/catalogue",
+    "POST /api/library/item",
+    "POST /api/library/picture",
+    "POST /api/library/report",
+    "POST /api/shares/open",
+    "POST /api/shares/done",
+    "POST /api/shares/report",
+];
+
+#[tokio::test]
+async fn without_the_vault_s_key_a_session_gets_nothing_of_its_person() {
+    let inn = inn(false).await;
+    let (_, vault) = guest(&inn, "wren@inn.example").await;
+    let mut other = elsewhere(&inn, "wren@inn.example").await;
+    let mut nobody = Browser::new(&inn);
+    let unproven = json!({ "code": "vault_unproven" });
+
+    let mut seen = Vec::new();
+    for (method, path) in common::routes::below("/api", &common::routes::code()) {
+        if path.starts_with("/api/auth/") {
+            continue;
+        }
+        let send = async |browser: &mut Browser| match method.as_str() {
+            "GET" => browser.get(&path).await,
+            "POST" => browser.post(&path, json!({})).await,
+            "PUT" => browser.put(&path, json!({})).await,
+            _ => panic!("teach this test to send {method}"),
+        };
+        // Most of these addresses do not exist, see `below`.
+        if [404, 405].contains(&send(&mut nobody).await.0) {
+            continue;
+        }
+        let route = format!("{method} {path}");
+        let (status, answer) = send(&mut other).await;
+        if OPEN.contains(&route.as_str()) {
+            assert_ne!(answer, unproven, "{route}");
+        } else {
+            assert_eq!((status, &answer), (403, &unproven), "{route}");
+        }
+        seen.push(route);
+    }
+    for route in OPEN.into_iter().chain([
+        "GET /api/relay/usage",
+        "POST /api/relay/chat",
+        "GET /api/records/changes",
+        "PUT /api/blobs",
+        "GET /api/library/mine",
+        "PUT /api/library/pictures",
+        "GET /api/shares",
+        "POST /api/shares",
+        "GET /api/together/stories",
+        "POST /api/together/news",
+    ]) {
+        assert!(seen.iter().any(|one| one == route), "{route} was not tried");
+    }
+
+    let read = [
+        "/api/relay/usage",
+        "/api/records/changes",
+        "/api/library/mine",
+        "/api/shares",
+        "/api/together/stories",
+    ];
+    assert_eq!(other.post(SHOW, show(vault, 8)).await.0, 403);
+    assert_eq!(other.get(read[0]).await.0, 403);
+    // The value that `sign_up_body` gives.
+    assert_eq!(other.post(SHOW, show(vault, 9)).await.0, 204);
+    for path in read {
+        assert_eq!(other.get(path).await.0, 200, "{path}");
+    }
+    // What opens the page after a reload goes to nobody else either.
+    let copy = json!({ "vault": vault, "blob": blob(5, 95) });
+    let mut third = elsewhere(&inn, "wren@inn.example").await;
+    for browser in [&mut other, &mut third] {
+        let save = json!({ "key": copy });
+        assert_eq!(browser.put("/api/auth/session/key", save).await.0, 204);
+    }
+    assert_eq!(other.get(SESSION).await.1["session_key"], copy);
+    assert_eq!(third.get(SESSION).await.1["session_key"], Value::Null);
+    // This one has still shown nothing.
+    assert_eq!(third.get(read[0]).await.0, 403);
+    // Neither of these can ever be shown, so they stay shut.
+    for gone in ["UPDATE vaults SET proof = NULL", "DELETE FROM vaults"] {
+        sqlx::query(gone).execute(&inn.db).await.unwrap();
+        let refused = (403, unproven.clone());
+        assert_eq!(third.get(read[0]).await, refused, "{gone}");
+        assert_eq!(third.post(SHOW, show(vault, 9)).await, refused, "{gone}");
+    }
+}

@@ -1,4 +1,5 @@
-//! Links sent by email. The database holds only a hash of each.
+//! Links sent by email, and those to a new password that an admin makes. The
+//! database holds only a hash of each.
 
 use inn_protocol::{ErrorCode, Private};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
@@ -14,19 +15,22 @@ const DAY: i64 = 24 * HOUR;
 pub enum Purpose {
     Confirm,
     Reset,
+    /// A reset that an admin gives to the person. The same but for how long it
+    /// works, and that is also how it is known again.
+    ResetByAdmin,
 }
 
 impl Purpose {
     const fn name(self) -> &'static str {
         match self {
             Self::Confirm => "confirm",
-            Self::Reset => "reset",
+            Self::Reset | Self::ResetByAdmin => "reset",
         }
     }
 
     const fn valid_for(self) -> i64 {
         match self {
-            Self::Confirm => DAY,
+            Self::Confirm | Self::ResetByAdmin => DAY,
             Self::Reset => HOUR / 2,
         }
     }
@@ -39,6 +43,7 @@ pub struct Link {
     pub email: String,
     /// The one session in which a link that confirms an address works.
     pub session: Option<Uuid>,
+    pub by_admin: bool,
 }
 
 pub async fn create(
@@ -89,8 +94,8 @@ pub async fn find(
 ) -> Result<Link, ApiError> {
     let gone = ApiError(ErrorCode::NotFound);
     let hash = token::hash(token.expose()).ok_or(gone)?;
-    let (user, email, session) = sqlx::query_as(
-        "SELECT user_id, email, session_id FROM email_links
+    let (user, email, session, lifetime): (_, _, _, i64) = sqlx::query_as(
+        "SELECT user_id, email, session_id, expires_at - created_at FROM email_links
          WHERE token_hash = ? AND purpose = ? AND expires_at > ?",
     )
     .bind(&hash[..])
@@ -105,6 +110,7 @@ pub async fn find(
         user,
         email,
         session,
+        by_admin: matches!(purpose, Purpose::Reset) && lifetime > HOUR,
     })
 }
 
@@ -133,7 +139,9 @@ pub async fn cancel(
         Purpose::Confirm => {
             "UPDATE email_links SET expires_at = 0 WHERE user_id = ? AND purpose = ?"
         }
-        Purpose::Reset => "DELETE FROM email_links WHERE user_id = ? AND purpose = ?",
+        Purpose::Reset | Purpose::ResetByAdmin => {
+            "DELETE FROM email_links WHERE user_id = ? AND purpose = ?"
+        }
     };
     sqlx::query(sql)
         .bind(user)

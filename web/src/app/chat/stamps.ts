@@ -1,9 +1,10 @@
 import { asGroup, stampOf, stampsHeld } from "../../engine";
+import { emptyMessage } from "../../engine/saved";
 import type { MessageStamp } from "../../protocol/MessageStamp";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
-import { isCovered, isPersona, peopleIn, type Step } from "./groups";
+import { groupOf, isCovered, isPersona, peopleIn, type Step } from "./groups";
 
 /** Whether it says where those are whom the user plays. A message can have gone
  * somewhere without them. */
@@ -20,6 +21,8 @@ export function stampAmong(
   whole: readonly SavedMessage[],
   group: string | null,
 ): Stamp | undefined {
+  const kept = keptStamp(saved, whole, group);
+  if (kept) return kept;
   const here = peopleIn(saved, group);
   const byOthers = () =>
     whole.filter(({ present }) => present !== "unknown" && present.known.some((one) => here.includes(one)));
@@ -46,6 +49,8 @@ export function stampFor(
   branch: readonly SavedMessage[],
   group: string | null,
 ): MessageStamp | null {
+  const kept = keptStamp(saved, branch, group);
+  if (kept) return { stamp: kept, by_hand: false };
   if (saved.elsewhere.length === 0) {
     // Others can have gone somewhere without whom the user plays.
     const newest = branch.findLast(({ stamp }) => stamp);
@@ -105,7 +110,87 @@ export function stampedNext(
       const there = personasIn(saved, one);
       return !people || !there || there.some((id) => people.includes(id));
     });
-  return next && !next.stamp ? { ...next, stamp: { stamp: last.stamp.stamp, by_hand: false } } : undefined;
+  if (!next || next.stamp) return undefined;
+  // Whoever joined them since may have brought a newer one along.
+  const stamp = new Map(stampsHeld(saved, branch)).get(next.id) ?? last.stamp.stamp;
+  return { ...next, stamp: { stamp, by_hand: false } };
+}
+
+/**
+ * A message of this branch as it is once it is deleted. If it was the last that said
+ * where its people met or parted from others, that much of it stays, and who was there.
+ * Deleting changes nothing about who is with whom, so the story stays where it has gone.
+ */
+export function emptiedIn(
+  saved: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  message: SavedMessage,
+): SavedMessage {
+  const empty = emptyMessage(message);
+  const at = branch.findIndex(({ id }) => id === message.id);
+  const people = personasIn(saved, message);
+  if (at < 0 || !message.stamp || !people?.length) return empty;
+  const rest = branch.map((one) => (one.id === message.id ? empty : one));
+  const later = branch.slice(at + 1).filter(isSaid);
+  // Whoever was there can be in several groups by now.
+  const isNeeded = [...new Set(people.map((id) => groupOf(saved, id)))].some((group) => {
+    const together = personasOf(saved, group);
+    return !later.some((one) => isAmong(saved, one, together)) && isAstray(saved, rest, group);
+  });
+  if (!isNeeded) return empty;
+  return { ...empty, stamp: { ...message.stamp, by_hand: false }, present: { known: people } };
+}
+
+/** Where a group met or parted from others, if all that said so is deleted or hidden and nobody
+ * there has said anything since. */
+function keptStamp(
+  saved: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  group: string | null,
+): Stamp | undefined {
+  // The newest one is looked at first, and it nearly always was said.
+  let people: string[] | undefined;
+  for (const one of branch.toReversed()) {
+    if (!isSaid(one) && !one.stamp) continue;
+    people ??= personasOf(saved, group);
+    if (!isAmong(saved, one, people)) continue;
+    if (isSaid(one)) return undefined;
+    if (one.hidden && one.stamp) return isAstray(saved, branch, group) ? one.stamp.stamp : undefined;
+  }
+  return undefined;
+}
+
+const isSaid = ({ hidden, out_of_character }: SavedMessage) => !hidden && !out_of_character;
+const personasOf = (saved: SavedRoleplay, group: string | null) =>
+  peopleIn(saved, group).filter((id) => isPersona(saved, id));
+
+function isAmong(saved: SavedRoleplay, message: SavedMessage, people: readonly string[]): boolean {
+  const there = personasIn(saved, message);
+  return !there || there.some((id) => people.includes(id));
+}
+
+/**
+ * Whether what was said does not tell where a group is: some of them were last at another
+ * place than the others, or together with somebody who is in another group now.
+ */
+function isAstray(saved: SavedRoleplay, branch: readonly SavedMessage[], group: string | null): boolean {
+  if (!saved.may_split && saved.elsewhere.length === 0) return false;
+  const last = new Set(
+    personasOf(saved, group).flatMap((id) => {
+      const at = branch.findLastIndex((one) => isSaid(one) && isAmong(saved, one, [id]));
+      return at < 0 ? [] : [at];
+    }),
+  );
+  const isApart = (id: string) => groupOf(saved, id) !== group;
+  const places = new Set<string>();
+  for (const at of last) {
+    const there = personasIn(saved, branch[at]!) ?? [];
+    if (there.some(isApart)) return true;
+    const heard = branch.slice(0, at + 1).filter((one) => isAmong(saved, one, there));
+    const stamp = last.size > 1 && stampOf(heard);
+    if (stamp) places.add(inWords(stamp.time, stamp.place));
+  }
+  return places.size > 1;
 }
 
 /** Undefined if nobody knows who was there. */

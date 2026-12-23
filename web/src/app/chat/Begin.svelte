@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { fillPlaceholders } from "../../engine";
   import type { Piece } from "../../protocol/Piece";
   import type { Scene } from "../../protocol/Scene";
+  import type { SceneOpening } from "../../protocol/SceneOpening";
   import Banner from "../../ui/Banner.svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
@@ -9,11 +11,13 @@
   import Panel from "../../ui/Panel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import { shortened } from "../characters/personas";
   import { Models } from "../ai/mine.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { shortened } from "../characters/personas";
-  import { beginFrom, draftsOf, copyPicture, openingText } from "./begin";
+  import { beginFrom, draftsOf, copyPicture, openingText, YOUR_NAME } from "./begin";
+  import Excerpt from "./Excerpt.svelte";
   import { Pictures } from "./pictures.svelte";
   import { newSeed } from "./scene";
 
@@ -115,6 +119,16 @@
   /** As many faces as the page shows before the story has begun. */
   const MOST = 12;
   const LINE = 160;
+
+  /** With names in it, as the narrator is told it. */
+  const filled = (text: string) => fillPlaceholders(text, "", played?.name || YOUR_NAME, seed);
+  const openingOf = (one: SceneOpening) => openingText({ seed }, one, played, cast).text;
+  const written = $derived(scene?.sections.filter(({ text }) => text.trim()) ?? []);
+  /** What everybody in the scene may read, and so whoever is about to play too. */
+  const situation = $derived(written.filter(({ reader }) => reader === "everyone"));
+  const isKeptBack = $derived(situation.length < written.length);
+  const ways = $derived(scene?.openings.filter(({ text }) => text.trim()) ?? []);
+  const way = $derived(ways.find((one) => one.id === opening));
 </script>
 
 {#await loading}
@@ -123,39 +137,85 @@
   {#if scene}
     <div class="begin">
       <Banner title={scene.name} line={scene.summary} src={pictures.src(scene.picture)} />
-      {#if cast.length}
-        <Panel title="Who you will meet" icon="people">
-          <ul>
-            {#each cast.slice(0, MOST) as one (one.id)}
-              <li>
-                <Portrait
-                  name={one.name}
-                  src={pictures.src(one.picture)}
-                  accent={one.accent ?? undefined}
-                  size="full"
-                />
-                <strong>{one.name}</strong>
-                <span>{one.summary}</span>
-              </li>
+      <div class="kept">
+        <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
+        <p>
+          It is in <a href={address.collection}>your collection</a>, under Scenes. You can begin as many stories from it
+          as you like.
+        </p>
+      </div>
+      {#if written.length}
+        <Panel title="The situation" icon="book">
+          <div class="texts">
+            {#each situation as { id, title, text } (id)}
+              <section>
+                {#if title}<h3><Shown text={title} /></h3>{/if}
+                <Excerpt text={filled(text)} what={title || "The situation"} />
+              </section>
             {/each}
-          </ul>
+            {#if isKeptBack}<p class="more">Some of it is kept from whoever plays.</p>{/if}
+          </div>
+        </Panel>
+      {/if}
+      {#if cast.length || !scene.cast.length}
+        <Panel title="Who you will meet" icon="people">
+          {#if !cast.length}
+            <p>
+              {scene.narrator.style === "none"
+                ? "Nobody is in it yet, and it has no narrator either, so nobody would answer you."
+                : "Nobody is in it yet. The narrator plays everybody you meet."}
+            </p>
+            <div class="add"><Button icon="add" href={address.change(scene.id)}>Add people</Button></div>
+          {:else}
+            <ul>
+              {#each cast.slice(0, MOST) as one (one.id)}
+                <li>
+                  <Portrait
+                    name={one.name}
+                    src={pictures.src(one.picture)}
+                    accent={one.accent ?? undefined}
+                    size="full"
+                  />
+                  <strong>{one.name}</strong>
+                  <span>{one.summary}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
           {#if cast.length > MOST}<p class="more">And {cast.length - MOST} more.</p>{/if}
         </Panel>
       {/if}
       <Panel title="Who you are" icon="person">
         <PersonaPicker {personas} bind:value={persona} onadd={add} />
       </Panel>
-      {#if scene.openings.length > 1}
+      {#if ways.length}
         <Panel title="How it begins" icon="door">
-          <OptionCards
-            label="How it begins"
-            options={scene.openings.map((one, index) => ({
-              value: one.id,
-              label: one.title || `Opening ${index + 1}`,
-              about: shortened(openingText({ seed }, one, played, cast).text, LINE),
-            }))}
-            bind:value={opening}
-          />
+          <div class="texts">
+            {#if scene.openings.length > 1}
+              <OptionCards
+                label="How it begins"
+                options={scene.openings.map((one, index) => ({
+                  value: one.id,
+                  label: one.title || `Opening ${index + 1}`,
+                  about: shortened(openingOf(one), LINE),
+                }))}
+                bind:value={opening}
+              />
+            {/if}
+            {#if way}
+              {const text = $derived(openingOf(way))}
+              {const isCard = $derived(scene.openings.length > 1)}
+              <!-- A short one stands in its card whole. -->
+              {#if !isCard || shortened(text, LINE).endsWith("…")}
+                {#key way.id}
+                  <section>
+                    {#if way.title && !isCard}<h3><Shown text={way.title} /></h3>{/if}
+                    <Excerpt {text} what={way.title || "How it begins"} folded={isCard} />
+                  </section>
+                {/key}
+              {/if}
+            {/if}
+          </div>
         </Panel>
       {/if}
       {#if failed}<Notice look="problem">The story could not be saved. Try again.</Notice>{/if}
@@ -208,7 +268,32 @@
     margin-top: 8px;
     font: 700 18px/1.12 var(--head);
   }
+  .texts {
+    display: grid;
+    gap: 18px;
+    min-width: 0;
+  }
+  h3 {
+    margin: 0 0 6px;
+    font: 600 16px/1.4 var(--ui);
+    overflow-wrap: anywhere;
+  }
+  .kept {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
+  .kept p,
+  .more {
+    flex: 1 1 240px;
+    margin: 0;
+  }
+  .add {
+    margin-top: 14px;
+  }
   li span,
+  .kept,
   .more,
   .go span {
     color: var(--mut);

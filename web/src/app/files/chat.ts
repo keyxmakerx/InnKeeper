@@ -10,7 +10,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Speaker } from "../../protocol/Speaker";
 import { newPersona } from "../characters/personas";
 import { newThing } from "../characters/thing.svelte";
-import { directedBy } from "../chat/begin";
+import { besideCast, directedBy } from "../chat/begin";
 import { newSeed } from "../chat/scene";
 import { withStarts } from "../chat/starts";
 import type { Draft } from "../data";
@@ -290,6 +290,7 @@ export function storyOf(found: FoundChat, { name, who, note, now, director = nul
       })),
     personas: [...personas.values()],
     playing: playing ?? [...personas.keys()].at(-1)!,
+    narrator: besideCast(),
     note: (note && found.note) || null,
     memory: { on: true, every: 30, seen: null, skips_imported: true, by_meaning: true },
     seed: newSeed(),

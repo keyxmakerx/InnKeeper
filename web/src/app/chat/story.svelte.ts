@@ -1,6 +1,5 @@
 import { asGroup, groupsAt } from "../../engine";
 import {
-  emptyMessage,
   openMessage,
   openRoleplay,
   SavedError,
@@ -41,7 +40,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
 import { calledIn, type Moment } from "./scene";
-import { isStampHere, stampAmong, stampedNext } from "./stamps";
+import { emptiedIn, isStampHere, stampAmong, stampedNext } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
@@ -807,7 +806,7 @@ export class Story {
       return false;
     }
     const saved = await this.trySave(() => [
-      ...this.tree.some(versions).map(emptyMessage),
+      ...this.tree.some(versions).map((one) => emptiedIn(this.saved!, this.branch, one)),
       ...this.nextStamped(versions),
     ]);
     if (saved) void this.clean(versions);

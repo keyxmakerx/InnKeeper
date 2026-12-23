@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import { ConfirmReminder } from "../account";
   import NewStory from "../chat/NewStory.svelte";
   import SearchStories from "../search/SearchStories.svelte";
   import type { SavedService } from "../ai/mine.svelte";
@@ -10,8 +11,8 @@
   import { type Inside, screens } from "./screens";
 
   let inside: Inside = $props();
-  /** After a fresh start, until it is opened again. */
-  let locked = $state(false);
+  /** After a fresh start, until it is opened again. Missing until it is known. */
+  let locked = $state<boolean>();
   let writing = $state(false);
   let searching = $state(false);
   /** Names of the AI services for replies. Missing until they are known. */
@@ -69,6 +70,8 @@
       <p>If you find your old recovery code, password or passkey, you can open them again.</p>
       <Button small href={address.security}>Open what is locked</Button>
     </Notice>
+  {:else if locked === false}
+    <ConfirmReminder account={inside.account} security={address.security} />
   {/if}
 
   {#if Stories}

@@ -34,7 +34,7 @@ use innkeeper_server::{
     uploads::Uploads,
 };
 use sqlx::SqlitePool;
-use tokio::{net::TcpListener, sync::watch, task::JoinSet};
+use tokio::{sync::watch, task::JoinSet};
 
 #[tokio::main]
 #[expect(clippy::disallowed_methods, reason = "chooses where the log goes")]
@@ -330,7 +330,7 @@ async fn listen(
     router: Router,
     mut ended: watch::Receiver<bool>,
 ) -> io::Result<()> {
-    let listener = TcpListener::bind(address).await?;
+    let listener = listen::open(address)?;
     tracing::info!(%address, "listening");
     listen::serve(listener, router, async move {
         let _ = ended.wait_for(|end| *end).await;

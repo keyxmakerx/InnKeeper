@@ -30,6 +30,7 @@ const problems: Record<string, string> = {
 
 const calls: Partial<Record<ApiError["code"], string>> = {
   offline: "There is no connection to the server.",
+  vault_unproven: "Lock your stories and open them again.",
   closed: "InnKeeper was locked in the meantime.",
   too_large: "All of it together is too big. Leave out the messages or a lorebook.",
   storage_full: "Your space on this server is full.",

@@ -8,8 +8,8 @@ use axum::{
     routing::{get, post},
 };
 use inn_protocol::{
-    CancelInvite, ErrorCode, InviteInfo, MakeInvite, NewInvite, NoticeKind, SwitchUser, UserId,
-    UserInfo,
+    AdminNoticeKind, CancelInvite, ErrorCode, InviteInfo, MakeInvite, NewInvite, NewResetLink,
+    NoticeKind, SwitchUser, UserId, UserInfo,
 };
 use sqlx::Row;
 
@@ -17,8 +17,8 @@ use crate::{
     AppState,
     auth::{
         self,
-        admin::{ConfirmedAdmin, CurrentAdmin},
-        invites, links, notices, second, sessions,
+        admin::{ConfirmedAdmin, CurrentAdmin, tell_others},
+        invites, links, notices, reset, second, sessions,
     },
     error::ApiError,
     input::Input,
@@ -34,6 +34,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/users/switch", post(switch_user))
         .route("/users/remove", post(remove_user))
         .route("/users/remove-codes", post(remove_codes))
+        .route("/users/reset-link", post(make_reset_link))
 }
 
 async fn list_invites(
@@ -173,4 +174,20 @@ async fn remove_codes(
     db.commit().await?;
     tracing::warn!("a user's authenticator was removed");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// For someone who forgot their password and cannot get a link by email. It gives
+/// back the account, and what they wrote stays locked.
+async fn make_reset_link(
+    State(state): State<AppState>,
+    admin: ConfirmedAdmin,
+    Input(input): Input<UserId>,
+) -> Result<Json<NewResetLink>, ApiError> {
+    let mut db = admin.write(&state.db).await?;
+    let (link, news) = reset::link_by_admin(&state, &mut db, input.id).await?;
+    tell_others(&mut db, AdminNoticeKind::ResetLinkMade, admin.id).await?;
+    db.commit().await?;
+    news.send(&state);
+    tracing::warn!("an admin made a link for a new password");
+    Ok(Json(NewResetLink { link }))
 }

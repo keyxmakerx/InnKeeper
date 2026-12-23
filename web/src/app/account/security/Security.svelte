@@ -190,12 +190,13 @@
     <Row
       icon="scroll"
       title="Recovery code"
-      line="For when you lose every other way"
+      line="Opens your stories when nothing else does, after you have signed in"
       bind:open={() => open === "code", unfold("code")}
     >
       <p class="gap">
-        Nobody can show you your code again, but you can get a new one. The old one then stops
-        working.
+        It does not sign you in. If you forget your password, you need a link for a new one first, and
+        then this code. Nobody can show you your code again, but you can get a new one. The old one
+        then stops working.
       </p>
       <ChangeCode {...form} />
     </Row>
@@ -286,33 +287,34 @@
     </Row>
     <div class="codes">
       <Switch
-        label="Let me reset my password by email"
+        label="Let me set a new password with a link"
         hint={account.emailReset
-          ? "This brings back your account. Your stories stay locked until your old password, a passkey or the recovery code opens them."
-          : "Off. If you forget your password and have no passkey, nobody can let you back in."}
+          ? "The link comes by email, or whoever runs this server makes you one. It brings back your account. Your stories stay locked until your old password, a passkey or the recovery code opens them."
+          : "Off. If you forget your password and have no passkey, nobody can let you back in, not even whoever runs this server."}
         bind:checked={
           () => account.emailReset !== (open === "reset"),
           (on) => (on === account.emailReset ? close() : (open = "reset"))
         }
       />
       {#if account.emailReset && !account.sendsEmail}
-        <Notice look="warning" title="This server cannot send email">
-          So no reset can reach you, until whoever runs it sets that up. A passkey gives you a second way in.
+        <Notice title="This server cannot send email">
+          If you forget your password, ask whoever runs it for a link. With a passkey you need nobody.
         </Notice>
       {:else if account.emailReset && !account.emailConfirmed}
         <Notice look="warning" title="Your address is not confirmed yet">
-          Until you confirm it under “Email” above, no reset can reach you.
+          Until you confirm it under “Email” above, no link comes by email. You would have to ask
+          whoever runs this server for one.
         </Notice>
       {/if}
       {#if open === "reset"}
         <TakeAway
           {...form}
           about={account.emailReset
-            ? "Nobody who gets into your mailbox can take over your account then, or try to guess your old password from there. But if you forget your password and have no passkey, nobody can let you back in either."
-            : "Whoever can read your mail can then choose a new password for you. It does not open your stories, but they can go on guessing your old one, which does."}
-          button={account.emailReset ? "Turn resets off" : "Turn resets on"}
+            ? "Nobody can take over your account with such a link then, neither from your mailbox nor by asking whoever runs this server, or try to guess your old password that way. But if you forget your password and have no passkey, nobody can let you back in either."
+            : "Whoever can read your mail, or runs this server, can then choose a new password for you. It does not open your stories, but they can go on guessing your old one, which does."}
+          button={account.emailReset ? "Turn links off" : "Turn links on"}
           look="main"
-          done={account.emailReset ? "Resets by email are off" : "Resets by email are on"}
+          done={account.emailReset ? "Links for a new password are off" : "Links for a new password are on"}
           work={switchReset}
         />
       {/if}

@@ -11,6 +11,7 @@ import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
 import type { SpeechFailed } from "../../protocol/SpeechFailed";
 import type { Utterance } from "../../protocol/Utterance";
 import type { Voices } from "../../protocol/Voices";
+import { fetchShown } from "../account/shown";
 import { core } from "./core";
 import { readAll } from "./direct";
 import { AiError, type Problem } from "./problem";
@@ -23,6 +24,7 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   rate_limited: "slow_down",
   allowance_spent: "allowance_spent",
   too_large: "context_too_long",
+  vault_unproven: "not_shown",
 };
 
 /** With a shared model, only the admin can do something about these. */
@@ -189,7 +191,7 @@ function read(json: string): ChatEvent {
 async function ask(path: string, options: RequestInit, signal?: AbortSignal): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(path, { ...options, signal: signal ?? null });
+    response = await fetchShown(path, { ...options, signal: signal ?? null });
   } catch {
     signal?.throwIfAborted();
     throw new AiError("interrupted");

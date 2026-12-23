@@ -16,6 +16,7 @@ const USERS: &str = "/admin/api/users";
 const SWITCH: &str = "/admin/api/users/switch";
 const REMOVE: &str = "/admin/api/users/remove";
 const REMOVE_CODES: &str = "/admin/api/users/remove-codes";
+const RESET_LINK: &str = "/admin/api/users/reset-link";
 const SIGN_UP: &str = "/api/auth/sign-up";
 const SIGN_IN: &str = "/api/auth/password/sign-in";
 const SESSION: &str = "/api/auth/session";
@@ -245,10 +246,38 @@ async fn changes_to_accounts_need_a_fresh_proof() {
         .await
         .unwrap();
     let needed = (403, json!({ "code": "confirm_needed" }));
-    for path in [SWITCH, REMOVE, REMOVE_CODES] {
+    for path in [SWITCH, REMOVE, REMOVE_CODES, RESET_LINK] {
         assert_eq!(desk.post(path, json!({})).await, needed, "{path}");
         assert_eq!(Browser::admin(&inn).post(path, json!({})).await.0, 401);
     }
+}
+
+#[tokio::test]
+async fn the_other_admins_hear_of_a_link_for_a_new_password() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let mut other = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    set_up_admin(&inn, &mut other, "second@desk.example").await;
+    let token = invite(&mut desk, "").await;
+    let body = sign_up_body(&token, "wren@inn.example");
+    assert_eq!(Browser::new(&inn).post(SIGN_UP, body).await.0, 200);
+    let user = desk.get(USERS).await.1[0]["id"].clone();
+    let nobody = json!({ "id": Uuid::new_v4() });
+    assert_eq!(desk.post(RESET_LINK, nobody).await.0, 404);
+    let told = async |desk: &mut Browser| {
+        let account = desk.get("/admin/api/auth/session").await.1;
+        account["notices"]
+            .to_string()
+            .matches("reset_link_made")
+            .count()
+    };
+    assert_eq!(told(&mut other).await, 0);
+    for _ in 0..2 {
+        let made = desk.post(RESET_LINK, json!({ "id": user })).await;
+        assert_eq!(made.0, 200);
+    }
+    assert_eq!((told(&mut desk).await, told(&mut other).await), (0, 1));
 }
 
 #[tokio::test]

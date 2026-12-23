@@ -25,7 +25,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     answers::Answers,
-    auth::sessions::CurrentSession,
+    auth::vaults::Unlocked,
     error::ApiError,
     input::Input,
     uploads::{PictureUpload, RecordUpload},
@@ -70,7 +70,7 @@ impl FromRequestParts<AppState> for Store {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let session = CurrentSession::from_request_parts(parts, state).await?;
+        let Unlocked(session) = Unlocked::from_request_parts(parts, state).await?;
         Ok(Self::new(state, session))
     }
 }

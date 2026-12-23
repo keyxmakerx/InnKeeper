@@ -783,6 +783,12 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await expect(button(una, "Later")).toBeEnabled({ timeout: 15_000 });
   await button(una, "Later").click();
   await expect(una.getByText("Ilse wasn’t there")).toBeVisible();
+  // The host's page does the same.
+  await expect(newest(host)).toContainText("Pass is closed");
+  await expect(host.getByText("Tam leaves.")).toBeVisible();
+  await expect(host.getByText("Sam wasn’t there")).toHaveCount(0);
+  await picture(host, "apart-stays-host");
+  await button(host, "Later").click();
   await expect(host.getByText("Sam wasn’t there")).toBeVisible();
   for (const page of [host, una]) await expect(page.getByText("The wind howls")).toHaveCount(0);
   await expect(placeOf(host, "The common room").first()).toBeVisible();
@@ -794,6 +800,7 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
     expect(under!.y - above!.y - above!.height).toBeGreaterThanOrEqual(6);
   }
   await expectAccessible(una);
+  await button(host, "Earlier").click();
 
   service.answers = [say("Marta shrugs.\n[Next: Ilse]")];
   await write(una, "Ilse asks where he went.");

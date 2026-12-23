@@ -37,6 +37,8 @@ impl Listener for InMemory {
     }
 }
 
+const LARGE: usize = 300_000;
+
 struct Server {
     connections: mpsc::Sender<DuplexStream>,
     end: oneshot::Sender<()>,
@@ -47,10 +49,10 @@ fn server() -> Server {
     async fn small(Input(value): Input<Value>) -> Result<String, ApiError> {
         Ok(value.to_string())
     }
-    // Ten minutes, a word each minute.
+    // Ten words, with a minute and a half before each.
     async fn long() -> Body {
         Body::from_stream(stream::unfold(0, async |said| {
-            sleep(Duration::from_secs(60)).await;
+            sleep(Duration::from_secs(90)).await;
             (said < 10).then_some((Ok::<_, Infallible>("word "), said + 1))
         }))
     }
@@ -58,7 +60,8 @@ fn server() -> Server {
     let router = Router::new()
         .route("/who", get(who))
         .route("/small", post(small))
-        .route("/long", get(long));
+        .route("/long", get(long))
+        .route("/large", get(async || vec![b'a'; LARGE]));
     let (connections, accepted) = mpsc::channel(1);
     let (end, ended) = oneshot::channel();
     let ended = async { drop(ended.await) };
@@ -148,7 +151,30 @@ async fn a_slow_request_and_a_long_answer_are_left_alone() {
         .send("GET /long HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
         .await;
     assert_eq!(answer.matches("word ").count(), 10);
-    assert_eq!(after, 11 * 60);
+    assert_eq!(after, 11 * 90);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_ends_when_nobody_takes_it() {
+    let server = server();
+    // How much arrives if so much is read at a time, with such a pause before each.
+    let taken = async |some: usize, pause: u64| {
+        let mut connection = server.connect().await;
+        let head = b"GET /large HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        connection.write_all(head).await.unwrap();
+        let mut answer = String::new();
+        loop {
+            sleep(Duration::from_secs(pause)).await;
+            let mut part = (&mut connection).take(some as u64);
+            if part.read_to_string(&mut answer).await.unwrap() == 0 {
+                return answer.matches('a').count();
+            }
+        }
+    };
+    assert!(taken(LARGE, 61).await < LARGE);
+    assert!(taken(LARGE, 59).await >= LARGE);
+    // Slow, and yet it goes on: fifteen times, a quarter of an hour.
+    assert!(taken(20_000, 59).await >= LARGE);
 }
 
 #[tokio::test(start_paused = true)]
@@ -172,5 +198,5 @@ async fn the_end_waits_for_answers_and_not_for_quiet_connections() {
     busy.read_to_string(&mut answer).await.unwrap();
     assert_eq!(answer.matches("word ").count(), 10);
     server.done.await.unwrap();
-    assert_eq!(start.elapsed().as_secs(), 11 * 60);
+    assert_eq!(start.elapsed().as_secs(), 11 * 90);
 }

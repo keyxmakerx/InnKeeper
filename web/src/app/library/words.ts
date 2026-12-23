@@ -28,6 +28,7 @@ export const reasons: Record<ReportReason, { label: string; about: string }> = {
 
 const problems: Partial<Record<LibraryProblem, string>> = {
   offline: "No connection. Try again in a moment.",
+  vault_unproven: "Lock your stories and open them again.",
   unauthorized: "You are signed out. Load the page again.",
   not_found: "It is no longer in the library.",
   rate_limited: "That was a lot at once. Wait a little and try again.",

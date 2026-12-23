@@ -771,8 +771,10 @@ async fn locked() -> Locked {
     });
     assert_eq!(stranger.post("/api/auth/start-fresh", fresh).await.0, 204);
     let mut owner = sign_in(&inn).await;
-    let show = json!({ "vault": old, "proof": blob(9, 32) });
-    assert_eq!(owner.post("/api/auth/vault/show", show).await.0, 204);
+    for (vault, value) in [(old, 9), (new, 11)] {
+        let show = json!({ "vault": vault, "proof": blob(value, 32) });
+        assert_eq!(owner.post("/api/auth/vault/show", show).await.0, 204);
+    }
     Locked {
         stranger: inn.app_of(&stranger),
         owner: inn.app_of(&owner),
