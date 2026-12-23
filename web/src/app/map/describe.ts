@@ -68,7 +68,7 @@ export function describeMap(
       : "A painted map of a landscape, seen straight from above.",
     COUNTRY[themeCalled(ground.theme.from)],
     places.length ? `${isInside ? "Rooms" : "Places"}: ${places.join(", ")}.` : "",
-    seen.size ? `There are ${[...seen].join(", ")}.` : "",
+    seen.size ? `On it: ${[...seen].join(", ")}.` : "",
     "Soft edges, calm colours, no people, no writing.",
   ];
   return lines.filter(Boolean).join("\n");

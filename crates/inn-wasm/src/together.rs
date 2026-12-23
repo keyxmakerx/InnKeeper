@@ -212,3 +212,10 @@ pub fn groups_at(roleplay: &str, branch: &str) -> Answer {
 pub fn stamp_of(branch: &str) -> Answer {
     write(&story::stamp_of(&read::<Vec<SavedMessage>>(branch)?))
 }
+
+/// Pairs of a message's id and a stamp. Empty for a story that never split.
+#[wasm_bindgen(js_name = stampsHeld)]
+pub fn stamps_held(roleplay: &str, branch: &str) -> Answer {
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&story::stamps_held(&read(roleplay)?, &branch))
+}

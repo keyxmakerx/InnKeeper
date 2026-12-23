@@ -725,10 +725,16 @@ export class Story {
     return this.tree.versions(message);
   }
 
+  /** The message that a correction of the time and place goes on. A persona who has just
+   * come to another group has none yet. */
+  get stampable(): SavedMessage | undefined {
+    return this.heardHere.findLast((one) => !one.out_of_character && !this.isUnheard(one));
+  }
+
   /** The user's own correction, which no AI changes. It holds from the newest
    * message on. */
   async correctStamp(stamp: Stamp): Promise<void> {
-    const last = this.heardHere.findLast((one) => !one.out_of_character && !this.isUnheard(one));
+    const last = this.stampable;
     if (last) await this.alter(last.id, (now) => ({ ...now, stamp: { stamp, by_hand: true } }));
   }
 

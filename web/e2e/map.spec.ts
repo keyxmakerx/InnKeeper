@@ -470,6 +470,7 @@ test("a picture lies under the map, painted from what is known or one's own", as
   await button(page, "Choose a picture").click();
   const told = page.getByRole("textbox", { name: "What The Attic is told" });
   await expect(told).toHaveValue(/Places: .*The Lantern Inn/);
+  await expect(told).not.toHaveValue(/There are/);
   await expectAccessible(page);
   expect(asked).toEqual([]);
   await told.fill("A valley with an inn, seen from above.");
@@ -494,6 +495,14 @@ test("a picture lies under the map, painted from what is known or one's own", as
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect(under).toHaveAttribute("src", /^blob:/);
   await saved(page);
+  // What it offers to undo goes with the story.
+  const note = page.getByText("The picture lies under the map.");
+  await expect(note).toBeVisible();
+  const story = page.url();
+  await page.goto("/#/");
+  await expect(note).toHaveCount(0);
+  await page.goto(story);
+  await expect(under).toHaveAttribute("src", /^blob:/);
   await page.reload();
   await expect(under).toHaveAttribute("src", /^blob:/);
   expect(asked).toHaveLength(1);

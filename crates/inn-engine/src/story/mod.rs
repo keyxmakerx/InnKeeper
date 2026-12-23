@@ -37,7 +37,7 @@ pub(crate) use about::REST as MOST_MORE;
 pub(crate) use apart::as_seen;
 pub use apart::{
     GroupView, as_group, groups_at, join, left_out, left_out_of_each, play_elsewhere, split,
-    stamp_of, unheard,
+    stamp_of, stamps_held, unheard,
 };
 pub use arrive::arrivals_in;
 pub use book::{

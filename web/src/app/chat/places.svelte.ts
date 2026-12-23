@@ -37,7 +37,7 @@ export type Passing =
   | { what: "came"; who: string; message: string }
   /** Another group is at the same place, and all are together from now on. */
   | { what: "met"; people: readonly string[]; message: string }
-  /** The story is in two places at once, for the first time since it was opened. */
+  /** The story is in two places at once, which it was not when it was opened. Said once. */
   | { what: "split" }
   /** In a story with others somebody is where a group is, and the host lets them in. */
   | { what: "waits"; who: string; message: string };
@@ -116,6 +116,8 @@ export class StoryPlaces {
 
   async open(): Promise<void> {
     await this.map.open();
+    // Whoever opens a story that is split already has been told.
+    this.hasSplit = !!this.story.saved?.elsewhere.length;
   }
 
   close(): void {

@@ -90,7 +90,7 @@ test("a chat comes in, goes on here, and goes out as a text", async ({ page }) =
 
   await page.goto("/#/");
   await button(page, "Change The tape measure").click();
-  await button(page, "Save as text The story to read anywhere").click();
+  await button(page, "Save as text").click();
   await look(page, "save-as-text");
   const save = async () => {
     const waiting = page.waitForEvent("download");
@@ -138,7 +138,7 @@ test("a chat of 20,000 lines", async ({ page }) => {
   took("made and opened");
   await page.goto("/#/");
   await button(page, "Change Ilse").click();
-  await button(page, "Save as text The story to read anywhere").click();
+  await button(page, "Save as text").click();
   const waiting = page.waitForEvent("download", { timeout: 60_000 });
   await button(page, "Save the file").click();
   const text = await readFile(await (await waiting).path(), "utf8");

@@ -148,10 +148,19 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
     await people.getByRole("button", { name: new RegExp(`^(. )?${to}`) }).click();
     await expect(button(page, `You play ${to}. Change`)).toBeVisible();
   };
+  // She has heard nothing yet, so there is no map to show.
+  const here = page.getByRole("dialog", { name: "Here" });
+  await place(page, "The common room").click();
+  await expect(here.getByRole("heading", { name: "The common room" })).toBeVisible();
+  await expect(here.getByText("The map begins with Lena’s first message.")).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/here-begins.png` });
+  await button(page, "We are somewhere else").click();
+  await expect(here.getByLabel("Where the story is")).toHaveValue("The common room");
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
   await playing("Lena", "Sam");
 
   // Sam goes up alone.
-  const here = page.getByRole("dialog", { name: "Here" });
   const goAlone = async (from: string, to: RegExp) => {
     await place(page, from).click();
     await here.getByRole("button", { name: to }).click();
@@ -179,6 +188,14 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   expect(last()).not.toMatch(/The wind howls|I go to Greywether/);
   await expect(page.getByText(/wasn’t there|Elsewhere,/)).toHaveCount(0);
 
+  // What is read back says where it was said.
+  await button(page, "Read back").click();
+  const log = page.getByRole("paragraph").filter({ hasText: /^First evening, / });
+  await expect(log.last()).toHaveText("First evening, The common room");
+  await expect(log.nth(-2)).toHaveText("First evening, Greywether Pass");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/read-back-places.png` });
+  await button(page, "Back to the scene").click();
+
   // Sam comes back.
   await playing("Lena", "Sam");
   service.answers = [say("Snow falls off the coat.", YOURS)];
@@ -189,6 +206,20 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   await expect(people.getByText("At the common room")).toHaveCount(0);
   await expect(people.getByText("Is there, sees everything and says nothing.")).toBeVisible();
   expect(said.join("\n")).not.toMatch(/Lena|Greywether|snow/i);
+
+  // Both play, and neither counts as one of the cast.
+  await page.goto("/#/");
+  await expect(page.getByRole("link", { name: /Snowed In.*cast of 3/ })).toBeVisible();
+  await button(page, "Change Snowed In at the Lantern").click();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/change-story.png` });
+  await button(page, "Save as text").click();
+  const text = page.getByRole("dialog", { name: "Save as text" });
+  await expect(text.getByRole("button", { name: "Save the file" })).toBeInViewport();
+  await expect(button(page, "Save")).toHaveCount(0);
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/save-as-text.png` });
+  await text.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("dialog", { name: "Change this story" })).toBeVisible();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {

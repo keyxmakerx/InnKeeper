@@ -66,6 +66,7 @@
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
+  import { headings } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
@@ -311,6 +312,9 @@
   /** What happened without whom the user plays is covered, and in a row it is one. */
   const isElsewhere = $derived(saved && !uncovered.always ? isCovered(saved) : () => false);
   const steps = (all: readonly SavedMessage[]) => inSteps(all, isElsewhere);
+  const headed = $derived(
+    reading && saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
+  );
   /** The steps that the user has uncovered, by their first message. */
   let uncoveredSteps = $state.raw<ReadonlySet<string>>(new Set());
   function uncover(id: string, open: boolean) {
@@ -869,6 +873,8 @@
             {#if covered}
               {@render elsewhere(id, inside)}
             {:else}
+              {const said = $derived(headed.get(id))}
+              {#if said}<StoryNote text={said} />{/if}
               {@render message(inside[0])}
             {/if}
           {/snippet}

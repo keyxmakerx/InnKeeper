@@ -15,7 +15,7 @@
   import MapBrush from "../../ui/MapBrush.svelte";
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
-  import { toast } from "../../ui/toasts.svelte.ts";
+  import { toast, toasts } from "../../ui/toasts.svelte.ts";
   import { opener } from "../assistant/opener.svelte";
   import { Pictures } from "../characters/pictures.svelte";
   import { journey } from "../chat/journey.svelte";
@@ -62,6 +62,8 @@
   });
   onDestroy(() => {
     page.close();
+    // What it offers to undo is on this map.
+    if (toasts.now?.undo) toasts.now = undefined;
     pictures.close();
   });
 
