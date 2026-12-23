@@ -92,11 +92,11 @@ def check(files):
     box = docker("compose", *files, "ps", "--quiet", SERVICE).stdout.strip()
     found = json.loads(docker("inspect", box).stdout)[0]
     networks = found["NetworkSettings"]["Networks"]
-    expect("it is on a network of its own", list(networks) == [f"{PROJECT}_maple"], networks)
+    expect("it is on networks of its own", set(networks) == {f"{PROJECT}_maple", f"{PROJECT}_maple-out"}, networks)
     ports = found["NetworkSettings"]["Ports"] or {}
     expect("it has no port on this machine", not any(ports.values()), ports)
     expect("it runs as nobody", found["Config"]["User"] == "65532:65532")
-    url = f"http://{networks[f'{PROJECT}_maple']['IPAddress']}:8080/v1/chat/completions"
+    url = f"http://{networks[f'{PROJECT}_maple-out']['IPAddress']}:8080/v1/chat/completions"
 
     status, headers, answer = ask(url, origin="https://other.example")
     expect("without a key it refuses", status == 401, f"{status} {answer}")
@@ -123,19 +123,14 @@ def check(files):
 
 
 os.chdir(Path(__file__).parent.parent)
-switched_on = subprocess.run(
-    ["scripts/check-compose.py", "--with-maple", "compose.yaml"],
-    check=True, capture_output=True, text=True,
-).stdout
 stand_in = StandIn()
 target = Path("target")
 target.mkdir(exist_ok=True)
-(target / "maple.yaml").write_text(switched_on)
 (target / "maple-test.yaml").write_text(json.dumps({"services": {SERVICE: {
     "environment": {"MAPLE_BACKEND_URL": f"https://host.docker.internal:{stand_in.port}"},
     "extra_hosts": ["host.docker.internal:host-gateway"],
 }}}))
-FILES = ["--project-name", PROJECT, "-f", "target/maple.yaml", "-f", "target/maple-test.yaml"]
+FILES = ["--project-name", PROJECT, "-f", "compose.yaml", "-f", "target/maple-test.yaml", "--profile", "maple"]
 try:
     check(FILES)
 finally:
