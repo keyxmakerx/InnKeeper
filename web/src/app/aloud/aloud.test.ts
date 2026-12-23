@@ -1,4 +1,4 @@
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -101,13 +101,20 @@ function records() {
   return all;
 }
 
+const message = (id: string, text: string, more: Partial<SavedMessage> = {}) =>
+  ({ id, text, from: { character: "odile" }, hidden: false, ...more }) as SavedMessage;
+
 type Asked = Parameters<typeof speak>;
 function setUp({ speakers = [speaker], allowed = true } = {}) {
   const asked: Asked[] = [];
   const store = records();
   const readers = new SvelteSet(allowed ? [service] : []);
   const unsure = new SvelteSet<string>();
+  const story = new SvelteMap(
+    [line, { ...line, id: "m2" }].map(({ id, text }) => [id, message(id, text)]),
+  );
   const tale: Tale = {
+    find: (id) => story.get(id),
     id: "t1",
     get readers() {
       return [...readers];
@@ -130,7 +137,7 @@ function setUp({ speakers = [speaker], allowed = true } = {}) {
     askTry: ask,
     list: async () => ({ voices: VOICES, mixes: false }),
   });
-  return { aloud, asked, store, readers, unsure };
+  return { aloud, asked, store, readers, unsure, story };
 }
 const line = { id: "m1", author: "odile", text: "She looks up. “Come in.” The door shuts." };
 
@@ -223,8 +230,9 @@ test("a tap stops it, and so do locking and leaving", async () => {
 });
 
 test("new replies wait until the one being read is over", async () => {
-  const { aloud } = setUp();
+  const { aloud, story } = setUp();
   const short = { id: "m1", author: "odile", text: "“Yes.”" };
+  for (const id of ["m1", "m2"]) story.set(id, message(id, short.text));
   aloud.follow(short);
   aloud.follow({ ...short, id: "m2" });
   await settled();
@@ -265,8 +273,9 @@ const DEVICE = [
 test("only the device's own voices count, and need no yes", async () => {
   synthesis.voices = DEVICE;
   expect(deviceVoices().map(({ id }) => id)).toEqual(["near"]);
-  const { aloud, asked } = setUp({ speakers: [], allowed: false });
+  const { aloud, asked, story } = setUp({ speakers: [], allowed: false });
   expect(aloud.source).toBe("device");
+  story.set("m1", message("m1", "“Come in.”"));
   aloud.toggle({ ...line, text: "“Come in.”" });
   await settled();
   expect(spoken.map(({ text, voice }) => [text, voice?.voiceURI])).toEqual([["Come in.", "near"]]);
@@ -294,32 +303,102 @@ test("a service that was picked and is gone is not swapped for another", async (
 });
 
 test("a new reply is read by itself only where that is switched on", async () => {
-  const { aloud, asked } = setUp();
-  const message = (id: string, written: number, more: object = {}) =>
-    ({
-      id,
-      written,
-      from: { character: "odile" },
-      text: "“Yes.”",
-      present: { known: ["odile", "sam"] },
-      ...more,
-    }) as SavedMessage;
+  const { aloud, asked, story } = setUp();
+  const reply = (id: string, written: number, more: Partial<SavedMessage> = {}) =>
+    message(id, "“Yes.”", { written, present: { known: ["odile", "sam"] }, ...more });
   // Sam's group has split up, and Wren is with the others.
   const covered = isCovered({ personas: [], playing: "sam" } as unknown as SavedRoleplay);
-  const came = (one: SavedMessage) => aloud.came(one, covered);
+  const came = (one: SavedMessage) => {
+    story.set(one.id, one);
+    aloud.came(one, covered);
+  };
   await aloud.voices.loaded;
-  came(message("old", 5));
-  came(message("off", 6));
+  came(reply("old", 5));
+  came(reply("off", 6));
   expect(aloud.now).toBeUndefined();
   aloud.voices.readNew("t1", true);
   // Another version from before, the listener's own words, and what is not of the story.
-  came(message("old", 5));
-  came(message("mine", 7, { from: { persona: "sam" } }));
-  came(message("hidden", 8, { hidden: true }));
-  came(message("aside", 9, { out_of_character: { reader: "everyone" } }));
-  came(message("elsewhere", 10, { present: { known: ["odile", "wren"] } }));
+  came(reply("old", 5));
+  came(reply("mine", 7, { from: { persona: "sam" } }));
+  came(reply("hidden", 8, { hidden: true }));
+  came(reply("aside", 9, { out_of_character: { reader: "everyone", standing: false } }));
+  came(reply("elsewhere", 10, { present: { known: ["odile", "wren"] } }));
   await settled();
   expect([aloud.now, asked.length]).toEqual([undefined, 0]);
-  came(message("new", 11));
+  came(reply("new", 11));
   expect(aloud.now).toBe("new");
+});
+
+const CHANGES: [string, (story: Map<string, SavedMessage>, id: string) => void][] = [
+  ["hidden", (story, id) => story.set(id, message(id, line.text, { hidden: true }))],
+  ["deleted", (story, id) => story.set(id, message(id, "", { hidden: true }))],
+  ["edited", (story, id) => story.set(id, message(id, "She looks away."))],
+  ["taken off the page", (story, id) => story.delete(id)],
+];
+
+test.each(CHANGES)("a message that is %s is not read on", async (_, change) => {
+  const { aloud, asked, story } = setUp();
+  aloud.toggle(line);
+  await settled();
+  // The first part is heard, and the second is made.
+  expect([asked.length, heard.length]).toEqual([2, 1]);
+  change(story, "m1");
+  await settled();
+  expect([aloud.now, aloud.problem]).toEqual([undefined, undefined]);
+  expect(asked.every(([, , , signal]) => signal?.aborted)).toBe(true);
+  heard[0]!.ends();
+  await settled(1200);
+  expect([asked.length, heard.length]).toEqual([2, 1]);
+});
+
+test.each(CHANGES)("a message that is %s while it waits is passed over", async (_, change) => {
+  const { aloud, asked, story } = setUp();
+  story.set("m3", message("m3", "“Good night.”"));
+  aloud.toggle(line);
+  aloud.follow({ ...line, id: "m2" });
+  aloud.follow({ id: "m3", author: "odile", text: "“Good night.”" });
+  await settled();
+  change(story, "m2");
+  change(story, "m1");
+  await settled();
+  expect(aloud.now).toBe("m3");
+  expect(asked.slice(2).map(([, { text }]) => text)).toEqual(["Good night."]);
+});
+
+test("nothing goes out for a message that changed right before a part is sent", async () => {
+  const { aloud, asked, story } = setUp();
+  aloud.toggle(line);
+  await settled();
+  // In the same moment, before anybody could be told.
+  heard[0]!.ends();
+  story.set("m1", message("m1", line.text, { hidden: true }));
+  await settled(1200);
+  expect(asked).toHaveLength(2);
+});
+
+test("a message that waits for the page with the voices is looked at again", async () => {
+  const { aloud, asked, readers, story } = setUp({ allowed: false });
+  aloud.toggle(line);
+  await settled();
+  expect(aloud.waiting).toEqual(line);
+  story.set("m1", message("m1", line.text, { hidden: true }));
+  readers.add(service);
+  aloud.goOn();
+  await settled();
+  expect([asked.length, aloud.now]).toEqual([0, undefined]);
+});
+
+test("the device's own voice stops too", async () => {
+  synthesis.voices = DEVICE;
+  const { aloud, story } = setUp({ speakers: [], allowed: false });
+  // It is still talking.
+  vi.spyOn(synthesis, "speak").mockImplementationOnce((said) => void spoken.push(said));
+  aloud.toggle(line);
+  await settled();
+  expect(spoken).toHaveLength(1);
+  synthesis.cancel.mockClear();
+  story.set("m1", message("m1", line.text, { hidden: true }));
+  await settled(1200);
+  expect(synthesis.cancel).toHaveBeenCalled();
+  expect([spoken.length, aloud.now]).toEqual([1, undefined]);
 });

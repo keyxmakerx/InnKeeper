@@ -442,7 +442,9 @@ device itself.
   other AI service. In a shared story everybody has to agree, through the same `gate`.
   Whoever plays in somebody else's story hears it only from their own device. While a
   change of the story does not open, no service is asked, as for every other AI.
-- **What is covered is never read aloud.** Neither is what is hidden.
+- **What is covered is never read aloud.** Neither is what is hidden. A message that is
+  hidden, deleted or changed while it is read ends at once, and one that waits its turn
+  is looked at again before it begins.
 - **Of the device's voices, only those count that the browser calls local**, because the
   others send the text to the browser's maker. Chromium on Android calls every voice
   local without knowing it, and the phone's own speech program may use the internet. The

@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use crate::{Caller, HttpCall, Method, Service};
 
 /// Half of what the strictest service takes.
-const LONGEST_TEXT: usize = 2_000;
+/// The app sends parts of about 240 letters.
+const LONGEST_TEXT: usize = 600;
 const LONGEST_NAME: usize = 100;
 const MOST_VOICES: usize = 2_000;
 
@@ -201,14 +202,10 @@ mod tests {
 
     #[test]
     fn only_what_can_be_said_fits() {
-        assert!(speech_fits(&say(
-            &"é".repeat(2_000),
-            "af_heart+bf_emma",
-            0.5
-        )));
+        assert!(speech_fits(&say(&"é".repeat(600), "af_heart+bf_emma", 0.5)));
         for wrong in [
             say(" \n", "v", 1.0),
-            say(&"a".repeat(2_001), "v", 1.0),
+            say(&"a".repeat(601), "v", 1.0),
             say("a", "", 1.0),
             say("a", "v\n", 1.0),
             say("a", &"v".repeat(101), 1.0),
