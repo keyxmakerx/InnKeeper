@@ -1356,6 +1356,7 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("users/switch", json!({ "id": MARK, "off": MARK })),
         ("users/remove", json!({ "id": MARK })),
         ("users/remove-codes", json!({ "id": MARK })),
+        ("users/reset-link", json!({ "id": MARK })),
         ("allowances/tokens", json!({ "user": MARK, "daily": MARK })),
         ("allowances/tokens/clear", json!({ "id": MARK })),
         (
@@ -1539,12 +1540,19 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     let ready = json!({ "vault": new, "proof": password["proof"] });
     account_call(&mut browser, "vault/prepare", ready).await;
     account_call(&mut browser, "vault/change", change).await;
+    let user = browser.get("/api/auth/session").await.1["user"].clone();
+    let make = json!({ "id": user, "note": MARK });
+    let (status, made) = desk.post("/admin/api/users/reset-link", make).await;
+    assert_eq!(status, 200);
+    let made = made["link"].as_str().unwrap();
+    let by_admin = made.split_once('#').unwrap().1.to_owned();
+    account_call(&mut browser, "reset/check", json!({ "token": by_admin })).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     assert_eq!(browser.get("/api/auth/notices").await.0, 200);
     let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
     assert_eq!(removed, 204);
-    vec![confirm, reset]
+    vec![confirm, reset, by_admin]
 }
 
 /// Sends a passkey's answer with marked text where its data belongs. The library

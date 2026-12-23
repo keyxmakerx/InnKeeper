@@ -41,8 +41,8 @@ pub struct RequestReset {
     pub email: Private<String>,
 }
 
-/// Turns emailed resets on or off for this account. While they are off, nobody
-/// can help someone who forgets the password and has no passkey.
+/// Turns resets with a link on or off for this account, whether it comes by email
+/// or from an admin. While they are off, nobody can help someone who forgets the password and has no passkey.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AllowReset {
@@ -61,6 +61,9 @@ pub struct CheckReset {
 pub struct ResetInfo {
     /// Whether to ask for a code as well.
     pub code_needed: bool,
+    /// Whose account it is, so that a password manager saves the right one.
+    #[ts(as = "String")]
+    pub email: Private<String>,
 }
 
 /// Answered like a sign-in. A wrong code is `forbidden`, a dead link is
@@ -121,6 +124,10 @@ pub struct Notice {
 #[ts(export)]
 pub enum NoticeKind {
     PasswordReset,
+    /// With a link that an admin made.
+    PasswordResetByAdmin,
+    /// An admin made a link for a new password. Nobody may have used it yet.
+    ResetLinkByAdmin,
     EmailChanged,
     StartedFresh,
     /// The vault key was changed.

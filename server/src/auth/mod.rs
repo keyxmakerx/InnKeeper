@@ -22,7 +22,7 @@ mod new_key;
 pub mod notices;
 mod passkeys;
 mod password;
-mod reset;
+pub mod reset;
 pub(crate) mod second;
 pub mod sessions;
 pub mod setup;

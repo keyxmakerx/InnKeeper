@@ -1,4 +1,4 @@
-//! Emailed resets, and starting fresh.
+//! Resets with a link, by email or from an admin, and starting fresh.
 //!
 //! A reset gives back the account and not its content. The wrapped keys stay as
 //! they are, so the vault opens only with a passkey, the old password or the
@@ -16,7 +16,7 @@ use inn_protocol::{
     AllowReset, CheckReset, ErrorCode, FinishReset, NoticeKind, Private, RequestReset, ResetInfo,
     StartFresh, UnlockKind,
 };
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use uuid::Uuid;
 
 use super::{
@@ -26,7 +26,8 @@ use super::{
     keys::{self, Proof},
     limits,
     links::{self, Link, Purpose},
-    notices, now, passkeys, password, second,
+    notices::{self, News},
+    now, passkeys, password, second,
     sessions::{self, ConfirmedSession},
     token, vaults,
 };
@@ -100,7 +101,44 @@ async fn send(state: &AppState, email: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// A link counts only while the account still has the address it went to.
+/// A link for somebody who cannot get one by email, given to them by an admin. It
+/// ends the ones before it. The account keeps a notice of it, and the message goes
+/// only to an address that was confirmed.
+///
+/// `Conflict` if the person has switched resets off, or an admin the account.
+pub async fn link_by_admin(
+    state: &AppState,
+    db: &mut SqliteConnection,
+    user: Uuid,
+) -> Result<(Private<String>, News), ApiError> {
+    let (email, confirmed, allowed): (String, bool, bool) = sqlx::query_as(
+        "SELECT email, email_confirmed_at IS NOT NULL, email_reset = 1 AND disabled = 0
+         FROM users WHERE id = ?",
+    )
+    .bind(user)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(ApiError(ErrorCode::NotFound))?;
+    if !allowed {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    links::cancel(db, Purpose::Reset, user).await?;
+    let token = links::create(&mut *db, Purpose::ResetByAdmin, user, None, &email).await?;
+    notices::add(db, user, NoticeKind::ResetLinkByAdmin).await?;
+    let letter = Letter {
+        subject: "A link for a new password was made",
+        text: "The person who runs your InnKeeper server made a link that lets you choose \
+               a new password. They give it to you themselves. It works once, for a day.\n\n\
+               If you did not ask for it, ask them why. Choosing a new password yourself, under \
+               Security in the settings, makes the link useless.\n"
+            .to_owned()
+            .into(),
+    };
+    let link = state.mail.link("reset", &token).into();
+    Ok((link, News::to(confirmed.then_some(email), letter)))
+}
+
+/// A link counts only while the account still has the address it was made for.
 async fn find(db: &SqlitePool, token: &Private<String>) -> Result<Link, ApiError> {
     let link = links::find(db, Purpose::Reset, token).await?;
     require_good(db, &link).await?;
@@ -125,7 +163,10 @@ pub(super) async fn check(
 ) -> Result<Json<ResetInfo>, ApiError> {
     let link = find(&state.db, &input.token).await?;
     let code_needed = second::is_on(&state.db, link.user).await?;
-    Ok(Json(ResetInfo { code_needed }))
+    Ok(Json(ResetInfo {
+        code_needed,
+        email: link.email.into(),
+    }))
 }
 
 pub(super) async fn finish(
@@ -158,19 +199,38 @@ pub(super) async fn finish(
         .execute(&mut *db)
         .await?;
     sessions::end_all(&mut db, link.user).await?;
-    notices::add(&mut db, link.user, NoticeKind::PasswordReset).await?;
+    let kind = if link.by_admin {
+        NoticeKind::PasswordResetByAdmin
+    } else {
+        NoticeKind::PasswordReset
+    };
+    notices::add(&mut db, link.user, kind).await?;
+    // An admin's link also works for somebody whose address nobody has confirmed.
+    let confirmed: Option<String> = sqlx::query_scalar(
+        "SELECT email FROM users WHERE id = ? AND email_confirmed_at IS NOT NULL",
+    )
+    .bind(link.user)
+    .fetch_optional(&mut *db)
+    .await?;
     db.commit().await?;
-    tracing::warn!("password reset by email");
+    let from = if link.by_admin {
+        tracing::warn!("password reset with a link from an admin");
+        "a link that the person who runs your server made"
+    } else {
+        tracing::warn!("password reset by email");
+        "a link from this mailbox"
+    };
     let letter = Letter {
         subject: "Your password was reset",
-        text: "Your InnKeeper password was just changed with a link from this mailbox. \
-               Nobody can delete the stories in your account for at least 30 days \
-               without a passkey, your old password or your recovery code.\n\n\
-               If that was not you, tell the person who runs your server before then.\n"
-            .to_owned()
-            .into(),
+        text: format!(
+            "Your InnKeeper password was just changed with {from}. \
+             Nobody can delete the stories in your account for at least 30 days \
+             without a passkey, your old password or your recovery code.\n\n\
+             If that was not you, tell the person who runs your server before then.\n"
+        )
+        .into(),
     };
-    state.mail.send_later(&state.db, link.email, letter);
+    News::to(confirmed, letter).send(&state);
     password::finish(
         &state,
         &caller,
