@@ -8,7 +8,7 @@ import { full, piece } from "./testing";
 
 const story = (text: string) => {
   const character = piece(1, "Wren");
-  character.sections = [{ title: "Past", text, reader: "everyone", place: null }];
+  character.sections = [{ title: "Past", text, reader: "everyone", place: null, shows: null }];
   return partsOf({ body: { character }, kinds: [], books: [] });
 };
 

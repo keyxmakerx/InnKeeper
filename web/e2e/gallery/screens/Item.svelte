@@ -62,7 +62,7 @@
     </div>
   {:else}
     <header class="darkroom">
-      {#if item.src}<img src={item.src} alt="" class={item.kind} />{/if}
+      <div class="view melts">{#if item.src}<img src={item.src} alt="" class={item.kind} />{/if}</div>
       <div class="over">
         <a class="back" href="#library"><Icon name="back" size={18} />Library</a>
         <div class="badge"><LevelBadge level={item.level} large /></div>
@@ -156,11 +156,22 @@
   header {
     position: relative;
     display: grid;
-    min-height: 340px;
+    min-height: 380px;
     margin: -26px -30px 0;
-    overflow: hidden;
-    background: var(--wine);
     color: var(--ink);
+  }
+  .view {
+    --melt: 90px;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(#230912, var(--wine));
+  }
+  .view::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
   }
   img {
     position: absolute;
@@ -181,8 +192,7 @@
     flex-direction: column;
     justify-content: flex-end;
     gap: 8px;
-    padding: 60px 30px 24px;
-    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
+    padding: 60px 30px 40px;
   }
   .back {
     position: absolute;
@@ -213,10 +223,6 @@
     flex-wrap: wrap;
     gap: 10px;
     margin-top: 8px;
-  }
-  header .row :global(.plain) {
-    border-color: #ffffff90;
-    background: #1a0a10b0;
   }
   .cols {
     display: grid;
@@ -331,11 +337,14 @@
       margin: -18px -16px 0;
     }
     .over {
-      padding: 170px 16px 18px;
-      background: linear-gradient(#1a0a1090, #1a0a1000 18%, #1a0a1000 30%, #1a0a10e8 62%);
+      padding: 170px 16px 34px;
+    }
+    .view::after {
+      background: linear-gradient(#1a0a10d0, #1a0a1000 20%, #1a0a1000 30%, #1a0a10e8 62%);
     }
     img.scene {
       height: 78%;
+      mask-image: linear-gradient(#000 70%, #0000);
     }
     img.person {
       inset: 0;

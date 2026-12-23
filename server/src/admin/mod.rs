@@ -8,6 +8,7 @@ mod director;
 mod people;
 mod reports;
 mod services;
+mod together;
 
 use axum::{
     Router, middleware,
@@ -33,6 +34,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .merge(people::api())
         .merge(reports::api())
         .merge(services::api())
+        .merge(together::api())
         .nest("/mail", mail::api())
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(

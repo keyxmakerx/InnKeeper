@@ -28,6 +28,12 @@ made_for?: Audience | null,
  */
 asked_by?: string | null, 
 /**
+ * The name of the persona whom the user plays, if they are in another place and
+ * `persona` is one whom another person plays. It is what `{{user}}` means in the
+ * texts of the story, and nobody writes as if they were here.
+ */
+user?: string | null, 
+/**
  * Whether a narrator writes everyone, stands beside the cast with a model
  * of their own each, or is not there.
  */

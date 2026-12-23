@@ -61,8 +61,10 @@
   }
   li {
     padding: 10px;
-    border: 1.5px solid var(--line);
-    border-radius: 8px;
+    border: 1.5px solid transparent;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--panel) 72%, #0000);
+    box-shadow: var(--low);
   }
   .now {
     border-color: var(--acc);

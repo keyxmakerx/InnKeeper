@@ -54,7 +54,9 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    padding: 8px 20px;
+    margin: 0 10px;
+    padding: 8px 10px;
+    border-radius: var(--r);
     color: inherit;
     line-height: 1.25;
     text-decoration: none;
@@ -67,7 +69,7 @@
     overflow: hidden;
     width: 46px;
     height: 52px;
-    border-radius: 3px;
+    border-radius: 9px;
     background: #ffffff1a;
   }
   img {

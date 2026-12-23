@@ -4,6 +4,7 @@
   import type { InviteInfo } from "../../protocol/InviteInfo";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
   import { toast } from "../../ui/toasts.svelte";
@@ -65,11 +66,10 @@
   <p><Button icon="retry" onclick={load}>Try again</Button></p>
 {/if}
 {#if invites}
-  <section aria-labelledby="invites">
-    <header>
-      <h2 id="invites">Invites</h2>
+  <Panel title="Invites" icon="mail">
+    {#snippet action()}
       <Button look="main" icon="add" onclick={() => (inviting = true)}>Invite someone</Button>
-    </header>
+    {/snippet}
     {#if invites.length}
       <Rows label="Open invites" items={invites}>
         {#snippet row(invite)}
@@ -85,10 +85,9 @@
     {:else}
       <p class="quiet">No open invites. People can only join with one.</p>
     {/if}
-  </section>
+  </Panel>
 
-  <section aria-labelledby="users">
-    <h2 id="users">Who has joined{users.length ? ` (${users.length})` : ""}</h2>
+  <Panel title={`Who has joined${users.length ? ` (${users.length})` : ""}`} icon="people">
     {#if users.length}
       <p class="quiet">You see who has an account and nothing about what they write.</p>
       {#if users.length > 8}<SearchField label="Search by email" bind:value={search} />{/if}
@@ -110,10 +109,9 @@
         an invite and open its link.
       </p>
     {/if}
-  </section>
+  </Panel>
 
-  <section aria-labelledby="limit">
-    <h2 id="limit">Shared AI</h2>
+  <Panel title="Shared AI" icon="coin">
     <p>
       What each person can use of your AI services: {inADay(limits.tokens.everyone, "tokens")} for text,
       and {inADay(limits.pictures.everyone, "pictures")} for pictures. It starts again at midnight UTC.
@@ -123,7 +121,7 @@
       <Button onclick={() => (limiting = { of: "tokens" })}>Change the text limit</Button>
       <Button onclick={() => (limiting = { of: "pictures" })}>Change the picture limit</Button>
     </div>
-  </section>
+  </Panel>
 {:else if !loading.problem}
   <p>Opening…</p>
 {/if}
@@ -148,17 +146,6 @@
 {/if}
 
 <style>
-  section {
-    display: grid;
-    gap: 14px;
-  }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
   .both {
     display: flex;
     flex-wrap: wrap;

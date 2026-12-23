@@ -4,6 +4,7 @@ description = "Browser bindings for the shared Rust crates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

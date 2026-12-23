@@ -135,7 +135,7 @@
   .tag {
     margin-left: auto;
     padding: 0 6px;
-    border-radius: 3px;
+    border-radius: 99px;
     background: var(--mark);
     color: var(--onmark);
     font-size: 12px;

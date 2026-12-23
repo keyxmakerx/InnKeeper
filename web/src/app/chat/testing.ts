@@ -16,6 +16,10 @@ import { MOST_REMEMBERED } from "../memory/memory.svelte";
 import { MOST_ANSWERED } from "./ledger.svelte";
 import { MOST_PICKED, Playing } from "./playing.svelte";
 
+/** The question about lore. */
+const LORE =
+  "Which background knowledge matters for what happens or is talked about in the last message?";
+
 /** Stands in for the encrypted store in tests. */
 export function pretendData() {
   const items = new Map<string, Item>();
@@ -106,6 +110,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** The questions who is next, and what is said to them. */
   const questions: string[] = [];
   const picks: Answer[] = [];
+  /** What a model that writes is asked when it directs, and what it writes then. */
+  const forms: string[] = [];
+  const fills: (string | Error | ((form: string) => string))[] = [];
   const pretend: typeof stream = async function* (_target, chat, readers, signal) {
     checkAgreed(readers, service);
     const text = chat.messages.map(({ content }) => content).join("\n");
@@ -122,6 +129,13 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       if (found instanceof Error) throw found;
       const answer = typeof found === "string" ? found : JSON.stringify(found);
       yield { type: "delta", text: answer } as ReplyEvent;
+      return;
+    }
+    if (chat.messages[0]!.content.startsWith("You help run an interactive story. You never")) {
+      forms.push(text);
+      const filled = fills.shift() ?? "";
+      if (filled instanceof Error) throw filled;
+      yield { type: "delta", text: typeof filled === "function" ? filled(text) : filled } as ReplyEvent;
       return;
     }
     const isQuestion = chat.params?.max_tokens === MOST_PICKED;
@@ -148,8 +162,16 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   const decider: Choice = { ...model, ref: { service: { own: crypto.randomUUID() }, model: "tiny" } };
   const directing: { state: string; asks: string[] }[] = [];
   const directions: (Record<string, string | boolean> | Error | "never")[] = [];
+  /** What it was told when it was asked for lore that fits, and what it picks by name. */
+  const loreAsked: { state: string; names: string[] }[] = [];
+  const lore: string[] = [];
   const pretendToDecide: typeof decide = async (_target, state, questions, readers, signal) => {
     checkAgreed(readers, decider.ref.service);
+    if (questions[0]!.ask === LORE) {
+      const names = (questions[0]!.options ?? []).map(({ name }) => name);
+      loreAsked.push({ state, names });
+      return [names.map((name) => (lore.includes(name) ? 0.45 : 0.01))];
+    }
     directing.push({ state, asks: questions.map(({ ask }) => ask) });
     const says = directions.shift() ?? {};
     if (says instanceof Error) throw says;
@@ -185,5 +207,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { model, params, tuning, usual, direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

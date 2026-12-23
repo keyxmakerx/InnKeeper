@@ -5,11 +5,13 @@
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
   import type { ReasonCount } from "../../protocol/ReasonCount";
   import type { ReportedItem } from "../../protocol/ReportedItem";
+  import type { ReportedMessages } from "../../protocol/ReportedMessages";
   import type { ReportedShare } from "../../protocol/ReportedShare";
   import type { ReportReason } from "../../protocol/ReportReason";
   import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
@@ -22,13 +24,14 @@
   import { day, LEVELS, REASONS, words } from "../words";
   import CorrectForm from "./CorrectForm.svelte";
   import { seen } from "./everything";
-  import { itemReading, shareReading } from "./open";
+  import { itemReading, messagesReading, shareReading } from "./open";
   import ReadingPage, { type Reading } from "./Reading.svelte";
 
-  type Subject = { share: ReportedShare } | { item: ReportedItem };
-  type Question = "share" | "take-down" | "close" | "correct";
+  type Subject = { share: ReportedShare } | { messages: ReportedMessages } | { item: ReportedItem };
+  type Question = "read" | "take-down" | "close" | "correct";
 
   let shares = $state.raw<ReportedShare[]>([]);
+  let together = $state.raw<ReportedMessages[]>([]);
   let library = $state.raw<LibraryDesk>();
   let users = $state.raw<UserInfo[]>([]);
   let level = $state<LibraryLevel>("edge");
@@ -43,6 +46,20 @@
   /** The one on the page, which a newer one may have replaced. */
   const revision = $derived(reading?.revision ?? 0);
   const share = $derived(subject && "share" in subject ? subject.share : undefined);
+  const messages = $derived(subject && "messages" in subject ? subject.messages : undefined);
+  /** Each sender once, with all reports about them. */
+  const senders = $derived.by(() => {
+    const each = new Map<string, ReportedShare[]>();
+    for (const one of shares) {
+      const sender = one.account ?? one.id;
+      each.set(sender, [...(each.get(sender) ?? []), one]);
+    }
+    return [...each].map(([id, all]) => ({ id, all }));
+  });
+  /** Whoever wrote one of the messages and can still share. */
+  const writers = $derived([
+    ...new Set(messages?.messages.filter((one) => !one.stopped).flatMap((one) => one.account ?? [])),
+  ]);
 
   const levels = [
     { value: "sfw", label: LEVELS.sfw, about: "Nothing sexual." },
@@ -54,12 +71,14 @@
   const load = () =>
     loading.run(undefined, () =>
       desk.call(async () => {
-        const [sent, published, joined] = await Promise.all([
+        const [sent, played, published, joined] = await Promise.all([
           api.reportedShares(),
+          api.reportedMessages(),
           api.library(),
           api.users(),
         ]);
         shares = sent;
+        together = played;
         users = joined;
         level = published.highest_level;
         library = published;
@@ -98,13 +117,19 @@
     }
     const same = shares.find((one) => one.id === share?.id);
     if (same) subject = { share: same };
+    const still = together.find((one) => one.report === messages?.report);
+    if (still) subject = { messages: still };
   }
 
   async function open(next: Subject) {
     asking = undefined;
     try {
       const found = await desk.call(() =>
-        "share" in next ? shareReading(next.share.id) : itemReading(next.item.entry.id),
+        "share" in next
+          ? shareReading(next.share.id)
+          : "messages" in next
+            ? messagesReading(next.messages, who)
+            : itemReading(next.item.entry.id),
       );
       if (!found) return;
       subject = next;
@@ -119,7 +144,7 @@
   const stop = (account: string, from: StopFrom) =>
     run(
       () => api.stopUser({ id: account, from, stopped: true }),
-      `${who(account)} cannot ${from === "sharing" ? "send private links" : "publish"} now. You can undo that under People.`,
+      `${who(account)} cannot ${from === "sharing" ? "share anything privately" : "publish"} now. You can undo that under People.`,
       true,
     );
 
@@ -144,6 +169,26 @@
 
   const id = $props.id();
 </script>
+
+{#snippet sent(one: ReportedShare, name: string)}
+  <span class="when">{day(one.day)}, {size(one.size)}</span>
+  <Button
+    small
+    aria-label="Read {name} from {who(one.account)}"
+    onclick={() => ((subject = { share: one }), (asking = "read"))}>Read</Button
+  >
+{/snippet}
+
+{#snippet sender(all: ReportedShare[])}
+  <span>From {who(all[0]?.account ?? null)}{#if all.length > 1}, {all.length} reports{/if}</span>
+  {#if all.length === 1}
+    {#each all as one (one.id)}{@render sent(one, "the share")}{/each}
+  {:else}
+    <ul class="all">
+      {#each all as one, at (one.id)}<li>{@render sent(one, `share ${at + 1}`)}</li>{/each}
+    </ul>
+  {/if}
+{/snippet}
 
 {#if reading && subject}
   <div class="top">
@@ -181,6 +226,17 @@
         {/if}
         <Button onclick={() => (asking = "close")}>Close the report</Button>
       </div>
+    {:else if messages}
+      <p>
+        One of the players reported these. The names of the accounts come from the server. Who wrote
+        a message, a person or the AI, is only what the sender’s browser said.
+      </p>
+      <div class="both">
+        {#each writers as writer (writer)}
+          <Button onclick={() => stop(writer, "sharing")}>Stop {who(writer)} sharing</Button>
+        {/each}
+        <Button onclick={() => (asking = "close")}>Close the report</Button>
+      </div>
     {/if}
   </div>
   {#key reading}<ReadingPage {reading} />{/key}
@@ -191,18 +247,11 @@
     <p><Button icon="retry" onclick={load}>Try again</Button></p>
   {/if}
   {#if library}
-    <section aria-labelledby="shares">
-      <h2 id="shares">Private shares</h2>
+    <Panel title="Private shares" icon="share">
       {#if shares.length}
-        <Rows label="Reported shares" items={shares}>
-          {#snippet row(one)}
-            <span>From {who(one.account)}</span>
-            <span class="when">{day(one.day)}, {size(one.size)}</span>
-            <Button
-              small
-              aria-label="Read the share from {who(one.account)}"
-              onclick={() => ((subject = { share: one }), (asking = "share"))}>Read</Button
-            >
+        <Rows label="Reported shares" items={senders}>
+          {#snippet row({ all })}
+            {@render sender(all)}
           {/snippet}
         </Rows>
       {:else}
@@ -211,10 +260,30 @@
           it reports it.
         </p>
       {/if}
-    </section>
+    </Panel>
 
-    <section aria-labelledby="items">
-      <h2 id="items">In the library</h2>
+    <Panel title="Stories played together" icon="people">
+      {#if together.length}
+        <Rows label="Reported messages" items={together.map((one) => ({ id: one.report, one }))}>
+          {#snippet row({ one })}
+            <span>{one.messages.length === 1 ? "One message" : `${one.messages.length} messages`}</span>
+            <span class="when">{day(one.day)}</span>
+            <Button
+              small
+              aria-label="Read what was reported on {day(one.day)}"
+              onclick={() => ((subject = { messages: one }), (asking = "read"))}>Read</Button
+            >
+          {/snippet}
+        </Rows>
+      {:else}
+        <p class="quiet">
+          Nothing reported. You can never see what people play together, unless one of the players
+          reports a message. Then you see that message and nothing else.
+        </p>
+      {/if}
+    </Panel>
+
+    <Panel title="In the library" icon="library">
       {#if library.reported.length}
         <Rows
           label="Reported items"
@@ -233,11 +302,10 @@
       {:else}
         <p class="quiet">Nothing reported.</p>
       {/if}
-    </section>
+    </Panel>
 
     {#if library.withdrawn.length}
-      <section aria-labelledby="withdrawn">
-        <h2 id="withdrawn">Taken back by their creators</h2>
+      <Panel title="Taken back by their creators" icon="undo">
         <p class="quiet">
           These had a report, or a level that you changed. The text is gone. This line stays for 90
           days, in case the same thing comes back.
@@ -254,29 +322,30 @@
             <span class="when">{day(one.day)}</span>
           {/snippet}
         </Rows>
-      </section>
+      </Panel>
     {/if}
 
-    <section aria-labelledby="level">
-      <h2 id="level">What the library accepts</h2>
+    <Panel title="What the library accepts" icon="eye">
       <p class="quiet">
         This counts for new and changed items. What is already there stays. Stories that nobody
         publishes are not affected.
       </p>
       <OptionCards label="Highest level" options={levels} bind:value={level} onchange={setLevel} />
-    </section>
+    </Panel>
   {:else if !loading.problem}
     <p>Opening…</p>
   {/if}
 {/if}
 
 <Dialog
-  title="Read this private share?"
-  open={asking === "share"}
-  onclose={() => asking === "share" && (asking = subject = undefined)}
+  title={messages ? "Read these messages?" : "Read this private share?"}
+  open={asking === "read"}
+  onclose={() => asking === "read" && (asking = subject = undefined)}
 >
   <p>
-    Someone wrote this for one other person, who reported it. It may be upsetting. It opens as plain
+    {messages
+      ? "People wrote these in a story that they play together, and one of them reported them."
+      : "Someone wrote this for one other person, who reported it."} It may be upsetting. It opens as plain
     text, and pictures stay closed until you open them.
   </p>
   <p>Other admins are told that you read it, but not what is in it.</p>
@@ -292,14 +361,19 @@
   onclose={() => asking === "close" && (asking = undefined)}
 >
   <p>
-    This deletes your copy of the share for good, so nobody can read it here again. If you may still
+    This deletes your copy of {messages ? "the messages" : "the share"} for good, so nobody can read
+    it here again. If you may still
     need it, leave the report open.
   </p>
   {#snippet actions()}
     <Button onclick={() => (asking = undefined)}>Leave it open</Button>
     <Button
       look="danger"
-      onclick={() => share && run(() => api.closeShare(share.id), "The report is closed.")}
+      onclick={() =>
+        run(async () => {
+          if (share) await api.closeShare(share.id);
+          else if (messages) await api.closeMessages(messages.report);
+        }, "The report is closed.")}
       >Close and delete</Button
     >
   {/snippet}
@@ -339,7 +413,6 @@
 {/if}
 
 <style>
-  section,
   .top,
   form {
     display: grid;
@@ -355,6 +428,19 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+  }
+  .all {
+    display: grid;
+    flex-basis: 100%;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .all li {
+    display: flex;
+    align-items: center;
+    gap: 16px;
   }
   .item {
     display: grid;

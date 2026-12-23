@@ -27,6 +27,12 @@ workflow with write permission runs only from `main` or a manual start by someon
 never on code from an outside pull request (no `pull_request_target` that runs that code), and asks
 for only the permissions its job needs.
 
+**What GitHub holds to (since 2026-12-22).** `main` takes changes only through a pull request on
+which "Web", "Rust and dependency audit" and "Secret scan" pass, and it cannot be force-pushed or
+deleted. A check that is skipped counts as passed, which is how a change to documents alone gets in.
+Tags `v*` can be made, moved and deleted only with the owner's rights. The gates above that GitHub
+cannot check are still ours to keep.
+
 ## Rules for every change
 
 - The repository is public. Screenshots, fixtures and examples use made-up, safe-for-work
@@ -46,6 +52,12 @@ the page never needs republishing for them.
 | `cards/<id>` | Claude | `order`, `version`, `kind` (Look, What it does, Can't be undone, Permission), `from`, `title`, `why`, `truths[]`, `opts[]` of `{l, name, c, pic, rec}`, optional `hint`, `yes`, `status` (`archived` hides it) |
 | `decisions/<id>` | the page | `choice` (`approve`, `change`, `draft`), `answers.pick`, `note`, `version`, `at` |
 | `log/<id>` | Claude | `at` (YYYY-MM-DD), `order`, `who`, `what`, `why` |
+
+**Pictures on a card.** Give the card `pics`: a list of `{src, alt, caption}`. Each `src` is a file of the
+page, `pics/<name>.png` (or jpg, webp; letters, digits, - and _ in the name). Add the file first by publishing
+it to the page as `pics/<name>.png` with the page's newest version as the base and nothing else changed, then
+write the card. Every picture opens large on a tap, zooms with a second tap or a pinch, and closes with
+"Close", a tap beside it or a swipe down. A card without `opts` shows only the two buttons.
 
 Writing a card: plain words, no code names. One question a card. Two to four options, each with
 `pic` (a small HTML mockup, no scripts) and a one-line consequence. Mark your pick with

@@ -15,11 +15,13 @@ use crate::work::Work;
 use crate::{Member, Roleplay, Speaker};
 
 mod ask;
-mod direct;
+pub(crate) mod direct;
+mod ordinary;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
 pub use direct::{Direction, DirectorQuestion, ask_the_director, read_the_director};
+pub use ordinary::{Form, as_a_form, read_the_form};
 
 /// The limits that a user can set for "Let them talk".
 const SHORTEST_TALK: u32 = 5;
@@ -36,6 +38,11 @@ const COMPARED: usize = 6;
 const REST_LASTS: u32 = 3;
 /// So many replies in a row by the same two leave the others out.
 const HELD: usize = 6;
+/// After so many replies of others, or one and a half for everybody in a larger group,
+/// somebody has been quiet for too long, whomever the model names.
+const TOO_QUIET: usize = 8;
+/// And so many turns are free before the next one of them comes.
+const TURNS_BETWEEN: usize = 2;
 
 /// The replies since the user last wrote, or since they said "Let them talk".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -317,6 +324,7 @@ fn decide(
     let next = choice
         .narrators_place(most)
         .filter(can)
+        .or_else(|| choice.overdue().filter(can))
         .or(called)
         .or_else(|| choice.narrator_needed().filter(can))
         .or_else(|| choice.usual().filter(can));
@@ -604,6 +612,52 @@ impl<'a> Choice<'a> {
         Some(Speaker::Character(member.id))
     }
 
+    /// In "Let them talk", somebody who has been quiet for so long that a few others keep
+    /// the scene to themselves. In a group of eight, models named the same three again and
+    /// again, and one never spoke. Not while somebody else has just been asked something.
+    ///
+    /// Several are often due at once. One after the other, always in the same order, they
+    /// read like a roll call. So it is any of them, and then the others have two turns.
+    fn overdue(&self) -> Option<Speaker> {
+        if self.stretch.talk.is_none()
+            || self.stretch.replies == 0
+            || self.turns.order != TurnOrder::Natural
+            || self.scene.one_voice()
+        {
+            return None;
+        }
+        let long = quiet_from(self.ready.len());
+        let lines = self.scene.story().rev();
+        let lines = lines.filter(|(_, line)| matches!(line.from, Speaker::Character(_)));
+        let lines = lines.map(|(_, line)| line.from).take(long + TURNS_BETWEEN);
+        let lately: Vec<Speaker> = lines.collect();
+        let was_quiet = |who: Speaker, before: &[Speaker]| {
+            before.len() >= long && !before[..long].contains(&who)
+        };
+        let just_came =
+            (0..TURNS_BETWEEN.min(lately.len())).any(|n| was_quiet(lately[n], &lately[n + 1..]));
+        let mut quiet = self.ready.clone();
+        quiet.retain(|member| {
+            let may = member.importance != Importance::Minor && member.card.talkativeness() > 0.0;
+            may && was_quiet(from(member), &lately)
+        });
+        if just_came || quiet.is_empty() {
+            return None;
+        }
+        let (_, last) = self.scene.story().next_back()?;
+        let names_another = || {
+            let mut named = named_in(&last.text, &self.scene.cast).into_iter();
+            named.any(|id| !last.is_by(id))
+        };
+        let is_asked = last
+            .text
+            .trim_end_matches(['"', '*', '”', '«', ' ', '\n'])
+            .ends_with('?')
+            && names_another();
+        let mut random = Random::new(self.scene.turn_seed);
+        (!is_asked).then(|| from(quiet[random.below(quiet.len())]))
+    }
+
     /// The first one named who has not spoken since. Looks at the replies of
     /// this stretch and at the message that they answer. Two who have kept the
     /// conversation to themselves do not bring in each other.
@@ -679,6 +733,11 @@ impl<'a> Choice<'a> {
                 .iter()
                 .all(|id| self.spoken.contains(&Speaker::Character(*id)))
     }
+}
+
+/// See [`TOO_QUIET`].
+fn quiet_from(ready: usize) -> usize {
+    TOO_QUIET.max(ready + ready / 2)
 }
 
 fn from(member: &Member) -> Speaker {
@@ -1541,6 +1600,65 @@ mod tests {
         // Not after a message of the user's.
         scene.branch[2].from = Speaker::User;
         assert!(scene.left_out().is_empty());
+    }
+
+    #[test]
+    fn nobody_in_a_large_group_stays_quiet_because_models_name_the_same_few() {
+        let names = ["Ada", "Bo", "Cleo", "Dag", "Enno", "Fay", "Gus", "Hal"];
+        let mut scene = scene(&names);
+        scene.cast[6].muted = true;
+        scene.cast[7].importance = Importance::Minor;
+        let next = |scene: &Roleplay, replies, talk, said| {
+            let stretch = Stretch {
+                replies,
+                talk,
+                ..Stretch::default()
+            };
+            next_turn(scene, turns(TurnOrder::Natural, 30), stretch, said)
+        };
+        let mut spoke = Vec::new();
+        for n in 0..60 {
+            scene.turn_seed = n;
+            // The model only ever names the first three.
+            let said = (n > 0).then(|| names[(n as usize + 1) % 3]);
+            let NextTurn::Speak { speaker, .. } = next(&scene, n, Some(100), said) else {
+                panic!("{n}");
+            };
+            let Speaker::Character(who) = speaker else {
+                panic!("{speaker:?}");
+            };
+            spoke.push(who);
+            let text = format!("Number {n}, said {} words later.", n * 7);
+            scene.branch.push(line(speaker, &text));
+        }
+        let times = |n: u128| spoke.iter().filter(|who| **who == id(n)).count();
+        assert!(
+            (4..=6).all(|n| times(n) >= 2),
+            "{:?}",
+            (1..=8).map(times).collect::<Vec<_>>()
+        );
+        assert_eq!((times(7), times(8)), (0, 0));
+        assert!((1..=3).all(|n| times(n) >= 6));
+        // Never one after the other, and not always in the same order.
+        let quiet: Vec<usize> = (0..60).filter(|n| spoke[*n] > id(3)).collect();
+        assert!(quiet.windows(2).all(|two| two[1] - two[0] > 2), "{quiet:?}");
+        let order: Vec<Uuid> = quiet.iter().map(|n| spoke[*n]).collect();
+        assert!(!order.chunks(3).all(|three| order.starts_with(three)));
+
+        // Whoever has just been asked something answers it.
+        let mut quiet = scene.clone();
+        quiet.branch.retain(|line| !line.is_by(id(4)));
+        let last = quiet.branch.last_mut().unwrap();
+        *last = line(Speaker::Character(id(1)), "\"And what do you say, Bo?\"");
+        let speaker = |scene: &Roleplay, talk| match next(scene, 2, talk, Some("Bo")) {
+            NextTurn::Speak { speaker, .. } => speaker,
+            stop => panic!("{stop:?}"),
+        };
+        assert_eq!(speaker(&quiet, Some(100)), Speaker::Character(id(2)));
+        quiet.branch.last_mut().unwrap().text = "Bo laughs.".into();
+        assert_eq!(speaker(&quiet, Some(100)), Speaker::Character(id(4)));
+        // After a message of the user's the model's word counts.
+        assert_eq!(speaker(&quiet, None), Speaker::Character(id(2)));
     }
 
     #[test]

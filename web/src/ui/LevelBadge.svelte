@@ -17,10 +17,10 @@
     align-items: center;
     gap: 5px;
     min-height: 26px;
-    padding: 0 9px 0 7px;
-    border: 1.5px solid;
-    border-radius: 4px;
-    box-shadow: 0 1px 4px #0006;
+    padding: 0 11px 0 8px;
+    border: 1px solid;
+    border-radius: 99px;
+    box-shadow: 0 2px 10px -2px #0009;
     font: 700 13px/1 var(--ui);
     letter-spacing: 0.04em;
     white-space: nowrap;

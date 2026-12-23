@@ -89,6 +89,7 @@
     gap: 8px;
     align-items: center;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     overflow-wrap: anywhere;
   }
   form {

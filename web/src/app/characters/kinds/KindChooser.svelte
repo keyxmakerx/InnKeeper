@@ -84,11 +84,12 @@
     width: 100%;
     min-height: 48px;
     padding: 6px 10px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     text-align: left;
   }
   button:hover {
-    background: var(--soft);
+    background: linear-gradient(90deg, #0000, var(--soft) 12% 88%, #0000);
   }
   span {
     color: var(--mut);

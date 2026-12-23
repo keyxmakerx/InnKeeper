@@ -36,8 +36,22 @@
     max-width: 100%;
     overflow-x: auto; /* many choices scroll sideways on a phone */
     scrollbar-width: none;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
+    padding: 3px;
+    border-radius: calc(var(--r) + 2px);
+    background: var(--soft);
+    box-shadow: inset 0 1px 3px light-dark(#2b182024, #0005);
+    anchor-scope: --chosen;
+  }
+  /* Glides from one choice to the next. */
+  fieldset:has(:checked)::before {
+    content: "";
+    position: absolute;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: calc(var(--r) - 2px);
+    background: var(--ink);
+    box-shadow: var(--low);
+    position-anchor: --chosen;
+    transition: inset 0.28s var(--ease);
   }
   label {
     position: relative;
@@ -45,15 +59,30 @@
     flex: 1 0 auto;
     cursor: pointer;
   }
-  label + label {
-    border-left: 1.5px solid var(--line);
+  label:has(:checked) {
+    anchor-name: --chosen;
+  }
+  /* Between two that are not chosen, so that they read as two. */
+  label + label::before {
+    content: "";
+    position: absolute;
+    inset: 9px auto 9px 0;
+    width: 1px;
+    background: var(--edge);
+    opacity: 0.55;
+    transition: opacity 0.2s;
+  }
+  label:has(:checked)::before,
+  label:has(:checked) + label::before {
+    opacity: 0;
   }
   span {
     display: grid;
     flex: 1;
     place-items: center;
-    min-height: 41px;
-    padding: 4px 14px;
+    min-height: 38px;
+    padding: 4px 15px;
+    border-radius: calc(var(--r) - 2px);
     font-size: 15px;
     font-weight: 600;
     line-height: 1.2;
@@ -69,12 +98,22 @@
     opacity: 0;
     cursor: pointer;
   }
-  label:hover span {
-    background: var(--soft);
+  span {
+    transition: color 0.2s;
+  }
+  label:hover :not(:checked) + span {
+    background: color-mix(in srgb, var(--ink) 7%, #0000);
   }
   label :checked + span {
-    background: var(--ink);
     color: var(--bg);
+  }
+  @supports not (anchor-name: --chosen) {
+    fieldset::before {
+      display: none;
+    }
+    label :checked + span {
+      background: var(--ink);
+    }
   }
   :focus-visible + span {
     outline: 2px solid var(--acc);

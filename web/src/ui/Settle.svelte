@@ -90,6 +90,7 @@
   fieldset {
     padding: 18px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   legend {
     float: left;
