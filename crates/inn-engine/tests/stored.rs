@@ -126,11 +126,26 @@ fn records_of_every_version_open_and_lose_nothing() {
     opens_whole::<SavedMessage>("/message");
     opens_whole::<OwnPiece>("/own");
     opens_whole::<StoryMap>("/map");
-    // These overlook what they do not know: see the document.
+    // What a reading made overlooks what it does not know: see the document.
     opens::<memory::Record>("/memory");
     opens_whole::<Preset>("/preset");
     opens_whole::<ModelTuning>("/model_settings");
     opens_whole::<KeptShare>("/share");
+}
+
+/// What the person said about a memory, such as who is not told it.
+#[test]
+fn a_note_on_a_memory_refuses_what_it_does_not_know() {
+    let newest: Value = serde_json::from_str(NEWEST).unwrap();
+    let records = newest["memory"].as_array().unwrap();
+    let note = records.iter().find(|one| one["type"] == "note").unwrap();
+    for place in ["", "/edits/0", "/told/0"] {
+        let mut newer = note.clone();
+        let fields = newer.pointer_mut(place).unwrap().as_object_mut().unwrap();
+        fields.insert("from_a_newer_version".to_owned(), json!(1));
+        let read = serde_json::from_value::<memory::Record>(newer);
+        assert!(read.is_err(), "overlooks a new field in {place:?}");
+    }
 }
 
 #[test]

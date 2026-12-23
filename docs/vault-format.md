@@ -155,8 +155,12 @@ that open them:
 - **An older page must not save what it does not understand.** Rust types refuse unknown
   fields and words, and the page asks to be loaded again. Three kinds do not do that, and
   a page that was open during an update would save them without what is new:
-  - A memory. Something new that must not get lost goes into a record with a `type` of
-    its own, which older pages leave alone.
+  - What a reading of the story made (`run` in a memory). Something new that must not get
+    lost goes into a record with a `type` of its own, which older pages leave alone.
+    The person's own notes on memories do refuse, and what cannot be read hides its
+    memory from every character. But inside a note's `links` and its wordings an older
+    page overlooks what is new, because readings use the same types. So what takes
+    reading away belongs into the note itself, never into one of those.
   - `settings`. Something new gets a record with an `about` of its own.
   - Services and `together`. These keep what they do not know, but take no notice of it.
 - **Something new that lets somebody read less never goes only into one of these three.**
