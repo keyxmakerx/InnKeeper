@@ -187,6 +187,9 @@ export class Conductor {
     // What a player asks out of character waits for the host's tap.
     if (!saved || !last || this.done.has(last.id) || last.out_of_character || !isPerson(last.from)) return false;
     if (!isPlayers(saved, last.from.persona) || this.following || room.store.arrived.length > 0) return false;
+    // The host's own message has everybody answered. What begins before it is saved
+    // would not know of it.
+    if (playing.isSending) return false;
     const { stretch, asking, modelless, failure, paused } = playing.groupAt(group);
     return !this.waits(group) && !stretch && !asking && !modelless && !failure && !paused;
   }

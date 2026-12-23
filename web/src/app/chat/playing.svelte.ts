@@ -318,6 +318,8 @@ export class Playing {
   /** Who else reads that, once the user has picked. */
   picked = $state<string>();
   writing = $state<Writing>();
+  /** The user's own message is being saved. */
+  isSending = $state(false);
   /** Something lies over the story. */
   covered = $state(false);
   /** A finished reply that this device could not save. It is only on the screen. */
@@ -648,15 +650,25 @@ export class Playing {
    * before anything is asked for, so nothing that happens later can lose it.
    */
   async send(aside: MessageReader | undefined): Promise<void> {
+    if (!this.draft.trim() || !this.story.saved) return;
+    this.isSending = true;
+    const sent = await this.saveDraft(aside).finally(() => (this.isSending = false));
+    if (!sent) return;
+    const isDue = this.isHintDue();
+    const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
+    this.answer(null, isDue ? look : undefined);
+  }
+
+  /** Whether it is in the story now. */
+  private async saveDraft(aside: MessageReader | undefined): Promise<boolean> {
     const typed = this.draft;
-    if (!typed.trim() || !this.story.saved) return;
     // What has been written of a reply stays, as if they had been interrupted.
     // Another version of a reply elsewhere would leave this message behind.
     const others = this.groups.filter(({ reply }) => reply?.task.again);
     await this.halt(this.here, ...others);
     const { story, places } = this;
     const { saved } = story;
-    if (!saved) return;
+    if (!saved) return false;
     // Only here, at the moment of sending. Elsewhere these are ordinary signs.
     const marked = typedOutOfCharacter(typed);
     const reader = aside ?? (marked === undefined ? undefined : story.usualReader);
@@ -686,9 +698,12 @@ export class Playing {
       () => [message()],
       (now) => ({ ...(trip?.change(now) ?? now), newest: id }),
     );
-    if (!isSaved) return;
+    if (!isSaved) return false;
     // The user left while it was being saved, so it is not unsent after all.
-    if (story.isClosed()) return void unsentIn(this.options.data).delete(this.options.id);
+    if (story.isClosed()) {
+      unsentIn(this.options.data).delete(this.options.id);
+      return false;
+    }
     places.sent(trip !== undefined);
     const sent = story.find(id)!;
     void rememberEnds(this, id, sent.events);
@@ -697,9 +712,7 @@ export class Playing {
     await places.follow(sent, true);
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
-    const isDue = this.isHintDue();
-    const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
-    this.answer(null, isDue ? look : undefined);
+    return true;
   }
 
   /** Whether it is a message already, such as a reply that is being finished. */
@@ -1354,12 +1367,14 @@ export class Playing {
   }
 
   /** What a reply comes after. Usually that was clear when it was asked for, but
-   * what another group has written since must not be lost. */
-  private follows(after: string | null, group: Group): string | null {
+   * what a person or another group has written since must not be lost. A reply that
+   * somebody gave up on is, because this one stands in its place. */
+  private follows(after: string | null, group: Group, isAbout = false): string | null {
     const { saved, branch } = this.story;
     const id = this.idOf(group);
     const since = branch.slice(branch.findIndex((one) => one.id === after) + 1);
-    return since.some((one) => groupThatHeard(saved!, one) !== id) ? this.newest : after;
+    const counts = (one: SavedMessage) => groupThatHeard(saved!, one) !== id || (!isAbout && isPerson(one.from));
+    return since.some(counts) ? this.newest : after;
   }
 
   /** What the engine makes the request for this reply from. */
@@ -1406,7 +1421,9 @@ export class Playing {
     const { group } = stretch;
     const { story } = this;
     const at = () => {
-      const after = again ? task.after : this.follows(task.after, group);
+      // One that is about a certain message is not told what somebody has said since.
+      const isAbout = finishes !== undefined || speaker === "outside";
+      const after = again ? task.after : this.follows(task.after, group, isAbout);
       // Another version of the last reply is for whoever is here now, and one of
       // an earlier reply for those who were there.
       const isLast = again?.id === this.newest;
