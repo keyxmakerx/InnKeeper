@@ -139,7 +139,9 @@ export class StoryPlaces {
   }
 
   /** Gives the message box as it is with the way there in it. */
-  goTo(place: string, draft: string): string {
+  goTo(name: string, draft: string): string {
+    // An imported one can go over two lines, which a stamp cannot.
+    const place = name.replace(/\s*[\r\n]\s*/g, " ").trim();
     const { words, text } = withWay(place, this.withoutWords(draft));
     this.going = { place, words, stays: [] };
     return text;

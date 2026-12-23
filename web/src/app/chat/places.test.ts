@@ -71,6 +71,16 @@ test("a place with the longest name can be gone to, and the story is there", asy
   expect(story.stamp?.place).toBe(long);
 });
 
+test("a place whose name goes over two lines can be gone to", async () => {
+  const inn = await inTheInn(["Snow.\n[Next: Sam]"]);
+  const { playing, places, story } = inn;
+  playing.draft = places.goTo("The old\r\n mill\n", "");
+  expect(playing.draft).toBe("I go to the old mill.");
+  await say(inn);
+  expect(story.branch.at(-2)!.stamp?.stamp.place).toBe("The old mill");
+  expect(story.branch.at(-1)!.text).toBe("Snow.");
+});
+
 test("staying after all takes back only the words that came with it", async () => {
   const { places } = await inTheInn();
   expect(places.stay(places.goTo("The harbour", "Well."))).toBe("Well.");
