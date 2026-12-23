@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # InnKeeper's optional voice helper. The voices are not in it: download.py gets them.
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS packages
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS packages
 RUN python -m venv /venv
 COPY requirements.txt /
 # Two come as source only, and both are plain Python. Our regex.py stands in for
@@ -15,7 +15,7 @@ COPY licences.py /
 COPY licences /licences
 RUN /venv/bin/python /licences.py > /licences.txt
 
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 COPY --from=packages /venv /venv
 COPY --from=packages /licences.txt /usr/share/doc/innkeeper-voice/licences.txt
 COPY server.py speech.py regex.py download.py files.sha256 sounds.json /app/
