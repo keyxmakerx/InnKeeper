@@ -311,7 +311,7 @@
             name={piece.name}
             line={part === "you" ? personaLine(piece) : piece.summary}
             src={pictures.get(piece.picture)}
-            accent={piece.accent ?? lookOf(piece, kinds).accent}
+            accent={piece.accent ?? undefined}
             onclick={() => (opened = piece.id)}
           />
         </div>

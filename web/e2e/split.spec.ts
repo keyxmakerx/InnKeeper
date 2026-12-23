@@ -105,6 +105,18 @@ test("whoever stays here has what the others did covered, and can read it anyway
   expect(said.join("\n")).not.toMatch(/beacon|Greywether/i);
 });
 
+test("on a phone the row above the message box fades where it goes on", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const order = page.getByRole("button", { name: /^Order:/ });
+  const row = page.locator("[data-more]").filter({ has: order });
+  await expect(row).toHaveCount(1);
+  await order.focus();
+  await order.scrollIntoViewIfNeeded();
+  await expect(order).toBeInViewport({ ratio: 0.98 });
+  await expect(row).toHaveCount(0);
+});
+
 test("what is covered is not read aloud, also when it is covered meanwhile", async ({ page }) => {
   service.seconds = 20;
   await play(page, true);

@@ -2,6 +2,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
+  import { melts } from "./melts";
   import Portrait from "./Portrait.svelte";
   import type { Accent } from "./theme";
 
@@ -105,7 +106,7 @@
     <button type="button" class="switch" onclick={onanyone}>Undo</button>
   {/if}
   {#if !aside || talk}
-    <div class="bar">
+    <div class="bar" {@attach melts}>
       {#if suggest && !talk && !aside}
         <button type="button" class="above" onclick={suggest.onclick}><Icon name="edit" size={16} />{suggest.label}</button>
       {/if}
@@ -416,6 +417,10 @@
     }
     .bar > * {
       flex-shrink: 0;
+    }
+    /* So that the last one looks as if it went on, and not cut off. */
+    .bar:global([data-more]) {
+      mask-image: linear-gradient(90deg, #000 calc(100% - 56px), #0000);
     }
     .ooc,
     .switch {
