@@ -667,6 +667,40 @@ fn a_person_writes_into_what_holds() {
 }
 
 #[test]
+fn a_change_counts_as_the_last_one_also_when_the_clock_is_behind() {
+    let edit = |piece: Piece| OwnEdit {
+        piece,
+        what: OwnKind::Lore,
+        book: Some(id(BOOK)),
+        own_picture: false,
+        original: None,
+        id: id(40),
+        change: id(41),
+        now: 5,
+    };
+    // Written on another device, on a branch that is not on screen.
+    let mut other = quay(20, Some(101));
+    other.written = 900;
+    let secret = Piece {
+        spoiler: true,
+        ..piece(QUAY, "Quay")
+    };
+    let all = [other];
+    let hidden = edit_own(&[], &all, edit(secret)).unwrap();
+    assert_eq!((hidden.id, hidden.written), (id(40), 901));
+
+    // The same version again, and what an AI wrote does not matter.
+    let mut ai = by_ai(quay(21, None));
+    ai.written = 5000;
+    let all = [all[0].clone(), hidden, ai];
+    let again = edit_own(&[], &all, edit(piece(QUAY, "Quay"))).unwrap();
+    assert_eq!((again.id, again.written), (id(40), 902));
+
+    let first = edit_own(&[], &[], edit(piece(QUAY, "Quay"))).unwrap();
+    assert_eq!(first.written, 5);
+}
+
+#[test]
 fn a_story_keeps_what_is_deleted() {
     let leaving = || Leaving {
         piece: Piece {

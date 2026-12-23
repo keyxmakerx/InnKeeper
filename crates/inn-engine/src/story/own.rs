@@ -968,6 +968,12 @@ private_debug!(OwnEdit);
 pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Option<OwnPiece> {
     let ranked = Ranked::on(own, branch);
     let mut piece = edit.piece;
+    // What they said last counts, also on a device whose clock is behind.
+    let theirs = own
+        .iter()
+        .filter(|one| one.piece == piece.id && one.by == OwnBy::Person);
+    let after = theirs.map(|one| one.written.saturating_add(1)).max();
+    let written = edit.now.max(after.unwrap_or(0));
     let mut version = match ranked.holding(piece.id) {
         Some(version) => {
             piece.drafted_from_private |= version.piece_now()?.drafted_from_private;
@@ -988,7 +994,7 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
             from: None,
             turn: 0,
             change: edit.change,
-            written: edit.now,
+            written,
             by: OwnBy::Person,
             state: OwnState::Holds,
             did: None,
@@ -1004,7 +1010,7 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
     version.by = OwnBy::Person;
     version.did = None;
     version.because = Vec::new();
-    version.written = edit.now;
+    version.written = written;
     Some(version)
 }
 

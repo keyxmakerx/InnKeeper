@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { gist, isFresh, type LedgerLine, type LedgerPage, type Outfit } from "./ledger";
+  import { gist, headingOf, isFresh, type LedgerLine, type LedgerPage, type Outfit } from "./ledger";
   import Icon from "./Icon.svelte";
   import LedgerSheet from "./LedgerSheet.svelte";
   import Portrait from "./Portrait.svelte";
@@ -55,6 +55,7 @@
                 <span class="words">
                   <span class="name">{one.who.name}{#if isFresh(one)}<span class="tag">Changed</span>{/if}</span>
                   <span class="gist">{one.seen ? `Last seen ${one.seen}` : gist(one)}</span>
+                  {#if !one.seen && headingOf(one)}<span class="gist">{headingOf(one)}</span>{/if}
                 </span>
               </button>
             </li>

@@ -1,5 +1,7 @@
 import { leftOut, roomForModel } from "../../engine";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
+import { mapsHere } from "../../engine/map";
+import type { LedgerMap } from "../../engine/types/LedgerMap";
 import type { LedgerPerson } from "../../engine/types/LedgerPerson";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
 import type { Noted } from "../../engine/types/Noted";
@@ -12,8 +14,9 @@ import type { LedgerSettings } from "../../protocol/LedgerSettings";
 import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { StoryMap } from "../../protocol/StoryMap";
 import type { Speaker } from "../../ui/cast";
-import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
+import { type Garment, type LedgerLine as ShownLine, type LedgerPage as Shown, lineNames, type Outfit } from "../../ui/ledger";
 import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
@@ -53,7 +56,7 @@ function named(name: string): LedgerLine {
 const isPiece = (line: LedgerLine): line is { piece: string } =>
   typeof line === "object" && "piece" in line;
 const nameOf = (line: LedgerLine): string => {
-  if (line === "heading") return "Heading to";
+  if (line === "heading") return lineNames.heading;
   if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
   return "piece" in line ? line.piece : line.other;
 };
@@ -75,9 +78,15 @@ interface Options {
   /** What the user picked for this work in all stories. */
   background?: () => ModelRef | null;
   stream: typeof stream;
+  /** The story's maps, so that a prompt says the same as the map of whoever reads it. */
+  maps: () => readonly StoryMap[];
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
 }
+
+/** What a page or a prompt is worked out from. */
+type Told = Partial<Pick<Moment, "roleplay">> &
+  Pick<Moment, "pieces" | "books" | "same"> & { whole: readonly SavedMessage[] };
 
 /**
  * The Ledger of the open story: has an AI note what changed after each round,
@@ -166,9 +175,23 @@ export class StoryLedger {
   }
 
   /** The story on screen. What goes to an AI for a reply comes from its moment. */
-  private shown(): Partial<Pick<Moment, "roleplay">> & Pick<Moment, "pieces"> & { whole: readonly SavedMessage[] } {
-    const { roleplay, pieces, told: whole } = this.options.story;
-    return { roleplay, pieces, whole };
+  private shown(): Told {
+    const { roleplay, pieces, books, same, told: whole } = this.options.story;
+    return { roleplay, pieces, books, same, whole };
+  }
+
+  /** What a prompt about this moment needs to say how far somebody is on their way. */
+  private map({ roleplay, books, same }: Told): LedgerMap | null {
+    if (!roleplay?.map.on) return null;
+    const { story, maps } = this.options;
+    const [all, homes] = mapsHere([...maps()], roleplay.map.homes, same);
+    return {
+      story: story.id,
+      settings: { ...roleplay.map, homes },
+      maps: all,
+      pieces: books.flatMap(({ pieces }) => pieces),
+      former_names: story.formerNames({ books, same }),
+    };
   }
 
   private people({ roleplay: saved, pieces } = this.shown()): LedgerPerson[] {
@@ -197,12 +220,14 @@ export class StoryLedger {
   /** The lines for a prompt about this moment, with only what this voice knows and its
    * own group was there for. The screen can show more, such as a try that is being
    * replaced, or a name that somebody only has since. */
-  tell(voice: Audience, tokens: number, moment: Pick<Moment, "roleplay" | "pieces" | "whole">): string[] {
+  tell(voice: Audience, tokens: number, moment: Told & Pick<Moment, "roleplay">): string[] {
     const { roleplay, whole } = moment;
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
     const core = this.current(moment);
-    const gone = leftOut(roleplay, whole, voice);
-    return core?.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens) ?? [];
+    if (!core) return [];
+    const gone = leftOut(roleplay, [...whole], voice);
+    core.setMap(this.map(moment));
+    return core.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens);
   }
 
   // Reading the story
@@ -451,7 +476,7 @@ export class StoryLedger {
       {
         ...(doing ? about(doing) : {
               id: keyOf("doing"),
-              name: "Doing",
+              name: lineNames.doing,
               secret: this.hushed[whose] ?? !this.newestKnows(whose),
             }),
         locked: this.kept(whose, "doing") === "locked",

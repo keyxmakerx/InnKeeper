@@ -52,6 +52,9 @@ async function sit(answers: Answer[] = []) {
   const says = async (text: string, aside = false) => {
     const story = new Story(tom.store as unknown as Data, tom.store.id);
     await story.open();
+    // He answers what he has read. Otherwise the two would cross, and the reply come last.
+    const last = (one: Story) => one.branch.at(-1)?.text;
+    await vi.waitFor(() => expect(last(story)).toBe(last(playing.story)), { timeout: 4000 });
     const about = { from: { persona: story.saved!.playing }, name: "Tom", text };
     const message = story.message({ ...about, out_of_character: aside ? { reader: "everyone", standing: false } : null });
     await story.save([message], (now) => ({ ...now, newest: message.id }));

@@ -43,6 +43,7 @@ import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
+import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
@@ -223,6 +224,7 @@ export interface Ended {
 export class Playing {
   readonly story: Story;
   readonly ledger: StoryLedger;
+  private readonly maps: StoredMaps;
   readonly memory: StoryMemory;
   readonly director: StoryDirector;
   /** The message box. Kept here so that closing takes it off the screen too. */
@@ -279,7 +281,8 @@ export class Playing {
     const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const beside = { story: this.story, models, fallback, background, stream: this.stream, busy };
-    this.ledger = new StoryLedger(beside);
+    this.maps = new StoredMaps(options.data, options.id);
+    this.ledger = new StoryLedger({ ...beside, maps: () => this.maps.all });
     const writing = () => this.writing !== undefined;
     this.memory = new StoryMemory({
       ...beside,
@@ -303,7 +306,7 @@ export class Playing {
 
   async open(): Promise<void> {
     await this.story.open();
-    await this.memory.open();
+    await Promise.all([this.memory.open(), this.maps.open()]);
   }
 
   close(): void {
@@ -315,6 +318,7 @@ export class Playing {
     this.stretch = undefined;
     clearTimeout(this.later);
     this.ledger.close();
+    this.maps.close();
     this.memory.close();
     this.director.close();
     this.clear();
