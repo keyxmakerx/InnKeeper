@@ -384,7 +384,7 @@ test("no script but the password worker can start", async ({ page }) => {
       trustedTypes: { createPolicy(name: string, rules: object): unknown };
     };
     return {
-      otherAddress: outcome(() => window.vault.onlyPasswordWorker("/assets/other.js")),
+      otherAddress: outcome(() => window.vault.onlyOurWorkers("/assets/other.js")),
       plainText: outcome(() => new Worker("/assets/other.js")),
       secondPolicy: outcome(() =>
         trustedTypes.createPolicy("innkeeper-worker", { createScriptURL: (url: string) => url }),
@@ -392,7 +392,7 @@ test("no script but the password worker can start", async ({ page }) => {
     };
   });
   expect(answers).toEqual({
-    otherAddress: "VaultError",
+    otherAddress: "Error",
     plainText: "TypeError",
     secondPolicy: "TypeError",
   });
@@ -489,4 +489,33 @@ test("a passkey opens the vault and its secret is never sent", async ({ page }) 
   }
   // The test address does not exist, so the browser reports each 404.
   expect(problems.filter((problem) => !problem.includes("404"))).toEqual([]);
+});
+
+test("texts are compared by their meaning, under the app's own rules", async ({ page }) => {
+  await page.goto("/");
+  const found = await page.evaluate(async () => {
+    const { Meaning, startWorker } = window.vault;
+    const meaning = new Meaning({ start: () => startWorker("meaning"), busy: () => false });
+    const texts = {
+      raft: ["Four old barrels and a door took them over the water."],
+      soup: ["*He stirs.* Too much salt again.", "She laughs at the soup."],
+      ring: ["I sold it to pay what I owed at the card table."],
+    };
+    meaning.learn(Object.entries(texts).map(([key, pieces]) => ({ key, pieces })));
+    const best = async (ask: string) => {
+      const close = meaning.alike([ask]).map(({ key, close }) => ({ key, most: Math.max(...close[0]!) }));
+      return { read: close.length, best: close.toSorted((a, b) => b.most - a.most)[0]?.key };
+    };
+    const asks = ["How did we cross the river?", "Why is the jewel gone?", "Who cooks badly?"];
+    while (meaning.alike([asks[0]!]).length < 3) {
+      await meaning.ask([asks[0]!], 5_000);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await meaning.ask(asks, 5_000);
+    const answers = await Promise.all(asks.map(best));
+    meaning.close();
+    return { answers, after: meaning.alike(asks) };
+  });
+  expect(found.answers.map(({ best }) => best)).toEqual(["raft", "ring", "soup"]);
+  expect(found.after).toEqual([]);
 });

@@ -21,6 +21,8 @@ import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
+import { startWorker } from "../workers";
+import { Meaning } from "./meaning/meaning";
 
 /** The most of a model's context that one request fills. Small models lose
  * their way in more. */
@@ -52,6 +54,8 @@ interface Options {
   stream: typeof stream;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
+  /** Whether a reply is being written now. */
+  writing?: () => boolean;
 }
 
 /**
@@ -85,6 +89,8 @@ export class StoryMemory {
   /** How often in a row a request was ended for a reply. */
   private interrupted = 0;
   private unsubscribe: (() => void) | undefined;
+  /** Compares messages by their meaning, once the story no longer fits its prompt. */
+  private meaning: Meaning | undefined;
 
   constructor(private readonly options: Options) {}
 
@@ -105,6 +111,8 @@ export class StoryMemory {
   close(): void {
     this.stopping.abort();
     this.unsubscribe?.();
+    this.meaning?.close();
+    this.meaning = undefined;
     this.core?.close();
     this.core = undefined;
     this.known = [];
@@ -149,6 +157,7 @@ export class StoryMemory {
       if (item) this.put([item]);
       else this.core?.takeOut([id]);
     }
+    if (this.core) this.meaning?.learn(this.core.comparable());
     this.version += 1;
   }
 
@@ -173,6 +182,9 @@ export class StoryMemory {
       const from = same < 0 ? branch.length : same;
       if (from < branch.length || branch.length !== this.known.length) {
         this.core.setChat(from, branch.slice(from).map(forMemory));
+        // What was hidden or changed is forgotten here. Before that it counts
+        // for nothing, because it belongs to the old text.
+        this.meaning?.learn(this.core.comparable());
       }
       this.known = branch;
     }
@@ -206,6 +218,28 @@ export class StoryMemory {
   // For a reply
 
   /**
+   * Finds out what the newest messages ask for, so that `fill` can look for its
+   * meaning. A reply hardly waits for it: a quarter of a second at the most, and
+   * not at all while the whole story fits its prompt.
+   */
+  async prepare(voice: Audience, moment: Moment): Promise<void> {
+    const core = this.meaning && this.current(moment.branch);
+    if (core) await this.meaning?.ask(core.asks(readerFor(voice, moment.same), 0));
+  }
+
+  /** Goes on comparing the story as it is now, or stops where that is not wanted. */
+  private compare(core: RoleplayMemory): void {
+    if (this.options.story.saved?.memory.by_meaning && !savesData()) {
+      const { writing = () => false } = this.options;
+      this.meaning ??= new Meaning({ start: () => startWorker("meaning"), busy: writing });
+      this.meaning.learn(core.comparable());
+    } else {
+      this.meaning?.close();
+      this.meaning = undefined;
+    }
+  }
+
+  /**
    * Gives a scene what this voice remembers, and old messages that it heard and
    * that fit the moment, as things stood then.
    */
@@ -218,8 +252,11 @@ export class StoryMemory {
     const stage = hereIn(moment.roleplay);
     const wanted = { reader, pieces: this.pieces(moment), stage, history_from };
     scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
-    scene.passages =
-      window.passages > 0 ? core.recall(reader, history_from, window.passages) : [];
+    scene.passages = [];
+    if (window.passages === 0) return;
+    if (history_from > 0) this.compare(core);
+    const alike = this.meaning?.alike(core.asks(reader, 0)) ?? [];
+    scene.passages = core.recall(reader, history_from, alike, window.passages);
   }
 
   /** What was left out of a prompt is read soon, before it is forgotten. */
@@ -513,6 +550,12 @@ function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
   if (typeof voice !== "object") return "narrator";
   const others = same.flatMap(({ piece, is }) => (is === voice.character ? [piece] : []));
   return others.length > 0 ? { joined: [voice.character, ...others] } : voice;
+}
+
+/** Whether this device asks for small downloads. */
+function savesData(): boolean {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+  return connection?.saveData === true;
 }
 
 /** What memory needs of a stored message. */
