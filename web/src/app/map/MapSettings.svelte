@@ -8,6 +8,7 @@
   import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import HowDrawn from "./HowDrawn.svelte";
   import type { MapPage } from "./page.svelte";
 
   type Props = { page: MapPage; open: boolean; view: "map" | "list" };
@@ -44,6 +45,7 @@
       ]}
       bind:value={view}
     />
+    {#if view === "map"}<HowDrawn {page} />{/if}
     {#if maps.canChange}
       <TextField
         label="Name of this map"

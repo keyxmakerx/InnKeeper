@@ -1,3 +1,4 @@
+import { type Camera, down, flat, measures, near, rise } from "./camera";
 import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
 import { inside, type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
@@ -6,46 +7,7 @@ import { inside, type Made, outlines, type Painted, type Room, type Scenery, typ
  * The map in three dimensions, drawn by a few hundred lines of our own: no
  * library, one draw call, and nothing at all while nothing moves.
  */
-export type Camera = {
-  /** What it looks at. */
-  middle: Spot;
-  /** Pixels for one step, at the middle. */
-  scale: number;
-  /** Turned by, in radians. */
-  turn: number;
-  width: number;
-  height: number;
-};
 export type Building = "house" | "tower" | "open";
-
-/** How far down it looks, and how strongly far things shrink. */
-const pitch = (47 * Math.PI) / 180;
-const [down, flat] = [Math.sin(pitch), Math.cos(pitch)];
-const lens = 1.9;
-const near = 0.3;
-
-const measures = ({ scale, turn, width, height }: Camera) => {
-  const focus = Math.max(width, height) * lens;
-  return { focus, far: focus / scale, cos: Math.cos(turn), sin: Math.sin(turn) };
-};
-
-/** Where a point of the ground, or above it, is on the screen. */
-export function toScreen(camera: Camera, { x, y }: Spot, high = 0): Spot & { depth: number } {
-  const { focus, far, cos, sin } = measures(camera);
-  const [dx, dy] = [x - camera.middle.x, y - camera.middle.y];
-  const across = dx * cos + dy * sin;
-  const toward = -dx * sin + dy * cos;
-  const depth = Math.max(near, far - toward * flat - high * down);
-  return { x: camera.width / 2 + (focus * across) / depth, y: camera.height / 2 - (focus * (high * flat - toward * down)) / depth, depth };
-}
-/** And back: which point of the ground is under a finger. */
-export function toGround(camera: Camera, at: Spot): Spot {
-  const { focus, far, cos, sin } = measures(camera);
-  const up = Math.min((camera.height / 2 - at.y) / focus, (down / flat) * 0.8);
-  const toward = (up * far) / (up * flat - down);
-  const across = ((at.x - camera.width / 2) / focus) * (far - toward * flat);
-  return { x: camera.middle.x + across * cos - toward * sin, y: camera.middle.y + across * sin + toward * cos };
-}
 
 type Rgb = readonly [number, number, number];
 const hex = (text: string): Rgb => [0, 2, 4].map((at) => parseInt(text.slice(at, at + 2), 16) / 255) as unknown as Rgb;
@@ -77,9 +39,6 @@ export type World = {
   stairs?: readonly (Stairs & { up: boolean })[];
   below?: readonly Room[];
 };
-/** How high one step of a raised part is. */
-export const rise = 0.05;
-
 /** Everything as triangles: place, direction and colour, nine numbers for each corner. `part` leaves out the things, or gives only those. */
 export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
@@ -181,7 +140,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
 
   const indoors = rooms.some(walled);
   if (part !== "things") {
-    const faint = paint.back.map((part, index) => part * 0.72 + paint.side[index]! * 0.28) as unknown as Rgb;
+    const faint = paint.back.map((part, index) => part * 0.72 + (dark ? paint.wall : paint.side)[index]! * 0.28) as unknown as Rgb;
     if (indoors) for (const one of below.filter(walled)) for (const [a, b] of walls({ ...one, doors: [] })) line(a, b, 0.025, -0.624, -0.62, faint);
     for (const one of rooms) {
       drafts(one.id);
@@ -252,7 +211,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     }
     for (const one of places) {
       drafts(one.id);
-      if (one.loose || indoors) continue;
+      if (indoors) continue;
       // Behind its sign, so that people stand before it.
       if (one.building === "house") house(one.x, one.y - 0.12, 0.34, 0, true);
       if (one.building === "tower") {
@@ -260,7 +219,20 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
         solid(one.x, one.y - 0.12, 0, 0.52, 0.17, 0.15, 10, paint.stone);
         if (!plain) solid(one.x, one.y - 0.12, 0.52, 0.82, 0.21, 0, 10, paint.roof);
       }
-      if (one.building === "open" && !plain) for (let i = 0; i < 7; i++) solid(one.x + 0.36 * Math.cos((i * 2 * Math.PI) / 7 + 0.4), one.y + 0.32 * Math.sin((i * 2 * Math.PI) / 7 + 0.4), 0, 0.09, 0.05, 0.035, 5, paint.stone);
+      if (one.building === "open") {
+        // A signpost, which could stand anywhere.
+        const back = one.y - 0.12;
+        shade(one.x + 0.03, back + 0.03, 0.1);
+        solid(one.x, back, 0, 0.34, 0.028, 0.022, large ? 4 : 6, paint.trunk);
+        const board: Spot[] = [[-0.15, 0.17], [0.13, 0.17], [0.2, 0.235], [0.13, 0.3], [-0.15, 0.3]].map(([x, y]) => ({ x: x!, y: y! }));
+        const [front, rear] = [0.045, 0.015].map((deep) => board.map(({ x, y }): P => [one.x + x, back + deep, y]));
+        face([...front!].reverse(), paint.wall);
+        face(rear!, paint.wall);
+        board.forEach((_, i) => {
+          const next = (i + 1) % board.length;
+          face([front![i]!, front![next]!, rear![next]!, rear![i]!], paint.wall);
+        });
+      }
     }
   }
   if (part !== "land") for (const one of scenery) {
@@ -693,15 +665,4 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
     },
     triangles: () => drawn.reduce((sum, one) => sum + (one.corners / 3) * one.count, 0),
   };
-}
-
-/** The thing under a finger: the nearest one whose foot or body is no more than this many pixels away. */
-export function under<T extends Spot>(things: readonly T[], at: Spot, place: (thing: T) => Spot, reach = 24): T | undefined {
-  let [best, least]: [T | undefined, number] = [undefined, reach];
-  for (const one of things) {
-    const { x, y } = place(one);
-    const far = Math.hypot(x - at.x, y - at.y);
-    if (far <= least) [best, least] = [one, far];
-  }
-  return best;
 }
