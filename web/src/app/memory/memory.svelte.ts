@@ -33,7 +33,7 @@ import {
 } from "../chat/scribe";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
-import { forMemory } from "./stored";
+import { forMemory, takeIn } from "./stored";
 import { startWorker } from "../workers";
 import { Meaning } from "./meaning/meaning";
 
@@ -214,15 +214,10 @@ export class StoryMemory {
   }
 
   private put(items: readonly Item[]): void {
-    const records = items.flatMap((item) => {
-      // Nothing that was altered may reach an AI, not even what it last said.
-      if (item.state === "open") return [JSON.stringify(item.content)];
-      this.core?.takeOut([item.id]);
-      return [];
-    });
-    const unreadable = this.core?.put(records).length ?? 0;
-    if (unreadable > 0 || records.length < items.length) {
-      this.problem = "Some of what was remembered cannot be read. It was left as it is.";
+    // Nothing that was altered may reach an AI, not even what it last said.
+    if (this.core && takeIn(this.core, items) > 0) {
+      this.problem =
+        "Some of what was remembered cannot be read. It was left as it is. If InnKeeper was just updated, loading this page again may help.";
     }
   }
 

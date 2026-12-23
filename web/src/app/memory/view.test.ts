@@ -26,6 +26,7 @@ const memory = (versions: ShownVersion[], rest: Partial<ShownMemory> = {}): Show
   id: "key",
   pinned: false,
   locked: false,
+  unreadable: false,
   condensed: false,
   side: false,
   untold: [],
@@ -246,4 +247,16 @@ test("the dated list says what each round wrote, and what was there before", () 
   const [first] = known.written();
   expect(first).toMatchObject({ about: "memory", title: "Memory: Key" });
   expect(undoNews(first!.id, false)).toEqual({ type: "undo", memory: "key", run: "r2", undone: false });
+});
+
+test("whoever is asked about and was there is not said to have been away", () => {
+  const present = (known: string[]) => ({ ...branch[1]!, present: { known } }) as SavedMessage;
+  const asked = memory([version({ text: "In the well.", knows: { only: [] }, claimed: ["mara", "ilse"] })]);
+  expect(page([asked], [present(["mara"])]).facts()[0]).toMatchObject({ claimed: ["mara", "ilse"], there: ["mara"] });
+});
+
+test("what cannot be read is no news, and cannot be taken back", () => {
+  const known = page([memory([version({ text: "In the well.", written: 1 })], { unreadable: true })]);
+  expect(known.news("m0")).toEqual([]);
+  expect(known.written()[0]!.settled).toContain("cannot be read");
 });

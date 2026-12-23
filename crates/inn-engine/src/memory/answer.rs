@@ -214,7 +214,10 @@ impl Book {
                 return Err(AnswerError::NotUsable);
             }
             for change in run.changes.iter_mut().chain(&mut run.held) {
-                let (follows, forgotten) = self.wishes(pending, change);
+                let (follows, forgotten, all_read) = self.wishes(pending, change);
+                if !all_read {
+                    ask_who_knows(change);
+                }
                 if let Knowers::Only(ids) = &mut change.wording.known_by {
                     ids.retain(|id| !forgotten.contains(id));
                 }
@@ -237,8 +240,9 @@ impl Book {
     /// or else any that came from one of its messages: rather too many than one.
     ///
     /// First are the ids of these memories. One that another of them follows
-    /// already has no say any more.
-    fn wishes(&self, pending: &Pending, change: &Change) -> (Vec<String>, Vec<String>) {
+    /// already has no say any more. Last is false if a record that may name more people
+    /// cannot be read. Such a memory keeps its say, for when it can.
+    fn wishes(&self, pending: &Pending, change: &Change) -> (Vec<String>, Vec<String>, bool) {
         let own = pending.messages.iter().enumerate();
         let own = own.filter(|(at, _)| !pending.passed.contains(at));
         let ids: HashSet<&str> = own.map(|(_, m)| m.id.as_str()).collect();
@@ -271,15 +275,19 @@ impl Book {
         let before = if titled.is_empty() { near } else { titled };
         let past: HashSet<&String> = before.iter().flat_map(|old| &old.follows).collect();
         let newest = before.iter().filter(|old| !past.contains(&old.memory));
+        let is_unread = newest.clone().any(|old| self.is_unread(&old.memory));
+        let orphaned = self.orphaned();
+        let all_read = orphaned.is_some() && !is_unread;
         let wishes = newest.flat_map(|old| {
             let noted = self.note(&old.memory).map(|note| &note.forgotten);
             old.forgotten.iter().chain(noted.into_iter().flatten())
         });
-        let wishes: BTreeSet<&String> = wishes.collect();
+        let wishes: BTreeSet<&String> = wishes.chain(orphaned.into_iter().flatten()).collect();
         let follows = before.iter().map(|old| &old.memory);
-        let follows: BTreeSet<&String> = follows.filter(|id| **id != change.memory).collect();
+        let follows = follows.filter(|id| **id != change.memory && !self.is_unread(id));
+        let follows: BTreeSet<&String> = follows.collect();
         let owned = |ids: BTreeSet<&String>| ids.into_iter().cloned().collect();
-        (owned(follows), owned(wishes))
+        (owned(follows), owned(wishes), all_read)
     }
 
     /// Lets a batch go that no model would read, so that the ones after it are
@@ -304,8 +312,7 @@ impl Book {
             .iter()
             .zip(&condense.fingerprints)
             .all(|(part, seen)| {
-                let locked = self.note(part).is_some_and(|note| note.locked);
-                !locked
+                !self.is_locked(part)
                     && self.changes().any(|(run, change)| {
                         change.memory == *part
                             && !change.undone
@@ -352,6 +359,17 @@ impl Book {
         }
         known
     }
+}
+
+/// Nobody is told it until the user says that they know it. The page asks that about
+/// everybody who was there.
+fn ask_who_knows(change: &mut Change) {
+    let known_by = Knowers::Only(Vec::new());
+    if let Knowers::Only(ids) = std::mem::replace(&mut change.wording.known_by, known_by) {
+        change.claimed.extend(ids);
+    }
+    change.claimed.sort_unstable();
+    change.claimed.dedup();
 }
 
 fn summary(
@@ -751,7 +769,7 @@ impl Reader<'_> {
         };
         change.replaces = self.book.last_run_with(&id, self.pending);
         change.memory = id;
-        if (self.book.note(&change.memory)).is_some_and(|note| note.locked) {
+        if self.book.is_locked(&change.memory) {
             self.run.held.push(change);
             self.outcome.held += 1;
         } else {

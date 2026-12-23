@@ -92,6 +92,22 @@ test("somebody taken off a memory is not told it, and it stays as it was", async
   expect(text()).not.toContain("Marta counts the cups.");
 });
 
+test("a memory whose note cannot be read says so, and can only be deleted", async () => {
+  const { memory } = await show();
+  const tea = memory.core.shown().find(({ versions }) => versions[0]!.wording.title === "Tea")!;
+  memory.core.setUnreadable(tea.id, true);
+  await memory.act({ type: "pin", memory: tea.id, pinned: true });
+  await settle();
+  expect(text()).toContain("Told to no character for now");
+  await press("Marta counts the cups.");
+  expect(text()).toContain("What you changed about it cannot be read");
+  expect(document.querySelector("textarea, .inside fieldset, .inside [role=switch]")).toBeNull();
+  expect(find("Where it happened")).toBeDefined();
+  await press("Delete");
+  await press("Only the memory");
+  expect(memory.core.shown().some(({ id }) => id === tea.id)).toBe(false);
+});
+
 test("typing is saved once they pause, and an empty field is left alone", async () => {
   const { memory } = await show();
   await press("Marta counts the cups.");

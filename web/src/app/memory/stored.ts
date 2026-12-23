@@ -5,12 +5,23 @@ import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Held } from "../chat/sources";
-import type { Data } from "../data";
+import type { Data, Item } from "../data";
 
-/** What a story remembers while it is not open. A memory that does not open is left out. */
+/** Hands stored records to the engine, and says how many of them cannot be read. The
+ * engine is told which, because one can say that somebody does not know a memory. */
+export function takeIn(core: RoleplayMemory, items: readonly Item[]): number {
+  const isRead = (item: Item) => item.state === "open" && !core.put([JSON.stringify(item.content)]).length;
+  const unreadable = items.filter((item) => !isRead(item));
+  for (const item of unreadable) {
+    const type = item.state === "open" ? (item.content as { type?: unknown } | null)?.type : "run";
+    core.setUnreadable(item.id, type !== "run");
+  }
+  return unreadable.length;
+}
+
+/** What a story remembers while it is not open. */
 export async function memoriesOf(data: Pick<Data, "list">, story: SavedRoleplay): Promise<Held> {
   const items = await data.list("memory", story.id);
-  const records = items.flatMap((one) => (one.state === "open" ? [JSON.stringify(one.content)] : []));
   // A page asks with each letter that is typed.
   let last: { branch: readonly SavedMessage[]; same: string; shown: readonly ShownMemory[] } | undefined;
   return (branch, same) => {
@@ -18,7 +29,7 @@ export async function memoriesOf(data: Pick<Data, "list">, story: SavedRoleplay)
     if (last?.branch === branch && last.same === key) return last.shown;
     const core = new RoleplayMemory();
     try {
-      core.put(records);
+      takeIn(core, items);
       core.setChat(0, messagesHere([...branch], [...same]).map(forMemory), story.personas.map(({ id }) => id));
       last = { branch, same: key, shown: core.shown() };
       return last.shown;

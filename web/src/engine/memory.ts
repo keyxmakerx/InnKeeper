@@ -35,7 +35,8 @@ export class RoleplayMemory {
   /**
    * Takes in stored records, at the start and when another device or tab saved
    * one. The order does not matter. Gives the places of those that cannot be
-   * read. Tell the user, and do not store or delete those.
+   * read. Tell the user, do not store or delete those, and hand their ids to
+   * `setUnreadable`.
    */
   put(records: string[]): number[] {
     const unreadable: number[] = [];
@@ -48,6 +49,15 @@ export class RoleplayMemory {
       }
     });
     return unreadable;
+  }
+
+  /**
+   * This stored record is damaged or cannot be read. `isNote` is false if it may be a
+   * round. Until it can be read, no character is told the memory it belongs to, and that
+   * memory can only be deleted.
+   */
+  setUnreadable(id: string, isNote: boolean): void {
+    this.#core.setUnreadable(id, isNote);
   }
 
   /** Takes out records that another device or tab deleted. */

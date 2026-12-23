@@ -1,7 +1,7 @@
 //! What is stored: runs of automatic memory, and the user's own notes on them.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use inn_protocol::Stamp;
 use serde::{Deserialize, Serialize};
@@ -225,8 +225,11 @@ pub struct Run {
 }
 
 /// What the user did to one memory. Its record id is the memory's id.
+///
+/// It refuses fields that it does not know, because one of them could take the memory
+/// from somebody: see [`Book::set_unreadable`].
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Note {
     pub memory: String,
     pub pinned: bool,
@@ -244,6 +247,7 @@ pub struct Note {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Told {
     pub run: String,
     pub who: String,
@@ -320,6 +324,7 @@ impl Note {
 /// The user's wording in place of the one from `run`. It comes and goes with
 /// that run when the branch changes.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Edit {
     pub run: String,
     pub wording: Wording,
@@ -407,6 +412,9 @@ impl Touched {
 pub struct Book {
     pub(super) runs: Vec<Run>,
     pub(super) notes: Vec<Note>,
+    /// The ids of records that are stored and cannot be read. True for one that is
+    /// known to be a note.
+    unread: BTreeMap<String, bool>,
     now: Option<u64>,
 }
 
@@ -449,8 +457,56 @@ impl Book {
 
     /// Takes out a record that another device or tab deleted.
     pub fn take_out(&mut self, id: &str) {
+        self.unread.remove(id);
         self.runs.retain(|run| run.id != id);
         self.notes.retain(|note| note.memory != id);
+    }
+
+    /// A stored record cannot be read: it is damaged, or from a newer version. In place
+    /// of what it last said, the memory with this id is told to nobody but the narrator,
+    /// because the user may have taken it from somebody there. It cannot be changed, only
+    /// deleted, so that nothing is written over the record. Until [`Book::put`] or
+    /// [`Book::take_out`].
+    ///
+    /// It can be a run as well. Its messages are read again then, and whoever was taken
+    /// off a memory of it is not told what comes of that.
+    pub fn set_unreadable(&mut self, id: String, is_note: bool) {
+        self.take_out(&id);
+        self.unread.insert(id, is_note);
+    }
+
+    /// Whether the user's note on this memory cannot be read.
+    pub(super) fn is_unread(&self, memory: &str) -> bool {
+        self.unread.contains_key(memory)
+    }
+
+    fn has_unread(&self, run: &str) -> bool {
+        let changes = self.run(run).into_iter();
+        let mut changes = changes.flat_map(|run| run.changes.iter().chain(&run.held));
+        changes.any(|change| self.is_unread(&change.memory))
+    }
+
+    /// Whom the user took off memories that are not here, while a run that may hold them
+    /// cannot be read. None if such a note may be among what cannot be read.
+    pub(super) fn orphaned(&self) -> Option<BTreeSet<&String>> {
+        if self.unread.is_empty() {
+            return Some(BTreeSet::new());
+        }
+        let changes = self.changes().map(|(_, change)| change.memory.as_str());
+        let known: HashSet<&str> = changes.collect();
+        let lost = self
+            .unread
+            .iter()
+            .filter(|(id, _)| !known.contains(id.as_str()));
+        let (notes, runs): (Vec<_>, Vec<_>) = lost.partition(|(_, is_note)| **is_note);
+        if runs.is_empty() {
+            return Some(BTreeSet::new());
+        }
+        let orphans = self.notes.iter();
+        let orphans =
+            orphans.filter(|note| note.written.is_none() && !known.contains(&*note.memory));
+        let forgotten = orphans.flat_map(|note| &note.forgotten);
+        (notes.is_empty() && runs.len() == 1).then(|| forgotten.collect())
     }
 
     /// The record with this id, to store after a change.
@@ -476,13 +532,18 @@ impl Book {
             .flat_map(|run| run.changes.iter().map(move |change| (run, change)))
     }
 
+    /// Whether only the user may change it. That can stand in a note that cannot be read.
+    pub(super) fn is_locked(&self, memory: &str) -> bool {
+        self.is_unread(memory) || self.note(memory).is_some_and(|note| note.locked)
+    }
+
     fn exists(&self, memory: &str) -> bool {
         self.note(memory).is_some_and(|note| note.written.is_some())
             || self.changes().any(|(_, change)| change.memory == memory)
     }
 
     fn change_note(&mut self, memory: &str, change: impl FnOnce(&mut Note)) -> Touched {
-        if !self.exists(memory) {
+        if !self.exists(memory) || self.is_unread(memory) {
             return Touched::default();
         }
         let at = self.notes.iter().position(|note| note.memory == memory);
@@ -523,8 +584,7 @@ impl Book {
         let mut held = Vec::new();
         for fact in facts {
             let known = fact.memory.filter(|memory| self.exists(memory));
-            let locked = |memory: &String| self.note(memory).is_some_and(|note| note.locked);
-            let is_locked = known.as_ref().is_some_and(locked);
+            let is_locked = known.as_ref().is_some_and(|memory| self.is_locked(memory));
             let list = if is_locked { &mut held } else { &mut changes };
             list.push(Change {
                 memory: known.unwrap_or_else(&mut new_id),
@@ -561,7 +621,7 @@ impl Book {
                 .any(|(from, change)| from.id == run && change.memory == memory),
             None => self.note(memory).is_some_and(|note| note.written.is_some()),
         };
-        if !version_exists {
+        if !version_exists || self.is_unread(memory) {
             return Touched::default();
         }
         let mut touched = self.drop_made_from(memory, true);
@@ -644,7 +704,10 @@ impl Book {
                     let mut changes = run.changes.iter();
                     let edited = changes.any(|change| {
                         let mut notes = self.notes.iter();
-                        notes.any(|note| note.memory == change.memory && !note.edits.is_empty())
+                        // Such an edit can stand in a note that cannot be read.
+                        self.unread.contains_key(&change.memory)
+                            || notes
+                                .any(|note| note.memory == change.memory && !note.edits.is_empty())
                     });
                     run.parts.contains(&source) && !(keep_edited && edited)
                 })
@@ -693,7 +756,7 @@ impl Book {
                 touched.saved.push(run.id.clone());
             }
         }
-        if self.note(memory).is_some() {
+        if self.unread.remove(memory).is_some() || self.note(memory).is_some() {
             self.notes.retain(|note| note.memory != memory);
             touched.deleted.push(memory.to_owned());
         }
@@ -707,8 +770,15 @@ impl Book {
     }
 
     /// The wording that counts for a change: the user's, if they edited it, and
-    /// known to those the user says.
+    /// known to those the user says. To nobody if that cannot be read.
     pub(super) fn wording<'a>(&'a self, run: &str, change: &'a Change) -> Cow<'a, Wording> {
+        if self.is_unread(&change.memory) {
+            let known_by = Knowers::Only(Vec::new());
+            return Cow::Owned(Wording {
+                known_by,
+                ..change.wording.clone()
+            });
+        }
         self.note(&change.memory)
             .map_or(Cow::Borrowed(&change.wording), |note| {
                 note.wording(run, &change.wording)
@@ -728,7 +798,7 @@ impl Book {
         who: &str,
         knows: bool,
     ) -> Touched {
-        if !self.exists(memory) {
+        if !self.exists(memory) || self.is_unread(memory) {
             return Touched::default();
         }
         // Who knows a condensed summary follows from its parts.
@@ -782,6 +852,9 @@ impl Book {
     /// and the messages do not show. Yes tells them this wording of it, and no
     /// forgets the claim.
     pub fn tell(&mut self, memory: &str, run: &str, who: &str, knows: bool) -> Touched {
+        if self.is_unread(memory) {
+            return Touched::default();
+        }
         let runs = self.runs.iter_mut().filter(|known| known.id == run);
         let mut changes = runs.flat_map(|run| &mut run.changes);
         let claim = changes.find(|change| {
@@ -811,6 +884,9 @@ impl Book {
     /// Undoes one automatic change, or puts it back. The wording before it
     /// counts again.
     pub fn undo(&mut self, memory: &str, run: &str, undone: bool) -> Touched {
+        if self.is_unread(memory) {
+            return Touched::default();
+        }
         self.change_run(run, |run| {
             for change in &mut run.changes {
                 if change.memory == memory {
@@ -823,6 +899,9 @@ impl Book {
     /// Undoes everything one run did, or puts it back. Its messages are not
     /// read again.
     pub fn undo_run(&mut self, run: &str, undone: bool) -> Touched {
+        if self.has_unread(run) {
+            return Touched::default();
+        }
         self.change_run(run, |run| {
             for change in &mut run.changes {
                 change.undone = undone;
@@ -833,6 +912,9 @@ impl Book {
     /// Has the messages of a run read afresh. What the user edited, pinned or
     /// locked stays.
     pub fn read_again(&mut self, run: &str) -> Touched {
+        if self.has_unread(run) {
+            return Touched::default();
+        }
         self.change_run(run, |run| run.retired = true)
     }
 
@@ -878,6 +960,9 @@ impl Book {
 
     /// Applies a change that was held back from a locked memory.
     pub fn accept_held(&mut self, run: &str, memory: &str) -> Touched {
+        if self.is_unread(memory) {
+            return Touched::default();
+        }
         self.change_run(run, |run| {
             if let Some(at) = run.held.iter().position(|held| held.memory == memory) {
                 let held = run.held.remove(at);
@@ -887,6 +972,9 @@ impl Book {
     }
 
     pub fn dismiss_held(&mut self, run: &str, memory: &str) -> Touched {
+        if self.is_unread(memory) {
+            return Touched::default();
+        }
         self.change_run(run, |run| run.held.retain(|held| held.memory != memory))
     }
 }
