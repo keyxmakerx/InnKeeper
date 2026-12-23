@@ -13,7 +13,7 @@ import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
 import { type Marked, marked } from "../characters/drafted";
-import { sourcesOf, storyHere } from "../chat/sources";
+import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
@@ -396,7 +396,8 @@ export class HostStore implements StoryStore {
       return { roleplay: story, pieces: new Map([...found, ...theirs]), same: [], unknown: [] };
     }
     await this.load();
-    const { messages } = this.tree.branch(story.newest);
+    const { tree } = this;
+    const { messages, whole: isWhole } = tree.branch(story.newest);
     // Whoever has left the cast has versions too.
     const away = left.map((piece) => ({ piece, place: "away" as const, muted: true, group: null, voice: NO_VOICE }));
     const whole = { ...story, cast: [...story.cast, ...away] };
@@ -406,7 +407,8 @@ export class HostStore implements StoryStore {
     const { roleplay } = storyHere(story, messages, sources, true);
     this.sameNow = same;
     // Nobody but themselves says who somebody else's persona is.
-    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown: sources.unknown };
+    const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, (id) => !!tree.get(id))];
+    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown };
   }
 
   /** The host has seen that changes in the story do not open, and goes on without these. */

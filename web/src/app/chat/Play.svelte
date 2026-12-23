@@ -429,7 +429,7 @@
   };
   function goOnWithout() {
     others?.goOnWithout(story.goOnWithout());
-    if (playing.failure?.problem === "unsure") playing.retry();
+    if (["unsure", "arriving"].includes(playing.failure?.problem ?? "")) playing.retry();
   }
 
   function talk() {
@@ -649,10 +649,15 @@
       {/if}
     </Notice>
   {/if}
-  {#if story.unsure}
+  {#if story.arriving}
+    <Notice title="This story is still arriving">
+      What you changed in it may rest on a message that is not here yet. No AI is asked before that.
+    </Notice>
+  {:else if story.unsure}
     <Notice look="warning" title="A change of yours does not open">
       <p>
-        Something is different in this story, and this device cannot read what. An AI could be told
+        Something is different in this story, and this device cannot read what, or a message that it
+        rests on is missing. An AI could be told
         what you have hidden here, so none is asked for now. Another device may still open it.
       </p>
       <Button small onclick={goOnWithout}>Go on without the change</Button>
