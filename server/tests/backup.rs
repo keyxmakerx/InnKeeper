@@ -404,3 +404,19 @@ async fn every_table_is_either_kept_or_forgotten() {
     decided.sort_unstable();
     assert_eq!(found, decided);
 }
+
+#[tokio::test]
+async fn a_copy_holds_no_address_of_whoever_only_asked_to_join() {
+    let inn = used().await;
+    sqlx::query("INSERT INTO invites (token_hash, expires_at, email) VALUES (?, ?, ?)")
+        .bind(vec![3; 32])
+        .bind(i64::MAX)
+        .bind("only-asked@post.example")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+    let address = b"only-asked";
+    assert!(!copy.windows(address.len()).any(|part| part == address));
+}

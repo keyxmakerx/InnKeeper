@@ -674,7 +674,7 @@
     {:else}<p role="status">Nothing here{query ? " with these words" : ""}.</p>{/if}
   {:else}
     <Notice title="This makes a copy that others can read">
-      Everyone on this server can read and copy it, and so can whoever runs it. Your chats and the
+      Everyone on this server can read and copy it, also people who join later, and so can whoever runs it. Your chats and the
       characters you play never go along. Nothing is sent before you press Publish.
     </Notice>
     {#if makers.length}
