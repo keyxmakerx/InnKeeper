@@ -1,0 +1,723 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-000000000001",
+  "collection": "provider",
+  "content": {
+   "name": "At home",
+   "kind": "openai_compatible",
+   "base_url": "http://localhost:1/v1",
+   "key": "made up",
+   "no_retention": true,
+   "through": "maple",
+   "models": [
+    {
+     "id": "made-up-model",
+     "name": "A model",
+     "purpose": "chat",
+     "context_tokens": 32000
+    },
+    {
+     "id": "painter",
+     "name": "A painter",
+     "purpose": "pictures",
+     "context_tokens": null,
+     "picture_setup": {
+      "side": 1024,
+      "steps": 25,
+      "guidance": 7,
+      "workflow": {
+       "graph": "{}",
+       "description": {
+        "node": "6",
+        "input": "text"
+       },
+       "unwanted": {
+        "node": "7",
+        "input": "text"
+       },
+       "width": {
+        "node": "5",
+        "input": "width"
+       },
+       "height": null,
+       "seed": {
+        "node": "3",
+        "input": "seed"
+       },
+       "forget": true
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000002",
+  "collection": "settings",
+  "content": {
+   "about": "ai",
+   "default_model": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000001"
+    },
+    "model": "made-up-model"
+   },
+   "keeper_model": null,
+   "director_model": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000001"
+    },
+    "model": "made-up-model"
+   },
+   "background_model": {
+    "service": {
+     "global": "00000000-0000-4000-8000-000000000009"
+    },
+    "model": "another-model"
+   },
+   "picture_model": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000001"
+    },
+    "model": "painter"
+   },
+   "tuned": [
+    {
+     "model": {
+      "service": {
+       "own": "00000000-0000-4000-8000-000000000001"
+      },
+      "model": "made-up-model"
+     },
+     "settings": {
+      "temperature": 0.85,
+      "top_p": null,
+      "top_k": null,
+      "min_p": null,
+      "repetition_penalty": null,
+      "frequency_penalty": null,
+      "presence_penalty": null,
+      "reasoning_effort": null,
+      "max_tokens": 16000,
+      "context_tokens": null,
+      "stop": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000003",
+  "collection": "settings",
+  "content": {
+   "about": "name",
+   "of": "00000000-0000-4000-8000-000000000020",
+   "name": "My laptop",
+   "credential": "made up",
+   "only_signs_in": true
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000004",
+  "collection": "settings",
+  "content": {
+   "about": "voices",
+   "source": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000001"
+    },
+    "model": "speaker"
+   },
+   "whole": true,
+   "stories": [
+    "00000000-0000-4000-8000-000000000030"
+   ],
+   "casts": [
+    {
+     "source": "device",
+     "sounds": {
+      "narrator": {
+       "voice": "a voice",
+       "pace": 1.2
+      },
+      "00000000-0000-4000-8000-000000000031": {
+       "voice": "another",
+       "pace": 1
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000005",
+  "collection": "settings",
+  "content": {
+   "about": "story",
+   "story": "00000000-0000-4000-8000-000000000030",
+   "pinned": true,
+   "folder": "Harbour",
+   "archived": true
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000006",
+  "collection": "settings",
+  "content": {
+   "about": "library_choices",
+   "nsfw": true,
+   "edge": true,
+   "hidden": [
+    "a theme"
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000007",
+  "collection": "settings",
+  "content": {
+   "about": "library_item",
+   "item": "00000000-0000-4000-8000-000000000061",
+   "source": {
+    "kind": "map",
+    "id": "00000000-0000-4000-8000-000000000062",
+    "story": "00000000-0000-4000-8000-000000000030"
+   },
+   "books": [
+    "00000000-0000-4000-8000-000000000063"
+   ],
+   "numbers": {
+    "given": {
+     "00000000-0000-4000-8000-000000000060": 1
+    },
+    "used": 2
+   },
+   "pictures": {
+    "00000000-0000-4000-8000-000000000064": "00000000-0000-4000-8000-000000000065"
+   },
+   "words": {
+    "name": "Harbour",
+    "summary": "What sailors say.",
+    "tags": [
+     "sea"
+    ],
+    "ages": {
+     "1": 34
+    },
+    "without": [
+     "Robin"
+    ]
+   },
+   "pick": {
+    "map": "00000000-0000-4000-8000-000000000062",
+    "inner": [
+     "00000000-0000-4000-8000-000000000066"
+    ],
+    "places": [
+     "loose:the pier"
+    ],
+    "texts": [
+     "piece:00000000-0000-4000-8000-000000000060"
+    ],
+    "ways": [
+     [
+      "loose:the pier",
+      "piece:00000000-0000-4000-8000-000000000060"
+     ]
+    ],
+    "pictures": [
+     "00000000-0000-4000-8000-000000000064"
+    ]
+   }
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000008",
+  "collection": "settings",
+  "content": {
+   "about": "library_copy",
+   "item": "00000000-0000-4000-8000-000000000067",
+   "revision": 2,
+   "passed": 3,
+   "record": "00000000-0000-4000-8000-000000000068",
+   "story": "00000000-0000-4000-8000-000000000030",
+   "numbers": {
+    "given": {
+     "00000000-0000-4000-8000-000000000060": 1
+    },
+    "used": 2
+   }
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000010",
+  "collection": "settings",
+  "content": {
+   "about": "ai_use",
+   "browser": "made up",
+   "days": {
+    "2026-12-23": {
+     "own 00000000-0000-4000-8000-000000000001": 3,
+     "offered 00000000-0000-4000-8000-000000000009 aloud": 2
+    }
+   }
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000011",
+  "collection": "together",
+  "content": {
+   "story": "00000000-0000-4000-8000-000000000041",
+   "me": {
+    "player": "00000000-0000-4000-8000-000000000042",
+    "signing": "made up",
+    "receiving": "made up"
+   },
+   "secrets": {
+    "signing": "made up",
+    "receiving": "made up",
+    "ids": "made up"
+   },
+   "host": {
+    "player": "00000000-0000-4000-8000-000000000043",
+    "signing": "made up",
+    "receiving": "made up"
+   },
+   "seen": {
+    "number": 1797000000000,
+    "hash": "made up"
+   },
+   "story_keys": [
+    {
+     "vault": "00000000-0000-4000-8000-000000000044",
+     "key": "made up"
+    }
+   ],
+   "role": "host",
+   "called": "Robin",
+   "chat": "00000000-0000-4000-8000-000000000047",
+   "begun": 1797000000000,
+   "from": "00000000-0000-4000-8000-000000000048",
+   "so_far": "They met at the pier.",
+   "explicit": false,
+   "wants_explicit": true,
+   "described": [
+    {
+     "service": {
+      "own": "00000000-0000-4000-8000-000000000001"
+     },
+     "id": "00000000-0000-4000-8000-000000000040",
+     "name": "At home",
+     "local": true
+    }
+   ],
+   "everyone_first": true,
+   "wanted": [
+    {
+     "global": "00000000-0000-4000-8000-000000000009"
+    }
+   ],
+   "opened": "00000000-0000-4000-8000-000000000048",
+   "known": {
+    "met": [
+     "00000000-0000-4000-8000-000000000045"
+    ],
+    "unseen": [
+     "00000000-0000-4000-8000-000000000046"
+    ]
+   },
+   "earlier": [
+    {
+     "met": [
+      "00000000-0000-4000-8000-000000000045"
+     ],
+     "unseen": [
+      "00000000-0000-4000-8000-000000000046"
+     ],
+     "until": "00000000-0000-4000-8000-000000000048"
+    }
+   ],
+   "stays": [
+    "00000000-0000-4000-8000-000000000049"
+   ],
+   "by_hand": [
+    "00000000-0000-4000-8000-000000000050"
+   ],
+   "taken": "00000000-0000-4000-8000-000000000051",
+   "links": [
+    {
+     "id": "00000000-0000-4000-8000-000000000052",
+     "link": "made up",
+     "label": "For Ann",
+     "last_day": 20800,
+     "state": "used"
+    }
+   ],
+   "people": [
+    {
+     "player": "00000000-0000-4000-8000-000000000053",
+     "name": "Ann",
+     "member": {
+      "player": "00000000-0000-4000-8000-000000000053",
+      "signing": "made up",
+      "receiving": "made up"
+     },
+     "agreed": {
+      "services": [
+       {
+        "id": "00000000-0000-4000-8000-000000000040",
+        "name": "At home",
+        "local": true
+       }
+      ],
+      "explicit": false
+     },
+     "persona": {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Robin",
+      "summary": "A ferry pilot who knows every current.",
+      "picture": null,
+      "accent": null,
+      "tags": [],
+      "creator": "A made-up name",
+      "age": null,
+      "sections": [],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [
+         "lantern",
+         "lamp"
+        ],
+        "also": [
+         "night"
+        ],
+        "also_rule": "not_all",
+        "exact_case": true,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": 6
+       },
+       "when_it_fits": false,
+       "when_linked": true,
+       "chance": 80,
+       "order": -5
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "Captain Wren",
+       "openings": [
+        {
+         "id": "00000000-0000-4000-8000-000000000017",
+         "title": "At the pier",
+         "text": "Mind the wet boards.",
+         "group": true,
+         "stamp": {
+          "time": "Day 3, evening",
+          "place": "The bakery"
+         }
+        }
+       ],
+       "examples": "Tide waits for nobody.",
+       "talkativeness": 60,
+       "wordiness": "talkative",
+       "playable": true,
+       "books": [
+        "00000000-0000-4000-8000-000000000018"
+       ],
+       "ledger": {
+        "lines": [
+         {
+          "line": "doing",
+          "now": "coiling a rope",
+          "secret": false
+         },
+         {
+          "line": "heading",
+          "now": "The lighthouse",
+          "secret": false
+         },
+         {
+          "line": "feeling",
+          "now": "calm",
+          "secret": true
+         },
+         {
+          "line": {
+           "piece": "coat"
+          },
+          "now": "worn",
+          "secret": false
+         },
+         {
+          "line": {
+           "other": "Health"
+          },
+          "now": {
+           "now": 40,
+           "most": 50
+          },
+          "secret": false
+         }
+        ],
+        "outfits": [
+         {
+          "id": "00000000-0000-4000-8000-000000000019",
+          "name": "Travel",
+          "pieces": [
+           {
+            "name": "boots",
+            "state": "worn"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "drafted_from_private": false,
+      "plan": null,
+      "limits": [
+       {
+        "id": "00000000-0000-4000-8000-000000000023",
+        "text": "No shipwrecks.",
+        "firmness": "never"
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000024",
+        "text": "Little talk about work.",
+        "firmness": "rather_not"
+       }
+      ],
+      "wishes": [
+       {
+        "id": "00000000-0000-4000-8000-000000000025",
+        "text": "A picnic on the island.",
+        "on": false,
+        "covered": true,
+        "hints": [
+         {
+          "id": "00000000-0000-4000-8000-000000000026",
+          "text": "Somebody mentions the island."
+         }
+        ]
+       }
+      ],
+      "kept": {}
+     },
+     "portrait": {
+      "hash": "made up",
+      "own": "00000000-0000-4000-8000-000000000054"
+     },
+     "since": "00000000-0000-4000-8000-000000000044",
+     "gone": false
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000012",
+  "collection": "together",
+  "content": {
+   "story": "00000000-0000-4000-8000-000000000041",
+   "me": {
+    "player": "00000000-0000-4000-8000-000000000042",
+    "signing": "made up",
+    "receiving": "made up"
+   },
+   "secrets": {
+    "signing": "made up",
+    "receiving": "made up",
+    "ids": "made up"
+   },
+   "host": {
+    "player": "00000000-0000-4000-8000-000000000043",
+    "signing": "made up",
+    "receiving": "made up"
+   },
+   "seen": {
+    "number": 1797000000000,
+    "hash": "made up"
+   },
+   "story_keys": [
+    {
+     "vault": "00000000-0000-4000-8000-000000000044",
+     "key": "made up"
+    }
+   ],
+   "role": "player",
+   "name": "An evening crossing",
+   "by": "Robin",
+   "state": "in",
+   "called": "Ann",
+   "link": "made up",
+   "terms": {
+    "services": [
+     {
+      "id": "00000000-0000-4000-8000-000000000040",
+      "name": "At home",
+      "local": true
+     }
+    ],
+    "explicit": false
+   },
+   "agreed": {
+    "services": [
+     {
+      "id": "00000000-0000-4000-8000-000000000040",
+      "name": "At home",
+      "local": true
+     }
+    ],
+    "explicit": false
+   },
+   "persona": {
+    "id": "00000000-0000-4000-8000-000000000022",
+    "kind": {
+     "built_in": "person"
+    },
+    "name": "Robin",
+    "summary": "A ferry pilot who knows every current.",
+    "picture": null,
+    "accent": null,
+    "tags": [],
+    "creator": "A made-up name",
+    "age": null,
+    "sections": [],
+    "importance": "important",
+    "usage": {
+     "enabled": true,
+     "always": false,
+     "words": {
+      "any": [
+       "lantern",
+       "lamp"
+      ],
+      "also": [
+       "night"
+      ],
+      "also_rule": "not_all",
+      "exact_case": true,
+      "whole_words": true,
+      "patterns": false,
+      "look_back": 6
+     },
+     "when_it_fits": false,
+     "when_linked": true,
+     "chance": 80,
+     "order": -5
+    },
+    "place": "auto",
+    "links": [],
+    "spoiler": false,
+    "voice": {
+     "called": "Captain Wren",
+     "openings": [
+      {
+       "id": "00000000-0000-4000-8000-000000000017",
+       "title": "At the pier",
+       "text": "Mind the wet boards.",
+       "group": true,
+       "stamp": {
+        "time": "Day 3, evening",
+        "place": "The bakery"
+       }
+      }
+     ],
+     "examples": "Tide waits for nobody.",
+     "talkativeness": 60,
+     "wordiness": "talkative",
+     "playable": true,
+     "books": [
+      "00000000-0000-4000-8000-000000000018"
+     ],
+     "ledger": {
+      "lines": [
+       {
+        "line": "doing",
+        "now": "coiling a rope",
+        "secret": false
+       },
+       {
+        "line": "heading",
+        "now": "The lighthouse",
+        "secret": false
+       },
+       {
+        "line": "feeling",
+        "now": "calm",
+        "secret": true
+       },
+       {
+        "line": {
+         "piece": "coat"
+        },
+        "now": "worn",
+        "secret": false
+       },
+       {
+        "line": {
+         "other": "Health"
+        },
+        "now": {
+         "now": 40,
+         "most": 50
+        },
+        "secret": false
+       }
+      ],
+      "outfits": [
+       {
+        "id": "00000000-0000-4000-8000-000000000019",
+        "name": "Travel",
+        "pieces": [
+         {
+          "name": "boots",
+          "state": "worn"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "drafted_from_private": false,
+    "plan": null,
+    "limits": [
+     {
+      "id": "00000000-0000-4000-8000-000000000023",
+      "text": "No shipwrecks.",
+      "firmness": "never"
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "text": "Little talk about work.",
+      "firmness": "rather_not"
+     }
+    ],
+    "wishes": [
+     {
+      "id": "00000000-0000-4000-8000-000000000025",
+      "text": "A picnic on the island.",
+      "on": false,
+      "covered": true,
+      "hints": [
+       {
+        "id": "00000000-0000-4000-8000-000000000026",
+        "text": "Somebody mentions the island."
+       }
+      ]
+     }
+    ],
+    "kept": {}
+   },
+   "kept": "00000000-0000-4000-8000-000000000055",
+   "unseen": true
+  }
+ }
+]

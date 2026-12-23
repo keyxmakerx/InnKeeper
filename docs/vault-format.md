@@ -9,6 +9,10 @@ HKDF and AES-GCM with WebCrypto, in `web/src/app/vault`.
 **Never edit those examples.** People's stored content depends on them, so a
 change means a new format byte, with this version still readable.
 
+**This format is final since version 0.1.0.** What 0.1.0 stores opens in every later
+version: the seals below, what is in the records ("What is in a record"), copies in a
+file, and stories with several people.
+
 ## Keys
 
 | From | Secret | Kind | HKDF label |
@@ -51,7 +55,9 @@ make it meet in the same record: the first 16 bytes of `HMAC-SHA-256(browser key
 "innkeeper/v1/id" + a zero byte + what it is)`, with the bits of a random id set. The
 server cannot tell such an id from a random one. A story's own version of a character
 gets its id this way. If it is taken back and begun again, it has the same id, so the
-server can see that much. The key is needed for it, because an id worked out without one would show who is in which story.
+server can see that much. After a changed lock a new one gets another id. The key is needed for it, because an id worked out without one would show who is in which story.
+What it is, for such a version, is `own <story> <piece> ` and, on top of another
+version, the id of that one. `vectors.json` has both under `ids`.
 
 Such a version also has `gone`: the ids of sections that the person deleted in that
 story, each with the fewest who could read it, and never their words. It is sealed with
@@ -120,6 +126,52 @@ Bound data, for both layers and for the content:
 
 Pictures use the collection name `blob`, no parent and version 1. A changed
 picture gets a new id.
+
+## What is in a record
+
+JSON, as the types in `crates/inn-protocol` say. Memories have theirs in
+`crates/inn-engine/src/memory/book.rs`. Services (`provider`), `settings` and one's place
+in a shared story (`together`) are known to the page alone, under `web/src/app`. A
+`settings` record says in `about` what it is.
+
+These hold made-up records as 0.1.0 writes them, with every field filled in, and tests
+that open them:
+
+- `crates/inn-engine/tests/stored/0.1.0.json`, also with private shares, published items
+  and what is in the records of a shared story,
+- `web/src/app/data/stored/0.1.0.json`, for what the page alone knows,
+- `web/src/app/backup/stored/0.1.0.json`, a person's own copy in a file.
+
+**Never edit them either.** What comes later follows these rules:
+
+- **A field is never removed, renamed or given another meaning**, and neither is a word
+  out of a list, such as `noticeable`. One that is not used any more stays, as
+  `when_it_fits` does.
+- **A new field can be missing.** What it means then is what the app did before. If a
+  wrong guess could show somebody a secret, it means the fewest readers.
+- **Limits only go up**, and checks before saving only become looser. Otherwise somebody
+  could open a story and not save it. If safety needs a tighter check, what is stored
+  still opens, and the person is told what has to change before saving.
+- **An older page must not save what it does not understand.** Rust types refuse unknown
+  fields and words, and the page asks to be loaded again. Three kinds do not do that, and
+  a page that was open during an update would save them without what is new:
+  - What a reading of the story made (`run` in a memory). Something new that must not get
+    lost goes into a record with a `type` of its own, which older pages leave alone.
+    The person's own notes on memories do refuse, and what cannot be read hides its
+    memory from every character. But inside a note's `links` and its wordings an older
+    page overlooks what is new, because readings use the same types. So what takes
+    reading away belongs into the note itself, never into one of those.
+  - `settings`. Something new gets a record with an `about` of its own.
+  - Services and `together`. These keep what they do not know, but take no notice of it.
+- **Something new that lets somebody read less never goes only into one of these three.**
+  An older page would overlook it and go on telling. It also changes something that an
+  older page obeys or refuses, such as a field in the story's own record.
+- What is new gets into a copy of the example files under the new version's name, and
+  the older files stay in the tests.
+
+The ids of a shared story's records come from fixed words too, such as
+`message/<the host's message>` (`web/src/app/together/host.ts`). With other words the host
+would write everything a second time.
 
 ## Changing the vault key
 
