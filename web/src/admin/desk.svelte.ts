@@ -53,10 +53,19 @@ class Desk {
     } catch (error) {
       if (!(error instanceof api.ApiFailure)) throw error;
       if (error.code === "unauthorized") this.#ended();
+      // The terms have changed since the page opened, or this admin never saw them.
+      if (error.code === "terms_needed" && this.#hasAgreed()) {
+        await this.open();
+        return undefined;
+      }
       if (error.code !== "confirm_needed") throw error;
     }
     if (!(await this.#confirmed())) return undefined;
     return this.call(work);
+  }
+
+  #hasAgreed(): boolean {
+    return this.place.at === "desk" && this.place.account.agreed;
   }
 
   /** The session ran out, which only says so once someone does something. */

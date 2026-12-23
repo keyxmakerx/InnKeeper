@@ -26,6 +26,7 @@ pub mod reset;
 pub(crate) mod second;
 pub mod sessions;
 pub mod setup;
+pub(crate) mod terms;
 mod ticket;
 mod token;
 mod totp;
@@ -220,6 +221,7 @@ pub fn api() -> Router<AppState> {
         .route("/vault/change", post(new_key::change))
         .route("/vault/prepare", post(vaults::prepare))
         .route("/vault/show", post(vaults::show))
+        .route("/terms", post(terms::agree))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
@@ -326,6 +328,7 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         email: email.into(),
         email_confirmed,
         email_reset,
+        agreed: terms::agreed(&mut *db.acquire().await?, terms::By::User(user)).await?,
         sends_email: crate::mail::is_set_up(db).await?,
         vault,
         password: password::has_one(db, user).await?,

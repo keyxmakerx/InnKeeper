@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{Agreement, Private};
 
 /// The one-time code from the server's first start, or from
 /// `innkeeper admin-code`.
@@ -41,6 +41,7 @@ pub struct AdminSetup {
     /// Six digits from the authenticator app, which prove it was set up.
     #[ts(as = "String")]
     pub totp: Private<String>,
+    pub agreement: Agreement,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -162,6 +163,9 @@ pub struct AdminNoticesRead {
 pub struct AdminAccount {
     #[ts(as = "String")]
     pub email: Private<String>,
+    /// They have said yes to the terms as they are now. Until then nothing but
+    /// signing in works.
+    pub agreed: bool,
     /// Unread ones, oldest first.
     pub notices: Vec<AdminNotice>,
 }

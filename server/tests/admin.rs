@@ -5,7 +5,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::{ADMIN_PASSWORD, Browser, Inn, inn, set_up_admin, sign_up_body, totp};
+use common::{
+    ADMIN_PASSWORD, Browser, Inn, agreement, inn, routes, set_up_admin, sign_up_body, totp,
+};
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
 
@@ -40,8 +42,12 @@ async fn the_setup_code_makes_one_admin() {
 
     let good = json!({
         "code": code.expose(), "email": KEEPER, "password": ADMIN_PASSWORD,
-        "totp": totp(secret, 0),
+        "totp": totp(secret, 0), "agreement": agreement(),
     });
+    let mut young = good.clone();
+    young["agreement"]["adult"] = false.into();
+    let refused = json!({ "code": "terms_needed" });
+    assert_eq!(desk.post(FINISH, young).await, (403, refused));
     for (field, bad) in [
         ("password", "thirteen char"),
         ("totp", "12345"),
@@ -55,7 +61,10 @@ async fn the_setup_code_makes_one_admin() {
     assert_eq!(desk.post(FINISH, good.clone()).await.0, 200);
     assert_eq!(
         desk.get(SESSION).await,
-        (200, json!({ "email": KEEPER, "notices": [] }))
+        (
+            200,
+            json!({ "email": KEEPER, "agreed": true, "notices": [] })
+        )
     );
 
     let mut again = good;
@@ -342,7 +351,7 @@ async fn only_the_last_one_to_open_the_setup_link_can_finish() {
     assert_ne!(seen, own);
     let mut body = json!({
         "code": code.expose(), "email": KEEPER, "password": ADMIN_PASSWORD,
-        "totp": totp(&seen, 0),
+        "totp": totp(&seen, 0), "agreement": agreement(),
     });
     assert_eq!(reader.post(FINISH, body.clone()).await.0, 400);
     body["totp"] = totp(&own, 0).into();
@@ -489,4 +498,60 @@ async fn two_admins_cannot_remove_each_other_at_once() {
     let mut answers = [first.0, second.0];
     answers.sort_unstable();
     assert_eq!(answers, [204, 401]);
+}
+
+#[tokio::test]
+async fn an_admin_who_has_not_agreed_to_the_terms_can_only_sign_in_and_out() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    assert_eq!(set_up_admin(&inn, &mut desk, KEEPER).await.0, 200);
+    // As somebody from before there were terms, and for an older version of them.
+    for before in [
+        "UPDATE agreements SET version = 0",
+        "DELETE FROM agreements",
+    ] {
+        run(&inn, before).await;
+        assert_eq!(desk.get(SESSION).await.1["agreed"], false);
+        let mut seen = Vec::new();
+        for (method, path) in routes::below("/admin/api", &routes::code()) {
+            let open = ["/admin/api/auth/", "/admin/api/health", "/admin/api/setup"];
+            if open.iter().any(|open| path.starts_with(open)) {
+                continue;
+            }
+            let (status, answer) = match method.as_str() {
+                "GET" => desk.get(&path).await,
+                "POST" => desk.post(&path, json!({})).await,
+                "PUT" => desk.put(&path, json!({})).await,
+                _ => panic!("teach this test to send {method}"),
+            };
+            // Most of these addresses do not exist, see `below`.
+            if [404, 405].contains(&status) {
+                continue;
+            }
+            assert_eq!(
+                (status, answer),
+                (403, json!({ "code": "terms_needed" })),
+                "{method} {path}"
+            );
+            seen.push(path);
+        }
+        for path in ["users", "invites", "services", "backups"] {
+            let path = format!("/admin/api/{path}");
+            assert!(seen.contains(&path), "{path} was not tried");
+        }
+        assert_eq!(desk.get("/admin/api/mail/settings").await.0, 403);
+    }
+
+    let terms = "/admin/api/auth/terms";
+    let mut nobody = Browser::admin(&inn);
+    assert_eq!(nobody.post(terms, agreement()).await.0, 401);
+    let half = json!({ "adult": false, "terms": agreement()["terms"] });
+    assert_eq!(desk.post(terms, half).await.0, 403);
+    assert_eq!(desk.get("/admin/api/invites").await.0, 403);
+    // Twice, as with a double click.
+    for _ in 0..2 {
+        assert_eq!(desk.post(terms, agreement()).await.0, 204);
+    }
+    assert_eq!(desk.get("/admin/api/invites").await.0, 200);
+    assert_eq!(desk.get(SESSION).await.1["agreed"], true);
 }

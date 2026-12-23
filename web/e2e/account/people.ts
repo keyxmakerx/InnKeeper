@@ -28,10 +28,16 @@ export const password = (page: Page) => page.getByLabel("Password", { exact: tru
 export const inside = (page: Page) =>
   expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
+/** The terms and the two boxes, which come before anything else. */
+export async function agree(page: Page, next = "Next: your account") {
+  await page.getByLabel("I am 18 or older, and of age where I live").check();
+  await page.getByLabel("I have read the terms and agree").check();
+  await button(page, next).click();
+}
+
 export async function fillDetails(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await password(page).fill(PASSWORD);
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: your recovery code").click();
   await expect(heading(page, "Save your recovery code")).toBeFocused();
 }
@@ -46,6 +52,7 @@ export async function finish(page: Page) {
 
 export async function join(page: Page, email = someone(), data?: string) {
   await page.goto(invite(data));
+  await agree(page);
   await fillDetails(page, email);
   const code = await shownCode(page);
   await finish(page);
@@ -53,7 +60,7 @@ export async function join(page: Page, email = someone(), data?: string) {
   return { email, code };
 }
 
-const settings = (page: Page) =>
+export const settings = (page: Page) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" });
 
 /** Lock and sign out are in the settings. */

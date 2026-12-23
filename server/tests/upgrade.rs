@@ -152,6 +152,9 @@ async fn opens(stored: &str, brought_back: bool) {
     let (status, answer) = browser.post("/api/auth/password/sign-in", body).await;
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["keys"].as_array().unwrap().len(), 2);
+    // Whoever is from before the terms is asked once.
+    let agreed = stored.contains("INSERT INTO agreements VALUES");
+    assert_eq!(answer["account"]["agreed"], agreed);
     let (kept, picture): (Vec<u8>, Vec<u8>) = sqlx::query_as(
         "SELECT records.blob, data FROM records JOIN blobs ON record_id = records.id",
     )
@@ -165,6 +168,7 @@ async fn opens(stored: &str, brought_back: bool) {
     let body = json!({ "email": DESK, "password": ADMIN_PASSWORD, "totp": code });
     let (status, answer) = desk.post("/admin/api/auth/sign-in", body).await;
     assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["agreed"], agreed);
 
     let offered = services::offered(&upgraded.db, &upgraded.state.secret)
         .await

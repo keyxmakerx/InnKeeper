@@ -19,6 +19,7 @@ use super::{
     keys::KEPT_FOR,
     now,
     sessions::{ConfirmedSession, CurrentSession},
+    terms::{self, By},
     token,
 };
 use crate::{
@@ -255,7 +256,7 @@ pub async fn shown_in_use(
 /// password alone does not say that: after a reset it opens nothing, and whoever set
 /// it may be somebody else. So every route takes this that tells something about a
 /// person, or changes it, and stands neither below `/auth` nor among what everybody
-/// may see.
+/// may see. They must also have agreed to the terms.
 ///
 /// A vault from before there were values can never be shown, so it stays shut. No
 /// released version has made one.
@@ -269,6 +270,7 @@ impl FromRequestParts<AppState> for Unlocked {
         let session = CurrentSession::from_request_parts(parts, state).await?;
         let mut db = state.db.acquire().await?;
         shown_in_use(&mut db, session.user, session.id).await?;
+        terms::require(&mut db, By::User(session.user)).await?;
         Ok(Self(session))
     }
 }

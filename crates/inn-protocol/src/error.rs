@@ -23,6 +23,9 @@ pub enum ErrorCode {
     /// This session has not shown that it holds the vault's key. Show it and try
     /// again.
     VaultUnproven,
+    /// They have not said yes to the terms as they are now, or not that they are of
+    /// age.
+    TermsNeeded,
     /// Also returned for things that exist but belong to somebody else.
     NotFound,
     /// The record changed since the browser last read it.
