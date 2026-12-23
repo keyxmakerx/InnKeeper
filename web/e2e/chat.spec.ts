@@ -243,10 +243,12 @@ test("let them talk: pause, choose who is next, and stop", async ({ page }) => {
 
 test("the Ledger notes what changed, and takes a correction", async ({ page }) => {
   await play(page);
-  service.answers = [say("Marta tears her apron on the nail.", YOURS), say("“It will mend.”", YOURS), say("“Take it.”", YOURS)];
-  service.changes = [
-    [{ message: 3, who: "Marta Quill", line: "Clothing", piece: "apron", now: "torn" }],
+  service.answers = [
+    say("Marta tears her apron on the nail.", YOURS),
+    say("“It will mend.”", YOURS),
+    say("“Take it.”", YOURS),
   ];
+  service.forms = [{ "Marta Quill": { wears: ["apron (torn)"] } }];
   await write(page, "Marta, mind the nail!");
   await allow(page);
   await page.getByRole("button", { name: "Marta Quill’s apron is torn" }).click();
@@ -367,17 +369,20 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await look("begin");
       await button(page, "Begin the story").click();
       await expect(newest(page)).toContainText("The wind takes the door");
-      service.answers = [say("Marta looks you over. “Boots off. Then you can tell me how cold it is out there, as if I’d not noticed.”", "\n[Next: Osric Vane]")];
-      service.changes = [
-        [
-          { message: 1, who: "Marta Quill", line: "Doing", now: "pointing a ladle at your boots" },
-          { message: 1, who: "Marta Quill", line: "Clothing", piece: "wool apron", now: "worn" },
-          { message: 1, who: "Marta Quill", line: "Clothing", piece: "shawl", now: "off" },
-          { message: 1, who: "Marta Quill", line: "Carries", now: "the key to the cellar" },
-          { message: 1, who: "Marta Quill", line: "Feeling", now: "worried, and hiding it" },
-          { message: 1, who: "Osric Vane", line: "Doing", now: "losing a game of chess to himself" },
-          { message: 1, who: "Pim Hallow", line: "Doing", now: "warming both feet at the fire" },
-        ],
+      service.answers = [
+        say("Marta looks you over. “Boots off. Then you can tell me how cold it is out there, as if I’d not noticed.”", "\n[Next: Osric Vane]"),
+      ];
+      service.forms = [
+        {
+          "Marta Quill": {
+            doing: "pointing a ladle at your boots",
+            wears: ["wool apron", "shawl"],
+            carries: ["the key to the cellar"],
+            more: ["Feeling: worried, and hiding it"],
+          },
+          "Osric Vane": { doing: "losing a game of chess to himself" },
+          "Pim Hallow": { doing: "warming both feet at the fire" },
+        },
       ];
       await write(page, "I shake the snow off. “Is there a room left, Marta?”");
       await look("allow");

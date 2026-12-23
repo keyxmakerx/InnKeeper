@@ -18,4 +18,9 @@ stage: Array<string>,
  * Place on the branch of the oldest message that is still in the prompt
  * word for word.
  */
-history_from: number, };
+history_from: number, 
+/**
+ * Ids of the messages that the reader's group is not given, from `leftOut`. What
+ * came from them is not told. Empty for a story that is not split.
+ */
+left_out: Array<string>, };
