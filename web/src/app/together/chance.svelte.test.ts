@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
-import { groupOf, isCovered, peopleIn } from "../chat/groups";
+import { groupOf, inSteps, isCovered, peopleIn } from "../chat/groups";
+import { headings } from "../chat/stamps";
 import { closeAll, gathered, type Seat } from "./testing.svelte";
 
 beforeAll(() => {
@@ -169,6 +170,15 @@ test.each([1, 2, 3, 4])("nobody gets what their persona did not hear, wherever t
     const look = await seat.look();
     expect(look.branch.flatMap(({ text }) => marksIn(text)).length).toBeGreaterThan(12);
     check(persona, look.saved!, look.branch);
+    // Where the story goes on is what a message open to them says, and they have read it by then.
+    const covered = isCovered(look.saved!);
+    const headed = headings(look.saved!, look.branch, inSteps(look.branch, covered));
+    const read: string[] = [];
+    for (const line of look.branch) {
+      if (!covered(line) && line.stamp) read.push(`${line.stamp.stamp.time}, ${line.stamp.stamp.place}`);
+      if (headed.has(line.id)) expect(read).toContain(headed.get(line.id));
+    }
+    expect(headed.size).toBeGreaterThan(0);
     // To meet again tells nobody of somebody new.
     expect(names(seat)).toEqual(met.get(seat));
   }

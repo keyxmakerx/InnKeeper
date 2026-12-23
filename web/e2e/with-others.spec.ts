@@ -764,6 +764,11 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await expect(placeOf(host, "The common room").first()).toBeVisible();
   await picture(host, "apart-host");
   await picture(una, "apart-phone");
+  // What is told under the button has room.
+  for (const page of [host, una]) {
+    const [above, under] = [await button(page, "Read back").boundingBox(), await page.getByText("Tam leaves.").boundingBox()];
+    expect(under!.y - above!.y - above!.height).toBeGreaterThanOrEqual(6);
+  }
   await expectAccessible(una);
 
   service.answers = [say("Marta shrugs.\n[Next: Ilse]")];
@@ -781,6 +786,14 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await button(una, "Read it anyway").click();
   await expect(una.getByText("The wind howls")).toBeVisible();
   await picture(una, "apart-read-back-phone");
+  // It says where it goes on for her, and not where she was not.
+  await expect(una.getByText("First evening, The common room")).toHaveCount(1);
+  await expect(una.getByText("First evening, Greywether Pass")).toHaveCount(0);
+  await button(tom, "Read back").click();
+  await expect(tom.getByText("First evening, The common room")).toHaveCount(1);
+  await expect(tom.getByText("First evening, Greywether Pass")).toHaveCount(1);
+  await picture(tom, "apart-read-back");
+  await button(tom, "Back to the scene").click();
 
   service.answers = [say("Snow falls off his coat.\n[Next: Sam]")];
   await goAlone(tom, "The common room");

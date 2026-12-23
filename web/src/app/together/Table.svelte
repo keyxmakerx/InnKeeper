@@ -25,6 +25,7 @@
   import { nudges } from "../chat/nudges";
   import { placeInWords } from "../chat/places.svelte";
   import { Pictures } from "../chat/pictures.svelte";
+  import { headings } from "../chat/stamps";
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
   import { uncovered } from "../chat/uncovered.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
@@ -159,6 +160,10 @@
   $effect(() => pictures.want([saved?.picture, ...[...story.pieces.values()].map(({ picture }) => picture)]));
 
   const lines = $derived(story.branch.filter((line) => !isDeleted(line)));
+  /** Where the story goes on, by what this person was sent of it. */
+  const headed = $derived(
+    reading && saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
+  );
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
   const beats = $derived(steps(lines.filter((line, index) => !line.out_of_character || index > told)));
   const at = $derived.by(() => {
@@ -412,7 +417,13 @@
           {@render notes(null)}
         {/snippet}
         {#snippet row({ id, lines: inside, covered })}
-          {#if covered}{@render elsewhere(id, inside)}{:else}{@render message(inside[0])}{/if}
+          {#if covered}
+            {@render elsewhere(id, inside)}
+          {:else}
+            {const said = $derived(headed.get(id))}
+            {#if said}<StoryNote text={said} />{/if}
+            {@render message(inside[0])}
+          {/if}
           {#each inside as line (line.id)}
             {#if line.id !== lines.at(-1)?.id}{@render notes(line.id)}{/if}
           {/each}
@@ -560,6 +571,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    margin-bottom: 8px;
   }
   .all {
     display: flex;
