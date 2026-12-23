@@ -194,10 +194,19 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   await beside(page, "What is picked").getByRole("button", { name: "Place" }).click();
   await expect(mark(page, "New place")).toBeVisible();
   await button(page, "Done").click();
+  // Only what is in sight is drawn. The trees around the new place make room for it.
+  const allInSight = async () => {
+    const further = button(page, "Further away");
+    while (await further.isEnabled()) await further.click();
+  };
+  await allInSight();
+  const left = await things.count();
+  expect(left).toBeGreaterThan(0);
   await saved(page);
   await page.reload();
   await expect(mark(page, "New place")).toBeVisible();
-  await expect.poll(() => things.count()).toBeGreaterThan(laid / 2);
+  await allInSight();
+  await expect(things).toHaveCount(left);
 });
 
 test("two places are joined in the list", async ({ page }) => {
