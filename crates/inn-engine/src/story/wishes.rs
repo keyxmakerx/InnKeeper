@@ -165,21 +165,6 @@ pub fn hint_again(story: &Story, notes: &[HintNote]) -> Option<DueHint> {
     way.due(wish, hint).filter(|_| stays)
 }
 
-/// The hint of which it is not known yet whether the player took it up, if they have
-/// just written one of the messages that can show it. Ask the scene director, and store
-/// what it says with that message.
-pub fn hint_watched(story: &Story) -> Option<DueHint> {
-    let way = Way::of(story)?;
-    let (at, given) = way.given.last().copied()?;
-    let (newest, message) = way.told().next_back()?;
-    let is_open = way.noted(at, given).is_none();
-    let answers = way.answers(at);
-    let shows = way.is_own(message) && newest > at && answers.count() <= ANSWERS;
-    let wish = way.wish_of(given).filter(|_| is_open && shows)?;
-    let hint = hints(wish).find(|hint| hint.id == given)?;
-    way.due(wish, hint)
-}
-
 /// How each wish of this persona stands in the story, in their order.
 pub fn where_wishes_stand(
     persona: &Piece,

@@ -274,11 +274,6 @@ pub fn hint_again(story: &str, notes: &str) -> Answer {
     write(&hints::hint_again(&read::<Story>(story)?, &notes))
 }
 
-#[wasm_bindgen(js_name = hintWatched)]
-pub fn hint_watched(story: &str) -> Answer {
-    write(&hints::hint_watched(&read::<Story>(story)?))
-}
-
 /// Pairs of the id of a wish and how it stands.
 #[wasm_bindgen(js_name = whereWishesStand)]
 pub fn where_wishes_stand(persona: &str, roleplay: &str, branch: &str) -> Answer {

@@ -256,25 +256,6 @@ fn a_hint_waits_for_its_moment_and_its_place() {
     none(&of_the_cast, "not of whom the user plays");
 }
 
-#[test]
-fn the_scene_director_is_asked_about_the_newest_hint_only() {
-    let mut story = story();
-    assert_eq!(hint_watched(&story), None);
-    let (_, due) = until_due(&mut story).unwrap();
-    assert_eq!(hint_watched(&story), None, "the player has said nothing");
-    story.branch.push(said(8_000, 9, "Hm."));
-    assert_eq!(hint_watched(&story), Some(due.clone()));
-    let mut noted = story.clone();
-    note(&mut noted, due.hint, HintStep::TurnedAway);
-    assert_eq!(hint_watched(&noted), None);
-    story.branch.push(said(8_001, 1, "Hm?"));
-    assert_eq!(hint_watched(&story), None);
-    story.branch.push(said(8_002, 9, "Hm!"));
-    assert_eq!(hint_watched(&story), Some(due));
-    story.branch.push(said(8_003, 9, "No."));
-    assert_eq!(hint_watched(&story), None, "too late to tell");
-}
-
 fn aside(mut message: SavedMessage) -> SavedMessage {
     message.out_of_character = Some(OutOfCharacter {
         reader: MessageReader::Only(Audience::Outside),

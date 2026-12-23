@@ -310,13 +310,6 @@ export const hintDue = (story: Story, voice: Audience) =>
 export const hintAgain = (story: Story, notes: readonly HintNote[]) =>
   answer<DueHint | null>(() => core.hintAgain(json(story), json(notes)));
 
-/**
- * The hint about which to ask the scene director whether the user took it up, right
- * after a message of theirs. What it says is stored with that message.
- */
-export const hintWatched = (story: Story) =>
-  answer<DueHint | null>(() => core.hintWatched(json(story)));
-
 /** How each wish of a persona stands in one story. Only for the user's screen. */
 export const whereWishesStand = (
   persona: Piece,
