@@ -344,12 +344,17 @@ export class Desk {
 
   // The map
 
+  /** See `OpenMap`. */
+  get unsure(): boolean {
+    return !!this.options.map()?.unsure;
+  }
+
   /** The open map in words, if this service may read its story. Asks if it may not. */
   async mapInWords(service: ServiceRef): Promise<string | undefined> {
     const { things, map } = this.options;
     await things.ready();
     const story = things.get(map()?.story ?? "");
-    if (!story) return undefined;
+    if (!story || this.unsure) return undefined;
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
     const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id));
@@ -358,7 +363,7 @@ export class Desk {
     const now = things.get(story.id);
     const open = map();
     // The person may have gone to another page while the question was open.
-    if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange) return undefined;
+    if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
     this.take(now, true);
     this.maps.add(story.id);
     this.toldOf.add(story.id);
@@ -380,6 +385,7 @@ export class Desk {
     const text = Array.isArray(changes) ? changes.filter((one) => typeof one === "string").join("\n") : textIn(changes)?.trim();
     if (!text || !this.toldOf.has(open.story)) {
       const map = await this.mapInWords(service);
+      if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");
       return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), map, changes: mapLines() };
     }

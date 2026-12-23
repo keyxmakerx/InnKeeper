@@ -39,6 +39,10 @@ export class MapDrafting implements OpenMap {
   get canChange(): boolean {
     return this.page.maps.canChange && !!this.page.maps.settings?.on;
   }
+  get unsure(): boolean {
+    return this.page.story.unsure;
+  }
+
   tell(): string {
     const { maps, knows, ground } = this.page;
     return tellMap(maps.story, maps.settings?.seed ?? 0, maps.all, knows, ground.map, knows.names);
