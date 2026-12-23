@@ -98,7 +98,7 @@ docker compose -f compose.yaml -f compose.build.yaml up --build
 If something goes wrong, please [say so](https://github.com/keyxmakerx/InnKeeper/issues),
 without anything private in it, because everybody can read it. If you found a way to
 read what somebody else wrote, or to get into an account,
-[tell us privately](SECURITY.md) instead.
+[read first how to tell us](SECURITY.md).
 
 ## For developers
 
