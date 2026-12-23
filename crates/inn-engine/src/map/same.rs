@@ -33,6 +33,11 @@ pub fn maps_here(maps: &mut [StoryMap], homes: &mut Vec<MapHome>, same: &[Same])
         }
     };
 
+    // A place does not lie inside itself.
+    let end = |place: &MapPlace| now(place).unwrap_or_else(|| place.clone());
+    for map in maps.iter_mut() {
+        map.within.retain(|one| end(&one.place) != end(&one.inside));
+    }
     let mut maps: Vec<&mut StoryMap> = maps.iter_mut().collect();
     // Whatever order the app loaded them in.
     maps.sort_unstable_by_key(|map| map.id);
@@ -53,9 +58,7 @@ pub fn maps_here(maps: &mut [StoryMap], homes: &mut Vec<MapHome>, same: &[Same])
         }
         for one in &mut map.within {
             rename(&mut one.place, &mut placed);
-            if let Some(inside) = now(&one.inside).filter(|inside| *inside != one.place) {
-                one.inside = inside;
-            }
+            always(&mut one.inside);
         }
         let ends = |from: &MapPlace, to: &MapPlace| {
             let mut ends = [from, to].map(|place| String::from(place.clone()));
@@ -65,8 +68,7 @@ pub fn maps_here(maps: &mut [StoryMap], homes: &mut Vec<MapHome>, same: &[Same])
         let ways = map.ways.iter();
         let mut known: HashSet<_> = ways.map(|way| ends(&way.from, &way.to)).collect();
         for way in &mut map.ways {
-            let from = now(&way.from).unwrap_or_else(|| way.from.clone());
-            let to = now(&way.to).unwrap_or_else(|| way.to.clone());
+            let (from, to) = (end(&way.from), end(&way.to));
             if from != to && known.insert(ends(&from, &to)) {
                 (way.from, way.to) = (from, to);
             }
@@ -150,6 +152,14 @@ mod tests {
         assert_eq!(other[0].inside, Some(on(4)));
         assert_eq!(other[1].within[0].inside, on(4));
         assert_eq!(homes, [home(22, 4)]);
+
+        // Of a place and one inside of it, the spot is left.
+        for (piece, is) in [(5, 1), (1, 5)] {
+            let mut one = maps.clone();
+            maps_here(&mut one, &mut homes, &[same(piece, is)]);
+            assert_eq!(places(&one[1]), [on(is), on(2), on(3)]);
+            assert!(one[1].within.is_empty());
+        }
 
         // One that has its own spot keeps it, and no way is there twice or leads back.
         maps_here(&mut maps, &mut homes, &[same(1, 2)]);

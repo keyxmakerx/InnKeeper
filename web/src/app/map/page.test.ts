@@ -466,6 +466,15 @@ test("a place with another name in this story has only that one on its map", asy
   expect(placed()).toEqual(["Broken Pass", "The Lantern Inn"]);
   expect(page.here).toBe(place);
   expect(store.items.get(id)).toMatchObject({ content: { name: "Greywether Pass" } });
+  // A name that only waits for a yes is none yet.
+  const now = page.story.pieceHere(id)!;
+  const book = page.story.books.find(({ pieces }) => pieces.includes(now))!.book.id;
+  const ghost = { ...now, name: "Ghost Pass", picture: null, drafted_from_private: true };
+  const waits = version({ piece: ghost }, id, book);
+  const { id: message, revision } = page.story.branch.at(-1)!;
+  const why = { from: message, because: [{ message, revision }] };
+  await page.story.writeOwn([{ ...waits, ...why, by: "ai", did: "updated", state: "waits" }]);
+  expect(page.story.formerNames).toEqual([{ id, name: "Greywether Pass" }]);
   // A new name from the map is for every story, and for this one.
   await page.rename(place, "High Pass");
   expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
