@@ -28,6 +28,7 @@ export const isFields = (value: unknown): value is Fields =>
 
 /** Widest first. Each of them reads all that the ones after it do. */
 const READERS: readonly unknown[] = ["everyone", "character", "narrator", "nobody"];
+const narrower = (one: unknown, two: unknown) => READERS[Math.max(READERS.indexOf(one), READERS.indexOf(two))];
 
 /**
  * What decides who may read something, and when a new value lets nobody read
@@ -198,6 +199,11 @@ function fields(
   for (const name of names) {
     if (group?.includes(name)) continue;
     const [mine, theirs] = [here[name], there[name]];
+    // Nobody can see a section that was deleted, so nobody is asked who could read it.
+    if (name === "reader" && path[0] === "gone") {
+      joined[name] = narrower(mine, theirs);
+      continue;
+    }
     const narrows = GUARDS[name];
     const isNew = was && was[name] === undefined && (mine === undefined || theirs === undefined);
     if (isNew && !narrows) {
