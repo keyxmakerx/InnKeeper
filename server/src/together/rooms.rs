@@ -289,7 +289,7 @@ impl Rooms {
     /// Counts a report for whoever makes it. It must not count for whoever is
     /// reported, or they could use up all the room themselves. In memory only, so
     /// that nothing says who reported.
-    pub(super) fn count_report(&self, user: Uuid, bytes: usize) -> Result<(), ApiError> {
+    pub(crate) fn count_report(&self, user: Uuid, bytes: usize) -> Result<(), ApiError> {
         let now = Instant::now();
         let mut inner = self.lock();
         inner.reported.retain(|_, all| {

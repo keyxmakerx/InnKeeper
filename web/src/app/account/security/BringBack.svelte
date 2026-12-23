@@ -266,9 +266,9 @@
     min-height: 44px;
     margin-right: 12px;
     padding: 0 18px;
-    border: 1px solid var(--edge);
+    border: 1.5px solid transparent;
     border-radius: var(--r);
-    background: none;
+    background: var(--knob);
     color: inherit;
     font: inherit;
     font-weight: 600;

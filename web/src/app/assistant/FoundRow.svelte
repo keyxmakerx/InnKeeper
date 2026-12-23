@@ -39,6 +39,7 @@
     align-items: center;
     gap: 10px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   a {
     display: flex;

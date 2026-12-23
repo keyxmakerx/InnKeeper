@@ -32,6 +32,11 @@ fits: Array<string>,
  */
 met?: Array<string>, 
 /**
+ * From [`crate::story::as_group`]: whose name `{{user}}` stands for in the texts of
+ * the story while only other people play in this group.
+ */
+user?: string | null, 
+/**
  * New for every turn and every regeneration.
  */
 turn_seed: number, };

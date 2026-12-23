@@ -46,6 +46,15 @@
   const revision = $derived(reading?.revision ?? 0);
   const share = $derived(subject && "share" in subject ? subject.share : undefined);
   const messages = $derived(subject && "messages" in subject ? subject.messages : undefined);
+  /** Each sender once, with all reports about them. */
+  const senders = $derived.by(() => {
+    const each = new Map<string, ReportedShare[]>();
+    for (const one of shares) {
+      const sender = one.account ?? one.id;
+      each.set(sender, [...(each.get(sender) ?? []), one]);
+    }
+    return [...each].map(([id, all]) => ({ id, all }));
+  });
   /** Whoever wrote one of the messages and can still share. */
   const writers = $derived([
     ...new Set(messages?.messages.filter((one) => !one.stopped).flatMap((one) => one.account ?? [])),
@@ -160,6 +169,26 @@
   const id = $props.id();
 </script>
 
+{#snippet sent(one: ReportedShare, name: string)}
+  <span class="when">{day(one.day)}, {size(one.size)}</span>
+  <Button
+    small
+    aria-label="Read {name} from {who(one.account)}"
+    onclick={() => ((subject = { share: one }), (asking = "read"))}>Read</Button
+  >
+{/snippet}
+
+{#snippet sender(all: ReportedShare[])}
+  <span>From {who(all[0]?.account ?? null)}{#if all.length > 1}, {all.length} reports{/if}</span>
+  {#if all.length === 1}
+    {#each all as one (one.id)}{@render sent(one, "the share")}{/each}
+  {:else}
+    <ul class="all">
+      {#each all as one, at (one.id)}<li>{@render sent(one, `share ${at + 1}`)}</li>{/each}
+    </ul>
+  {/if}
+{/snippet}
+
 {#if reading && subject}
   <div class="top">
     <Button icon="back" onclick={leave}>All reports</Button>
@@ -220,15 +249,9 @@
     <section aria-labelledby="shares">
       <h2 id="shares">Private shares</h2>
       {#if shares.length}
-        <Rows label="Reported shares" items={shares}>
-          {#snippet row(one)}
-            <span>From {who(one.account)}</span>
-            <span class="when">{day(one.day)}, {size(one.size)}</span>
-            <Button
-              small
-              aria-label="Read the share from {who(one.account)}"
-              onclick={() => ((subject = { share: one }), (asking = "read"))}>Read</Button
-            >
+        <Rows label="Reported shares" items={senders}>
+          {#snippet row({ all })}
+            {@render sender(all)}
           {/snippet}
         </Rows>
       {:else}
@@ -410,6 +433,19 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+  }
+  .all {
+    display: grid;
+    flex-basis: 100%;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .all li {
+    display: flex;
+    align-items: center;
+    gap: 16px;
   }
   .item {
     display: grid;
