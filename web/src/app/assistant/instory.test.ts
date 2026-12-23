@@ -373,6 +373,24 @@ test("lines of the Ledger are changed, ended and added by a press, and all of it
   expect(lineOf(story, osric, "Letter")).toMatchObject({ text: "in his boot", secret: true });
 });
 
+test("the card says who reads a line of the Ledger: everybody who plays along, unless it is secret", async () => {
+  const { story, store } = await innRemembering();
+  const osric = "Osric";
+  const lines = [
+    { who: osric, line: "Hat", now: "on" },
+    { who: osric, line: "letter", now: "burnt" },
+    { who: "Marta Quill", line: "wears apron", now: "" },
+  ];
+  const knownOf = async () => (await wantsOf({ ledger: lines }, "ledger")).draft!.fields.map(({ known }) => known);
+  const alone = expect.stringMatching(/^Osric.* and the narrator alone$/);
+  expect(await knownOf()).toEqual([undefined, alone, undefined]);
+
+  talk.drafts.clear();
+  const content = { role: "host", chat: story.id, described: [], wanted: [], people: [] };
+  await store.save({ collection: "together", content });
+  expect(await knownOf()).toEqual(["everybody who plays in this story", alone, undefined]);
+});
+
 test("a line that changed while the draft waited is not written over", async () => {
   const { story, marta } = await innRemembering();
   const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "wears apron", now: "clean" }] }, "ledger");

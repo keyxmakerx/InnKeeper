@@ -292,13 +292,15 @@ interface Asked {
   notes: readonly Record<string, unknown>[];
   memories: readonly Record<string, unknown>[];
   remembered: Awaited<ReturnType<InStory["remembered"]>>;
+  /** Others play in this story too, and get each line that is no secret. */
+  isShared: boolean;
   /** What the AI calls the memories that it was told. */
   refs: ReadonlyMap<string, { memory: string; run: string | null }>;
 }
 type Part = Omit<Field, "id" | "state">;
 
 /** Reads what an AI wrote as changes to what it was told of this story. All of it is text from outside. */
-export function corrections(story: InStory, { notes, memories, remembered, refs }: Asked): { parts: Part[]; problems: string[]; there: "map" | "play" | undefined } {
+export function corrections(story: InStory, { notes, memories, remembered, isShared, refs }: Asked): { parts: Part[]; problems: string[]; there: "map" | "play" | undefined } {
   const parts: Part[] = [];
   /** Where the person can do what is not for an AI. */
   let there: "map" | "play" | undefined;
@@ -347,13 +349,15 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
     else if (isStill(now, old)) continue;
     else {
       const of = { at, whose: who.id, line: old?.line ?? line };
+      const isSecret = old ? old.secret : note.secret === true;
+      const known = isSecret ? `${who.name} and the narrator alone` : isShared && now ? "everybody who plays in this story" : undefined;
       parts.push({
         what: "ledger",
         title,
         before: old?.now ?? "",
         text: now || "No longer holds",
         kept: now ? { does: "note", ...of, secret: note.secret === true && !old } : { does: "end", ...of },
-        ...(note.secret === true && !old ? { known: `${who.name} and the narrator alone` } : {}),
+        ...(known ? { known } : {}),
       });
     }
   }

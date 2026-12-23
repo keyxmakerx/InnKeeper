@@ -800,6 +800,7 @@ export class Desk {
       notes,
       memories,
       remembered: memories.length ? await story.remembered(things.records) : [],
+      isShared: things.isShared(home),
       refs: this.memories,
     });
     const link = there && linkTo(there, home, undefined);
