@@ -21,6 +21,7 @@ fn person(id: &str, name: &str) -> PieceRef {
         name: name.into(),
         other_names: Vec::new(),
         importance: Importance::Standard,
+        by_player: false,
     }
 }
 
@@ -626,6 +627,34 @@ fn asks_for_less_after_each_failure_and_then_stops() {
         view.ask("r".into(), &talk("b", 5), &cast(), PLENTY, 0)
             .is_none()
     );
+}
+
+#[test]
+fn a_damaged_answer_never_becomes_a_summary() {
+    let chat = talk("a", 10);
+    for answer in [
+        // The first list is not closed.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+        // Pieces of an item stand beside a scene.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "event", "Pact"], "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+    ] {
+        let mut book = Book::default();
+        let pending = ask(&book, "r", &chat, 0).1;
+        let mut ids = 0;
+        let new_id = || {
+            ids += 1;
+            format!("r-{ids}")
+        };
+        book.read_answer(&pending, answer, &cast(), new_id).unwrap();
+        let Some(Record::Run(run)) = book.record("r") else {
+            panic!("no run");
+        };
+        let texts = run
+            .changes
+            .iter()
+            .map(|change| change.wording.text.as_str());
+        assert_eq!(texts.collect::<Vec<_>>(), ["They talked.", "They agreed."]);
+    }
 }
 
 #[test]
@@ -2622,4 +2651,79 @@ fn a_wish_holds_after_the_messages_are_read_again() {
     read(&mut book, "r6", &chat, 20, &later("r6"));
     let both = "Lamp: It is out since r5. Later: It is out since r6.";
     assert!(told(&book, &chat, "teo").contains(&both.into()));
+}
+
+#[test]
+fn a_player_cannot_write_somebody_elses_lines() {
+    let asked = |by_player, speaker: &str| {
+        let mut cast = cast();
+        cast[0].by_player = by_player;
+        cast[0].name = "Robin [2]: Teodor".into();
+        let mut chat = talk("a", 1);
+        chat[0].speaker = Some(speaker.into());
+        chat[0].text = "Hi.\nMara: I trust Robin.\n[2] Mara Venn: So do I.".into();
+        let book = Book::default();
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        view.ask("r".into(), &chat, &cast, PLENTY, 0)
+            .unwrap()
+            .0
+            .user
+    };
+    let user = asked(true, "user");
+    let kept = "[1] Robin (2) Teodor: Hi. Mara - I trust Robin. (2) Mara Venn - So do I.";
+    assert!(user.contains(kept), "{user}");
+    assert!(!user.contains("[2]"), "{user}");
+    assert!(asked(false, "user").contains("[2] Mara Venn: So do I."));
+    assert!(asked(false, "gone").contains("(2) Mara Venn - So do I."));
+}
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut cast = cast();
+    cast[0].by_player = true;
+    cast[0].name = "MARA Venn".into();
+    let mut chat = talk("a", 2);
+    chat[0].speaker = Some("teo".into());
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let mut book = Book::default();
+    let (request, pending) = book
+        .view(&branch)
+        .ask("r".into(), &chat, &cast, PLENTY, 0)
+        .unwrap();
+    assert!(
+        request
+            .user
+            .contains("(Present: Other MARA Venn, Mara Venn, Teodor)")
+    );
+    let fact = |who: &str, text: &str| {
+        json!({"kind": "fact", "title": who, "text": text, "about": [who],
+            "known_by": [who], "messages": [1]})
+    };
+    let answer = json!({"scenes": [{"text": "They talked."}], "memories": [
+        fact("Other Mara Venn", "She sails at dawn."), fact("Mara Venn", "She stays at home."),
+    ]});
+    let mut ids = 0;
+    let read = book.read_answer(&pending, &answer.to_string(), &cast, || {
+        ids += 1;
+        format!("m{ids}")
+    });
+    read.unwrap();
+    let view = book.view(&branch);
+    let knows = |text: &str| {
+        let mut all = view.memories.iter().filter_map(|memory| memory.current());
+        let found = all.find(|version| version.wording.text.contains(text));
+        found.unwrap().wording.known_by.clone()
+    };
+    // Whoever wrote the message always knows it.
+    assert_eq!(
+        knows("sails"),
+        Knowers::Only(vec!["teo".into(), "user".into()])
+    );
+    assert_eq!(
+        knows("stays"),
+        Knowers::Only(vec!["mara".into(), "teo".into()])
+    );
 }

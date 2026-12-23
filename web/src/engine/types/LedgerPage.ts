@@ -7,7 +7,7 @@ import type { PageLine } from "./PageLine";
  */
 export type LedgerPage = { 
 /**
- * Doing first, then clothing, then the others by name, and the feeling last.
+ * Doing first, then where they are heading, then clothing, then the others by name, and the feeling last.
  */
 lines: Array<PageLine>, 
 /**

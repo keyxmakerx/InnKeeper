@@ -13,7 +13,7 @@ use ts_rs::TS;
 use super::book::{Book, Change, Kind, Knowers, Run, Touched, Wording};
 use super::json;
 use super::recall::terms;
-use super::request::{Condense, Pending, PieceRef, ends, fingerprint};
+use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
 use super::text::{is_unspaced, one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
@@ -105,6 +105,7 @@ impl Book {
         if self.runs.iter().any(|run| run.id == pending.run) {
             return Err(AnswerError::AlreadyRead);
         }
+        let pieces = &told_apart(pieces);
         let mut run = Run {
             messages: pending.messages.clone(),
             ..Run::empty(pending.run.clone())
@@ -834,6 +835,10 @@ impl Reader<'_> {
         if found.len() > 1 {
             found.retain(|piece| self.pending.was_there(&piece.id));
         }
+        // What a player calls themself does not make another's name unclear.
+        if found.len() > 1 {
+            found.retain(|piece| !piece.by_player || words(&piece.name) == name);
+        }
         match found.as_slice() {
             [one] => Some(one.id.clone()),
             _ => None,
@@ -886,7 +891,7 @@ fn parse(answer: &str) -> Option<Answer> {
             };
             match unwrap(found.value) {
                 Value::Object(mut root) => {
-                    answer.scenes = objects(root.remove("scenes").or(root.remove("summary")));
+                    answer.scenes = scenes(root.remove("scenes").or(root.remove("summary")));
                     answer.memories = objects(root.remove("memories"));
                 }
                 // Only the inner list.
@@ -911,6 +916,17 @@ fn unwrap(value: Value) -> Value {
         }
         other => other,
     }
+}
+
+/// Beside objects, a bare string is a piece of something damaged, and everybody would be
+/// told it.
+fn scenes(mut value: Option<Value>) -> Vec<Map<String, Value>> {
+    if let Some(Value::Array(items)) = &mut value
+        && items.iter().any(Value::is_object)
+    {
+        items.retain(Value::is_object);
+    }
+    objects(value)
 }
 
 fn objects(value: Option<Value>) -> Vec<Map<String, Value>> {

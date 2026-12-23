@@ -20,7 +20,8 @@ use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::memory::recall::NEWEST;
-use crate::players::{plain_name, plain_piece};
+use crate::memory::text::words;
+use crate::players::{plain_piece, told_apart, without_macros};
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
 use crate::{
@@ -403,15 +404,41 @@ pub(super) fn with_plain_players(story: &Story) -> Cow<'_, Story> {
         .iter()
         .map(|piece| piece.name.expose().as_str());
     let names: Vec<&str> = names.collect();
+    let (players, others): (Vec<&Piece>, Vec<&Piece>) = story
+        .characters
+        .iter()
+        .partition(|piece| is_player(&story.roleplay, piece.id));
+    let players = players
+        .iter()
+        .map(|one| (one.id, one.name.expose().as_str()));
+    let others: Vec<&str> = others
+        .iter()
+        .map(|one| one.name.expose().as_str())
+        .collect();
+    let apart = told_apart(players, others.iter().copied());
     for piece in &mut plain.characters {
-        if is_player(&story.roleplay, piece.id) {
+        if let Some(name) = apart.get(&piece.id) {
             *piece = plain_piece(piece, &names);
+            piece.name = without_macros(name).into();
         }
     }
     for message in &mut plain.branch {
-        if matches!(message.from, inn_protocol::Speaker::Persona(id) if is_player(&story.roleplay, id))
+        if let inn_protocol::Speaker::Persona(id) = message.from
+            && is_player(&story.roleplay, id)
         {
-            message.name = plain_name(message.name.expose()).into();
+            // They could have had another name when they wrote it.
+            let then = told_apart(
+                [(id, message.name.expose().as_str())],
+                others.iter().copied(),
+            );
+            let is_same = story.characters.iter().any(|one| {
+                one.id == id && words(one.name.expose()) == words(message.name.expose())
+            });
+            let now = apart.get(&id).filter(|_| is_same).cloned();
+            let name = now
+                .or_else(|| then.into_values().next())
+                .unwrap_or_default();
+            message.name = without_macros(&name).into();
         }
     }
     Cow::Owned(plain)

@@ -107,6 +107,11 @@ impl MemoryKeeper {
         write(&self.0.shown())
     }
 
+    #[wasm_bindgen(js_name = knownTo)]
+    pub fn known_to(&self, who: &str) -> Answer {
+        write(&self.0.known_to(who))
+    }
+
     pub fn act(&mut self, action: &str, new_id: &Function) -> Answer {
         let action: Action = read(action)?;
         write(&self.0.act(action, || fresh(new_id)))
