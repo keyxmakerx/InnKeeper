@@ -394,6 +394,37 @@ test("whoever has not confirmed their address hears of it once", async ({ page }
   await other.context().close();
 });
 
+test("locked stories are named before an address that is not confirmed", async ({ page }) => {
+  await join(page, undefined, DATA);
+  const reminder = page.getByText("Your email address is not confirmed yet");
+  await expect(reminder).toBeVisible();
+  await button(page, "Write a story of your own").click();
+  const story = page.getByRole("dialog", { name: "Write a story of your own" });
+  await story.getByLabel("What it is called").fill("The lamp in the mill");
+  await story.getByRole("button", { name: "Add a persona" }).click();
+  const persona = page.getByRole("dialog", { name: "Add a persona" });
+  await persona.getByLabel("Name").fill("Sam");
+  await persona.getByRole("button", { name: "Add", exact: true }).click();
+  await button(page, "Make the story").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The lamp in the mill");
+
+  await openSecurity(page);
+  await press(page, "Start fresh");
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type start fresh to go on").fill("start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill(NEW);
+  await button(page, "Next: your new recovery code").click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Lock everything and begin again").click();
+  await expect(page.getByText("Your account was started fresh")).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByText("Your stories from before are still here, locked")).toBeVisible();
+  await expect(reminder).toBeHidden();
+});
+
 test("a reset link warns someone whose stories are open right here", async ({ page }) => {
   const { email } = await joinConfirmed(page);
   const other = await (page.context().browser()!).newPage();
