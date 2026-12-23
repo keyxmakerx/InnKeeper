@@ -22,6 +22,7 @@ use super::wishes::limits_in;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
+use crate::macros::without_notes;
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
 use crate::players::{plain_piece, told_apart, without_macros};
@@ -689,7 +690,9 @@ impl<'a> Telling<'a> {
         let sections = readable_sections(piece, None, self.voice);
         let sections = sections.map(|section| section.text.expose().as_str());
         let summary = readable_summary(piece, self.voice);
-        let all: Vec<String> = summary.into_iter().chain(sections).map(one_line).collect();
+        let all = summary.into_iter().chain(sections);
+        let all = all.map(|text| one_line(&without_notes(text)));
+        let all: Vec<String> = all.filter(|text| !text.is_empty()).collect();
         all.join(". ").replace("..", ".")
     }
 
@@ -1056,22 +1059,21 @@ impl<'a> Telling<'a> {
                 if piece.plan.is_some() || !by_itself || !is_plain || !self.may_name(piece) {
                     continue;
                 }
-                let sections: Vec<&Section> = readable_sections(piece, owner, self.voice)
-                    .filter(|section| !section.text.expose().trim().is_empty())
+                let sections: Vec<Cow<str>> = readable_sections(piece, owner, self.voice)
+                    .map(|section| without_notes(section.text.expose()))
+                    .filter(|text| !text.trim().is_empty())
                     .collect();
                 if sections.is_empty() {
                     continue;
                 }
                 let mut text = piece.name.expose().clone();
-                let summary = readable_summary(piece, self.voice);
-                let sections = sections
-                    .iter()
-                    .map(|section| section.text.expose().as_str());
+                let summary = readable_summary(piece, self.voice).map(without_notes);
+                let sections = sections.into_iter();
                 let any = words.any.iter().filter(|_| !words.patterns);
-                let any = any.map(|word| word.expose().as_str());
+                let any = any.map(|word| without_notes(word.expose()));
                 for part in summary.into_iter().chain(sections).chain(any) {
                     text.push('\n');
-                    text.push_str(part);
+                    text.push_str(&part);
                 }
                 found.push((piece, text));
             }

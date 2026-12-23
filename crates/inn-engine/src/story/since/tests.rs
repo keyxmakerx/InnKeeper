@@ -425,3 +425,22 @@ fn what_the_person_hid_is_not_asked_about_after_going_back() {
     assert_eq!(back(ais.clone()), (true, true));
     assert_eq!(back(vec![ais[0].clone(), theirs]), (false, false));
 }
+
+#[test]
+fn notes_of_ones_own_are_not_sent_and_stay_in_the_text() {
+    let mut story = story();
+    let note = "{{// NOTEMARK, fallen into the gorge}}";
+    let whole = format!("The bridge at Hask is the only way over the gorge. {note}");
+    story.books[0].pieces[0].sections[0].text = whole.clone().into();
+    let asked = ask_about_lore(&story, &[], &[fallen()]);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].state.expose().contains("the only way"));
+    let sent = [&asked[0].state, &asked[0].in_words];
+    assert!(sent.iter().all(|text| !text.expose().contains("NOTEMARK")));
+    let written = written(&story, fallen(), &writing());
+    let now = written[0].piece_now().unwrap().sections[0].text.expose();
+    assert!(now.starts_with(&whole) && now.contains(SINCE));
+    // Nothing is left to ask about.
+    story.books[0].pieces[0].sections[0].text = note.to_owned().into();
+    assert!(ask_about_lore(&story, &[], &[fallen()]).is_empty());
+}

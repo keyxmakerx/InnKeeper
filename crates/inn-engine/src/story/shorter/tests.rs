@@ -128,6 +128,27 @@ fn only_what_may_be_and_is_worth_it_is_asked_about() {
 }
 
 #[test]
+fn notes_of_ones_own_are_not_sent_and_cost_no_short_form() {
+    let mut story = story();
+    let clean = ask_for_short(&story, &[]).unwrap();
+    let text = &mut story.characters[1].sections[0].text;
+    let whole = format!("{} {{{{// NOTEMARK, 88, is Tilda}}}}", text.expose());
+    *text = whole.clone().into();
+    let asked = ask_for_short(&story, &[]).unwrap();
+    assert_eq!(asked.piece, clean.piece);
+    assert_eq!(asked.text.expose().trim(), clean.text.expose().trim());
+    let short = read(&story, &asked, &answer("Marta")).unwrap();
+    // It stands for the text as the person sees it, so it is found again.
+    assert_eq!(short.short().unwrap().of, print_of_text(&whole));
+    let next = ask_for_short(&story, &[short]).unwrap();
+    assert_ne!(next.piece, asked.piece);
+    // A text that is long only by its notes is not long.
+    story.characters[1].sections[0].text =
+        format!("Tall. {{{{comment: {}}}}}", long("Marta")).into();
+    assert_eq!(ask_for_short(&story, &[]).unwrap().piece, id(MILL));
+}
+
+#[test]
 fn an_answer_that_lost_something_is_not_used() {
     let story = story();
     let asked = ask_for_short(&story, &[]).unwrap();

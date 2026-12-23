@@ -1,5 +1,6 @@
 //! `{{user}}`-style placeholders found in cards and lorebooks.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::private_debug;
@@ -100,7 +101,7 @@ impl Macros {
     }
 
     fn value(&self, inner: &str, original: Option<&str>, random: &mut Random) -> Option<String> {
-        if inner.trim_start().starts_with("//") {
+        if is_note(inner) {
             return Some(String::new());
         }
         let (name, argument) = match inner.split_once(':') {
@@ -124,11 +125,49 @@ impl Macros {
                 let sides: u32 = sides.strip_prefix('d').unwrap_or(&sides).parse().ok()?;
                 (sides > 0).then(|| (random.below(sides as usize) + 1).to_string())
             }
-            ("comment" | "hidden_key", Some(_)) => Some(String::new()),
             ("reverse", Some(argument)) => Some(argument.chars().rev().collect()),
             _ => None,
         }
     }
+}
+
+/// A note of the author's own, which no AI reads: `{{// }}`, `{{comment: }}` or
+/// `{{hidden_key: }}`. `inner` is what stands between the brackets.
+fn is_note(inner: &str) -> bool {
+    let name = inner.split_once(':').map(|(name, _)| name.trim());
+    inner.trim_start().starts_with("//")
+        || name.is_some_and(|name| {
+            ["comment", "hidden_key"]
+                .iter()
+                .any(|note| name.eq_ignore_ascii_case(note))
+        })
+}
+
+/// The text without the author's own notes, and with every other placeholder as it
+/// stands. For a question to an AI that is asked beside the replies. Whoever expands
+/// the text does not need it.
+pub(crate) fn without_notes(text: &str) -> Cow<'_, str> {
+    if !text.contains("{{") {
+        return Cow::Borrowed(text);
+    }
+    let pairs = pairs(text);
+    let mut out = String::with_capacity(text.len());
+    // Up to where the text is copied or left out, and where to look on.
+    let (mut done, mut at) = (0, 0);
+    while let Some(open) = text[at..].find('{').map(|i| i + at) {
+        at = open + 1;
+        let close = pairs.get(&open);
+        if let Some(&close) = close.filter(|close| is_note(&text[open + 2..**close])) {
+            out.push_str(&text[done..open]);
+            done = close + 2;
+            at = done;
+        }
+    }
+    if done == 0 {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[done..]);
+    Cow::Owned(out)
 }
 
 /// Matches each `{{` with its `}}` in one pass, so that a file full of open
@@ -225,6 +264,29 @@ mod tests {
         assert_eq!(m.expand("a{{// note}}{{comment: b}}{{hidden_key:c}}"), "a");
         assert_eq!(m.expand("{{reverse:Hello}}"), "olleH");
         assert_eq!(m.expand_over("{{original}}!", "Be kind"), "Be kind!");
+    }
+
+    #[test]
+    fn only_notes_are_taken_out() {
+        for (text, left) in [
+            (
+                "a{{// note}}b{{Comment : {{user}} c}} {{hidden_key:d}}",
+                "ab ",
+            ),
+            (
+                "{{user}} {{// é {{// in}} it}}and {{pick:a,b}}",
+                "{{user}} and {{pick:a,b}}",
+            ),
+            ("{{pick:a{{// b}},c}}", "{{pick:a,c}}"),
+            ("{{comment}} {{// open", "{{comment}} {{// open"),
+            ("https://a.example {a: b}", "https://a.example {a: b}"),
+        ] {
+            assert_eq!(without_notes(text), left);
+            // No reply is told more.
+            assert_eq!(macros().expand(text), macros().expand(left));
+        }
+        let nested = format!("{}{}", "{{".repeat(50_000), "}}".repeat(50_000));
+        assert_eq!(without_notes(&nested), nested);
     }
 
     #[test]

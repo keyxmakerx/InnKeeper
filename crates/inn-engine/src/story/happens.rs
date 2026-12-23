@@ -17,6 +17,7 @@ use super::apart::as_seen;
 use super::events::{EventTurn, Reached, advance_events, event_states, may_start};
 use super::scene::Story;
 use crate::lore::calls_in;
+use crate::macros::without_notes;
 use crate::memory::text::one_line;
 use crate::random::Random;
 use crate::turns::direct::NARRATOR;
@@ -121,7 +122,7 @@ pub fn watch_for(story: &Story, most: usize) -> Option<Watched> {
         means: Vec::new(),
     };
     let mut add = |point: &str, reached| {
-        let point = one_line(point, LONGEST_POINT);
+        let point = one_line(&without_notes(point), LONGEST_POINT);
         if !point.is_empty() && watched.questions.len() < most.min(MOST_WATCHED) {
             watched.questions.push(Question {
                 ask: format!("{ASK}{point}?").into(),

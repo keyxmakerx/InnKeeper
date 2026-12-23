@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::EditError;
+use crate::macros::without_notes;
 
 /// What the section belongs to: a character, some lore, or the story itself.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +71,7 @@ pub fn ask_for_wording(
     };
     let mut left = MOST_BESIDE;
     let mut add = |title: &str, text: &str| {
+        let text = without_notes(text);
         let text = text.trim();
         let size = text.chars().count();
         if !text.is_empty() && size <= left {
@@ -214,6 +216,17 @@ mod tests {
         for question in [everyone, own, narrators] {
             assert!(!question.contains("PRIVATE") && !question.contains("To do"));
         }
+    }
+
+    #[test]
+    fn notes_stay_only_in_the_section_that_is_written_again() {
+        let mut about = wren();
+        for section in &mut about.sections {
+            section.text = format!("{}{{{{// NOTEMARK}}}}", section.text.expose()).into();
+        }
+        let last = about.sections.iter().map(|one| one.id.as_u128()).max();
+        let asked = ask(&about, last.unwrap()).unwrap().question;
+        assert_eq!(asked.matches("NOTEMARK").count(), 1);
     }
 
     #[test]

@@ -19,6 +19,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::ledger::Ledger;
+use crate::macros::without_notes;
 use crate::memory::recall::best_part;
 use crate::story::{limits_as_lines, limits_in};
 use crate::text::{estimate_tokens, find_word};
@@ -486,7 +487,7 @@ fn open(piece: &Piece) -> String {
     if piece.spoiler {
         return String::new();
     }
-    let summary = one_line(piece.summary.expose());
+    let summary = one_line(&without_notes(piece.summary.expose()));
     let sections = for_everyone(&piece.sections);
     [summary, sections]
         .into_iter()
@@ -500,7 +501,8 @@ fn for_everyone(sections: &[Section]) -> String {
         .iter()
         .filter(|section| section.reader == Reader::Everyone);
     let texts = open.map(|section| {
-        let [title, text] = [&section.title, &section.text].map(|text| one_line(text.expose()));
+        let [title, text] =
+            [&section.title, &section.text].map(|text| one_line(&without_notes(text.expose())));
         match (title.as_str(), text.as_str()) {
             (_, "") | ("", _) => text,
             _ => format!("{title}: {text}"),
@@ -607,6 +609,21 @@ mod tests {
             met: Vec::new(),
             user: None,
             turn_seed: 1,
+        }
+    }
+
+    #[test]
+    fn notes_of_ones_own_stay_out() {
+        let mut story = story();
+        let note = "{{// NOTEMARK}}";
+        story.roleplay.sections[0].text = format!("A pier.{note}").into();
+        story.characters[0].summary = format!("A sailor.{note}").into();
+        story.characters[0].sections[0].text = format!("Red hair.{note}").into();
+        let moment = picture_of_the_moment(&story, false).unwrap().question;
+        let one = picture_of_a_piece(&story.characters[0], &[], false).unwrap();
+        for (asked, words) in [(&moment, "A pier."), (&one.question, "A sailor.")] {
+            assert!(asked.contains(words) && asked.contains("Red hair."));
+            assert!(!asked.contains("NOTEMARK"));
         }
     }
 
