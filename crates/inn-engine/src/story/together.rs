@@ -13,9 +13,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::apart::heard_by;
 use super::scene::is_player;
 use super::share::SHARED_CREATOR;
+use crate::Macros;
 use crate::ledger::{open_notes, open_starts, own_notes};
+use crate::stamp::is_valid;
 
 /// Which new id each id in the host's records has in the shared story: of the
 /// cast, personas, messages and pictures. The host keeps it, and a player never
@@ -256,7 +259,53 @@ pub(super) fn open_messages<'a>(
     all.map(|(message, _)| message).collect()
 }
 
-pub(crate) fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
+/// Fills in `{{user}}` and the like before a text leaves for other people. They would
+/// see it as it stands, also a note in `{{// }}` that is for nobody. What is left to
+/// chance comes out the same each time, or the text would change on their screens.
+pub(crate) fn filled(macros: &Macros, text: &Private<String>, most: u32) -> Private<String> {
+    let whole = macros.expand(seen(text).expose());
+    // With names in it, it can have become longer than a text may be.
+    match whole.char_indices().nth(most as usize) {
+        Some((end, _)) => whole[..end].to_owned().into(),
+        None => whole.into(),
+    }
+}
+
+/// What stands for `{{user}}` where nobody has a name.
+const NOBODY: &str = "someone";
+
+/// As the AI reads the texts of the story: `{{user}}` is whom the host plays, but in
+/// the text of a persona it is that one.
+fn macros_for(roleplay: &SavedRoleplay, names: &Names, user: Uuid, char: String) -> Macros {
+    let user = names.get(&user).map(seen);
+    Macros {
+        char,
+        user: user.map_or_else(|| NOBODY.to_owned(), |name| name.expose().clone()),
+        turn_seed: roleplay.seed,
+        chat_seed: roleplay.seed,
+    }
+}
+
+/// What stands for `{{char}}` in a text that is about no single character: the only one
+/// that the others have met, or all of them.
+fn characters(roleplay: &SavedRoleplay, ids: &Ids, names: &Names) -> String {
+    let is_person = |id: &Uuid| roleplay.personas.iter().any(|one| one.id == *id);
+    let cast = roleplay.cast.iter().map(|one| one.piece);
+    let mut met = cast.filter(|id| ids.of(*id).is_some() && !is_person(id));
+    let only = match (met.next(), met.next()) {
+        (Some(only), None) => names.get(&only),
+        _ => None,
+    };
+    only.map_or_else(
+        || "the characters".to_owned(),
+        |name| seen(name).expose().clone(),
+    )
+}
+
+/// Names by the host's ids, of the cast and the personas.
+type Names = HashMap<Uuid, Private<String>>;
+
+pub(crate) fn open_sections(sections: &[Section], macros: &Macros) -> Vec<TogetherSection> {
     let open = |section: &Section| {
         let Section {
             id: _,
@@ -268,10 +317,11 @@ pub(crate) fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
             // No AI of theirs writes for anybody.
             shows: _,
         } = section;
+        let text = filled(macros, text, STORY_LIMITS.text);
         let is_open = *reader == Reader::Everyone && !text.expose().trim().is_empty();
         is_open.then(|| TogetherSection {
-            title: seen(title),
-            text: seen(text),
+            title: filled(macros, title, STORY_LIMITS.title),
+            text,
         })
     };
     sections.iter().filter_map(open).collect()
@@ -291,13 +341,15 @@ pub struct Opened {
 
 crate::private_debug!(Opened);
 
-/// The story without its cast. `messages` are the whole branch, the oldest first.
+/// The story without its cast. `messages` are the whole branch, the oldest first, and
+/// `names` those of the cast and the personas by the host's ids.
 pub fn shared_story(
     roleplay: &SavedRoleplay,
     messages: &[SavedMessage],
     opened: &Opened,
     behind: &Behind,
     ids: &Ids,
+    names: &HashMap<Uuid, Private<String>>,
 ) -> Result<TogetherStory, TogetherError> {
     ids.check()?;
     let ids = &behind.seen(ids);
@@ -359,6 +411,8 @@ pub fn shared_story(
         stage.extend(id);
     }
     let is_person = |id: &&Uuid| roleplay.personas.iter().any(|one| one.id == **id);
+    let char = characters(roleplay, ids, names);
+    let macros = macros_for(roleplay, names, *playing, char);
     let elsewhere = elsewhere.iter().filter_map(|group| {
         let met: Vec<&Uuid> = group
             .people
@@ -370,11 +424,11 @@ pub fn shared_story(
     });
     Ok(TogetherStory {
         name: seen(name),
-        summary: seen(summary),
+        summary: filled(&macros, summary, STORY_LIMITS.summary),
         picture: picture.and_then(|id| ids.of(id)),
         explicit: opened.explicit,
-        sections: open_sections(sections),
-        so_far: seen(&opened.so_far),
+        sections: open_sections(sections, &macros),
+        so_far: filled(&macros, &opened.so_far, STORY_LIMITS.text),
         narrator: narrator.style != NarratorStyle::None,
         order: turns.order,
         stamps: *stamps == Stamps::Shown,
@@ -387,11 +441,12 @@ pub fn shared_story(
 }
 
 /// One of the cast, or a persona. Only for somebody who was met, see [`met_in`],
-/// or whom the host shows.
+/// or whom the host shows. `names` as for [`shared_story`].
 pub fn cast_of(
     piece: &Piece,
     roleplay: &SavedRoleplay,
     ids: &Ids,
+    names: &HashMap<Uuid, Private<String>>,
 ) -> Result<TogetherCast, TogetherError> {
     ids.check()?;
     let Piece {
@@ -418,16 +473,110 @@ pub fn cast_of(
         wishes: _,
         kept: _,
     } = piece;
+    let person = roleplay.personas.iter().any(|one| one.id == *id);
+    let (user, char) = match person {
+        true => (*id, characters(roleplay, ids, names)),
+        false => (roleplay.playing, seen(name).expose().clone()),
+    };
+    let macros = macros_for(roleplay, names, user, char);
     Ok(TogetherCast {
         id: ids.of(*id).ok_or(TogetherError::NoId)?,
-        person: roleplay.personas.iter().any(|one| one.id == *id),
+        person,
         name: seen(name),
-        summary: seen(summary),
+        summary: filled(&macros, summary, STORY_LIMITS.summary),
         age: *age,
         picture: picture.and_then(|id| ids.of(id)),
         accent: *accent,
-        sections: open_sections(sections),
+        sections: open_sections(sections, &macros),
     })
+}
+
+/// The time and the place that somebody has heard last, each with the position of the
+/// message that said it.
+#[derive(Clone, Copy, Default)]
+struct Heard<'a> {
+    time: Option<(usize, &'a str)>,
+    place: Option<(usize, &'a str)>,
+}
+
+impl<'a> Heard<'a> {
+    fn at(position: usize, message: &'a SavedMessage) -> Self {
+        let stamp = message.stamp.as_ref().map(|one| &one.stamp);
+        let stamp = stamp.filter(|stamp| is_valid(stamp));
+        let said = |text: Option<&'a Private<String>>| {
+            let text = text?.expose().as_str();
+            (!text.is_empty()).then_some((position, text))
+        };
+        Self {
+            time: said(stamp.map(|one| &one.time)),
+            place: said(stamp.map(|one| &one.place)),
+        }
+    }
+
+    /// What was said last of each.
+    fn newest(self, other: Self) -> Self {
+        Self {
+            time: self.time.max(other.time),
+            place: self.place.max(other.place),
+        }
+    }
+
+    /// What only the other one can say.
+    fn or(self, other: Self) -> Self {
+        Self {
+            time: self.time.or(other.time),
+            place: self.place.or(other.place),
+        }
+    }
+
+    fn words(self) -> [&'a str; 2] {
+        [self.time, self.place].map(|one| one.map_or("", |(_, text)| text))
+    }
+}
+
+/// The whole time and place of each message in which somebody would miss some of it.
+/// Whoever hears a message knows when and where it is, also if that was said before they
+/// came, and learns nothing else of before. It is what holds for those who are there:
+/// what their personas heard last, or else what the characters did. `messages` are the
+/// whole branch, the oldest first.
+pub fn stamps_to_hear(roleplay: &SavedRoleplay, messages: &[SavedMessage]) -> HashMap<Uuid, Stamp> {
+    let mut whole = HashMap::new();
+    if roleplay.stamps != Stamps::Shown {
+        return whole;
+    }
+    let mut heard: HashMap<Uuid, Heard> = HashMap::new();
+    // An old chat that was brought in does not say who was there.
+    let mut by_all = Heard::default();
+    let is_story = |one: &SavedMessage| {
+        let is_aside = one.out_of_character.is_some() || one.from == Speaker::Outside;
+        !one.hidden && !is_aside && !one.text.expose().trim().is_empty()
+    };
+    for (at, message) in messages.iter().enumerate().filter(|(_, one)| is_story(one)) {
+        let said = Heard::at(at, message);
+        let Present::Known(there) = &message.present else {
+            by_all = by_all.newest(said);
+            continue;
+        };
+        let personas = heard_by(roleplay, message);
+        let of = |ids: &[Uuid]| {
+            let known = ids.iter().filter_map(|id| heard.get(id).copied());
+            known.fold(Heard::default(), Heard::newest)
+        };
+        let before = of(&personas).newest(by_all).or(of(there));
+        let now = said.or(before);
+        let lacks = |id: &Uuid| {
+            let known = heard.get(id).copied().unwrap_or_default();
+            said.or(known).words() != now.words()
+        };
+        if personas.iter().any(lacks) {
+            let [time, place] = now.words().map(|text| text.to_owned().into());
+            whole.insert(message.id, Stamp { time, place });
+        }
+        for id in there.iter().chain(&personas) {
+            heard.insert(*id, now);
+        }
+    }
+    whole
 }
 
 /// What of one message leaves the host's browser.
@@ -642,6 +791,14 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         wishes: _,
         kept: _,
     } = piece;
+    let own = seen(name).expose().clone();
+    let macros = Macros {
+        // For the host's side, where it is known who reads it.
+        char: "{{char}}".to_owned(),
+        user: own,
+        turn_seed: 0,
+        chat_seed: 0,
+    };
     let to_send = |section: &Section| {
         let Section {
             id: _,
@@ -654,8 +811,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
             shows: _,
         } = section;
         Some(PlayerSection {
-            title: seen(title),
-            text: seen(text),
+            title: filled(&macros, title, STORY_LIMITS.title),
+            text: filled(&macros, text, STORY_LIMITS.text),
             reader: match reader {
                 Reader::Everyone => PublicReader::Everyone,
                 Reader::Character => PublicReader::Character,
@@ -666,7 +823,7 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
     };
     PlayerPersona {
         name: seen(name),
-        summary: seen(summary),
+        summary: filled(&macros, summary, STORY_LIMITS.summary),
         age: *age,
         picture,
         accent: *accent,

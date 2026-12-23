@@ -53,6 +53,22 @@ test("the others get everybody as they are in this story, and never the original
   expect(opened()).not.toContain("under the stairs");
 });
 
+test("names are filled in before anything leaves, and a note for nobody stays", async () => {
+  const { host, who, say, opened, settle, record } = await sit();
+  const section = (text: string) => ({ id: crypto.randomUUID(), title: "Now{{// HUSH}}", text, reader: "everyone" as const, locked: false, place: null, shows: null });
+  const text = "{{user}} came in out of the {{random::snow::rain::hail::fog}}.{{// HUSH}}";
+  await host.changeHere(who.Marta.character, (now) => ({ ...now, summary: "{{char}} knows {{user}}.{{// HUSH}}", sections: [section(text)] }));
+  await host.save([], (now) => ({ ...now, sections: [section(text), section("{{// HUSH}}")] }));
+  await say("Good evening.");
+  expect(opened()).toMatch(/Sam came in out of the (snow|rain|hail|fog)\./);
+  expect(opened()).toContain("Marta Quill knows Sam.");
+  expect(opened()).not.toMatch(/HUSH|\{\{/);
+  // Chance does not fall anew each time that something is sent.
+  const { seq } = record;
+  await settle();
+  expect(record.seq).toBe(seq);
+});
+
 test("while a change does not open, the others get nothing new until the host goes on without it", async () => {
   const { host, say, texts, store, settle, data } = await sit();
   const id = crypto.randomUUID();

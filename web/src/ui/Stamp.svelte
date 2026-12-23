@@ -34,10 +34,9 @@
 <!-- When and where the story is, over the scene. The story keeps it either way:
      whether it is shown is a setting, and the caller leaves this out when not. -->
 {#snippet words()}
-  <Icon name="hourglass" size={15} />
+  {#if time || !place}<Icon name="hourglass" size={15} />{/if}
   {#if time}<span><span class="unseen">Time: </span>{time}</span>{/if}
-  {#if time && place}<span class="dot"></span>{/if}
-  {#if place}<span><span class="unseen">Place: </span>{place}</span>{/if}
+  {#if place}<Icon name="place" size={15} /><span><span class="unseen">Place: </span>{place}</span>{/if}
   {#if !time && !place}Say when and where this is{/if}
 {/snippet}
 
@@ -93,12 +92,6 @@
   }
   .stamp > span {
     position: relative;
-  }
-  .dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: currentColor;
   }
   /* Next to each other each stays on one line, and what is too long is cut. */
   .two .stamp {

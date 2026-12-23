@@ -74,7 +74,7 @@ fn is_persona(roleplay: &SavedRoleplay, id: Uuid) -> bool {
 }
 
 /// The personas who heard it, as far as it is known.
-fn heard_by(roleplay: &SavedRoleplay, message: &SavedMessage) -> Vec<Uuid> {
+pub(super) fn heard_by(roleplay: &SavedRoleplay, message: &SavedMessage) -> Vec<Uuid> {
     let known = match &message.present {
         Present::Known(ids) => ids.as_slice(),
         Present::Unknown => &[],

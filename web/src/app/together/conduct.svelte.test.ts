@@ -46,6 +46,48 @@ test("what comes in while a reply is being written is answered after it", async 
   expect(inn.asked).toHaveLength(2);
 }, 20_000);
 
+test("the host's own message stays when it is sent while somebody else's comes in", async () => {
+  const { inn, tom, playing, pause } = await sit(["“Welcome,” says Marta. [Next: Tom]"]);
+  const { data } = inn;
+  const save = data.saveAll.bind(data);
+  vi.spyOn(data, "saveAll").mockImplementation(async (drafts, ...more) => {
+    if (JSON.stringify(drafts).includes("Sam nods.")) await pause(200);
+    return save(drafts, ...more);
+  });
+  // Just before the characters would answer Tom.
+  const { places } = playing;
+  const follow = places.follow.bind(places);
+  let sent: Promise<void> | undefined;
+  vi.spyOn(places, "follow").mockImplementation(async (...about) => {
+    await follow(...about);
+    sent ??= playing.send(undefined);
+  });
+  playing.draft = "Sam nods.";
+  await tom.says("Tom bows.");
+  await vi.waitFor(() => expect(sent).toBeDefined(), { timeout: 4000 });
+  await sent;
+  await vi.waitFor(() => expect(playing.story.branch.at(-1)!.text).toContain("Welcome"), { timeout: 9000 });
+  await pause();
+  expect(playing.story.branch.slice(-3).map(({ text }) => text)).toEqual(["Tom bows.", "Sam nods.", "“Welcome,” says Marta."]);
+  expect(inn.asked).toHaveLength(1);
+  expect(inn.asked[0]).toContain("Sam nods.");
+}, 20_000);
+
+test("an answer that waits comes after whatever has been written meanwhile", async () => {
+  const { table, toms, playing } = await sit(["It is late."]);
+  const { story } = playing;
+  toms.typing();
+  await vi.waitFor(() => expect(table.quiet).toBe(false));
+  playing.draft = "What time is it?";
+  await playing.send("everyone");
+  // Saved on another device.
+  const bell = story.message({ from: { persona: story.saved!.playing }, name: "Sam", text: "A bell rings." });
+  await story.save([bell], (now) => ({ ...now, newest: bell.id }));
+  toms.stopTyping();
+  await vi.waitFor(() => expect(story.branch.at(-1)!.text).toBe("It is late."), { timeout: 9000 });
+  expect(story.branch.slice(-3).map(({ text }) => text)).toEqual(["What time is it?", "A bell rings.", "It is late."]);
+}, 15_000);
+
 test("they wait while somebody writes, and what is asked out of character waits for the host", async () => {
   const { inn, tom, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Sam]"]);
   toms.typing();
@@ -271,3 +313,10 @@ test("the chat and the page of its map do not save over each other", async () =>
   const { content } = (await inn.data.get<SavedRoleplay>(map.id)) as { content: SavedRoleplay };
   expect([content.talk.limit, content.map.seed]).toEqual([15, 105]);
 });
+
+test("pressing send twice says it once", async () => {
+  const { playing } = await sit(["“Welcome.” [Next: Sam]"]);
+  playing.draft = "Sam nods.";
+  await Promise.all([playing.send(undefined), playing.send(undefined)]);
+  expect(playing.story.branch.filter(({ text }) => text === "Sam nods.")).toHaveLength(1);
+}, 20_000);
