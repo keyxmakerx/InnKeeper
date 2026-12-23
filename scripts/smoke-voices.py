@@ -140,14 +140,7 @@ def check(files):
 
 os.chdir(Path(__file__).parent.parent)
 os.environ["INNKEEPER_VERSION"] = "smoke"
-switched_on = subprocess.run(
-    ["scripts/check-compose.py", "--with-voices", "compose.yaml"],
-    check=True, capture_output=True, text=True,
-).stdout
-target = Path("target")
-target.mkdir(exist_ok=True)
-(target / "voices.yaml").write_text(switched_on)
-FILES = ["--project-name", PROJECT, "-f", "target/voices.yaml"]
+FILES = ["--project-name", PROJECT, "--profile", "voices"]
 try:
     check(FILES)
 finally:

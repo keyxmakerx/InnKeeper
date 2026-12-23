@@ -3,8 +3,9 @@
 For the person who runs the server. You need:
 
 - A Linux machine with Docker and 2 GB of free memory.
-- A program that runs compose files, such as [Portainer](https://docs.portainer.io/start/install-ce)
-  or [Dockge](https://github.com/louislam/dockge). You can also do it all
+- A program that runs compose files, such as [Arcane](https://getarcane.app),
+  [Portainer](https://docs.portainer.io/start/install-ce) or
+  [Dockge](https://github.com/louislam/dockge). You can also do it all
   [with commands](#with-commands).
 - A name such as `inn.example` that leads to your home, and a reverse proxy that
   gives it https. Without https, browsers switch off the encryption InnKeeper
@@ -24,16 +25,19 @@ Below, `inn.example` stands for your own name.
 ## First start
 
 1. Open [compose.yaml](../compose.yaml) and copy all of it.
-2. Paste it into a new stack named `innkeeper`. In Portainer that is Stacks, Add
-   stack, Web editor. In Dockge it is Compose.
-3. Think of a setup code of at least 12 characters, and give it as the
-   environment variable `INNKEEPER_SETUP_CODE`. Portainer has a list for these
-   below the editor, and Dockge a field named `.env`. The code proves that the
-   server is yours. If you leave it out, InnKeeper makes one at every start and
-   shows it in the container's log.
-4. Start the stack.
+2. Paste it into a new project named `innkeeper`. Nothing in it has to be changed.
+   - **Arcane:** Projects, Create Project. Click "My New Project" to change the name,
+     and paste the file in place of the example. Then press Create Project.
+   - **Portainer:** Stacks, Add stack, Web editor.
+   - **Dockge:** Compose.
+3. If your proxy runs in a container, [add two settings](#a-proxy-in-a-container).
+4. Start it. In Arcane, press Up.
 5. [Point your proxy at it](#your-reverse-proxy).
-6. Open `https://inn.example`. It leads you through the rest: the setup code, your
+6. Look for the **setup code** in the log. In Arcane, open Services and press Start
+   beside Logs. The code proves that the server is yours. Every start makes another
+   one until the setup is done. You can also choose your own, of at least 12
+   characters, as the [setting](#settings) `INNKEEPER_SETUP_CODE`.
+7. Open `https://inn.example`. It leads you through the rest: the setup code, your
    admin account, and an authenticator app on your phone.
 
 In `/admin` you then invite people, connect an AI and switch on
@@ -44,8 +48,15 @@ The address where you do the setup becomes the app's address. To move to another
 one later, fill in `INNKEEPER_ORIGIN`, such as `https://inn.example`. Passkeys
 belong to one address and must then be added again.
 
-All other settings are explained in the compose file. Change one in the same list
-as the setup code, and start the stack again.
+### Settings
+
+Nearly everything is set in `/admin`. The few things that Docker has to know are
+settings, one `NAME=value` on each line. The compose file explains them all.
+
+- **Arcane:** in the project under Configuration, press the first sign beside Files
+  and make a file named `.env`. Write the lines there, press Save, then Redeploy.
+- **Portainer:** "Environment variables" below the editor, then Update the stack.
+- **Dockge:** the field named `.env`, then Deploy.
 
 ## Your reverse proxy
 
@@ -84,27 +95,25 @@ location / {
 ### A proxy in a container
 
 A container cannot reach `127.0.0.1` of the machine, so InnKeeper joins the
-proxy's network. Find that network's name, in Portainer under Networks. For one
-named `proxy`, add a line in two places of the compose file. Under `networks:` of
-`innkeeper`, below `default:`
+proxy's network. Find that network's name, in Arcane or Portainer under Networks.
+For one named `proxy`, add two [settings](#settings):
 
-```yaml
-      proxy:
 ```
-
-and under the other `networks:`, near the end, also below `default:`
-
-```yaml
-  proxy: { external: true }
+INNKEEPER_NETWORK=proxy
+INNKEEPER_NETWORK_EXISTS=true
 ```
 
 Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
+
+The way from the proxy to InnKeeper is not encrypted, so best is a network that holds
+only these two. Two InnKeepers on one network both answer to `innkeeper`. Use the
+container's name there, such as `innkeeper2-innkeeper-1`.
 
 **Nginx Proxy Manager.** Its network is often named `npm_default`. Add a proxy
 host with your domain name, scheme `http`, forward host `innkeeper` and port
 `8080`. Under SSL, ask for a certificate and switch on "Force SSL".
 
-**Traefik.** Add labels to `innkeeper` in the same way. `websecure` and
+**Traefik.** Add labels to `innkeeper` in the compose file. `websecure` and
 `letsencrypt` stand for the names in your own Traefik settings:
 
 ```yaml
@@ -135,8 +144,8 @@ home. It is easiest to do this before the setup:
 
 1. Fill in both `INNKEEPER_ORIGIN`, such as `https://inn.example`, and
    `INNKEEPER_ADMIN_ORIGIN`, such as `https://inn-admin.example`.
-2. In the compose file, take away the `#` before the line with `8081`. A proxy in a
-   container does not need this.
+2. Give a free port of this machine as `INNKEEPER_ADMIN_PORT`, such as `8081`. A
+   proxy in a container does not need this.
 3. Send all of `inn-admin.example` to port 8081, in the same way as the first name
    to 8080. For Traefik, that is a second router and a second service.
 
@@ -187,7 +196,7 @@ it. Until you name the proxy, that second limit is off. Fill in
 | Your proxy | Value |
 |---|---|
 | On the same machine | `172.16.0.0/12` |
-| In a container | The range of the proxy's network. Portainer shows it under Networks as "IPV4 IPAM Subnet" |
+| In a container | The range of the proxy's network. Arcane and Portainer show it under Networks as the subnet |
 | On another machine | That machine's address, such as `192.168.1.5` |
 
 Then start InnKeeper again. Name no more than this: whatever is in that range
@@ -230,8 +239,72 @@ runs on the machine, it must let Docker in:
 answer, which can then take minutes. Switch the thinking off in the program that
 runs the model, if it has a setting for it.
 
-**An AI program in a container** joins a network with InnKeeper, the same way as
-a [proxy in a container](#a-proxy-in-a-container).
+**An AI program in a container** needs a network with InnKeeper. Add InnKeeper's to
+the compose file of that program, under `networks:` of its service and at the end. It
+is named `innkeeper_default`, or as you gave it in `INNKEEPER_NETWORK`:
+
+```yaml
+networks:
+  innkeeper_default: { external: true }
+```
+
+### Helpers
+
+Three optional programs are in the compose file and switched off. One
+[setting](#settings) switches them on, with a comma between two:
+
+```
+COMPOSE_PROFILES=director,voices
+```
+
+| Word | What it does | Needs |
+|---|---|---|
+| `director` | [Chooses who speaks next](#the-scene-director) | 3 GB of memory, 1 GB of disk |
+| `director-vulkan` | The same on a graphics chip, in place of `director` | 3 GB of memory, 1 GB of disk |
+| `voices` | [Reads replies aloud](#voices) | 2 GB of memory, 2 GB of disk |
+| `maple` | [For the AI service Maple](#maple) | Very little |
+
+Then start the project again, with Redeploy in Arcane, and add the helper in `/admin`
+under AI services.
+
+Arcane then says "Partially running", because the small program that downloads
+something first has done its work and ended.
+
+**To switch one off,** remove its service in `/admin` first. Docker leaves a helper
+running if only its word is gone, so it takes these steps. Nothing that is stored gets
+lost:
+
+- **Arcane:** press Down, take the word away in `.env`, press Save, then Up.
+- **Portainer:** take the word away, press Update the stack, then stop the stack and
+  start it again.
+- **Dockge:** choose "Stop & Inactive", take the word away, then Deploy.
+
+The scene director and the voices each use 4 processor threads. **On a machine with
+fewer,** set `INNKEEPER_DIRECTOR_CPUS` or `INNKEEPER_VOICE_CPUS` to as many as it has,
+or Docker refuses to start them.
+
+### The scene director
+
+A small AI that only chooses, for example who speaks next. It runs on this machine.
+Once it is started, press "Look for it" in `/admin` under AI services.
+
+Use `director` or `director-vulkan`, not both: Docker refuses the second with "Address
+already in use". To change from one to the other, switch the first one off as above.
+
+On a graphics chip it needs a driver for Vulkan, which Linux has for chips by AMD and
+Intel. If there are two chips, name the other one in `INNKEEPER_DIRECTOR_CHIP`, such
+as `/dev/dri/renderD129`. What to do without internet access stands in the compose
+file.
+
+### Voices
+
+A small program that reads replies aloud, with 54 voices in English, Spanish, French,
+Hindi, Italian, Japanese, Portuguese and Chinese. It runs on this machine, on the
+processor. The first start downloads the voices, about 350 MB. After that nothing goes
+out, and nothing that is read aloud is kept or logged. Add it as "Voices on this server".
+
+People can also use a service of their own that reads aloud in OpenAI's format, or the
+voices of their device. For those, nothing has to be switched on here.
 
 ### Maple
 
@@ -239,10 +312,8 @@ Maple says that it runs its models on protected computers, where nobody can read
 along. It works only through a small program of its own, which locks the text before
 it leaves. InnKeeper checks neither.
 
-**To offer it to everybody,** switch the helper on: open the compose file, find the
-note about Maple's helper, and take the `# ` away from the lines that it names.
-Start the stack, and add "Maple" in `/admin` under AI services with your key. The
-key does not belong in the compose file. What people write is readable inside the
+**To offer it to everybody,** switch the helper `maple` on, and add "Maple" with your
+key. The key does not belong in the settings. What people write is readable inside the
 helper for a moment, as with every AI that you offer. Maple's terms allow serving
 others only through its paid API, under conditions
 ([section 5.4](https://maple.ai/terms)).
@@ -252,43 +323,6 @@ others only through its paid API, under conditions
 the server, or the server's owner could read along. Enter the key in InnKeeper and
 leave it out of Maple's program: otherwise every website you visit could write with
 your account. This does not work on a phone.
-
-### Voices
-
-A small program that reads replies aloud, with 54 voices in English, Spanish, French,
-Hindi, Italian, Japanese, Portuguese and Chinese. It is optional and runs on this
-machine, on the processor. It needs Docker 28 or newer, 2 GB of free memory and 2 GB of
-disk. The first start downloads the voices, about 350 MB. After that nothing goes out,
-and nothing that is read aloud is kept or logged.
-
-To switch it on, open the compose file, find the note about the voices, and take the
-`# ` away from the lines that it names. Start the stack, and add "Voices on this
-server" in `/admin` under AI services. It uses 4 processor threads. **On a machine with
-fewer, set `INNKEEPER_VOICE_CPUS`** to as many as it has, or Docker refuses to start the
-voices. With fewer threads, people wait longer for the first words.
-
-People can also use a service of their own that reads aloud in OpenAI's format, or the
-voices of their device. For those, nothing has to be switched on here.
-
-### The scene director
-
-A small AI that only chooses, for example who speaks next. It is optional and
-runs on this machine, on the processor or on a graphics chip. It needs Docker 28
-or newer, 3 GB of free memory and 1 GB of disk. InnKeeper without it runs on older
-versions too.
-
-To switch it on, open the stack and put all of
-[compose.director.yaml](../compose.director.yaml) in the place of what is there.
-It is the same file with the scene director beside it, so your data and your
-environment variables stay. **What you changed in the file itself does not.** Carry
-those lines over, such as your proxy's network and above all
-`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How
-to use a graphics chip, and what to do without internet access, stands in the file.
-
-It uses four processor threads. If your machine has fewer, set
-`INNKEEPER_DIRECTOR_CPUS` to the number it has, or Docker refuses to start the
-director. Then start the stack, and press "Look for it" in `/admin` under AI
-services.
 
 ## Back up
 
@@ -300,7 +334,7 @@ Under Backups in `/admin`:
 2. Switch on nightly backups, and choose how many days to keep them.
 3. Copy them to another machine now and then, because a backup on the same disk is
    lost with it. You can download each one, or let another program copy the volume
-   `backups`. To have them on another disk, change that line in the compose file.
+   `backups`. To have them on another disk, give a folder there as `INNKEEPER_BACKUPS`.
 
 A backup is one file with everything in it, also the server secret that password
 sign-in depends on. What people wrote stays locked in it a second time, with keys
@@ -325,9 +359,10 @@ This works only on a server that has not been set up yet, so nothing can be
 overwritten by mistake.
 
 1. If InnKeeper still runs, stop its stack, but do not delete it.
-2. Make a new stack as in [First start](#first-start), under another name, such as
-   `innkeeper2`. Its storage is new and empty. Leave the scene director out for
-   now. A proxy in a container can reach it by the same name as before.
+2. Make a new one as in [First start](#first-start), under another name, such as
+   `innkeeper2`, with the same [settings](#settings) and one more,
+   `INNKEEPER_HELPER_RANGE=10.214`. Without it, Docker says "Pool overlaps". Its
+   storage is new and empty. As the old one is stopped, your proxy reaches the new one.
 3. Open the address. Enter the setup code, choose to bring back a backup, and give
    the file and its restore code.
 4. When all is well, delete the old stack and its volumes.
@@ -353,6 +388,8 @@ others in:
 Make a [backup](#back-up) first, because there is no way back to an older version
 without one. Then:
 
+- **Arcane:** open the project, press Redeploy, and switch on "Pull latest images
+  for this redeploy". Arcane also lists it under Updates when there is a new version.
 - **Portainer:** open the stack, choose Editor, Update the stack, and switch on
   "Re-pull image and redeploy".
 - **Dockge:** open the stack and press Update.
@@ -374,8 +411,10 @@ it again.
 | See the log | `docker compose logs innkeeper` |
 | A new way in for an admin who lost the authenticator | `docker compose exec innkeeper innkeeper admin-code` |
 
-In Portainer or Dockge, the last one is `innkeeper admin-code`, with the container's
-console set to run that in place of a shell. The image has no shell.
+The last one in Portainer: open the container's console, and set it to run
+`innkeeper admin-code` in place of a shell. The image has no shell, so Arcane's and
+Dockge's own do not open. There it needs a terminal on the machine:
+`docker exec innkeeper-innkeeper-1 innkeeper admin-code`.
 
 Never add `-v` to `docker compose down`. It deletes everything.
 
@@ -432,7 +471,8 @@ docker compose up -d
 
 ## If something does not work
 
-The container's log says what went wrong. It never holds anything people write.
+The container's log says what went wrong. It never holds anything people write. If it
+does not even start, Arcane says "failed" in a corner: press View beside it.
 
 | What you see | Why |
 |---|---|
@@ -441,6 +481,9 @@ The container's log says what went wrong. It never holds anything people write.
 | The page says that it needs https | You opened it by its number or without a proxy. Use the name your proxy has for it |
 | Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
 | `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
+| It does not start because a port is taken | Give another one as `INNKEEPER_PORT`, such as `8090`, and send your proxy there |
+| "unknown gateway mode isolated" | Docker is older than version 28. Update it. If you cannot, add the [setting](#settings) `INNKEEPER_HELPER_GATEWAY=nat`. A helper that is broken into could then reach other programs on this machine, but the scene director and the voices still not the internet. With Docker 26 and older that is always so |
+| "Pool overlaps with other one on this address space" | Another InnKeeper on this machine, or something else, uses the same addresses. Add the [setting](#settings) `INNKEEPER_HELPER_RANGE=10.214` |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
 | It starts again by itself while many people are busy | It reached its limit of 1.5 GB of memory. Give it more with `INNKEEPER_MEMORY`, such as `3g` |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |

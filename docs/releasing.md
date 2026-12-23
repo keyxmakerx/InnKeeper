@@ -11,9 +11,11 @@
    `git tag v0.1.0 COMMIT && git push origin v0.1.0`
 3. `release.yml` checks the tag, builds and tries the image on both kinds of
    processor, and publishes `ghcr.io/keyxmakerx/innkeeper` with a signature and
-   the list of what is inside.
-4. After the very first one, the owner makes the package public once: on GitHub
-   under Packages, innkeeper, Package settings, Change visibility.
+   the list of what is inside. It does the same with `innkeeper-voice`, the
+   helper that reads aloud. If one of them fails, neither is published.
+4. After the very first one, the owner makes both packages public once: on GitHub
+   under Packages, innkeeper, Package settings, Change visibility, and the same
+   for innkeeper-voice.
 
 Anyone can check that an image was built here from this code:
 

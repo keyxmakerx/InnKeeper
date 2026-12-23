@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { type Camera, toGround, toScreen, under } from "./camera";
 import { inside, type Made, type Room, type Scenery, type Spot } from "./map";
-import { batches, type Camera, cover, ears, plate, rings, shape, toGround, toScreen, under } from "./solid";
+import { batches, cover, ears, plate, rings, shape } from "./solid";
 
 const camera: Camera = { middle: { x: 2, y: -1 }, scale: 120, turn: 0.7, width: 411, height: 620 };
 

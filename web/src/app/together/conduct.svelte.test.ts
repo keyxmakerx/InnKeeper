@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { flushSync } from "svelte";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
 import { decide, makePicture, type Readers, speak } from "../ai";
 import { Playing } from "../chat/playing.svelte";
@@ -95,10 +96,12 @@ test("they wait while somebody writes, and what is asked out of character waits 
 }, 15_000);
 
 test("a wish presses the host's own buttons, and does nothing while they pause", async () => {
-  const { inn, toms, says, pause, playing } = await sit(["“Yes?” [Next: Sam]"]);
+  const { inn, tom, toms, says, pause, playing } = await sit(["“Yes?” [Next: Sam]", "“Here.” [Next: Sam]"]);
   playing.hold();
   await says("Marta?");
-  await toms.wish({ reply: inn.who.Marta });
+  const { cast } = tom.store.cast.find(({ cast }) => cast.name.startsWith("Osric"))!;
+  const osric = { reply: { character: cast.id } };
+  await toms.wish(osric);
   await pause();
   expect(inn.asked).toHaveLength(0);
   expect(playing.chosen).toBeUndefined();
@@ -112,6 +115,11 @@ test("a wish presses the host's own buttons, and does nothing while they pause",
   await pause();
   expect(inn.asked).toHaveLength(1);
   expect(playing.push).toBeUndefined();
+  // He is called by the id that Tom's screen has for him, which is not the host's.
+  expect(cast.id).not.toBe(inn.who.Osric.character);
+  await toms.wish(osric);
+  await vi.waitFor(() => expect(inn.asked).toHaveLength(2), { timeout: 4000 });
+  await vi.waitFor(() => expect(playing.story.branch.at(-1)?.from).toEqual(inn.who.Osric), { timeout: 4000 });
 });
 
 test("everybody writes once first, if the host wants it so", async () => {
@@ -204,4 +212,32 @@ test("nothing goes to an AI once somebody is in who has not agreed, also before 
   await send();
   expect(seen).toEqual([readers, readers, [], []]);
   expect(readers).toHaveLength(1);
+});
+
+test("what somebody else writes sets off an event before it is answered, once", async () => {
+  const { inn, says, isRead, playing } = await sit(["“To the roof!” [Next: Sam]", "“Higher!” [Next: Sam]"]);
+  const { story } = playing;
+  const like = [...story.pieces.values()][0]!;
+  const words = { any: ["flood"], also: [], also_rule: "all", exact_case: false, whole_words: true, patterns: false, look_back: 1 } as const;
+  const plan = { starts: [{ words }], lasts: null, outcomes: [], again: "never" };
+  const event = { ...like, id: crypto.randomUUID(), name: "High water", voice: null, spoiler: false, plan } as unknown as Piece;
+  await inn.store.saveAll([{ id: event.id, collection: "lore", parent: story.books[0]!.book.id, content: event }]);
+  await vi.waitFor(() => expect(JSON.stringify(story.books)).toContain("High water"));
+
+  await says("Tom shouts: “The flood is coming!”");
+  await isRead("To the roof!");
+  expect(inn.asked[0]).toContain("Happening now, High water");
+  await says("Tom shouts again: “The flood!”");
+  await isRead("Higher!");
+  const steps = story.branch.flatMap(({ name, events }) => events.map(({ change }) => [name, change]));
+  expect(steps).toEqual([["Tom", "started"]]);
+  expect(inn.store.arrived).toEqual([]);
+});
+
+test("what was deleted before its turn came holds up nobody", async () => {
+  const { inn, says, isRead } = await sit(["“Yes?” [Next: Sam]"]);
+  inn.store.arrived = [crypto.randomUUID()];
+  await says("Marta?");
+  await isRead("Yes?");
+  expect(inn.store.arrived).toEqual([]);
 });
