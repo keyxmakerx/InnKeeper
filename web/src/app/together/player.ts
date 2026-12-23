@@ -3,6 +3,7 @@ import { viewMap, viewMapSettings, viewPlace, viewWhereabouts } from "../../engi
 import { openRoleplay } from "../../engine/saved";
 import type { Arrived } from "../../engine/types/Arrived";
 import type { Whereabouts } from "../../engine/types/Whereabouts";
+import type { Going } from "../../protocol/Going";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -58,6 +59,8 @@ export class PlayerStore implements StoryStore {
   private items = new Map<string, Item>();
   /** What a message was made from, so that only what changed is made anew. */
   private made = new Map<string, { from: string; entry: Entry; message: SavedMessage }>();
+  /** By the message that goes there. */
+  private readonly ways = new Map<string, Going>();
   private readonly listeners = new Set<(changes: Change[]) => void>();
   private readonly stop: (() => void)[];
   private people: readonly CastRecord[] = [];
@@ -289,13 +292,19 @@ export class PlayerStore implements StoryStore {
     const entry = this.shared.get(id);
     if (!entry) {
       if (!isPerson(message.from)) return refuse();
-      return [{ kind: "message", seed: `message/${id}`, content: asWords(message, this.book.now.persona) }];
+      return [{ kind: "message", seed: `message/${id}`, content: asWords(message, this.book.now.persona, this.ways.get(id) ?? null) }];
     }
     if (entry.author !== this.shared.player || entry.state !== "open") return refuse();
     if (isDeleted(message)) return [{ kind: "message", id, content: undefined }];
     // Under a key that is no longer used, words can only be taken away.
     if (entry.vault !== this.shared.vault) return refuse();
     return [{ kind: "message", id, content: { ...(entry.content as OthersMessage), text: message.text } }];
+  }
+
+  /** Where the message goes that is about to be saved under this id. */
+  goes(id: string, way: Going | null): void {
+    this.ways.clear();
+    if (way) this.ways.set(id, way);
   }
 
   async remove(id: string): Promise<void> {
@@ -403,10 +412,9 @@ function refuse(): never {
 }
 
 /** All that leaves the browser of whoever wrote it. */
-function asWords({ text, out_of_character }: SavedMessage, { name }: Piece): OthersMessage {
+function asWords({ text, out_of_character }: SavedMessage, { name }: Piece, going: Going | null): OthersMessage {
   const reader = out_of_character?.reader;
   // A character does not answer out of character for one person alone.
   const to = reader === undefined ? null : reader === "everyone" ? reader : reader.only === "narrator" ? "narrator" : "outside";
-  // Nobody goes anywhere alone in a shared story yet.
-  return { text, out_of_character: to, going: null, picture: null, name };
+  return { text, out_of_character: to, picture: null, name, going };
 }

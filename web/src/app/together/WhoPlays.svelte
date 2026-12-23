@@ -4,6 +4,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { toast } from "../../ui/toasts.svelte";
+  import { uncovered } from "../chat/uncovered.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import type { Company } from "./company.svelte";
@@ -98,6 +99,11 @@
         label="The others see when I am here"
         hint="And when I am writing. {host}’s characters do not wait for you while this is off."
         bind:checked={() => seen, (on) => void show(on)}
+      />
+      <Switch
+        label="Always show what happens elsewhere"
+        hint="Only for you, on this device and in every story. {room.book.now.persona.name} still doesn’t know it."
+        bind:checked={uncovered.always}
       />
       <Button icon="banner" onclick={report}>Report messages</Button>
       <Button icon="leave" onclick={() => ((problem = ""), (leaving = true))}>Leave the story</Button>

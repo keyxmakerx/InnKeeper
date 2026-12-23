@@ -60,6 +60,27 @@ test("going somewhere is sent with the message, without whoever stays", async ()
   expect(inn.known()).toContain(marta);
 });
 
+test("a place with the longest name can be gone to, and the story is there", async () => {
+  const inn = await inTheInn(["Snow.\n[Next: Sam]"]);
+  const { playing, places, story } = inn;
+  const long = "The harbour of a hundred lamps ".padEnd(200, "x");
+  playing.draft = places.goTo(long, "");
+  await say(inn);
+  expect(story.branch.at(-2)!.stamp?.stamp.place).toBe(long);
+  expect(story.branch.at(-1)!.text).toBe("Snow.");
+  expect(story.stamp?.place).toBe(long);
+});
+
+test("a place whose name goes over two lines can be gone to", async () => {
+  const inn = await inTheInn(["Snow.\n[Next: Sam]"]);
+  const { playing, places, story } = inn;
+  playing.draft = places.goTo("The old\r\n mill\n", "");
+  expect(playing.draft).toBe("I go to the old mill.");
+  await say(inn);
+  expect(story.branch.at(-2)!.stamp?.stamp.place).toBe("The old mill");
+  expect(story.branch.at(-1)!.text).toBe("Snow.");
+});
+
 test("staying after all takes back only the words that came with it", async () => {
   const { places } = await inTheInn();
   expect(places.stay(places.goTo("The harbour", "Well."))).toBe("Well.");

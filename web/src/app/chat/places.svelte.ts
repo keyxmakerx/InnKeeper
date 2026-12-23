@@ -1,5 +1,6 @@
 import { joinGroups, splitGroup, unheard } from "../../engine";
 import { isSamePlace, storyMap } from "../../engine/map";
+import type { MapQuestion } from "../../engine/types/MapQuestion";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MessageStamp } from "../../protocol/MessageStamp";
 import type { Present } from "../../protocol/Present";
@@ -9,8 +10,9 @@ import type { Stamp } from "../../protocol/Stamp";
 import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
 import type { StoryMemory } from "../memory/memory.svelte";
-import { goneFrom, groupOf, groupThatHeard, isCovered, isPersona, peopleIn, withIn } from "./groups";
+import { goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, peopleIn, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
+import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
 
 /** Where the user is about to go. Sending the next message moves the scene. */
@@ -28,6 +30,10 @@ export type Passing =
   | { what: "moved"; message: string; place: string; before: Stamp }
   /** Somebody set out. Without `to` nobody here knows where. */
   | { what: "left"; who: string; to?: string }
+  /** Another person's persona went off, or somebody with them. */
+  | { what: "went"; who: string }
+  /** Another person's persona did not come along. */
+  | { what: "stayed"; who: string }
   | { what: "came"; who: string; message: string }
   /** Another group is at the same place, and all are together from now on. */
   | { what: "met"; people: readonly string[]; message: string }
@@ -64,11 +70,22 @@ interface Options {
 
 const plain = (name: string) =>
   name.trim().toLowerCase().replace(/^(the|an?)\s+/, "").replace(/\s+/g, " ");
-const same = (one: string, two: string) => plain(one) === plain(two);
+/** Whether two names say the same place, as far as the words go. */
+export const isSameName = (one: string, two: string) => plain(one) === plain(two);
 
 /** The name of a place inside a sentence: "the harbour" and not "The harbour". */
 export const placeInWords = (name: string): string =>
   name.replace(/^(The|An?) /, (article) => article.toLowerCase());
+
+/** The message box with the way to a place at its end. */
+export function withWay(place: string, draft: string): { words: string; text: string } {
+  const words = `I go to ${placeInWords(place)}.`;
+  return { words, text: draft.trim() ? `${draft.trimEnd()}\n\n${words}` : words };
+}
+
+/** The message box without it. What was written beside it stays. */
+export const withoutWay = (draft: string, words: string): string =>
+  draft.endsWith(words) ? draft.slice(0, -words.length).trimEnd() : draft;
 
 /** "Mara, Tom and Wren" */
 export const inOneLine = (names: readonly string[]): string =>
@@ -122,11 +139,12 @@ export class StoryPlaces {
   }
 
   /** Gives the message box as it is with the way there in it. */
-  goTo(place: string, draft: string): string {
-    const typed = this.withoutWords(draft);
-    const words = `I go to ${placeInWords(place)}.`;
+  goTo(name: string, draft: string): string {
+    // An imported one can go over two lines, which a stamp cannot.
+    const place = name.replace(/\s*[\r\n]\s*/g, " ").trim();
+    const { words, text } = withWay(place, this.withoutWords(draft));
     this.going = { place, words, stays: [] };
-    return typed.trim() ? `${typed.trimEnd()}\n\n${words}` : words;
+    return text;
   }
 
   take(who: string, comes: boolean): void {
@@ -145,9 +163,7 @@ export class StoryPlaces {
 
   private withoutWords(draft: string): string {
     const { going } = this;
-    return going && draft.endsWith(going.words)
-      ? draft.slice(0, -going.words.length).trimEnd()
-      : draft;
+    return going ? withoutWay(draft, going.words) : draft;
   }
 
   /** What a message that goes there carries, and who is still in the scene. */
@@ -173,6 +189,13 @@ export class StoryPlaces {
     this.tellSplit();
   }
 
+  /** Another person has taken these somewhere else, without whom the user plays. */
+  went(who: readonly string[]): void {
+    const others = this.news.filter((one) => !("who" in one) || !who.includes(one.who));
+    this.news = [...others, ...who.map((one) => ({ what: "went" as const, who: one }))];
+    this.tellSplit();
+  }
+
   /** Says once that there are two places now, because it costs more. */
   private tellSplit(): void {
     if (this.hasSplit || !this.story.saved?.elsewhere.length) return;
@@ -185,24 +208,8 @@ export class StoryPlaces {
    * others. Without it the group would go by what holds somewhere else.
    */
   stampFor(group: string | null): MessageStamp | null {
-    const { story } = this;
-    const { saved, branch: all } = story;
-    if (!saved) return null;
-    if (saved.elsewhere.length === 0) {
-      // Others can have gone somewhere without whom the user plays.
-      const newest = all.findLast(({ stamp }) => stamp);
-      const isPast = newest !== undefined && isCovered(saved)(newest);
-      return isPast && story.stamp ? { stamp: story.stamp, by_hand: false } : null;
-    }
-    const newest = story.moment(story.branch.at(-1)?.id ?? null, undefined, group);
-    if (!newest) return null;
-    const { branch } = newest;
-    const last = branch.findLast(({ hidden }) => !hidden);
-    const here = peopleIn(saved, group);
-    const heard = !last || last.present === "unknown" ? [] : last.present.known;
-    const areTheSame = heard.length === here.length && here.every((one) => heard.includes(one));
-    const stamp = areTheSame ? undefined : story.stampIn(group);
-    return stamp ? { stamp, by_hand: false } : null;
+    const { saved, branch } = this.story;
+    return saved ? stampFor(saved, branch, group) : null;
   }
 
   // Following the story
@@ -238,7 +245,7 @@ export class StoryPlaces {
         ? story.stampIn(group, message.after)
         : earlier.findLast(({ stamp }) => stamp)?.stamp?.stamp;
     const place = message.stamp?.stamp.place;
-    const isElsewhere = !!place && !same(place, before?.place ?? "");
+    const isElsewhere = !!place && !isSameName(place, before?.place ?? "");
     const others = new Set(saved.elsewhere.flatMap(({ people }) => people));
     const absent = saved.cast.filter(
       (one) => one.place !== "stage" && !others.has(one.piece) && !isPersona(saved, one.piece),
@@ -286,14 +293,8 @@ export class StoryPlaces {
     if (!saved || !question) return;
     const at = question.messages.findIndex(({ id }) => id === message.id);
     const asked = { ...question, persona, messages: question.messages.slice(0, at + 1) };
-    const all = [null, ...saved.elsewhere.map(({ id }) => id)];
     const place = message.stamp?.stamp.place ?? "";
-    const other = all.find((one) => {
-      if (one === group) return false;
-      // Nobody is told the answer before they meet.
-      const other = peopleIn(saved, one).find((id) => isPersona(saved, id));
-      return other !== undefined && isSamePlace(asked, other);
-    });
+    const other = this.whoIsAt(asked, group);
     if (other === undefined) return;
     const people = peopleIn(saved, group === null ? other : group);
     const time = story.stampIn(other)?.time;
@@ -306,7 +307,8 @@ export class StoryPlaces {
     if (!(await story.trySave(arriving, (now) => joinGroups(now, other, group)))) return;
     joined?.();
     if (group === null || other === null) {
-      this.news = [...this.news, { what: "met", people, message: message.id }];
+      const others = this.news.filter((one) => one.what !== "went" || !people.includes(one.who));
+      this.news = [...others, { what: "met", people, message: message.id }];
     }
   }
 
@@ -321,7 +323,7 @@ export class StoryPlaces {
       const isGone = at >= 0 && !branch.slice(at + 1).some(({ from }) => speakerId(from) === who);
       const group = groupOf(saved, who);
       if (!isGone || isPersona(saved, who) || !peopleIn(saved, group).includes(who)) return [];
-      if (same(to, story.stampIn(group)?.place ?? "")) return [];
+      if (isSameName(to, story.stampIn(group)?.place ?? "")) return [];
       // Where to is told only if whom the user plays was there to hear it.
       const { present } = branch[at]!;
       const heard = present === "unknown" || present.known.includes(saved.playing);
@@ -342,6 +344,14 @@ export class StoryPlaces {
 
   private drop(...gone: readonly Passing[]): void {
     this.news = this.news.filter((one) => !gone.includes(one));
+  }
+
+  /** Where another person's persona is, that person says. */
+  canUndo(one: Passing): one is Extract<Passing, { what: "left" | "came" | "met" }> {
+    const { saved } = this.story;
+    if (!saved) return false;
+    if (one.what === "met") return !one.people.some((id) => isPlayers(saved, id));
+    return one.what === "left" || one.what === "came";
   }
 
   /** They have not left, or not come. */
@@ -405,7 +415,35 @@ export class StoryPlaces {
   /** They did not come along, so they have heard nothing of what was said there,
    * and remember nothing of it. */
   async leaveBehind(one: Extract<Passing, { what: "moved" }>, who: readonly string[]): Promise<void> {
-    const since = this.since(one.message).filter(({ present }) => {
+    const isOut = who.includes(this.story.saved?.playing ?? "");
+    if (!(await this.behind(one.message, who, null))) return;
+    // The story has not moved for whoever stays.
+    if (isOut) this.news = this.news.filter((other) => !("message" in other) || other.message !== one.message);
+    this.tellSplit();
+  }
+
+  /** Another person's persona did not go along with this message after all. Nothing
+   * happens if they have written since, or were not taken along with it. */
+  async stays(message: string, who: string): Promise<void> {
+    const { story } = this;
+    const { saved } = story;
+    const moved = story.find(message);
+    if (!saved?.may_split || !moved || moved.present === "unknown" || !moved.present.known.includes(who)) return;
+    const since = this.since(message);
+    if (since.length === 0 || since.some(({ from }) => speakerId(from) === who)) return;
+    const group = groupOf(saved, who);
+    const place = moved.stamp?.stamp.place;
+    const before = story.stampIn(group, moved.after)?.place;
+    if (!place || (before && isSameName(place, before))) return;
+    if (!(await this.behind(message, [who], group))) return;
+    if (group === null) this.news = [...this.news, { what: "stayed", who }];
+    this.tellSplit();
+    await this.beside(who);
+  }
+
+  /** Takes these out of all that was said in their group since a message. */
+  private async behind(message: string, who: readonly string[], group: string | null): Promise<boolean> {
+    const since = this.since(message).filter(({ present }) => {
       return present !== "unknown" && who.some((id) => present.known.includes(id));
     });
     const messages = () =>
@@ -417,15 +455,38 @@ export class StoryPlaces {
     const isOut = who.includes(this.story.saved?.playing ?? "");
     this.known = undefined;
     const isSaved = await this.story.trySave(messages, (now) =>
-      parted(now, null, isOut ? peopleIn(now, null).filter((id) => !who.includes(id)) : who, id),
+      parted(now, group, isOut ? peopleIn(now, group).filter((id) => !who.includes(id)) : who, id),
     );
-    if (!isSaved) return;
-    // The story has not moved for whoever stays.
-    if (isOut) this.news = this.news.filter((other) => !("message" in other) || other.message !== one.message);
-    this.tellSplit();
+    if (!isSaved) return false;
     const ids = since.map(({ id }) => id);
     const { memory } = this.options;
     await Promise.all(who.map((one) => memory.act({ type: "unheard", who: one, messages: ids })));
+    return true;
+  }
+
+  /** Whoever stays where others are who stayed before is with them. */
+  private async beside(persona: string): Promise<void> {
+    const { story } = this;
+    const { saved } = story;
+    const question = this.map.question();
+    if (!saved || !question) return;
+    const group = groupOf(saved, persona);
+    const other = this.whoIsAt({ ...question, persona }, group);
+    if (other === undefined) return;
+    const joined = this.options.meeting?.(group, other);
+    if (await story.trySave([], (now) => joinGroups(now, other, group))) joined?.();
+  }
+
+  /** Another group at the place of the persona that the question is about. */
+  private whoIsAt(question: MapQuestion, group: string | null): string | null | undefined {
+    const { saved } = this.story;
+    if (!saved) return undefined;
+    return [null, ...saved.elsewhere.map(({ id }) => id)].find((one) => {
+      if (one === group) return false;
+      // Nobody is told the answer before they meet.
+      const other = peopleIn(saved, one).find((id) => isPersona(saved, id));
+      return other !== undefined && isSamePlace(question, other);
+    });
   }
 
   private since(message: string): readonly SavedMessage[] {

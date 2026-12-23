@@ -8,6 +8,7 @@
   import Compose from "../../ui/Compose.svelte";
   import Covered from "../../ui/Covered.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import GoingTo from "../../ui/GoingTo.svelte";
   import HereNow from "../../ui/HereNow.svelte";
   import IconButton from "../../ui/IconButton.svelte";
   import Message from "../../ui/Message.svelte";
@@ -20,10 +21,12 @@
   import StoryNote from "../../ui/StoryNote.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
+  import { inSteps, isCovered } from "../chat/groups";
   import { nudges } from "../chat/nudges";
   import { placeInWords } from "../chat/places.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
+  import { uncovered } from "../chat/uncovered.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
   import AloudNote from "../aloud/AloudNote.svelte";
   import ReadAloud from "../aloud/ReadAloud.svelte";
@@ -38,6 +41,7 @@
   import type { PlayerRoom } from "./room.svelte";
   import StoryMap from "../map/Map.svelte";
   import type { OpenVault } from "../vault";
+  import { Trip } from "./trip.svelte";
   import { PlayersMap } from "./walk.svelte";
   import type { Wish } from "./table.svelte";
   import WhoPlays from "./WhoPlays.svelte";
@@ -60,6 +64,7 @@
   const story = new Story(records, store.id);
   const pictures = new Pictures(records);
   const company = new Company(untrack(() => room));
+  const trip = new Trip(story);
   const others = new PlayersMap(store);
   // Nobody here has said yes to a service of this person's own, so only the device itself reads.
   const aloud = untrack(
@@ -68,7 +73,8 @@
         records: data,
         models: () => ({ speakers: [] }),
         tale: () => {
-          const find = (id: string) => story.branch.find((line) => line.id === id);
+          // What is covered is not read aloud either.
+          const find = (id: string) => story.branch.find((line) => line.id === id && !isHidden(line));
           const { cast = [], personas = [] } = story.saved ?? {};
           const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
           const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
@@ -101,8 +107,9 @@
   let everybody = $state(false);
   let deleting = $state.raw<SavedMessage>();
   let sending = $state(false);
-  /** Covered messages that this person has opened. They are covered again next time. */
-  let uncovered = $state.raw<ReadonlySet<string>>(new Set());
+  /** The covered steps that this person has opened, by their first message. They are
+   * covered again next time. */
+  let openedSteps = $state.raw<ReadonlySet<string>>(new Set());
 
   const saved = $derived(story.saved);
   const isOver = $derived(table.waiting === "ended");
@@ -130,24 +137,22 @@
     const its = shown(line.from);
     return line.name && typeof line.from === "object" ? { ...its, name: line.name } : its;
   };
-  /** Whether it happened without whom this person plays. */
-  const isCovered = (line: SavedMessage) =>
-    !line.out_of_character && !isMine(line) && line.present !== "unknown" && !line.present.known.includes(saved?.playing ?? "");
-  function cover(id: string, open: boolean) {
-    const next = new Set(uncovered);
-    if (open) next.add(id);
-    else next.delete(id);
-    if (!open && aloud.now === id) aloud.stop();
-    uncovered = next;
+  /** What happened without whom this person plays is covered, and in a row it is one. */
+  const isElsewhere = $derived(saved && !uncovered.always ? isCovered(saved) : () => false);
+  const steps = (all: readonly SavedMessage[]) => inSteps(all, isElsewhere);
+  function uncover(id: string, open: boolean) {
+    const others = [...openedSteps].filter((one) => one !== id);
+    openedSteps = new Set(open ? [...others, id] : others);
   }
 
   /** Goes to a message. On stage, unless it is not part of what is played. */
   function show({ id, out_of_character }: SavedMessage) {
     active = id;
     // At the newest it stays there while the story goes on.
-    where = id === beats.at(-1)?.id ? undefined : id;
+    where = beats.at(-1)?.lines.some((line) => line.id === id) ? undefined : id;
     reading ||= out_of_character !== null;
-    spot = reading ? { key: id } : undefined;
+    const its = steps(lines).find((one) => one.lines.some((line) => line.id === id));
+    spot = reading ? { key: its?.id ?? id } : undefined;
   }
 
   const cast = $derived(story.stage.map((piece) => shown({ character: piece })));
@@ -155,22 +160,33 @@
 
   const lines = $derived(story.branch.filter((line) => !isDeleted(line)));
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
-  const beats = $derived(lines.filter((line, index) => !line.out_of_character || index > told));
+  const beats = $derived(steps(lines.filter((line, index) => !line.out_of_character || index > told)));
   const at = $derived.by(() => {
-    const found = where ? beats.findIndex((line) => line.id === where) : -1;
+    const found = where ? beats.findIndex(({ lines }) => lines.some(({ id }) => id === where)) : -1;
     return found < 0 ? beats.length - 1 : found;
   });
-  const beat = $derived(beats[at]);
-  const isHidden = $derived(!!beat && isCovered(beat) && !uncovered.has(beat.id));
+  const step = $derived(beats[at]);
+  const beat = $derived(step && !step.covered ? step.lines[0] : undefined);
   const lit = $derived.by(() => {
-    const line = reading ? lines.at(-1) : beat;
-    return line && !isMine(line) && !(isCovered(line) && !uncovered.has(line.id)) ? speakerId(line.from) : undefined;
+    const last = reading ? steps(lines.slice(-1))[0] : step;
+    const line = last?.covered ? undefined : last?.lines[0];
+    return line && !isMine(line) ? speakerId(line.from) : undefined;
   });
   $effect(() => {
     if (story.state !== "open") return;
     const last = story.branch.at(-1);
-    untrack(() => aloud.came(last, isCovered));
+    const isOut = isElsewhere;
+    untrack(() => aloud.came(last, isOut));
   });
+  const openedLines = $derived(
+    new Set(
+      steps(lines)
+        .filter(({ id }) => openedSteps.has(id))
+        .flatMap((one) => one.lines.map(({ id }) => id)),
+    ),
+  );
+  /** Whether a message is covered on the screen right now. */
+  const isHidden = (line: SavedMessage) => isElsewhere(line) && !openedLines.has(line.id);
   const troublesAfter = (id: string | null) => table.troubles.filter(({ after }) => after === id);
 
   const readers = $derived([
@@ -192,13 +208,21 @@
       text: marked ?? typed.trim(),
       out_of_character: aside || marked !== undefined ? { reader: only, standing: false } : null,
     });
+    // Nobody goes anywhere by what is said about the story.
+    store.goes(message.id, message.out_of_character ? null : trip.way);
     const isSaved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
     if (isSaved) {
+      if (!message.out_of_character) trip.sent();
       draft = draft.startsWith(typed) ? draft.slice(typed.length) : draft;
       where = undefined;
       table.stopTyping();
     }
     sending = false;
+  }
+  function stayHere(message: string) {
+    if (table.waiting === "host away") return toast(`${company.host} is away. Try again when they are back.`);
+    trip.refuse(message);
+    void wish({ stay: message }, `${company.self.name} stays where they were`);
   }
   async function wish(what: Wish, said: string) {
     if (table.waiting === "host away") return toast(`${company.host} is away. The characters answer when they are back.`);
@@ -254,9 +278,22 @@
     <StoryNote text={one.what === "unreadable" && one.name ? wroteWhat(one.name) : MISSING[one.what]} />
   {/each}
 {/snippet}
+{#snippet passed()}
+  {#each trip.news as { who, what } (who)}
+    <StoryNote text="{story.nameOf({ character: who })} {what === 'left' ? 'leaves' : 'is here'}." />
+  {/each}
+  {#if trip.taken}
+    {const { message, place } = $derived(trip.taken)}
+    <StoryNote
+      text="You went along to {placeInWords(place)}."
+      action={mayWrite ? { label: "Stay here", onclick: () => stayHere(message) } : undefined}
+    />
+  {/if}
+{/snippet}
 {#snippet after()}
   <AloudNote {aloud} />
-  {#if beat}{@render notes(beat.id)}{/if}
+  {#if step}{@render notes(step.lines.at(-1)!.id)}{/if}
+  {#if at === beats.length - 1}{@render passed()}{/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
 
@@ -267,6 +304,14 @@
     </HereNow>
   {:else}
     <NowLine {company} owed={told >= 0 && isPerson(lines[told]!.from)} />
+    {#if trip.going && !aside}
+      <GoingTo
+        place={placeInWords(trip.going.place)}
+        people={trip.company.map(({ id, comes }) => ({ ...shown({ character: id }), comes }))}
+        onchange={(who, comes) => (trip.maySplit ? trip.take(who, comes) : toast(`${company.host} keeps the group together in this story.`))}
+        onstay={() => (draft = trip.stay(draft))}
+      />
+    {/if}
     {#if mayWrite || draft.trim()}
       <Compose
         bind:text={draft}
@@ -287,6 +332,16 @@
       />
     {/if}
   {/if}
+{/snippet}
+
+{#snippet elsewhere(id: string, inside: readonly SavedMessage[])}
+  <Covered
+    persona={company.self.name}
+    count={inside.length}
+    bind:open={() => openedSteps.has(id), (open) => uncover(id, open)}
+  >
+    {#each inside as line (line.id)}{@render message(line)}{/each}
+  </Covered>
 {/snippet}
 
 {#snippet message(line: SavedMessage)}
@@ -321,9 +376,8 @@
     {others}
     back={address.seat(place)}
     ongo={mayWrite
-      ? (to) => {
-          const words = `I go to ${placeInWords(to)}.`;
-          draft = draft.trim() ? `${draft.trimEnd()}\n\n${words}` : words;
+      ? (name, to) => {
+          draft = trip.goTo(name, to, draft);
           location.hash = address.seat(place);
         }
       : undefined}
@@ -344,27 +398,29 @@
       {lit}
       oncall={call}
       onbring={() => (everybody = true)}
-      onscene={() => (reading = false)}
+      onscene={() => {
+        reading = false;
+        spot = undefined;
+      }}
       {write}
     >
-      <StoryLog items={lines} key={(line) => line.id} at={spot}>
+      <StoryLog items={steps(lines)} key={({ id }) => id} at={spot}>
         {#snippet top()}
           {#if saved.sections.length}
             {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
           {/if}
           {@render notes(null)}
         {/snippet}
-        {#snippet row(line)}
-          {#if isCovered(line)}
-            <Covered persona={company.self.name} bind:open={() => uncovered.has(line.id), (open) => cover(line.id, open)}>
-              {@render message(line)}
-            </Covered>
-          {:else}{@render message(line)}{/if}
-          {#if line.id !== lines.at(-1)?.id}{@render notes(line.id)}{/if}
+        {#snippet row({ id, lines: inside, covered })}
+          {#if covered}{@render elsewhere(id, inside)}{:else}{@render message(inside[0])}{/if}
+          {#each inside as line (line.id)}
+            {#if line.id !== lines.at(-1)?.id}{@render notes(line.id)}{/if}
+          {/each}
         {/snippet}
         {#snippet end()}
           <div role="status">
             {@render notes(lines.at(-1)?.id ?? null)}
+            {@render passed()}
             {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
           </div>
         {/snippet}
@@ -383,13 +439,17 @@
       onmore={() => (everybody = true)}
       {write}
     >
-      {#if beat && isHidden}
+      {#if step?.covered}
         <div class="cover">
-          <Covered persona={company.self.name} bind:open={() => false, (open) => cover(beat.id, open)}>{""}</Covered>
-          <div class="steps">
-            <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
-            <span>{at + 1} of {beats.length}</span>
-            <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 2] && beats[at + 1]!.id)} />
+          {@render elsewhere(step.id, step.lines)}
+          <div class="below">
+            <div class="steps">
+              <Button small icon="list" onclick={() => (reading = true)}>Read back</Button>
+              <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
+              <span>{at + 1} of {beats.length}</span>
+              <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 2] && beats[at + 1]!.id)} />
+            </div>
+            {@render after()}
           </div>
         </div>
       {:else if beat}
@@ -439,9 +499,9 @@
   <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />
 {/snippet}
 
-<WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isCovered(line) && !uncovered.has(id))} bind:open={who} />
+<WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isHidden(line))} bind:open={who} />
 <VoicesPage {aloud} shared="guest" />
-<SearchStory data={records} {story} bind:open={searching} onshow={show} covered={(line) => isCovered(line) && !uncovered.has(line.id)} />
+<SearchStory data={records} {story} bind:open={searching} onshow={show} covered={isHidden} />
 <Dialog title="Ledger" bind:open={keeping}>
   {#if keeping}<LedgerSeen {story} face={(id) => (id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id }))} />{/if}
 </Dialog>
@@ -482,22 +542,22 @@
     padding: 30px 20px;
   }
   .cover {
+    display: grid;
+    gap: 10px;
     width: min(820px, 100% - 44px);
-    max-height: 46dvh;
-    margin: 0 auto;
+    max-height: 60dvh;
+    margin: 0 auto 8px;
     overflow-y: auto;
+  }
+  .below {
+    padding: 6px 14px;
+    border-radius: 10px;
+    background: var(--glass);
   }
   .steps {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: fit-content;
-    margin: 6px auto 0;
-    padding: 0 6px;
-    border-radius: 6px;
-    background: var(--glass);
-    font-size: 14px;
+    gap: 6px;
   }
   .all {
     display: flex;

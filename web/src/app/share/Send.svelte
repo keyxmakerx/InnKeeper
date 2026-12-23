@@ -21,6 +21,7 @@
   import { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
   import { saveAge } from "../chat/change";
+  import { isCovered } from "../chat/groups";
   import { ApiError } from "../data";
   import { address, type Shareable } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -107,9 +108,14 @@
     if (story) {
       its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
       // As many as the copy would hold: not the hidden ones, and nothing said out of character.
-      const told = all.messages.filter((one) => !one.hidden && one.out_of_character === null).length;
-      if (told) {
-        its.push({ text: count(told, "message so far", "messages so far"), on: messages });
+      const told = all.messages.filter((one) => !one.hidden && one.out_of_character === null);
+      if (told.length) {
+        its.push({ text: count(told.length, "message so far", "messages so far"), on: messages });
+        // They are covered while playing, and it is easy to forget that they are there.
+        const covered = told.filter(isCovered(story)).length;
+        if (covered) {
+          its.push({ text: `${covered} of them happened while your character was elsewhere`, on: messages });
+        }
         const { others, played } = writtenAs(all);
         const as = (all: string[]) => new Intl.ListFormat("en").format(all);
         if (others.length) {

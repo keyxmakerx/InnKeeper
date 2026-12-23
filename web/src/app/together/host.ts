@@ -1,29 +1,34 @@
-import { castOf, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
+import { castOf, metIn, sharedMessages, sharedStory, splitGroup, takeGoing, takeMessage, takePersona } from "../../engine";
 import { messagesHere } from "../../engine/own";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
 import type { Same } from "../../engine/types/Same";
 import type { StoryBook } from "../../engine/types/StoryBook";
+import type { Going } from "../../protocol/Going";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
+import type { MessageStamp } from "../../protocol/MessageStamp";
+import type { PlayerMessage } from "../../protocol/PlayerMessage";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
-import { withMeanwhile } from "../chat/personas";
+import { groupOf, peopleIn } from "../chat/groups";
+import { meanwhileOf, withMeanwhile } from "../chat/personas";
+import { stampFor, stampIn } from "../chat/stamps";
 import { type Marked, marked } from "../characters/drafted";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
-import { inTurnFor, shareTurns } from "../chat/one-by-one";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
+import { inTurnFor, shareTurns } from "../chat/one-by-one";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { ask, type Describe, missingFor } from "./agreed.svelte";
 import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from "./album";
 import type { Bookmark, HostBook, Known, Person } from "./book";
 import { agreedFrom } from "./desk";
-import { MapsOut, type Out } from "./maps";
+import { type Going as MapsGoing, MapsOut, type Out } from "./maps";
 import type {
   CastRecord,
   HostMessage,
@@ -49,12 +54,21 @@ const AT_ONCE = 100;
 const MOST_TEXT = 1_500_000;
 /** Others may write while the host's browser does. */
 const ROUNDS = 10;
+/** A portrait that did not arrive is asked for again after this. */
+const BRING_AGAIN_MS = 60_000;
 
 export interface Unanswered {
   service: ServiceRef;
   shown: ServiceShown;
   /** Names of those who have not said yes. */
   missing: string[];
+}
+
+/** A message that somebody else has sent. */
+export interface Arrival {
+  id: string;
+  /** Who went off with it, if whom the host plays was with them and stays. */
+  left: readonly string[];
 }
 
 export interface HostOptions {
@@ -141,14 +155,19 @@ export class HostStore implements StoryStore {
   private readonly draw: Draw;
   /** Portraits that somebody brought and that are none. */
   private readonly notTaken = new Set<string>();
+  /** Those that are here and not saved yet, by their hashes. */
+  private readonly brought = new Map<string, Uint8Array>();
+  /** Those that are on their way, or are asked for again later. */
+  private readonly bringing = new Set<string>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   /** Pictures that no record names once what is under way has been written. */
   private unnamed: string[] = [];
   /** The newest messages that only the host has: a scene that nobody of the others knows
    * of, or an answer to the host alone. They can still be shared, because nothing that
    * the others have comes after them. */
   alone: readonly SavedMessage[] = [];
-  /** What came in from the others, until the playing screen has looked at what it sets off. */
-  arrived: readonly string[] = [];
+  /** What came in from the others, until the playing screen has followed it. */
+  arrived: readonly Arrival[] = [];
   private readonly listeners = new Set<() => void>();
 
   constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
@@ -169,6 +188,7 @@ export class HostStore implements StoryStore {
     this.closed = true;
     for (const stop of this.unsubscribe) stop();
     this.listeners.clear();
+    for (const timer of this.timers) clearTimeout(timer);
     this.maps.close();
     this.tree = new Tree();
   }
@@ -241,12 +261,15 @@ export class HostStore implements StoryStore {
     this.arrived = this.arrived.slice(1);
   }
 
-  /** Nobody can follow what was deleted before its turn came. What is still being saved
-   * stays. True if it is gone. */
+  /** Nobody can follow what was deleted before its turn came, or belongs to another
+   * version of the story by now. What the screen only has not shown yet stays. True if
+   * it is gone. */
   forget(id: string): Promise<boolean> {
     return this.inTurn(async () => {
-      if (await this.data.get(id)) return false;
-      this.arrived = this.arrived.filter((one) => one !== id);
+      const story = await this.story();
+      await this.load();
+      if (this.tree.branch(story?.newest ?? null).messages.some((one) => one.id === id)) return false;
+      this.arrived = this.arrived.filter((one) => one.id !== id);
       return true;
     });
   }
@@ -310,7 +333,7 @@ export class HostStore implements StoryStore {
         next = { ...next, personas: [...next.personas, { id, kind: "player" }] };
       }
       const member = next.cast.find(({ piece }) => piece === id);
-      if (gone && member?.place === "stage") next = withMeanwhile(next, id, "leaves");
+      if (gone && meanwhileOf(next, id) !== "leaves") next = withMeanwhile(next, id, "leaves");
       else if (!gone && (!member || !member.muted)) next = withMeanwhile(next, id, "stands_by");
     }
     // Nobody plays somebody else's persona.
@@ -439,6 +462,12 @@ export class HostStore implements StoryStore {
     // Nobody but themselves says who somebody else's persona is.
     const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, messages)];
     return { roleplay, pieces: new Map([...pieces, ...theirs]), books, same, unknown };
+  }
+
+  /** Whether something that the host has changed here does not open, and they have not
+   * said to go on without it. */
+  private isUnsure({ unknown }: Given): boolean {
+    return unknown.some((id) => !this.passed.has(id));
   }
 
   /** The host has seen that changes in the story do not open, and goes on without these. */
@@ -633,14 +662,20 @@ export class HostStore implements StoryStore {
   }
 
   /** Saves the picture on somebody's persona among the host's own, with the record of
-   * this shared story. */
+   * this shared story. Until it is here the one from before stays, because everybody's
+   * messages wait for this. */
   private async takePortrait(shown: Shown | null, { portrait }: Person): Promise<Person["portrait"]> {
     if (shown && shown.hash === portrait?.hash) return portrait;
     let next: Person["portrait"] = null;
     if (shown && !this.notTaken.has(shown.hash)) {
+      const picture = this.brought.get(shown.hash);
+      if (!picture) {
+        void this.bring(shown);
+        return portrait;
+      }
       try {
-        const picture = await this.draw(await this.shared.getPicture(shown, undefined));
         next = { hash: shown.hash, own: await this.data.savePicture(this.book.id, picture) };
+        this.brought.delete(shown.hash);
       } catch (error) {
         if (!isNoPicture(error)) throw error;
         this.notTaken.add(shown.hash);
@@ -650,11 +685,52 @@ export class HostStore implements StoryStore {
     return next;
   }
 
+  /** Gets a portrait while the story goes on. Without a connection it tries again later. */
+  private async bring(shown: Shown): Promise<void> {
+    const { hash } = shown;
+    if (this.bringing.has(hash)) return;
+    this.bringing.add(hash);
+    let wait = 0;
+    try {
+      this.brought.set(hash, await this.draw(await this.shared.getPicture(shown, undefined)));
+    } catch (error) {
+      if (isNoPicture(error)) this.notTaken.add(hash);
+      else wait = BRING_AGAIN_MS;
+    }
+    if (this.closed) return;
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.bringing.delete(hash);
+      this.kick();
+    }, wait);
+    this.timers.add(timer);
+  }
+
+  /** All that is new, or nothing: what could not be saved is taken in again. */
   private async takeMessages(): Promise<void> {
+    const before = this.arrived;
+    let taken: string | null;
+    try {
+      taken = await this.takeNew();
+    } catch (error) {
+      // What came in is in the tree and nowhere else, and would count as saved.
+      this.loaded = false;
+      const known = new Set(before);
+      this.arrived = this.arrived.filter((one) => known.has(one));
+      throw error;
+    }
+    if (taken !== this.book.now.taken) await this.book.change((now) => ({ ...now, taken }));
+  }
+
+  /** The newest from somebody else that has been looked at. */
+  private async takeNew(): Promise<string | null> {
     const { book, shared, data } = this;
     const { chat } = book.now;
-    const story = await this.story();
-    if (!story) return;
+    const before = await this.story();
+    let { taken } = book.now;
+    if (!before) return taken;
+    /** How the story stands, with who has gone where. */
+    let story = before;
     await this.load();
     const { tree } = this;
     const changed = new Map<string, SavedMessage>();
@@ -663,9 +739,7 @@ export class HostStore implements StoryStore {
       changed.set(message.id, message);
     };
     let { newest } = story;
-    let { taken } = book.now;
-    const fresh: string[] = [];
-
+    const fresh: Arrival[] = [];
     const entries = shared.messages();
     const places = new Map(entries.map(({ id }, at) => [id, at]));
     let last = places.get(taken ?? "") ?? -1;
@@ -699,16 +773,31 @@ export class HostStore implements StoryStore {
       }
       const moved = next ? [...tree.versions(next)] : [];
       const arrived = { id, after: after?.id ?? null, written: Date.now() };
-      const present = { known: [...new Set([story.playing, ...onStage(story)])] };
+      const persona = person.persona.id;
+      const group = groupOf(story, persona);
+      const words = wordsOf(entry.content);
+      let message: SavedMessage;
       try {
-        put(takeMessage(wordsOf(entry.content), person.persona.id, person.persona.name, arrived, present));
+        message = takeMessage(words, persona, person.persona.name, arrived, { known: peopleIn(story, group) });
       } catch (error) {
         if (!isAboutContent(error)) throw error;
         continue;
       }
+      // What goes wrong from here on is not about their words, so they are not passed over.
+      const earlier = tree.branch(arrived.after).messages;
+      const trip = message.out_of_character ? undefined : await this.goes(goingIn(words), person, story, earlier);
+      if (trip) {
+        const { stamp, people } = trip;
+        const isWithout = group === null && !people.includes(story.playing);
+        fresh.push({ id, left: isWithout ? people : [] });
+        story = splitGroup(story, people, id);
+        put({ ...message, present: { known: people }, stamp });
+      } else {
+        fresh.push({ id, left: [] });
+        put({ ...message, stamp: message.out_of_character ? null : stampFor(story, earlier, group) });
+      }
       if (next) for (const one of moved) put({ ...one, after: id });
       else newest = id;
-      fresh.push(id);
     }
 
     const drafts: Draft[] = [...changed.values()].map((message) => ({
@@ -717,13 +806,44 @@ export class HostStore implements StoryStore {
       parent: chat,
       content: plain(message),
     }));
-    if (newest !== story.newest) {
+    if (newest !== story.newest || story !== before) {
       drafts.push({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...story, newest })) });
     }
     // First, or the screen shows it and has it answered before it is followed.
     this.arrived = [...this.arrived, ...fresh];
     if (drafts.length > 0) await data.saveAll(drafts);
-    if (taken !== book.now.taken) await book.change((now) => ({ ...now, taken }));
+    return taken;
+  }
+
+  /**
+   * Where somebody's message goes, and with whom. Undefined if it goes nowhere, or if
+   * anything of that does not fit, and their browser is not told which. A name that they
+   * type goes as they wrote it. If the host has such a place, their map then marks it as
+   * hidden, as when somebody says the name, and holds nothing else about it.
+   */
+  private async goes(
+    going: Going | null,
+    { persona, since }: Person,
+    story: SavedRoleplay,
+    messages: readonly SavedMessage[],
+  ): Promise<{ stamp: MessageStamp; people: string[] } | undefined> {
+    if (!going || !persona || !story.map.on) return undefined;
+    const { shared, book } = this;
+    const given = await this.asGiven(story);
+    // The name would be that of the original, and it may be another one here on purpose.
+    if (this.isUnsure(given) && this.shared.state === ("open" satisfies TogetherState)) throw new NotYet("unsure");
+    const with_key = await this.mapsFor(given, messages, messagesHere([...messages], [...given.same]));
+    // Only what they have been sent can be on their map.
+    const key = shared.ageOf(shared.ageOf(since) < 0 ? shared.vault : since);
+    const known = "place" in going.to ? await this.maps.knownTo(persona.id, with_key(key)) : {};
+    const went = takeGoing(going, persona.id, given.roleplay, known, await this.idsOf(given.roleplay, book.now.known));
+    if (!went) return undefined;
+    const group = groupOf(story, persona.id);
+    const time = stampIn(story, messages, group)?.time ?? "";
+    // Whoever turned out to be another is in the records as themselves.
+    const is = asSame(given.same);
+    const people = peopleIn(story, group).filter((one) => went.people.includes(is(one)));
+    return { stamp: { stamp: { time, place: went.place }, by_hand: true }, people };
   }
 
   private isFromOthers({ from }: SavedMessage): boolean {
@@ -765,6 +885,17 @@ export class HostStore implements StoryStore {
   /** What a message is called in the shared story. */
   private async nameOf(message: SavedMessage): Promise<string> {
     return this.isFromOthers(message) ? (this.given.get(message.id) ?? "") : this.nameFor(`message/${message.id}`);
+  }
+
+  /** The host's own id of a message on screen, by the one that the others know. */
+  async ownIdOf(shared: string): Promise<string | undefined> {
+    const story = await this.story();
+    if (!story) return undefined;
+    await this.load();
+    for (const message of this.tree.branch(story.newest).messages.toReversed()) {
+      if ((await this.nameOf(message)) === shared) return message.id;
+    }
+    return undefined;
   }
 
   private async nameFor(own: string): Promise<string> {
@@ -900,7 +1031,7 @@ export class HostStore implements StoryStore {
     if (!whole) return [];
     const given = await this.asGiven(story);
     // The originals may show what the host has hidden here.
-    if (given.unknown.some((id) => !this.passed.has(id))) throw new NotYet("unsure");
+    if (this.isUnsure(given)) throw new NotYet("unsure");
     if (!isSame(given.same, this.same)) {
       this.same = given.same;
       this.compared.clear();
@@ -1084,12 +1215,13 @@ export class HostStore implements StoryStore {
     await this.put(writes, "story", seed, content);
   }
 
-  /**
-   * The maps with what a persona knows of them, and the places on them. Under the key in
-   * use goes only what follows from the messages under it, or whoever came with it could
-   * read there what was told before. Whoever has an older key gets the rest alone.
-   */
-  private async putMaps(given: Given, messages: readonly SavedMessage[], told: readonly SavedMessage[], writes: Write[]): Promise<void> {
+  /** What the maps are worked out from, for whoever has the keys from this one on.
+   * `told` are the messages with everybody as they turned out. */
+  private async mapsFor(
+    given: Given,
+    messages: readonly SavedMessage[],
+    told: readonly SavedMessage[],
+  ): Promise<(key: number) => MapsGoing> {
     const { shared, book } = this;
     const { roleplay: story, books, same } = given;
     const { known, people } = book.now;
@@ -1109,10 +1241,21 @@ export class HostStore implements StoryStore {
     const unseen = known.unseen.map(asSame(same));
     const gone = new Set(people.flatMap((one) => (one.gone && one.persona ? [one.persona.id] : [])));
     const personas = story.personas.map(({ id }) => id).filter((id) => !gone.has(id));
+    const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, unseen, ids };
+    return (key) => ({ ...what, since: key, sent: sent.filter((one) => one.key >= key).map(({ message }) => message) });
+  }
+
+  /**
+   * The maps with what a persona knows of them, and the places on them. Under the key in
+   * use goes only what follows from the messages under it, or whoever came with it could
+   * read there what was told before. Whoever has an older key gets the rest alone.
+   */
+  private async putMaps(given: Given, messages: readonly SavedMessage[], told: readonly SavedMessage[], writes: Write[]): Promise<void> {
+    const { shared, book } = this;
+    const { people } = book.now;
+    const with_key = await this.mapsFor(given, messages, told);
     const since = async (key: number): Promise<Out | undefined> => {
-      const theirs = sent.filter((one) => one.key >= key).map(({ message }) => message);
-      const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, unseen, ids };
-      const out = await this.maps.of({ ...what, since: key, sent: theirs });
+      const out = await this.maps.of(with_key(key));
       if (out?.pieces.some(({ piece }) => piece.drafted_from_private)) throw new NotYet("private");
       return out;
     };
@@ -1214,15 +1357,15 @@ function shownOf({ met, unseen }: Known, same: readonly Same[]): string[] {
   return [...new Set(met.map(is))].filter((id) => !hidden.has(id));
 }
 
-const onStage = ({ cast }: SavedRoleplay): string[] =>
-  cast.filter(({ place }) => place === "stage").map(({ piece }) => piece);
-
 /** The name on it says only what they call themselves. The host knows whose it is. */
 function wordsOf(content: unknown): unknown {
   if (typeof content !== "object" || content === null) return content;
   const { name: _, ...words } = content as Partial<OthersMessage>;
   return words;
 }
+
+/** Where it goes. Call it for one that `takeMessage` has read. */
+const goingIn = (words: unknown): Going | null => (words as PlayerMessage).going;
 
 /** The id of the picture that a record of the host's names. */
 function pictureOf(content: unknown): string | undefined {

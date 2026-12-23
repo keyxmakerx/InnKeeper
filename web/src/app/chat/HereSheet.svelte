@@ -93,7 +93,7 @@
     </Here>
     {#if correcting}
       <form onsubmit={correct}>
-        <TextField label="Where the story is" placeholder="The common room" bind:value={name} />
+        <TextField label="Where the story is" placeholder="The common room" maxlength={200} bind:value={name} />
         <p>Every character’s AI is told this from here on.</p>
         <div><Button look="main" type="submit">Change</Button></div>
       </form>

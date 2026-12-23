@@ -45,7 +45,7 @@
     /** Where one came from, if it is not the user's own story. */
     back?: string;
     /** Puts it in the message box of whoever plays along. */
-    ongo?: ((place: string) => void) | undefined;
+    ongo?: ((name: string, place: string) => void) | undefined;
   };
   let { data, story: id, from, others, back = address.play(id), ongo }: Props = $props();
 
@@ -508,8 +508,8 @@
             onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
             ongo={maps.changing || (others?.guest && !ongo)
               ? undefined
-              : ({ name }) => {
-                  if (ongo) return ongo(name);
+              : ({ name, id: place }) => {
+                  if (ongo) return ongo(name, place);
                   journey.begin(id, name);
                   location.hash = address.play(id);
                 }}

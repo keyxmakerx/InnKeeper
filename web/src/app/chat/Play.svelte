@@ -79,8 +79,8 @@
     now: Snippet;
     /** Who writes for somebody, if that is one of them. */
     playedBy: (piece: string) => string | undefined;
-    /** Whether they are still writing. */
-    waits: () => boolean;
+    /** Whether those in a group are still writing. */
+    waits: (group: string | null) => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
     /** What the map needs, so that all of them see the same. */
@@ -115,7 +115,7 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
-        waits: () => others?.waits() ?? false,
+        waits: (group) => others?.waits(group) ?? false,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
@@ -458,6 +458,8 @@
       const place = places.elsewhere(one);
       return `${nameIn(one.who)} is ${place ? `at ${placeInWords(place)}` : "here"} too.`;
     }
+    if (one.what === "went") return `${nameIn(one.who)} leaves.`;
+    if (one.what === "stayed") return `${nameIn(one.who)} stays behind.`;
     if (one.what === "came") return `${nameIn(one.who)} is here.`;
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
@@ -570,7 +572,7 @@
     {:else}
       <StoryNote
         text={passed(one)}
-        action={{ label: "Not yet", onclick: () => void places.notYet(one) }}
+        action={places.canUndo(one) ? { label: "Not yet", onclick: () => void places.notYet(one) } : undefined}
       />
     {/if}
   {/each}
