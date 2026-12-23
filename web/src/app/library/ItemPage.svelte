@@ -18,9 +18,10 @@
   import type { Into } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
-  import { type Difference, differences, type Part, partsOf, piecesOf, secretsIn } from "./lines";
+  import { type Difference, differences, type Part, piecesOf, secretsIn } from "./lines";
   import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
+  import { readable, readableParts } from "./reading";
   import ReportDialog from "./ReportDialog.svelte";
   import StoryView from "./StoryView.svelte";
   import { dayOf, kindNames } from "./words";
@@ -74,7 +75,7 @@
       throw error;
     }
   });
-  const parts = $derived(item && !gated && !refused ? partsOf(item.story) : []);
+  const parts = $derived(item && !gated && !refused ? readableParts(item.story) : []);
   /** What the top of the page already says. */
   const SAID = ["In one line", "Tags", "Portrait", "Picture"];
   /** What the drawn map shows. */
@@ -176,8 +177,8 @@
       const { story } = draft(source, own.all, ticked, {}, taken.numbers);
       // A copy has pictures with ids of its own, so only their places compare.
       changes = differences(
-        { parts: partsOf(story), pictures: [] },
-        { parts: partsOf(item.story), pictures: [] },
+        { parts: readableParts(story), pictures: [] },
+        { parts: readableParts(item.story), pictures: [] },
       ).filter(({ setting }) => !setting);
     } catch {
       changes = null;
@@ -229,7 +230,7 @@
         <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
         <div class="badge"><LevelBadge level={entry.level} large /></div>
         <h1><Shown text={entry.name} /></h1>
-        {#if entry.summary}<p class="line"><Shown text={entry.summary} /></p>{/if}
+        {#if entry.summary}<p class="line"><Shown text={readable(entry.summary, entry.kind === "character" ? entry.name : "")} /></p>{/if}
         <p class="by">
           {kindNames[entry.kind]} by
           <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>
@@ -300,7 +301,7 @@
                 <li>
                   <CharacterCard
                     name={part.title}
-                    line={piece?.summary ?? ""}
+                    line={readable(piece?.summary ?? "", piece?.voice?.called || part.title)}
                     accent={piece?.accent ?? "gray"}
                     {...src && { src }}
                     onclick={() => {
