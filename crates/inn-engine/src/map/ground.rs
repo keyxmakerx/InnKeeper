@@ -257,6 +257,21 @@ fn drawn(
             next = inside[&map].and_then(|place| sheet.stands(place));
         }
     }
+    // Whoever was in the inn has seen what stands in it, though nobody named a room. What
+    // belongs to a hidden place stays hidden.
+    let visited: HashSet<&MapPlace> = known
+        .iter()
+        .filter(|one| one.been && one.open)
+        .map(|one| &one.place)
+        .collect();
+    for (id, map) in &all {
+        if inside[id].is_some_and(|place| visited.contains(place)) {
+            been.insert(*id);
+            if map.floors.len() < 2 && has_open_things(map) {
+                shown.insert(*id);
+            }
+        }
+    }
 
     if changing {
         // Unstored too: there is always one to begin on.
@@ -429,6 +444,14 @@ fn ready(shape: &MapShape, floor: Uuid, left: &mut Left) -> GroundShape {
         floor,
         belongs: shape.belongs.clone(),
     }
+}
+
+/// Whether something is on it that belongs to no place.
+fn has_open_things(map: &StoryMap) -> bool {
+    map.shapes.iter().any(|one| one.belongs.is_none())
+        || map.things.iter().any(|one| one.belongs.is_none())
+        || map.sown.iter().any(|one| one.belongs.is_none())
+        || map.floors.iter().any(|one| one.picture.is_some())
 }
 
 fn known_floors(
@@ -1474,8 +1497,8 @@ mod tests {
                 .collect();
             atlas(&maps, &known, &[])
         };
-        assert_eq!(see(&[("inn", true)]).maps.len(), 1);
-        let heard = see(&[("inn", true), ("attic", false)]).maps;
+        assert_eq!(see(&[("inn", false)]).maps.len(), 1);
+        let heard = see(&[("inn", false), ("attic", false)]).maps;
         assert_eq!((heard.len(), heard[1].shapes.len()), (2, 0));
         assert_eq!(
             (&heard[1].floors[0].picture, &heard[1].inside),
@@ -1487,6 +1510,13 @@ mod tests {
             (1, Some(Uuid::nil()))
         );
         assert!(!been[1].name.is_empty() && !been[1].somewhere);
+        // They were in the house, and nobody named a room.
+        let inside = see(&[("inn", true)]).maps;
+        assert_eq!(
+            (inside[1].shapes.len(), inside[1].floors[0].picture),
+            (1, Some(Uuid::nil()))
+        );
+        assert!(inside[1].spots.is_empty());
         // They know a room and not the house.
         let lost = see(&[("attic", true)]).maps;
         assert_eq!((lost.len(), lost[0].map), (1, HOUSE));

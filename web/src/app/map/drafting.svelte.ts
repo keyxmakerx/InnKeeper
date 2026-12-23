@@ -2,6 +2,7 @@ import { changeMaps, drawMaps, type Knowing, readMapSteps, tellMap } from "../..
 import type { Ground } from "../../engine/types/Ground";
 import type { LineProblem } from "../../engine/types/LineProblem";
 import type { MapStep } from "../../engine/types/MapStep";
+import type { ReadLine } from "../../engine/types/ReadLine";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { OpenMap, Proposed } from "../assistant/onmap.svelte";
 import type { MapPage } from "./page.svelte";
@@ -54,36 +55,52 @@ export class MapDrafting implements OpenMap {
     if (!settings || !this.canChange) return { shown: 0, problems: ["The map cannot be changed now."] };
     const at = { map: ground.map, floor };
     const read = readMapSteps(maps.story, settings.seed, maps.all, knows, at, knows.names, unknown, text);
-    const { refused } = changeMaps(maps.story, settings, maps.all, knows, ground.map, read.steps);
-    const [problems, leftOut]: string[][] = [[], []];
-    let hidden = 0;
-    const lines = read.lines.flatMap(({ line, first, steps, problem }, index): DraftLine[] => {
+    /** The numbers of the lines that have a step which cannot be done. */
+    const cannot = (steps: MapStep[][]): Set<number> => {
+      const from = steps.flatMap((some, line) => some.map(() => line));
+      const { refused } = changeMaps(maps.story, settings, maps.all, knows, ground.map, steps.flat());
+      return new Set(refused.map(([at]) => from[at]!));
+    };
+    const stepsOf = ({ first, steps }: ReadLine) => read.steps.slice(first, first + steps);
+    const refused = cannot(read.lines.map(stepsOf));
+    const isHidden = ({ problem }: ReadLine) => !!problem && !forAi(problem, "");
+    // The AI is answered as if a hidden name were free, or it could find out what is
+    // hidden by trying names. So those lines are tried too, and never saved.
+    const hidden = read.lines.some(isHidden);
+    const refusedForAi = hidden
+      ? cannot(read.lines.map((line) => (isHidden(line) ? line.tried : stepsOf(line))))
+      : refused;
+    const problems: string[] = [];
+    let shown = 0;
+    read.lines.forEach(({ line, problem }, index) => {
+      const told = problem && forAi(problem, line);
+      if (told) problems.push(told);
+      else if (refusedForAi.has(index)) problems.push(`This cannot be done: ${line}`);
+      else shown += 1;
+    });
+    const leftOut: string[] = [];
+    const lines = read.lines.flatMap((one, index): DraftLine[] => {
+      const { line, problem } = one;
       if (problem) {
-        leftOut!.push(forPerson(problem, line));
-        const told = forAi(problem, line);
-        if (told) problems!.push(told);
-        else hidden += 1;
+        leftOut.push(forPerson(problem, line));
         return [];
       }
-      if (refused.some(([at]) => at >= first && at < first + steps)) {
-        leftOut!.push(`“${line}” does not fit there.`);
-        problems!.push(`This cannot be done: ${line}`);
+      if (refused.has(index)) {
+        leftOut.push(`“${line}” does not fit there.`);
         return [];
       }
       const label = line[0]!.toUpperCase() + line.slice(1);
-      return [{ id: String(index), label, on: !careful, steps: read.steps.slice(first, first + steps) }];
+      return [{ id: String(index), label, on: !careful, steps: stepsOf(one) }];
     });
     // If nothing could be read, it may have been a question.
-    if (lines.length || hidden) this.leftOut = leftOut!;
+    if (lines.length || hidden) this.leftOut = leftOut;
     if (lines.length) {
       this.page.begin();
       this.page.picked = this.page.joining = undefined;
       this.lookedAt = undefined;
       this.drafted = { map: ground.map, asked, lines };
     }
-    // One that would touch something hidden counts like the others, or the AI could find
-    // out what is hidden by trying names.
-    return { shown: lines.length + hidden, problems: problems! };
+    return { shown, problems };
   }
 
   // For the person

@@ -31,11 +31,11 @@ afterEach(() => {
 });
 
 /** The inn's story with its map open. The Silver Mine is hidden. */
-async function open({ allowed = true } = {}) {
+async function open({ allowed = true, called = "Silver Mine" } = {}) {
   const { data, store } = pretendData();
   const records = await storyRecords();
   const book = records.find(({ collection }) => collection === "lorebook")!.id;
-  const mine = { ...newPiece({ built_in: "place" }, []), name: "Silver Mine", spoiler: true };
+  const mine = { ...newPiece({ built_in: "place" }, []), name: called, spoiler: true };
   const { id, content } = records.at(-1)!;
   const choice: Choice = ai.choice(HOME);
   const readers: ServiceRef[] = allowed ? [readerOf(choice.target)] : [];
@@ -160,6 +160,25 @@ test("the AI never hears of a hidden place, a mark or a note, also while they sh
   expect(told.slice(0, 2).join("\n")).not.toContain("Silver Mine");
   // Its own words come back only as something that is not on the map.
   expect(JSON.stringify(ai.results)).not.toContain("Silver Mine\\nadd");
+});
+
+test("the AI gets the same answer for a hidden name as for a free one", async () => {
+  const hidden = await open();
+  const free = await open({ called: "Something Else" });
+  for (const text of [
+    "add 2 rooms: Silver Mine, Silver Mine",
+    "add 2 rooms: Silver Mine, Silver Mine\nadd bench in Silver Mine\nadd bench",
+    "add place: Silver Mine\nrename Silver Mine to Old Mine",
+    "rename Greywether Pass to Silver Mine",
+  ]) {
+    expect(hidden.drafting.propose(text, "", false), text).toEqual(free.drafting.propose(text, "", false));
+    expect(JSON.stringify(hidden.drafting.lines)).not.toMatch(/silver/i);
+    hidden.drafting.drop();
+    free.drafting.drop();
+  }
+  const told = hidden.drafting.propose("add 2 rooms: Silver Mine, Silver Mine", "", false);
+  expect(told).toEqual({ shown: 0, problems: ["This cannot be done: add 2 rooms: Silver Mine, Silver Mine"] });
+  expect(hidden.drafting.leftOut).toEqual([expect.stringContaining("“Silver Mine” is hidden")]);
 });
 
 test("a service that may not read the story gets nothing before a press", async () => {
