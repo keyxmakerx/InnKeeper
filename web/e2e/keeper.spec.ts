@@ -728,6 +728,8 @@ test("where the old word still stands after a change, the card says so, and one 
   await ask(page, "Make her a badger");
   await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
   await expect(draft).not.toContainText("“lantern”");
+  // The card is there before the answer has gone back to the AI.
+  await expect(panel(page)).toContainText("She is a badger now.");
   expect(ai.sent).toContain("“otter” in the line");
   for (const viewport of Object.values(sizes)) {
     await page.setViewportSize(viewport);
