@@ -46,6 +46,14 @@ public_pieces: number,
  */
 public_kinds: number, 
 /**
+ * What a player does not want, and the letters in one.
+ */
+player_limits: number, player_limit: number, wishes: number, 
+/**
+ * The hints of one wish, and the letters in one.
+ */
+hints: number, hint: number, 
+/**
  * All texts of one piece, lorebook or scene together, in bytes of UTF-8.
  * Leaves room for the rest within the 1 MB a record can hold.
  */

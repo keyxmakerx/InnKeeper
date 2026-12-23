@@ -114,6 +114,10 @@ fn roleplay() -> SavedRoleplay {
             marks: false,
         },
         nudges: vec![text("MARKER")],
+        wishes: WishUse {
+            on: false,
+            dropped: vec![id(95)],
+        },
         ledger: LedgerSettings {
             seen: Some(id(1)),
             starts: vec![LedgerChange {
@@ -183,6 +187,10 @@ fn message() -> SavedMessage {
         events: vec![EventChange {
             event: id(60),
             change: EventStep::Started,
+        }],
+        hints: vec![HintNote {
+            hint: id(96),
+            what: HintStep::Given,
         }],
         ledger: LedgerNotes {
             read: Some(2),
@@ -255,6 +263,7 @@ fn what_a_record_leaves_out_has_a_usual_value() {
     roleplay.check().unwrap();
     assert_eq!((roleplay.talk.limit, roleplay.talk.pause), (30, 3));
     assert_eq!(roleplay.stamps, Stamps::Shown);
+    assert!(roleplay.wishes.on && roleplay.wishes.dropped.is_empty());
     assert!(roleplay.memory.on && roleplay.memory.every == 30 && roleplay.memory.by_meaning);
     let message: SavedMessage = serde_json::from_value(least_message()).unwrap();
     message.check().unwrap();

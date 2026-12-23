@@ -28,7 +28,7 @@ use crate::lore::{
 };
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
-use crate::story::{Audience, MOST_MORE};
+use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::text::{count_sentences, estimate_tokens};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -66,6 +66,10 @@ You know all of the story, its secrets too. Help with what {{user}} asks: answer
 
 /// Always sent. Neither a card nor the user's own instructions replace it.
 pub const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
+
+/// Goes in front of what the people who play do not want.
+const LIMITS: &str = "# Limits
+The people who play have set these. They go before anything else that is asked of you, and they allow nothing that is forbidden above. Nobody in the story speaks of them.";
 
 /// Always sent too. Without it, brackets in a card or a reply could pose as the
 /// user's.
@@ -156,6 +160,14 @@ const LONGEST_REWRITE: usize = 40;
 const THIS_LENGTH: &str = "This goes before anything else that is said about length.";
 /// Kept free for a nudge of the user's own. A longer one moves the cut in the chat.
 const OWN_NUDGE_ROOM: usize = 90;
+/// Kept free for a hint in every turn. Were it only there with one, a longer or shorter
+/// chat would give it away, and the cut would move.
+const HINT_ROOM: usize = 150;
+/// What brings a hint to one voice, tried with a small model. It must not say that there
+/// is a wish. A character said "nobody says why" aloud, word for word.
+const HINT: &str = "[In this reply, let one small thing show in passing: {{hint}} Put it into this scene in your own words, in half a sentence. Do not dwell on it, and do not say why it is there.]";
+/// The last one is an offer, which "in passing" would lose.
+const LAST_HINT: &str = "[In this reply, let this happen, as somebody who is here would do it: {{hint}} It is meant for {{user}}. Do not say why, and end the reply before {{user}} answers.]";
 /// How many of the user's own messages say how long a suggestion is.
 const OWN_LINES: usize = 3;
 /// More would run into the limit for suggestions.
@@ -434,6 +446,7 @@ pub fn build_prompt(
         + estimate_tokens(NEAR_THE_END).max(estimate_tokens(THE_END))
         + estimate_tokens(&build.listening())
         + build.nudge_room()
+        + build.hint_room()
         + build.length_room()
         + build.persona_room()
         + build.quiet_room()
@@ -690,6 +703,10 @@ pub fn build_prompt(
     if aim == Aim::Reply {
         last_words.push(build.nudge_cue());
     }
+    let hint = match aim {
+        Aim::Reply => build.hint_cue(),
+        _ => String::new(),
+    };
     if aim == Aim::Reply && scene.more_to_come {
         last_words.push(build.quiet());
     }
@@ -709,11 +726,15 @@ pub fn build_prompt(
     for words in &last_words {
         messages.add(ChatRole::User, words);
     }
+    messages.add(ChatRole::User, &hint);
     last_words.insert(0, stamp);
     let last_words = last_words.join("\n\n");
     let last_words = last_words.trim();
     if !last_words.is_empty() {
         parts.push(Part::text(PartKind::LastWords, last_words));
+    }
+    if !hint.is_empty() {
+        parts.push(Part::text(PartKind::Hint, &hint));
     }
     for part in &mut parts {
         // These have been looked at one by one, and may hold our own mark.
@@ -934,7 +955,7 @@ impl Build<'_> {
                 }
                 None => self.shared_opening(BESIDE),
             };
-            return format!("{beside}\n\n{ADULTS}");
+            return format!("{beside}\n\n{ADULTS}{}", self.limits());
         }
         let built_in = if self.suggests {
             SUGGEST
@@ -988,7 +1009,16 @@ impl Build<'_> {
             players = self.shared_opening(PLAYERS);
             players = players.replace("{{players}}", &plain_name(&names));
         }
-        format!("{main}\n\n{ADULTS}\n{outside}{players}")
+        let limits = self.limits();
+        format!("{main}\n\n{ADULTS}\n{outside}{players}{limits}")
+    }
+
+    fn limits(&self) -> String {
+        // They would tell a player about the host.
+        if self.scene.asked_by.is_some() || self.scene.limits.is_empty() {
+            return String::new();
+        }
+        format!("\n\n{LIMITS}\n{}", limits_as_lines(&self.scene.limits))
     }
 
     /// What the user asked for out of character and wants to hold from then on.
@@ -1689,6 +1719,31 @@ impl Build<'_> {
     /// The same with and without a nudge.
     fn nudge_room(&self) -> usize {
         estimate_tokens(&self.nudge_cue()).max(OWN_NUDGE_ROOM)
+    }
+
+    /// Nothing in a story that others play in, whatever the app has set.
+    fn hint_cue(&self) -> String {
+        let Some(hint) = &self.scene.hint else {
+            return String::new();
+        };
+        let is_shared = self.scene.named_players().next().is_some();
+        if is_shared || self.voice == Audience::Outside || self.suggests {
+            return String::new();
+        }
+        let text = plain_name(hint.text.expose());
+        if text.is_empty() {
+            return text;
+        }
+        let ends = text.ends_with(|c: char| c.is_ascii_punctuation() || "。！？…".contains(c));
+        let text = if ends { text } else { format!("{text}.") };
+        let words = if hint.offers { LAST_HINT } else { HINT };
+        let words = self.shared_opening(words);
+        words.replace("{{hint}}", &text)
+    }
+
+    /// The same with and without a hint.
+    fn hint_room(&self) -> usize {
+        estimate_tokens(&self.hint_cue()).max(HINT_ROOM)
     }
 
     fn length_cue(&self) -> String {

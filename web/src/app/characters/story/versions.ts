@@ -49,5 +49,9 @@ export function whatIsHere({ saved, branch, characters, books, own }: Everything
  * story follows the original again. */
 export function isOriginal({ now, own_picture, from, by }: OwnPiece, original: Piece | undefined): boolean {
   if (!original || !("piece" in now) || own_picture || from !== null || by !== "person") return false;
-  return same({ ...now.piece, picture: null }, { ...original, picture: null });
+  return same(inVersion(now.piece), inVersion(original));
 }
+
+/** Without what a version leaves to the original: a picture that nobody chose here, and
+ * the limits and secret wishes of whom the user plays. */
+export const inVersion = (piece: Piece): Piece => ({ ...piece, picture: null, limits: [], wishes: [] });

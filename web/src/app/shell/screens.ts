@@ -8,6 +8,7 @@ import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/Change.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import Likes from "../characters/likes/Likes.svelte";
 import Bring from "../files/Bring.svelte";
 import Map from "../map/Map.svelte";
 import Library from "../library/Library.svelte";
@@ -56,6 +57,8 @@ interface Screens {
   collection?: Component<Inside>;
   /** Changes a character, a persona or a lorebook outside of any story. */
   change?: Component<Inside & { thing: string }>;
+  /** What the user hopes for and does not want when they play a persona. */
+  likes?: Component<Inside & { persona: string }>;
   /** Shares one thing with one person. */
   share?: Component<Inside & { what: Shareable; id: string }>;
   /** In place of any screen, while `isFollowed` says that a private link was opened. */
@@ -84,6 +87,7 @@ export const screens: Screens = {
   play: Play,
   write: Write,
   change: Change,
+  likes: Likes,
   collection: Collection,
   followed: Followed,
   library: Library,

@@ -91,7 +91,7 @@ export const WHOLE: readonly (readonly string[])[] = [
 ];
 
 /** What was made from a message's text, and says nothing beside another text. */
-const MADE_FROM_TEXT = ["revision", "mark", "ledger", "events", "stamp", "model", "ended"];
+const MADE_FROM_TEXT = ["revision", "mark", "ledger", "events", "hints", "stamp", "model", "ended"];
 
 /** The fields of this record that stay together. */
 function groupOf(names: ReadonlySet<string>, here: Fields, there: Fields) {
@@ -125,14 +125,18 @@ function both(
 ): unknown {
   if (same(here, there)) return here;
   const last = path.at(-1);
-  // The mark stays if either side has it, even if the other took it off.
-  if (last === "drafted_from_private") return Boolean(here || there);
+  // The mark stays if either side has it, even if the other took it off. Hints that
+  // one side drafted stay covered even if the other had looked at older ones.
+  if (last === "drafted_from_private" || last === "covered") return Boolean(here || there);
   if (was !== undefined) {
     if (same(here, was) || same(there, was)) {
       found.fitted += 1;
       return same(here, was) ? there : here;
     }
   }
+  // Nobody is asked: a wish waits, and a limit is firm.
+  if (last === "on" && path.includes("wishes")) return Boolean(here && there);
+  if (last === "firmness") return "never";
   // A memory that the user wrote is called the same as the time of a text.
   const small = typeof here !== "object" && typeof there !== "object";
   if (small && typeof last === "string") {
@@ -235,6 +239,8 @@ export function keyOf(entry: unknown): string | undefined {
     return JSON.stringify([entry.from, entry.to].sort());
   }
   if (typeof entry.part === "string") return entry.part;
+  // What became of a hint at a message.
+  if (typeof entry.hint === "string") return JSON.stringify([entry.hint, entry.what]);
   // A line that the Ledger keeps as it is.
   if (typeof entry.whose === "string") return JSON.stringify([entry.whose, entry.line]);
   const [[kind, id] = [], ...more] = Object.entries(entry);

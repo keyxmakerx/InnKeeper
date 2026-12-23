@@ -5,7 +5,7 @@
   import StoryMap from "./StoryMap.svelte";
 
   type Point = [number, number];
-  type Passed = "look" | "src" | "list" | "peek" | "rich" | "editing" | "beside" | "brush" | "onfloor" | "onopen" | "onmake" | "open" | "ongo" | "onkeep" | "onwrite" | "homes" | "onhome" | "onflat" | "floor";
+  type Passed = "look" | "src" | "list" | "peek" | "rich" | "editing" | "beside" | "brush" | "onfloor" | "onopen" | "onmake" | "open" | "ongo" | "onkeep" | "onwrite" | "homes" | "onhome" | "onflat" | "onslow" | "floor";
   type Props = Pick<ComponentProps<typeof StoryMap>, Passed> & {
     /** What may be drawn, as the engine gives it. */
     ground: Ground;

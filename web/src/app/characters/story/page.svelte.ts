@@ -16,7 +16,7 @@ import type { Data, Item } from "../../data";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
 import { emptyBook } from "../records";
-import { isOriginal, isVersion, whatIsHere } from "./versions";
+import { inVersion, isOriginal, isVersion, whatIsHere } from "./versions";
 
 /**
  * One story with everything in it, while its page is open. What is changed here
@@ -204,8 +204,8 @@ export class StoryPage extends Editing {
     }
     // Saving sets it again, with what other devices have written.
     if (!isThere && !this.empty.has(version.id)) {
-      const shown = { ...this.byId.get(id)!, picture: null };
-      this.began.set(version.id, { ...version, own_picture: false, now: { piece: shown } });
+      const now = { piece: inVersion(this.byId.get(id)!) };
+      this.began.set(version.id, { ...version, own_picture: false, now });
     }
     if (!isThere) version.turn = Math.max(0, ...others.map(({ turn }) => turn)) + 1;
     return [[version.id, { collection: "own", parent: this.id, content: version }]];
