@@ -161,6 +161,7 @@
       </button>
     {/if}
     <textarea
+      autocomplete="off"
       bind:this={box}
       bind:value={text}
       rows="1"

@@ -117,6 +117,7 @@
             />
           {:else}
             <input
+              autocomplete="off"
               class="control"
               aria-label="What has to happen"
               placeholder="Someone goes upstairs alone"
@@ -173,6 +174,7 @@
       <li>
         <div class="what">
           <input
+            autocomplete="off"
             class="control"
             aria-label="What happens"
             placeholder="They find the door open"
@@ -180,6 +182,7 @@
             oninput={(event) => setOutcome(outcome.id, { point: event.currentTarget.value }, true)}
           />
           <input
+            autocomplete="off"
             class="control"
             aria-label="What is remembered"
             placeholder="Remembered as the same words"

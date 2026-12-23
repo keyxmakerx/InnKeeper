@@ -234,6 +234,7 @@
           {#each start.sections as section, at}
             <li>
               <input
+                autocomplete="off"
                 class="control"
                 aria-label="Name of section {at + 1}"
                 placeholder="Name of the section"

@@ -46,6 +46,7 @@
   {#snippet control(links)}
     <div class="box">
       <input
+        autocomplete="off"
         {...type === "key" ? PLAIN : {}}
         {...rest}
         {...notLogin || type === "key" ? APART : {}}
