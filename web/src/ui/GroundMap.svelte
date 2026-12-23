@@ -21,14 +21,20 @@
     /** All in the numbers of the stored map. */
     onmove?: (item: Item, to: Point) => void;
     onsize?: (shape: string, wide: number, high: number) => void;
-    /** One stroke, once the finger is lifted. */
-    onpaint?: (points: Point[], width: number) => void;
+    /** One stroke once the finger is lifted, and `done` says so. Things are laid while it moves, each time with the whole stroke. */
+    onpaint?: (points: Point[], width: number, stroke: { key: string; done: boolean }) => void;
+    /** That stroke was none: a second finger came down to move the map. */
+    ondrop?: (key: string) => void;
   };
-  let { ground, places, people, own, pictures, picked = $bindable(), open = $bindable(), floor = $bindable(), brush, onmove, onsize, onpaint, ...rest }: Props = $props();
+  let { ground, places, people, own, pictures, picked = $bindable(), open = $bindable(), floor = $bindable(), brush, onmove, onsize, onpaint, ondrop, ...rest }: Props = $props();
 
   const drawn = $derived(drawnFrom(ground, places, people, own, pictures));
   let line = $state.raw<Spot[]>([]);
   const stroke = $derived(brush && strokeOf(line, brush));
+  let key = "";
+  function paint(done: boolean) {
+    if (brush && line.length) onpaint?.(line.map(toPoint), toFar(brush.wide), { key, done });
+  }
   let map = $state<StoryMap>();
 
   /** What is looked at, for putting something new there. */
@@ -44,15 +50,20 @@
   painted={stroke ? [stroke] : []}
   bind:open
   bind:floor
-  bind:picked={() => idOf(picked), (id) => (picked = itemOf(ground, id))}
+  bind:picked={() => idOf(picked, ground.sown), (id) => (picked = itemOf(ground, id))}
   onmove={(id, spot) => {
     const item = itemOf(ground, id);
     if (item) onmove?.(item, toPoint(spot));
   }}
   onsize={(id, wide, deep) => onsize?.(id, toFar(wide), toFar(deep))}
-  onpaint={(spot, begins) => (line = begins ? [spot] : [...line, spot])}
-  onpainted={() => {
-    if (brush && line.length) onpaint?.(line.map(toPoint), toFar(brush.wide));
+  onpaint={(spot, begins) => {
+    if (begins) key = crypto.randomUUID();
+    line = begins ? [spot] : [...line, spot];
+    if (brush?.hold === "things") paint(false);
+  }}
+  onpainted={(dropped) => {
+    if (dropped) ondrop?.(key);
+    else paint(true);
     line = [];
   }}
 />

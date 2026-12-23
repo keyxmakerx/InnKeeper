@@ -287,6 +287,16 @@ inside the ciphertext. Lists therefore load and decrypt in the browser.
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
 
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time.
+
 ## 7. AI connections
 
 | Whose service | Path | Who sees the text |
@@ -1024,6 +1034,11 @@ of a place is a map of its own, with rooms and floors.
   left out before anything is drawn, and leaves no gap. That goes for rooms and
   things that belong to such a place too. "Show hidden places" is the user's own
   choice, and is off again when they leave the page.
+- **What a brush laid** is stored thing by thing (`sown`), not as a stroke to be
+  worked out again, so nobody's wood moves with a new version. The brush keeps
+  away from other things that show, but not from places, ways and rooms: the
+  drawing leaves out what lies under one of those once it shows. So a gap never
+  tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
