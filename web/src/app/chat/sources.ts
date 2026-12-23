@@ -12,7 +12,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Data, Item } from "../data";
 import { memoriesOf } from "../memory/stored";
-import { doubtful, isAdded } from "./standing";
+import { isAdded, standingOwn } from "./standing";
 import { Tree } from "./tree";
 
 /** What memory holds at the end of a branch. */
@@ -91,10 +91,8 @@ export function storyHere(
   const work = (own: OwnPiece[]) =>
     piecesHere({ roleplay: saved, branch: steps, characters, books, own, giving });
   let here = work(own);
-  const added = own.filter(isAdded);
-  if (added.length > 0) {
-    const out = doubtful(here.roleplay, branch, added, held(branch, here.same));
-    if (out.size > 0) here = work(own.filter(({ change }) => !out.has(change)));
+  if (own.some(isAdded)) {
+    here = work(standingOwn(here.roleplay, branch, own, held(branch, here.same)));
   }
   const pieces = new Map(here.characters.map((piece) => [piece.id, piece]));
   for (const { piece, is } of here.same) {

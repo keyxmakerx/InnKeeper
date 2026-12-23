@@ -324,3 +324,59 @@ fn what_was_added_goes_with_the_memory_and_is_never_told_to_a_newcomer() {
     undone[0].state = OwnState::Undone;
     assert!(check_lore(&story, &undone, &[]).is_empty());
 }
+
+#[test]
+fn a_line_goes_out_of_a_persons_own_version_too() {
+    let story = story();
+    let known = NewFact {
+        known_by: Some(vec![id(PERSONA), id(MARTA)]),
+        ..fallen()
+    };
+    let mut own = written(&story, known.clone(), &writing());
+    let mut theirs = own[0].clone();
+    theirs.id = id(300);
+    theirs.change = id(301);
+    theirs.turn = 2;
+    theirs.by = OwnBy::Person;
+    theirs.did = None;
+    theirs.because.clear();
+    own.push(theirs);
+    let text = |story: &Story, own: &[OwnPiece], facts: &[NewFact], at: usize| {
+        let stands = lore_that_stands(story, own, facts);
+        let piece = stands[at].piece_now().unwrap();
+        piece.sections[0].text.expose().clone()
+    };
+    let line = "Since then: The bridge at Hask has fallen into the gorge.";
+    let facts = std::slice::from_ref(&known);
+    let nobody = NewFact {
+        known_by: Some(vec![id(PERSONA)]),
+        ..fallen()
+    };
+    for at in [0, 1] {
+        assert!(text(&story, &own, facts, at).ends_with(line));
+        for facts in [&[][..], std::slice::from_ref(&nobody)] {
+            let left = text(&story, &own, facts, at);
+            assert_eq!(left, "The bridge at Hask is the only way over the gorge.");
+        }
+    }
+    // Undone by the person.
+    let mut undone = own.clone();
+    undone[0].state = OwnState::Undone;
+    assert!(!text(&story, &undone, facts, 1).contains("Since then"));
+
+    // In their own words it is theirs, and we add nothing to that any more.
+    let OwnContent::Piece(piece) = &mut own[1].now else {
+        panic!();
+    };
+    let reworded = "It was a bridge.\nSince then: Only stones are left.";
+    piece.sections[0].text = reworded.to_owned().into();
+    assert_eq!(text(&story, &own, &[], 1), reworded);
+    let mut after = story.clone();
+    after.books[0].pieces[0] = own[1].piece_now().unwrap().clone();
+    let next = fact("The bridge at Hask is built anew over the gorge.", &[103]);
+    assert_eq!(
+        ask_about_lore(&story, &own[..1], std::slice::from_ref(&next)).len(),
+        1
+    );
+    assert!(ask_about_lore(&after, &own, &[next]).is_empty());
+}

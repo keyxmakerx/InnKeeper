@@ -1,6 +1,5 @@
 import { EngineError, estimateTokens } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
-import type { LorePair } from "../../engine/types/LorePair";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { MemoryAsked } from "../../engine/types/MemoryAsked";
 import type { MemoryPiece } from "../../engine/types/MemoryPiece";
@@ -21,6 +20,7 @@ import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import {
   bringLoreUpToDate,
+  type Compare,
   type Compared,
   keepLoreInStep,
   type NotShorter,
@@ -66,7 +66,7 @@ interface Options {
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
   /** Asks a model that only chooses whether lore is still right, if there is one. */
-  compare?: (pairs: LorePair[]) => Promise<Compared | null>;
+  compare?: Compare;
 }
 
 /**
@@ -397,7 +397,7 @@ export class StoryMemory {
     while (this.fresh.length > 0) {
       if (this.isClosed || this.options.busy?.()) return;
       const run = this.fresh.shift()!;
-      await bringLoreUpToDate(story, run, () => this.shown(), (pairs) => this.compare(pairs));
+      await bringLoreUpToDate(story, run, () => this.shown(), (...asked) => this.compare(...asked));
     }
     if (this.isClosed || !story.saved?.memory.on) return;
     await shortenOne(story, this.notShorter, async ({ instructions, text, most_tokens }) => {
@@ -407,12 +407,16 @@ export class StoryMemory {
   }
 
   /** By the model that was made for it, or else by the one that remembers. */
-  private async compare(pairs: LorePair[]): Promise<Compared | null> {
-    const compared = await this.options.compare?.(pairs);
+  private async compare(...[pairs, stands]: Parameters<Compare>): ReturnType<Compare> {
+    const compared = await this.options.compare?.(pairs, stands);
     if (compared) return compared;
     const answers: Compared["answers"] = [];
-    for (const { in_words } of pairs) {
-      const said = await this.send("", in_words, MOST_COMPARED);
+    for (const pair of pairs) {
+      if (!stands(pair)) {
+        answers.push(null);
+        continue;
+      }
+      const said = await this.send("", pair.in_words, MOST_COMPARED);
       if (typeof said !== "object") return null;
       answers.push({ said: said.text });
     }

@@ -104,9 +104,11 @@ test("a long text is shortened once, and only the others are sent the short one"
 test("what a memory added to lore goes with the memory at once", async () => {
   const { story, text, now, was, hold } = await opened();
   const held = [memory(story, text)];
-  // Deleted while the model was asked.
+  // Deleted before it was asked, and while it was.
+  let stood: boolean | undefined;
   let here = held;
-  await bringLoreUpToDate(story, RUN, () => here, (pairs) => ((here = []), says([0, 1, 0])(pairs)));
+  await bringLoreUpToDate(story, RUN, () => here, (pairs, stands) => ((here = []), (stood = stands(pairs[0]!)), says([0, 1, 0])(pairs)));
+  expect(stood).toBe(false);
   expect(story.own).toHaveLength(0);
 
   await bringLoreUpToDate(story, RUN, () => held, says([0, 1, 0]));

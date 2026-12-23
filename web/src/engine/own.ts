@@ -100,6 +100,14 @@ export const checkLore = (story: Story, own: OwnPiece[], facts: NewFact[]): Lore
   answer(() => core.checkLore(json(story), json(own), json(facts)));
 
 /**
+ * Every version there is, without the lines from a memory that may not be read here,
+ * whoever wrote the version. The pieces of a story are worked out from these. `facts` is
+ * all that memory holds.
+ */
+export const loreThatStands = (story: Story, own: OwnPiece[], facts: NewFact[]): OwnPiece[] =>
+  answer(() => core.loreThatStands(json(story), json(own), json(facts)));
+
+/**
  * Which lore to ask about, because memory has just written down something that is about
  * the same. `story` holds the lore from `piecesHere`. Nothing is asked if the story has
  * tidying switched off.

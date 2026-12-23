@@ -267,7 +267,7 @@ export class Playing {
     this.memory = new StoryMemory({
       ...background,
       data: options.data,
-      compare: (pairs) => this.director.compare(pairs),
+      compare: (...asked) => this.director.compare(...asked),
     });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({

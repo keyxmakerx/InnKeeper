@@ -3,7 +3,8 @@
 
 use inn_engine::story::{
     add_own, ask_about_lore, ask_for_short, check_lore, edit_own, keep_originals, lore_since,
-    messages_here, pieces_here, print_of, print_of_text, read_short, settle_change, short_form,
+    lore_that_stands, messages_here, pieces_here, print_of, print_of_text, read_short,
+    settle_change, short_form,
 };
 use inn_protocol::{OwnPiece, SavedMessage};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -79,6 +80,13 @@ pub fn print(piece: &str) -> Answer {
 pub fn check_added(story: &str, own: &str, facts: &str) -> Answer {
     let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
     write(&check_lore(&read(story)?, &own, &facts))
+}
+
+/// `facts` is all that memory holds.
+#[wasm_bindgen(js_name = loreThatStands)]
+pub fn that_stands(story: &str, own: &str, facts: &str) -> Answer {
+    let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
+    write(&lore_that_stands(&read(story)?, &own, &facts))
 }
 
 /// `facts` is what memory has just written down.

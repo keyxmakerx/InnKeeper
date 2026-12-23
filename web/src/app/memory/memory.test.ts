@@ -414,3 +414,15 @@ test("nothing is asked for lore if that is switched off or the story is unsure",
   expect(directing).toHaveLength(0);
   expect(asked.length).toBe(before);
 });
+
+test("a line from a memory also leaves what the person has written around it", async () => {
+  const { memory, story, now, text, was, who, told, lore } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  await story.changeHere(lore.id, (piece) => ({ ...piece, summary: "Where it all begins." }));
+  expect(now()).toContain(text);
+  await memory.act({ type: "delete", memory: facts(memory)[0]!.id });
+  expect(await told(who.Marta)).not.toContain("Since then");
+  expect(now()).toBe(was);
+  expect(story.pieceHere(lore.id)!.summary).toBe("Where it all begins.");
+});

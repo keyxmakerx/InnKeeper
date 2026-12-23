@@ -10,7 +10,7 @@
 //! with our own scene director. Asked about the messages themselves in place of the
 //! memories, it was wrong far more often. Change it only with new trials.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
     AnswerOption, Because, BuiltInKind, KindRef, OWN_LIMITS, OwnBy, OwnChange, OwnContent, OwnKind,
@@ -158,7 +158,11 @@ pub fn ask_about_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec
         let ais: Vec<&OwnPiece> = ais.filter(|one| one.short().is_none()).collect();
         // A second change would be made to a text that the first may still alter.
         let waits = ais.iter().any(|one| one.state == OwnState::Waits);
-        if waits || !may_change(story, piece) {
+        // What a person made of such a line is theirs. In a version of ours, nobody
+        // could tell it from our own.
+        let ours = added_to(own, piece.id);
+        let mut lines = added_lines(piece);
+        if waits || !may_change(story, piece) || lines.any(|line| !ours.contains(line)) {
             continue;
         }
         for section in piece.sections.iter().filter(|one| is_open(one)) {
@@ -345,7 +349,8 @@ pub struct LoreCheck {
 /// prompt: somebody can have joined the story, or the person deleted the memory, and
 /// everybody is sent the lore.
 ///
-/// What a person wrote on top is theirs and is not looked at.
+/// This is for the list of what was changed. What may be read goes by
+/// [`lore_that_stands`].
 pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<LoreCheck> {
     let is_here = |one: &Because| {
         let mut branch = story.branch.iter();
@@ -358,15 +363,10 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
         .map(|fact| (in_one_line(fact.text.expose()), fact))
         .collect();
     let ours = own.iter().filter(|one| {
-        one.by == OwnBy::Ai
-            && one.did == Some(OwnChange::Updated)
-            && one.state != OwnState::Undone
-            && one.because.iter().all(is_here)
+        is_update(one) && one.state != OwnState::Undone && one.because.iter().all(is_here)
     });
     let checked = ours.filter_map(|one| {
-        let sections = one.piece_now()?.sections.iter();
-        let added = sections.flat_map(|section| section.text.expose().lines());
-        let added = added.filter_map(|line| line.strip_prefix(SINCE));
+        let added = added_lines(one.piece_now()?);
         let mut check = LoreCheck {
             change: one.change,
             is_gone: false,
@@ -392,6 +392,74 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
         Some(check)
     });
     checked.collect()
+}
+
+/// Every version there is, without the lines from a memory that may not be read here: the
+/// memory is gone, somebody in the story does not know it, or the person has undone the
+/// change. Work out the pieces of a story from these. `facts` is as for [`check_lore`].
+///
+/// A person's own version was made from the whole text, so such a line can stand there
+/// too. Where they changed its words, it is theirs and stays.
+pub fn lore_that_stands(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<OwnPiece> {
+    let known: HashSet<String> = facts
+        .iter()
+        .filter(|fact| unaware(story, fact).is_empty())
+        .map(|fact| in_one_line(fact.text.expose()))
+        .collect();
+    let mut out: HashMap<Uuid, HashSet<&str>> = HashMap::new();
+    for one in own.iter().filter(|one| is_update(one)) {
+        let lines = out.entry(one.piece).or_default();
+        lines.extend(one.piece_now().into_iter().flat_map(added_lines));
+    }
+    for (piece, lines) in &mut out {
+        let counting = own.iter().filter(|one| one.piece == *piece);
+        let counting = counting.filter(|one| is_update(one) && one.state != OwnState::Undone);
+        let counting = counting.filter_map(|one| one.piece_now());
+        let counting: HashSet<&str> = counting.flat_map(added_lines).collect();
+        lines.retain(|line| !(known.contains(*line) && counting.contains(line)));
+    }
+    let mut stands = own.to_vec();
+    for one in &mut stands {
+        let Some(lines) = out.get(&one.piece).filter(|lines| !lines.is_empty()) else {
+            continue;
+        };
+        let OwnContent::Piece(piece) = &mut one.now else {
+            continue;
+        };
+        for section in &mut piece.sections {
+            let text = section.text.expose();
+            let is_out = |line: &str| added_line(line).is_some_and(|line| lines.contains(line));
+            if text.lines().any(is_out) {
+                let left: Vec<&str> = text.lines().filter(|line| !is_out(line)).collect();
+                section.text = left.join("\n").into();
+            }
+        }
+    }
+    stands
+}
+
+/// Written by [`lore_since`].
+pub(super) fn is_update(one: &OwnPiece) -> bool {
+    one.by == OwnBy::Ai && one.did == Some(OwnChange::Updated)
+}
+
+/// The lines from memories in a piece, without what they begin with.
+pub(super) fn added_lines(piece: &Piece) -> impl Iterator<Item = &str> {
+    let sections = piece.sections.iter();
+    sections.flat_map(|one| one.text.expose().lines().filter_map(added_line))
+}
+
+fn added_line(line: &str) -> Option<&str> {
+    line.trim().strip_prefix(SINCE).map(str::trim)
+}
+
+/// All that we have ever added to this piece here.
+fn added_to(own: &[OwnPiece], piece: Uuid) -> HashSet<&str> {
+    let ours = own
+        .iter()
+        .filter(|one| one.piece == piece && is_update(one));
+    let ours = ours.filter_map(|one| one.piece_now());
+    ours.flat_map(added_lines).collect()
 }
 
 /// Who is in the story, on stage or not, and does not know this.

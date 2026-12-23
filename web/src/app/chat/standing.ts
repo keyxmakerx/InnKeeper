@@ -1,13 +1,13 @@
-import { checkLore } from "../../engine/own";
+import { loreThatStands } from "../../engine/own";
 import type { NewFact } from "../../engine/types/NewFact";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 
-/** Something that a memory added to lore, and that counts. */
-export const isAdded = ({ by, did, state }: OwnPiece): boolean =>
-  by === "ai" && did === "updated" && state === "holds";
+/** Something that a memory added to lore, whether it counts or not: a person's version can
+ * have been made from it. */
+export const isAdded = ({ by, did }: OwnPiece): boolean => by === "ai" && did === "updated";
 
 /** One wording of a memory, as the engine compares it with lore. */
 export interface HeldFact extends NewFact {
@@ -46,18 +46,16 @@ export function heldBy(
 export const factsOf = (held: readonly HeldFact[]): NewFact[] =>
   held.map(({ text, known_by, because }) => ({ text, known_by, because }));
 
-/** The changes to lore that nobody may read now: the memory behind them is not here, or
+/** Every version, without what a memory added to lore if that memory is not here or
  * somebody who is in the story does not know it. */
-export function doubtful(
+export function standingOwn(
   roleplay: SavedRoleplay,
   branch: readonly SavedMessage[],
-  added: OwnPiece[],
+  own: OwnPiece[],
   memories: readonly ShownMemory[],
-): ReadonlySet<string> {
+): OwnPiece[] {
   const byId = new Map(branch.map((message) => [message.id, message]));
   const facts = factsOf(heldBy(memories, (id) => byId.get(id)));
   const story = { roleplay, branch: [...branch], characters: [], books: [], short: [], turn_seed: 0 };
-  const checks = checkLore(story, added, facts);
-  const out = checks.filter(({ is_gone, unaware }) => is_gone || unaware.length > 0);
-  return new Set(out.map(({ change }) => change));
+  return loreThatStands(story, own, facts);
 }

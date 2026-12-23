@@ -19,6 +19,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::scene::StoryBook;
+use super::since::{added_lines, is_update};
 use crate::private_debug;
 
 /// A story with the originals of its pieces and all its versions of them.
@@ -742,6 +743,18 @@ fn make_room(tree: &Tree, all: &[OwnPiece], save: &[OwnPiece]) -> Result<Vec<Uui
         return Ok(Vec::new());
     }
     let mut stays: HashSet<Uuid> = save.iter().map(|one| one.id).collect();
+    // By these alone can a line from a memory be told from the person's own words.
+    let theirs = all.iter().filter(|one| one.by == OwnBy::Person);
+    let theirs = theirs.filter_map(|one| Some((one.piece, one.piece_now()?)));
+    let kept: HashSet<(Uuid, &str)> = theirs
+        .flat_map(|(id, piece)| added_lines(piece).map(move |line| (id, line)))
+        .collect();
+    for one in all.iter().filter(|one| is_update(one)) {
+        let mut lines = one.piece_now().into_iter().flat_map(added_lines);
+        if lines.any(|line| kept.contains(&(one.piece, line))) {
+            stays.insert(one.id);
+        }
+    }
     for end in tree.ends() {
         let ranked = Ranked::new(all, |id| tree.seen_from(id, end));
         for versions in ranked.0.values() {

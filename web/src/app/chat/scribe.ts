@@ -1,6 +1,7 @@
 import { askAboutLore, askForShort, checkLore, loreSince, printOfText, readShort } from "../../engine/own";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
+import type { NewFact } from "../../engine/types/NewFact";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
 import type { ShortQuestion } from "../../engine/types/ShortQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
@@ -14,6 +15,15 @@ export interface Compared {
   /** The model was measured with this question, so that its word may count at once. */
   isMeasured: boolean;
 }
+
+/** Asks a model about each pair. Look with `stands` right before each question: the person
+ * can have deleted the memory meanwhile, and then no AI is told of it. */
+export type Compare = (
+  pairs: LorePair[],
+  stands: (pair: LorePair) => boolean,
+) => Promise<Compared | null>;
+
+const same = (one: NewFact, other: NewFact) => JSON.stringify(one) === JSON.stringify(other);
 
 /** The story as the engine takes it, or undefined while no AI may be told of it. */
 function told(story: Story) {
@@ -47,17 +57,19 @@ export async function keepLoreInStep(
   memories: readonly ShownMemory[],
   before: ReadonlySet<string> = new Set(),
 ): Promise<void> {
+  const holding = new Set(story.holding.map(({ version }) => version));
   for (const { change, is_gone, unaware } of checked(story, factsIn(story, memories))) {
     const versions = story.own.filter((one) => one.change === change);
     if (is_gone) {
       // On another branch the memory may be here.
       if (before.has(change)) await story.undoOwn(change);
-    } else if (unaware.length > 0 && versions.some(({ state }) => state === "holds")) {
-      // First out of what everybody is told. Then it is suggested anew.
-      await story.dropOwn((one) => one.change === change);
+    } else if (unaware.length > 0 && versions.some(({ id }) => holding.has(id))) {
+      // It is left out already. Under what the person has written since, nothing is
+      // suggested, because a yes would put it on top.
       const again = crypto.randomUUID();
       const waits = versions.map((one) => ({ ...one, id: crypto.randomUUID(), change: again, state: "waits" as const }));
       await story.writeOwn(waits);
+      await story.dropOwn((one) => one.change === change);
     }
   }
 }
@@ -101,19 +113,18 @@ export async function bringLoreUpToDate(
   story: Story,
   run: string,
   memories: () => readonly ShownMemory[],
-  compare: (pairs: LorePair[]) => Promise<Compared | null>,
+  compare: Compare,
 ): Promise<void> {
   const facts = factsOf(factsIn(story, memories(), run));
   const before = facts.length > 0 ? told(story) : undefined;
   const pairs = before ? askAboutLore(before, [...story.own], facts) : [];
-  const compared = pairs.length > 0 ? await compare(pairs) : null;
+  const stands = ({ fact }: LorePair) =>
+    factsOf(factsIn(story, memories(), run)).some((one) => same(one, fact));
+  const compared = pairs.length > 0 ? await compare(pairs, stands) : null;
   // The person can have gone on, changed the lore or deleted the memory by now.
   const now = compared && told(story);
   if (!compared || !now) return;
-  const still = new Set(factsOf(factsIn(story, memories(), run)).map((fact) => JSON.stringify(fact)));
-  const answers = pairs.map(({ fact }, at) =>
-    still.has(JSON.stringify(fact)) ? (compared.answers[at] ?? null) : null,
-  );
+  const answers = pairs.map((pair, at) => (stands(pair) ? (compared.answers[at] ?? null) : null));
   const versions = loreSince(now, [...story.own], pairs, answers, {
     ids: pairs.flatMap(() => [crypto.randomUUID(), crypto.randomUUID()]),
     now: Date.now(),

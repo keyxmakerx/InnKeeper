@@ -10,7 +10,6 @@ import {
 } from "../../engine";
 import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { Direction } from "../../engine/types/Direction";
-import type { LorePair } from "../../engine/types/LorePair";
 import type { LoreQuestion } from "../../engine/types/LoreQuestion";
 import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
@@ -21,7 +20,7 @@ import { AiError, type decide, explain, type stream } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
-import type { Compared } from "./scribe";
+import type { Compare, Compared } from "./scribe";
 import type { Story } from "./story.svelte";
 
 /** Its answer is still good for a mark long after the pause it was wanted in. */
@@ -206,16 +205,20 @@ export class StoryDirector {
    * Whether lore is still right, for the Scribe. Only the kind of model that chooses is
    * asked here. Null if this story has none, or if it may not read the story.
    */
-  async compare(pairs: readonly LorePair[]): Promise<Compared | null> {
+  async compare(...[pairs, stands]: Parameters<Compare>): ReturnType<Compare> {
     const { model } = this;
     if (!model || this.writes) return null;
     const answers: Compared["answers"] = [];
     // Each by itself, as it was measured, and never while a reply waits for it.
-    for (const { state, question } of pairs) {
+    for (const pair of pairs) {
       await this.busy;
       if (this.closed || this.asking || this.options.story.unsure) return null;
+      if (!stands(pair)) {
+        answers.push(null);
+        continue;
+      }
       const signal = AbortSignal.timeout(LATEST_MS);
-      const [likely] = (await this.ask(model, state, [question], signal, false)) ?? [];
+      const [likely] = (await this.ask(model, pair.state, [pair.question], signal, false)) ?? [];
       answers.push(likely ? { likely } : null);
     }
     return { answers, isMeasured: MEASURED.test(model.ref.model) || MEASURED.test(model.name) };

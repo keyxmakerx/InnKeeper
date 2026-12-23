@@ -479,6 +479,22 @@ fn an_ais_oldest_go_first_and_never_one_that_holds() {
     let made = add_own(&before(all.clone()), vec![quay(21, Some(102))]).unwrap();
     assert_eq!(made.remove, [id(201)]);
 
+    // By this one a line from a memory is told from the words of whoever wrote on it.
+    let line = |version: &mut OwnPiece| {
+        let OwnContent::Piece(piece) = &mut version.now else {
+            panic!();
+        };
+        let text = "Stone.\nSince then: It is under water.";
+        piece.sections = vec![section(77, "About", text, Reader::Everyone)];
+    };
+    let mut kept = all.clone();
+    line(&mut kept[1]);
+    kept[1].did = Some(OwnChange::Updated);
+    let mut theirs = quay(21, Some(102));
+    line(&mut theirs);
+    let made = add_own(&before(kept), vec![theirs]).unwrap();
+    assert_eq!(made.remove, [id(202)]);
+
     // A person's own never go by themselves.
     for version in &mut all {
         version.by = OwnBy::Person;
