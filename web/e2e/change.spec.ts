@@ -55,6 +55,15 @@ test("a new character is written without a story, with a lorebook and tags", asy
   await expect(list(page, "In this lorebook").getByRole("button", { name: "The pier" })).toBeVisible();
 });
 
+test("going back without writing leaves nobody empty behind", async ({ page }) => {
+  await collection(page);
+  await button(page, "New character").click();
+  await expect(nameField(page)).toHaveValue("New person");
+  await back(page);
+  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+  await expect(page.getByText("New person")).toHaveCount(0);
+});
+
 test("a character that a story uses says so, and the change shows there", async ({ page }) => {
   await collection(page, true);
   await page.getByRole("searchbox").fill("marta");
@@ -210,4 +219,51 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await expect(page.getByText("is there twice")).toBeVisible();
   await starts.getByRole("button", { name: "Remove green dress" }).click();
   await expect(page.getByText("is there twice")).toHaveCount(0);
+});
+
+test("a personality shows as a hint until the user says otherwise", async ({ page }) => {
+  await collection(page);
+  await button(page, "New character").click();
+  await nameField(page).fill("Wren");
+  const one = page.getByRole("region", { name: "Personality" });
+  await expect(one.getByRole("textbox", { name: "Personality, text" })).toHaveAttribute("placeholder", /who gets the softer one/);
+  await one.getByRole("textbox", { name: "Personality, text" }).fill("Calm, and short with whoever is late.");
+  const line = one.getByRole("button", { name: /^Personality shows/ });
+  await expect(line).toHaveText(/Shows: a hint/);
+  await line.click();
+  await expectAccessible(page);
+  await one.getByRole("radio", { name: "Strong" }).check();
+  await expect(line).toHaveText(/Shows: strong/);
+
+  // The others keep it folded away, and what no AI reads has none.
+  const other = page.getByRole("region", { name: "Profile" });
+  await expect(other.getByText("Shows:")).toHaveCount(0);
+  await other.getByRole("button", { name: "More for Profile" }).click();
+  await expect(other.getByRole("button", { name: /^Profile shows/ })).toHaveText(/as written/);
+  await other.getByLabel("Read by").selectOption("nobody");
+  await expect(other.getByText("Shows:")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "More for Profile" })).toHaveCount(0);
+  await saved(page);
+  await page.reload();
+  await expect(line).toHaveText(/Shows: strong/);
+
+  // A place has no personality.
+  await page.goto("/#/collection");
+  await show(page, "Lore");
+  await button(page, "New lorebook").click();
+  await button(page, "New place").click();
+  await nameField(page).fill("The pier");
+  await expect(page.getByText("Read by").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^More for/ })).toHaveCount(0);
+  if (process.env.PICTURES) {
+    for (const [size, width] of [["pc", 1280], ["phone", 411]] as const) {
+      await page.setViewportSize({ width, height: 801 });
+      await page.goto("/#/collection");
+      await show(page, "Characters");
+      await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+      await dialog(page).getByRole("link", { name: "Change" }).click();
+      await line.click();
+      await one.screenshot({ path: `${process.env.PICTURES}/shows-${size}.png` });
+    }
+  }
 });

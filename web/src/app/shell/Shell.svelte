@@ -11,6 +11,7 @@
   import Keeper from "../assistant/Keeper.svelte";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
+  import { invited, isInvited, putInviteAside } from "../together/link.svelte";
   import { address, screenAt } from "./address";
   import Changed from "./clash/Changed.svelte";
   import { Conflicts } from "./clash/conflicts.svelte";
@@ -79,6 +80,10 @@
     map: StoryMap,
     services: Services,
     share: Share,
+    together: Together,
+    invited: Invited,
+    joined: Joined,
+    seat: Seat,
   } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
@@ -107,6 +112,9 @@
     bring: "Bring in a chat",
     play: "Story",
     write: "Story",
+    together: "Play it with others",
+    joined: "Story",
+    seat: "Story",
     map: "Map",
     changed: "Changed in two places",
     collection: "Your collection",
@@ -119,8 +127,10 @@
     missing: "Not found",
   } satisfies Record<typeof screen.name, string>;
 
-  const arrived = $derived(Followed !== undefined && isFollowed());
-  const playing = $derived(Play !== undefined && screen.name === "play" && !arrived);
+  const asked = $derived(Invited !== undefined && isInvited());
+  const arrived = $derived(asked || (Followed !== undefined && isFollowed()));
+  const seated = $derived(Seat !== undefined && screen.name === "seat" && !arrived);
+  const playing = $derived((Play !== undefined && screen.name === "play" && !arrived) || seated);
   const mapping = $derived(StoryMap !== undefined && screen.name === "map" && !arrived);
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   /** It uses the whole window, and says itself what stands in the way of saving. */
@@ -129,7 +139,8 @@
     if (arrived) return "";
     if (screen.name === "change") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
-    if (full || ["begin", "bring", "changed"].includes(screen.name)) return "start";
+    const inStories = ["begin", "bring", "changed", "together", "joined"].includes(screen.name);
+    if (full || inStories) return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -143,11 +154,14 @@
   };
 
   async function moved() {
-    // A private link that was followed takes the whole page anyway.
+    // A private link or an invitation that was followed takes the whole page anyway.
     if (!leaving.moved(arrived)) return;
     screen = screenAt(location.hash);
     // A link that was just followed has left the address empty.
-    if (location.hash) putAside();
+    if (location.hash) {
+      putAside();
+      putInviteAside();
+    }
     await tick();
     // As after loading a page: from the top, and read from there.
     const main = document.querySelector("main");
@@ -156,7 +170,7 @@
   }
 </script>
 
-<svelte:head><title>{arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
+<svelte:head><title>{asked ? "Invited to play" : arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
 <svelte:window onhashchange={moved} onbeforeunload={closing} />
 
 <Frame {items} {current} slim={full} bare={full} alone={playing || mapping}>
@@ -186,6 +200,7 @@
       <p class={{ unseen: !slow }} role="status">Opening your stories…</p>
       {#if slow}<div><Button icon="leave" onclick={signOut}>Sign out</Button></div>{/if}
     </div>
+  {:else if asked && Invited}{#key invited.link}<Invited {...inside} />{/key}
   {:else if arrived && Followed}<Followed {...inside} />
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
@@ -204,6 +219,12 @@
     <Bring {...inside} />
   {:else if screen.name === "play" && Play}
     {#key screen.story}<Play {...inside} story={screen.story} />{/key}
+  {:else if screen.name === "together" && Together}
+    {#key screen.story}<Together {...inside} story={screen.story} />{/key}
+  {:else if screen.name === "joined" && Joined}
+    {#key screen.place}<Joined {...inside} place={screen.place} />{/key}
+  {:else if screen.name === "seat" && Seat}
+    {#key screen.place}<Seat {...inside} place={screen.place} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
   {:else if screen.name === "map" && StoryMap}

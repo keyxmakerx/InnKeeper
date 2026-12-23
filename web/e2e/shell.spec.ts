@@ -81,6 +81,19 @@ test("a form with something typed asks before it is left", async ({ page }) => {
   await expect(heading(page, "AI services")).toBeVisible();
   await expect(asks).toBeHidden();
 
+  // An invitation to a story takes the page whatever is typed: by then it is out of the address.
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  await page.goto("/#join=abc");
+  await expect(page).toHaveTitle("Invited to play · InnKeeper");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(asks).toBeHidden();
+  await expect(typed).toBeHidden();
+  await link(page, "Settings").click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  await page.goto("/#/services");
+
   // Closing the tab or loading the page again is asked about by the browser itself.
   await button(page, "Add a service").click();
   await page.getByLabel("Service", { exact: true }).selectOption("Ollama");

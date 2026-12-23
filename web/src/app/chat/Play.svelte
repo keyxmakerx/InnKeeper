@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, type Snippet, untrack } from "svelte";
   import type { Audience } from "../../protocol/Audience";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -31,6 +31,7 @@
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
   import SearchStory from "../search/SearchStory.svelte";
+  import type { Asks } from "../together/gate";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -38,6 +39,7 @@
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
   import MemoryScreen from "../memory/MemoryScreen.svelte";
+  import { isCovered } from "./groups";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
   import MessageTools from "./MessageTools.svelte";
@@ -46,16 +48,35 @@
   import PictureOfMessage from "./PictureOfMessage.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
+  import WaysToBegin from "./WaysToBegin.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
   import StorySettings from "./StorySettings.svelte";
+  import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
-  type Props = { data: Data; story: string };
-  let { data, story: id }: Props = $props();
+  /** Other people in the story, who play along from their own browsers. */
+  type Others = {
+    /** The first button at the top, such as who plays. */
+    menu: Snippet;
+    /** Over the message box: what they are doing. */
+    now: Snippet;
+    /** Who writes for somebody, if that is one of them. */
+    playedBy: (piece: string) => string | undefined;
+    /** Whether they are still writing. */
+    waits: () => boolean;
+    /** Whom they have met. */
+    met: () => readonly string[];
+    /** What asks an AI, once everybody has agreed to it. */
+    asks: Asks;
+    /** Called while the screen is being made, with what plays the story. */
+    onopen: (playing: Playing) => void;
+  };
+  type Props = { data: Data; story: string; others?: Others };
+  let { data, story: id, others }: Props = $props();
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
@@ -68,9 +89,12 @@
         deciders: () => models.deciders,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
+        waits: () => others?.waits() ?? false,
+        ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory } = playing;
+  untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
   let problem = $state.raw(untrack(() => data.problem));
@@ -88,6 +112,9 @@
   let aside = $state(false);
   /** Who else reads what is said out of character, once the user has picked. */
   let picked = $state<string>();
+  let compose = $state<Compose>();
+  /** What the button for a suggested message says and does. */
+  let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The moment on stage, while it is not the newest. */
   let where = $state<string>();
   let active = $state<string>();
@@ -148,10 +175,11 @@
       accent: piece?.accent ?? undefined,
       src: pictures.src(piece?.picture),
       model,
+      player: others?.playedBy(speakerId(from)),
     };
   }
   /** Several of the user's own are in the story, so the words need their name. */
-  const several = $derived((saved?.personas.length ?? 0) > 1);
+  const several = $derived((saved?.personas ?? []).filter(({ kind }) => kind !== "player").length > 1);
   const writer = ({ from, model, name }: SavedMessage): Shown | undefined => {
     if (isPerson(from)) {
       // Whoever else the user played stands there like one of the others.
@@ -193,7 +221,9 @@
       .map(({ piece }) => shown({ character: piece })),
   );
   const newest = $derived(story.branch.at(-1));
-  const happened = $derived(newest && whatHappened(story, newest));
+  const happened = $derived(
+    newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
+  );
   const called_for = $derived(
     offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
@@ -237,6 +267,8 @@
   const asked = $derived.by(() => {
     const why = playing.ended?.why;
     if (typeof why !== "object" || why.stands_by === saved?.playing) return undefined;
+    // Whoever plays them sees it on their own screen.
+    if (others?.playedBy(why.stands_by)) return undefined;
     const from = story.branch.findLast((line) => !line.hidden && !line.out_of_character)?.from;
     return from && { id: why.stands_by, from: story.nameOf(from) };
   });
@@ -301,7 +333,9 @@
 
   /** Goes to a message of the branch. On stage, unless it is not part of what is played. */
   function show({ id, hidden, out_of_character }: SavedMessage) {
-    active = where = id;
+    active = id;
+    // At the newest it stays there while the story goes on.
+    where = id === beats.at(-1)?.id ? undefined : id;
     reading ||= hidden || out_of_character !== null;
     spot = reading ? { key: id } : undefined;
   }
@@ -337,6 +371,7 @@
 {/snippet}
 
 {#snippet menu()}
+  {@render others?.menu()}
   {#if !several}
     <IconButton
       icon="person"
@@ -499,7 +534,10 @@
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
     />
   {/if}
+  {@render others?.now()}
+  <Suggest {playing} {models} {aside} bind:offer={suggest} onback={() => compose?.back()} />
   <Compose
+    bind:this={compose}
     bind:text={playing.draft}
     bind:aside
     bind:reader={() => picked ?? usual, (to) => (picked = to)}
@@ -517,6 +555,7 @@
     narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
       ? { name: "narrator", next: called === "narrator", onclick: () => call("narrator") }
       : undefined}
+    {suggest}
     turns={{
       label: orderNames[turnsOf(saved?.turns.order ?? "natural")],
       onclick: () => (settings = true),
@@ -621,8 +660,11 @@
           tools={again}
         />
       {:else}
-        <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
-        {@render after()}
+        <div class="unsaid">
+          {#if saved.newest === null}<WaysToBegin {story} />{/if}
+          <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
+          {@render after()}
+        </div>
       {/if}
     </Stage>
   {:else if story.state !== "closed"}
@@ -697,6 +739,9 @@
       {#if screens.map && saved.map.on}
         <Button icon="place" href={address.map(story.id)}>Map</Button>
       {/if}
+      {#if screens.together}
+        <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
+      {/if}
       <Button
         icon="show"
         onclick={() => {
@@ -713,6 +758,8 @@
   bind:open={searching}
   onshow={show}
   onflip={(message, at) => playing.flip(message, at)}
+  covered={saved && isCovered(saved)}
+  shared={others !== undefined}
 />
 <Dialog title="What will be sent" wide bind:open={looking}>
   {#if looking}<NextRequest {playing} voices={voices()} />{/if}
@@ -731,6 +778,7 @@
     {models}
     {pictures}
     message={picturing}
+    asks={others?.asks}
     onclose={() => (pictured = undefined)}
   />
 {/if}
@@ -802,6 +850,13 @@
 </Dialog>
 
 <style>
+  .unsaid {
+    color: var(--ink);
+    width: 100%;
+    max-width: 820px;
+    margin-inline: auto;
+    padding-inline: 16px;
+  }
   .look {
     margin-top: 18px;
   }

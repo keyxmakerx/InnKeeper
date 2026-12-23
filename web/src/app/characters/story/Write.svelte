@@ -6,6 +6,7 @@
   import type { Piece } from "../../../protocol/Piece";
   import type { SceneOpening } from "../../../protocol/SceneOpening";
   import Button from "../../../ui/Button.svelte";
+  import Empty from "../../../ui/Empty.svelte";
   import Fold from "../../../ui/Fold.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
   import OptionCards from "../../../ui/OptionCards.svelte";
@@ -22,6 +23,7 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
+  import { describe } from "../../together/services";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -56,11 +58,11 @@
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
-  const page = new StoryPage(data, id);
-  // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
   const models = new Models(data);
+  // svelte-ignore state_referenced_locally
+  const page = new StoryPage(data, id, (service) => describe(models, service));
   const assistant = new Assistant(page, models);
   onDestroy(() => {
     assistant.close();
@@ -386,8 +388,18 @@
         </Button>
         <Button small onclick={() => (bringing = "character")}>From your collection</Button>
       {/snippet}
-      <h3 class="now">In the scene now</h3>
-      {@render list("In the scene now", onStage)}
+      {#if people.length === 0}
+        <Empty
+          icon="people"
+          title="Nobody is in it yet."
+          line={styleName === "none"
+            ? "Somebody has to answer you: add a character, or choose a narrator further down."
+            : "Until you add a character, only the narrator answers you."}
+        />
+      {:else}
+        <h3 class="now">In the scene now</h3>
+        {@render list("In the scene now", onStage)}
+      {/if}
       {#each folds as [name, inside] (name)}
         <Fold
           title={name}
@@ -578,7 +590,9 @@
     <Paint
       subject={subjectOf(painting)}
       {models}
-      readers={story.readers}
+      readers={page.readers}
+      isShared={page.isShared}
+      onlook={() => page.lookAgain()}
       inStory
       onallow={(service) => page.allow(service)}
       onkeep={(picture) => keep(painting!, picture)}
