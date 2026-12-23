@@ -9,12 +9,15 @@
     title: string;
     /** No button of its own: the page has one, such as in the message box. */
     unseen?: boolean;
+    /** The page shows no navigation on a phone, so the button is a round one in
+        the corner there. */
+    lone?: boolean;
     children: Snippet;
     /** Stays put at the bottom, such as the box to write in. */
     foot?: Snippet;
   };
 
-  let { open = $bindable(false), title, unseen = false, children, foot }: Props = $props();
+  let { open = $bindable(false), title, unseen = false, lone = false, children, foot }: Props = $props();
 
   const id = $props.id();
   // Matches the width below which Frame puts its navigation at the bottom.
@@ -74,7 +77,7 @@
   <button
     bind:this={opener}
     type="button"
-    class="opener"
+    class={["opener", { lone }]}
     aria-expanded={open}
     aria-controls="{id}-panel"
     aria-label="Ask {title}"
@@ -144,13 +147,17 @@
     place-items: center;
     width: 58px;
     height: 58px;
-    border-radius: 30px 30px 7px 7px;
-    background: var(--brass);
-    box-shadow: 0 6px 18px #0007;
+    border-radius: 30px 30px 14px 14px;
+    background: radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--brass) 55%, #fff4d6), var(--brass) 68%);
+    box-shadow: 0 8px 26px -6px #0008, 0 0 26px color-mix(in srgb, var(--brass) 38%, #0000);
     color: var(--onbrass);
   }
+  /* The lamp burns a little brighter. */
   .opener:hover {
-    background: color-mix(in srgb, var(--brass) 85%, white);
+    box-shadow: 0 8px 26px -6px #0008, 0 0 40px 4px color-mix(in srgb, var(--brass) 62%, #0000);
+  }
+  .opener:active {
+    scale: 0.96;
   }
   .word,
   .handle {
@@ -179,17 +186,18 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    border: 1.5px solid var(--edge);
-    border-radius: 10px;
+    border: 0;
+    border-radius: calc(var(--r-big) + 2px);
     background: var(--drawer);
-    box-shadow: 0 18px 50px #000a;
+    box-shadow: var(--high), 0 0 0 1px light-dark(#2b182014, #ffffff14);
     color: var(--ink);
   }
   dialog[open] {
-    animation: rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: rise 0.4s var(--ease);
   }
   dialog::backdrop {
-    background: #0009;
+    background: radial-gradient(circle at 50% 45%, #1a0a1080, #120509d9 85%);
+    animation: dim 0.4s ease-out;
   }
   .inside {
     display: flex;
@@ -222,6 +230,12 @@
   .foot {
     padding: 12px 18px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
+  }
+  @keyframes dim {
+    from {
+      opacity: 0;
+    }
   }
   @keyframes rise {
     from {
@@ -256,7 +270,7 @@
       touch-action: none;
     }
     .opener:hover {
-      background: none;
+      box-shadow: none;
     }
     .opener:focus-visible {
       outline-color: var(--lamplight);
@@ -269,9 +283,9 @@
       place-items: center;
       width: 50px;
       height: 46px;
-      border-radius: 30px 30px 7px 7px;
-      background: var(--brass);
-      box-shadow: 0 0 0 4px var(--wine);
+      border-radius: 30px 30px 14px 14px;
+      background: radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--brass) 55%, #fff4d6), var(--brass) 68%);
+      box-shadow: 0 0 0 4px var(--wine), 0 -4px 26px 4px color-mix(in srgb, var(--brass) 34%, #0000);
       color: var(--onbrass);
     }
     .word {
@@ -279,6 +293,25 @@
       font-size: 13px;
       font-weight: 600;
       line-height: 1.2;
+    }
+    .lone {
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      left: 12px;
+      align-content: center;
+      width: 50px;
+      height: 50px;
+      padding: 0;
+    }
+    .lone:focus-visible {
+      outline-color: var(--acc);
+      outline-offset: 3px;
+    }
+    .lone .lamp {
+      height: 50px;
+      box-shadow: 0 2px 14px #0005;
+    }
+    .lone .word {
+      display: none;
     }
     .handle {
       padding: 12px 0 8px;
@@ -290,8 +323,7 @@
       width: 100%;
       max-width: none;
       height: 82dvh;
-      border-width: 1.5px 0 0;
-      border-radius: 16px 16px 0 0;
+      border-radius: 24px 24px 0 0;
     }
     .top {
       padding-top: 0;

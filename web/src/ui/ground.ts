@@ -1,0 +1,195 @@
+import type { IconName } from "./icons";
+import type { Kind, Made, MapPerson, MapPlace, Painted, Pin, Room, Scenery, Spot, Stairs, Way } from "./map";
+import { buildings, colourOf, type MapTheme, type OwnTheme, type Paint, paints, type ThemeId, themeOf, themes, trees } from "./map-themes";
+import type { Solid } from "./map-things";
+
+/** A place as the stored map names it. */
+type Name = `piece:${string}` | `loose:${string}`;
+type Point = [number, number];
+type ThingKind =
+  | "way_out" | "door" | "tall_plant" | "low_plant" | "rock" | "light" | "seat" | "vehicle" | "container" | "sign" | "landmark" | "dwelling" | "machine" | "crossing" | "fire" | "other"
+  | { own: string };
+type Usual = { part: string; word: string };
+
+/** What may be drawn of one map, as the engine gives it. Everything that is not drawn is left out here. */
+export type Ground = {
+  theme: { from: string; colours: readonly Usual[]; forms: readonly Usual[] };
+  floors: readonly { id: string; name: string }[];
+  stairs: readonly { id: string; at: Point; floors: readonly string[] }[];
+  spots: readonly { place: Name; at: Point; floor: string }[];
+  within: readonly { place: Name; inside: Name }[];
+  ways: readonly { from: Name; to: Name; points: readonly Point[] }[];
+  shapes: readonly {
+    id: string; ground: "ground" | "paved" | "water" | "growth" | "open" | "rise" | "building" | "wall" | "room" | null;
+    edges: readonly (readonly Point[])[]; line: boolean; width: number; height: number; name: string; colour: string; floor: string; belongs: Name | null;
+  }[];
+  things: readonly { id: string; thing: ThingKind; form: string; colour: string; at: Point; size: number; turn: number; floor: string }[];
+  sown: readonly { id: string; mix: readonly { thing: ThingKind; form: string; colour: string }[]; laid: readonly (readonly [number, number, number, number, number])[]; floor: string }[];
+  markers: readonly { id: string; sign: string; colour: string; note: string; at: Point; floor: string }[];
+};
+/** A kind of thing that the person made. */
+export type OwnThing = {
+  id: string; name: string;
+  made: { form: { form: string; colours: readonly Usual[]; size: number } } | { solids: readonly Solid[] } | { outline: { points: readonly Point[]; colour: string } } | { picture: string };
+};
+/** Something that can be picked, as the stored map names it. */
+export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string };
+
+/** One step on the screen, in numbers of the stored map. */
+export const STEP = 500;
+const HALF = 2048;
+export const toSpot = ([x, y]: readonly [number, number]): Spot => ({ x: (x - HALF) / STEP, y: (y - HALF) / STEP });
+const whole = (value: number) => Math.max(0, Math.min(4095, Math.round(value * STEP + HALF)));
+export const toPoint = ({ x, y }: Spot): Point => [whole(x), whole(y)];
+/** How far, in numbers of the stored map. */
+export const toFar = (steps: number) => Math.max(0, Math.min(4095, Math.round(steps * STEP)));
+
+/** Every word may come from a file or an AI, so one such as "constructor" finds nothing. */
+const at = <T>(list: Partial<Record<string, T>>, word: string): T | undefined => (Object.hasOwn(list, word) ? list[word] : undefined);
+const kinds: Partial<Record<string, Kind>> = { way_out: "exit", tall_plant: "trees", low_plant: "bush", rock: "rock", light: "lamp", dwelling: "house", fire: "fire" };
+/** Things that have a drawing of their own by the word for their form. */
+const forms: Partial<Record<string, Kind>> = { well: "well", boat: "boat" };
+/** The signs that a marker can have, by the word that is stored. */
+const signs: Partial<Record<string, IconName>> = { danger: "skull", quest: "scroll", home: "home", secret: "eye", heart: "heart", question: "info", star: "star", shield: "shield", sword: "sword", key: "key", coin: "coin", water: "water", fire: "flame", door: "door", book: "book", food: "bell", crown: "crown" };
+
+export const signOf = (sign: string): IconName => at(signs, sign) ?? "pin";
+
+/** How `MapThing` draws a kind of thing that the app has. */
+export const kindOf = (thing: string, form = ""): Kind => at(forms, form) ?? at(kinds, thing) ?? "other";
+
+/** Which map colour a part's word changes. */
+const parts: Partial<Record<string, keyof Paint>> = {
+  background: "back", ground: "land", growth: "leaf", paved: "stone", rise: "hill", building: "roof", room: "wall",
+  tall_plant: "leaf", low_plant: "dark", rock: "stone", dwelling: "roof", light: "lamp",
+};
+const same = (word: string) => word.toLowerCase().replace(/[^a-z]/g, "");
+const ids = Object.keys(themes) as ThemeId[];
+/** The app's theme with this word, by its id or its name. An unknown one is the plain one. */
+export const themeCalled = (word: string): ThemeId => ids.find((one) => one === word || same(themes[one].name) === same(word)) ?? "plain";
+/** What the person changed, as `MapLook` wants it. */
+export function ownOf({ colours, forms }: Pick<Ground["theme"], "colours" | "forms">): OwnTheme {
+  const own: OwnTheme = {};
+  for (const { part, word } of colours) {
+    const name = at(parts, part) ?? paints.find((one) => one === part);
+    if (name && /^#[0-9a-f]{6}$/i.test(word)) own.colours = { ...own.colours, [name]: word };
+  }
+  for (const { part, word } of forms) {
+    const [tree, house] = [trees.find((one) => one === word), buildings.find((one) => one === word)];
+    if (part === "tall_plant" && tree) own.tree = tree;
+    if (part === "dwelling" && house) own.house = house;
+  }
+  return own;
+}
+/** The other way round, for storing it. */
+export const usualsOf = ({ colours = {}, tree, house }: OwnTheme): { colours: Usual[]; forms: Usual[] } => ({
+  colours: Object.entries(colours).map(([part, word]) => ({ part, word })),
+  forms: [...(tree ? [{ part: "tall_plant", word: tree }] : []), ...(house ? [{ part: "dwelling", word: house }] : [])],
+});
+
+export type Drawn = {
+  theme: MapTheme; indoors: boolean;
+  places: MapPlace[]; ways: Way[]; moved: Record<string, Spot>; people: MapPerson[];
+  floors: Ground["floors"]; rooms: Room[]; stairs: Stairs[]; scenery: Scenery[]; pins: Pin[];
+};
+/**
+ * The stored map as `StoryMap` draws it. `places` say what is known about each
+ * place, by its name on the map. `pictures` are those of the person's own things.
+ */
+export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: readonly MapPerson[], own: readonly OwnThing[] = [], pictures: Readonly<Record<string, string>> = {}): Drawn {
+  // A map with one floor needs no list of them.
+  const floors = ground.floors.length > 1 ? ground.floors : [];
+  const on = (floor: string) => (floors.length ? { floor } : {});
+  const spots = new Map<string, { at: Point; floor: string }>(ground.spots.map((one) => [one.place, one]));
+  const outer = new Map<string, string>(ground.within.map(({ place, inside }) => [place, inside]));
+  /** The place that has a mark here. */
+  const marked = (place: string) => {
+    let at = place;
+    for (let deep = 0; !spots.has(at) && outer.has(at) && deep < 9; deep++) at = outer.get(at)!;
+    return at;
+  };
+  const doors = ground.things.filter((one) => one.thing === "door");
+  const indoors = ground.shapes.some((one) => one.ground === "room");
+  const rooms = ground.shapes.map((one): Room => {
+    const edges = one.edges.map((edge) => edge.map(toSpot));
+    const [xs, ys] = [edges.flat().map(({ x }) => x), edges.flat().map(({ y }) => y)];
+    const [left, top] = [least(xs), least(ys)];
+    const room = one.ground === "room";
+    return {
+      id: one.id, x: left, y: top, wide: -least(xs.map((x) => -x)) - left, deep: -least(ys.map((y) => -y)) - top, edges, ...on(one.floor),
+      ...(room ? { doors: doors.filter((door) => door.floor === one.floor).map((door) => toSpot(door.at)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
+      ...((room || one.ground === "building") && one.belongs && spots.has(one.belongs) ? { place: one.belongs } : {}),
+      ...(one.line ? { line: one.width ? one.width / STEP : one.ground === "wall" ? 0.06 : 0.16 } : {}),
+      ...(one.height && !room ? { high: one.height } : {}),
+      ...(one.colour ? { colour: one.colour } : {}), ...(one.name ? { name: one.name } : {}),
+    };
+  });
+  const things = new Map(own.map((one) => [one.id, one]));
+  const made = new Map<string, Partial<Scenery>>();
+  const ownLook = (id: string): Partial<Scenery> => {
+    const known = made.get(id);
+    if (known) return known;
+    const one = things.get(id);
+    const look: Partial<Scenery> = !one ? {} : { name: one.name, ...builtFrom(one.made, pictures) };
+    made.set(id, look);
+    return look;
+  };
+  const scene = (thing: ThingKind, form: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => ({
+    kind: typeof thing === "string" ? kindOf(thing, form) : "other",
+    ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...(typeof thing === "string" ? {} : ownLook(thing.own)),
+  });
+  const turned = (degrees: number) => (degrees ? { turn: (degrees * Math.PI) / 180 } : {});
+  return {
+    theme: themeOf(themeCalled(ground.theme.from), ownOf(ground.theme)),
+    indoors,
+    places: places.filter((one) => spots.has(one.id)).map((one) => ({ ...one, ...on(spots.get(one.id)!.floor) })),
+    moved: Object.fromEntries(ground.spots.map((one) => [one.place, toSpot(one.at)])),
+    ways: ground.ways.map(({ from, to, points }): Way => [from, to, points.map(toSpot)]),
+    people: people.map((one) => ({ ...one, place: marked(one.place), ...(one.heading ? { heading: { ...one.heading, to: marked(one.heading.to) } } : {}) })).filter((one) => one.somewhere || spots.has(one.place)),
+    floors, rooms,
+    stairs: ground.stairs.map(({ id, at, floors }) => ({ id, ...toSpot(at), floors })),
+    scenery: [
+      ...ground.sown.flatMap(({ id, mix, laid, floor }) => laid.flatMap(([x, y, which, size, turn], index): Scenery[] => {
+        const one = mix[which];
+        return one ? [{ ...toSpot([x, y]), id: `${id}:${index}`, sown: true, fixed: true, size: size / 100, ...scene(one.thing, one.form, one.colour), ...turned(turn), ...on(floor) }] : [];
+      })),
+      ...ground.things.filter((one) => one.thing !== "door").map((one): Scenery => {
+        const look = scene(one.thing, one.form, one.colour);
+        return { ...look, id: one.id, ...toSpot(one.at), size: ((look.size ?? 1) * one.size) / 100, ...turned(one.turn), ...on(one.floor) };
+      }),
+    ],
+    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
+  };
+}
+const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
+
+function builtFrom(made: OwnThing["made"], pictures: Readonly<Record<string, string>>): Partial<Scenery> {
+  if ("form" in made) {
+    const colour = made.form.colours[0]?.word;
+    const tree = trees.some((one) => one === made.form.form);
+    return { kind: tree ? "trees" : (at(forms, made.form.form) ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
+  }
+  if ("solids" in made) return { made: { solids: made.solids } };
+  if ("picture" in made) return pictures[made.picture] ? { made: { src: pictures[made.picture]! } } : {};
+  // On a sheet as large as a map: only its form counts here. It stands on its lowest point.
+  const { points, colour } = made.outline;
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, right, top, bottom] = [least(xs), -least(xs.map((x) => -x)), least(ys), -least(ys.map((y) => -y))];
+  const scale = 40 / Math.max(1, right - left, bottom - top);
+  const outline: Made = { colour, outline: points.map(([x, y]) => ({ x: Math.round((x - (left + right) / 2) * scale * 10) / 10, y: Math.round(((y - bottom) * scale + 15) * 10) / 10 })) };
+  return { made: outline };
+}
+
+/** What the person picked, from the id that `StoryMap` gives. */
+export function itemOf(ground: Ground, id: string | undefined): Item | undefined {
+  if (id === undefined) return undefined;
+  const place = ground.spots.find((one) => one.place === id)?.place;
+  if (place) return { place };
+  if (ground.shapes.some((one) => one.id === id)) return { shape: id };
+  if (ground.things.some((one) => one.id === id)) return { thing: id };
+  if (ground.stairs.some((one) => one.id === id)) return { stairs: id };
+  return ground.markers.some((one) => one.id === id) ? { marker: id } : undefined;
+}
+export const idOf = (item: Item | undefined): string | undefined => (item ? Object.values(item)[0] : undefined);
+/** One stroke of a finger, while it is not stored yet. */
+export const strokeOf = (line: readonly Spot[], brush: { hold: string; ground: NonNullable<Painted["ground"]>; colour: string; wide: number; wipe: boolean }): Painted | undefined =>
+  line.length ? { id: "stroke", wide: brush.wide, line, ...(brush.wipe || brush.hold === "things" ? { colour: "back" } : brush.hold === "ground" ? { ground: brush.ground } : { colour: brush.colour }) } : undefined;

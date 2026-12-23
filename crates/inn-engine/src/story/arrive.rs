@@ -168,6 +168,7 @@ mod tests {
             ],
             fits: Vec::new(),
             met: Vec::new(),
+            user: None,
             turn_seed: 1,
         }
     }

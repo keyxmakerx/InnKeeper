@@ -199,3 +199,31 @@ test("signing out asks when unsent changes cannot be counted", async ({ page }) 
   await button(page, "Stay signed in").click();
   await expect(heading(page, "Settings")).toBeVisible();
 });
+
+test("the start page names the AI services that are there, and an example is copied once", async ({ page }) => {
+  let models: object[] = [];
+  await page.route("/api/relay/models", (route) => route.fulfill({ json: models }));
+  await join(page);
+  const services = page.getByRole("region", { name: "Who writes the replies" });
+  await expect(services).toContainText("There is none here yet.");
+  const model = { id: "m1", reader: "r1", local: true, name: "House model", context_tokens: null, explicit_allowed: true };
+  const accepts = { settings: [], tools: true, tools_note: null };
+  models = [
+    { ...model, accepts, purpose: "chat", service_name: "Home server" },
+    { ...model, accepts, id: "m2", purpose: "pictures", service_name: "Easel" },
+  ];
+  await page.reload();
+  await expect(services).toContainText("This server offers Home server.");
+  await expect(services).toContainText("You can add one of your own.");
+  await expect(services).not.toContainText("Easel");
+  if (process.env.PICTURES) await services.screenshot({ path: `${process.env.PICTURES}/start.png` });
+
+  const open = async () => {
+    await page.getByRole("button", { name: /Dead Air at Station Nine/ }).click();
+    await expect(page).toHaveURL(/#\/begin\//);
+    return page.url();
+  };
+  const first = await open();
+  await page.goBack();
+  expect(await open()).toBe(first);
+});

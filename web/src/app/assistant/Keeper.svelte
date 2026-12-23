@@ -18,8 +18,10 @@
     has: (screen: Screen["name"]) => boolean;
     /** The page has a button of its own for it. */
     unseen: boolean;
+    /** No navigation around it on a phone. */
+    lone: boolean;
   };
-  let { data, screen, has, unseen }: Props = $props();
+  let { data, screen, has, unseen, lone }: Props = $props();
 
   // Made when it is first opened. It asks the server for models.
   let desk = $state.raw<{ talk: Talk; models: Models; pictures: Pictures }>();
@@ -44,7 +46,7 @@
   });
 </script>
 
-<Helper title={NAME} {unseen} bind:open={opener.open}>
+<Helper title={NAME} unseen={unseen || opener.away} {lone} bind:open={opener.open}>
   {#if desk}<Conversation talk={desk.talk} pictures={desk.pictures} {screen} />{/if}
   {#snippet foot()}
     {#if desk}<Ask talk={desk.talk} models={desk.models} />{/if}

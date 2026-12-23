@@ -119,6 +119,7 @@
     padding: 24px 14px;
     overflow-y: auto;
     border-right: 1px solid var(--line);
+    border-image: var(--rule-down) 1;
   }
   h1 {
     padding: 0 6px;
@@ -132,6 +133,8 @@
   }
   nav {
     position: relative;
+    isolation: isolate;
+    anchor-scope: --part;
     display: grid;
     gap: 2px;
   }
@@ -161,9 +164,27 @@
     font-weight: 500;
   }
   [aria-current] {
-    background: var(--soft);
-    box-shadow: inset 3px 0 var(--acc);
-    color: var(--acc);
+    color: color-mix(in srgb, var(--acc) 82%, var(--ink));
+    anchor-name: --part;
+  }
+  /* Glides along while the page is read. */
+  nav:has([aria-current])::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: var(--r);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 12%, #0000), color-mix(in srgb, var(--acc) 4%, #0000));
+    position-anchor: --part;
+    transition: inset 0.32s var(--ease);
+  }
+  @supports not (anchor-name: --part) {
+    nav:has([aria-current])::before {
+      display: none;
+    }
+    [aria-current] {
+      background: color-mix(in srgb, var(--acc) 10%, #0000);
+    }
   }
   [aria-current] > :global(svg) {
     color: inherit;
@@ -193,6 +214,7 @@
       overflow: visible;
       border-right: 0;
       border-bottom: 1px solid var(--line);
+      border-image: var(--rule) 1;
       background: var(--drawer);
     }
     header {
@@ -249,9 +271,11 @@
     small {
       margin: 0;
     }
-    [aria-current] {
-      background: none;
-      box-shadow: inset 0 -3px var(--acc);
+    nav:has([aria-current])::before {
+      inset: auto anchor(right) 0 anchor(left);
+      height: 12px;
+      border-radius: 0;
+      background: radial-gradient(50% 100% at 50% 100%, color-mix(in srgb, var(--acc) 55%, #0000), #0000);
     }
     .page {
       padding: 0 16px 60px;

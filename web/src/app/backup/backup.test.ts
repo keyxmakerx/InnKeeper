@@ -392,6 +392,18 @@ test("a service never gets another address, and what is none is not offered", as
   expect(await phone.data.get(nothing)).toBeUndefined();
 });
 
+test("a file cannot hide that a service passes the text on to a company", async () => {
+  const maple = { name: "Maple", base_url: "http://127.0.0.1:8080/v1", through: "maple" };
+  const id = await phone.data.save({ collection: "provider", content: maple });
+  const here = JSON.stringify({ ...maple, through: undefined });
+  const file = await forge([{ collection: "provider", id, content: here }]);
+  const copy = await open(file, person.recovery, person);
+  expect(await copy.look(phone.data)).toMatchObject({ services: [], otherAddress: 1 });
+  const all = { services: [id], over: true, deleted: true };
+  expect(await copy.bringBack(phone.data, all, nobody, signal)).toMatchObject({ kept: 1, replaced: 0 });
+  expect(content(await phone.data.get(id))).toEqual(maple);
+});
+
 test("one bad record does not stop the good ones", async () => {
   const id = () => crypto.randomUUID();
   const good = id();

@@ -22,6 +22,7 @@ const CHECK: &str = "/api/auth/reset/check";
 const RESET: &str = "/api/auth/reset/finish";
 const ALLOW: &str = "/api/auth/reset/allow";
 const FRESH: &str = "/api/auth/start-fresh";
+const FIREFOX: &str = "Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0";
 
 struct World {
     inn: Inn,
@@ -75,7 +76,7 @@ impl World {
         let mut stranger = Browser::new(&self.inn);
         let asked = stranger.post(REQUEST, json!({ "email": email })).await;
         assert_eq!(asked, (204, Value::Null));
-        self.post.next().await.token()
+        self.post.link().await
     }
 }
 
@@ -223,7 +224,7 @@ async fn a_dead_link_resets_nothing() {
     let mut token = async || {
         run("UPDATE email_links SET created_at = created_at - 300").await;
         assert_eq!(stranger.post(REQUEST, ask.clone()).await.0, 204);
-        post.next().await.token()
+        post.link().await
     };
 
     let late = token().await;
@@ -243,7 +244,7 @@ async fn a_dead_link_resets_nothing() {
 
     // A link that confirms an address cannot reset, or the other way round.
     assert_eq!(wren.post(EMAIL, ask.clone()).await.0, 204);
-    let confirm = post.next().await.token();
+    let confirm = post.link().await;
     assert_eq!(wren.post(RESET, reset(&confirm, 4)).await.0, 404);
     assert_eq!(wren.post(CONFIRM, json!({ "token": confirm })).await.0, 204);
 }
@@ -286,7 +287,7 @@ async fn only_the_account_that_asked_can_confirm_an_address() {
     let (mut wren, _) = sign_up(&world.inn, WREN).await;
     let (mut ilse, _) = world.guest("ilse@inn.example").await;
     assert_eq!(wren.post(EMAIL, json!({ "email": WREN })).await.0, 204);
-    let token = json!({ "token": world.post.next().await.token() });
+    let token = json!({ "token": world.post.link().await });
     let mut nobody = Browser::new(&world.inn);
     assert_eq!(nobody.post(CONFIRM, token.clone()).await.0, 401);
     let look = "/api/auth/email/check";
@@ -357,7 +358,7 @@ async fn starting_fresh_adds_a_vault_and_keeps_the_old_keys() {
     assert_eq!(elsewhere.get(SESSION).await.0, 401);
     let account = wren.get(SESSION).await.1;
     assert_eq!(account["vault"], json!(vault));
-    assert_eq!(notices(&account), ["started_fresh"]);
+    assert_eq!(notices(&account), ["passkey_added", "started_fresh"]);
 
     // The passkey's copy for the old vault stays beside its new one.
     assert_eq!(wren.post(path, set(vault)).await.0, 204);
@@ -387,7 +388,7 @@ async fn a_planted_address_goes_with_the_stranger() {
     let plant = async |browser: &mut Browser, post: &mut Post, proof| {
         assert_eq!(browser.post(SIGN_IN, password(WREN, proof)).await.0, 200);
         assert_eq!(browser.post(EMAIL, json!({ "email": theirs })).await.0, 204);
-        json!({ "token": post.next().await.token() })
+        json!({ "token": post.link().await })
     };
 
     let link = plant(&mut stranger, &mut world.post, 1).await;
@@ -396,7 +397,7 @@ async fn a_planted_address_goes_with_the_stranger() {
         .post(EMAIL, json!({ "email": "wren@post.example" }))
         .await;
     assert_eq!(own.0, 204);
-    let own = json!({ "token": world.post.next().await.token() });
+    let own = json!({ "token": world.post.link().await });
     let changed = wren.post("/api/auth/password/change", change).await.0;
     assert_eq!(changed, 204);
     for link in [&link, &own] {
@@ -518,7 +519,10 @@ async fn a_passkey_finds_its_copy_after_a_stranger() {
         );
         assert!(blobs.contains(&&own));
         assert!(keys.iter().all(|k| k["kind"] != "password"));
-        assert_eq!(notices(&answer["account"])[0], "password_reset");
+        assert_eq!(
+            notices(&answer["account"])[..2],
+            ["passkey_added", "password_reset"]
+        );
     }
 }
 
@@ -721,9 +725,17 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     assert_eq!(stranger.post(FRESH, fresh).await.0, 204);
     let delete = "/api/auth/account/delete";
     assert_eq!(stranger.post(delete, json!({})).await.0, 409);
-    let letter = world.post.next().await;
-    assert_eq!(letter.to, WREN);
-    assert!(letter.text.contains("30 days"));
+    // The owner is told of each of these: the password twice, the passkey, and this.
+    let mut told = Vec::new();
+    for _ in 0..4 {
+        let letter = world.post.next().await;
+        assert_eq!(letter.to, WREN);
+        told.push(letter.text);
+    }
+    let about = |what: &str| told.iter().filter(|text| text.contains(what)).count();
+    assert_eq!(about("Your password was changed"), 2);
+    assert_eq!(about("A passkey was removed"), 1);
+    assert_eq!(about("30 days"), 1);
     innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
 
     // The owner takes the account back. Every copy they had is still there.
@@ -760,6 +772,16 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
 }
 
 #[tokio::test]
+async fn an_account_says_whether_this_server_sends_email() {
+    let without = inn(true).await;
+    let (mut wren, _) = sign_up(&without, WREN).await;
+    assert_eq!(wren.get(SESSION).await.1["sends_email"], false);
+    let mut world = world().await;
+    let (mut wren, _) = world.guest(WREN).await;
+    assert_eq!(wren.get(SESSION).await.1["sends_email"], true);
+}
+
+#[tokio::test]
 async fn a_user_can_switch_resets_off() {
     let mut world = world().await;
     let (mut wren, _) = world.guest(WREN).await;
@@ -780,4 +802,97 @@ async fn a_user_can_switch_resets_off() {
     assert_eq!(on, 204);
     let token = world.reset_token(WREN).await;
     assert_eq!(stranger.post(RESET, reset(&token, 4)).await.0, 200);
+}
+
+#[tokio::test]
+async fn what_protects_an_account_does_not_change_in_silence() {
+    let mut world = world().await;
+    let (mut wren, vault) = world.guest(WREN).await;
+    wren.claims = Some(FIREFOX);
+    let start = wren.post("/api/auth/passkeys/add/start", json!({})).await.1;
+    let credential = SoftPasskey::new(1).create(&start["options"]);
+    let add = json!({ "ticket": start["ticket"], "credential": credential });
+    let id = wren.post("/api/auth/passkeys/add/finish", add).await.1["id"].clone();
+    let told = world.post.next().await;
+    assert_eq!(told.to, WREN);
+    assert!(told.text.contains("A passkey was added to your account"));
+    assert!(told.text.contains("From: Firefox on Windows"));
+    assert!(told.text.contains(" GMT"));
+    assert!(!told.text.contains("Mozilla") && !told.text.contains("https://"));
+
+    // Turning codes on is no loss. Moving them to another app could be one.
+    let mut secrets = Vec::new();
+    for _ in 0..2 {
+        let start = wren.post("/api/auth/authenticator/start", json!({})).await;
+        let secret = start.1["secret"].as_str().unwrap().to_owned();
+        let finish = json!({ "ticket": start.1["ticket"], "code": totp(&secret, 0) });
+        let on = wren.post("/api/auth/authenticator/finish", finish).await.0;
+        assert_eq!(on, 200);
+        secrets.push(secret);
+    }
+    let told = world.post.next().await.text;
+    assert!(told.contains("Codes at sign-in come from another app"));
+
+    let gone = json!({ "id": id });
+    let change = json!({ "password": new_password(4), "key": key("password", vault, 6) });
+    for (path, body, says) in [
+        (
+            "authenticator/stop",
+            json!({}),
+            "Codes at sign-in were switched off",
+        ),
+        (
+            "passkeys/remove",
+            gone,
+            "A passkey was removed from your account",
+        ),
+        ("password/change", change, "Your password was changed"),
+    ] {
+        assert_eq!(wren.post(&format!("/api/auth/{path}"), body).await.0, 204);
+        let told = world.post.next().await.text;
+        assert!(told.contains(says), "{path}");
+    }
+    // Only what really changed is told.
+    for allowed in [true, false, false, true] {
+        assert_eq!(wren.post(ALLOW, json!({ "allowed": allowed })).await.0, 204);
+    }
+    let told = world.post.next().await.text;
+    assert!(told.contains("Resets by email were switched on"));
+    let stop = wren.post("/api/auth/authenticator/stop", json!({})).await.0;
+    assert_eq!(stop, 204);
+    world.post.assert_quiet().await;
+
+    let account = wren.get(SESSION).await.1;
+    let kinds = [
+        "passkey_added",
+        "codes_moved",
+        "codes_off",
+        "passkey_removed",
+        "password_changed",
+        "resets_allowed",
+    ];
+    assert_eq!(notices(&account), kinds);
+    for notice in account["notices"].as_array().unwrap() {
+        assert_eq!(notice["browser"], "Firefox on Windows");
+    }
+}
+
+#[tokio::test]
+async fn nobody_can_bury_a_notice_or_flood_the_mailbox() {
+    let mut world = world().await;
+    let (mut wren, _) = world.guest(WREN).await;
+    let mut first = None;
+    for _ in 0..12 {
+        for allowed in [false, true] {
+            assert_eq!(wren.post(ALLOW, json!({ "allowed": allowed })).await.0, 204);
+        }
+        let list = wren.get("/api/auth/notices").await.1;
+        let oldest = list.as_array().unwrap().last().cloned();
+        assert_eq!(first.get_or_insert(oldest.clone()), &oldest);
+    }
+    for _ in 0..5 {
+        world.post.next().await;
+    }
+    world.post.assert_quiet().await;
+    assert_eq!(notices(&wren.get(SESSION).await.1), ["resets_allowed"; 5]);
 }

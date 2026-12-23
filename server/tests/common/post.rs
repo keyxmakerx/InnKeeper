@@ -53,6 +53,16 @@ impl Post {
         wait.await.expect("no email came").unwrap()
     }
 
+    /// The secret part of the next link. Messages without one are skipped.
+    pub async fn link(&mut self) -> String {
+        loop {
+            let letter = self.next().await;
+            if letter.text.contains("https://") {
+                return letter.token();
+            }
+        }
+    }
+
     /// Fails if a message comes. A reset's leaves after up to three seconds.
     pub async fn assert_quiet(&mut self) {
         let wait = tokio::time::timeout(Duration::from_millis(3300), self.letters.recv());

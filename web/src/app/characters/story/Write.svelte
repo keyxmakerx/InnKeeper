@@ -52,7 +52,7 @@
     usageIn,
   } from "./values";
 
-  let { data, story: id }: Inside & { story: string } = $props();
+  let { data, story: id, piece: wanted }: Inside & { story: string; piece?: string } = $props();
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
@@ -70,7 +70,9 @@
   let problem = $state.raw(data.problem);
 
   onMount(() => {
-    void page.open();
+    void page.open().then(() => {
+      if (wanted && page.piece(wanted)) visit(wanted);
+    });
     return data.subscribe(() => (problem = data.problem));
   });
   onDestroy(() => {
@@ -416,6 +418,7 @@
     <PagePart id="world" title="World" count={world.length}>
       {#snippet action()}
         {@render back("world", "the world")}
+        <Button small icon="place" href={address.map(id)}>Map</Button>
         <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
           New place
         </Button>

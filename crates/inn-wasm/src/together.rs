@@ -1,8 +1,10 @@
 //! Several people in one story. Values cross as in `engine`.
 
+use std::collections::HashMap;
+
 use inn_engine::{Roleplay, story};
 use inn_protocol::{
-    LedgerChange, Piece, PlayerMessage, PlayerPersona, Present, Private, SavedMessage,
+    Going, LedgerChange, Piece, PlayerMessage, PlayerPersona, Present, Private, SavedMessage,
     SavedRoleplay, TogetherCast, TogetherMessage, TogetherNotes, TogetherStory,
 };
 use uuid::Uuid;
@@ -129,4 +131,57 @@ pub fn with_notes(message: &str, notes: &str, secret: &str) -> Answer {
     let notes: TogetherNotes = read(notes)?;
     let secret: Vec<LedgerChange> = read(secret)?;
     write(&story::with_notes(&message, &notes, &secret).map_err(failed)?)
+}
+
+/// `known` is an object of names by the ids of places on the player's map. Null if
+/// it does not fit.
+#[wasm_bindgen(js_name = takeGoing)]
+pub fn take_going(going: &str, persona: &str, roleplay: &str, known: &str, ids: &str) -> Answer {
+    let going: Going = read(going)?;
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    let known: HashMap<Uuid, Private<String>> = read(known)?;
+    let went = story::take_going(&going, read(persona)?, &roleplay, &known, &read(ids)?);
+    write(&went)
+}
+
+// The group splits up. A group is an id, or null for the one on stage.
+
+/// Null if there is no such group.
+#[wasm_bindgen(js_name = asGroup)]
+pub fn as_group(roleplay: &str, branch: &str, group: &str) -> Answer {
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&story::as_group(&roleplay, &branch, read(group)?))
+}
+
+#[wasm_bindgen(js_name = splitGroup)]
+pub fn split_group(roleplay: &str, going: &str, id: &str) -> Answer {
+    let going: Vec<Uuid> = read(going)?;
+    write(&story::split(&read(roleplay)?, &going, read(id)?))
+}
+
+#[wasm_bindgen(js_name = joinGroups)]
+pub fn join_groups(roleplay: &str, one: &str, other: &str) -> Answer {
+    write(&story::join(&read(roleplay)?, read(one)?, read(other)?))
+}
+
+#[wasm_bindgen(js_name = playElsewhere)]
+pub fn play_elsewhere(roleplay: &str, persona: &str, id: &str) -> Answer {
+    write(&story::play_elsewhere(
+        &read(roleplay)?,
+        read(persona)?,
+        read(id)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = groupsAt)]
+pub fn groups_at(roleplay: &str, branch: &str) -> Answer {
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&story::groups_at(&read(roleplay)?, &branch))
+}
+
+/// Null if there is none yet.
+#[wasm_bindgen(js_name = stampOf)]
+pub fn stamp_of(branch: &str) -> Answer {
+    write(&story::stamp_of(&read::<Vec<SavedMessage>>(branch)?))
 }

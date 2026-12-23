@@ -9,11 +9,10 @@
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
-  import Rows from "../Rows.svelte";
   import { words } from "../words";
   import Director from "./Director.svelte";
-  import { GOOGLE_READS, KINDS } from "./kinds";
   import ModelForm from "./ModelForm.svelte";
+  import Service from "./Service.svelte";
   import ServiceForm from "./ServiceForm.svelte";
 
   type Doing =
@@ -28,7 +27,7 @@
     removing && ("model" in removing ? removing.model : removing.service).settings.name,
   );
   const loading = new Sending();
-  const listed = $derived((services ?? []).map((service) => ({ service, ...service.settings })));
+  const listed = $derived(services ?? []);
 
   const load = () =>
     loading.run(undefined, () => desk.call(async () => void (services = await api.services())));
@@ -87,62 +86,26 @@
   <Notice look="problem">{loading.problem}</Notice>
   <p><Button icon="retry" onclick={load}>Try again</Button></p>
 {/if}
-{#each listed as { service, name, kind, base_url } (service.id)}
-  <section aria-label={name}>
-    <header>
-      <div>
-        <h2>{name}</h2>
-        <p class="quiet">
-          {base_url}<br />{KINDS[kind]}, {service.has_key ? "with a key" : "without a key"}
-        </p>
-        {#if kind === "gemini"}<p class="quiet">{GOOGLE_READS}</p>{/if}
-      </div>
-      <div class="buttons">
-        <Button
-          small
-          aria-label="Change {name}"
-          onclick={() => (doing = { form: "service", service })}>Change</Button
-        >
-        <Button small look="danger" aria-label="Remove {name}" onclick={() => (removing = { service })}
-          >Remove</Button
-        >
-      </div>
-    </header>
-    {#if service.models.length}
-      <Rows label="Models on {name}" items={service.models}>
-        {#snippet row(model)}
-          <span>{model.settings.name}</span>
-          <span class="when">{model.settings.enabled ? "In use" : "Switched off"}</span>
-          <Button
-            small
-            aria-label="Change {model.settings.name}"
-            onclick={() => (doing = { form: "model", service, model })}>Change</Button
-          >
-          <Button
-            small
-            aria-label="Remove {model.settings.name}"
-            onclick={() => (removing = { model })}>Remove</Button
-          >
-        {/snippet}
-      </Rows>
-    {:else}
-      <p>Nobody can use it yet, because it has no models here.</p>
-    {/if}
-    <div>
-      <Button
-        icon="add"
-        aria-label="Add a model from {name}"
-        onclick={() => (doing = { form: "model", service })}>Add a model</Button
-      >
-    </div>
-  </section>
+{#if listed.length > 0}
+  <div class="list">
+    {#each listed as service (service.id)}
+      <Service
+        {service}
+        onchange={() => (doing = { form: "service", service })}
+        onremove={() => (removing = { service })}
+        onadd={() => (doing = { form: "model", service })}
+        onmodel={(model) => (doing = { form: "model", service, model })}
+        onremovemodel={(model) => (removing = { model })}
+      />
+    {/each}
+  </div>
 {:else}
   {#if services}
     <p>None yet. Until you add one, people can only use an AI service of their own.</p>
   {:else if !loading.problem}
     <p>Opening…</p>
   {/if}
-{/each}
+{/if}
 
 {#if services}<Director {services} changed={load} />{/if}
 
@@ -179,39 +142,21 @@
 {/snippet}
 
 <style>
-  .top,
-  header {
+  .top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px 16px;
   }
-  /* Each service on a surface of its own, like a Panel, with its buttons in the title's line. */
-  section {
-    display: grid;
-    gap: 14px;
-    padding: 20px 22px 22px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--panel);
-  }
-  h2 {
-    font-size: 23px;
-  }
-  @media (max-width: 640px) {
-    section {
-      padding: 16px 16px 18px;
-    }
-  }
-  header > :first-child {
-    flex: 1 1 260px;
+  .list {
     min-width: 0;
-    overflow-wrap: anywhere;
+    padding: 4px;
+    background: var(--panel);
+    border-radius: 16px;
   }
-  .buttons {
-    display: flex;
-    gap: 8px;
+  .list > :global(* + *) {
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, #0000);
   }
   .quiet {
     color: var(--mut);

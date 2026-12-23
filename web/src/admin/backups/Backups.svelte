@@ -68,7 +68,11 @@
     return () => clearInterval(looking);
   });
 
-  const save = (change: Partial<BackupSettings>) =>
+  // One after the other: `saving` turns away what comes while it is at work, and a
+  // change made meanwhile would be lost although the page shows it.
+  let last: Promise<unknown> = Promise.resolve();
+  const save = (change: Partial<BackupSettings>) => (last = last.then(() => send(change)));
+  const send = (change: Partial<BackupSettings>) =>
     saving.run(undefined, async () => {
       if (!found) return;
       const settings = { ...found.settings, ...change };
