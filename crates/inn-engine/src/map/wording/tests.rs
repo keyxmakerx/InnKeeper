@@ -106,6 +106,26 @@ impl Page {
         self
     }
 
+    /// The lines that cannot be done, as the AI hears it.
+    fn cannot(&self, read: &ReadSteps) -> Vec<usize> {
+        let mut steps = Vec::new();
+        let mut from = Vec::new();
+        for (at, line) in read.lines.iter().enumerate() {
+            let own = &read.steps[line.first as usize..][..line.steps as usize];
+            for step in own.iter().chain(&line.tried) {
+                steps.push(step.clone());
+                from.push(at);
+            }
+        }
+        let settings = MapSettings::default();
+        let first = first_map(STORY);
+        let changed = change(STORY, &settings, &self.maps, &self.seen(), first, &steps);
+        let refused = changed.refused.iter();
+        let mut lines: Vec<usize> = refused.map(|(step, _)| from[*step as usize]).collect();
+        lines.dedup();
+        lines
+    }
+
     fn problem(&mut self, text: &str) -> LineProblem {
         let mut read = self.read(text);
         assert!(
@@ -538,15 +558,24 @@ fn later_lines_do_not_tell_a_hidden_name_from_a_free_one() {
         "add place: Crypt\nmove Crypt to the north\nscatter trees around Crypt\nadd bench beside Mill",
         "add place: Crypt, on the moon\nadd bench beside Crypt",
         "add river from Mill to Crypt\nremove Crypt",
+        // These cannot be done, whatever the name.
+        "rename Mill to Crypt",
+        "add 2 rooms: Crypt, Crypt",
+        "add 2 rooms: Crypt, The  Crypt\nadd bench in Crypt",
+        "add building: Crypt\nadd building: Crypt\nrename Crypt to Old Crypt",
+        "add 2 rooms: Crypt, Cryp1\nadd 2 rooms: Cryp2, Cryp3",
     ] {
         let read = |hides: bool| {
             let mut page = Page::new(&["Mill"]);
             if hides {
                 page.hidden.push(MapPlace::loose("Crypt"));
             }
-            page.read(text)
+            let read = page.read(text);
+            let cannot = page.cannot(&read);
+            (read, cannot)
         };
-        let (free, hidden) = (read(false), read(true));
+        let ((free, cannot), (hidden, cannot_either)) = (read(false), read(true));
+        assert_eq!(cannot, cannot_either, "{text}");
         // The AI hears nothing of a hidden one.
         let told = |read: &ReadSteps| -> Vec<Option<LineProblem>> {
             let problems = read.lines.iter().map(|line| line.problem.clone());
@@ -570,6 +599,20 @@ fn later_lines_do_not_tell_a_hidden_name_from_a_free_one() {
         read.lines[1].problem,
         Some(LineProblem::Hidden(name("Crypt")))
     );
+}
+
+#[test]
+fn what_cannot_be_done_with_a_hidden_name_is_told_like_with_a_free_one() {
+    for text in ["rename Mill to Crypt", "add 2 rooms: Crypt, Crypt"] {
+        let mut page = Page::new(&["Mill"]);
+        page.hidden.push(MapPlace::loose("Crypt"));
+        let read = page.read(text);
+        assert_eq!(read.lines[0].problem, Some(Hidden(name("Crypt"))));
+        assert!(read.steps.is_empty());
+        assert_eq!(page.cannot(&read), [0], "{text}");
+        let tried = serde_json::to_string(&read.lines[0].tried).unwrap();
+        assert!(!tried.to_lowercase().contains("crypt"), "{tried}");
+    }
 }
 
 #[test]
