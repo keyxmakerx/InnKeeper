@@ -1777,7 +1777,11 @@ impl Build<'_> {
             ),
             None => format!("Write {name}'s next message, as {name} only."),
         };
-        format!("[{what} Make it {length}. {NO_NAME}]")
+        // Without this, a small model wrote for others and used what nobody had seen.
+        let only = format!(
+            "{name} knows only what was said aloud or could be seen. Write nothing that anybody else says or does now, and do not tell again what has already happened."
+        );
+        format!("[{what} {only} Make it {length}. {NO_NAME}]")
     }
 
     fn examples(&self, budget: usize) -> String {
@@ -2186,7 +2190,7 @@ mod tests {
             assert!(!sent.contains(gone), "{gone}");
         }
         assert!(sent.ends_with(
-            "[Write Sam's next message, as Sam only. Make it about 3 sentences. Do not put a name in front.]"
+            "[Write Sam's next message, as Sam only. Sam knows only what was said aloud or could be seen. Write nothing that anybody else says or does now, and do not tell again what has already happened. Make it about 3 sentences. Do not put a name in front.]"
         ));
         let own = |m: &&ChatMessage| m.role == ChatRole::Assistant;
         let own: Vec<_> = prompt.messages.iter().filter(own).collect();
