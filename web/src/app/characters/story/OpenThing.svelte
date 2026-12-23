@@ -5,6 +5,7 @@
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
   import Button from "../../../ui/Button.svelte";
+  import Choice from "../../../ui/Choice.svelte";
   import "../../../ui/control.css";
   import Field from "../../../ui/Field.svelte";
   import ImportancePicker from "../../../ui/ImportancePicker.svelte";
@@ -14,7 +15,6 @@
   import type { PieceLine } from "../../../ui/PieceList.svelte";
   import PlanEditor from "../../../ui/PlanEditor.svelte";
   import SectionEditor from "../../../ui/SectionEditor.svelte";
-  import Select from "../../../ui/Select.svelte";
   import Segments from "../../../ui/Segments.svelte";
   import Slider from "../../../ui/Slider.svelte";
   import SideBlock from "../../../ui/SideBlock.svelte";
@@ -242,17 +242,21 @@
     {#if !persona && (speaks ? kindChoices.length > 1 : partOf(piece) === "world")}
       <SideBlock title="Kind">
         {#snippet undo()}{@render back("kind", "the kind")}{/snippet}
-        <Select
-          label="Kind"
-          options={kindChoices.map(({ kind, label }) => ({ value: key(kind), label }))}
-          bind:value={
-            () => key(piece.kind),
-            (value) => {
-              const kind = kindChoices.find((one) => key(one.kind) === value)?.kind;
-              if (kind) edit("kind", { kind });
-            }
-          }
-        />
+        <Field label="Kind" unseen>
+          {#snippet control(links)}
+            <Choice
+              {...links}
+              options={kindChoices.map(({ kind, label }) => ({ value: key(kind), label }))}
+              bind:value={
+                () => key(piece.kind),
+                (value) => {
+                  const kind = kindChoices.find((one) => key(one.kind) === value)?.kind;
+                  if (kind) edit("kind", { kind });
+                }
+              }
+            />
+          {/snippet}
+        </Field>
       </SideBlock>
     {/if}
     {#if speaks || persona || isPerson(piece, page.kinds)}
