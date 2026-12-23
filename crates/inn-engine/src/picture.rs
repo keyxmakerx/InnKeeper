@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::ledger::Ledger;
 use crate::memory::recall::best_part;
+use crate::story::{limits_as_lines, limits_in};
 use crate::text::{estimate_tokens, find_word};
 use crate::turns::name_words;
 use crate::{Story, private_debug};
@@ -144,6 +145,7 @@ pub fn picture_of_the_moment(
             unnamed.add(id, [one_line(message.name.expose())]);
         }
     }
+    parts.extend(unwanted(story));
     let mut parts = unnamed.in_place_of_names(&parts);
     parts.push("Describe a picture of the moment at the very end.".to_owned());
     Ok(ask(
@@ -156,8 +158,9 @@ pub fn picture_of_the_moment(
 /// Where the story is now, without anybody in it.
 pub fn picture_of_the_place(story: &Story) -> Result<PictureQuestion, PictureError> {
     let story = &*crate::story::as_seen(story, crate::story::Audience::Narrator);
-    let place = setting(story).ok_or(PictureError::NothingToShow)?;
-    let mut parts = Unnamed::of(&story.characters).in_place_of_names(&[place]);
+    let mut place = vec![setting(story).ok_or(PictureError::NothingToShow)?];
+    place.extend(unwanted(story));
+    let mut parts = Unnamed::of(&story.characters).in_place_of_names(&place);
     parts.push("Describe a picture of the place, with nobody in it.".to_owned());
     Ok(ask(&parts, Vec::new(), false))
 }
@@ -219,6 +222,16 @@ pub fn read_description(answer: &str) -> Option<String> {
 pub fn named_in_a_description(description: &str, people: &[Piece]) -> Vec<Uuid> {
     let named = people.iter().filter(|piece| is_named(piece, description));
     named.map(|piece| piece.id).collect()
+}
+
+/// What the user does not want in the story. A picture model cannot be told, because it
+/// draws what it reads.
+fn unwanted(story: &Story) -> Option<String> {
+    let limits = limits_in(story);
+    let lines = limits_as_lines(&limits);
+    (!limits.is_empty()).then(|| {
+        format!("Limits for the picture. Leave these out, and do not write that they are left out:\n{lines}")
+    })
 }
 
 fn ask(parts: &[String], people: Vec<Uuid>, intimate: bool) -> PictureQuestion {

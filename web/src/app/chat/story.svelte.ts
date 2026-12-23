@@ -80,6 +80,9 @@ export class Story {
   books = $state.raw<readonly StoryBook[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
+  /** Whether one of the user's own personas is among those, so that no AI can be told
+   * what they do not want. */
+  limitsUnknown = $state(false);
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
@@ -157,7 +160,11 @@ export class Story {
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
     const damaged: string[] = [];
-    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id, damaged)));
+    const own = saved.personas.filter(({ kind }) => kind !== "player").map(({ id }) => id);
+    const personas: string[] = [];
+    const pieces = await Promise.all(
+      peopleOf(saved).map((id) => this.read<Piece>(id, own.includes(id) ? personas : damaged)),
+    );
     const known = pieces.filter((piece) => piece !== undefined);
     const shelf = shelfOf(saved, known);
     const books = await Promise.all(
@@ -171,7 +178,8 @@ export class Story {
     if (this.isClosed()) return;
     this.pieces = new Map(known.map((piece) => [piece.id, piece]));
     this.books = books.flat();
-    this.damaged = damaged;
+    this.damaged = [...new Set([...personas, ...damaged])];
+    this.limitsUnknown = personas.length > 0;
   }
 
   private async read<T extends { name: string }>(id: string, damaged: string[]) {
@@ -191,6 +199,7 @@ export class Story {
     this.pieces = new Map();
     this.books = [];
     this.damaged = [];
+    this.limitsUnknown = false;
     this.unsaved = undefined;
   }
 

@@ -25,6 +25,7 @@ mod scene;
 pub(crate) mod share;
 mod together;
 mod which;
+mod wishes;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -57,6 +58,8 @@ pub use together::{
     take_message, take_persona, view_message, view_story, with_notes,
 };
 pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
+pub use wishes::{DueHint, WishState, hint_again, hint_due, hint_watched, where_wishes_stand};
+pub(crate) use wishes::{limits_as_lines, limits_in};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]

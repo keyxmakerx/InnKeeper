@@ -16,6 +16,7 @@ use super::about::{About, Open, about};
 use super::apart::as_seen;
 use super::near::{Now, OLDER, that_fit};
 use super::together::open_messages;
+use super::wishes::limits_in;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
@@ -50,7 +51,8 @@ pub struct Story {
     pub roleplay: SavedRoleplay,
     /// The messages of the current branch, the oldest first, hidden ones too.
     pub branch: Vec<SavedMessage>,
-    /// The cast, and whom the user plays, whichever kind of record they are.
+    /// The cast, and all of the user's personas in the story, whichever kind of record
+    /// they are. What a missing one does not want is not told to the AI.
     pub characters: Vec<Piece>,
     /// The lorebooks of the roleplay and those of the characters.
     #[serde(default)]
@@ -181,6 +183,11 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         memories: Vec::new(),
         ledger: (saved.ledger.runs != LedgerRuns::Off).then(Vec::new),
         passages: Vec::new(),
+        // They would tell a player about the host.
+        limits: match asked_by {
+            Some(_) => Vec::new(),
+            None => limits_in(story),
+        },
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
         note: saved.note.as_ref().map(|note| DepthNote {
@@ -200,6 +207,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         rewrite: None,
         nudge: None,
         own_nudge: None,
+        hint: None,
         left: None,
         draft: None,
     };

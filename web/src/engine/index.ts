@@ -9,6 +9,9 @@ import type { EventState } from "../protocol/EventState";
 import type { NarratorStyle } from "../protocol/NarratorStyle";
 import type { MainInstructions } from "./types/MainInstructions";
 import type { TextLength } from "./types/TextLength";
+import type { DueHint } from "./types/DueHint";
+import type { WishState } from "./types/WishState";
+import type { HintNote } from "../protocol/HintNote";
 import type { Reached } from "./types/Reached";
 import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
@@ -292,6 +295,37 @@ export const whereEventsStand = (story: Story) =>
 /** What to ask the scene director besides, `most` questions at the most. */
 export const watchFor = (story: Story, most: number) =>
   answer<Watched | null>(() => core.watchFor(json(story), most));
+
+/**
+ * The hint of a hidden wish for the reply that `voice` is about to write, or null. Set
+ * it as `hint` of the scene, for that reply only, and store its id as `given` with the
+ * reply. Ask only right before a reply to the user: never in a story that others play
+ * in or are invited to, while the user only listens, or for a reply that is written
+ * again.
+ */
+export const hintDue = (story: Story, voice: Audience) =>
+  answer<DueHint | null>(() => core.hintDue(json(story), json(voice)));
+
+/** The same for a reply that is written again, from the notes of the one before. */
+export const hintAgain = (story: Story, notes: readonly HintNote[]) =>
+  answer<DueHint | null>(() => core.hintAgain(json(story), json(notes)));
+
+/**
+ * The hint about which to ask the scene director whether the user took it up, right
+ * after a message of theirs. What it says is stored with that message.
+ */
+export const hintWatched = (story: Story) =>
+  answer<DueHint | null>(() => core.hintWatched(json(story)));
+
+/** How each wish of a persona stands in one story. Only for the user's screen. */
+export const whereWishesStand = (
+  persona: Piece,
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+) =>
+  answer<[string, WishState][]>(() =>
+    core.whereWishesStand(json(persona), json(roleplay), json(branch)),
+  );
 
 export const readTheWatched = (watched: Watched, answers: (number[] | null)[]) =>
   answer<Reached[]>(() => core.readTheWatched(json(watched), json(answers)));
