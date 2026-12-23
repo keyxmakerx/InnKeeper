@@ -127,7 +127,7 @@
             <Switch
               look="box"
               label="Watch for it"
-              hint="Asks the AI with a small extra request."
+              hint="Needs a scene director in the story. It is asked along with its other questions."
               bind:checked={() => start.watched, (watched) => setStart(index, { ...start, watched })}
             />
           {/if}

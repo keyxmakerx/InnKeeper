@@ -1,0 +1,110 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import Button from "./Button.svelte";
+  import Fold from "./Fold.svelte";
+
+  type Item = {
+    id: string;
+    ask: string;
+    /** The texts it is about. */
+    texts: readonly { label: string; text: string }[];
+    /** Such as "Make them one". */
+    yes: string;
+    /** Such as "They are two things". It is not asked again. */
+    no: string;
+  };
+  type Props = {
+    /** Give it also when it is empty, so that it can say so after the last answer. */
+    items: readonly Item[];
+    onanswer: (id: string, yes: boolean) => void;
+    /** None of them is asked again. */
+    onleave: () => void;
+    open?: boolean;
+  };
+
+  let { items, onanswer, onleave, open = $bindable(false) }: Props = $props();
+  const uid = $props.id();
+  let answered = $state(false);
+  let lead = $state<HTMLElement>();
+
+  /** The pressed button goes away with its question, so the keyboard needs a place to stand. */
+  async function settle(act: () => void) {
+    answered = true;
+    act();
+    await tick();
+    lead?.focus();
+  }
+</script>
+
+<!-- What the Scribe would do but is not sure about. It never asks for an answer by itself. -->
+{#if items.length}
+  <Fold title="The Scribe wasn’t sure" level={2} count={items.length} bind:open>
+    <p class="lead" bind:this={lead} tabindex="-1">Nothing was changed. Leave these as long as you like, the story goes on without an answer.</p>
+    {#each items as { id, ask, texts, yes, no } (id)}
+      <article aria-labelledby="{uid}-{id}">
+        <h3 id="{uid}-{id}">{ask}</h3>
+        <div class="texts">{#each texts as { label, text }, place (place)}<p><small>{label}</small>{text}</p>{/each}</div>
+        <div class="do">
+          <Button small onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>
+          <Button small onclick={() => settle(() => onanswer(id, false))}>{no}</Button>
+        </div>
+      </article>
+    {/each}
+    <button type="button" onclick={() => settle(onleave)}>Leave them all as they are</button>
+  </Fold>
+{:else if answered}
+  <p class="lead" bind:this={lead} tabindex="-1">Nothing is open with the Scribe any more.</p>
+{/if}
+
+<style>
+  .lead {
+    margin-bottom: 12px;
+    color: var(--mut);
+    font-size: 15px;
+  }
+  article {
+    padding: 14px 16px;
+    border-radius: var(--r-big);
+    background: var(--panel);
+    box-shadow: var(--low);
+  }
+  article + article {
+    margin-top: 10px;
+  }
+  h3 {
+    margin: 0;
+    font-family: var(--text);
+    font-size: inherit;
+    line-height: 1.4;
+    font-weight: 600;
+  }
+  .texts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 10px 20px;
+    margin: 10px 0 12px;
+  }
+  .texts p {
+    padding-left: 12px;
+    border-left: 3px solid var(--line);
+    line-height: 1.45;
+  }
+  small {
+    display: block;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  button {
+    min-height: 44px;
+    margin-top: 6px;
+    color: var(--acc);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

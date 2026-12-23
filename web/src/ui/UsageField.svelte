@@ -1,8 +1,6 @@
 <script lang="ts" module>
   export type UsageValue = {
     always: boolean;
-    /** When a small extra AI request says that it fits. */
-    fits: boolean;
     /** When something that goes with it comes in. */
     linked: boolean;
     words: string[];
@@ -26,12 +24,6 @@
 <Switch look="box" label="Always" bind:checked={() => value.always, (always) => set({ always })} />
 <Switch
   look="box"
-  label="When it fits the scene"
-  hint="Asks the AI with a small extra request."
-  bind:checked={() => value.fits, (fits) => set({ fits })}
-/>
-<Switch
-  look="box"
   label="Along with what it goes with"
   bind:checked={() => value.linked, (linked) => set({ linked })}
 />
@@ -42,8 +34,8 @@
     bind:words={() => value.words, (words) => set({ words })}
   />
 </div>
-{#if !value.always && !value.fits && !value.linked && !value.words.length}
-  <p>Nothing brings it in yet, so the AI never reads it.</p>
+{#if !value.always && !value.linked && !value.words.length}
+  <p>It comes in when somebody says its name, or when it fits the scene.</p>
 {/if}
 
 <style>
@@ -52,8 +44,7 @@
   }
   p {
     margin-top: 8px;
-    color: var(--gold);
+    color: var(--mut);
     font-size: 14px;
-    font-weight: 600;
   }
 </style>

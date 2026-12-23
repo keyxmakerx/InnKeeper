@@ -4,6 +4,13 @@
  */
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
+import type { EventChange } from "../protocol/EventChange";
+import type { EventState } from "../protocol/EventState";
+import type { NarratorStyle } from "../protocol/NarratorStyle";
+import type { MainInstructions } from "./types/MainInstructions";
+import type { TextLength } from "./types/TextLength";
+import type { Reached } from "./types/Reached";
+import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
@@ -24,8 +31,11 @@ import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
 import type { Lorebook } from "./types/Lorebook";
 import type { MessageReader } from "../protocol/MessageReader";
+import type { Form } from "./types/Form";
+import type { LoreQuestion } from "./types/LoreQuestion";
 import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "../protocol/ModelRef";
+import type { Question } from "../protocol/Question";
 import type { ModelSettings } from "./types/ModelSettings";
 import type { PictureQuestion } from "./types/PictureQuestion";
 import type { Prompt } from "./types/Prompt";
@@ -256,6 +266,50 @@ export const readTheDirector = (question: DirectorQuestion, answers: (number[] |
   answer<Direction>(() => core.readTheDirector(json(question), json(answers)));
 
 /**
+ * The questions of `askTheDirector` or `askWhichLore` as one request to an ordinary
+ * model, for when no model that only decides is directing. Give all of what it writes
+ * to `readTheForm`, and never show or keep it.
+ */
+export const asAForm = (state: string, questions: readonly Question[]) =>
+  answer<Form>(() => core.asAForm(state, json(questions)));
+
+/** What `decide` would have answered. Null where it gave no number from the list. */
+export const readTheForm = (questions: readonly Question[], written: string) =>
+  answer<(number[] | null)[]>(() => core.readTheForm(json(questions), written));
+
+/**
+ * The changes to store with the last message of the story, after those that it has.
+ * `found` is what `readTheWatched` gave, or empty.
+ */
+export const whatEventsDo = (story: Story, found: Reached[]) =>
+  answer<EventChange[]>(() => core.whatEventsDo(json(story), json(found)));
+
+/** How each event stands, by its id. One that is missing has not started. Only for the
+ * user's screen. */
+export const whereEventsStand = (story: Story) =>
+  answer<Record<string, EventState>>(() => core.whereEventsStand(json(story)));
+
+/** What to ask the scene director besides, `most` questions at the most. */
+export const watchFor = (story: Story, most: number) =>
+  answer<Watched | null>(() => core.watchFor(json(story), most));
+
+export const readTheWatched = (watched: Watched, answers: (number[] | null)[]) =>
+  answer<Reached[]>(() => core.readTheWatched(json(watched), json(answers)));
+
+/**
+ * What to ask the scene director's model so that it picks lore that fits, from a short
+ * list. It holds only what everybody who is there may read and has heard, so one
+ * answer serves every voice. Null if there is nothing to choose from. Send `state` and
+ * `question` as they are, and make no reply wait for it.
+ */
+export const askWhichLore = (story: Story) =>
+  answer<LoreQuestion | null>(() => core.askWhichLore(json(story)));
+
+/** For the story's `chosen`. `likely` is the answer to its question, as `decide` gives it. */
+export const readWhichLore = (question: LoreQuestion, likely: number[] | null) =>
+  answer<string[]>(() => core.readWhichLore(json(question), json(likely)));
+
+/**
  * Members off stage whom the last message calls for, by name or because it came
  * to their lore. Offer to bring in those of the second kind, and do not bring them
  * in by themselves. Only for the user's screen.
@@ -265,6 +319,15 @@ export const arrivalsIn = (story: Story) =>
 
 /** The same for a scene of cards. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
+
+/** Advice on how long each text of a piece should be. Asks no AI. */
+export const textLengths = (piece: Piece) =>
+  answer<TextLength[]>(() => core.textLengths(json(piece)));
+
+/** For the box in which a story gets main instructions of its own. Store nothing while
+ * they are the usual ones, so that the story keeps getting better ones. */
+export const mainInstructions = (style: NarratorStyle) =>
+  answer<MainInstructions>(() => core.mainInstructions(json(style)));
 
 export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
   answer<ModelChoice | null>(() => core.chooseModel(json(settings), json(available)));
@@ -290,6 +353,12 @@ export const roomForModel = (context: number) =>
 export const promptWindow = (scene: Roleplay, turn: Turn) =>
   answer<Window>(() => core.window(json(scene), json(turn)));
 
+/**
+ * The request for one turn. With the aim "suggest" it is for the user's own next
+ * message: the speaker is whom they play, the scene is `sceneFor` that same one, and
+ * `draft` in it holds what is in the message box. Put what comes back there, and
+ * never send it.
+ */
 export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
 
