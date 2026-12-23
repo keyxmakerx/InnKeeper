@@ -3,4 +3,4 @@
 /**
  * Names a line on a page. Upper and lower case do not matter in a name.
  */
-export type LedgerLine = "doing" | "feeling" | "clothing" | { "piece": string } | { "other": string };
+export type LedgerLine = "doing" | "heading" | "feeling" | "clothing" | { "piece": string } | { "other": string };

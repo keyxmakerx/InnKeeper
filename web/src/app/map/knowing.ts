@@ -54,10 +54,15 @@ class Notebook {
     return this.places.has(place);
   }
 
-  note(place: MapPlace, been: boolean, near?: MapPlace): void {
+  /** `open` is false for a secret that they have only heard of. */
+  note(place: MapPlace, been: boolean, near?: MapPlace, open = true): void {
     const known = this.places.get(place);
-    if (known) known.been ||= been;
-    else this.places.set(place, { place, been, near: near && this.knows(near) ? near : null });
+    if (known) {
+      known.been ||= been;
+      known.open ||= open;
+      return;
+    }
+    this.places.set(place, { place, been, open, near: near && this.knows(near) ? near : null });
   }
 
   join(from: MapPlace, to: MapPlace): void {
@@ -112,7 +117,7 @@ export function placesOf({ persona, branch, lore }: Told): Places {
       last.set(scene, time);
     }
     for (const { id, name } of secret) {
-      if (!known.knows(`piece:${id}`) && names(text, name)) known.note(`piece:${id}`, false, here);
+      if (!known.knows(`piece:${id}`) && names(text, name)) known.note(`piece:${id}`, false, here, false);
     }
   }
   for (const { id, links } of pieces) {
@@ -142,7 +147,7 @@ export function withOwn(knowing: Knowing, maps: readonly StoryMap[]): Knowing {
   const more = [...own].filter((place) => !known.has(place));
   if (!more.length) return knowing;
   return {
-    places: [...knowing.places, ...more.map((place) => ({ place, been: false, near: null }))],
+    places: [...knowing.places, ...more.map((place) => ({ place, been: false, open: true, near: null }))],
     ways: knowing.ways,
   };
 }

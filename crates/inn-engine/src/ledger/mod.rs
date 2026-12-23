@@ -44,9 +44,13 @@ pub(crate) use open::{open_notes, open_starts, own_notes};
 pub use page::{LedgerFresh, LedgerPage, LedgerReader, PageLine};
 pub use request::{LedgerDue, LedgerRequest};
 
+use crate::map::LedgerMap;
 use crate::memory::text::{one_line, without_asides};
-use crate::{Present, private_debug};
+use crate::{Present, players, private_debug};
 use request::Pending;
+
+/// In characters, in a request and in a prompt.
+const LONGEST_NAME: usize = 80;
 
 /// A character or the persona, as they may be named to an AI.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -61,6 +65,37 @@ pub struct LedgerPerson {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub importance: Importance,
+    /// Another person plays them. Then what they write, and their name, can pose
+    /// as nobody else in a request.
+    #[serde(default)]
+    pub by_player: bool,
+}
+
+impl LedgerPerson {
+    /// How a request and a prompt call them.
+    pub(crate) fn label(&self) -> String {
+        one_line(&self.name, LONGEST_NAME)
+    }
+}
+
+/// With names by which an AI can tell them apart, as in a prompt.
+fn told_apart(people: &[LedgerPerson]) -> Vec<LedgerPerson> {
+    let named = |by_player: bool| {
+        let people = people.iter().filter(move |one| one.by_player == by_player);
+        people.map(|one| (one.id, one.name.as_str()))
+    };
+    let names = players::told_apart(named(true), named(false).map(|(_, name)| name));
+    let own = people.iter().map(|one| {
+        let mut own = one.clone();
+        if let Some(name) = names.get(&one.id).filter(|_| one.by_player)
+            && *name != one.name
+        {
+            own.other_names
+                .push(std::mem::replace(&mut own.name, name.clone()));
+        }
+        own
+    });
+    own.collect()
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -120,12 +155,12 @@ impl From<&SavedMessage> for LedgerMessage {
 }
 
 impl LedgerMessage {
-    fn is_story(&self) -> bool {
+    pub(crate) fn is_story(&self) -> bool {
         !self.hidden && !self.out_of_character && !self.text.trim().is_empty()
     }
 
     /// What an AI may read of it, on one line.
-    fn story(&self) -> Option<String> {
+    pub(crate) fn story(&self) -> Option<String> {
         let mut text = one_line(&self.text, usize::MAX);
         if !self.by_ai {
             text = without_asides(&text);
@@ -133,7 +168,7 @@ impl LedgerMessage {
         (self.is_story() && !text.is_empty()).then_some(text)
     }
 
-    fn was_there(&self, who: Uuid) -> bool {
+    pub(crate) fn was_there(&self, who: Uuid) -> bool {
         self.speaker == Some(who)
             || match &self.present {
                 Present::Known(ids) => ids.contains(&who),
@@ -158,6 +193,8 @@ impl LedgerMessage {
 pub struct Ledger {
     settings: LedgerSettings,
     messages: Vec<LedgerMessage>,
+    /// For who is on the way, in a prompt. None if the story has no map.
+    map: Option<LedgerMap>,
     /// The request that is out. It never leaves here.
     waiting: Option<Pending>,
 }
@@ -172,6 +209,11 @@ impl Ledger {
 
     pub fn set_settings(&mut self, settings: LedgerSettings) {
         self.settings = settings;
+    }
+
+    /// Without it a prompt says "Heading to" and not how far they are.
+    pub fn set_map(&mut self, map: Option<LedgerMap>) {
+        self.map = map;
     }
 
     /// Replaces everything from position `from` in the branch on. Call it when a

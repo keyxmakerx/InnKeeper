@@ -142,6 +142,7 @@ pub enum StoryPart {
     PlayerLimits,
     /// The secret wishes of a persona, their hints, and what became of those.
     Wishes,
+    Own,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.

@@ -72,7 +72,8 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
 /// One roleplay. A record of the kind `chat`. Its messages are records below it.
 ///
 /// Characters, personas and lorebooks are named by id, so a change to one shows
-/// up in every roleplay. What came from a scene is copied, because the scene may
+/// up in every roleplay that has no version of its own, an
+/// [`OwnPiece`](crate::OwnPiece). What came from a scene is copied, because the scene may
 /// be changed or deleted.
 ///
 /// Never publish or share this. It names AI services and private records.
@@ -165,6 +166,9 @@ pub struct SavedRoleplay {
     pub ledger: LedgerSettings,
     #[serde(default)]
     pub memory: MemoryUse,
+    /// Whether an AI may join, bring up to date and shorten what is known here.
+    #[serde(default)]
+    pub tidying: Tidying,
     /// The maps are in records of their own.
     #[serde(default)]
     pub map: MapSettings,
@@ -238,6 +242,20 @@ pub enum HintStep {
     TakenUp,
     /// The player steered away from it in this message.
     TurnedAway,
+}
+
+/// What an AI may change in what a roleplay knows. Never the originals, and
+/// characters only after a tap, whatever is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Tidying {
+    /// Lore, lines of the Ledger and memories. Each time it says so, and can be
+    /// taken back.
+    #[default]
+    ByItself,
+    AskFirst,
+    Off,
 }
 
 /// People who are together in another place than those on stage. A message belongs

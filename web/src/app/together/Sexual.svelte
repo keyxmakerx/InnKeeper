@@ -50,7 +50,7 @@
 
 <!-- For a story that is already shared: whether it holds sexual content from now on. -->
 {#if !book.wants_explicit}
-  <Adults bind:this={adults} {data} {people} bind:sexual />
+  <Adults bind:this={adults} {data} story={book.chat} {people} bind:sexual />
   {#if sexual === "yes"}
     <div class="row">
       <Button look="main" {busy} disabled={!adults?.isReady()} onclick={() => say(true)}>

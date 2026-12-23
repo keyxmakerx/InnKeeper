@@ -10,6 +10,8 @@ test("a record goes by its name, or by what it is", () => {
   expect(titleOf("chat", { title: " " })).toBe("A story");
   expect(titleOf("message", { name: "Wren", text: "Good evening" })).toBe("A message from Wren");
   expect(titleOf("memory", undefined)).toBe("A memory");
+  expect(titleOf("own", { now: { piece: { name: "Wren" } } })).toBe("Wren, as in one story");
+  expect(titleOf("own", { now: { same_as: FERRY } })).toBe("Something that is different in one story");
 });
 
 test("a clash says which section or field it is about", () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import Button from "../../ui/Button.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
   import Frame from "../../ui/Frame.svelte";
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
@@ -18,6 +19,7 @@
   import Settings from "./Settings.svelte";
   import Start from "./Start.svelte";
   import SyncNotice from "./SyncNotice.svelte";
+  import { Leaving, somethingTyped } from "./unsent.svelte";
 
   let { account, vault }: Omit<Inside, "data"> = $props();
   let data = $state.raw<Data>();
@@ -146,7 +148,16 @@
 
   const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
 
+  const leaving = new Leaving();
+  onDestroy(() => leaving.close());
+  // The browser asks in its own words. It shows them only for a real page load.
+  const closing = (event: BeforeUnloadEvent) => {
+    if (somethingTyped()) event.preventDefault();
+  };
+
   async function moved() {
+    // A private link or an invitation that was followed takes the whole page anyway.
+    if (!leaving.moved(arrived)) return;
     screen = screenAt(location.hash);
     // A link that was just followed has left the address empty.
     if (location.hash) {
@@ -162,7 +173,7 @@
 </script>
 
 <svelte:head><title>{asked ? "Invited to play" : arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
-<svelte:window onhashchange={moved} />
+<svelte:window onhashchange={moved} onbeforeunload={closing} />
 
 <Frame {items} {current} slim={full} bare={full} alone={playing || mapping}>
   <!-- A screen that fills the window says it in its own way. -->
@@ -233,6 +244,13 @@
     {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
   {/snippet}
 </Frame>
+<Dialog title="Leave this page?" open={!!leaving.asking} onclose={() => leaving.stay()}>
+  <p>What you typed here is not saved yet. If you leave now, it is lost.</p>
+  {#snippet actions()}
+    <Button onclick={() => leaving.leave()}>Leave</Button>
+    <Button look="main" onclick={() => leaving.stay()}>Stay here</Button>
+  {/snippet}
+</Dialog>
 <Toasts />
 
 <style>

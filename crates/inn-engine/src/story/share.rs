@@ -264,6 +264,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         talk: _,
         ledger: _,
         memory: _,
+        tidying: _,
         stamps: _,
         nudges: _,
         wishes: _,
@@ -699,6 +700,7 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
         map: MapSettings {
             seed: receiver.seed,
             ..MapSettings::default()
@@ -948,6 +950,7 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            tidying: Tidying::default(),
             map: MapSettings::default(),
             drafted_from_private: false,
         };
