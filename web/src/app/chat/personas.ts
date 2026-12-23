@@ -1,4 +1,6 @@
+import { playElsewhere } from "../../engine";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { goneFrom, groupOf } from "./groups";
 
 /** What somebody whom the user plays does while the user plays another. */
 export type Meanwhile =
@@ -9,9 +11,10 @@ export type Meanwhile =
   /** Does not see what happens. */
   | "leaves";
 
-export function meanwhileOf({ cast }: SavedRoleplay, id: string): Meanwhile {
-  const member = cast.find(({ piece }) => piece === id);
-  if (member?.place !== "stage") return "leaves";
+export function meanwhileOf(now: SavedRoleplay, id: string): Meanwhile {
+  const member = now.cast.find(({ piece }) => piece === id);
+  const isThere = member?.place === "stage" || groupOf(now, id) !== null;
+  if (!member || !isThere) return "leaves";
   return member.muted ? "stands_by" : "ai";
 }
 
@@ -25,7 +28,7 @@ export function withMeanwhile(now: SavedRoleplay, id: string, what: Meanwhile): 
     muted: what !== "ai",
   };
   const cast = known ? now.cast.map((one) => (one === known ? member : one)) : [...now.cast, member];
-  return { ...now, cast };
+  return what === "leaves" ? goneFrom({ ...now, cast }, [id]) : { ...now, cast };
 }
 
 /** With this one among the user's own. Whom somebody else played until they left is a
@@ -37,10 +40,12 @@ const withOwn = (personas: SavedRoleplay["personas"], id: string): SavedRoleplay
 
 /**
  * The roleplay with another persona played from now on. The one before stands
- * by, unless they are in the cast already and something else was chosen.
+ * by, unless they are in the cast already and something else was chosen. If the
+ * new one is somewhere else, the story there is on stage from now on.
  */
 export function playAs(now: SavedRoleplay, id: string): SavedRoleplay {
   if (id === now.playing) return now;
+  if (groupOf(now, id) !== null) return playElsewhere(now, id, crypto.randomUUID());
   const before = now.playing;
   const next = { ...now, personas: withOwn(now.personas, id), playing: id };
   const chosen = now.cast.some(({ piece }) => piece === before);

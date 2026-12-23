@@ -41,7 +41,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
 
 test("the buttons under the words stay on one line, down to a small phone", async ({ page }) => {
   await open(page, "/#play");
-  for (const width of [360, 390, 411]) {
+  for (const width of [360, 390, 412, 450, 480]) {
     await page.setViewportSize({ width, height: 780 });
     const [first, last] = await Promise.all(["Read back", "Picture of this moment"].map((name) => page.getByRole("button", { name }).boundingBox()));
     expect(Math.abs(first!.y + first!.height / 2 - last!.y - last!.height / 2)).toBeLessThan(3);

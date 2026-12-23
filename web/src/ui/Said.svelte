@@ -229,7 +229,10 @@
       gap: 0;
       margin-right: -10px;
     }
-    /* Room for three more buttons beside them. */
+    /* Room for four more buttons beside them, also in a long story. */
+    .tools > :global(button[aria-label]) {
+      width: 40px;
+    }
     .steps {
       gap: 0;
     }
@@ -241,7 +244,7 @@
       font-size: 13px;
     }
   }
-  @media (max-width: 400px) {
+  @media (max-width: 460px) {
     .label {
       position: absolute;
       width: 1px;
@@ -249,6 +252,11 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+  }
+  @media (max-width: 380px) {
+    .steps > :global(button) {
+      width: 32px;
     }
   }
 </style>

@@ -8,6 +8,54 @@ export const ownOf = ({ personas, playing }: SavedRoleplay): Set<string> => {
   return new Set([playing, ...own.map(({ id }) => id)]);
 };
 
+export const isPersona = ({ personas }: SavedRoleplay, id: string): boolean =>
+  personas.some((one) => one.id === id);
+
+/** The group that somebody is in: its id, or null for the one on stage. */
+export const groupOf = ({ elsewhere }: SavedRoleplay, who: string): string | null =>
+  elsewhere.find(({ people }) => people.includes(who))?.id ?? null;
+
+/** Everybody in a group. Of those on stage, whom the user plays comes first. */
+export function peopleIn({ cast, playing, elsewhere }: SavedRoleplay, group: string | null): string[] {
+  if (group !== null) return elsewhere.find(({ id }) => id === group)?.people ?? [];
+  const apart = new Set(elsewhere.flatMap(({ people }) => people));
+  const stage = cast.filter(({ piece, place }) => place === "stage" && !apart.has(piece));
+  return [...new Set([playing, ...stage.map(({ piece }) => piece)])];
+}
+
+/** The group in which this was heard, as people stand now. */
+export function groupThatHeard(
+  now: SavedRoleplay,
+  { present, from }: Pick<SavedMessage, "present" | "from">,
+): string | null {
+  if (now.elsewhere.length === 0) return null;
+  const speaker = typeof from === "object" && "persona" in from ? [from.persona] : [];
+  const heard = [...speaker, ...(present === "unknown" ? [] : present.known)];
+  const groups = heard.filter((one) => isPersona(now, one)).map((one) => groupOf(now, one));
+  return groups.length === 0 || groups.includes(null) ? null : groups[0]!;
+}
+
+/** The roleplay with these gone from wherever they are. */
+export function goneFrom(now: SavedRoleplay, who: readonly string[]): SavedRoleplay {
+  const left = now.elsewhere
+    .map((one) => ({ ...one, people: one.people.filter((id) => !who.includes(id)) }))
+    // Characters alone are no group. Nobody plays there.
+    .filter(({ people }) => people.some((id) => isPersona(now, id)));
+  return { ...now, elsewhere: left, cast: placed(now, who, "away") };
+}
+
+/** The roleplay with these in a group. */
+export function withIn(now: SavedRoleplay, group: string | null, who: readonly string[]): SavedRoleplay {
+  if (group === null) return { ...now, cast: placed(now, who, "stage") };
+  const elsewhere = now.elsewhere.map((one) =>
+    one.id === group ? { ...one, people: [...new Set([...one.people, ...who])] } : one,
+  );
+  return { ...now, elsewhere };
+}
+
+const placed = ({ cast, playing }: SavedRoleplay, who: readonly string[], place: "stage" | "away") =>
+  cast.map((one) => (who.includes(one.piece) && one.piece !== playing ? { ...one, place } : one));
+
 /**
  * Whether nobody whom the person here plays was there for a message. It is covered
  * for the suspense, and not hidden from them. If nobody knows who was there, it is
@@ -19,4 +67,27 @@ export function isCovered(saved: SavedRoleplay): (message: SavedMessage) => bool
     if (typeof from === "object" && "persona" in from && own.has(from.persona)) return false;
     return typeof present === "object" && !present.known.some((one) => own.has(one));
   };
+}
+
+/** Messages as the screen shows them: those covered in a row are one step. It has
+ * the id of the first of them. */
+export interface Step {
+  id: string;
+  lines: readonly [SavedMessage, ...SavedMessage[]];
+  covered: boolean;
+}
+
+export function inSteps(
+  messages: readonly SavedMessage[],
+  covered: (message: SavedMessage) => boolean,
+): Step[] {
+  const steps: Step[] = [];
+  for (const message of messages) {
+    const last = steps.at(-1);
+    const isHidden = covered(message);
+    if (isHidden && last?.covered) {
+      steps[steps.length - 1] = { ...last, lines: [...last.lines, message] };
+    } else steps.push({ id: message.id, lines: [message], covered: isHidden });
+  }
+  return steps;
 }

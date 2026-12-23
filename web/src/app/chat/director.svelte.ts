@@ -23,7 +23,7 @@ import { AiError, checkWorks, type decide, explain, lasts, type stream } from ".
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead, NOT_THERE, stillStuck, type Stuck } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
-import type { Story } from "./story.svelte";
+import { isDeleted, type Story } from "./story.svelte";
 
 /** Its answer is still good for a mark long after the pause it was wanted in. */
 const LATEST_MS = 30_000;
@@ -234,7 +234,10 @@ export class StoryDirector {
   /** The lore that it chose, if that was only just before the end of this branch. */
   loreFor({ branch }: Moment): ChosenLore | undefined {
     const { lore } = this;
-    const isRecent = branch.slice(-LORE_LASTS).some(({ id }) => id === lore?.about);
+    // What another group said stands empty in the branch. It chooses nothing here.
+    const isRecent = branch
+      .slice(-LORE_LASTS)
+      .some((message) => message.id === lore?.about && !isDeleted(message));
     return isRecent ? lore?.chosen : undefined;
   }
 

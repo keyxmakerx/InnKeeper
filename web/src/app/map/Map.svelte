@@ -343,10 +343,10 @@
         ? (["place", "floor"] as const)
         : (["place"] as const)
       : page.isInside
-        ? (["room", "part", "thing", "stairs", "floor"] as const)
-        : ground.inside && !ground.spots.length
-          ? (["room", "place", "paint", "thing"] as const)
-          : (["place", "paint", "thing"] as const),
+      ? (["room", "part", "thing", "stairs", "floor"] as const)
+      : ground.inside && !ground.spots.length
+        ? (["room", "place", "paint", "thing"] as const)
+        : (["place", "paint", "thing"] as const),
   );
   const isBlank = $derived.by(() => {
     if (!maps.changing || drafting.draft || painting || isPicture || view === "list") return false;
