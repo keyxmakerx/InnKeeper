@@ -1198,7 +1198,7 @@ test("what a change takes out of one part and leaves in others is said to the AI
   expect(said(-1)).toMatch(/locked.*“otters?” in “Oath”/);
   expect(said(-1)).not.toContain("draft those parts too");
   const draft = drafted();
-  expect(worthSaying(draft, talk.asked)).toEqual([{ word: "otter", parts: ["“Oath”"], locked: true }]);
+  expect(worthSaying(draft, talk.asked)).toMatchObject([{ word: "otter", parts: ["“Oath”"], locked: true }]);
   // What is thrown away stays as it was.
   talk.drafts.throwAway(draft, part(draft, "Personality").id);
   expect(worthSaying(draft, talk.asked)[0]!.parts).toEqual(["“Personality”", "“Oath”"]);

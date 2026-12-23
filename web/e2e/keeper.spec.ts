@@ -709,22 +709,37 @@ for (const size of ["computer", "phone"] as const) {
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
-  const line = page.getByRole("textbox", { name: "In one line", exact: true });
-  await line.fill("An otter who keeps the inn.");
-  await line.blur();
-  await expect(page.getByText("Changes here count only in this story.")).toBeVisible();
   await button(page, "Ask Keeper").click();
+  const line = page.getByRole("textbox", { name: "In one line", exact: true });
   ai.moves = [
     { read: { ref: "character-2" } },
-    { draft: { ref: "character-2", sections: [{ title: "Tail", text: "A badger's tail." }], line: "A badger who keeps the inn." } },
-    "She is a badger now.",
+    { draft: { ref: "character-2", line: "An otter who keeps the inn.", sections: [{ title: "Tail", text: "A long otter tail." }] } },
+    "She is an otter now.",
   ];
-  await ask(page, "Make her a badger");
+  await ask(page, "Make her an animal");
   await panel(page).getByRole("button", { name: "Let it read" }).click();
   const draft = panel(page).getByRole("region", { name: "Draft: Marta Quill" });
   await expect(draft).toContainText("Nothing changes until you keep it.");
+  for (const part of ["In one line", "Tail"]) await draft.getByRole("button", { name: `Keep ${part}` }).click();
+  await expect(line).toHaveValue("An otter who keeps the inn.");
+  await expect(draft).not.toContainText("Nothing changes");
+
+  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } }, "She is a badger now."];
+  await ask(page, "Make her a badger");
+  await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
+  await expect(draft).not.toContainText("“lantern”");
+  expect(ai.sent).toContain("“otter” in the line");
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await draft.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-otter-${viewport.width}.png` });
+  }
+  await page.setViewportSize(sizes.computer);
+  ai.moves = [{ draft: { ref: "draft-1", line: "A badger who keeps the inn." } }, "There too."];
+  await draft.getByRole("button", { name: "Change it there too" }).click();
+  await expect(draft).toContainText("A badger who keeps the inn.");
   await expect(draft).not.toContainText("still stands");
-  // Without the line, it goes on saying what she was.
   await draft.getByRole("button", { name: "Keep In one line" }).click();
   await expect(line).toHaveValue("A badger who keeps the inn.");
 });
