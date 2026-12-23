@@ -7,6 +7,7 @@ import type { Tuning } from "../../protocol/Tuning";
 import type { Data } from "../data";
 import { listGlobalModels } from "./global";
 import type { Target } from "./index";
+import { Kept } from "./kept.svelte";
 import type { ModelInfo } from "./own";
 import { AiError, type Problem } from "./problem";
 import type { OwnService } from "./service";
@@ -76,6 +77,8 @@ export class Models {
   unreadable = $state(0);
   /** Why the models of the admin are missing. */
   offerProblem: Problem | null = $state(null);
+  /** The admin's models have arrived. */
+  private hasOffer = $state(false);
   /** The last change is not kept. */
   unsaved = $state(false);
   /** What is saved has been read. Change nothing before that. */
@@ -91,6 +94,7 @@ export class Models {
   private changes = 0;
   /** One after the other, or an earlier state could replace a later one. */
   private queue: Promise<void> = Promise.resolve();
+  private readonly offer: Promise<void>;
   private readonly unsubscribe: () => void;
 
   /** The models that write. */
@@ -125,9 +129,10 @@ export class Models {
       if (changes.some(ours)) this.inTurn(() => this.read());
     });
     this.inTurn(() => this.read());
-    listGlobalModels().then(
+    this.offer = listGlobalModels().then(
       (models) => {
         this.offered = models;
+        this.hasOffer = true;
       },
       (thrown: unknown) => {
         this.offerProblem = thrown instanceof AiError ? thrown.problem : "service_failed";
@@ -160,7 +165,20 @@ export class Models {
     return [...own, ...offered];
   }
 
+  private keeping: Kept | undefined;
+  /** Settings under a name. Read once somebody looks at how a model writes. */
+  get kept(): Kept {
+    return (this.keeping ??= new Kept(this.records));
+  }
+
+  /** Ends when what is saved and what the admin offers has been read, or could not be. */
+  async settled(): Promise<void> {
+    await this.offer;
+    await this.queue;
+  }
+
   close(): void {
+    this.keeping?.close();
     this.unsubscribe();
   }
 
@@ -181,14 +199,42 @@ export class Models {
 
   /** What the admin has a job begin with. The user has not picked it, so say whose choice it is. */
   beginning(job: AiJob): Choice | undefined {
+    // The assistant sends the first message without asking. Whoever picked a default
+    // model trusts that one, and the admin must not move their questions elsewhere.
+    if (job === "keeper" && this.chosen) return undefined;
     const known = this.offered.find(({ starts_as }) => starts_as.includes(job));
     if (!known) return undefined;
     return this.suitedTo(job).find(({ target }) => "global" in target && target.global === known);
   }
 
+  /** Whether a model that is missing here is really gone. */
+  get isWhole(): boolean {
+    return this.ready && this.hasOffer;
+  }
+
+  /** What the user picked to write the stories, if they have. */
+  get chosenDefault(): ModelRef | undefined {
+    return this.chosen ?? undefined;
+  }
+
   /** What the user picked for a job, null for no model of its own, or undefined. */
   pickedFor(job: SideJob): ModelRef | null | undefined {
     return this.picks[FIELDS[job]];
+  }
+
+  /** What is to do a job, also when it is gone. Null: no model of its own. */
+  wantedFor(job: SideJob): ModelRef | null {
+    const picked = this.pickedFor(job);
+    return picked === undefined ? (this.beginning(job)?.ref ?? null) : picked;
+  }
+
+  /**
+   * The scene director that a new story takes along. Without a connection the story
+   * begins without the admin's, and one can be picked there.
+   */
+  async directorForNew(): Promise<ModelRef | null> {
+    await Promise.race([this.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    return this.wantedFor("director");
   }
 
   /**
@@ -197,9 +243,8 @@ export class Models {
    * picked and is gone is not replaced. This allows no service to read a story.
    */
   forJob(job: SideJob): Choice | undefined {
-    const picked = this.pickedFor(job);
-    if (picked === undefined) return this.beginning(job);
-    return this.suitedTo(job).find(({ ref }) => picked && sameModel(ref, picked));
+    const wanted = this.wantedFor(job);
+    return this.suitedTo(job).find(({ ref }) => wanted && sameModel(ref, wanted));
   }
 
   /** The model that was stored, unless it is gone or its service has moved. */
@@ -273,7 +318,8 @@ export class Models {
     });
   }
 
-  setDefault(ref: ModelRef): void {
+  /** Null takes the choice back, so that the admin's beginning counts again. */
+  setDefault(ref: ModelRef | null): void {
     this.chosen = ref;
     const defaults = this.defaults();
     this.change(() => this.writeDefaults(defaults));

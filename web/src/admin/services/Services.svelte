@@ -14,6 +14,7 @@
   import ModelForm from "./ModelForm.svelte";
   import Service from "./Service.svelte";
   import ServiceForm from "./ServiceForm.svelte";
+  import Starting from "./Starting.svelte";
 
   type Doing =
     | { form: "service"; service?: ServiceInfo }
@@ -107,6 +108,7 @@
   {/if}
 {/if}
 
+{#if services}<Starting {services} changed={load} />{/if}
 {#if services}<Director {services} changed={load} />{/if}
 
 {#if doing?.form === "service"}

@@ -75,6 +75,7 @@ export const modelsOf = (choices: Choice[]): Models => {
     get keeper() {
       return picked.get("keeper") ?? null;
     },
+    wantedFor: () => picked.get("keeper") ?? null,
     setKeeper: (ref: ModelRef | null) => void picked.set("keeper", ref),
     default: choices[0]?.ref ?? null,
     find: (ref: ModelRef) => choices.find((one) => JSON.stringify(one.ref) === JSON.stringify(ref)),

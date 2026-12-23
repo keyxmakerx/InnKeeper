@@ -71,6 +71,8 @@ export interface PlayingOptions {
   models: () => readonly Choice[];
   /** The model the user set for everything. */
   fallback: () => ModelRef | null;
+  /** What the user picked to remember and note things in all stories. */
+  background?: () => ModelRef | null;
   /** What the user has set for a model. */
   tuningOf?: (model: ModelRef) => Tuning | null;
   /** The models that may direct a scene. */
@@ -275,14 +277,14 @@ export class Playing {
   constructor(private readonly options: PlayingOptions) {
     this.stream = options.stream ?? stream;
     this.story = new Story(options.data, options.id, () => this.letGo());
-    const { fallback } = options;
+    const { fallback, background } = options;
     const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
-    const background = { story: this.story, models, fallback, stream: this.stream, busy };
+    const beside = { story: this.story, models, fallback, background, stream: this.stream, busy };
     this.maps = new StoredMaps(options.data, options.id);
-    this.ledger = new StoryLedger({ ...background, maps: () => this.maps.all });
+    this.ledger = new StoryLedger({ ...beside, maps: () => this.maps.all });
     const writing = () => this.writing !== undefined;
-    this.memory = new StoryMemory({ ...background, data: options.data, writing });
+    this.memory = new StoryMemory({ ...beside, data: options.data, writing });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,
@@ -604,9 +606,9 @@ export class Playing {
 
   /** Whether work beside the story would hold up a reply. */
   private get isOneAtATime(): boolean {
-    const { models, fallback } = this.options;
+    const { models, fallback, background } = this.options;
     const { saved } = this.story;
-    const model = saved && backgroundModel(saved, models(), fallback());
+    const model = saved && backgroundModel(saved, models(), fallback(), background?.());
     return model !== undefined && isAtHome(model);
   }
 
