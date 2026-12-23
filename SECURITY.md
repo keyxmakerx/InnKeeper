@@ -5,8 +5,8 @@ something on a server that you should not be able to do, please tell us privatel
 it can be mended before everybody knows about it.
 
 1. Open [Report a vulnerability](https://github.com/keyxmakerx/innkeeper/security/advisories/new).
-   You need a GitHub account. Only the people who look after InnKeeper can read what you
-   write there.
+   You need a GitHub account. Apart from GitHub, only the people who look after InnKeeper
+   can read what you write there.
 2. Say which version you used, what you did and what happened. Use made-up text and a
    server of your own, and send nothing that somebody else wrote.
 
