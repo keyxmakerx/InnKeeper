@@ -45,18 +45,18 @@ pub use parts::{Part, PartKind, Sent};
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
 Write {{char}}'s next reply: what they say, do, notice and feel. Keep to their voice and to what they would know. Others' looks and clothes can catch their eye.
-Leave what {{user}} and the other characters say, do and think to whoever writes them. Bring something new instead of repeating it.";
+Leave what {{user}} and the other characters say, do and think to whoever writes them. Add something new instead of repeating it.";
 
 const NARRATOR: &str =
     "This is an ongoing roleplay. You are its narrator and write every character except {{user}}.
 Give each character their own voice and motives, and let only those who matter to the moment speak.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing.
-Never decide what {{user}} says, does or thinks. Bring something new instead of repeating it.";
+Never decide what {{user}} says, does or thinks. Add something new instead of repeating it.";
 
 const BESIDE_CAST: &str = "This is an ongoing roleplay. You are its narrator and nobody else.
 Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing, also of those with a voice of their own.
-{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Bring something new instead of repeating it, and leave room for them to answer.";
+{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Add something new instead of repeating it, and leave room for them to answer.";
 
 /// For the user's own next message. Their instructions were written for the
 /// characters and would say the opposite.
