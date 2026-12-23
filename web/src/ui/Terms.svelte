@@ -1,12 +1,9 @@
 <script lang="ts" module>
-  import type { Agreement } from "../protocol/Agreement";
-
-  /** The version of the text below. When it changes in a way that matters, raise
-      `TERMS` in `crates/inn-protocol/src/terms.rs`, and everybody is asked again. */
-  const VERSION: Agreement["terms"] = 1;
-
-  /** What is sent once both boxes are ticked. */
-  export const AGREED: Agreement = { adult: true, terms: VERSION };
+  /** What is sent once both boxes are ticked. `terms` is the version of the text
+      below. When it changes in a way that matters, raise it here and `TERMS` in
+      `crates/inn-protocol/src/terms.rs`, and everybody is asked again. Where it is
+      sent, the types notice if the two differ. */
+  export const AGREED = { adult: true, terms: 1 } as const;
 </script>
 
 <script lang="ts">
