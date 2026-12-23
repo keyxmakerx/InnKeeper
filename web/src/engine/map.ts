@@ -11,7 +11,11 @@ import { answer } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
+import type { MapQuestion } from "./types/MapQuestion";
 import type { MapStep } from "./types/MapStep";
+import type { MapView } from "./types/MapView";
+import type { MapSent } from "./types/MapSent";
+import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
 
@@ -21,6 +25,26 @@ export interface Knowing {
   places: KnownPlace[];
   ways: [MapPlace, MapPlace][];
 }
+
+/**
+ * The map as this persona knows it: places, ways, and who stands or walks where.
+ * Take every name and text from here and never from the piece itself. `known` and
+ * `ways` are what `drawMaps` and `changeMaps` want. The question holds decrypted
+ * text: do not keep it.
+ */
+export const storyMap = (question: MapQuestion): MapView =>
+  answer(() => core.storyMap(json(question)));
+
+/** What `drawMaps` and `changeMaps` want of a map. */
+export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known, ways });
+
+/**
+ * For the host of a shared story while everyone is shown: who is where, as far as
+ * the players may know, with the shared ids in it. The question needs `shared_ids`.
+ * Whatever has none is left out. Make it again when somebody hears of a place.
+ */
+export const whereabouts = (question: MapQuestion, sent: MapSent): Whereabouts[] =>
+  answer(() => core.whereabouts(json(question), json(sent)));
 
 /** The floor that a map begins with. */
 export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";

@@ -18,6 +18,22 @@ pub(super) fn edges(mask: &MapMask) -> Vec<Vec<MapPoint>> {
         .collect()
 }
 
+/// How many sides of its cells a mask has around it, which is quick to say.
+pub(super) fn sides(mask: &MapMask) -> usize {
+    let mut above = vec![false; usize::from(mask.wide) + 1];
+    let mut sides = 0;
+    // One row and one column more, where nothing is covered.
+    for y in mask.top..=mask.top + mask.high {
+        let mut before = false;
+        for (x, above) in (mask.left..).zip(&mut above) {
+            let here = mask.covers(x, y);
+            sides += usize::from(here != before) + usize::from(here != *above);
+            (before, *above) = (here, here);
+        }
+    }
+    sides
+}
+
 /// Along the sides of the cells, from corner to corner, with the covered cells
 /// always on the same hand.
 fn outlines(mask: &MapMask) -> Vec<Vec<Corner>> {
@@ -169,7 +185,7 @@ impl Cells {
         cells
     }
 
-    fn each(&mut self, covers: impl Fn(u16, u16, MapPoint) -> bool) {
+    pub fn each(&mut self, covers: impl Fn(u16, u16, MapPoint) -> bool) {
         let cell = (MAP_LIMITS.far as u16 + 1) / self.grid;
         for y in 0..self.grid {
             for x in 0..self.grid {
@@ -201,6 +217,38 @@ impl Cells {
                 }
             }
         }
+    }
+
+    /// How wide one cell is.
+    pub fn wide(&self) -> u16 {
+        (MAP_LIMITS.far as u16 + 1) / self.grid
+    }
+
+    /// The middle of every covered cell.
+    pub fn middles(&self) -> Vec<MapPoint> {
+        let (cell, grid) = (self.wide(), usize::from(self.grid));
+        let covered = self.covered.iter().enumerate();
+        covered
+            .filter(|(_, covered)| **covered)
+            .map(|(at, _)| {
+                let middle = |at: usize| at as u16 * cell + cell / 2;
+                MapPoint(middle(at % grid), middle(at / grid))
+            })
+            .collect()
+    }
+
+    pub fn holds(&self, MapPoint(x, y): MapPoint) -> bool {
+        let (cell, grid) = (self.wide(), usize::from(self.grid));
+        self.covered[usize::from(y / cell) * grid + usize::from(x / cell)]
+    }
+
+    /// With everything that is this close.
+    pub fn wider(&self, by: i32) -> Self {
+        let mut wider = Self::new();
+        for at in self.middles() {
+            wider.stroke(&[at], (by * 2) as u16);
+        }
+        wider
     }
 
     /// Around all that is covered.
@@ -295,6 +343,8 @@ mod tests {
         };
         let mask = MapMask::of(128, ring).unwrap();
         let edges = edges(&mask);
+        let around = outlines(&mask).iter().map(Vec::len).sum::<usize>();
+        assert_eq!(sides(&mask), around);
         assert_eq!(edges.len(), 4);
         assert!(edges.iter().all(|edge| edge.len() < 300));
         let mut wrong = 0;

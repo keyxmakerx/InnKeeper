@@ -72,7 +72,8 @@
 
 <style>
   details {
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   details[open] {
     padding-bottom: 14px;

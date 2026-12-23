@@ -17,6 +17,9 @@ use crate::private_debug;
 pub enum Viewer<'a> {
     /// This character, who is told only what they know.
     Character(&'a str),
+    /// A character who turned out to be the same as others, by all ids: their own
+    /// first. They know what any of them knew.
+    Joined(&'a [String]),
     /// The narrator, alone or beside a cast. It is told everything, with a note
     /// on who knows it.
     Narrator,
@@ -52,6 +55,12 @@ impl Viewer<'_> {
     pub(super) fn knows(&self, version: &Version) -> bool {
         match self {
             Self::Character(who) => version.wording.known_by.include(who),
+            Self::Joined(all) => {
+                let known_by = &version.wording.known_by;
+                // The user has said that they do not know it, whoever else they are.
+                let is_not_theirs = all.first().is_some_and(|who| version.is_forgotten_by(who));
+                !is_not_theirs && all.iter().any(|who| known_by.include(who))
+            }
             Self::Narrator => true,
         }
     }
@@ -216,6 +225,10 @@ fn first_sentence(text: &str) -> String {
 fn seen_by<'v, 'a>(memory: &'v Remembered<'a>, viewer: Viewer) -> Option<&'v Version<'a>> {
     match viewer {
         Viewer::Character(who) => memory.known_to(who),
+        Viewer::Joined(_) => {
+            let mut versions = memory.versions.iter().rev();
+            versions.find(|version| version.stands() && viewer.knows(version))
+        }
         Viewer::Narrator => memory.current(),
     }
 }
@@ -260,10 +273,7 @@ pub(super) fn told_text(memory: &Remembered, knows: impl Fn(&Version) -> bool) -
 
 fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
     let wording = &version.wording;
-    let text = told_text(memory, |version| match viewer {
-        Viewer::Character(who) => version.wording.known_by.include(who),
-        Viewer::Narrator => true,
-    });
+    let text = told_text(memory, |version| viewer.knows(version));
     let mut line = String::new();
     // A title that says nothing new is left out.
     let repeats = words(&text).starts_with(&words(&wording.title));

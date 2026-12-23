@@ -388,6 +388,11 @@ test("the names someone plays under are pointed out before anything is sent", as
   await penName(page, `Yun ${own()}`);
   await describe(page, "Marta");
   await page.getByLabel("In a few words").fill(`Old friend of Robin. Ask ${email}.`);
+  // Nothing of this is kept before it is published, so a link away asks first.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Stories" }).click();
+  await expect(page.getByRole("dialog", { name: "Leave this page?" })).toBeVisible();
+  await button(page, "Stay here").click();
+  await expect(page.getByLabel("In a few words")).toHaveValue(`Old friend of Robin. Ask ${email}.`);
   await lookedAt(page);
   const first = page.getByRole("region", { name: "Look at this first" });
   await expect(first).toContainText("A name you play under stands");

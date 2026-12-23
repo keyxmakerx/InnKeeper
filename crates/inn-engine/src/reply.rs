@@ -5,7 +5,8 @@ use inn_protocol::{STORY_LIMITS, Stamp};
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::stamp::StampReader;
+use crate::stamp::{LastLine, StampReader};
+use crate::story::Audience;
 use crate::{Member, Roleplay, Speaker, private_debug};
 
 const MARK: &str = "[next:";
@@ -32,6 +33,7 @@ pub struct ReplyReader {
     stamp: StampReader,
     keeps_stamp: bool,
     next: NextReader,
+    last: LastLine,
 }
 
 private_debug!(ReplyEnd, ReplyReader);
@@ -45,24 +47,32 @@ impl ReplyReader {
             Speaker::Character(id) => scene.cast.iter().find(|member| member.id == id),
             _ => None,
         };
+        let asked = scene.asks_for_a_stamp(speaker);
+        let now = scene.stamp_for(Audience::Narrator).cloned();
         Self {
-            stamp: StampReader::new(name.map_or("Narrator", Member::name)),
-            keeps_stamp: scene.asks_for_a_stamp(speaker),
+            stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
+            keeps_stamp: asked,
             next: NextReader::default(),
+            last: LastLine::default(),
         }
     }
 
     /// Takes the next piece of the reply and returns the story text to show.
     pub fn push(&mut self, piece: &str) -> String {
-        self.next.push(&self.stamp.push(piece))
+        let story = self.next.push(&self.stamp.push(piece));
+        self.last.push(&story)
     }
 
     /// Call when the reply has ended, also when it was cut short.
     pub fn finish(mut self) -> ReplyEnd {
         let (left, stamp) = self.stamp.finish();
-        let mut rest = self.next.push(&left);
+        let mut story = self.next.push(&left);
         let (left, next) = self.next.finish();
+        story.push_str(&left);
+        let mut rest = self.last.push(&story);
+        let (left, at_the_end) = self.last.finish();
         rest.push_str(&left);
+        let stamp = stamp.or(at_the_end);
         ReplyEnd {
             rest,
             stamp: stamp.filter(|_| self.keeps_stamp),
@@ -314,5 +324,27 @@ mod tests {
         assert_eq!(reader.push("She nods"), "She nods");
         assert_eq!(reader.push(". [N"), ".");
         assert_eq!(reader.push("ot now]"), " [Not now]");
+    }
+
+    #[test]
+    fn a_stamp_in_another_form_or_place_is_taken_out() {
+        for reply in [
+            "[Day 3 | The bakery]\n*She nods.*\n[Next: Teodor]",
+            "*She nods.*\n[Now: Day 3 | The bakery]\n[Next: Teodor]",
+        ] {
+            for pieces in [vec![reply], letters(reply)] {
+                let (story, end) = read(&pieces);
+                assert_eq!(story, "*She nods.*");
+                assert_eq!(end.stamp.unwrap().place.expose(), "The bakery");
+                assert_eq!(end.next.as_deref(), Some("Teodor"));
+            }
+        }
+        // Whoever was not asked for one may write what looks like it.
+        let mut reader = ReplyReader::new(&scene(&["Ilse"]), Speaker::Narrator);
+        let story = reader.push("[Tea | Cake]\nThe sign swings.");
+        assert_eq!(
+            story + &reader.finish().rest,
+            "[Tea | Cake]\nThe sign swings."
+        );
     }
 }

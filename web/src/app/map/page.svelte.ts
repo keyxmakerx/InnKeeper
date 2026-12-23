@@ -1,23 +1,30 @@
+import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
 import { FIRST_FLOOR } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
+import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
 import type { MapLooks } from "../../engine/types/MapLooks";
 import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
 import type { MapWhere } from "../../engine/types/MapWhere";
+import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
 import type { MapTheme } from "../../protocol/MapTheme";
 import type { MapThingKind } from "../../protocol/MapThingKind";
 import type { Piece } from "../../protocol/Piece";
-import { themeFor } from "../../ui/map-themes";
+import { type Laid, ownOf, themeCalled } from "../../ui/ground";
+import { themeFor, themeOf } from "../../ui/map-themes";
 import type { Brush } from "../../ui/map";
+import { Pictures } from "../characters/pictures.svelte";
 import { emptyBook } from "../characters/records";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
 import { loose, placesOf, withOwn } from "./knowing";
 import { Maps } from "./maps.svelte";
+import { type Sowing, sowing } from "./mixes";
+import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
 
 const plain = (name: string) => name.trim().split(/\s+/).join(" ");
 const same = (one: string, two: string) => plain(one).toLowerCase() === plain(two).toLowerCase();
@@ -29,6 +36,12 @@ const REFUSED: Record<MapRefusal, string> = {
   unknown: "That is not on the map any more.",
 };
 
+/** One of the many that a brush laid is a thing of its own only once somebody changes it. */
+export type Picked = MapItem | { laid: Laid };
+
+/** So many things of one's own are stored for a story. */
+const MOST_OWN = 60;
+
 /** What a new floor is called. */
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
 
@@ -39,7 +52,7 @@ export class MapPage {
 
   /** Also the places that the persona does not know. Only until the page closes. */
   showHidden = $state(false);
-  picked = $state.raw<MapItem>();
+  picked = $state.raw<Picked>();
   /** The next place that is picked gets a way to this one, or loses it. */
   joining = $state.raw<MapPlace>();
   /** The last thing that could not be done. */
@@ -52,6 +65,7 @@ export class MapPage {
     private readonly data: Data,
     id: string,
   ) {
+    this.pictures = new Pictures(data);
     this.story = new Story(data, id);
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
@@ -70,20 +84,28 @@ export class MapPage {
   }
 
   close(): void {
+    this.pictures.close();
     this.maps.close();
     this.story.close();
   }
 
   // The places
 
-  private readonly lore = $derived.by(
-    () => new Map(this.story.books.flatMap(({ pieces }) => pieces).map((one) => [one.id, one])),
-  );
+  private readonly pieces = $derived.by(() => this.story.books.flatMap(({ pieces }) => pieces));
+  /** By id. A place that turned out to be another is under both ids. */
+  private readonly lore = $derived.by(() => {
+    const lore = new Map(this.pieces.map((one) => [one.id, one]));
+    for (const { piece, is } of this.story.same) {
+      const other = lore.get(is);
+      if (other) lore.set(piece, other);
+    }
+    return lore;
+  });
   private readonly told = $derived.by(() =>
     placesOf({
       persona: this.story.saved?.playing ?? "",
-      branch: this.story.branch,
-      lore: [...this.lore.values()],
+      branch: this.story.told,
+      lore: this.pieces,
     }),
   );
   /** Where the persona is. */
@@ -106,6 +128,11 @@ export class MapPage {
     // The first letter may be more than one unit long.
     const [first = "", ...rest] = name;
     return own ?? this.told.names.get(place) ?? first.toUpperCase() + rest.join("");
+  }
+
+  /** Also while hidden places show. */
+  private isKnown(place: MapPlace): boolean {
+    return withOwn(this.told.known, this.maps.all).places.some((one) => one.place === place);
   }
 
   /** A hidden place that the persona has only heard of. */
@@ -172,10 +199,10 @@ export class MapPage {
     const first = this.told.known.places.slice(0, 4).map(({ place }) => this.nameOf(place));
     return themeFor([this.story.saved?.name ?? "", ...first]);
   });
-  /** The theme that the app chose by itself, until the user says something to it. */
+  /** The theme that the app chose by itself, until the user answers or changes the map. */
   get guessed(): string | undefined {
     const { maps, guess, ground } = this;
-    const isChosen = maps.saved(ground.map)?.theme.from || guess === "plain";
+    const isChosen = !!maps.saved(ground.map) || guess === "plain";
     return isChosen || !ground.spots.length ? undefined : guess;
   }
 
@@ -223,7 +250,7 @@ export class MapPage {
 
   finish(): void {
     this.maps.changing = false;
-    this.picked = this.joining = undefined;
+    this.picked = this.joining = this.belongs = undefined;
     void this.maps.flush();
   }
 
@@ -234,14 +261,14 @@ export class MapPage {
 
   /** Whether all of it was done. If not, `problem` says why. */
   take(steps: MapStep[], stroke?: string, map = this.ground.map): boolean {
-    const [refused] = this.maps.change(map, steps, stroke);
+    const [refused] = this.maps.change(map, steps, stroke, this.guess);
     this.problem = refused && REFUSED[refused[1]];
     return !refused;
   }
 
   /** Next to whatever is picked, or where there is room. */
   private get near(): MapWhere {
-    return this.picked ? { beside: this.picked } : "anywhere";
+    return this.picked && !("laid" in this.picked) ? { beside: this.picked } : "anywhere";
   }
 
   addPlace(): void {
@@ -327,18 +354,210 @@ export class MapPage {
     if (added) this.picked = { marker };
   }
 
-  /** One stroke of a finger. */
-  paint(points: MapPoint[], width: number, { hold, ground, colour, wipe }: Brush): void {
+  // Painting
+
+  /** What the brush can hold on this map. */
+  readonly sowing = $derived.by((): Sowing => {
+    const kept = this.maps.saved(this.maps.first)?.brushes ?? [];
+    const { theme } = this.ground;
+    const from = themeCalled(theme.from);
+    return sowing(themeOf(from, ownOf(theme)), from, kept, this.made, this.addresses);
+  });
+  /** A hidden place to which everything belongs that is painted now, so that it is as hidden. */
+  belongs = $state.raw<MapPlace>();
+
+  beginPainting(): void {
+    const { picked } = this;
+    const place = picked && "place" in picked ? picked.place : undefined;
+    this.belongs = place && !this.isKnown(place) ? place : undefined;
+    this.picked = undefined;
+  }
+
+  /** To what a brush there belongs. Around a hidden place it would show where that is. */
+  secretOf(area: MapArea): MapPlace | undefined {
+    if (this.belongs || typeof area === "string") return this.belongs;
+    const placeOf = (item: MapItem) => {
+      if ("place" in item) return item.place;
+      return "shape" in item ? this.ground.shapes.find(({ id }) => id === item.shape)?.belongs : undefined;
+    };
+    const places =
+      "around" in area
+        ? [placeOf(area.around)]
+        : "in" in area
+          ? [placeOf(area.in)]
+          : "between" in area
+            ? area.between.map(placeOf)
+            : "along" in area
+              ? area.along
+              : [];
+    return places.find((place) => place && !this.isKnown(place)) ?? undefined;
+  }
+
+  /** The step that a brush makes there. */
+  private brushed(id: string, area: MapArea, brush: Brush): MapStep {
+    const { hold, mix, apart, alike, ground, colour, wipe } = brush;
+    const [floor, belongs] = [this.floor, this.secretOf(area) ?? null];
+    if (hold === "things") {
+      if (wipe) return { clear: { area, floor } };
+      return { scatter: { id, mix: this.sowing.stored(mix), area, apart, alike, floor, belongs } };
+    }
     const paint =
       hold === "colour"
         ? { ground: null, form: "", colour: wipe ? "" : colour, wipe }
         : { ground, form: "", colour: "", wipe };
-    const id = crypto.randomUUID();
-    this.take([{ paint: { id, paint, points, width, floor: this.floor, belongs: null } }]);
+    return { paint: { id, paint, area, floor, belongs } };
   }
 
-  move(item: MapItem, to: MapPoint): void {
-    this.take([{ move: { item, to: { exactly: to } } }]);
+  private busyUntil = 0;
+  /** One stroke of a finger. Things are laid while it moves, as often as the device manages. */
+  paint(points: MapPoint[], width: number, brush: Brush, { key, done }: { key: string; done: boolean }): void {
+    const began = performance.now();
+    if (!done && (brush.hold !== "things" || began < this.busyUntil)) return;
+    const { problem } = this;
+    this.take([this.brushed(key, { stroke: { points, width } }, brush)], key);
+    // It says once that the map is full, and not with every movement.
+    if (!done) this.problem = problem;
+    void this.ground;
+    const now = performance.now();
+    this.busyUntil = now + (now - began) * 2;
+  }
+
+  /** The same without a finger. Whether anything changed. */
+  paintThere(area: MapArea, brush: Brush): boolean {
+    const before = this.maps.all;
+    return this.take([this.brushed(crypto.randomUUID(), area, brush)]) && this.maps.all !== before;
+  }
+
+  keepMix(name: string, mix: Brush["mix"]): void {
+    this.take([{ brush: { id: crypto.randomUUID(), name: plain(name), mix: this.sowing.stored(mix) } }]);
+  }
+
+  forgetMix(id: string): void {
+    this.take([{ take_off_brush: id }]);
+  }
+
+  // Things of one's own
+
+  /** All that the user made for the maps of this story, wherever they stand. */
+  readonly made = $derived.by(() => this.maps.saved(this.maps.first)?.own ?? []);
+  private readonly pictures: Pictures;
+  private readonly pictured = $derived.by(() =>
+    this.made.flatMap(({ made }) => ("picture" in made ? made.picture : [])),
+  );
+  /** Where their pictures are, by the id of each, once it is there. */
+  readonly addresses = $derived.by(() =>
+    Object.fromEntries(
+      [...this.pictured, ...this.shownElsewhere].flatMap((id) => {
+        const src = this.pictures.get(id);
+        return src ? [[id, src]] : [];
+      }),
+    ),
+  );
+  loadPictures(): void {
+    for (const id of this.pictured) this.pictures.want(id);
+  }
+
+  /**
+   * Keeps something that the user made. If it was kept before, all that stand on the
+   * maps change with it. What is at `where` becomes one of these, "new" puts one down,
+   * and "sign" a sign with its picture.
+   */
+  keepOwn(own: MapOwnThing, where?: MapItem | "new" | "sign"): boolean {
+    if (!this.hasRoomFor(own)) return false;
+    const [item, more] = this.putting(own.id, where);
+    const isKept = this.take([{ own }, ...more]);
+    if (isKept && item) this.picked = item;
+    return isKept;
+  }
+  private hasRoomFor({ id }: MapOwnThing): boolean {
+    if (this.made.length < MOST_OWN || this.made.some((one) => one.id === id)) return true;
+    this.problem = `A story has room for ${MOST_OWN} things of your own. Take one away first.`;
+    return false;
+  }
+  /** What puts it there, and what is picked then. */
+  private putting(own: string, where?: MapItem | "new" | "sign"): [MapItem | undefined, MapStep[]] {
+    const [id, thing] = [crypto.randomUUID(), { own }];
+    const spot = { at: this.near, floor: this.floor };
+    if (!where) return [undefined, []];
+    if (where === "new") return [{ thing: id }, [{ thing: { id, thing, form: "", ...spot } }]];
+    if (where === "sign") {
+      const item = { marker: id };
+      return [item, [{ marker: { id, sign: "pin", ...spot } }, { look: { item, looks: { own } } }]];
+    }
+    // Its colour is one of those that the user chose now.
+    const looks = "marker" in where ? { own } : { thing, form: "", colour: "" };
+    return [where, [{ look: { item: where, looks } }]];
+  }
+
+  /** Those that stand on a map become plain marks. */
+  forgetOwn(id: string): void {
+    this.take([{ take_off_own: id }]);
+  }
+
+  /** A picture that the user made, as a sign for themselves. */
+  addOwnMarker(own: string): void {
+    const [item, steps] = this.putting(own, "sign");
+    if (this.take(steps)) this.picked = item;
+  }
+
+  // From the other stories
+
+  private found = $state.raw<readonly Theirs[]>([]);
+  private shownElsewhere = $state.raw<readonly string[]>([]);
+  /** The copies that were made here, by the id of what they are copies of. */
+  private readonly copies = new SvelteMap<string, string>();
+  /** What the user made for other stories and does not have in this one. */
+  readonly elsewhere = $derived.by(() => {
+    const isHere = ({ key }: Theirs) => this.made.some(({ id }) => id === this.copies.get(key));
+    return newHere(this.found, this.made).filter((one) => !isHere(one));
+  });
+
+  /** When the stories cannot be read just now, there is nothing to offer. */
+  async lookElsewhere(): Promise<void> {
+    this.found = await madeElsewhere(this.data, this.story.id).catch(() => []);
+  }
+  /** Fetches the pictures of those that show. */
+  showElsewhere(theirs: readonly Theirs[]): void {
+    const shown = theirs.flatMap(({ own: { made } }) => ("picture" in made ? made.picture : []));
+    this.shownElsewhere = shown;
+    for (const id of shown) this.pictures.want(id);
+  }
+
+  /** Puts a copy of it on this map, or a sign with its picture. */
+  async copyFrom({ key, own }: Theirs, where: "new" | "sign"): Promise<void> {
+    if (!this.hasRoomFor(own)) return;
+    try {
+      const copies = await copied([own], {
+        there: this.made,
+        load: (picture) => this.data.loadPicture(picture),
+        keep: (bytes) => this.maps.savePicture(this.maps.first, bytes),
+      });
+      const copy = copies.get(own.id)!;
+      if (this.keepOwn(copy, where)) this.copies.set(key, copy.id);
+    } catch {
+      if (this.maps.isClosed()) return;
+      this.problem = "The picture could not be copied. Look whether you are connected, and try again.";
+    }
+  }
+
+  /** What is picked, and what has to happen first in the same step of Undo. */
+  private own(item: Picked): [MapItem, MapStep[]] {
+    if (!("laid" in item)) return [item, []];
+    const id = crypto.randomUUID();
+    return [{ thing: id }, [{ lift: { ...item.laid, id } }]];
+  }
+
+  /** The same thing as one that can be changed. */
+  lift(item: Picked): MapItem | undefined {
+    const [own, steps] = this.own(item);
+    if (steps.length && !this.take(steps)) return undefined;
+    this.picked = own;
+    return own;
+  }
+
+  move(item: Picked, to: MapPoint): void {
+    const [own, steps] = this.own(item);
+    if (this.take([...steps, { move: { item: own, to: { exactly: to } } }])) this.picked = own;
   }
 
   stretch(shape: string, wide: number, high: number): void {
@@ -349,13 +568,30 @@ export class MapPage {
     return this.take([{ look: { item, looks } }], stroke);
   }
 
-  takeOff(item: MapItem): void {
-    if (this.take([{ take_off: { item } }])) this.picked = undefined;
+  takeOff(item: Picked): void {
+    const [own, steps] = this.own(item);
+    if (this.take([...steps, { take_off: { item: own } }])) this.picked = undefined;
   }
 
-  copy(item: MapItem): void {
+  copy(item: Picked): void {
+    const [own, steps] = this.own(item);
     const id = crypto.randomUUID();
-    if (this.take([{ copy: { item, id } }])) this.picked = renamed(item, id);
+    if (this.take([...steps, { copy: { item: own, id } }])) this.picked = renamed(own, id);
+  }
+
+  /** A place in the spot of a thing. */
+  makePlace(item: Picked): void {
+    const [own, steps] = this.own(item);
+    const thing = "thing" in own && this.ground.things.find(({ id }) => id === own.thing);
+    const at = "laid" in item ? item.laid.at : thing && thing.at;
+    if (!at) return;
+    const place = loose(this.freshName("New place"));
+    const added = this.take([
+      ...steps,
+      { take_off: { item: own } },
+      { place: { place, at: { exactly: at }, floor: this.floor } },
+    ]);
+    if (added) this.picked = { place };
   }
 
   /** Known places that the user took off this map. */
@@ -436,10 +672,11 @@ export class MapPage {
     // The story goes on calling it that, also if the user gives it another name.
     const words = { ...piece.usage.words, any: [name] };
     // Someone who saw it only with "Show hidden places" on must not know it from now on.
-    const isKnown = withOwn(this.told.known, this.maps.all).places.some((one) => one.place === place);
-    const content = { ...piece, name, spoiler: !isKnown, usage: { ...piece.usage, words } };
+    const content = { ...piece, name, spoiler: !this.isKnown(place), usage: { ...piece.usage, words } };
     const drafts: Draft[] = [];
-    let book = saved.books.find((id) => this.story.books.some((one) => one.book.id === id));
+    // One that was deleted has no name, and takes nothing more.
+    const isThere = (id: string) => this.story.books.some(({ book }) => book.id === id && book.name);
+    let book = saved.books.find(isThere);
     if (!book) {
       const made = { ...emptyBook(), name: saved.name || "Lore" };
       book = made.id;
@@ -468,10 +705,7 @@ export class MapPage {
 
   private async savePiece(id: string, change: (now: Piece) => Piece): Promise<void> {
     try {
-      const item = await this.data.get<Piece>(id);
-      if (item?.state !== "open") throw new Error("not open");
-      const { collection, parent, content } = item;
-      await this.data.save({ id, collection, parent, content: change(content) });
+      await this.story.changePiece(id, change);
     } catch {
       this.problem = "That could not be saved on this device.";
     }

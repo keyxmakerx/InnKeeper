@@ -1,9 +1,11 @@
 import { SvelteSet } from "svelte/reactivity";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { SpeakingVoice } from "../../protocol/SpeakingVoice";
 import { AiError, type OwnService, type speak } from "../ai";
 import type { Choice, Records } from "../ai/mine.svelte";
+import { isCovered } from "../chat/groups";
 import { Aloud, type Tale } from "./aloud.svelte";
 import { TRY } from "./try";
 import { deviceVoices } from "./mouths";
@@ -104,10 +106,14 @@ function setUp({ speakers = [speaker], allowed = true } = {}) {
   const asked: Asked[] = [];
   const store = records();
   const readers = new SvelteSet(allowed ? [service] : []);
+  const unsure = new SvelteSet<string>();
   const tale: Tale = {
     id: "t1",
     get readers() {
       return [...readers];
+    },
+    get unsure() {
+      return unsure.size > 0;
     },
     people: [
       { id: "odile", name: "Odile" },
@@ -124,7 +130,7 @@ function setUp({ speakers = [speaker], allowed = true } = {}) {
     askTry: ask,
     list: async () => ({ voices: VOICES, mixes: false }),
   });
-  return { aloud, asked, store, readers };
+  return { aloud, asked, store, readers, unsure };
 }
 const line = { id: "m1", author: "odile", text: "She looks up. “Come in.” The door shuts." };
 
@@ -149,6 +155,19 @@ test("each part is read in the voice of whoever says it", async () => {
     ["af_heart", "The door shuts."],
   ]);
   expect(asked.every(([, , readers]) => readers[0] === service)).toBe(true);
+});
+
+test("no service gets a word while something in the story does not open", async () => {
+  const { aloud, asked, unsure } = setUp();
+  unsure.add("a record");
+  aloud.toggle(line);
+  await settled();
+  expect(asked).toHaveLength(0);
+  expect(aloud.problem).toContain("does not open");
+  unsure.clear();
+  aloud.toggle(line);
+  await settled();
+  expect(asked).toHaveLength(2);
 });
 
 test("a yes that is taken back while it reads holds for the next part", async () => {
@@ -277,19 +296,30 @@ test("a service that was picked and is gone is not swapped for another", async (
 test("a new reply is read by itself only where that is switched on", async () => {
   const { aloud, asked } = setUp();
   const message = (id: string, written: number, more: object = {}) =>
-    ({ id, written, from: { character: "odile" }, text: "“Yes.”", ...more }) as SavedMessage;
+    ({
+      id,
+      written,
+      from: { character: "odile" },
+      text: "“Yes.”",
+      present: { known: ["odile", "sam"] },
+      ...more,
+    }) as SavedMessage;
+  // Sam's group has split up, and Wren is with the others.
+  const covered = isCovered({ personas: [], playing: "sam" } as unknown as SavedRoleplay);
+  const came = (one: SavedMessage) => aloud.came(one, covered);
   await aloud.voices.loaded;
-  aloud.came(message("old", 5));
-  aloud.came(message("off", 6));
+  came(message("old", 5));
+  came(message("off", 6));
   expect(aloud.now).toBeUndefined();
   aloud.voices.readNew("t1", true);
   // Another version from before, the listener's own words, and what is not of the story.
-  aloud.came(message("old", 5));
-  aloud.came(message("mine", 7, { from: { persona: "sam" } }));
-  aloud.came(message("covered", 8, { hidden: true }));
-  aloud.came(message("aside", 9, { out_of_character: { reader: "everyone" } }));
+  came(message("old", 5));
+  came(message("mine", 7, { from: { persona: "sam" } }));
+  came(message("hidden", 8, { hidden: true }));
+  came(message("aside", 9, { out_of_character: { reader: "everyone" } }));
+  came(message("elsewhere", 10, { present: { known: ["odile", "wren"] } }));
   await settled();
   expect([aloud.now, asked.length]).toEqual([undefined, 0]);
-  aloud.came(message("new", 10));
+  came(message("new", 11));
   expect(aloud.now).toBe("new");
 });

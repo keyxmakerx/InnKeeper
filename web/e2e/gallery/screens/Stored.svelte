@@ -63,7 +63,7 @@
       { solid: "block", at: [-45, 0, 0], size: [22, 110, 22], turn: [0, 0, 0], colour: "stone", main: true }, { solid: "block", at: [45, 0, 0], size: [22, 110, 22], turn: [0, 0, 0], colour: "stone", main: true },
       { solid: "roof", at: [0, 108, 0], size: [140, 34, 40], turn: [0, 0, 0], colour: "#7d4fa0", main: true }, { solid: "block", at: [-30, 6, 0], size: [8, 80, 6], turn: [0, 0, -38], colour: "trunk", main: false },
     ] } },
-    { id: "flag", name: "Flag", made: { outline: { points: [[1000, 3000], [1000, 500], [2600, 1100], [1200, 1700], [1200, 3000]], colour: "#c94f4f" } } },
+    { id: "flag", name: "Flag", made: { outline: { points: [[1000, 3000], [1000, 500], [2600, 1100], [1200, 1700], [1200, 3000]], colour: "#c94f4f", upright: true, thick: 6 } } },
   ];
   const ground = $derived(inn ? house : town);
   const places = $derived([
@@ -75,7 +75,7 @@
   ]);
   let picked = $state<Item>();
   let told = $state("Nothing yet");
-  const brush: Brush = { hold: "ground", mix: [], apart: 0.4, ground: "water", colour: "leaf", wide: 0.4, wipe: false };
+  const brush: Brush = { hold: "ground", mix: [], apart: "usual", alike: false, ground: "water", colour: "leaf", wide: 0.4, wipe: false };
 </script>
 
 <div class="all">

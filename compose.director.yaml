@@ -65,6 +65,10 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Usually it uses under 100 MB. The rest is for many large pictures at once. The
+    # same twice means no swap, so nothing on its way to an AI is written to a disk.
+    mem_limit: ${INNKEEPER_MEMORY:-1536m}
+    memswap_limit: ${INNKEEPER_MEMORY:-1536m}
     # No memory dumps: they could hold text from a request in progress.
     ulimits:
       core: 0

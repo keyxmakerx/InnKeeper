@@ -5,6 +5,8 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
+import { isCovered } from "../chat/groups";
+import { playAs } from "../chat/personas";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { keepCopy } from "./keep";
@@ -74,6 +76,9 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   const toms = made.find(({ state, ...one }) => state === "open" && (one as { content: Piece }).content.name === "Tom") as { content: Piece } | undefined;
   expect(new TextDecoder().decode(pictures.get(toms!.content.picture!)).trim()).toBe("Tom");
   // He stands by until Una has an AI play him.
-  expect(copy!.content.personas.find(({ id }) => id === toms!.content.id)?.kind).toBe("character");
+  expect(copy!.content.personas.find(({ id }) => id === toms!.content.id)?.kind).toBe("left");
   expect(copy!.content.cast.find(({ piece }) => piece === toms!.content.id)?.muted).toBe(true);
+  // What Una missed stays covered, until she plays him.
+  expect(isCovered(copy!.content)(last!.content)).toBe(true);
+  expect(isCovered(playAs(copy!.content, toms!.content.id))(last!.content)).toBe(false);
 });

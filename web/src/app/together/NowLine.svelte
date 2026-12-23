@@ -144,6 +144,12 @@
       text="The others don’t see the newest yet."
       more="Somebody in it has no stated age of 18 or over. Write it down on the page “Play it with others”."
     />
+  {:else if behind === "unsure"}
+    <HereNow
+      icon="warning"
+      text="The others don’t see the newest yet."
+      more="Something that you changed in this story does not open. Say in the story whether to go on without the change."
+    />
   {:else if behind === "private"}
     <HereNow
       icon="eye"

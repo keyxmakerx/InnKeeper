@@ -250,8 +250,8 @@ test("a message is only words, whatever else its browser sends", async () => {
   const { guests, host, settle } = await sit();
   const [tom] = guests;
   const before = host.branch.length;
-  await tom.shared.write([{ kind: "message", seed: "x", content: { text: "Hello", out_of_character: null, picture: null, from: "narrator" } }]);
-  await tom.shared.write([{ kind: "message", seed: "y", content: { text: "Fine", out_of_character: null, picture: null } }]);
+  await tom.shared.write([{ kind: "message", seed: "x", content: { text: "Hello", out_of_character: null, picture: null, going: null, from: "narrator" } }]);
+  await tom.shared.write([{ kind: "message", seed: "y", content: { text: "Fine", out_of_character: null, picture: null, going: null } }]);
   await settle();
   expect(host.branch).toHaveLength(before + 1);
   expect(lines(host).at(-1)).toBe("Tom: Fine");

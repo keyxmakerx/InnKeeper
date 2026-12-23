@@ -2,6 +2,7 @@
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { ChosenLore } from "./ChosenLore";
 import type { StoryBook } from "./StoryBook";
 
 /**
@@ -22,15 +23,20 @@ characters: Array<Piece>,
  */
 books: Array<StoryBook>, 
 /**
- * What the "when it fits" request chose for this turn.
+ * Lore that the scene director chose, from [`crate::read_which_lore`].
  */
-fits: Array<string>, 
+chosen?: ChosenLore | null, 
 /**
  * Only with other people in the story: whom they have met, without those who
  * are not shown yet. When one of them asks the AI beside the story something,
  * it is told of nobody else.
  */
 met?: Array<string>, 
+/**
+ * From [`crate::story::as_group`]: whose name `{{user}}` stands for in the texts of
+ * the story while only other people play in this group.
+ */
+user?: string | null, 
 /**
  * New for every turn and every regeneration.
  */

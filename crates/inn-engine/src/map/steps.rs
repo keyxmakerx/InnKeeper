@@ -10,10 +10,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
-    MapPlace, MapPoint, MapSettings, MapShape, MapSpot, MapStairs, MapStairsKind, MapTheme,
-    MapThing, MapThingKind, MapUsual, MapWay, MapWithin, Private, StoryMap, StoryProblem,
-    first_map,
+    MAP_LIMITS, MapBrush, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapMix,
+    MapOwnThing, MapPlace, MapPoint, MapSettings, MapShape, MapSown, MapSpot, MapStairs,
+    MapStairsKind, MapTheme, MapThing, MapThingKind, MapUsual, MapWay, MapWithin, Private,
+    StoryMap, StoryProblem, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -23,6 +23,10 @@ use super::ground::{Atlas, Ground, door_between};
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
 use crate::private_debug;
+
+mod sow;
+
+pub use sow::{MapApart, MapArea};
 
 /// Something on a map that can be picked.
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -107,8 +111,10 @@ pub struct MapLooks {
     pub size: Option<u16>,
     pub tall: Option<u16>,
     pub turn: Option<u16>,
-    /// Of a marker.
+    /// Of a marker. It takes the place of `own`.
     pub sign: Option<String>,
+    /// Of a marker too: something that the user made, in place of its sign.
+    pub own: Option<Uuid>,
     pub note: Option<String>,
 }
 
@@ -146,15 +152,49 @@ pub enum MapStep {
         at: MapWhere,
         floor: Uuid,
     },
-    /// One stroke of a finger.
+    /// Ground or colour, or takes them away.
     Paint {
         id: Uuid,
         paint: MapPaint,
-        points: Vec<MapPoint>,
-        width: u16,
+        area: MapArea,
         floor: Uuid,
         belongs: Option<MapPlace>,
     },
+    /// A river, a road or a wall. Whatever it begins or ends at is not covered.
+    Line {
+        id: Uuid,
+        ground: MapGround,
+        from: MapWhere,
+        to: MapWhere,
+        /// 0 means the usual one.
+        width: u16,
+        floor: Uuid,
+    },
+    /// Many things at once, with some room between them.
+    Scatter {
+        id: Uuid,
+        mix: Vec<MapMix>,
+        area: MapArea,
+        apart: MapApart,
+        /// All of one size and turned the same way.
+        alike: bool,
+        floor: Uuid,
+        belongs: Option<MapPlace>,
+    },
+    /// Takes off things that were scattered.
+    Clear {
+        area: MapArea,
+        floor: Uuid,
+    },
+    /// Makes one of the scattered things a thing of its own, which can be picked.
+    Lift {
+        sown: Uuid,
+        at: MapPoint,
+        id: Uuid,
+    },
+    /// Keeps a mix for later, or changes one that was kept.
+    Brush(MapBrush),
+    TakeOffBrush(Uuid),
     Thing {
         id: Uuid,
         thing: MapThingKind,
@@ -342,6 +382,8 @@ struct Desk {
     known: HashMap<MapPlace, bool>,
     /// Doors that came by themselves, with the two rooms.
     doors: Vec<(Uuid, MapPlace, MapPlace)>,
+    /// Ways on this map as they were drawn.
+    ways: Vec<(MapPlace, MapPlace, Vec<MapPoint>)>,
 }
 
 impl Desk {
@@ -362,6 +404,7 @@ impl Desk {
             shown: HashSet::new(),
             known: seen.known.clone(),
             doors: Vec::new(),
+            ways: Vec::new(),
         };
         if map == first {
             desk.maps.entry(first).or_insert_with(|| blank(first, ""));
@@ -375,16 +418,18 @@ impl Desk {
             desk.shown.extend(ground.things.iter().map(|one| one.id));
             desk.shown.extend(ground.stairs.iter().map(|one| one.id));
             desk.shown.extend(ground.markers.iter().map(|one| one.id));
+            desk.shown.extend(ground.sown.iter().map(|one| one.id));
             desk.shown.extend(ground.floors.iter().map(|one| one.id));
             let rooms = ground
                 .shapes
                 .iter()
                 .filter_map(|shape| Some((shape.id, shape.belongs.as_ref()?)));
             let rooms: Vec<_> = rooms.collect();
+            let things: HashSet<Uuid> = ground.things.iter().map(|thing| thing.id).collect();
             for (at, (one, from)) in rooms.iter().enumerate() {
                 for (other, to) in &rooms[at + 1..] {
                     let id = door_between(*one, *other);
-                    if ground.things.iter().any(|thing| thing.id == id) {
+                    if things.contains(&id) {
                         desk.doors.push((id, (*from).clone(), (*to).clone()));
                     }
                 }
@@ -397,6 +442,10 @@ impl Desk {
             .flat_map(|map| map.spots.iter().map(|spot| spot.place.clone()))
             .collect();
         let drawn = seen.maps.iter().find(|ground| ground.map == map);
+        let ways = drawn.into_iter().flat_map(|ground| &ground.ways);
+        desk.ways = ways
+            .map(|way| (way.from.clone(), way.to.clone(), way.points.clone()))
+            .collect();
         if let (Some(ground), Some(map)) = (drawn, desk.maps.get_mut(&map)) {
             settle_floors(map, ground);
             let new = ground.spots.iter();
@@ -425,6 +474,7 @@ impl Desk {
         map.things.retain(|one| self.shown.contains(&one.id));
         map.stairs.retain(|one| self.shown.contains(&one.id));
         map.markers.retain(|one| self.shown.contains(&one.id));
+        map.sown.retain(|one| self.shown.contains(&one.id));
         Ok(map)
     }
 
@@ -466,24 +516,68 @@ impl Desk {
             MapStep::Paint {
                 id,
                 paint,
-                points,
-                width,
+                area,
                 floor,
                 belongs,
             } => {
-                self.floor(*floor)?;
                 belongs.iter().try_for_each(|place| self.knows(place))?;
-                if points.is_empty() {
-                    return Err(MapRefusal::Impossible);
-                }
-                let mut stroke = Cells::new();
-                stroke.stroke(points, *width);
+                let stroke = self.cells(area, *floor)?;
                 if paint.wipe {
-                    self.wipe(paint, &stroke, *floor)
-                } else {
-                    let from = points[0];
-                    self.paint(*id, paint, stroke, from, *floor, belongs.clone())
+                    return self.wipe(paint, &stroke, *floor);
                 }
+                let from = match area {
+                    MapArea::Stroke { points, .. } => points.first().copied(),
+                    _ => stroke.middles().first().copied(),
+                };
+                let from = from.ok_or(MapRefusal::Impossible)?;
+                self.paint(*id, paint, stroke, from, *floor, belongs.clone())
+            }
+            MapStep::Line {
+                id,
+                ground,
+                from,
+                to,
+                width,
+                floor,
+            } => self.draw_line(&sow::Line {
+                id: *id,
+                ground: *ground,
+                from,
+                to,
+                width: *width,
+                floor: *floor,
+            }),
+            MapStep::Scatter {
+                id,
+                mix,
+                area,
+                apart,
+                alike,
+                floor,
+                belongs,
+            } => self.scatter(&sow::Scatter {
+                id: *id,
+                mix,
+                area,
+                apart: *apart,
+                alike: *alike,
+                floor: *floor,
+                belongs: belongs.as_ref(),
+            }),
+            MapStep::Clear { area, floor } => self.clear(area, *floor),
+            MapStep::Lift { sown, at, id } => self.lift(*sown, *at, *id),
+            MapStep::Brush(brush) => {
+                let first = self.first;
+                let map = self.maps.entry(first).or_insert_with(|| blank(first, ""));
+                match map.brushes.iter_mut().find(|one| one.id == brush.id) {
+                    Some(old) => *old = brush.clone(),
+                    None => map.brushes.push(brush.clone()),
+                }
+                checked(map)
+            }
+            MapStep::TakeOffBrush(id) => {
+                let map = self.maps.get_mut(&self.first).ok_or(MapRefusal::Unknown)?;
+                gone(&mut map.brushes, |one| one.id == *id)
             }
             MapStep::Thing {
                 id,
@@ -1480,6 +1574,9 @@ impl Desk {
             MapItem::Marker(id) => {
                 let marker = found(&mut map.markers, |one| one.id == *id)?;
                 set(&mut marker.sign, &looks.sign);
+                if looks.sign.is_some() || looks.own.is_some() {
+                    marker.own = looks.own;
+                }
                 set(&mut marker.colour, &looks.colour);
                 set(&mut marker.note, &looks.note);
             }
@@ -1559,6 +1656,18 @@ impl Desk {
                 ..one.clone()
             })
             .collect();
+        let sown: Vec<MapSown> = map
+            .sown
+            .iter()
+            .filter(|one| map.floor(one.floor) == floor && shown.contains(&one.id))
+            .map(|one| MapSown {
+                id: copy(one.id),
+                floor: id,
+                ..one.clone()
+            })
+            .collect();
+        ids.extend(sown.iter().map(|one| one.id));
+        map.sown.extend(sown);
         ids.extend(shapes.iter().map(|one| one.id));
         ids.extend(things.iter().map(|one| one.id));
         map.shapes.extend(shapes);

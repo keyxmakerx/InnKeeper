@@ -18,7 +18,7 @@ interface Kept {
  * Makes a story of the player's own from what their screen shows. Everything gets a
  * new id, and nothing goes along that proves who wrote what: no signature, no key and
  * nobody's id in the shared story. What is covered stays covered, because the copy
- * says who was there just as the story did.
+ * says who was there and whom others played, just as the story did.
  */
 export async function keepCopy(
   data: Data,
@@ -42,7 +42,7 @@ export async function keepCopy(
 
   // Nobody else is in it any more. An AI may play the others once the user says so.
   let told = renamed(shown);
-  told = { ...told, personas: told.personas.map((one) => (one.id === told.playing ? one : { ...one, kind: "character" })) };
+  told = { ...told, personas: told.personas.map((one) => (one.id === told.playing ? one : { ...one, kind: "left" })) };
   for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "stands_by");
   const start = Date.now() - messages.length;
   const kept: Kept[] = [
@@ -86,7 +86,7 @@ export async function keepOwn(data: Data, store: PlayerStore, book: Bookmark<Pla
 
 /**
  * After the end the host's story is theirs alone again. The others' personas stay in
- * it as characters who stand by, with records of their own. Call it when nothing else
+ * it and stand by, with records of their own. Call it when nothing else
  * has the story open. If it breaks off, it can be called again.
  */
 export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<void> {
@@ -107,7 +107,7 @@ export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<vo
         if (data.problem === "closed") throw error;
       }
     }
-    const personas = item.content.personas.map((one) => (one.kind === "player" ? { ...one, kind: "character" as const } : one));
+    const personas = item.content.personas.map((one) => (one.kind === "player" ? { ...one, kind: "left" as const } : one));
     await data.save({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...item.content, personas })) });
   }
   await data.remove(book.id);

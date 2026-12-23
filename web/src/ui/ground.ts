@@ -1,7 +1,8 @@
 import type { IconName } from "./icons";
+import { DOOR, passes } from "./map";
 import type { Kind, Made, MapPerson, MapPlace, Painted, Pin, Room, Scenery, Spot, Stairs, Way } from "./map";
 import { buildings, colourOf, type MapTheme, type OwnTheme, type Paint, paints, type ThemeId, themeOf, themes, trees } from "./map-themes";
-import type { Solid } from "./map-things";
+import { entryOf, recipes, type Solid, usualFor } from "./map-things";
 
 /** A place as the stored map names it. */
 type Name = `piece:${string}` | `loose:${string}`;
@@ -25,15 +26,21 @@ export type Ground = {
   }[];
   things: readonly { id: string; thing: ThingKind; form: string; colour: string; at: Point; size: number; turn: number; floor: string }[];
   sown: readonly { id: string; mix: readonly { thing: ThingKind; form: string; colour: string }[]; laid: readonly (readonly [number, number, number, number, number])[]; floor: string }[];
-  markers: readonly { id: string; sign: string; colour: string; note: string; at: Point; floor: string }[];
+  markers: readonly { id: string; sign: string; own?: string | null; colour: string; note: string; at: Point; floor: string }[];
 };
 /** A kind of thing that the person made. */
 export type OwnThing = {
   id: string; name: string;
-  made: { form: { form: string; colours: readonly Usual[]; size: number } } | { solids: readonly Solid[] } | { outline: { points: readonly Point[]; colour: string } } | { picture: string };
+  made:
+    | { form: { form: string; colours: readonly Usual[]; size: number; tall: number } }
+    | { solids: readonly Solid[] }
+    | { outline: { points: readonly Point[]; colour: string; upright: boolean; thick: number } }
+    | { picture: string };
 };
 /** Something that can be picked, as the stored map names it. */
-export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string };
+export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string } | { laid: Laid };
+/** One of the many that a brush laid. It has no name of its own. */
+export type Laid = { sown: string; at: Point };
 
 /** One step on the screen, in numbers of the stored map. */
 export const STEP = 500;
@@ -107,7 +114,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     for (let deep = 0; !spots.has(at) && outer.has(at) && deep < 9; deep++) at = outer.get(at)!;
     return at;
   };
-  const doors = ground.things.filter((one) => one.thing === "door");
+  const doors = ground.things.filter((one) => one.thing === "door").map(({ at, floor }) => ({ at: toSpot(at), floor }));
   const indoors = ground.shapes.some((one) => one.ground === "room");
   const rooms = ground.shapes.map((one): Room => {
     const edges = one.edges.map((edge) => edge.map(toSpot));
@@ -116,7 +123,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     const room = one.ground === "room";
     return {
       id: one.id, x: left, y: top, wide: -least(xs.map((x) => -x)) - left, deep: -least(ys.map((y) => -y)) - top, edges, ...on(one.floor),
-      ...(room ? { doors: doors.filter((door) => door.floor === one.floor).map((door) => toSpot(door.at)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
+      ...(room ? { doors: doorsOf(edges, doors.filter(({ floor }) => floor === one.floor)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
       ...((room || one.ground === "building") && one.belongs && spots.has(one.belongs) ? { place: one.belongs } : {}),
       ...(one.line ? { line: one.width ? one.width / STEP : one.ground === "wall" ? 0.06 : 0.16 } : {}),
       ...(one.height && !room ? { high: one.height } : {}),
@@ -129,17 +136,26 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     const known = made.get(id);
     if (known) return known;
     const one = things.get(id);
-    const look: Partial<Scenery> = !one ? {} : { name: one.name, ...builtFrom(one.made, pictures) };
+    const look: Partial<Scenery> = !one ? {} : { name: one.name, ...lookOf(one.made, pictures) };
     made.set(id, look);
     return look;
   };
-  const scene = (thing: ThingKind, form: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => ({
-    kind: typeof thing === "string" ? kindOf(thing, form) : "other",
-    ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...(typeof thing === "string" ? {} : ownLook(thing.own)),
-  });
+  /** The picture that stands for a sign, if that is what the person made. */
+  const signed = (id: string | null | undefined) => {
+    const { made } = id ? ownLook(id) : {};
+    return made && "src" in made ? { src: made.src } : {};
+  };
+  const theme = themeOf(themeCalled(ground.theme.from), ownOf(ground.theme));
+  const scene = (thing: ThingKind, word: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => {
+    const own = typeof thing === "string" ? undefined : ownLook(thing.own);
+    const kind = typeof thing === "string" ? kindOf(thing, word) : "other";
+    const isKnown = own || kind !== "other" || entryOf(word);
+    const form = isKnown ? word : (usualFor(thing as string, theme.house === "block") ?? word);
+    return { kind, ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...own };
+  };
   const turned = (degrees: number) => (degrees ? { turn: (degrees * Math.PI) / 180 } : {});
   return {
-    theme: themeOf(themeCalled(ground.theme.from), ownOf(ground.theme)),
+    theme,
     indoors,
     places: places.filter((one) => spots.has(one.id)).map((one) => ({ ...one, ...on(spots.get(one.id)!.floor) })),
     moved: Object.fromEntries(ground.spots.map((one) => [one.place, toSpot(one.at)])),
@@ -150,32 +166,55 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     scenery: [
       ...ground.sown.flatMap(({ id, mix, laid, floor }) => laid.flatMap(([x, y, which, size, turn], index): Scenery[] => {
         const one = mix[which];
-        return one ? [{ ...toSpot([x, y]), id: `${id}:${index}`, sown: true, fixed: true, size: size / 100, ...scene(one.thing, one.form, one.colour), ...turned(turn), ...on(floor) }] : [];
+        if (!one) return [];
+        const look = scene(one.thing, one.form, one.colour);
+        return [{ ...look, ...toSpot([x, y]), id: `${id}:${index}`, sown: true, size: ((look.size ?? 1) * size) / 100, ...turned(turn), ...on(floor) }];
       })),
       ...ground.things.filter((one) => one.thing !== "door").map((one): Scenery => {
         const look = scene(one.thing, one.form, one.colour);
         return { ...look, id: one.id, ...toSpot(one.at), size: ((look.size ?? 1) * one.size) / 100, ...turned(one.turn), ...on(one.floor) };
       }),
     ],
-    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
+    pins: ground.markers.map(({ id, sign, own, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...signed(own), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
   };
+}
+/** As many doors as one room can have. Somebody else's map can hold hundreds in one wall. */
+const mostDoors = 60;
+/** The doors in the walls of this room. */
+function doorsOf(edges: readonly Spot[][], doors: readonly { at: Spot }[]): Spot[] {
+  const found: Spot[] = [];
+  for (const { at } of doors) {
+    if (found.length === mostDoors) break;
+    if (edges.some((edge) => edge.some((a, index) => passes(at, a, edge[(index + 1) % edge.length]!) < DOOR))) found.push(at);
+  }
+  return found;
 }
 const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
 
-function builtFrom(made: OwnThing["made"], pictures: Readonly<Record<string, string>>): Partial<Scenery> {
+/** How something is drawn that a person made. `pictures` are the addresses of its pictures, by their id. */
+export function lookOf(made: OwnThing["made"], pictures: Readonly<Record<string, string>> = {}): Partial<Scenery> {
   if ("form" in made) {
-    const colour = made.form.colours[0]?.word;
-    const tree = trees.some((one) => one === made.form.form);
-    return { kind: tree ? "trees" : (at(forms, made.form.form) ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
+    const { form, colours, size, tall } = made.form;
+    const entry = entryOf(form);
+    const words = new Map(colours.map(({ part, word }) => [part, word]));
+    if (!entry) {
+      // Without a recipe it is drawn by hand, in one colour.
+      const kind = trees.some((one) => one === form) ? "trees" : buildings.some((one) => one === form) ? "house" : "other";
+      const colour = colours[0]?.word;
+      return { kind, form, size: size / 100, ...(colour ? { colour } : {}) };
+    }
+    const solids = recipes[entry.id].map((one): Solid => ({ ...one, colour: colourOf(words.get(one.colour)) ? words.get(one.colour)! : one.colour }));
+    return { made: { solids, tall: tall / 100 }, size: size / 100 };
   }
   if ("solids" in made) return { made: { solids: made.solids } };
   if ("picture" in made) return pictures[made.picture] ? { made: { src: pictures[made.picture]! } } : {};
   // On a sheet as large as a map: only its form counts here. It stands on its lowest point.
-  const { points, colour } = made.outline;
+  const { points, colour, upright, thick } = made.outline;
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
   const [left, right, top, bottom] = [least(xs), -least(xs.map((x) => -x)), least(ys), -least(ys.map((y) => -y))];
-  const scale = 40 / Math.max(1, right - left, bottom - top);
-  const outline: Made = { colour, outline: points.map(([x, y]) => ({ x: Math.round((x - (left + right) / 2) * scale * 10) / 10, y: Math.round(((y - bottom) * scale + 15) * 10) / 10 })) };
+  const scale = 105 / Math.max(1, right - left, bottom - top);
+  const near = (value: number) => Math.round(value * scale * 10) / 10;
+  const outline: Made = { colour, upright, thick, outline: points.map(([x, y]) => ({ x: near(x - (left + right) / 2), y: near(y - bottom) })) };
   return { made: outline };
 }
 
@@ -187,9 +226,20 @@ export function itemOf(ground: Ground, id: string | undefined): Item | undefined
   if (ground.shapes.some((one) => one.id === id)) return { shape: id };
   if (ground.things.some((one) => one.id === id)) return { thing: id };
   if (ground.stairs.some((one) => one.id === id)) return { stairs: id };
-  return ground.markers.some((one) => one.id === id) ? { marker: id } : undefined;
+  if (ground.markers.some((one) => one.id === id)) return { marker: id };
+  const end = id.lastIndexOf(":");
+  const sown = id.slice(0, end);
+  const laid = ground.sown.find((one) => one.id === sown)?.laid[Number(id.slice(end + 1))];
+  return laid && { laid: { sown, at: [laid[0], laid[1]] } };
 }
-export const idOf = (item: Item | undefined): string | undefined => (item ? Object.values(item)[0] : undefined);
-/** One stroke of a finger, while it is not stored yet. */
+/** The id that `StoryMap` has for it. */
+export function idOf(item: Item | undefined, laid: Ground["sown"] = []): string | undefined {
+  if (!item) return undefined;
+  if (!("laid" in item)) return Object.values(item)[0];
+  const { sown, at } = item.laid;
+  const index = laid.find((one) => one.id === sown)?.laid.findIndex(([x, y]) => x === at[0] && y === at[1]) ?? -1;
+  return index < 0 ? undefined : `${sown}:${index}`;
+}
+/** One stroke of a finger, while it is not stored yet. Things show themselves as they are laid. */
 export const strokeOf = (line: readonly Spot[], brush: { hold: string; ground: NonNullable<Painted["ground"]>; colour: string; wide: number; wipe: boolean }): Painted | undefined =>
-  line.length ? { id: "stroke", wide: brush.wide, line, ...(brush.wipe || brush.hold === "things" ? { colour: "back" } : brush.hold === "ground" ? { ground: brush.ground } : { colour: brush.colour }) } : undefined;
+  line.length && brush.hold !== "things" ? { id: "stroke", wide: brush.wide, line, ...(brush.wipe ? { colour: "back" } : brush.hold === "ground" ? { ground: brush.ground } : { colour: brush.colour }) } : undefined;

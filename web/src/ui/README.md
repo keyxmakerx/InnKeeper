@@ -65,7 +65,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
@@ -102,7 +102,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 |---|---|
 | `Said` | On the stage: one moment, with steps to earlier and later ones |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, and a quiet line that nobody says |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it |
@@ -111,7 +111,8 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |
 | `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes. With `onoutfit` it can put on the `outfits` of a page and save what is worn under a name |
 | `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
-| `LedgerNews` | After a round: what the Ledger took from it. Opens it |
+| `LedgerNews` | After a round: what the Ledger took from it. Opens it. With the Scribe's changes among its `news`, give it `label="Written down"` and open a `Dialog` with `WrittenDown` instead |
+| `WrittenDown` | What the Ledger and the Scribe wrote down by themselves, each with Undo. One `Written` (`written.ts`) for each change |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
@@ -138,12 +139,28 @@ gallery, or `/?screens#memory` for one of them.
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |
 | `StorySoFar`, `MemoryNews`, `WriteMemory` | The summaries along a line, what the AI wrote down lately, and a memory in your own words |
+| `WrittenHistory` | On the memory page, in a `Fold`: every change of the Scribe by date, 50 at a time |
+| `NotSure` | On the memory page, closed: what the Scribe would do but left alone. Keep it on the page when it is empty |
 | `Differing` | A text with what changed in it marked |
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
 | `AsksYou` | A character spoke to another one of yours |
 | `SourceLink` | Where the source code is. The licence asks for it: on the pages before signing in, in Settings and in the admin pages |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
+
+**The map, and playing together**
+
+| Part | For |
+|---|---|
+| `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
+| `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away |
+| `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme. A new thing is one recipe and one line in `catalogue`, see `/?screens#map-shapes` |
+| `ThingPicture` | One thing on the ground of its map, for choosing it |
+| `GoingTo`, `Here`, `Lift` | Going somewhere with the next message and who comes along, what is near, and the floors of a building |
+| `Covered` | What one's persona did not see. `count` for several messages in a row, which then say neither where nor who |
+| `Players`, `PlayedBy`, `HereNow` | Who plays whom in a shared story, and who is here or writing |
+| `Usage` | How much of an AI service is used, on one line that unfolds. What a service does not say is never shown as unused |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and

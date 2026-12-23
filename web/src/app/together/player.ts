@@ -351,5 +351,6 @@ function asWords({ text, out_of_character }: SavedMessage, { name }: Piece): Oth
   const reader = out_of_character?.reader;
   // A character does not answer out of character for one person alone.
   const to = reader === undefined ? null : reader === "everyone" ? reader : reader.only === "narrator" ? "narrator" : "outside";
-  return { text, out_of_character: to, picture: null, name };
+  // Nobody goes anywhere alone in a shared story yet.
+  return { text, out_of_character: to, going: null, picture: null, name };
 }

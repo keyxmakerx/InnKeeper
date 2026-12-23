@@ -17,8 +17,8 @@ const story = crypto.randomUUID();
 const settings: MapSettings = { on: true, seed: 7, everyone: false, homes: [] };
 const knowing: Knowing = {
   places: [
-    { place: "loose:the bakery", near: null, been: true },
-    { place: "loose:the harbour", near: "loose:the bakery", been: true },
+    { place: "loose:the bakery", near: null, been: true, open: true },
+    { place: "loose:the harbour", near: "loose:the bakery", been: true, open: true },
   ],
   ways: [["loose:the bakery", "loose:the harbour"]],
 };
@@ -79,8 +79,7 @@ test("a whole stroke is one step, also if it did nothing at first", async () => 
           paint: {
             id: "11111111-1111-4111-8111-111111111111",
             paint: { ground: "water", form: "", colour: "", wipe: false },
-            points,
-            width: 200,
+            area: { stroke: { points, width: 200 } },
             floor: FIRST_FLOOR,
             belongs: null,
           },
@@ -159,4 +158,52 @@ test("closing saves what was changed last and lets go of everything", async () =
   expect(maps.atlas.maps).toEqual([]);
   await vi.advanceTimersByTimeAsync(0);
   expect(await storedMaps(data)).toMatchObject([{ name: "Saltmarsh" }]);
+});
+
+test("a picture is kept with its map, and deleted once nothing shows it and the page is closed", async () => {
+  const { data, store } = pretendData();
+  const kept: [string, string[]][] = [];
+  const sent: string[] = [];
+  Object.assign(data, {
+    savePicture: async (record: string) => {
+      // The server refuses one for a record that it does not have.
+      if (!store.items.has(record)) throw new Error("no such record");
+      return sent[sent.push(crypto.randomUUID()) - 1]!;
+    },
+    keepPictures: async (record: string, used: string[]) => void kept.push([record, used]),
+  });
+  const maps = begin(data);
+  await maps.open();
+  const bytes = new Uint8Array([1]);
+  const own = crypto.randomUUID();
+  const keep = async (of: Maps) => {
+    const picture = await of.savePicture(of.first, bytes);
+    of.change(of.first, [{ own: { id: own, name: "Flag", made: { picture } } }]);
+  };
+  await keep(maps);
+  expect(maps.saved(maps.first)?.own).toMatchObject([{ made: { picture: sent[0] } }]);
+  maps.close();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(kept).toEqual([]);
+
+  // Another one in its place. The first stays for Undo as long as the page is open.
+  const again = begin(data);
+  await again.open();
+  await keep(again);
+  await again.flush();
+  expect(kept).toEqual([]);
+  again.close();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(kept).toEqual([[again.first, [sent[1]]]]);
+});
+
+test("a picture is not sent while its map cannot be saved", async () => {
+  const { data, store } = pretendData();
+  const send = vi.fn();
+  Object.assign(data, { savePicture: send });
+  const maps = begin(data);
+  await maps.open();
+  store.fails = true;
+  await expect(maps.savePicture(maps.first, new Uint8Array([1]))).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
 });

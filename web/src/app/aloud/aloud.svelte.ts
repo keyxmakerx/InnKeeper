@@ -22,6 +22,8 @@ export type Tale = {
   id: string;
   /** Which services may read this story. */
   readers: Readers;
+  /** Something in it does not open. Then no service gets any of it, see `Story.unsure`. */
+  unsure?: boolean;
   /** Everybody who may speak in it, those on stage first. */
   people: readonly Person[];
 };
@@ -173,13 +175,15 @@ export class Aloud {
   /** When the newest message was written that has been seen here. */
   private latest: number | undefined;
   /** Tells what is newest in the story. Whoever switched that on hears new replies by
-   * themselves. What was there before is only read on a tap. */
-  came(message: SavedMessage | undefined): void {
+   * themselves. What was there before is only read on a tap, and so is what their own
+   * character was not there for. */
+  came(message: SavedMessage | undefined, isCovered: (message: SavedMessage) => boolean): void {
     const { written = 0 } = message ?? {};
     const isNew = this.latest !== undefined && written > this.latest;
     this.latest = Math.max(this.latest ?? 0, written);
     if (!isNew || !message || isPerson(message.from)) return;
-    if (message.hidden || message.out_of_character || !this.voices.readsNew(this.tale.id)) return;
+    if (message.hidden || message.out_of_character || isCovered(message)) return;
+    if (!this.voices.readsNew(this.tale.id)) return;
     this.follow(lineOf(message));
   }
 
@@ -243,7 +247,10 @@ export class Aloud {
         if (!sound) throw new NoVoice();
         return { of: { ...sound, text: part.text, part }, pause: part.pause };
       });
-      const mouth = this.mouthFor(() => this.tale.readers, this.options.ask);
+      const mouth = this.mouthFor(() => {
+        if (this.tale.unsure) throw new Unsure();
+        return this.tale.readers;
+      }, this.options.ask);
       await playAll<Said & { part: Part }>(pieces, mouth, signal, ({ part }) => (this.part = part));
     });
   }
@@ -280,7 +287,7 @@ export class Aloud {
   ) => Promise<ArrayBuffer>;
   /** `readers` is asked again before each part, because a yes can be taken back meanwhile. */
   private mouthFor(readers: () => Readers, ask = speak): Mouth<Said> {
-    this.send = (target, { text, voice, pace }, signal) =>
+    this.send = async (target, { text, voice, pace }, signal) =>
       ask(target, { text, voice, speed: pace }, readers(), signal);
     const key = sourceKey(this.source!);
     if (this.mouth?.key !== key) {
@@ -297,9 +304,13 @@ export class Aloud {
 }
 
 class NoVoice extends Error {}
+class Unsure extends Error {}
 
 function said(thrown: unknown): string {
   if (thrown instanceof NoVoice) return "Pick a voice first.";
+  if (thrown instanceof Unsure) {
+    return "Something that you changed in this story does not open. Look at the note about it first.";
+  }
   if (thrown instanceof NeedsTap) return "The browser allows no sound yet. Tap to hear it.";
   if (thrown instanceof AiError && thrown.problem === "model_gone") {
     return "This voice is no longer there. Pick another one.";

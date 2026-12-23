@@ -1,29 +1,46 @@
 //! Turns a stored roleplay and its pieces into what one voice may be told.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
     Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, NarratorStyle,
     PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember, SavedMessage, SavedRoleplay,
-    Section, Triggers, Usage,
+    Section, Shows, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
+use super::apart::as_seen;
+use super::near::{Now, OLDER, that_fit};
 use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::memory::recall::NEWEST;
-use crate::players::{plain_name, plain_piece};
+use crate::memory::text::words;
+use crate::players::{plain_piece, told_apart, without_macros};
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
     NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
 };
+
+/// It comes in for a voice that may read it, like what is found without an AI, and
+/// that has heard everything the choice was made from. For anybody else the choice
+/// itself could tell of what they missed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ChosenLore {
+    /// The best first.
+    pub pieces: Vec<Uuid>,
+    /// All the messages that the question went with.
+    pub from: Vec<Uuid>,
+}
 
 /// A stored roleplay with everything it names. Pieces and books that are gone are
 /// left out.
@@ -39,20 +56,26 @@ pub struct Story {
     /// The lorebooks of the roleplay and those of the characters.
     #[serde(default)]
     pub books: Vec<StoryBook>,
-    /// What the "when it fits" request chose for this turn.
+    /// Lore that the scene director chose, from [`crate::read_which_lore`].
     #[serde(default)]
-    pub fits: Vec<Uuid>,
+    #[ts(optional = nullable)]
+    pub chosen: Option<ChosenLore>,
     /// Only with other people in the story: whom they have met, without those who
     /// are not shown yet. When one of them asks the AI beside the story something,
     /// it is told of nobody else.
     #[serde(default)]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub met: Vec<Uuid>,
+    /// From [`crate::story::as_group`]: whose name `{{user}}` stands for in the texts of
+    /// the story while only other people play in this group.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<Uuid>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
 
-#[derive(Clone, PartialEq, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct StoryBook {
@@ -74,19 +97,8 @@ private_debug!(Story, StoryBook, KeptBack);
 /// of them.
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
-    let plain;
-    let story = match story
-        .roleplay
-        .personas
-        .iter()
-        .any(|one| one.kind == PersonaKind::Player)
-    {
-        true => {
-            plain = with_plain_players(story);
-            &plain
-        }
-        false => story,
-    };
+    let story = &*as_seen(story, voice);
+    let story = &*with_plain_players(story);
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
     let (telling, branch, asked_by) = Telling::begin(story, voice);
@@ -155,6 +167,9 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let mut scene = Roleplay {
         made_for: Some(voice),
         asked_by,
+        user: story
+            .user
+            .and_then(|id| Some(find(id)?.name.expose().clone())),
         narrator,
         cast,
         persona,
@@ -187,6 +202,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         nudge: None,
         own_nudge: None,
         left: None,
+        draft: None,
     };
     let mut cast = std::mem::take(&mut scene.cast);
     cast.retain(|member| {
@@ -235,6 +251,7 @@ pub enum WhyKept {
 /// What [`scene_for`] leaves out for this voice. The rest of what is left out is
 /// in the prompt's `parts`. Only for the user, who may see all of it.
 pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
+    let story = &*as_seen(story, voice);
     let saved = &story.roleplay;
     let (telling, ..) = Telling::begin(story, voice);
     let voice = telling.voice;
@@ -376,25 +393,55 @@ fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
 }
 
 /// What other people wrote about their personas could pose as a part of ours.
-fn with_plain_players(story: &Story) -> Story {
+pub(super) fn with_plain_players(story: &Story) -> Cow<'_, Story> {
+    let mut personas = story.roleplay.personas.iter();
+    if !personas.any(|one| one.kind == PersonaKind::Player) {
+        return Cow::Borrowed(story);
+    }
     let mut plain = story.clone();
     let names = story
         .characters
         .iter()
         .map(|piece| piece.name.expose().as_str());
     let names: Vec<&str> = names.collect();
+    let (players, others): (Vec<&Piece>, Vec<&Piece>) = story
+        .characters
+        .iter()
+        .partition(|piece| is_player(&story.roleplay, piece.id));
+    let players = players
+        .iter()
+        .map(|one| (one.id, one.name.expose().as_str()));
+    let others: Vec<&str> = others
+        .iter()
+        .map(|one| one.name.expose().as_str())
+        .collect();
+    let apart = told_apart(players, others.iter().copied());
     for piece in &mut plain.characters {
-        if is_player(&story.roleplay, piece.id) {
+        if let Some(name) = apart.get(&piece.id) {
             *piece = plain_piece(piece, &names);
+            piece.name = without_macros(name).into();
         }
     }
     for message in &mut plain.branch {
-        if matches!(message.from, inn_protocol::Speaker::Persona(id) if is_player(&story.roleplay, id))
+        if let inn_protocol::Speaker::Persona(id) = message.from
+            && is_player(&story.roleplay, id)
         {
-            message.name = plain_name(message.name.expose()).into();
+            // They could have had another name when they wrote it.
+            let then = told_apart(
+                [(id, message.name.expose().as_str())],
+                others.iter().copied(),
+            );
+            let is_same = story.characters.iter().any(|one| {
+                one.id == id && words(one.name.expose()) == words(message.name.expose())
+            });
+            let now = apart.get(&id).filter(|_| is_same).cloned();
+            let name = now
+                .or_else(|| then.into_values().next())
+                .unwrap_or_default();
+            message.name = without_macros(&name).into();
         }
     }
-    plain
+    Cow::Owned(plain)
 }
 
 /// Whether another person plays them, or did.
@@ -449,13 +496,28 @@ const SECRET_SO_FAR: &str = " (a secret so far)";
 
 /// Whoever is in the cast or played owns their sections, also a persona without a
 /// voice.
-struct Telling<'a> {
+pub(super) struct Telling<'a> {
     story: &'a Story,
     voice: Audience,
     /// The last messages that this voice has read, the newest first.
     newest: Vec<&'a str>,
+    /// Some of those before them.
+    older: Vec<&'a str>,
     /// Another person has asked, and everybody reads the answer.
     for_a_player: bool,
+}
+
+/// A message that everybody who is there has heard.
+pub(super) struct Heard<'a> {
+    pub id: Uuid,
+    pub name: &'a str,
+    pub text: &'a str,
+}
+
+impl Heard<'_> {
+    pub fn said(&self) -> String {
+        format!("{}: {}", self.name, self.text)
+    }
 }
 
 /// Whoever has no secret of their own. No piece has this id.
@@ -477,16 +539,76 @@ impl<'a> Telling<'a> {
         let lines: Vec<Line> = branch.iter().map(|message| line(saved, message)).collect();
         let read = branch.iter().zip(&lines).rev();
         let read = read.filter(|(_, line)| line.is_story_for(voice));
+        let mut read = read.map(|(message, _)| message.text.expose().as_str());
         let telling = Self {
             story,
             voice: if asked_by.is_some() { ANYBODY } else { voice },
             for_a_player: asked_by.is_some(),
-            newest: read
-                .take(NEWEST)
-                .map(|(message, _)| message.text.expose().as_str())
-                .collect(),
+            newest: read.by_ref().take(NEWEST).collect(),
+            older: read.take(OLDER).collect(),
         };
         (telling, lines, asked_by)
+    }
+
+    /// What everybody who is there may be told, whoever asks, and the messages that all
+    /// of them have heard, the newest first. None of these if somebody has not heard the
+    /// newest one. The last value is how many of the newest hold no gap, or None if
+    /// there is none at all.
+    pub(super) fn for_everybody(
+        story: &'a Story,
+        there: &[Uuid],
+    ) -> (Self, Vec<Heard<'a>>, Option<usize>) {
+        let saved = &story.roleplay;
+        let mut open = Vec::new();
+        let mut gap = None;
+        for message in story.branch.iter().rev() {
+            let line = line(saved, message);
+            if !line.is_story_for(Audience::Narrator) {
+                continue;
+            }
+            let all = there.iter();
+            let mut all = all.map(|id| line.is_story_for(Audience::Character(*id)));
+            if all.all(|heard| heard) {
+                open.push(Heard {
+                    id: message.id,
+                    name: message.name.expose(),
+                    text: message.text.expose(),
+                });
+            } else if open.is_empty() {
+                break;
+            } else {
+                gap = gap.or(Some(open.len()));
+            }
+            if open.len() == NEWEST + OLDER {
+                break;
+            }
+        }
+        let texts = open.iter().map(|one| one.text);
+        let telling = Self {
+            story,
+            voice: ANYBODY,
+            for_a_player: false,
+            newest: texts.clone().take(NEWEST).collect(),
+            older: texts.skip(NEWEST).collect(),
+        };
+        (telling, open, gap)
+    }
+
+    /// When it is used in this story.
+    pub(super) fn usage(&self, piece: &'a Piece) -> &'a Usage {
+        let mut adjusted = self.story.roleplay.adjusted.iter();
+        let adjusted = adjusted.find(|adjusted| adjusted.piece == piece.id);
+        let usage = adjusted.and_then(|adjusted| adjusted.usage.as_ref());
+        usage.unwrap_or(&piece.usage)
+    }
+
+    /// Its line and what this voice may read of it, on one line.
+    pub(super) fn in_short(&self, piece: &Piece) -> String {
+        let sections = readable_sections(piece, None, self.voice);
+        let sections = sections.map(|section| section.text.expose().as_str());
+        let summary = readable_summary(piece, self.voice);
+        let all: Vec<String> = summary.into_iter().chain(sections).map(one_line).collect();
+        all.join(". ").replace("..", ".")
     }
 
     fn adjusted(&self, piece: &Piece) -> Option<&inn_protocol::AdjustedPiece> {
@@ -513,8 +635,11 @@ impl<'a> Telling<'a> {
         let id = self.story.roleplay.playing;
         let piece = self.story.characters.iter().find(|piece| piece.id == id)?;
         let summary = readable_summary(piece, self.voice).map(str::to_owned);
-        let (description, more) = if self.knows_all() {
-            let told = self.told(piece, Some(piece.id), |_| true);
+        let own = self.is_own(piece);
+        let (description, more) = if self.knows_all() || own {
+            // `notes` has those of the speaker that stand elsewhere.
+            let here = |section: &Section| !own || !is_among(piece, section);
+            let told = self.told(piece, Some(piece.id), here);
             let about: Vec<String> = summary.into_iter().chain(told).collect();
             (about.join("\n"), None)
         } else {
@@ -585,13 +710,33 @@ impl<'a> Telling<'a> {
                 let title = one_line(section.title.expose());
                 let title = if several { title } else { String::new() };
                 let text = section.text.expose().trim();
+                let text = match self.how_it_shows(piece, section) {
+                    Some((above, below)) => format!("{above}{text}\n{below}"),
+                    None => text.to_owned(),
+                };
                 match format!("{title}{secret}").trim() {
-                    "" => text.to_owned(),
+                    "" => text,
                     heading => format!("## {heading}\n{text}"),
                 }
             })
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
+    }
+
+    /// Only for an AI that writes for them, so for no persona. What stands above and
+    /// below the section, always the same: near the newest message, small models overdo it.
+    fn how_it_shows(&self, piece: &Piece, section: &Section) -> Option<(String, String)> {
+        let mut personas = self.story.roleplay.personas.iter();
+        let writes = self.is_own(piece) || self.voice == Audience::Narrator;
+        if piece.voice.is_none() || !writes || personas.any(|one| one.id == piece.id) {
+            return None;
+        }
+        let (above, below) = match section.shows? {
+            Shows::Hint => (format!("{SHOWS_SELDOM}\n"), SHOWS_A_HINT),
+            Shows::Noticeable => (String::new(), SHOWS_NOTICEABLY),
+            Shows::Strong => (String::new(), SHOWS_STRONGLY),
+        };
+        Some((above, below.replace("{{char}}", called(piece))))
     }
 
     /// Only names, unless the voice may know more.
@@ -665,13 +810,7 @@ impl<'a> Telling<'a> {
     fn notes(&self) -> Option<LorePiece> {
         let mut characters = self.story.characters.iter();
         let piece = characters.find(|piece| self.is_own(piece))?;
-        let among = |section: &Section| {
-            let place = section.place.unwrap_or(piece.place);
-            matches!(
-                place,
-                PromptPlace::Scenario | PromptPlace::AmongMessages { .. }
-            )
-        };
+        let among = |section: &Section| is_among(piece, section);
         self.steady(piece, self.placed(piece, Some(piece.id), among))
     }
 
@@ -689,6 +828,7 @@ impl<'a> Telling<'a> {
             char: None,
             spot: None,
             now: false,
+            fits: None,
         })
     }
 
@@ -731,7 +871,13 @@ impl<'a> Telling<'a> {
             let place = section.place.unwrap_or_default();
             let with_scenario = matches!(place, PromptPlace::Auto | PromptPlace::Scenario);
             let secret = self.knows_all() && section.reader != Reader::Everyone;
-            let heading = match (with_scenario && saved.sections.len() > 1, secret) {
+            // Beside the characters it would read as if it were about one of them.
+            let beside_characters = matches!(
+                place,
+                PromptPlace::BeforeCharacters | PromptPlace::AfterCharacters
+            );
+            let is_named = beside_characters || (with_scenario && saved.sections.len() > 1);
+            let heading = match (is_named, secret) {
                 (_, true) => format!("{title} (no character knows this)"),
                 (true, false) => title.clone(),
                 (false, false) => String::new(),
@@ -757,6 +903,7 @@ impl<'a> Telling<'a> {
                 char: None,
                 spot: None,
                 now: false,
+                fits: None,
             });
         }
         (!scenario.is_empty()).then(|| scenario.join("\n"))
@@ -804,7 +951,101 @@ impl<'a> Telling<'a> {
                 lore.extend(self.lore_piece(piece, &from.book, owner, states));
             }
         }
+        if self.story.roleplay.lore_fits {
+            self.find_what_fits(&mut lore);
+        }
         lore
+    }
+
+    /// What can come in because it fits, with the words to find it by. Only what this
+    /// voice may read, and nothing that somebody has set to come in by chance or only
+    /// with a second word.
+    pub(super) fn may_fit(&self) -> Vec<(&'a Piece, String)> {
+        let mut found = Vec::new();
+        for (from, owner) in self.books_here() {
+            for piece in &from.pieces {
+                let usage = self.usage(piece);
+                let words = &words_of(piece, usage);
+                // An imported entry without words waits for its author to say when.
+                let by_itself = usage.enabled && !usage.always && usage.chance >= 100;
+                let is_plain = words.also.is_empty() && !words.any.is_empty();
+                if piece.plan.is_some() || !by_itself || !is_plain || !self.may_name(piece) {
+                    continue;
+                }
+                let sections: Vec<&Section> = readable_sections(piece, owner, self.voice)
+                    .filter(|section| !section.text.expose().trim().is_empty())
+                    .collect();
+                if sections.is_empty() {
+                    continue;
+                }
+                let mut text = piece.name.expose().clone();
+                let summary = readable_summary(piece, self.voice);
+                let sections = sections
+                    .iter()
+                    .map(|section| section.text.expose().as_str());
+                let any = words.any.iter().filter(|_| !words.patterns);
+                let any = any.map(|word| word.expose().as_str());
+                for part in summary.into_iter().chain(sections).chain(any) {
+                    text.push('\n');
+                    text.push_str(part);
+                }
+                found.push((piece, text));
+            }
+        }
+        found
+    }
+
+    pub(super) fn now<'b>(&'b self, names: &'b [&'b str]) -> Now<'b> {
+        Now {
+            newest: &self.newest,
+            older: &self.older,
+            names,
+        }
+    }
+
+    /// The names of everyone in the story, as far as this voice may know them.
+    pub(super) fn names(&self) -> Vec<&'a str> {
+        let known = self.story.characters.iter();
+        let known = known.filter(|piece| self.may_name(piece));
+        known
+            .flat_map(|piece| [piece.name.expose().as_str(), called(piece)])
+            .collect()
+    }
+
+    /// False if one of them is not on this branch any more.
+    fn has_heard(&self, messages: &[Uuid]) -> bool {
+        let mut left: HashSet<Uuid> = messages.iter().copied().collect();
+        for message in self.story.branch.iter().rev() {
+            if left.is_empty() {
+                break;
+            }
+            if left.remove(&message.id)
+                && !line(&self.story.roleplay, message).is_story_for(self.voice)
+            {
+                return false;
+            }
+        }
+        left.is_empty()
+    }
+
+    fn find_what_fits(&self, lore: &mut [LorePiece]) {
+        let may_fit = self.may_fit();
+        let texts: Vec<(Uuid, String)> = may_fit
+            .into_iter()
+            .map(|(piece, text)| (piece.id, text))
+            .collect();
+        let names = self.names();
+        let found = that_fit(&texts, &self.now(&names));
+        let chosen = self.story.chosen.iter();
+        let chosen = chosen.filter(|chosen| self.has_heard(&chosen.from));
+        let chosen = chosen.flat_map(|chosen| chosen.pieces.iter().copied());
+        let chosen = chosen.filter(|id| texts.iter().any(|(known, _)| known == id));
+        for (rank, id) in chosen.chain(found).enumerate() {
+            let mut lore = lore.iter_mut();
+            if let Some(piece) = lore.find(|piece| piece.id == id) {
+                piece.fits.get_or_insert(rank);
+            }
+        }
     }
 
     /// When a piece of lore is used here, and whether it is now in any case. Or
@@ -831,8 +1072,7 @@ impl<'a> Telling<'a> {
         if !usage.enabled {
             return Err(WhyKept::Off);
         }
-        let fits = usage.when_it_fits && self.story.fits.contains(&piece.id);
-        Ok((usage, fits))
+        Ok((usage, false))
     }
 
     /// Whether this voice may be told that there is such a place: if it may read
@@ -914,6 +1154,7 @@ impl<'a> Telling<'a> {
         // A piece without text can still bring in what it links to.
         let known = self.may_name(piece);
         let name = one_line(called(piece));
+        let is_rule = piece.kind == KindRef::BuiltIn(BuiltInKind::Rule);
         for text in &mut texts {
             let begin = text.text.lines().next().unwrap_or_default().to_lowercase();
             let says_so = find_word(&begin, &name.to_lowercase()).is_some();
@@ -926,6 +1167,8 @@ impl<'a> Telling<'a> {
             let heading = match (piece.plan.is_some(), about.as_str()) {
                 (true, "") => "Happening now".to_owned(),
                 (true, name) => format!("Happening now, {name}"),
+                // Alone it would read as if it went on about whoever stands above it.
+                (false, "") if !known && !is_rule => UNNAMED.to_owned(),
                 (false, "") => continue,
                 (false, name) => name.to_owned(),
             };
@@ -972,6 +1215,7 @@ impl<'a> Telling<'a> {
             char,
             spot: self.spot(piece, owner),
             now,
+            fits: None,
         })
     }
 }
@@ -1017,6 +1261,12 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
     open
 }
 
+/// Tried with small models. The first two belong together.
+const SHOWS_SELDOM: &str = "Seldom seen, only when something really brings it out:";
+const SHOWS_A_HINT: &str = "In everyday talk {{char}} is easy company, like most people. But when somebody does something that would bring it out, do not smooth it over: let it show in what {{char}} says, for a moment, and then let it pass. The rest of the time do not write about it at all, not even that it is hidden.";
+const SHOWS_NOTICEABLY: &str = "This is one side of {{char}} among others. It colours some of what {{char}} says and does, and shows plainly when something brings it out. With people {{char}} loves it is softer.";
+const SHOWS_STRONGLY: &str = "This is the first thing anybody notices about {{char}}. Show it clearly in nearly every reply, in what {{char}} says and does. With people {{char}} loves the softer side comes first, and only the edge of this is left.";
+
 /// The name that prompts use.
 fn called(piece: &Piece) -> &str {
     let called = piece.voice.as_ref().map(|voice| voice.called.expose());
@@ -1024,6 +1274,19 @@ fn called(piece: &Piece) -> &str {
         .filter(|called| !called.trim().is_empty())
         .unwrap_or(piece.name.expose())
 }
+
+/// Whether this section of the speaker's stands with the scenario or among the
+/// messages.
+fn is_among(piece: &Piece, section: &Section) -> bool {
+    matches!(
+        section.place.unwrap_or(piece.place),
+        PromptPlace::Scenario | PromptPlace::AmongMessages { .. }
+    )
+}
+
+/// Stands in for the name of a piece that this voice may not know. The same for
+/// everything, because what it is can be the secret.
+const UNNAMED: &str = "Something else";
 
 /// Added to the app's own words, unless the text says where those belong.
 fn beside_the_usual(text: String) -> String {

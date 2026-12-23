@@ -47,7 +47,7 @@ export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> 
   // Off is never sent at all.
   enabled: (now) => now === false,
   secret: (now) => now === true,
-  // A map that shows where people really are.
+  // Of the map: it shows where people are that the persona cannot see.
   everyone: (now) => now === false,
   // Of a memory: who is never told it, and who was told it all the same.
   forgotten: (now, before) => within(before, now),
@@ -80,8 +80,12 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["cells", "grid", "left", "top", "wide", "high"],
   // Things that a brush laid. Each says by its number which of the mix it is.
   ["mix", "laid"],
+  // A short form, and the text it was made from.
+  ["text", "of"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
+  // Whom the user plays is in no other group.
+  ["playing", "elsewhere"],
 ];
 
 /** What was made from a message's text, and says nothing beside another text. */

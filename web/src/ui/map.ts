@@ -70,16 +70,25 @@ export type Scenery = Spot & { id: string; kind: Kind; /** Laid by a brush, with
   fixed?: boolean;
 };
 export type Kind = "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat" | "lamp" | "rock" | "bush" | "exit" | "other";
-/** Out of solid shapes, cut out of a sheet, or a picture. */
-export type Made = { solids: readonly Solid[] } | { outline: readonly Spot[]; colour: string } | { src: string };
+/**
+ * Out of solid shapes, cut out of a sheet, or a picture. An outline is measured
+ * like a solid, to the right and down, and ends at 0. It stands like a sign, or
+ * lies on the ground.
+ */
+export type Made =
+  | { solids: readonly Solid[]; /** 1 is as tall as it was built. */ tall?: number }
+  | { outline: readonly Spot[]; colour: string; upright: boolean; thick: number }
+  | { src: string };
 /** A sign that a person stuck on the map for themselves. It keeps its size. */
-export type Pin = Spot & { id: string; icon: IconName; note?: string; colour?: string; floor?: string };
+export type Pin = Spot & { id: string; icon: IconName; /** A picture of the person's own, in place of the icon. */ src?: string; note?: string; colour?: string; floor?: string };
 /** What a finger lays down. It keeps what each of the three was, for going back to it. */
 export type Brush = {
   hold: "things" | "ground" | "colour";
-  mix: { kind: Scenery["kind"]; many: boolean }[];
-  /** How far apart things lie, in steps. */
-  apart: number;
+  /** Up to six things, by their id in the list of those that can be laid. */
+  mix: readonly { id: string; many: boolean }[];
+  apart: "loose" | "usual" | "close";
+  /** All of one size and turned the same way. */
+  alike: boolean;
   ground: "growth" | "water" | "paved" | "open";
   /** The name of one of the theme's colours, or any as "#rrggbb". */
   colour: string;
@@ -87,6 +96,10 @@ export type Brush = {
   /** The rubber: takes off what it holds. */
   wipe: boolean;
 };
+/** A thing that a brush can lay. */
+export type Sowable = Pick<Scenery, "kind" | "form" | "colour" | "made"> & { id: string; label: string };
+/** Several of them together. */
+export type Mix = { id: string; name: string; mix: Brush["mix"]; /** Kept by the person themselves. */ own?: boolean };
 /** Ground or colour that was painted. The later ones lie on top. */
 export type Painted = { id: string; ground?: Brush["ground"]; colour?: string; wide: number; line: readonly Spot[] };
 
@@ -128,7 +141,7 @@ function crosses(a: Spot, b: Spot, c: Spot, d: Spot): boolean {
 }
 
 /** How near a way comes to a place that it does not lead to. */
-function passes(place: Spot, a: Spot, b: Spot): number {
+export function passes(place: Spot, a: Spot, b: Spot): number {
   const long = far(a, b) ** 2;
   const at = long ? Math.max(0, Math.min(1, ((place.x - a.x) * (b.x - a.x) + (place.y - a.y) * (b.y - a.y)) / long)) : 0;
   return far(place, { x: a.x + at * (b.x - a.x), y: a.y + at * (b.y - a.y) });
@@ -140,6 +153,8 @@ function passes(place: Spot, a: Spot, b: Spot): number {
  * `moved` holds those that the person put somewhere themselves.
  */
 export function layOut(ids: readonly string[], ways: readonly Way[], moved: Readonly<Record<string, Spot>> = {}): Map<string, Spot> {
+  // A stored map says where everything stands, and there is nothing to work out.
+  if (ids.every((id) => Object.hasOwn(moved, id))) return new Map(ids.map((id) => [id, moved[id]!]));
   const spots = new Map<string, Spot>();
   // Laid out as if nothing had been moved, so that moving one never shifts another.
   const lines: [Spot, Spot][] = [];
@@ -204,6 +219,8 @@ export const middleOf = (room: Room): Spot => ({ x: room.x + room.wide / 2, y: r
 /** A room with walls. Everything else is ground or a part of a floor. */
 export const walled = ({ ground, high }: Room) => !ground && high === undefined;
 
+/** How close to a wall a door is still in it. */
+export const DOOR = 0.06;
 /** The walls of a room without the gaps for its doors. */
 export function walls(room: Room): [Spot, Spot][] {
   const gap = 0.13;
@@ -213,7 +230,7 @@ export function walls(room: Room): [Spot, Spot][] {
     const long = far(a, b);
     if (!long) continue;
     const at = (along: number): Spot => ({ x: a.x + ((b.x - a.x) * along) / long, y: a.y + ((b.y - a.y) * along) / long });
-    const gaps = (room.doors ?? []).filter((door) => passes(door, a, b) < 0.06).map((door) => ((door.x - a.x) * (b.x - a.x) + (door.y - a.y) * (b.y - a.y)) / long);
+    const gaps = (room.doors ?? []).filter((door) => passes(door, a, b) < DOOR).map((door) => ((door.x - a.x) * (b.x - a.x) + (door.y - a.y) * (b.y - a.y)) / long);
     let from = 0;
     for (const door of gaps.sort((one, other) => one - other)) {
       if (door - gap > from) out.push([at(from), at(door - gap)]);

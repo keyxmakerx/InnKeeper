@@ -278,15 +278,31 @@ three minutes. `server/tests/uploads.rs` goes through every route and fails for 
 reads more than 64 KB without a place.
 
 **Large answers** hold a place too until the reader has them, through
-`server/src/answers.rs`: four for each user and 16 in all. A reader who takes nothing
-for a minute or two loses the rest. Sound that is read aloud takes its place when the
-service begins to answer.
+`server/src/answers.rs`: four for each user and 16 in all. Pages of records have two for
+each user and 12 in all, apart from those, so that nobody's story waits behind slow
+pictures. An answer of up to 64 KB gives its place back before it is sent. A reader who
+takes nothing for a minute or two loses the rest, and so does one who takes longer than
+five minutes. Sound that is read aloud takes its place when the service begins to
+answer.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
 
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
+
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time. The search over all stories does not
+even say that. In a story with several people whoever hosts it is asked before what
+they found takes everybody to another branch, and the others search only the branch
+that they see.
 
 ## 7. AI connections
 
@@ -423,7 +439,8 @@ device itself.
   counts for one story. Locking, leaving the page and a second tap stop it.
 - **A voice service is one more reader.** It needs the same yes for each story as any
   other AI service. In a shared story everybody has to agree, through the same `gate`.
-  Whoever plays in somebody else's story hears it only from their own device.
+  Whoever plays in somebody else's story hears it only from their own device. While a
+  change of the story does not open, no service is asked, as for every other AI.
 - **What is covered is never read aloud.** Neither is what is hidden.
 - **Of the device's voices, only those count that the browser calls local**, because the
   others send the text to the browser's maker. Chromium on Android calls every voice
@@ -757,8 +774,8 @@ stop.
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
 - It costs one small extra request for each reply, which the screen says.
-- The same model can answer "when it fits" and the watched events, which also
-  choose from a list, and mark what is worth remembering (section 12). What it
+- The same model answers the watched events, at most 3 at a time as
+  yes-or-no questions, and marks what is worth remembering (section 12). What it
   is asked about one moment goes into one request, because reading the text
   takes longer than answering. It does not write memories unless the user picks
   it for that.
@@ -832,10 +849,24 @@ model voices everyone it plays the narrator, so it reads all but the last. Text
 from another program starts as "this character and the narrator".
 
 **When a piece is used:** always, on trigger words, when it fits the scene, or
-when a linked piece is used. "When it fits" is a small extra AI request. It
-sends the one-line list and the latest messages, and may only choose from that
-list. It is off until the user turns it on, and its reader follows the rule
-below.
+when a linked piece is used.
+
+**When it fits the scene** is one switch for the whole story, on from the start:
+- The engine compares the words of the last four messages with those of each piece,
+  in the browser and without an AI. Words that are ordinary in this story, and the
+  names of who is in it, hardly count. At most two pieces come in this way.
+- The scene director, if the story has one, also picks at most two, from the eight
+  nearest. That is one small request of its own after a reply, once it has said
+  who is next. It gives way to every other question, no reply waits for it, and it
+  counts for the replies that follow.
+- All of it together is at most three pieces and 400 tokens a reply. What is called
+  for goes first.
+- Each voice's lore is found only by what it has heard and among what it may read,
+  so a secret neither comes in nor changes what does. The director's request serves
+  every voice, so it holds only messages that all who are there have heard and
+  sections that everyone may read. Without that, nothing is asked.
+- Pieces left to chance, with a second set of words, or imported without words stay
+  out.
 
 **Rules** are pieces that are always used and stand with the instructions.
 
@@ -1031,6 +1062,44 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### What is different in one story
+
+Every story is a session of its own (owner, 2026-12-22). A change there leaves the
+original and every other story as they were.
+
+- **Stored** is only what changed, in records of the kind `own` below their story.
+  One holds a whole character, persona or piece of lore as it is here, or names
+  another piece that this one turned out to be (`same_as`), or a short form of one
+  text for the AI. Messages, cast, links, the Ledger and maps go on naming the id
+  of the piece.
+- **What holds** is the version with the latest message on the branch on screen,
+  and otherwise the original. So rewinding or another answer takes a change back.
+  What an AI brought up to date also stops holding when a message it was read from
+  is edited, hidden or deleted.
+- **One function works it out:** `pieces_here` in `inn-engine` (`story/own.rs`). In
+  the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
+  Nobody else reads these records or takes the originals of a story directly.
+- **A version that does not open** takes its piece out of the story, with a notice.
+  The original does not stand in, because what changed may be a secret. If this
+  device never knew which piece it is about, no AI is asked in that story until
+  the person has said to go on without it. It is never shared or published so.
+- **A reply that is written again** and what is told beside it (the Ledger, the
+  memory) take every name and piece from that moment, not from the newest one.
+- **What an AI did** stays in a list, with what stood there before. Each version is
+  `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
+  counts. A person's change stands above an AI's as a version of its own.
+- **Leaving the story:** what is shared or published is the version of the story.
+  The youngest age below 18 counts, of the originals and versions of everybody who
+  is the same here. Short forms stay.
+- **Playing with others:** the others get everybody as they are in the story, from
+  `asGiven` in `web/src/app/together/host.ts`. While a change does not open, they
+  get nothing new until the host has said to go on without it. Two who turned out
+  to be the same are one for them, and out of sight if either of them is.
+- **Deleting an original** gives every story that uses it a copy first, with its
+  picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
+  person wrote and never one that holds at some end of the story.
+
 ### The map of a story
 
 The owner asked for it on 2026-12-22. It shows the places of a story as far as
@@ -1054,7 +1123,18 @@ of a place is a map of its own, with rooms and floors.
   left out before anything is drawn, and leaves no gap. That goes for rooms and
   things that belong to such a place too. "Show hidden places" is the user's own
   choice, and is off again when they leave the page.
+- **What a brush laid** is stored thing by thing (`sown`), not as a stroke to be
+  worked out again, so nobody's wood moves with a new version. The brush keeps
+  away from other things that show, but not from places, ways and rooms: the
+  drawing leaves out what lies under one of those once it shows. So a gap never
+  tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
+- **Things of one's own** are kept with the first map and can stand on all of them:
+  one of the app's in other colours, up to 24 solid shapes, an outline that a finger
+  drew, or a small picture, which belongs to the first map's record. A picture that
+  no map shows any more is deleted when the page closes, because until then Undo can
+  bring it back. One from another story is copied, with a new id and a picture of its
+  own, and nothing joins the two afterwards.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.
@@ -1150,9 +1230,9 @@ Imported cards, lorebooks, library items and AI replies are untrusted:
 - They are shown as text with limited formatting, never as HTML. Remote pictures
   are never loaded. Links are shown as plain text with a copy button, because a
   link can carry private words out in its address.
-- Any model, service, address or setting in them is ignored. "When it fits", and
-  events that wait for a described point, stay off until the user turns them on,
-  because both cost extra AI requests. Numbers in them have upper limits. Only
+- Any model, service, address or setting in them is ignored. Events that wait for
+  a described point stay off until the user turns them on, because they cost
+  extra AI requests. Numbers in them have upper limits. Only
   the user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 

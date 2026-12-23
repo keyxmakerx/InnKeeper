@@ -75,6 +75,32 @@ async fn hold(app: &Router, method: &'static str, path: &'static str) {
     sleep(Duration::from_millis(100)).await;
 }
 
+/// The status of a page of changes.
+async fn changes(app: &Router) -> u16 {
+    let changes = request("GET", "/api/records/changes?since=0", Body::empty());
+    app.clone().oneshot(changes).await.unwrap().status().into()
+}
+
+/// Saves a record with a picture of 1 MB.
+async fn with_picture(app: &Router) -> (Uuid, Vec<u8>) {
+    let (record, picture) = (Uuid::new_v4(), Uuid::new_v4());
+    let write = json!({
+        "id": record, "collection": "character", "parent": null,
+        "base_version": 0, "blob": blob(0x21, 133 + 256),
+    });
+    let saved = ask(app, "/api/records/batch", json!({ "writes": [write] })).await;
+    assert_eq!(saved.status(), 204);
+    let data = sealed_in(VAULT, 1 << 20, 7);
+    let mut upload = request("PUT", "/api/blobs", Body::from(data.clone()));
+    for (name, id) in [("x-picture-id", picture), ("x-record-id", record)] {
+        let id = id.to_string().parse().unwrap();
+        upload.headers_mut().insert(name, id);
+    }
+    let answer = app.clone().oneshot(upload).await.unwrap();
+    assert_eq!(answer.status(), 204);
+    (picture, data)
+}
+
 /// Whoever adds a route that takes more than 64 KB has to read it through `uploads`,
 /// or this fails.
 ///
@@ -142,21 +168,7 @@ async fn a_story_is_saved_and_read_while_other_bodies_wait() {
 async fn a_large_answer_holds_its_place_until_it_is_sent() {
     let inn = inn(false).await;
     let app = inn.signed_in().await;
-    let (record, picture) = (Uuid::new_v4(), Uuid::new_v4());
-    let write = json!({
-        "id": record, "collection": "character", "parent": null,
-        "base_version": 0, "blob": blob(0x21, 133 + 256),
-    });
-    let saved = ask(&app, "/api/records/batch", json!({ "writes": [write] })).await;
-    assert_eq!(saved.status(), 204);
-    let data = sealed_in(VAULT, 1 << 20, 7);
-    let mut upload = request("PUT", "/api/blobs", Body::from(data.clone()));
-    for (name, id) in [("x-picture-id", picture), ("x-record-id", record)] {
-        let id = id.to_string().parse().unwrap();
-        upload.headers_mut().insert(name, id);
-    }
-    let answer = app.clone().oneshot(upload).await.unwrap();
-    assert_eq!(answer.status(), 204);
+    let (picture, data) = with_picture(&app).await;
 
     let get = || ask(&app, "/api/blobs/get", json!({ "id": picture }));
     let mut slow = Vec::new();
@@ -172,19 +184,33 @@ async fn a_large_answer_holds_its_place_until_it_is_sent() {
     }
     let waits = Duration::from_millis(200);
     assert!(timeout(waits, get()).await.is_err(), "all four are held");
-    let list = json!({ "collection": "character", "parent": null });
-    let list = || ask(&app, "/api/records/list", list.clone());
-    assert!(timeout(waits, list()).await.is_err(), "for records too");
-
-    // Somebody else is not held up.
-    let other = inn.signed_in().await;
-    let changes = request("GET", "/api/records/changes?since=0", Body::empty());
-    assert_eq!(other.oneshot(changes).await.unwrap().status(), 200);
+    // Their story goes on all the same.
+    assert_eq!(changes(&app).await, 200);
 
     let rest = slow.pop().unwrap().into_body().collect().await.unwrap();
     assert_eq!(rest.to_bytes(), data[64 << 10..]);
     let whole = get().await.into_body().collect().await.unwrap();
     assert_eq!(whole.to_bytes(), data);
     slow.pop();
-    assert_eq!(list().await.status(), 200, "a reader who has left frees it");
+    assert_eq!(get().await.status(), 200, "a reader who has left frees it");
+}
+
+#[tokio::test]
+async fn slow_readers_of_pictures_hold_up_nobodys_records() {
+    let inn = inn(false).await;
+    let mut slow = Vec::new();
+    for _ in 0..4 {
+        let app = inn.signed_in().await;
+        let (picture, _) = with_picture(&app).await;
+        for _ in 0..4 {
+            slow.push(ask(&app, "/api/blobs/get", json!({ "id": picture })).await);
+        }
+    }
+    let app = inn.signed_in().await;
+    let (picture, _) = with_picture(&app).await;
+    let picture = ask(&app, "/api/blobs/get", json!({ "id": picture }));
+    let waits = Duration::from_millis(200);
+    assert!(timeout(waits, picture).await.is_err(), "all 16 are held");
+    let soon = Duration::from_secs(10);
+    assert_eq!(timeout(soon, changes(&app)).await.unwrap(), 200);
 }

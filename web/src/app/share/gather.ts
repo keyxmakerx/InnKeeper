@@ -2,14 +2,17 @@ import { openBook, openKind, openPiece, makeShare, checkShare, type ToShare } fr
 import type { ImportedBook } from "../../engine/types/ImportedBook";
 import type { ShareChoice } from "../../engine/types/ShareChoice";
 import type { Shared } from "../../engine/types/Shared";
+import { messagesHere } from "../../engine/own";
 import { openMessage, openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Kind } from "../../protocol/Kind";
+import type { PersonaKind } from "../../protocol/PersonaKind";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Share } from "../../protocol/Share";
+import { sourcesOf, storyHere } from "../chat/sources";
 import type { Data } from "../data";
 import { ApiError } from "../data";
 import type { Shareable } from "../shell/address";
@@ -83,21 +86,36 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
   }
   const story = await read(id, (saved) => openRoleplay(JSON.stringify(saved)));
   if (!story) throw new Incomplete();
-  const cast = await kept(story.cast.map(({ piece }) => piece), "character");
-  const own = story.personas.flatMap(({ id, kind }) => (kind === "persona" ? [id] : []));
+  const sources = await sourcesOf(data, story);
+  if (sources.damaged.length + sources.unknown.length > 0) throw new Incomplete();
+  const messages = branch(
+    (await data.list("message", story.id)).flatMap((one) =>
+      one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
+    ),
+    story.newest,
+  );
+  const here = storyHere(story, messages, sources, true);
+  const { roleplay } = here;
+  const keep = (ids: readonly string[], collection: Collection): Kept[] =>
+    ids.flatMap((id) => {
+      const piece = here.pieces.get(id);
+      return piece ? [{ piece: openPiece(piece), collection, parent: null }] : [];
+    });
+  const own = roleplay.personas.flatMap(({ id, kind }) => (kind === "persona" ? [id] : []));
+  // Lore of this story alone is in a book with the story's id, and a copy needs its own.
+  const itsOwn = crypto.randomUUID();
+  const as = (id: string) => (id === story.id ? itsOwn : id);
   return {
     ...nothing,
     name: story.name,
-    what: { story },
-    cast,
-    personas: await kept(own, "persona"),
-    books: await books([...story.books, ...cast.flatMap(({ piece }) => piece.voice?.books ?? [])]),
-    messages: branch(
-      (await data.list("message", story.id)).flatMap((one) =>
-        one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
-      ),
-      story.newest,
-    ),
+    what: { story: { ...roleplay, books: roleplay.books.map(as) } },
+    cast: keep(roleplay.cast.map(({ piece }) => piece), "character"),
+    personas: keep(own, "persona"),
+    books: here.books.map(({ book, pieces }) => ({
+      book: { ...openBook(book), id: as(book.id), name: book.name || story.name },
+      pieces: pieces.map(openPiece),
+    })),
+    messages: messagesHere(messages, [...here.same]),
   };
 }
 
@@ -136,15 +154,15 @@ function personasIn({ what, messages }: Gathered, chosen: Chosen): Set<string> {
 }
 
 /** Whose words in the messages somebody else may have written: `others` play in the
- * story now, and `played` may have been the user or, before the story ended, another. */
+ * story now or did, and `played` may have been the user or another before them. */
 export function writtenAs({ what, messages }: Gathered): { others: string[]; played: string[] } {
   if (typeof what !== "object" || !("story" in what)) return { others: [], played: [] };
   const names = new Map<string, string>();
   for (const { hidden, out_of_character, from, name } of messages) {
     if (!hidden && !out_of_character && typeof from === "object" && "persona" in from) names.set(from.persona, name);
   }
-  const of = (is: string) => what.story.personas.flatMap(({ id, kind }) => (kind === is && names.has(id) ? [names.get(id)!] : []));
-  return { others: of("player"), played: of("character") };
+  const of = (...are: PersonaKind[]) => what.story.personas.flatMap(({ id, kind }) => (are.includes(kind) && names.has(id) ? [names.get(id)!] : []));
+  return { others: of("player", "left"), played: of("character") };
 }
 
 /** Whether somebody in the messages has no record any more, so that nobody can say their age. */

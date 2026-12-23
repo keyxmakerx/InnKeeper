@@ -9,6 +9,7 @@
   import { readerNames } from "../../../ui/readers";
   import Segments from "../../../ui/Segments.svelte";
   import Switch from "../../../ui/Switch.svelte";
+  import NewStory from "../../chat/NewStory.svelte";
   import type { Data } from "../../data";
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
@@ -16,6 +17,7 @@
   import Drafted from "../Drafted.svelte";
   import { type Marked, marked } from "../drafted";
   import PieceText from "../PieceText.svelte";
+  import { removeOriginal, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
@@ -44,6 +46,7 @@
   let include = $state<string[]>([]);
   let exclude = $state<string[]>([]);
   let withBook = $state(true);
+  let beginning = $state(false);
   let format = $state<"png" | "json">("png");
   let busy = $state(false);
   let failed = $state("");
@@ -124,10 +127,10 @@
   async function remove() {
     busy = true;
     try {
-      await data.remove(id);
+      await removeOriginal(data, id);
       close();
-    } catch {
-      failed = "It could not be deleted. Try again.";
+    } catch (error) {
+      failed = whyNotRemoved(error);
       busy = false;
     }
   }
@@ -209,11 +212,10 @@
   {:else}
     <p role="status">
       {#if used === undefined}Looking for stories that use it…
-      {:else if used && persona}
-        {used === 1 ? "You play them in one story" : `You play them in ${used} stories`}. What was said
-        there stays, and you choose somebody else to play before you go on.
       {:else if used}
-        {used === 1 ? "One story uses" : `${used} stories use`} it and will go on without it.
+        {used === 1
+          ? "One story uses it, and keeps a copy of its own."
+          : `${used} stories use it, and each keeps a copy of its own.`}
       {:else}No story uses it.{/if}
     </p>
     <p>
@@ -233,6 +235,9 @@
         {/if}
       {/if}
       {#if screens.change}<Button icon="edit" href={address.change(id)}>Change</Button>{/if}
+      {#if screens.write && piece?.voice && !persona}
+        <Button icon="play" onclick={() => (beginning = true)}>Begin a story</Button>
+      {/if}
       <Button look="main" onclick={close}>Done</Button>
     {:else}
       <Button onclick={() => ((doing = "look"), (failed = ""))}>Back</Button>
@@ -244,6 +249,9 @@
     {/if}
   {/snippet}
 </Dialog>
+{#if beginning && piece}
+  <NewStory {data} having={[piece]} onclose={() => (beginning = false)} />
+{/if}
 
 <style>
   .top {

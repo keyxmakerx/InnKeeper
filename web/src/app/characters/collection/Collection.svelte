@@ -20,8 +20,8 @@
   import { Kinds } from "../kinds/kinds.svelte";
   import { Pictures } from "../pictures.svelte";
   import { lookOf } from "../story/values";
-  import { newPersona, personaLine } from "../personas";
-  import { newThing } from "../thing.svelte";
+  import { personaLine } from "../personas";
+  import { newPlayed, newThing } from "../thing.svelte";
   import { bringIn, type Result } from "./import";
   import Look from "./Look.svelte";
   import LookAtScene from "./LookAtScene.svelte";
@@ -136,7 +136,7 @@
 
   /** Saved at once, because its page saves by itself from then on. */
   async function make(what: "character" | "persona" | "lorebook") {
-    const content = what === "persona" ? newPersona("New person", "") : undefined;
+    const content = what === "persona" ? newPlayed() : undefined;
     const record = content
       ? { id: content.id, collection: "persona" as const, parent: null, content }
       : newThing(what as "character" | "lorebook");
@@ -443,11 +443,12 @@
     width: 100%;
     height: 68px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     text-align: left;
   }
   .lore:hover {
-    background: var(--soft);
+    background: linear-gradient(90deg, #0000, var(--soft) 12% 88%, #0000);
   }
   .name {
     font: 700 18px/1.2 var(--head);

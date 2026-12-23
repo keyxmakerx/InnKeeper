@@ -255,6 +255,7 @@
     gap: 16px;
     padding-top: 16px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .new h3 {
     font-size: 22px;

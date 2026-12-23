@@ -33,6 +33,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
     Roleplay {
         made_for: None,
         asked_by: None,
+        user: None,
         narrator: Narrator {
             style: NarratorStyle::None,
             instructions: Private::default(),
@@ -72,6 +73,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         nudge: None,
         own_nudge: None,
         left: None,
+        draft: None,
     }
 }
 
