@@ -264,7 +264,11 @@ export class Playing {
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
     this.ledger = new StoryLedger(background);
-    this.memory = new StoryMemory({ ...background, data: options.data });
+    this.memory = new StoryMemory({
+      ...background,
+      data: options.data,
+      compare: (pairs) => this.director.compare(pairs),
+    });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,

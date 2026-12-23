@@ -10,6 +10,7 @@ import {
 } from "../../engine";
 import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { Direction } from "../../engine/types/Direction";
+import type { LorePair } from "../../engine/types/LorePair";
 import type { LoreQuestion } from "../../engine/types/LoreQuestion";
 import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
@@ -20,6 +21,7 @@ import { AiError, type decide, explain, type stream } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
+import type { Compared } from "./scribe";
 import type { Story } from "./story.svelte";
 
 /** Its answer is still good for a mark long after the pause it was wanted in. */
@@ -31,6 +33,8 @@ const LORE_LASTS = 3;
 const TO_THINK = 500;
 /** What a model that only decides takes in one request. */
 const MOST_ASKED = 16;
+/** The model whose word about changed lore was measured: 1 wrong of 40. */
+const MEASURED = /\bd1-2b\b/i;
 const NO_NUMBERS =
   "It wrote something else than the numbers it was asked for. A small, quick model that does not think first suits this best.";
 
@@ -196,6 +200,25 @@ export class StoryDirector {
     const { lore } = this;
     const isRecent = branch.slice(-LORE_LASTS).some(({ id }) => id === lore?.about);
     return isRecent ? lore?.chosen : undefined;
+  }
+
+  /**
+   * Whether lore is still right, for the Scribe. Only the kind of model that chooses is
+   * asked here. Null if this story has none, or if it may not read the story.
+   */
+  async compare(pairs: readonly LorePair[]): Promise<Compared | null> {
+    const { model } = this;
+    if (!model || this.writes) return null;
+    const answers: Compared["answers"] = [];
+    // Each by itself, as it was measured, and never while a reply waits for it.
+    for (const { state, question } of pairs) {
+      await this.busy;
+      if (this.closed || this.asking || this.options.story.unsure) return null;
+      const signal = AbortSignal.timeout(LATEST_MS);
+      const [likely] = (await this.ask(model, state, [question], signal, false)) ?? [];
+      answers.push(likely ? { likely } : null);
+    }
+    return { answers, isMeasured: MEASURED.test(model.ref.model) || MEASURED.test(model.name) };
   }
 
   private async ask(

@@ -1,10 +1,11 @@
 import { askAboutLore, askForShort, checkLore, loreSince, printOfText, readShort } from "../../engine/own";
 import type { LorePair } from "../../engine/types/LorePair";
-import type { NewFact } from "../../engine/types/NewFact";
+import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
 import type { ShortQuestion } from "../../engine/types/ShortQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import { storyOf } from "./scene";
+import { factsOf, type HeldFact, heldBy } from "./standing";
 import type { Story } from "./story.svelte";
 
 /** What a model said to each of the pairs, in their order. */
@@ -14,50 +15,44 @@ export interface Compared {
   isMeasured: boolean;
 }
 
-/** The memories that count, as they are now: every wording that was not taken back. */
-function heldBy(memories: readonly ShownMemory[], story: Story, run?: string): NewFact[] {
-  return memories.flatMap(({ versions }) => {
-    const standing = versions.filter(({ undone, withheld }) => !undone && !withheld);
-    const now = standing.at(-1);
-    // What this round wrote, unless something has come after it.
-    const wanted = run === undefined ? standing : now?.run === run && !now.doubtful ? [now] : [];
-    return wanted.flatMap(({ kind, wording: { text, known_by }, messages }): NewFact[] => {
-      if (kind === "summary") return [];
-      const because = messages.flatMap((id) => {
-        const message = story.find(id);
-        return message ? [{ message: id, revision: message.revision }] : [];
-      });
-      // One with a message that is gone rests on nothing.
-      if (run !== undefined && because.length !== messages.length) return [];
-      return [{ text, known_by: known_by === "everyone" ? null : known_by.only, because }];
-    });
-  });
-}
-
 /** The story as the engine takes it, or undefined while no AI may be told of it. */
 function told(story: Story) {
   const moment = story.unsure ? undefined : story.moment(story.saved?.newest ?? null);
   return moment && storyOf(moment, 0);
 }
 
+const factsIn = (story: Story, memories: readonly ShownMemory[], run?: string) =>
+  heldBy(memories, (id) => story.find(id), run);
+
+/** What the engine says of each change that a memory has made to lore here. */
+function checked(story: Story, facts: readonly HeldFact[]) {
+  const isAny = story.own.some(({ did, state }) => did === "updated" && state !== "undone");
+  const now = isAny ? told(story) : undefined;
+  return now ? checkLore(now, [...story.own], factsOf(facts)) : [];
+}
+
+/** The changes to lore whose memory is here. Ask before the person does something to a
+ * memory, for `keepLoreInStep` afterwards. */
+export const standing = (story: Story, memories: readonly ShownMemory[]): ReadonlySet<string> =>
+  new Set(checked(story, factsIn(story, memories)).flatMap((one) => (one.is_gone ? [] : [one.change])));
+
 /**
- * Takes back what was added to lore and does not stand any more: its memory was deleted,
- * taken back or corrected. What somebody new in the story does not know waits for a yes
- * again. Call it before every request about the story, and after every change to its
- * memories. `memories` is all of them, or null while they are not all here yet: then
- * nothing can be said.
+ * Brings the list of what was changed up to what counts: `storyHere` leaves out at once
+ * what does not stand any more, and here it is written down. What was in `before` and has
+ * lost its memory is taken back for good. What somebody new in the story does not know
+ * waits for a yes again. `memories` is all of them.
  */
 export async function keepLoreInStep(
   story: Story,
-  memories: readonly ShownMemory[] | null,
+  memories: readonly ShownMemory[],
+  before: ReadonlySet<string> = new Set(),
 ): Promise<void> {
-  const isAdded = story.own.some(({ did, state }) => did === "updated" && state !== "undone");
-  const now = isAdded && memories ? told(story) : undefined;
-  if (!now || !memories) return;
-  for (const { change, is_gone, unaware } of checkLore(now, [...story.own], heldBy(memories, story))) {
+  for (const { change, is_gone, unaware } of checked(story, factsIn(story, memories))) {
     const versions = story.own.filter((one) => one.change === change);
-    if (is_gone) await story.undoOwn(change);
-    else if (unaware.length > 0 && versions.some(({ state }) => state === "holds")) {
+    if (is_gone) {
+      // On another branch the memory may be here.
+      if (before.has(change)) await story.undoOwn(change);
+    } else if (unaware.length > 0 && versions.some(({ state }) => state === "holds")) {
       // First out of what everybody is told. Then it is suggested anew.
       await story.dropOwn((one) => one.change === change);
       const again = crypto.randomUUID();
@@ -67,16 +62,31 @@ export async function keepLoreInStep(
   }
 }
 
-/** For the card of a suggestion: who would come to know it with a yes. The yes has to
- * have them know the memory too, or `keepLoreInStep` takes it back. */
+/** For the card of a suggestion: who does not know it yet, and would with a yes. */
 export function whoWouldLearn(
   story: Story,
   change: string,
   memories: readonly ShownMemory[],
 ): string[] {
-  const now = told(story);
-  const checks = now ? checkLore(now, [...story.own], heldBy(memories, story)) : [];
+  const checks = checked(story, factsIn(story, memories));
   return checks.find((one) => one.change === change)?.unaware ?? [];
+}
+
+/** What has to be done to the memories before the yes to a suggestion counts: everybody
+ * reads the lore, so everybody knows them. Null if the memory is gone. */
+export function tellingAll(
+  story: Story,
+  change: string,
+  memories: readonly ShownMemory[],
+): MemoryAction[] | null {
+  const facts = factsIn(story, memories);
+  const check = checked(story, facts).find((one) => one.change === change);
+  if (!check || check.is_gone) return null;
+  return check.untold.flatMap((at) => {
+    const { memory, run, known_by } = facts[at]!;
+    const learn = check.unaware.filter((who) => !known_by?.includes(who));
+    return learn.map((who): MemoryAction => ({ type: "set_knows", memory, run, who, knows: true }));
+  });
 }
 
 /**
@@ -93,14 +103,14 @@ export async function bringLoreUpToDate(
   memories: () => readonly ShownMemory[],
   compare: (pairs: LorePair[]) => Promise<Compared | null>,
 ): Promise<void> {
-  const facts = heldBy(memories(), story, run);
+  const facts = factsOf(factsIn(story, memories(), run));
   const before = facts.length > 0 ? told(story) : undefined;
   const pairs = before ? askAboutLore(before, [...story.own], facts) : [];
   const compared = pairs.length > 0 ? await compare(pairs) : null;
   // The person can have gone on, changed the lore or deleted the memory by now.
   const now = compared && told(story);
   if (!compared || !now) return;
-  const still = new Set(heldBy(memories(), story, run).map((fact) => JSON.stringify(fact)));
+  const still = new Set(factsOf(factsIn(story, memories(), run)).map((fact) => JSON.stringify(fact)));
   const answers = pairs.map(({ fact }, at) =>
     still.has(JSON.stringify(fact)) ? (compared.answers[at] ?? null) : null,
   );

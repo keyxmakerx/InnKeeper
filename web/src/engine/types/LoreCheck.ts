@@ -13,4 +13,8 @@ is_gone: boolean,
  * Who is in the story and does not know it, by id. While there is anybody, it may
  * only wait for a yes, and the yes has to make them know the memory.
  */
-unaware: Array<string>, };
+unaware: Array<string>, 
+/**
+ * The places among the facts of those that somebody does not know.
+ */
+untold: Array<number>, };

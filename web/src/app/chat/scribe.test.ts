@@ -5,7 +5,7 @@ import type { LorePair } from "../../engine/types/LorePair";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import { initSync } from "../../wasm/inn_wasm";
 import { sceneOf } from "./scene";
-import { bringLoreUpToDate, type Compared, keepLoreInStep, shortenOne, whoWouldLearn } from "./scribe";
+import { bringLoreUpToDate, type Compared, keepLoreInStep, shortenOne, standing, tellingAll, whoWouldLearn } from "./scribe";
 import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
@@ -35,7 +35,14 @@ async function opened() {
   const section = lore.sections.find(({ reader }) => reader === "everyone")!;
   const text = `${section.text.split(/[.!]/)[0]} ${lore.name}, but that is over now.`;
   const now = () => story.pieceHere(lore.id)!.sections.find(({ id }) => id === section.id)!.text;
-  return { story, text, now, was: section.text };
+  /** What memory holds from now on. */
+  const hold = (...held: ShownMemory[]) => {
+    story.memories = () => held;
+    story.lookAgain();
+    return held;
+  };
+  hold(memory(story, text));
+  return { story, text, now, was: section.text, hold };
 }
 
 test("lore that the story has overtaken gets a line below it, which can be taken back", async () => {
@@ -94,8 +101,8 @@ test("a long text is shortened once, and only the others are sent the short one"
   expect(asked).toBe(2);
 });
 
-test("what a memory added to lore goes with the memory", async () => {
-  const { story, text, now, was } = await opened();
+test("what a memory added to lore goes with the memory at once", async () => {
+  const { story, text, now, was, hold } = await opened();
   const held = [memory(story, text)];
   // Deleted while the model was asked.
   let here = held;
@@ -104,22 +111,50 @@ test("what a memory added to lore goes with the memory", async () => {
 
   await bringLoreUpToDate(story, RUN, () => held, says([0, 1, 0]));
   await keepLoreInStep(story, held);
-  await keepLoreInStep(story, null);
   expect(now()).toContain(text);
-  await keepLoreInStep(story, [memory(story, "Something else.")]);
+  const before = standing(story, held);
+  const other = hold(memory(story, "Something else."));
+  // Before anything is written down, and for every request.
+  expect(now()).toBe(was);
+  expect(JSON.stringify(story.moment(story.saved!.newest)!.books)).not.toContain("Since then");
+  // On another branch the memory may be here, so only the person's own change ends it.
+  await keepLoreInStep(story, other);
+  hold(...held);
+  expect(now()).toContain(text);
+  hold(...other);
+  await keepLoreInStep(story, other, before);
+  hold(...held);
   expect(now()).toBe(was);
   expect(story.own.map(({ state }) => state)).toEqual(["undone"]);
 });
 
-test("what somebody new does not know waits again, and says who", async () => {
-  const { story, text, now, was } = await opened();
+test("while the memories are not here, no line of theirs is", async () => {
+  const { story, now, was, text, hold } = await opened();
+  await bringLoreUpToDate(story, RUN, () => [memory(story, text)], says([0, 1, 0]));
+  expect(now()).toContain(text);
+  hold();
+  expect(now()).toBe(was);
+});
+
+test("what somebody new does not know waits again, says who, and a yes tells them", async () => {
+  const { story, text, now, was, hold } = await opened();
   const { cast, personas } = story.saved!;
   const all = [...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
-  await bringLoreUpToDate(story, RUN, () => [memory(story, text, all)], says([0, 1, 0]));
+  await bringLoreUpToDate(story, RUN, () => hold(memory(story, text, all)), says([0, 1, 0]));
   expect(now()).toContain(text);
-  const held = [memory(story, text, all.slice(1))];
-  await keepLoreInStep(story, held);
+  const held = hold(memory(story, text, all.slice(1)));
   expect(now()).toBe(was);
+  await keepLoreInStep(story, held);
   expect(story.own.map(({ state }) => state)).toEqual(["waits"]);
-  expect(whoWouldLearn(story, story.own[0]!.change, held)).toEqual([all[0]]);
+  const { change } = story.own[0]!;
+  expect(whoWouldLearn(story, change, held)).toEqual([all[0]]);
+  // A yes alone is not enough.
+  await story.acceptOwn(change);
+  expect(now()).toBe(was);
+  expect(tellingAll(story, change, held)).toEqual([
+    { type: "set_knows", memory: held[0]!.id, run: RUN, who: all[0], knows: true },
+  ]);
+  hold(memory(story, text, all));
+  expect(now()).toContain(text);
+  expect(tellingAll(story, change, [])).toBeNull();
 });

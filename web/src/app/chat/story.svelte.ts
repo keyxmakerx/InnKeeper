@@ -19,6 +19,7 @@ import type { Holding } from "../../engine/types/Holding";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
 import type { Same } from "../../engine/types/Same";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { MemoryMark } from "../../protocol/MemoryMark";
 import type { MessageReader } from "../../protocol/MessageReader";
@@ -37,7 +38,8 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
-import { peopleOf, type Sources, sourcesOf, storyHere } from "./sources";
+import { type Held, peopleOf, type Sources, sourcesOf, storyHere } from "./sources";
+import { isAdded } from "./standing";
 
 type State =
   | "opening"
@@ -110,6 +112,10 @@ export class Story {
   readonly unsure = $derived.by(() => this.unknown.some((id) => !this.passed.has(id)));
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
+
+  /** The memories of this story while they are open, and as they are at this very
+   * moment. Without them, those in the store count. Call `lookAgain` when they change. */
+  memories: ((branch: readonly SavedMessage[]) => readonly ShownMemory[]) | undefined;
 
   private tree = new Tree();
   /** The originals and the story's own versions of them. */
@@ -188,7 +194,7 @@ export class Story {
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
-    const sources = await sourcesOf(this.data, saved);
+    const sources = await sourcesOf(this.data, saved, this.heldNow);
     if (this.isClosed()) return;
     this.sources = sources;
     this.damaged = sources.damaged;
@@ -262,7 +268,9 @@ export class Story {
       ({ id, parent, collection }) =>
         named.has(id) ||
         (parent !== null && named.has(parent)) ||
-        (collection === "own" && parent === this.id),
+        (collection === "own" && parent === this.id) ||
+        // Of a story whose memories are open, `lookAgain` is told.
+        (collection === "memory" && parent === this.id && !this.memories && this.sources.own.some(isAdded)),
     );
     // While it opens, what arrives may be too late for what is being read.
     const opening = this.state === "opening" && changes.length > 0;
@@ -296,6 +304,17 @@ export class Story {
     }
     if ((story || pieces) && this.saved) await this.loadPieces(this.saved);
     this.show();
+  }
+
+  private get heldNow(): Held | undefined {
+    if (!this.memories) return undefined;
+    return (branch, same) => this.memories?.(this.asHere(branch, same)) ?? [];
+  }
+
+  /** Something was remembered, forgotten or told to somebody. What lore got from that
+   * may count again, or not any more. */
+  lookAgain(): void {
+    if (this.state === "open" && this.sources.own.some(isAdded)) this.show();
   }
 
   /** Works out what is on screen. */
@@ -346,7 +365,7 @@ export class Story {
       const joining = peopleOf(after).filter((one) => !known.has(one));
       if (joining.length > 0) {
         // As they are in this story, if it had them before.
-        const sources = await sourcesOf(data, after);
+        const sources = await sourcesOf(data, after, this.heldNow);
         if (this.isClosed()) throw new ApiError("closed");
         const { pieces } = storyHere(after, this.branch, sources);
         after = withStarts(after, joining.flatMap((one) => pieces.get(one) ?? []));
@@ -540,7 +559,7 @@ export class Story {
     const { data, id: story } = this;
     if (this.isClosed() || !this.saved) throw new ApiError("closed");
     // Another tab may have written some since.
-    const { own } = await sourcesOf(data, this.saved);
+    const { own } = await sourcesOf(data, this.saved, this.heldNow);
     if (this.isClosed()) throw new ApiError("closed");
     const personas = this.saved.personas.map(({ id }) => id);
     const messages = this.tree.messages().map(treeStepOf);
@@ -852,7 +871,15 @@ export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
   mark: null,
 });
 
-const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], unknown: [], named: new Set() };
+const NOTHING: Sources = {
+  characters: [],
+  books: [],
+  own: [],
+  damaged: [],
+  unknown: [],
+  named: new Set(),
+  held: () => [],
+};
 
 /** A message that does not open any more shows what it last said. It counts as
  * hidden, so no AI is sent it until the user saves it again. */

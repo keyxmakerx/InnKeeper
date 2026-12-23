@@ -336,6 +336,8 @@ pub struct LoreCheck {
     /// Who is in the story and does not know it, by id. While there is anybody, it may
     /// only wait for a yes, and the yes has to make them know the memory.
     pub unaware: Vec<Uuid>,
+    /// The places among the facts of those that somebody does not know.
+    pub untold: Vec<usize>,
 }
 
 /// Looks again at everything that [`lore_since`] added and that rests on this branch.
@@ -369,13 +371,19 @@ pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<Lor
             change: one.change,
             is_gone: false,
             unaware: Vec::new(),
+            untold: Vec::new(),
         };
         for line in added {
             // Of two that say the same, the one that more people know.
-            let same = lines.iter().filter(|(text, _)| text == line);
-            let same = same.map(|(_, fact)| unaware(story, fact));
-            match same.min_by_key(Vec::len) {
-                Some(unaware) => check.unaware.extend(unaware),
+            let same = lines.iter().enumerate();
+            let same = same.filter(|(_, (text, _))| text == line);
+            let same = same.map(|(at, (_, fact))| (at, unaware(story, fact)));
+            match same.min_by_key(|(_, unaware)| unaware.len()) {
+                Some((_, unaware)) if unaware.is_empty() => {}
+                Some((at, unaware)) => {
+                    check.untold.push(at);
+                    check.unaware.extend(unaware);
+                }
                 None => check.is_gone = true,
             }
         }
