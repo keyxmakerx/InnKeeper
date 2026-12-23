@@ -43,6 +43,11 @@ people: Array<MapName>,
  */
 pieces: Array<Piece>, 
 /**
+ * What pieces were called before, by the id that they have now. The messages from
+ * then still say it.
+ */
+former_names?: Array<MapName>, 
+/**
  * The branch, oldest first.
  */
 messages: Array<SavedMessage>, ledger: LedgerSettings, 

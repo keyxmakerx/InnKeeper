@@ -7,6 +7,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Speaker } from "../../protocol/Speaker";
 import { isCovered } from "../chat/groups";
+import { sourcesOf, storyHere } from "../chat/sources";
 import { isPerson, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import type { Data, Item } from "../data";
@@ -261,8 +262,8 @@ export async function* searchAll(
     const story = (await next)!;
     // The next one is unlocked while this one is searched.
     next = open(at + 1);
-    const people = await peopleOf(data, saved, names);
-    const found = searchIn(story, words, { most: FIRST, nameOf: nameIn(names), covered: isCovered(saved) });
+    const { people, named } = await peopleOf(data, story, names);
+    const found = searchIn(story, words, { most: FIRST, nameOf: nameIn(named), covered: isCovered(saved) });
     // Apart, so that no words in quotes are found across two names.
     const isNamed = hasAll([saved.name, ...people].map(fold).join(" | "), words);
     const some = isNamed || found.count > 0;
@@ -293,10 +294,9 @@ export async function searchOne(
   const item = await data.get<SavedRoleplay>(id);
   const saved = item && contentOf(item);
   if (!saved) return undefined;
-  const names = new Map<string, string>();
-  await peopleOf(data, saved, names);
   const story = await openStory(data, { ...saved, id }, unlocked);
-  return searchIn(story, words, { most: Infinity, nameOf: nameIn(names), covered: isCovered(saved) });
+  const { named } = await peopleOf(data, story, new Map());
+  return searchIn(story, words, { most: Infinity, nameOf: nameIn(named), covered: isCovered(saved) });
 }
 
 async function playedAt(data: Data, saved: SavedRoleplay) {
@@ -304,14 +304,24 @@ async function playedAt(data: Data, saved: SavedRoleplay) {
   return { saved, played: (last && contentOf(last)?.written) || 0 };
 }
 
-/** The names of everyone in it. Whoever is in several stories is read once. */
-async function peopleOf(data: Data, saved: SavedRoleplay, names: Map<string, string>) {
+/** The names of everyone in it, as they are in this story. Whoever is in several
+ * stories and is the same in all is read once, into `names`. */
+async function peopleOf(data: Data, { saved, tree }: OpenStory, names: Map<string, string>) {
   const ids = [...saved.cast.map(({ piece }) => piece), ...saved.personas.map(({ id }) => id)];
+  const listed = (named: ReadonlyMap<string, string>) => ({
+    named,
+    people: [...new Set(ids.flatMap((id) => named.get(id) ?? []))],
+  });
+  if ((await data.list("own", saved.id)).length > 0) {
+    const { messages } = tree.branch(saved.newest);
+    const { pieces } = storyHere(saved, messages, await sourcesOf(data, saved), false);
+    return listed(new Map([...pieces].map(([id, { name }]) => [id, name])));
+  }
   for (const id of new Set(ids)) {
     if (names.has(id)) continue;
     const item = await data.get<Piece>(id);
     const name = item && contentOf(item)?.name;
     if (name) names.set(id, name);
   }
-  return [...new Set(ids.flatMap((id) => names.get(id) ?? []))];
+  return listed(names);
 }

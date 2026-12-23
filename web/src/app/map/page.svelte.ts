@@ -24,6 +24,8 @@ import { themeFor, themeOf } from "../../ui/map-themes";
 import type { Brush } from "../../ui/map";
 import { Pictures } from "../characters/pictures.svelte";
 import { emptyBook } from "../characters/records";
+import { peopleIn } from "../chat/scene";
+import { peopleOf } from "../chat/sources";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
@@ -88,6 +90,7 @@ export class MapPage {
     });
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
+      same: () => this.story.same,
       knowing: () => {
         const view = this.showHidden ? this.everything : this.known;
         return view ? knowingOf(view) : { places: [], ways: [] };
@@ -112,26 +115,34 @@ export class MapPage {
 
   // The places
 
-  private readonly lore = $derived.by(
-    () => new Map(this.story.books.flatMap(({ pieces }) => pieces).map((one) => [one.id, one])),
-  );
+  private readonly pieces = $derived.by(() => this.story.books.flatMap(({ pieces }) => pieces));
+  /** By id. A place that turned out to be another is under both ids. */
+  private readonly lore = $derived.by(() => {
+    const lore = new Map(this.pieces.map((one) => [one.id, one]));
+    for (const { piece, is } of this.story.same) {
+      const other = lore.get(is);
+      if (other) lore.set(piece, other);
+    }
+    return lore;
+  });
   /** What the engine works the places and the people out from. */
   private question(maps: StoryMap[], hidden: boolean): MapQuestion | undefined {
-    const { story, lore, memory } = this;
-    const { saved } = story;
+    const { story, memory } = this;
+    const { roleplay } = story;
     const settings = this.maps.settings;
-    if (!saved || !settings) return undefined;
+    if (!roleplay || !settings) return undefined;
     return {
       story: story.id,
-      persona: saved.playing,
+      persona: roleplay.playing,
       settings,
       maps,
       hidden,
-      people: [...story.pieces.keys()].map((id) => ({ id, name: story.nameOf({ character: id }) })),
-      pieces: [...lore.values()],
-      messages: [...story.branch],
-      ledger: saved.ledger,
-      memories: memory.knownTo(saved.playing),
+      people: peopleIn(story).map(({ id }) => ({ id, name: story.nameOf({ character: id }) })),
+      pieces: this.pieces,
+      former_names: story.formerNames,
+      messages: [...story.told],
+      ledger: roleplay.ledger,
+      memories: memory.knownTo(roleplay.playing),
     };
   }
   /**
@@ -690,10 +701,10 @@ export class MapPage {
     return new Map(homes.map(({ who, place }) => [who, place]));
   });
   setHome(who: string, place: MapPlace | undefined): void {
-    const { saved } = this.story;
-    if (!saved || this.homes.get(who) === place) return;
+    const { roleplay } = this.story;
+    if (!roleplay || this.homes.get(who) === place) return;
     // Whoever left the story needs none.
-    const here = new Set([...saved.cast.map(({ piece }) => piece), ...saved.personas.map(({ id }) => id)]);
+    const here = new Set(peopleOf(roleplay));
     const others = [...this.homes].flatMap(([one, at]) =>
       one !== who && here.has(one) ? [{ who: one, place: at }] : [],
     );
@@ -772,7 +783,9 @@ export class MapPage {
     // Someone who saw it only with "Show hidden places" on must not know it from now on.
     const content = { ...piece, name, spoiler: !this.isKnown(place), usage: { ...piece.usage, words } };
     const drafts: Draft[] = [];
-    let book = saved.books.find((id) => this.story.books.some((one) => one.book.id === id));
+    // One that was deleted has no name, and takes nothing more.
+    const isThere = (id: string) => this.story.books.some(({ book }) => book.id === id && book.name);
+    let book = saved.books.find(isThere);
     if (!book) {
       const made = { ...emptyBook(), name: saved.name || "Lore" };
       book = made.id;
@@ -801,10 +814,7 @@ export class MapPage {
 
   private async savePiece(id: string, change: (now: Piece) => Piece): Promise<void> {
     try {
-      const item = await this.data.get<Piece>(id);
-      if (item?.state !== "open") throw new Error("not open");
-      const { collection, parent, content } = item;
-      await this.data.save({ id, collection, parent, content: change(content) });
+      await this.story.changePiece(id, change);
     } catch {
       this.problem = "That could not be saved on this device.";
     }

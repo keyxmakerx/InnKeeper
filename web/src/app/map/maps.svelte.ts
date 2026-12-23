@@ -1,9 +1,10 @@
-import { changeMaps, drawMaps, FIRST_FLOOR, firstMap, type Knowing } from "../../engine/map";
+import { changeMaps, drawMaps, FIRST_FLOOR, firstMap, type Knowing, mapsHere } from "../../engine/map";
 import { openMap, SavedError, saveMap } from "../../engine/saved";
 import type { Atlas } from "../../engine/types/Atlas";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
+import type { Same } from "../../engine/types/Same";
 import type { MapSettings } from "../../protocol/MapSettings";
 import type { StoryMap } from "../../protocol/StoryMap";
 import { History } from "../../ui/history.svelte.ts";
@@ -26,6 +27,8 @@ interface Before {
 interface Places {
   /** All that go for the maps of this story. Undefined while it is not open. */
   settings: () => MapSettings | undefined;
+  /** Those that turned out to be another, on this branch. */
+  same: () => readonly Same[];
   /** What the map shows. A step cannot touch anything else. */
   knowing: (maps: StoryMap[]) => Knowing;
   /** Saves where people go when they have nothing else to do. */
@@ -82,10 +85,12 @@ export class Maps {
 
   readonly settings = $derived.by((): MapSettings | undefined => {
     const settings = this.places.settings();
-    return settings && this.homes ? { ...settings, homes: this.homes } : settings;
+    const kept = this.homes ?? settings?.homes ?? [];
+    const [, homes] = mapsHere([], kept, this.places.same());
+    return settings && homes !== settings.homes ? { ...settings, homes } : settings;
   });
-  /** Those that are stored. */
-  readonly all = $derived([...this.kept.values()]);
+  /** Those that are stored, with each place as the one that it turned out to be. */
+  readonly all = $derived.by(() => mapsHere([...this.kept.values()], [], this.places.same())[0]);
   readonly knowing = $derived.by(() =>
     this.settings ? this.places.knowing(this.all) : NOBODY_KNOWS,
   );
@@ -117,7 +122,7 @@ export class Maps {
 
   /** As it is stored, for what the page needs beside the drawing. */
   saved(map: string): StoryMap | undefined {
-    return this.kept.get(map);
+    return this.all.find(({ id }) => id === map);
   }
 
   async open(): Promise<void> {
