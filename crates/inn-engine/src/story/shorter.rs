@@ -180,6 +180,7 @@ pub fn read_short(
         did: Some(OwnChange::Shortened),
         because: Vec::new(),
         original: None,
+        gone: Vec::new(),
     })
 }
 

@@ -324,6 +324,7 @@ pub fn lore_since(
                 Some(before) => before.original.clone(),
                 None => Some(print_of(piece)),
             },
+            gone: Vec::new(),
         });
     }
     written
