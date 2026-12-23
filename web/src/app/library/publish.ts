@@ -1,5 +1,5 @@
 import { checkPublish, EngineError, prepareItem, tidyLabel, type ToPublish } from "../../engine";
-import { prepareMaps, type WholeMaps } from "../../engine/map";
+import { mapName, prepareMaps, type WholeMaps } from "../../engine/map";
 import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
 import type { MapBeside } from "../../engine/types/MapBeside";
@@ -222,7 +222,7 @@ function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numb
 function nameWithin({ body, books }: PublicStory) {
   if (body === "lorebook" || !("map" in body)) return;
   const { name, maps } = body.map;
-  if (maps[0]) maps[0].name ||= name;
+  if (maps[0]) maps[0].name ||= mapName(name);
   for (const book of books) book.name ||= name;
 }
 

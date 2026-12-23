@@ -336,6 +336,12 @@ pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
     offer
 }
 
+/// Any name as a map can have it: one that is not too long, with no space at its ends.
+pub fn map_name(name: &str) -> String {
+    let short: String = name.trim().chars().take(MAP_LIMITS.name as usize).collect();
+    short.trim_end().to_owned()
+}
+
 /// A place whose text stays: only its name, and that it is a spoiler.
 fn bare(piece: &Piece) -> Piece {
     let mut bare =

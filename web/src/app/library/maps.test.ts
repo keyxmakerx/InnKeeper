@@ -368,3 +368,18 @@ test("a map that was taken says whose it was, also without a text", () => {
   const map = { pick: { map: "outer", inner: ["inner"] } } as unknown as OwnMap;
   expect(makersOfMaps(map, taken, entry)).toEqual(["by a", "by b"]);
 });
+
+test.each([["with a space at its end", "The Marsh "], ["long", "m".repeat(150)], ["plain", "The Marsh"]])("a map without a name takes that of its story: %s", async (_what, title) => {
+  const { maps, store, data, id } = await hosted();
+  const now = store.items.get(id)! as { content: SavedRoleplay };
+  await store.saveAll([{ id, collection: "chat", content: { ...now.content, name: title } }]);
+  await vi.waitFor(() => expect(maps.maps.find((one) => one.id === maps.first)?.name).toBe(title));
+  const whole = maps.whole!;
+  const offer = offerMaps(whole, maps.first);
+  const name = maps.maps.find((one) => one.id === maps.first)!.name;
+  const content: OwnMap = { id: maps.first, name, summary: "", whole, pick: usualPick(offer, maps.first, true), look: "" };
+  const made = draft({ kind: "map", content }, { characters: [], scenes: [], stories: [], kinds: [], books: [] }, [], { name });
+  maps.close();
+  const placed = await placeMap(data, made.story, "", { fresh: fresh() }, none, made.beside);
+  expect(store.items.has(placed.map)).toBe(true);
+});

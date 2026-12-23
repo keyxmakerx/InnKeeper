@@ -232,6 +232,9 @@ export const showMaps = (story: PublicStory, withSpoilers: boolean): ShownMaps |
 export const mapSecrets = (story: PublicStory): MapSecrets | null =>
   answer(() => core.mapSecrets(json(story)));
 
+/** A name from elsewhere as a map can have it: trimmed, and cut if it is too long. */
+export const mapName = (name: string): string => core.mapName(name);
+
 /** The names in the item that a story has too, for asking whether they are the same. */
 export const metPlaces = (maps: PublicMaps, loose: readonly MapPlace[]): MapPlace[] =>
   answer(() => core.metPlaces(json(maps), json(loose)));

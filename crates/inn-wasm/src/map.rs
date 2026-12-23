@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use inn_engine::library::Prepared;
 use inn_engine::map::{
     self, KnownPlace, MapBeside, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace,
-    STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_secrets, maps_here, met,
-    offer, publish_maps, read_steps, show_maps, take_maps,
+    STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_name, map_secrets,
+    maps_here, met, offer, publish_maps, read_steps, show_maps, take_maps,
 };
 use inn_engine::story::Numbers;
 use inn_protocol::{
@@ -220,6 +220,12 @@ pub fn show(story: &str, with_spoilers: bool) -> Answer {
 #[wasm_bindgen(js_name = mapSecrets)]
 pub fn secrets(story: &str) -> Answer {
     write(&map_secrets(&read::<PublicStory>(story)?))
+}
+
+/// See [`map_name`].
+#[wasm_bindgen(js_name = mapName)]
+pub fn name(name: &str) -> String {
+    map_name(name)
 }
 
 /// Places in the item whose names the story has too.
