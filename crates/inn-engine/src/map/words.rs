@@ -67,47 +67,61 @@ const AFTER: [&str; 24] = [
 ///
 /// It knows only simple English sentences. What it does not understand moves
 /// nobody, which leaves them where they were last seen.
+#[cfg(test)]
 pub fn goes_to(text: &str, place: &str, who: &str) -> bool {
-    let (place, who) = (words(&bare(place)), words(who));
-    if place.is_empty() || who.is_empty() {
-        return false;
+    ways(text, who).iter().any(|way| way.leads_to(place))
+}
+
+/// Where a sentence of a memory says that somebody went.
+pub struct Way(Vec<String>);
+
+/// The ways that `who` took by this memory, whatever the places are. Most memories
+/// have none, so ask for them before going through the places.
+pub fn ways(text: &str, who: &str) -> Vec<Way> {
+    let who = words(who);
+    if who.is_empty() {
+        return Vec::new();
     }
-    let place: Vec<&str> = place.split(' ').collect();
     let who: Vec<&str> = who.split(' ').collect();
-    sentences(text).into_iter().any(|sentence| {
+    let ways = sentences(text).into_iter().filter_map(|sentence| {
         // A comma ends what is said of the place.
         let marked = sentence.replace([',', ';', ':'], " stopmark ");
         let text = words(&marked);
         let text: Vec<&str> = text.split(' ').collect();
         // "Mara's brother" and "Tom and Mara" are left alone.
         if !text.starts_with(&who) || UNLESS.iter().any(|word| text.contains(word)) {
-            return false;
+            return None;
         }
         let rest = &text[who.len()..];
         let skipped = rest.iter().take_while(|word| BEFORE.contains(word)).count();
-        let Some((_, rest)) = rest[skipped..]
+        let (_, rest) = rest[skipped..]
             .split_first()
-            .filter(|(verb, _)| MOVES.contains(verb))
-        else {
-            return false;
-        };
-        let towards = rest
-            .iter()
-            .take_while(|word| TOWARDS.contains(word))
-            .count();
+            .filter(|(verb, _)| MOVES.contains(verb))?;
+        let count =
+            |rest: &[&str], all: &[&str]| rest.iter().take_while(|word| all.contains(word)).count();
+        let towards = count(rest, &TOWARDS);
         let rest = &rest[towards..];
-        let articles = rest
-            .iter()
-            .take_while(|word| ARTICLES.contains(word))
-            .count();
-        let after = rest[articles..].strip_prefix(place.as_slice());
-        towards > 0
-            && after.is_some_and(|after| {
-                after
-                    .first()
-                    .is_none_or(|next| *next == "stopmark" || AFTER.contains(next))
-            })
-    })
+        let rest = &rest[count(rest, &ARTICLES)..];
+        (towards > 0).then(|| Way(rest.iter().map(|word| (*word).to_owned()).collect()))
+    });
+    ways.collect()
+}
+
+impl Way {
+    pub fn leads_to(&self, place: &str) -> bool {
+        let place = words(&bare(place));
+        if place.is_empty() {
+            return false;
+        }
+        let place: Vec<&str> = place.split(' ').collect();
+        let is_there =
+            place.len() <= self.0.len() && place.iter().zip(&self.0).all(|(a, b)| a == b);
+        is_there
+            && self
+                .0
+                .get(place.len())
+                .is_none_or(|next| next == "stopmark" || AFTER.contains(&next.as_str()))
+    }
 }
 
 #[cfg(test)]
