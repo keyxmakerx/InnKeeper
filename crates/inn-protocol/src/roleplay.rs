@@ -105,6 +105,9 @@ pub struct SavedRoleplay {
     /// Lets members share settings, such as a model.
     #[serde(default)]
     pub groups: Vec<RoleplayGroup>,
+    /// Lore also comes in when it fits the scene, although nothing calls for it.
+    #[serde(default = "yes")]
+    pub lore_fits: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.
@@ -158,9 +161,6 @@ pub struct SavedRoleplay {
     /// Whether an AI may join, bring up to date and shorten what is known here.
     #[serde(default)]
     pub tidying: Tidying,
-    /// Lore also comes in when it fits the scene, without a trigger word.
-    #[serde(default = "yes")]
-    pub lore_fits: bool,
     /// The maps are in records of their own.
     #[serde(default)]
     pub map: MapSettings,

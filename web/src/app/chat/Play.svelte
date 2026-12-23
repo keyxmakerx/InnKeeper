@@ -27,6 +27,7 @@
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { NAME } from "../assistant/name";
+  import { calledFor, whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
   import SearchStory from "../search/SearchStory.svelte";
@@ -191,6 +192,11 @@
     (story.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
+  );
+  const newest = $derived(story.branch.at(-1));
+  const happened = $derived(newest && whatHappened(story, newest));
+  const called_for = $derived(
+    offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
   $effect(() => {
     const ids = bringing || everybody ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
@@ -378,6 +384,10 @@
       action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
     />
   {/if}
+  {#if happened}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each called_for as { id, name } (id)}
+    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
+  {/each}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -695,6 +705,7 @@
       {cast}
       models={[...models.choices, ...models.deciders, ...models.painters]}
       deciders={models.deciders}
+      writers={models.choices}
     />
     <div class="look">
       <!-- Only once there is such a page. -->

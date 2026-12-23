@@ -65,7 +65,11 @@ cast: Array<RoleplayMember>,
 /**
  * Lets members share settings, such as a model.
  */
-groups: Array<RoleplayGroup>, books: Array<string>, 
+groups: Array<RoleplayGroup>, 
+/**
+ * Lore also comes in when it fits the scene, although nothing calls for it.
+ */
+lore_fits: boolean, books: Array<string>, 
 /**
  * Settings of characters and lore that differ here from the piece's own.
  */
@@ -115,10 +119,6 @@ nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse,
  * Whether an AI may join, bring up to date and shorten what is known here.
  */
 tidying: Tidying, 
-/**
- * Lore also comes in when it fits the scene, without a trigger word.
- */
-lore_fits: boolean, 
 /**
  * The maps are in records of their own.
  */

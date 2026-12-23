@@ -47,6 +47,7 @@ const FIELDS: Record<string, string> = {
   wordiness: "How much they say",
   playable: "You can play them",
   books: "Lorebooks",
+  lore_fits: "Lore that fits the scene",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",

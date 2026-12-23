@@ -93,6 +93,7 @@ fn roleplay() -> SavedRoleplay {
             id: id(60),
             people: vec![id(40)],
         }],
+        lore_fits: false,
         may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {
@@ -130,7 +131,6 @@ fn roleplay() -> SavedRoleplay {
             }],
         },
         tidying: Tidying::AskFirst,
-        lore_fits: false,
         memory: MemoryUse {
             on: false,
             every: 20,
