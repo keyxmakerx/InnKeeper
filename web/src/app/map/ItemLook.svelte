@@ -3,6 +3,7 @@
   import type { MapLooks } from "../../engine/types/MapLooks";
   import type { MapGround } from "../../protocol/MapGround";
   import type { MapPlace } from "../../protocol/MapPlace";
+  import type { MapThingKind } from "../../protocol/MapThingKind";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import type { MapTheme } from "../../ui/map-themes";
@@ -10,11 +11,19 @@
   import Slider from "../../ui/Slider.svelte";
   import TextField from "../../ui/TextField.svelte";
   import Colours from "./Colours.svelte";
+  import { again, freshName, type Making, madeFrom } from "./own/making";
   import type { MapPage } from "./page.svelte";
   import { signOffers, things } from "./things";
 
-  type Props = { page: MapPage; item: MapItem; theme: MapTheme; onclose: () => void };
-  let { page, item, theme, onclose }: Props = $props();
+  type Props = {
+    page: MapPage;
+    item: MapItem;
+    theme: MapTheme;
+    /** Opens the sheet for something of one's own. */
+    onmake: (making: Making) => void;
+    onclose: () => void;
+  };
+  let { page, item, theme, onmake, onclose }: Props = $props();
 
   // Everything that is changed while this is open and in one field is one step of Undo.
   const opened = crypto.randomUUID();
@@ -35,7 +44,13 @@
   const marker = $derived(
     "marker" in item ? ground.markers.find(({ id }) => id === item.marker) : undefined,
   );
-  const colour = $derived(shape?.colour ?? thing?.colour ?? marker?.colour);
+  /** What the user made, which this is one of. */
+  const mine = $derived.by(() => {
+    const id = marker?.own ?? (thing && typeof thing.thing !== "string" ? thing.thing.own : undefined);
+    return page.made.find((one) => one.id === id);
+  });
+  // Something of one's own has all its colours already.
+  const colour = $derived(mine ? undefined : (shape?.colour ?? thing?.colour ?? marker?.colour));
 
   const kinds: { value: MapGround; label: string }[] = [
     { value: "ground", label: "Ground" },
@@ -47,16 +62,35 @@
   ];
   const isGround = $derived(kinds.some(({ value }) => value === shape?.ground));
 
-  const formOf = (one: { thing: string; form: string }) => `${one.thing}/${one.form}`;
+  const formOf = ({ thing, form }: { thing: MapThingKind; form: string }) =>
+    typeof thing === "string" ? `${thing}/${form}` : `own/${thing.own}`;
+  const offers = $derived([
+    ...page.made.map(({ id, name }) => ({ thing: { own: id }, form: "", label: name })),
+    ...things,
+  ]);
   const forms = $derived(
-    thing && things.some((one) => formOf(one) === formOf({ ...thing, thing: String(thing.thing) }))
-      ? things.map((one) => ({ value: formOf(one), label: one.label }))
+    thing && offers.some((one) => formOf(one) === formOf(thing))
+      ? offers.map((one) => ({ value: formOf(one), label: one.label }))
       : [],
   );
   function reform(value: string) {
-    const one = things.find((offer) => formOf(offer) === value);
+    const one = offers.find((offer) => formOf(offer) === value);
     if (one) look("form", { thing: one.thing, form: one.form });
   }
+
+  // Something of one's own.
+  const base = $derived(thing && madeFrom(thing, theme));
+  function make(name: string, work: Making["work"]) {
+    onclose();
+    onmake({ id: crypto.randomUUID(), name: freshName(name, page.made), work, isKept: false, where: item });
+  }
+  function change() {
+    if (!mine) return;
+    onclose();
+    const { made } = mine;
+    onmake(again(mine, "picture" in made ? page.addresses[made.picture] : undefined));
+  }
+  const pictures = $derived(page.made.filter(({ made }) => "picture" in made));
 
   // Where a place lies.
   const others = $derived(
@@ -105,12 +139,17 @@
       <Select
         label="Sign"
         options={[
+          ...pictures.map(({ id, name }) => ({ value: `own/${id}`, label: name })),
           ...signOffers.map(({ sign, label }) => ({ value: sign, label })),
           ...(signOffers.some(({ sign }) => sign === marker.sign) ? [] : [{ value: marker.sign, label: "Pin" }]),
         ]}
-        value={marker.sign}
-        onchange={(event) => look("sign", { sign: event.currentTarget.value })}
+        value={mine ? `own/${mine.id}` : marker.sign}
+        onchange={({ currentTarget: { value } }) =>
+          look("sign", value.startsWith("own/") ? { own: value.slice("own/".length) } : { sign: value })}
       />
+      {#if !mine}
+        <div><Button icon="picture" onclick={() => make("My picture", { picture: {} })}>Use a picture of yours</Button></div>
+      {/if}
     {/if}
     {#if shape && !place}
       <TextField
@@ -134,7 +173,7 @@
         <Select
           label="What it is"
           options={forms}
-          value={formOf({ ...thing, thing: String(thing.thing) })}
+          value={formOf(thing)}
           onchange={(event) => reform(event.currentTarget.value)}
         />
       {/if}
@@ -147,6 +186,14 @@
         value={thing.size}
         oninput={(event) => look("size", { size: Number(event.currentTarget.value) })}
       />
+      {#if base}
+        <div>
+          <Button icon="edit" onclick={() => make(base.name, base.work)}>Make it one of your own</Button>
+        </div>
+      {/if}
+    {/if}
+    {#if mine}
+      <div><Button icon="edit" onclick={change}>Change “{mine.name}”</Button></div>
     {/if}
     {#if colour !== undefined}
       <Colours label="Colour" {theme} value={colour} onchange={(to) => look("colour", { colour: to })} />

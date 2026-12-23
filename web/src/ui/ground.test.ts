@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
-import { drawnFrom, type Ground, idOf, itemOf, ownOf, themeCalled, toPoint, toSpot, usualsOf } from "./ground";
+import { drawnFrom, type Ground, idOf, itemOf, lookOf, ownOf, type OwnThing, themeCalled, toPoint, toSpot, usualsOf } from "./ground";
 import { inside, walls } from "./map";
 import { themeOf } from "./map-themes";
+import { recipes } from "./map-things";
 import { onTheWay } from "./walk";
 
 const zero = "00000000-0000-0000-0000-000000000000";
@@ -104,4 +105,37 @@ test("a thing whose form nobody knows shows as the usual one of its kind", () =>
   const forms = (from: string) => drawnFrom({ ...empty, theme: { ...empty.theme, from }, things }, [], []).scenery.map(({ form }) => form);
   expect(forms("plain")).toEqual(["bench", "cart", "bus", "fountain"]);
   expect(forms("city")).toEqual(["bench", "car", "bus", "fountain"]);
+});
+
+test("a thing that somebody changed keeps all its colours and its height", () => {
+  const form = { form: "house", colours: [{ part: "roof", word: "#4a6fa5" }, { part: "lamp", word: "water" }, { part: "wall", word: "url(x)" }], size: 150, tall: 200 };
+  const { made, size } = lookOf({ form });
+  expect(size).toBe(1.5);
+  expect(made).toMatchObject({ tall: 2 });
+  const colours = (made as { solids: readonly { colour: string }[] }).solids.map((one) => one.colour);
+  expect(colours).toEqual(recipes.house.map(({ colour }) => (colour === "roof" ? "#4a6fa5" : colour === "lamp" ? "water" : colour)));
+  // The ones that are drawn by hand have a single colour.
+  expect(lookOf({ form: { ...form, form: "cactus" } })).toEqual({ kind: "trees", form: "cactus", size: 1.5, colour: "#4a6fa5" });
+  expect(lookOf({ form: { ...form, form: "constructor" } }).kind).toBe("other");
+});
+
+test("one's own things that a brush laid differ in size like all others", () => {
+  const own: OwnThing[] = [{ id: "gate", name: "Gate", made: { form: { form: "house", colours: [], size: 200, tall: 100 } } }];
+  const sown = [{ id: "s", mix: [{ thing: { own: "gate" }, form: "", colour: "" }], laid: [[1, 1, 0, 50, 0], [9, 9, 0, 100, 0]] as [number, number, number, number, number][], floor: zero }];
+  expect(drawnFrom({ ...empty, sown }, [], [], own).scenery.map((one) => one.size)).toEqual([1, 2]);
+});
+
+test("what was drawn with a finger stands on its lowest point, whatever its size", () => {
+  const drawn = (scale: number) => lookOf({ outline: { points: [[0, 0], [10, 0], [5, 20]].map(([x, y]): [number, number] => [x! * scale + 7, y! * scale + 7]), colour: "", upright: true, thick: 5 } }).made;
+  expect(drawn(1)).toEqual({ colour: "", upright: true, thick: 5, outline: [{ x: -26.2, y: -105 }, { x: 26.3, y: -105 }, { x: 0, y: 0 }] });
+  expect(drawn(100)).toEqual(drawn(1));
+});
+
+test("a picture of the person's own stands for a sign, once it is there", () => {
+  const ground: Ground = { ...empty, markers: [{ id: "m", sign: "star", own: "a", colour: "", note: "", at: [1, 1], floor: zero }] };
+  const own = [{ id: "a", name: "Arrow", made: { picture: "p" } }];
+  const src = (pictures: Record<string, string>) => drawnFrom(ground, [], [], own, pictures).pins[0]?.src;
+  expect(src({ p: "blob:1" })).toBe("blob:1");
+  expect(src({})).toBeUndefined();
+  expect(drawnFrom(ground, [], []).pins).toMatchObject([{ icon: "star" }]);
 });

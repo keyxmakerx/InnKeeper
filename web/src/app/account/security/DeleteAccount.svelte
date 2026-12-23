@@ -58,6 +58,10 @@
       something of yours stays too, without your name. A backup of the server can still hold your
       stories, locked, until that backup is deleted.
     </p>
+    <p>
+      Stories that you opened to others end. They can read them and keep a copy for 30 days. What you wrote
+      in the stories of others stays there under your persona’s name. To delete it, leave those stories first.
+    </p>
     <div class="row">
       <Button look="danger" onclick={() => (step = "who")}>Delete my account</Button>
       <Button onclick={oncopy}>Save everything to a file first</Button>

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
+import { firstMap } from "../../engine/map";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -311,4 +312,127 @@ test("somebody with a usual place goes there after a while, and Undo takes it ba
   page.setHome(other, inn);
   await page.maps.flush();
   await expect.poll(() => page.story.saved?.map.homes).toEqual([{ who: other, place: inn }]);
+});
+
+test("something of one's own is kept, put down and changed, and goes with one Undo each", async () => {
+  const { page } = await open();
+  page.begin();
+  const form = { form: "house", colours: [{ part: "roof", word: "#4a6fa5" }], size: 100, tall: 100 };
+  const own = { id: crypto.randomUUID(), name: "Blue house", made: { form } };
+  expect(page.keepOwn(own, "new")).toBe(true);
+  const [thing] = page.ground.things;
+  expect(thing?.thing).toEqual({ own: own.id });
+  expect(page.picked).toEqual({ thing: thing?.id });
+  expect(page.sowing.things[0]).toMatchObject({ label: "Blue house" });
+  page.undo();
+  expect([page.made, page.ground.things]).toEqual([[], []]);
+
+  // One that stood there already keeps its spot and its size, and loses the colour that it had.
+  page.addThing("rock", "");
+  const [rock] = page.ground.things;
+  page.look({ thing: rock!.id }, { size: 150, colour: "#aa3344" });
+  page.keepOwn(own, { thing: rock!.id });
+  expect(page.ground.things).toMatchObject([{ thing: { own: own.id }, at: rock!.at, size: 150, colour: "" }]);
+
+  // It is replaced, and not kept twice.
+  page.keepOwn({ ...own, name: "Red house" });
+  expect(page.made).toMatchObject([{ id: own.id, name: "Red house" }]);
+  page.forgetOwn(own.id);
+  expect(page.made).toEqual([]);
+  // It stays as a mark that says nothing, and Undo can bring its look back.
+  expect(page.ground.things).toMatchObject([{ thing: { own: own.id }, size: 150 }]);
+  expect(page.maps.atlas.own).toEqual([]);
+});
+
+test("something from another story is copied here, with a picture of its own", async () => {
+  const { page, store, data, story } = await open();
+  page.begin();
+  const other = structuredClone(store.items.get(story)!);
+  const [there, broken] = [crypto.randomUUID(), crypto.randomUUID()];
+  const [house, arrow] = [crypto.randomUUID(), crypto.randomUUID()];
+  const form = { form: "house", colours: [{ part: "roof", word: "#4a6fa5" }], size: 100, tall: 100 };
+  const picture = crypto.randomUUID();
+  const own = [
+    { id: house, name: "Blue house", made: { form } },
+    { id: arrow, name: "Arrow", made: { picture } },
+  ];
+  const chat = (id: string, name: string) =>
+    ({ id, collection: "chat", content: { ...(other.state === "open" && (other.content as SavedRoleplay)), id, name } }) as const;
+  await store.saveAll([
+    chat(there, "The Long Night"),
+    { id: firstMap(there), collection: "map", parent: there, content: { id: firstMap(there), name: "", own } },
+    chat(broken, "Another"),
+    { id: firstMap(broken), collection: "map", parent: broken, content: { own: 7 } },
+  ]);
+  const sent: [string, number[]][] = [];
+  const kept = crypto.randomUUID();
+  Object.assign(data, {
+    loadPicture: async (id: string) => {
+      if (id !== picture) throw new Error("no such picture");
+      return new Uint8Array([7]);
+    },
+    savePicture: async (record: string, bytes: Uint8Array) => {
+      sent.push([record, [...bytes]]);
+      return kept;
+    },
+  });
+  await page.lookElsewhere();
+  expect(page.elsewhere.map(({ story, own }) => [story, own.name])).toEqual([
+    ["The Long Night", "Blue house"],
+    ["The Long Night", "Arrow"],
+  ]);
+
+  await page.copyFrom(page.elsewhere[1]!, "sign");
+  expect(sent).toEqual([[page.maps.first, [7]]]);
+  expect(page.made).toMatchObject([{ name: "Arrow", made: { picture: kept } }]);
+  const [copy] = page.made;
+  expect(copy!.id).not.toBe(arrow);
+  expect(page.ground.markers).toMatchObject([{ own: copy!.id }]);
+  // It is not offered again as long as it is here.
+  expect(page.elsewhere.map(({ own }) => own.name)).toEqual(["Blue house"]);
+  page.undo();
+  expect([page.made, page.ground.markers]).toEqual([[], []]);
+  expect(page.elsewhere).toHaveLength(2);
+
+  await page.copyFrom(page.elsewhere[0]!, "new");
+  expect(page.ground.things).toMatchObject([{ thing: { own: page.made[0]!.id } }]);
+  expect(page.elsewhere.map(({ own }) => own.name)).toEqual(["Arrow"]);
+
+  // Without a connection it says so, and nothing is half there.
+  Object.assign(data, { loadPicture: () => Promise.reject(new Error("offline")) });
+  await page.copyFrom(page.elsewhere[0]!, "new");
+  expect(page.problem).toContain("could not be copied");
+  expect(page.made).toHaveLength(1);
+
+  // Stories that cannot be read just now offer nothing.
+  Object.assign(data, { list: () => Promise.reject(new Error("closed")) });
+  await page.lookElsewhere();
+  expect(page.elsewhere).toEqual([]);
+});
+
+test("a picture of one's own can stand for a sign", async () => {
+  const { page } = await open();
+  page.begin();
+  const own = { id: crypto.randomUUID(), name: "Arrow", made: { picture: crypto.randomUUID() } };
+  page.keepOwn(own, "sign");
+  page.addOwnMarker(own.id);
+  expect(page.ground.markers).toMatchObject([{ own: own.id }, { own: own.id }]);
+  const [first] = page.ground.markers;
+  page.look({ marker: first!.id }, { sign: "star" });
+  expect(page.ground.markers[0]).toMatchObject({ sign: "star", own: null });
+});
+
+test("there is a limit to how many are kept, and it says so", async () => {
+  const { page } = await open();
+  page.begin();
+  const make = (index: number) => {
+    const outline = { points: [[0, 0], [900, 0], [0, 900]] as [number, number][], colour: "", upright: true, thick: 6 };
+    return { id: crypto.randomUUID(), name: `Flag ${index}`, made: { outline } };
+  };
+  for (let index = 0; index < 60; index++) expect(page.keepOwn(make(index))).toBe(true);
+  expect(page.keepOwn(make(60), "new")).toBe(false);
+  expect(page.problem).toContain("room for 60");
+  expect(page.made).toHaveLength(60);
+  // Those that are there can still be changed.
+  expect(page.keepOwn({ ...page.made[3]!, name: "Banner" })).toBe(true);
 });

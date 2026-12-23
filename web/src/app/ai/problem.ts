@@ -66,7 +66,7 @@ const WORDS: Record<Problem, string> = {
   too_old:
     "This ComfyUI is too old to delete what you ask it for. Whoever runs it needs to update it to 0.3.57 or newer.",
   service_failed: "The AI service could not answer.",
-  not_agreed: "You have not allowed this AI service to read this roleplay.",
+  not_agreed: "This AI service has not been allowed to read this roleplay.",
   model_moved: "This model now runs on another service. Choose it again to allow that one.",
   interrupted: "The connection broke off before the reply was complete.",
   signed_out: "You are signed out. Sign in and try again.",

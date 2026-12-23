@@ -2,7 +2,7 @@ import type { IconName } from "./icons";
 import { DOOR, passes } from "./map";
 import type { Kind, Made, MapPerson, MapPlace, Painted, Pin, Room, Scenery, Spot, Stairs, Way } from "./map";
 import { buildings, colourOf, type MapTheme, type OwnTheme, type Paint, paints, type ThemeId, themeOf, themes, trees } from "./map-themes";
-import { entryOf, type Solid, usualFor } from "./map-things";
+import { entryOf, recipes, type Solid, usualFor } from "./map-things";
 
 /** A place as the stored map names it. */
 type Name = `piece:${string}` | `loose:${string}`;
@@ -26,12 +26,16 @@ export type Ground = {
   }[];
   things: readonly { id: string; thing: ThingKind; form: string; colour: string; at: Point; size: number; turn: number; floor: string }[];
   sown: readonly { id: string; mix: readonly { thing: ThingKind; form: string; colour: string }[]; laid: readonly (readonly [number, number, number, number, number])[]; floor: string }[];
-  markers: readonly { id: string; sign: string; colour: string; note: string; at: Point; floor: string }[];
+  markers: readonly { id: string; sign: string; own?: string | null; colour: string; note: string; at: Point; floor: string }[];
 };
 /** A kind of thing that the person made. */
 export type OwnThing = {
   id: string; name: string;
-  made: { form: { form: string; colours: readonly Usual[]; size: number } } | { solids: readonly Solid[] } | { outline: { points: readonly Point[]; colour: string } } | { picture: string };
+  made:
+    | { form: { form: string; colours: readonly Usual[]; size: number; tall: number } }
+    | { solids: readonly Solid[] }
+    | { outline: { points: readonly Point[]; colour: string; upright: boolean; thick: number } }
+    | { picture: string };
 };
 /** Something that can be picked, as the stored map names it. */
 export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string } | { laid: Laid };
@@ -132,9 +136,14 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     const known = made.get(id);
     if (known) return known;
     const one = things.get(id);
-    const look: Partial<Scenery> = !one ? {} : { name: one.name, ...builtFrom(one.made, pictures) };
+    const look: Partial<Scenery> = !one ? {} : { name: one.name, ...lookOf(one.made, pictures) };
     made.set(id, look);
     return look;
+  };
+  /** The picture that stands for a sign, if that is what the person made. */
+  const signed = (id: string | null | undefined) => {
+    const { made } = id ? ownLook(id) : {};
+    return made && "src" in made ? { src: made.src } : {};
   };
   const theme = themeOf(themeCalled(ground.theme.from), ownOf(ground.theme));
   const scene = (thing: ThingKind, word: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => {
@@ -157,14 +166,16 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     scenery: [
       ...ground.sown.flatMap(({ id, mix, laid, floor }) => laid.flatMap(([x, y, which, size, turn], index): Scenery[] => {
         const one = mix[which];
-        return one ? [{ ...toSpot([x, y]), id: `${id}:${index}`, sown: true, size: size / 100, ...scene(one.thing, one.form, one.colour), ...turned(turn), ...on(floor) }] : [];
+        if (!one) return [];
+        const look = scene(one.thing, one.form, one.colour);
+        return [{ ...look, ...toSpot([x, y]), id: `${id}:${index}`, sown: true, size: ((look.size ?? 1) * size) / 100, ...turned(turn), ...on(floor) }];
       })),
       ...ground.things.filter((one) => one.thing !== "door").map((one): Scenery => {
         const look = scene(one.thing, one.form, one.colour);
         return { ...look, id: one.id, ...toSpot(one.at), size: ((look.size ?? 1) * one.size) / 100, ...turned(one.turn), ...on(one.floor) };
       }),
     ],
-    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
+    pins: ground.markers.map(({ id, sign, own, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...signed(own), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
   };
 }
 /** As many doors as one room can have. Somebody else's map can hold hundreds in one wall. */
@@ -184,20 +195,30 @@ function doorsOf(edges: readonly Spot[][], doors: readonly { at: Spot }[]): Spot
 }
 const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
 
-function builtFrom(made: OwnThing["made"], pictures: Readonly<Record<string, string>>): Partial<Scenery> {
+/** How something is drawn that a person made. `pictures` are the addresses of its pictures, by their id. */
+export function lookOf(made: OwnThing["made"], pictures: Readonly<Record<string, string>> = {}): Partial<Scenery> {
   if ("form" in made) {
-    const colour = made.form.colours[0]?.word;
-    const tree = trees.some((one) => one === made.form.form);
-    return { kind: tree ? "trees" : (at(forms, made.form.form) ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
+    const { form, colours, size, tall } = made.form;
+    const entry = entryOf(form);
+    const words = new Map(colours.map(({ part, word }) => [part, word]));
+    if (!entry) {
+      // Without a recipe it is drawn by hand, in one colour.
+      const kind = trees.some((one) => one === form) ? "trees" : buildings.some((one) => one === form) ? "house" : "other";
+      const colour = colours[0]?.word;
+      return { kind, form, size: size / 100, ...(colour ? { colour } : {}) };
+    }
+    const solids = recipes[entry.id].map((one): Solid => ({ ...one, colour: colourOf(words.get(one.colour)) ? words.get(one.colour)! : one.colour }));
+    return { made: { solids, tall: tall / 100 }, size: size / 100 };
   }
   if ("solids" in made) return { made: { solids: made.solids } };
   if ("picture" in made) return pictures[made.picture] ? { made: { src: pictures[made.picture]! } } : {};
   // On a sheet as large as a map: only its form counts here. It stands on its lowest point.
-  const { points, colour } = made.outline;
+  const { points, colour, upright, thick } = made.outline;
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
   const [left, right, top, bottom] = [least(xs), -least(xs.map((x) => -x)), least(ys), -least(ys.map((y) => -y))];
-  const scale = 40 / Math.max(1, right - left, bottom - top);
-  const outline: Made = { colour, outline: points.map(([x, y]) => ({ x: Math.round((x - (left + right) / 2) * scale * 10) / 10, y: Math.round(((y - bottom) * scale + 15) * 10) / 10 })) };
+  const scale = 105 / Math.max(1, right - left, bottom - top);
+  const near = (value: number) => Math.round(value * scale * 10) / 10;
+  const outline: Made = { colour, upright, thick, outline: points.map(([x, y]) => ({ x: near(x - (left + right) / 2), y: near(y - bottom) })) };
   return { made: outline };
 }
 

@@ -6,6 +6,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Speaker } from "../../protocol/Speaker";
+import { isCovered } from "../chat/groups";
 import { isPerson, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import type { Data, Item } from "../data";
@@ -145,20 +146,23 @@ export interface How {
   nameOf: (speaker: Speaker) => string;
   /** What happened without whom this person plays. */
   covered?: (message: SavedMessage) => boolean;
+  /** Only the branch on screen, for whoever cannot go to another. */
+  onlyHere?: boolean;
 }
 
 export function searchIn(story: OpenStory, words: readonly string[], how: How): Hits {
   const { saved, tree, here, folded } = story;
-  const { most, nameOf, covered = () => false } = how;
+  const { most, nameOf, covered = () => false, onlyHere = false } = how;
   const hits: Hit[] = [];
   let count = 0;
-  let isCovered = false;
+  let hasCovered = false;
   for (const message of story.messages) {
+    if (onlyHere && !here.has(message.id)) continue;
     let text = folded.get(message.id);
     if (text === undefined) folded.set(message.id, (text = fold(message.text)));
     if (!hasAll(text, words)) continue;
     if (covered(message)) {
-      isCovered = true;
+      hasCovered = true;
       continue;
     }
     count++;
@@ -175,7 +179,7 @@ export function searchIn(story: OpenStory, words: readonly string[], how: How): 
       parts: excerpt(message.text, words),
     });
   }
-  return { hits, count, covered: isCovered };
+  return { hits, count, covered: hasCovered };
 }
 
 /** The story's time when this was written. What is covered does not give it away. */
@@ -226,7 +230,8 @@ const nameIn = (names: ReadonlyMap<string, string>) => (speaker: Speaker) => {
 
 /**
  * Looks through every story, the one played last first. Each step is one story,
- * so that whoever asked can stop in between.
+ * so that whoever asked can stop in between. A story that has the words only where
+ * it is covered for the user is not found.
  */
 export async function* searchAll(
   data: Data,
@@ -257,7 +262,7 @@ export async function* searchAll(
     // The next one is unlocked while this one is searched.
     next = open(at + 1);
     const people = await peopleOf(data, saved, names);
-    const found = searchIn(story, words, { most: FIRST, nameOf: nameIn(names) });
+    const found = searchIn(story, words, { most: FIRST, nameOf: nameIn(names), covered: isCovered(saved) });
     // Apart, so that no words in quotes are found across two names.
     const isNamed = hasAll([saved.name, ...people].map(fold).join(" | "), words);
     const some = isNamed || found.count > 0;
@@ -291,7 +296,7 @@ export async function searchOne(
   const names = new Map<string, string>();
   await peopleOf(data, saved, names);
   const story = await openStory(data, { ...saved, id }, unlocked);
-  return searchIn(story, words, { most: Infinity, nameOf: nameIn(names) });
+  return searchIn(story, words, { most: Infinity, nameOf: nameIn(names), covered: isCovered(saved) });
 }
 
 async function playedAt(data: Data, saved: SavedRoleplay) {

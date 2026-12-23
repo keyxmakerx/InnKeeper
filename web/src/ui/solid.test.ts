@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { inside, type Made, type Room, type Scenery } from "./map";
-import { batches, type Camera, cover, ears, shape, toGround, toScreen, under } from "./solid";
+import { inside, type Made, type Room, type Scenery, type Spot } from "./map";
+import { batches, type Camera, cover, ears, plate, rings, shape, toGround, toScreen, under } from "./solid";
 
 const camera: Camera = { middle: { x: 2, y: -1 }, scale: 120, turn: 0.7, width: 411, height: 620 };
 
@@ -97,4 +97,52 @@ test("a colour that nobody knows is the one of a wall", () => {
   expect(drawn("wall")).toHaveLength(1);
   for (const colour of ["constructor", "#ff", "plaid"]) expect(drawn(colour)).toEqual(drawn("wall"));
   expect(drawn("#8a5cd1")).not.toEqual(drawn("wall"));
+});
+
+test("what was cut out of a sheet stands or lies, and every side faces away from it", () => {
+  const outline = [{ x: -50, y: 0 }, { x: -50, y: -100 }, { x: 50, y: -100 }, { x: 0, y: -40 }, { x: 50, y: 0 }];
+  for (const upright of [true, false]) for (const drawn of [outline, [...outline].reverse()]) {
+    const made: Made = { outline: drawn, colour: "roof", upright, thick: 10 };
+    const mesh = batches({ places: [], ways: [], scenery: [{ id: "own", kind: "other", x: 0, y: 0, made }] }, false)[0]!.mesh;
+    const corners = Array.from({ length: mesh.length / 9 }, (_, at) => [...mesh.slice(at * 9, at * 9 + 6)] as [number, number, number, number, number, number]);
+    const reach = (axis: 0 | 1 | 2) => Math.max(...corners.map((one) => one[axis])) - Math.min(...corners.map((one) => one[axis]));
+    expect([reach(0), reach(1), reach(2)].map((one) => Math.round(one * 1000))).toEqual(upright ? [300, 30, 300] : [300, 300, 30]);
+    expect(Math.min(...corners.map((one) => one[2]))).toBeCloseTo(0);
+    // The front of one that stands, and the top of one that lies.
+    const face = corners.filter((one) => one[upright ? 4 : 5] > 0.99);
+    expect(face).toHaveLength(9);
+    const edge = Math.max(...corners.map((one) => one[upright ? 1 : 2]));
+    for (const one of face) expect(one[upright ? 1 : 2]).toBeCloseTo(edge);
+    // The long straight edge is on the left.
+    expect(corners.filter((one) => one[3] < -0.99).every((one) => Math.abs(one[0] + 0.15) < 0.001)).toBe(true);
+    expect(corners.filter((one) => one[3] < -0.99)).toHaveLength(6);
+  }
+  expect(plate({ outline: [], colour: "", upright: true, thick: 0 })).toEqual([]);
+});
+
+test("a thing can be taller than it was built, and no wider", () => {
+  const solids = [{ solid: "block", at: [0, 0, 0], size: [100, 100, 100], turn: [0, 0, 30], colour: "wall", main: true }] as const;
+  const top = (made: Made, axis: number) => Math.max(...batches({ places: [], ways: [], scenery: [{ id: "own", kind: "other", x: 0, y: 0, made }] }, false)[0]!.mesh.filter((_, index) => index % 9 === axis));
+  expect(top({ solids, tall: 2 }, 2)).toBeCloseTo(top({ solids }, 2) * 2);
+  expect(top({ solids, tall: 2 }, 0)).toBeCloseTo(top({ solids }, 0));
+});
+
+test("a line that crosses itself is filled on both sides of the crossing", () => {
+  const area = (ring: readonly Spot[]) => ring.reduce((sum, a, index) => { const b = ring[(index + 1) % ring.length]!; return sum + a.x * b.y - b.x * a.y; }, 0) / 2;
+  const all = (parts: readonly (readonly Spot[])[]) => parts.reduce((sum, ring) => sum + Math.abs(area(ring)), 0);
+  const bow = [{ x: -50, y: -50 }, { x: 50, y: 0 }, { x: 50, y: -50 }, { x: -50, y: 0 }];
+  expect(rings(bow).map((ring) => Math.abs(area(ring)))).toEqual([1250, 1250]);
+  // A small knot at a corner, as fingers make them. It crosses twice.
+  const knot = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: -100 }, { x: -10, y: -100 }, { x: -10, y: -90 }, { x: 0, y: -110 }];
+  const parts = rings(knot);
+  expect(parts).toHaveLength(3);
+  expect(all(parts.flatMap((ring) => ears(area(ring) < 0 ? [...ring].reverse() : ring)))).toBeCloseTo(all(parts));
+  // It goes twice through one corner, or a corner lies on a side.
+  const middle = { x: 0, y: -25 };
+  expect(rings([bow[0]!, middle, bow[1]!, bow[2]!, middle, bow[3]!]).map((ring) => Math.abs(area(ring)))).toEqual([1250, 1250]);
+  expect(all(rings([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: -100 }, { x: 50, y: 0 }, { x: 0, y: -100 }]))).toBeCloseTo(5000);
+  // Most lines do not cross themselves.
+  expect(rings(bow.slice(0, 3))).toEqual([bow.slice(0, 3)]);
+  const front = plate({ outline: bow, colour: "roof", upright: true, thick: 10 }).filter(({ corners }) => corners.length === 3 && corners.every(([, , deep]) => deep === 5));
+  expect(all(front.map(({ corners }) => corners.map(([x, y]) => ({ x, y }))))).toBeCloseTo(2500);
 });

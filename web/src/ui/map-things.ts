@@ -298,8 +298,8 @@ export function recipeFor({ kind, form }: Pick<Scenery, "kind" | "form">, { tree
   return entryOf(form) ?? entryOf(kind);
 }
 
-type P = readonly [number, number, number];
-type Side = { corners: P[]; colour: string };
+export type P = readonly [number, number, number];
+export type Side = { corners: readonly P[]; colour: string };
 
 /** Its sides with their corners: to the right, up, to the front. */
 export function sides(solids: readonly Solid[], rich: boolean, round = rich ? 9 : 7): Side[] {
@@ -348,7 +348,7 @@ export function sides(solids: readonly Solid[], rich: boolean, round = rich ? 9 
   return out;
 }
 
-function turned(degrees: Solid["turn"], [x, up, front]: P): (corner: P) => P {
+export function turned(degrees: Solid["turn"], [x, up, front]: P): (corner: P) => P {
   const [a, b, c] = degrees.map((one) => (one * Math.PI) / 180) as [number, number, number];
   return ([u, v, w]) => {
     [v, w] = [v * Math.cos(a) - w * Math.sin(a), v * Math.sin(a) + w * Math.cos(a)];
@@ -385,10 +385,10 @@ export function flat(solids: readonly Solid[]): Shape[] {
   return out;
 }
 /** Where to look so that a thing fills its picture, for `viewBox`. The small ones stay somewhat smaller. */
-export function frameOf(solids: readonly Solid[]): string {
+export function frameOf(solids: readonly Solid[], tall = 1): string {
   const corners = sides(solids, true, 20).flatMap((side) => side.corners);
   const reach = (pick: (corner: P) => number) => [Math.min(...corners.map(pick)), Math.max(...corners.map(pick))] as const;
-  const [[left, right], [, top]] = [reach(([x]) => x), reach(([, up]) => up)];
+  const [[left, right], [, top]] = [reach(([x]) => x), reach(([, up]) => up * tall)];
   const wide = Math.max(right - left, top, 70) * 1.12;
   return [(left + right) / 2 - wide / 2, -(top + wide) / 2, wide, wide].map(near).join(" ");
 }
@@ -401,7 +401,7 @@ function upright({ solid, at: [x, up], size: [wide, tall] }: Solid): string {
   return `M${left} ${foot}V${top}H${right}V${foot}z`;
 }
 /** The line around all of these points, seen from the front. Every solid bulges outwards, so it is its outline. */
-function around(corners: readonly P[]): string {
+export function around(corners: readonly P[]): string {
   const all = corners.map(([x, up]) => [near(x), near(-up)] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const half = (from: typeof all) => {
     const line: (readonly [number, number])[] = [];

@@ -1,4 +1,4 @@
-use inn_protocol::MapHome;
+use inn_protocol::{MapHome, MapMade};
 
 use super::*;
 use crate::map::{KnownPlace, draw_to_change};
@@ -1197,4 +1197,68 @@ fn a_large_wood_is_kept_in_several_patches_and_a_mix_can_be_kept() {
     assert_eq!(page.stored().brushes, [wood]);
     page.done(&[MapStep::TakeOffBrush(id(1))]);
     assert_eq!(page.stored().brushes, []);
+}
+
+#[test]
+fn what_the_user_made_is_kept_on_the_first_map_and_can_stand_on_all_of_them() {
+    let mut page = Page::new(&["mill"]);
+    let flag = |name: &str| MapOwnThing {
+        id: id(9),
+        name: name.to_owned().into(),
+        made: MapMade::Picture(id(10)),
+    };
+    page.done(&[MapStep::MapOf {
+        place: place("mill"),
+        id: id(1),
+        name: String::new(),
+    }]);
+    page.map = id(1);
+    let looks = |looks: MapLooks| MapStep::Look {
+        item: MapItem::Marker(id(3)),
+        looks,
+    };
+    page.done(&[
+        MapStep::Own(flag("Flag")),
+        MapStep::Thing {
+            id: id(2),
+            thing: MapThingKind::Own(id(9)),
+            form: String::new(),
+            at: MapWhere::Anywhere,
+            floor: Uuid::nil(),
+        },
+        MapStep::Marker {
+            id: id(3),
+            sign: "star".to_owned(),
+            at: MapWhere::Anywhere,
+            floor: Uuid::nil(),
+        },
+        looks(MapLooks {
+            own: Some(id(9)),
+            ..MapLooks::default()
+        }),
+    ]);
+    assert_eq!(page.stored().own, []);
+    assert_eq!(page.stored().markers[0].own, Some(id(9)));
+    assert_eq!(page.seen().own, [flag("Flag")]);
+
+    // A note says nothing about its sign.
+    page.done(&[looks(MapLooks {
+        note: Some("Beware".to_owned()),
+        ..MapLooks::default()
+    })]);
+    assert_eq!(page.stored().markers[0].own, Some(id(9)));
+    page.done(&[looks(MapLooks {
+        sign: Some("heart".to_owned()),
+        ..MapLooks::default()
+    })]);
+    assert_eq!(page.stored().markers[0].own, None);
+
+    // All of them change at once, and stay as plain marks when it is gone.
+    page.done(&[MapStep::Own(flag("Banner"))]);
+    assert_eq!(page.seen().own, [flag("Banner")]);
+    page.done(&[MapStep::TakeOffOwn(id(9))]);
+    assert_eq!(page.seen().own, []);
+    assert_eq!(page.stored().things.len(), 1);
+    let unknown = [(0, MapRefusal::Unknown)];
+    assert_eq!(page.change(&[MapStep::TakeOffOwn(id(9))]), unknown);
 }
