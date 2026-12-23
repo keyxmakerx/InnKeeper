@@ -11,7 +11,7 @@
 # example COMPOSE_PROFILES=director,voices. To switch one off again, take everything
 # down first, because Docker otherwise leaves it running. Then take its name away.
 #   director          chooses who speaks next, on the processor
-#   director-vulkan   the same on a graphics chip
+#   director-vulkan   the same on a graphics chip, in place of director
 #   voices            read replies aloud
 #   maple             for the AI service Maple
 
@@ -50,8 +50,8 @@ services:
       # INNKEEPER_LISTEN, and let your firewall admit only the proxy.
       - "${INNKEEPER_LISTEN:-127.0.0.1}:${INNKEEPER_PORT:-8080}:8080"
       # Only /admin, if it has an address of its own. Otherwise nothing answers here,
-      # and Docker picks any free port.
-      - "${INNKEEPER_LISTEN:-127.0.0.1}:${INNKEEPER_ADMIN_PORT:-}:8081"
+      # and Docker picks any free port that only this machine reaches.
+      - "${INNKEEPER_ADMIN_PORT:+${INNKEEPER_LISTEN:-127.0.0.1}:}${INNKEEPER_ADMIN_PORT:-127.0.0.1:}:8081"
     volumes:
       - data:/data
       - secret:/secret
@@ -59,7 +59,12 @@ services:
       # INNKEEPER_BACKUPS. It must belong to the user with the number 65532.
       - ${INNKEEPER_BACKUPS:-backups}:/backups
     # Lets the server reach an AI service on this same machine.
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    # The helpers have fixed addresses, so that their names always mean them.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "scene-director:${INNKEEPER_HELPER_RANGE:-10.213}.87.10"
+      - "maple-proxy:${INNKEEPER_HELPER_RANGE:-10.213}.88.10"
+      - "voice-helper:${INNKEEPER_HELPER_RANGE:-10.213}.89.10"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -88,7 +93,7 @@ services:
     restart: unless-stopped
     depends_on:
       scene-director-model: { condition: service_completed_successfully }
-    networks: [director]
+    networks: { director: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.87.10" } }
     volumes: ["director-model:/model:ro"]
     # Four requests at a time, each of up to 2048 tokens. Nothing of one request is
     # used for another, and nothing shows or logs what is asked.
@@ -118,14 +123,13 @@ services:
     ulimits:
       core: 0
 
-  # The same on a graphics chip, through Vulkan. With both profiles on, either one
-  # answers, and the only harm is twice the memory. Root opens the chip without a
+  # The same on a graphics chip, through Vulkan. Only one of the two can be on: both
+  # have the same address, and Docker refuses the second. Root opens the chip without a
   # number to look up, and has no other rights here. Still, a flaw in the graphics
   # driver would then be met as root and not as nobody.
   scene-director-vulkan:
     <<: *director
     profiles: [director-vulkan]
-    networks: { director: { aliases: [scene-director] } }
     environment:
       LLAMA_ARG_DEVICE: Vulkan0
       LLAMA_ARG_N_GPU_LAYERS: "99"
@@ -185,7 +189,7 @@ services:
     restart: unless-stopped
     depends_on:
       voice-helper-files: { condition: service_completed_successfully }
-    networks: [voices]
+    networks: { voices: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.89.10" } }
     volumes: ["voice-model:/model:ro"]
     environment:
       VOICE_THREADS: ${INNKEEPER_VOICE_CPUS:-4}
@@ -226,7 +230,7 @@ services:
     profiles: [maple]
     image: ghcr.io/mapleprivacylabs/maple-proxy:0.6.4@sha256:febcc6918cbf702401576878928d5e5b9e63e281e6dda4873e0945994d564fce
     restart: unless-stopped
-    networks: [maple, maple-out]
+    networks: { maple: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.88.10" }, maple-out: }
     environment:
       MAPLE_HOST: 0.0.0.0
       MAPLE_ENABLE_CORS: "false"

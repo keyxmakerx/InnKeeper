@@ -105,6 +105,10 @@ INNKEEPER_NETWORK_EXISTS=true
 
 Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
 
+The way from the proxy to InnKeeper is not encrypted, so best is a network that holds
+only these two. Two InnKeepers on one network both answer to `innkeeper`. Use the
+container's name there, such as `innkeeper2-innkeeper-1`.
+
 **Nginx Proxy Manager.** Its network is often named `npm_default`. Add a proxy
 host with your domain name, scheme `http`, forward host `innkeeper` and port
 `8080`. Under SSL, ask for a certificate and switch on "Force SSL".
@@ -256,7 +260,7 @@ COMPOSE_PROFILES=director,voices
 | Word | What it does | Needs |
 |---|---|---|
 | `director` | [Chooses who speaks next](#the-scene-director) | 3 GB of memory, 1 GB of disk |
-| `director-vulkan` | The same, on a graphics chip | 3 GB of memory, 1 GB of disk |
+| `director-vulkan` | The same on a graphics chip, in place of `director` | 3 GB of memory, 1 GB of disk |
 | `voices` | [Reads replies aloud](#voices) | 2 GB of memory, 2 GB of disk |
 | `maple` | [For the AI service Maple](#maple) | Very little |
 
@@ -283,6 +287,9 @@ or Docker refuses to start them.
 
 A small AI that only chooses, for example who speaks next. It runs on this machine.
 Once it is started, press "Look for it" in `/admin` under AI services.
+
+Use `director` or `director-vulkan`, not both: Docker refuses the second with "Address
+already in use". To change from one to the other, switch the first one off as above.
 
 On a graphics chip it needs a driver for Vulkan, which Linux has for chips by AMD and
 Intel. If there are two chips, name the other one in `INNKEEPER_DIRECTOR_CHIP`, such
@@ -355,7 +362,7 @@ overwritten by mistake.
 2. Make a new one as in [First start](#first-start), under another name, such as
    `innkeeper2`, with the same [settings](#settings) and one more,
    `INNKEEPER_HELPER_RANGE=10.214`. Without it, Docker says "Pool overlaps". Its
-   storage is new and empty. Your proxy reaches it like the old one.
+   storage is new and empty. As the old one is stopped, your proxy reaches the new one.
 3. Open the address. Enter the setup code, choose to bring back a backup, and give
    the file and its restore code.
 4. When all is well, delete the old stack and its volumes.

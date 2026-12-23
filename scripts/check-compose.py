@@ -7,8 +7,10 @@ tell Maple's helper to trust somebody else, or hold a key.
 
 import json
 import os
+import re
 import subprocess
 import sys
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 
 root = Path(__file__).parent.parent
@@ -18,6 +20,12 @@ HELPERS = {
     "director-vulkan": {"scene-director-vulkan", "scene-director-model"},
     "voices": {"voice-helper", "voice-helper-files"},
     "maple": {"maple-proxy"},
+}
+# The name that InnKeeper calls, who answers, and on which network.
+CALLED = {
+    "scene-director": (["scene-director", "scene-director-vulkan"], "director"),
+    "maple-proxy": (["maple-proxy"], "maple"),
+    "voice-helper": (["voice-helper"], "voices"),
 }
 SETTINGS = [
     "INNKEEPER_LISTEN", "INNKEEPER_PORT", "INNKEEPER_ADMIN_PORT", "INNKEEPER_BACKUPS",
@@ -45,6 +53,23 @@ def read(profiles=(), **settings):
 def ports(file):
     return [(one["host_ip"], one.get("published", ""), one["target"])
             for one in file["services"]["innkeeper"]["ports"]]
+
+
+def addresses(file):
+    """The names that InnKeeper knows without asking Docker, and where they lead."""
+    return dict(re.split("[=:]", one, maxsplit=1) for one in file["services"]["innkeeper"]["extra_hosts"])
+
+
+def check_names(file):
+    """Docker looks a name up in every network, also in the proxy's."""
+    known = addresses(file)
+    expect("fixed names", set(known), {"host.docker.internal", *CALLED})
+    for name, (answering, network) in CALLED.items():
+        for service in answering:
+            found = file["services"][service]["networks"][network]["ipv4_address"]
+            expect(f"the address of {service}", found, known[name])
+        if ip_address(known[name]) not in ip_network(ranges(file)[network]):
+            sys.exit(f"{name} at {known[name]} is outside the network {network}")
 
 
 def ranges(file):
@@ -78,6 +103,9 @@ for profiles in [(), *((name,) for name in HELPERS), tuple(HELPERS)]:
         if network.endswith(("-download", "-out")) and "innkeeper" in there:
             sys.exit(f"InnKeeper is on {network}")
 
+check_names(read(HELPERS))
+check_names(read(HELPERS, INNKEEPER_HELPER_RANGE="10.214"))
+
 # Empty is the same as not given, because the programs that run compose files hand on
 # empty settings too.
 for settings in [{}, dict.fromkeys(SETTINGS, "")]:
@@ -95,6 +123,12 @@ for settings in [{}, dict.fromkeys(SETTINGS, "")]:
         expect(f"{name} without a way out", closed["internal"], True)
         expect(f"{name} without this machine", closed["driver_opts"],
                {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"})
+
+# Nobody chose a port for /admin, so it opens to this machine only.
+expect("ports without one for /admin", ports(read(INNKEEPER_LISTEN="192.168.1.20")),
+       [("192.168.1.20", "8080", 8080), ("127.0.0.1", "", 8081)])
+expect("ports with one for /admin", ports(read(INNKEEPER_ADMIN_PORT="8091")),
+       [("127.0.0.1", "8080", 8080), ("127.0.0.1", "8091", 8081)])
 
 file = read(INNKEEPER_LISTEN="192.168.1.20", INNKEEPER_PORT="8090", INNKEEPER_ADMIN_PORT="8091",
             INNKEEPER_NETWORK="proxy", INNKEEPER_NETWORK_EXISTS="true",
