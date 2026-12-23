@@ -2,12 +2,13 @@
   import { tick } from "svelte";
   import Button from "./Button.svelte";
   import Fold from "./Fold.svelte";
+  import { differing } from "./settle";
 
   type Item = {
     id: string;
     ask: string;
-    /** The texts it is about. */
-    texts: readonly { label: string; text: string }[];
+    /** The texts it is about. With `before`, what that one does not say is marked. */
+    texts: readonly { label: string; text: string; before?: string }[];
     /** Such as "Make them one". */
     yes: string;
     /** Such as "They are two things". It is not asked again. */
@@ -43,7 +44,7 @@
     {#each items as { id, ask, texts, yes, no } (id)}
       <article aria-labelledby="{uid}-{id}">
         <h3 id="{uid}-{id}">{ask}</h3>
-        <div class="texts">{#each texts as { label, text }, place (place)}<p><small>{label}</small>{text}</p>{/each}</div>
+        <div class="texts">{#each texts as { label, text, before }, place (place)}<p><small>{label}</small>{#each differing(text, before ?? text) as run, at (at)}{#if run.only}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</p>{/each}</div>
         <div class="do">
           <Button small onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>
           <Button small onclick={() => settle(() => onanswer(id, false))}>{no}</Button>
@@ -93,6 +94,10 @@
     display: block;
     color: var(--mut);
     font-size: 14px;
+  }
+  mark {
+    background: var(--mark);
+    color: var(--onmark);
   }
   .do {
     display: flex;

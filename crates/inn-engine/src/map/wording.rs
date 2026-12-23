@@ -90,6 +90,10 @@ pub struct ReadLine {
     pub first: u32,
     pub steps: u32,
     pub problem: Option<LineProblem>,
+    /// Only for a hidden one: its steps if the name were free, with another name in its
+    /// place. Try them where the others are tried, or the AI could tell the two apart by
+    /// what cannot be done. Never save them.
+    pub tried: Vec<MapStep>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
@@ -210,6 +214,7 @@ pub fn read_steps<'a>(
     let mut book = Book::new(seen, map, names, floor);
     book.hidden.extend(hidden);
     book.ids = ids.to_vec();
+    book.text = key(text);
     let mut read = ReadSteps {
         steps: Vec::new(),
         lines: Vec::new(),
@@ -218,6 +223,7 @@ pub fn read_steps<'a>(
     let mut away: Vec<(String, String)> = Vec::new();
     let lines = text.lines().map(bare).filter(|line| !line.is_empty());
     for (at, line) in lines.enumerate() {
+        let mut tried = Vec::new();
         let steps = if at < LINES && line.chars().count() > LETTERS {
             Err(Unclear)
         } else if at < LINES {
@@ -251,6 +257,7 @@ pub fn read_steps<'a>(
                             .filter(|id| before.1.iter().all(|old| old.id.to_string() != *id));
                         let new = self::named(&items).into_iter().chain(floors);
                         away.extend(new.map(|one| (one, name.clone())));
+                        tried = steps;
                         Err(Hidden(name))
                     } else {
                         Ok(steps)
@@ -272,6 +279,7 @@ pub fn read_steps<'a>(
             first,
             steps: steps.len() as u32,
             problem,
+            tried,
         });
         read.steps.extend(steps);
     }
@@ -324,6 +332,8 @@ struct Book<'a> {
     hidden: HashSet<&'a MapPlace>,
     /// The name of one of them that the line would have used.
     met: RefCell<Option<String>>,
+    /// All lines, as [`key`] has them.
+    text: String,
     /// Where something new goes if the line does not say.
     now: Uuid,
     /// What was there before this draft.
@@ -355,6 +365,7 @@ impl<'a> Book<'a> {
             places: HashMap::new(),
             hidden: on_maps.filter(|place| !told.contains(place)).collect(),
             met: RefCell::default(),
+            text: String::new(),
             now,
             before: Vec::new(),
             ids: Vec::new(),
@@ -774,9 +785,9 @@ impl<'a> Book<'a> {
             let (step, now) = match &item {
                 MapItem::Place(MapPlace::Piece(_)) => return Err(OnItsPage(name)),
                 MapItem::Place(_) => {
-                    let now = self.loose(&new)?;
+                    let now = self.loose(&new);
                     let looks = MapLooks {
-                        name: Some(new.clone()),
+                        name: Some(self.unhidden(&new)),
                         ..MapLooks::default()
                     };
                     let step = MapStep::Look {
@@ -816,13 +827,35 @@ impl<'a> Book<'a> {
         Ok(())
     }
 
-    /// A new place of this name.
-    fn loose(&self, name: &str) -> Read<MapPlace> {
-        let place = MapPlace::loose(name);
-        if self.hidden.contains(&place) {
+    /// A new place of this name. For a hidden one it is another that nothing has, so that
+    /// all else goes on as if the name were free.
+    fn loose(&self, name: &str) -> MapPlace {
+        if self.hidden.contains(&MapPlace::loose(name)) {
             self.met.borrow_mut().get_or_insert(name.to_owned());
         }
-        Ok(place)
+        MapPlace::loose(&self.unhidden(name))
+    }
+
+    /// The name, or for that of a hidden place one of the same length that is neither
+    /// used nor in the lines.
+    fn unhidden(&self, name: &str) -> String {
+        let is_hidden = |name: &str| self.hidden.contains(&MapPlace::loose(name));
+        if !is_hidden(name) {
+            return name.to_owned();
+        }
+        let words: Vec<char> = line(name).chars().collect();
+        let mut others = (1..).map(|number: u32| {
+            let number = number.to_string();
+            let kept = words.len().saturating_sub(number.len());
+            words[..kept]
+                .iter()
+                .copied()
+                .chain(number.chars())
+                .collect()
+        });
+        let free =
+            |one: &String| !is_hidden(one) && !self.uses(one) && !self.text.contains(&key(one));
+        others.find(free).unwrap_or_default()
     }
 
     fn copy(&mut self, rest: &str) -> Read<Vec<MapStep>> {
@@ -1088,7 +1121,7 @@ impl<'a> Book<'a> {
                 let name = name.ok_or(Unclear)?;
                 let place = self.new_place(&name)?;
                 named(self, name.clone(), "", MapItem::Place(place.clone()));
-                let called = called(&place, &name);
+                let called = called(&place, &self.unhidden(&name));
                 steps.push(MapStep::Place { place, at, floor });
                 steps.extend(called);
             }
@@ -1124,7 +1157,7 @@ impl<'a> Book<'a> {
                     });
                 }
                 if let (Some(place), Some(name)) = (&place, &name) {
-                    steps.extend(called(place, name));
+                    steps.extend(called(place, &self.unhidden(name)));
                 }
                 // Green ground alone would be a meadow.
                 if ground == MapGround::Growth {
@@ -1545,7 +1578,7 @@ impl<'a> Book<'a> {
         match told {
             Some((place, _)) => Ok((*place).clone()),
             None if self.floor(name).is_some() => Err(Taken(name.to_owned())),
-            None => self.loose(name),
+            None => Ok(self.loose(name)),
         }
     }
 

@@ -172,6 +172,15 @@ test("without the server a card still comes in, and its picture is said to be mi
   await expect(page.getByText("No connection.")).toBeVisible();
 });
 
+test("all five parts of the collection fit on a small phone", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
+  await collection(page);
+  const parts = page.getByRole("group", { name: "What to show" });
+  await expect(parts.getByText("Kinds")).toBeInViewport({ ratio: 1 });
+  expect(await parts.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/collection-parts.png` });
+});
+
 test("150 characters and 1,000 entries of lore on a phone", async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: sizes.phone })).newPage();
   await collection(page, true);

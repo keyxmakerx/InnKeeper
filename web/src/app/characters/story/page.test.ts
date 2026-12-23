@@ -716,6 +716,29 @@ test("a deleted persona whose name is changed here keeps its limits", async () =
   again.close();
 });
 
+test("an unreadable version could be the person's word, so what is hidden stays said", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const list = data.list.bind(data);
+  const closed = { id: crypto.randomUUID(), collection: "own", parent: id, state: "damaged", content: undefined };
+  vi.spyOn(data, "list").mockImplementation(async (...all) => {
+    const items = await list(...all);
+    return (all[0] === "own" ? [...items, closed] : items) as never;
+  });
+  const page = await openPage(data, id);
+  expect(page.unsure).toBe(true);
+  const marta = page.cast[0]!.piece;
+  page.editPiece(marta.id, "a", { summary: "Hidden", sections: marta.sections.map((one) => ({ ...one, reader: "nobody" })) });
+  await page.flush();
+  await page.alsoOriginal(marta.id);
+  const said = (await list<OwnPiece>("own", id)).flatMap((one) => (one.state === "open" ? [one.content] : []));
+  expect(said).toHaveLength(1);
+  expect(said[0]).toMatchObject({ from: said[0]!.id, now: { piece: { summary: "" } } });
+  expect(JSON.stringify(said[0])).not.toContain('"reader":"everyone"');
+  expect(page.isOwn(marta.id)).toBe(false);
+  page.close();
+});
+
 test("somebody made here whom the Scribe changed can still be hidden", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);

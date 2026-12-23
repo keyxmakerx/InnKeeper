@@ -11,6 +11,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import { describeMap } from "./describe";
 import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
 import { partedRecords } from "./testing";
@@ -544,6 +545,19 @@ test("the name of a hidden place does not say that it is the same as an open one
   expect(placed()).toEqual(["Greywether Pass", "Silver Mine", "The Lantern Inn"]);
 });
 
+test("what somebody puts in a house stays there for a character who is in it", async () => {
+  const things = async (place: string) => {
+    const { page, placeOf } = await open("Nothing much.", { place });
+    page.makeMap(placeOf("The Lantern Inn")!);
+    page.addThing("container", "");
+    expect(page.ground.things).toHaveLength(1);
+    page.finish();
+    return page.ground.things.length;
+  };
+  expect(await things("The Lantern Inn")).toBe(1);
+  expect(await things("Greywether Pass")).toBe(0);
+});
+
 test("what shows beyond the persona's knowledge never gets to the assistant", async () => {
   const { records, story, other } = await partedRecords(false, 1);
   const last = records.at(-3)!;
@@ -569,4 +583,30 @@ test("what shows beyond the persona's knowledge never gets to the assistant", as
   expect(told).not.toContain(page.story.nameOf({ character: other }));
   expect(JSON.stringify(page.knows)).not.toMatch(/crypt/i);
   expect(page.unknown).toContain("loose:crypt");
+});
+
+test("what is told of a map leaves out all that is hidden, also while it shows", async () => {
+  const { page, placeOf } = await open();
+  const told = () => {
+    const { ground, nameOf } = page.toTell()!;
+    return describeMap(ground, page.floor, nameOf);
+  };
+  const before = told();
+  expect(before).toContain("The Lantern Inn");
+  expect(before).toContain("no writing");
+  page.showHidden = true;
+  await page.showEveryone(true);
+  expect(placeOf("Silver Mine")).toBeDefined();
+  // Painted for the mine, so it is as hidden.
+  const id = crypto.randomUUID();
+  const mine = placeOf("Silver Mine")!;
+  const area = { stroke: { points: [[600, 600], [900, 900]] as [number, number][], width: 300 } };
+  page.begin();
+  expect(
+    page.take([
+      { paint: { id, paint: { ground: "water", form: "", colour: "", wipe: false }, area, floor: page.floor, belongs: mine } },
+    ]),
+  ).toBe(true);
+  expect(page.ground.shapes).toHaveLength(1);
+  expect(told()).toBe(before);
 });

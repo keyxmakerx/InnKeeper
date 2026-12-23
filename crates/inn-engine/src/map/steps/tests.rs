@@ -612,6 +612,28 @@ fn taking_a_floor_off_brings_up_no_hidden_one() {
 }
 
 #[test]
+fn a_picture_lies_under_one_floor_and_a_copy_does_not_take_it() {
+    let mut page = Page::new(&["hall"]);
+    let under = |floor, picture| MapStep::Picture { floor, picture };
+    page.done(&[
+        under(Uuid::nil(), Some(id(7))),
+        MapStep::CopyFloor {
+            floor: Uuid::nil(),
+            id: id(50),
+        },
+    ]);
+    let pictures = |page: &Page| -> Vec<_> {
+        let floors = page.stored().floors.iter();
+        floors.map(|floor| floor.picture).collect()
+    };
+    assert_eq!(pictures(&page), [Some(id(7)), None]);
+    page.done(&[under(Uuid::nil(), None)]);
+    assert_eq!(pictures(&page), [None, None]);
+    let refused = page.change(&[under(id(99), Some(id(7)))]);
+    assert_eq!(refused, [(0, MapRefusal::Unknown)]);
+}
+
+#[test]
 fn ground_reaches_no_further_than_its_box() {
     let mut page = Page::new(&["hall"]);
     page.done(&[paint(

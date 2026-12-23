@@ -1,7 +1,8 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
-import { FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
+import { drawMaps, FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
+import type { Atlas } from "../../engine/types/Atlas";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
@@ -76,7 +77,7 @@ export class MapPage {
   private lookedAt = $state<string>();
 
   constructor(
-    private readonly data: Data,
+    readonly data: Data,
     id: string,
     /** A story that is open already. Whoever opened it closes it. */
     private readonly openStory?: { story: Story; memory: StoryMemory },
@@ -214,9 +215,14 @@ export class MapPage {
   nameOf(place: MapPlace): string {
     return this.called(place, this.places.get(place)?.name);
   }
+
   /** By the user's own name for it, or else the one that the engine gives. */
-  private called(place: MapPlace, given: string | undefined): string {
-    const own = this.maps.atlas.called.find((one) => one.place === place)?.name;
+  private called(
+    place: MapPlace,
+    given: string | undefined,
+    atlas: Pick<Atlas, "called"> = this.maps.atlas,
+  ): string {
+    const own = atlas.called.find((one) => one.place === place)?.name;
     const name = own ?? given;
     if (place.startsWith("piece:")) return name || "A place without a name";
     const small = place.slice("loose:".length);
@@ -323,6 +329,31 @@ export class MapPage {
   get isInside(): boolean {
     const { shapes, floors } = this.ground;
     return floors.length > 1 || shapes.some(({ ground }) => ground === "room");
+  }
+
+  /**
+   * The map that is looked at with only what the persona knows, also while hidden
+   * places or everyone shows. Whatever leaves the browser is made from this.
+   * Undefined if they do not know this map, or if that cannot be said now.
+   */
+  toTell(): { ground: Ground; nameOf: (place: MapPlace) => string } | undefined {
+    const { knows, maps, story, ground } = this;
+    // While a version of the story's own is missing, nobody can say what it hides.
+    if (story.unsure || !maps.settings) return undefined;
+    const names = new Map(knows.names.map(({ place, name }) => [place, name]));
+    const atlas = drawMaps(story.id, maps.settings.seed, maps.all, knows);
+    const told = atlas.maps.find(({ map }) => map === ground.map);
+    if (!told) return undefined;
+    const from = told.theme.from || this.guess;
+    return {
+      ground: { ...told, theme: { ...told.theme, from } },
+      nameOf: (place) => this.called(place, names.get(place), atlas),
+    };
+  }
+
+  /** The picture of the floor that is looked at. */
+  get under(): string | null {
+    return this.ground.floors.find(({ id }) => id === this.floor)?.picture ?? null;
   }
 
   nameOfMap(ground: Ground): string {
