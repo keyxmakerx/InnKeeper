@@ -1,9 +1,8 @@
 # InnKeeper architecture
 
-Status: draft 4, 2026-12-21. Adds the narrator beside a cast, pieces with
-sections and kinds the user can shape, importance, events, scenes and settings.
-Points marked **[default]** are recommendations the owner has not confirmed yet.
-Everything else is settled unless someone finds a reason it cannot work.
+Status: as built for 0.1.0, 2026-12-23. Points marked **[default]** are
+recommendations the owner has not confirmed. What to expect of it in everyday use is
+in [limits.md](limits.md).
 
 InnKeeper is a self-hosted, multi-user roleplay app: characters, group chats
 with several characters, a model per character or per roleplay, and an assistant
@@ -33,7 +32,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -80,20 +79,22 @@ still written in Rust, compiled to WebAssembly, and tested natively.
 ## 4. Repository layout
 
 ```
-crates/inn-protocol/    API types and nothing else. The contract between sides
+crates/inn-protocol/    Types and their limits. The contract between sides
 crates/inn-vault/       Password hashing, key derivation, record format
 crates/inn-providers/   AI request building and stream parsing. No network
 crates/inn-engine/      Cards, lorebooks, prompt assembly, group turns
 crates/inn-picture/     Checks and cleans pictures that will be published
 crates/inn-wasm/        Thin browser bindings over the crates above
 server/                 The Rust program
-  src/auth/  src/records/  src/relay/  src/admin/  src/mail/  migrations/
+  src/auth/  src/records/  src/relay/  src/admin/  src/mail/  src/library/
+  src/shares/  src/together/  migrations/
+voice/                  The optional program that reads aloud
 web/                    Vite project with two separate bundles
   src/app/              The user app, served at /
   src/admin/            The admin app, served at /admin
   src/ui/               Shared visual components and theme tokens
   src/protocol/         Generated from inn-protocol. Never edited by hand
-docs/                   This file, decisions, threat model, sign-off
+docs/                   This file, formats, the guide, sign-off
 ```
 
 `inn-vault`, `inn-engine`, `inn-providers` and `inn-picture` never do I/O. That
@@ -339,7 +340,7 @@ Anthropic, OpenAI, Google, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli
 AI, Infermatic, Lebrel, Hemmingway, and any port on `localhost`. The admin can add addresses with
 `INNKEEPER_EXTRA_AI_ORIGINS`. Each of those also counts for a socket, which
 ComfyUI needs. There is no relay for
-other services in version one, so users cannot make the server contact anything.
+other services, so users cannot make the server contact anything.
 
 Only the Google and Anthropic preflights were checked first hand, and
 Anthropic's needs its opt-in header,
@@ -362,6 +363,25 @@ On a Mac, Ollama can keep chats on disk for 24 hours unless
 llama.cpp keeps the text of earlier requests in its memory, 8 GB at most unless
 `--cache-ram` says otherwise. On the user's own computer that stays on, because
 it makes a change of speaker about four times quicker.
+
+### Which AI does what
+
+Five jobs can each have an AI of their own (`AiJob`): writing the story, directing the
+scene, the work in the background (memory, the Ledger, keeping lore up to date,
+shortening long texts), the assistant, and pictures. Voices have a page of their own
+("Reading aloud"). Whether lore still holds is asked of the scene director first, if the
+story has one that only chooses.
+
+- **What counts first** is what the story says, then the user's own choice, then what
+  the admin offers as a start. A story keeps its scene director from when it began.
+- **The admin's choice is only a beginning.** Users see where it comes from and can
+  change it. The admin does not see what they picked.
+- **A choice never gives a permission.** The story still asks before a service reads it.
+- **Nothing goes to another service by itself**, not even when one has no credit left.
+  Another one may not have the story's permission, and it may cost somebody money. The
+  screen says what happened and lets the user pick. Without a scene director the turn
+  order decides, and what the background work has not read waits.
+- All of it works without anything from the admin.
 
 ### Pictures by AI
 
@@ -1000,8 +1020,19 @@ with what they wear at its start. It stays with whoever wrote it: shares,
 published items and files of a single character leave it out, and the screens say
 so.
 
-Right after the first try: numbers such as health, where the AI says "10 less"
-and the app does the sum, and outfits with a name.
+The user can add numbers such as health, where the AI says "10 less" and the app does
+the sum, and outfits with a name, which are put on as a whole.
+
+### Bringing a chat in, and taking one out
+
+Both happen in the browser (`web/src/app/files`). Of a chat brought in the server gets
+only the locked records. It does see that a story with so many messages came at once.
+
+- **A SillyTavern chat** becomes a story of its own. It does not say who was present, so
+  everybody counts as having heard everything.
+- **A story as text** holds what one reads on the screen and nothing else: no memory, no
+  Ledger, no instructions. Out-of-character and hidden messages go only if ticked, and
+  of what is covered it says only that something is there.
 
 ### Playing several characters
 
@@ -1026,8 +1057,45 @@ keeps the persona who sent it.
   **[default]** for each person. If they do not fit, those closest to the last
   messages are sent, found by comparing words.
 
-In the first try the user plays one at a time and can change who. The former one
-leaves the scene.
+### The group splits up
+
+Some of the group can go somewhere else, with one persona or player or more, while the
+story goes on in both places. There is still one chain of messages. People who are
+together are a **group**, and who was present at a message says which one heard it.
+
+- **One function gives the story as one group sees it** (`as_group`, `story/apart.rs`),
+  and every AI that speaks, chooses or paints takes its result. Memory reads each place
+  by itself, and no lore is brought up to date before everybody has met. So nobody tells
+  one group what only the other knows. Once they meet, everything is there again.
+- **Going** takes everybody along unless somebody is taken off. Another player who was
+  taken along can press "Stay here" until something is written at the new place.
+- Two groups at the same place become one. Each still knows only what they heard.
+- The AI plays one group after the other, which costs more. The first split says so,
+  and the story has a switch against it.
+- What only the others heard is covered on the screen. That is for suspense and is no
+  lock.
+
+### Limits and secret wishes
+
+A persona has a page, "Likes and limits", with two halves that never mix
+(`story/wishes.rs`).
+
+- **Limits** are what must not happen, and what the player would rather not have. Every
+  AI that writes for the story is told them openly, in every request. The page says that
+  this is a strong instruction and no guarantee.
+- **A secret wish** has hints from faint to plain. An AI that writes gets one hint, for
+  one reply, without a reason, and never the wish itself. The player writes the hints,
+  or lets an AI draft them, and that one reads the wish once.
+- **The scene director**, if the story has one, is asked whether the moment is calm,
+  without the hint, and later what became of a hint. For that it reads the hint that was
+  given, never the wish (`story/wondering.rs`).
+- What became of a hint is stored with the message, so going back undoes it. A wish that
+  the story turns away twice is dropped there.
+- Neither ever leaves in a share, a published item, an exported character or a story
+  saved as text. In a story with several people no wish has any effect, and the limits
+  of a guest do not travel: the page says to tell the host.
+- The server does not learn that somebody has any. They are part of the persona's
+  record.
 
 ### Out of character
 
@@ -1102,6 +1170,11 @@ original and every other story as they were.
   the person has said to go on without it. It is never shared or published so.
 - **A reply that is written again** and what is told beside it (the Ledger, the
   memory) take every name and piece from that moment, not from the newest one.
+- **When the story has moved past some lore,** the memory's own sentence is added below
+  it: "Since then: ...". No AI writes that text. The line counts only while its memory is
+  there and everybody in the story knows it, or else it is left out for every AI, page
+  and share. Only the small model that was measured may add it by itself. With any other
+  it waits for a yes, and that yes tells everybody the memory.
 - **What an AI did** stays in a list, with what stood there before. Each version is
   `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
   counts. A person's change stands above an AI's as a version of its own.
@@ -1163,7 +1236,11 @@ of a place is a map of its own, with rooms and floors.
   messages, so rewinding undoes it. Only the usual place of somebody, where they go
   after a while with nothing else to do, is stored. The engine's `story_map` is
   the one place that decides what a persona knows of the others.
-  The map in three dimensions and a picture under it are not built yet.
+- **Three looks** come from the same map: flat, painted with a picture under it, and in
+  three dimensions, plain or with more detail. A picture service hears only what the
+  assistant would be told of the map.
+- **A map can go to another story of one's own, or to the library** (section 13). Both
+  begin from the same readable copy, for which the user picks every place (`map/public.rs`).
 
 ### Several people in one story
 
@@ -1200,7 +1277,9 @@ joins by a link that works once and plays a persona of their own.
   That is for suspense and is no lock, because everybody has the key.
 - **The map.** The host's browser works out what goes: only places that somebody's
   persona has heard of, of a hidden one the name alone, and never the host's own
-  signs, notes or pictures under a map, or where somebody usually is. Each
+  signs, notes or pictures under a map, or where somebody usually is. What a player
+  writes opens no hidden place. The host, a
+  character or the narrator has to have written there. Each
   player's browser then shows what their own persona knows, by the same
   `story_map` as in any other story. Where everybody is goes along only while the
   host has "Show everyone" on. Whoever comes in "from here on" gets no place that
@@ -1297,9 +1376,9 @@ A roleplay may hold 100 or more characters, and a library many more.
 
 ## 12. Automatic memory
 
-Memory is part of the first version. It runs in the browser while the app is
-open. It uses the roleplay's own model unless the user picks another for
-background work, and the screen says which one.
+Memory runs in the browser while the app is open. It uses the roleplay's own
+model unless the user picks another for background work, and the screen says
+which one.
 
 - Every 30 messages by default, or when the conversation outgrows the budget,
   the engine writes a request asking for a scene summary and for changes to
@@ -1390,7 +1469,7 @@ The engine writes the request and reads the answer. It never calls a model.
 
 ## 13. Public library
 
-Users can publish characters, scenes and lorebooks for others on
+Users can publish characters, scenes, lorebooks and maps for others on
 the same server to browse and copy. Subscribing to a creator comes later, and
 the data is shaped for it now.
 
@@ -1413,6 +1492,9 @@ private content in every way:
 - Pictures are redrawn in the browser so that only pixels remain. The server
   accepts only PNG, JPEG and WebP within set dimensions, and refuses files that
   carry any other data. It serves them with a fixed type.
+- **Of a map** goes only what the user picked: maps, places, the ways between them and
+  their texts. What only the story named begins unpicked, and a hidden place goes as a
+  spoiler. Who is where, the user's own signs and a picture under a map never go.
 - Creators publish under a pen name. Other users never see the account behind
   it. The admin can.
 - The published copy does not carry the id of the private record. The link
@@ -1627,7 +1709,6 @@ same assistant with the open card in view.
 |---|---|
 | The points marked **[default]** | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
-| The first ready-made image, so that nobody has to build it | The owner |
 
 Left out on purpose: replies while the user is away, credits, subscriptions paid
 for with money, and leaderboards.

@@ -1,6 +1,6 @@
 use inn_protocol::{
     MapBrush, MapCalled, MapFloor, MapLaid, MapMade, MapMarker, MapMix, MapOwnThing, MapSown,
-    MapStairs, MapThing, MapThingKind, MapWay, Private, TogetherPlace,
+    MapStairs, MapThing, MapThingKind, MapWay, MapWithin, Private, Speaker, TogetherPlace,
 };
 
 use super::*;
@@ -331,6 +331,96 @@ fn a_hidden_place_goes_along_by_name_and_then_with_all_that_belongs_to_it() {
     );
 }
 
+/// What the players have after Tom, whom one of them plays, has written the last of
+/// these. The others were written by a character or the narrator.
+fn after_tom(host: &MapQuestion) -> (SharedMaps, Vec<Whereabouts>) {
+    let mut host = host.clone();
+    host.settings.everyone = true;
+    let host = host.hosted();
+    let sent = MapSent {
+        players: vec![TOM, ILSE],
+        ..everything(&host, &[TOM, ILSE])
+    };
+    (host.shared(&sent, SHARED), host.whereabouts(&sent))
+}
+
+#[test]
+fn what_a_player_writes_opens_no_hidden_place() {
+    let mut host = full();
+    host.say("Harbour", &[TOM, ILSE, MARA], "Rain.");
+    let (before, _) = after_tom(&host);
+    for (stamp, said) in [
+        ("", "Is there a QUILL Den?"),
+        ("The QUILL Den", "I go to the QUILL Den."),
+        ("", "Dark in here."),
+    ] {
+        let tom = host.say(stamp, &[TOM, ILSE], said);
+        tom.from = Speaker::Persona(TOM);
+        heads(tom, ILSE, Some("The QUILL Den"), false);
+        let (given, told) = after_tom(&host);
+        assert_eq!(text(&given), text(&before));
+        assert!(told.iter().all(|one| one.to.is_none()));
+        // The host's own map shows it as ever.
+        assert!(host.view().places.iter().any(|one| one.id == on(DEN)));
+    }
+    let (_, told) = after_tom(&host);
+    assert!(
+        told.iter()
+            .any(|one| one.who == new(TOM) && one.at.is_none())
+    );
+
+    // Somebody of the host's says the name.
+    let mut named = host.clone();
+    named.say("Harbour", &[TOM], "They speak of the QUILL Den.");
+    let tom = named.say("The QUILL Den", &[TOM], "I go to the QUILL Den.");
+    tom.from = Speaker::Persona(TOM);
+    let (given, told) = after_tom(&named);
+    let den = given.places.iter().find(|one| one.of == id(DEN)).unwrap();
+    assert!(den.place.hidden && den.place.sections.is_empty() && den.place.picture.is_none());
+    let den = MapPlace::Piece(new(id(DEN)));
+    assert!(told.iter().any(|one| one.at.as_ref() == Some(&den)));
+
+    // The narrator answers there.
+    host.say("", &[TOM, ILSE], "Dark.");
+    let (given, _) = after_tom(&host);
+    let den = given.places.iter().find(|one| one.of == id(DEN)).unwrap();
+    assert_eq!(den.place.sections.len(), 1);
+    assert_eq!(den.place.picture, Some(new(id(900))));
+}
+
+#[test]
+fn what_a_player_writes_opens_nothing_that_lies_inside_a_hidden_place() {
+    let mut host = full();
+    for piece in &mut host.pieces {
+        piece.spoiler = piece.id == id(INN);
+    }
+    host.maps[1].within = vec![MapWithin {
+        place: on(MARKET),
+        inside: loose("common room"),
+    }];
+    host.say("Harbour", &[TOM, ILSE], "Rain.");
+    let (before, _) = after_tom(&host);
+    for place in ["Common room", "The QUILL Den", "Market"] {
+        let mut host = host.clone();
+        let tom = host.say(place, &[TOM, ILSE], &format!("I go to the {place}."));
+        tom.from = Speaker::Persona(TOM);
+        let (given, told) = after_tom(&host);
+        assert_eq!(text(&given), text(&before), "{place}");
+        assert!(
+            told.iter()
+                .all(|one| one.at.is_none() || one.who != new(TOM))
+        );
+        host.say("", &[TOM, ILSE], "Dark.");
+        assert_ne!(text(&after_tom(&host).0), text(&before), "{place}");
+    }
+    // Once the story has gone into the inn, it is a place as any other.
+    host.say("The Inn", &[TOM, ILSE], "Warm.");
+    let tom = host.say("Market", &[TOM, ILSE], "I go on.");
+    tom.from = Speaker::Persona(TOM);
+    let (given, _) = after_tom(&host);
+    assert_eq!(names(&given), ["Harbour", "Market", "The Inn"]);
+}
+
 #[test]
 fn a_player_sees_each_place_where_the_host_does() {
     let mut host = question();
@@ -509,12 +599,29 @@ fn a_story_that_hides_its_stamps_names_no_place_by_them() {
     host.say("QUILL chapel", &[TOM], "Rain at the Harbour.");
     let host = host.hosted();
     let sent = MapSent {
+        user: "Sam".to_owned().into(),
         stamps: false,
         ..everything(&host, &[TOM])
     };
     let given = host.shared(&sent, SHARED);
     assert_eq!(names(&given), ["Harbour"]);
     assert!(!text(&given).to_uppercase().contains("QUILL"));
+}
+
+#[test]
+fn names_are_filled_in_the_texts_of_a_place() {
+    let mut host = question();
+    for piece in &mut host.pieces {
+        piece.summary = "{{user}} likes {{char}}.{{// QUILL}}".to_owned().into();
+        piece.sections[0].text = "{{user}} sleeps here.{{// QUILL}}".to_owned().into();
+    }
+    host.say("Harbour", &[TOM], "Rain.");
+    let given = host.hosted().to_players(&[TOM]);
+    let [SharedPlace { place, .. }] = &given.places[..] else {
+        panic!()
+    };
+    assert_eq!(place.summary.expose(), "Sam likes Harbour.");
+    assert_eq!(place.sections[0].text.expose(), "Sam sleeps here.");
 }
 
 #[test]

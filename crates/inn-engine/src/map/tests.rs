@@ -554,7 +554,9 @@ fn ids(host: &MapQuestion) -> impl Iterator<Item = Uuid> + use<> {
 
 fn everything(host: &MapQuestion, personas: &[Uuid]) -> MapSent {
     MapSent {
+        user: "Sam".to_owned().into(),
         personas: personas.to_vec(),
+        players: Vec::new(),
         stamps: true,
         messages: host.messages.iter().map(|one| one.id).collect(),
         unseen: Vec::new(),

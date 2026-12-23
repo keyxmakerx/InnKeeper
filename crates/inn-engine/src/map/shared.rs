@@ -6,6 +6,10 @@
 //! persona knows, as the host's does. So a player's device can hold what another
 //! persona has seen, like the covered messages, and never what only the host knows.
 //!
+//! A hidden place opens for them when the story goes there, which means that the host, a
+//! character or the narrator has written a message in it. What the players write
+//! themselves opens nothing.
+//!
 //! Something of a map goes along only if it shows on the drawing for one of the
 //! personas. As in `story/together.rs`, the types are taken apart field by field, all
 //! ids are new, and what has no new id stays behind.
@@ -20,8 +24,9 @@ use inn_protocol::{
 };
 
 use super::*;
+use crate::Macros;
 use crate::ledger::{open_notes, open_starts};
-use crate::story::{new_piece, open_sections, shown_section};
+use crate::story::{filled, new_piece, open_sections, shown_section};
 
 /// What the players get of the maps.
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
@@ -155,6 +160,7 @@ impl MapQuestion {
         let ledger = self.sent_ledger(sent);
         let sources = Sources {
             memories: &[],
+            players: &sent.players,
             ..self.sources()
         };
         let readers = sent.personas.iter().copied().map(LedgerReader::Character);
@@ -162,7 +168,7 @@ impl MapQuestion {
             .map(|reader| Chart::new(&ledger, &sources, reader))
             .collect();
         let settled = self.settled(&charts);
-        let known = Known::new(self, &charts, &settled);
+        let known = Known::new(self, &charts, &settled, &sent.user);
         let maps = settled.iter().filter_map(|map| known.map(map, story));
         // With all spots written out, one that was full can have become too large.
         let maps = maps.filter(|map| check_shared_map(map).is_ok());
@@ -239,10 +245,16 @@ struct Known<'a> {
     /// The host's own map says so, before the spots are written out: a place without a
     /// spot opens no floor on which all else is hidden.
     unnamed: Vec<HashSet<(Uuid, Uuid)>>,
+    user: &'a Private<String>,
 }
 
 impl<'a> Known<'a> {
-    fn new(question: &'a MapQuestion, charts: &'a [Chart<'a>], maps: &[StoryMap]) -> Self {
+    fn new(
+        question: &'a MapQuestion,
+        charts: &'a [Chart<'a>],
+        maps: &[StoryMap],
+        user: &'a Private<String>,
+    ) -> Self {
         let is_heard = |found: &Found| found.known >= MapKnown::Named;
         let places = charts.iter().flat_map(|chart| &chart.places.found);
         let places = places.filter(|found| is_heard(found));
@@ -277,6 +289,7 @@ impl<'a> Known<'a> {
             places: places.collect(),
             atlases,
             unnamed,
+            user,
         }
     }
 
@@ -676,6 +689,13 @@ impl<'a> Known<'a> {
         let mut links: Vec<Uuid> = linked.filter_map(|to| self.id(*to)).collect();
         links.sort_unstable();
         links.dedup();
+        // As on the host's own map, but for whose name it is.
+        let macros = Macros {
+            char: seen(&piece.name).expose().clone(),
+            user: seen(self.user).expose().clone(),
+            turn_seed: 0,
+            chat_seed: 0,
+        };
         Some(SharedPlace {
             of: piece.id,
             place: TogetherPlace {
@@ -684,10 +704,10 @@ impl<'a> Known<'a> {
                 hidden: piece.spoiler,
                 summary: match piece.spoiler {
                     true => Private::default(),
-                    false => seen(&piece.summary),
+                    false => filled(&macros, &piece.summary, STORY_LIMITS.summary),
                 },
                 sections: match is_open {
-                    true => open_sections(&piece.sections),
+                    true => open_sections(&piece.sections, &macros),
                     false => Vec::new(),
                 },
                 picture: piece.picture.filter(|_| is_open).and_then(|id| self.id(id)),

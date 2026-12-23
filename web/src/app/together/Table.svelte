@@ -466,10 +466,12 @@
           tools={spoken}
         />
       {:else}
-        {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
-        <StoryNote text="Nothing has been said yet. Write the first line, or wait for the others." />
-        {@render notes(null)}
-        {@render after()}
+        <div class="begins">
+          {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
+          <StoryNote text="Nothing has been said yet. Write the first line, or wait for the others." />
+          {@render notes(null)}
+          {@render after()}
+        </div>
       {/if}
     </Stage>
   {:else if story.state !== "closed"}
@@ -566,6 +568,9 @@
     margin-top: 14px;
   }
   @media (max-width: 640px) {
+    .begins {
+      padding: 0 16px;
+    }
     .cover {
       width: auto;
       margin: 0 8px;
