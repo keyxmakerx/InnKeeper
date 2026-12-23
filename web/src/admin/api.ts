@@ -48,6 +48,7 @@ import type { StopUser } from "../protocol/StopUser";
 import type { TakeItemDown } from "../protocol/TakeItemDown";
 import type { UserInfo } from "../protocol/UserInfo";
 import type { WorkflowParts } from "../protocol/WorkflowParts";
+import { AGREED } from "../ui/Terms.svelte";
 import { makePasskey, usePasskey } from "./passkey";
 
 /** `offline` means that no answer came. */
@@ -219,6 +220,8 @@ export const addPasskey = async () =>
   send<PasskeyAdded>("auth/passkeys/add/finish", await makePasskey(await ask("passkeys/add")));
 export const removePasskey = (id: string) => tell("auth/passkeys/remove", { id });
 export const signOut = () => tell("auth/sign-out");
+/** Of age, and yes to the terms. */
+export const agree = () => tell("auth/terms", AGREED);
 export const account = () => read<AdminAccount>("auth/session");
 export const noticesRead = (upTo: number) => tell("auth/notices/read", { up_to: upTo });
 

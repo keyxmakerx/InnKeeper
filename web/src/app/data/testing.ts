@@ -128,7 +128,7 @@ export class TestServer {
     const body: SignUp = {
       invite: readFileSync(file, "utf8"),
       email,
-      adult: true,
+      agreement: { adult: true, terms: 1 },
       password: newPassword,
       passkey: null,
       keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),

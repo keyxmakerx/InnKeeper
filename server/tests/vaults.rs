@@ -3,7 +3,7 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{Browser, Inn, blob, inn, key, sign_up_body};
+use common::{Browser, Inn, agreement, blob, inn, key, sign_up_body};
 use innkeeper_server::auth::{
     invites,
     vaults::{self, Vault},
@@ -439,4 +439,85 @@ async fn without_the_vault_s_key_a_session_gets_nothing_of_its_person() {
         assert_eq!(third.get(read[0]).await, refused, "{gone}");
         assert_eq!(third.post(SHOW, show(vault, 9)).await, refused, "{gone}");
     }
+}
+
+#[tokio::test]
+async fn who_has_not_agreed_to_the_terms_gets_nothing_until_they_do() {
+    let inn = inn(false).await;
+    let (mut wren, vault) = guest(&inn, "wren@inn.example").await;
+    let mut other = elsewhere(&inn, "wren@inn.example").await;
+    let needed = json!({ "code": "terms_needed" });
+    assert_eq!(wren.get(SESSION).await.1["agreed"], true);
+
+    // As somebody from before there were terms, and for an older version of them.
+    for before in [
+        "DELETE FROM agreements",
+        "INSERT INTO agreements SELECT id, NULL, 0, 0 FROM users",
+    ] {
+        sqlx::query(before).execute(&inn.db).await.unwrap();
+        assert_eq!(wren.get(SESSION).await.1["agreed"], false);
+        let mut seen = 0;
+        for (method, path) in common::routes::below("/api", &common::routes::code()) {
+            let route = format!("{method} {path}");
+            if path.starts_with("/api/auth/") || OPEN.contains(&route.as_str()) {
+                continue;
+            }
+            let (status, answer) = match method.as_str() {
+                "GET" => wren.get(&path).await,
+                "POST" => wren.post(&path, json!({})).await,
+                "PUT" => wren.put(&path, json!({})).await,
+                _ => panic!("teach this test to send {method}"),
+            };
+            if ![404, 405].contains(&status) {
+                assert_eq!((status, &answer), (403, &needed), "{route}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "only {seen} routes were tried");
+    }
+
+    const TERMS: &str = "/api/auth/terms";
+    const CHANGES: &str = "/api/records/changes";
+    for (field, bad) in [("adult", json!(false)), ("terms", json!(0))] {
+        let mut body = agreement();
+        body[field] = bad;
+        assert_eq!(wren.post(TERMS, body).await, (403, needed.clone()));
+    }
+    // Somebody with only the password cannot say yes for the owner.
+    let unproven = json!({ "code": "vault_unproven" });
+    assert_eq!(other.post(TERMS, agreement()).await, (403, unproven));
+    assert_eq!(wren.get(CHANGES).await.0, 403);
+    // Twice, as with a double click.
+    for _ in 0..2 {
+        assert_eq!(wren.post(TERMS, agreement()).await.0, 204);
+    }
+    assert_eq!(wren.get(CHANGES).await.0, 200);
+    let kept: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT version, agreed_at > 0 FROM agreements WHERE user_id IS NOT NULL")
+            .fetch_all(&inn.db)
+            .await
+            .unwrap();
+    assert_eq!(kept, [(1, true)]);
+    // It is the person's, so it counts wherever they open their stories.
+    assert_eq!(other.post(SHOW, show(vault, 9)).await.0, 204);
+    assert_eq!(other.get(CHANGES).await.0, 200);
+}
+
+#[tokio::test]
+async fn an_account_can_be_deleted_without_agreeing_to_the_terms() {
+    let inn = inn(false).await;
+    let (mut wren, _) = guest(&inn, "wren@inn.example").await;
+    let delete = "/api/auth/account/delete";
+    sqlx::query("DELETE FROM agreements")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(wren.post(delete, json!({})).await.0, 204);
+    let (mut ilse, _) = guest(&inn, "ilse@inn.example").await;
+    assert_eq!(ilse.post(delete, json!({})).await.0, 204);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agreements")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

@@ -344,6 +344,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "admin_passkeys",
         "admin_words",
         "admins",
+        "agreements",
         "authenticators",
         "backup_codes",
         "backup_settings",

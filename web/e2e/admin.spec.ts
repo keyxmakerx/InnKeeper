@@ -6,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { ServiceInfo } from "../src/protocol/ServiceInfo";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
 import { DESK_PASSWORD as PASSWORD, fillAccount, setUp, setupLink } from "./account/desk";
-import { pretendManager } from "./account/people";
+import { agree, pretendManager } from "./account/people";
 import { sealShare, shareFinder } from "../src/app/vault/share";
 import * as guests from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -65,6 +65,8 @@ test("a new server leads to its setup, once", async ({ page }) => {
   await expect(page.getByText("That is not the code")).toBeVisible();
   await code.fill("seven brass kettles");
   await page.getByRole("button", { name: "Begin" }).click();
+  await looks("terms");
+  await agree(page, "Next");
   await expect(heading(page, "Make your admin account")).toBeFocused();
   await looks("account");
   await page.getByRole("button", { name: "Bring back a backup" }).click();
@@ -593,7 +595,7 @@ async function join(page: Page) {
   const data = {
     invite: link.split("#")[1],
     email,
-    adult: true,
+    agreement: { adult: true, terms: 1 },
     password: { kdf: 1, salt: bytes(7, 16), proof },
     keys: [key("password"), key("recovery")],
     vault_proof: bytes(9, 32),
@@ -1125,6 +1127,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         }
       };
       await page.goto(setupLink());
+      await look("Before you begin", "terms");
+      await agree(page, "Next");
       await look("Make your admin account", "set-up");
       await setUp(page);
       await look("People", "people");

@@ -6,6 +6,7 @@
   import TopFrame from "../ui/TopFrame.svelte";
   import DeskPages from "./DeskPages.svelte";
   import { desk } from "./desk.svelte";
+  import AgreeFirst from "./door/AgreeFirst.svelte";
   import SetUp from "./door/SetUp.svelte";
   import SignIn from "./door/SignIn.svelte";
   import Ready from "./setup/Ready.svelte";
@@ -39,6 +40,8 @@
   {#key setup}
     <SetUp code={setup} done={(account) => made(account, location.pathname)} />
   {/key}
+{:else if desk.place.at === "desk" && !desk.place.account.agreed}
+  <AgreeFirst account={desk.place.account} />
 {:else if desk.place.at === "desk" && hash === "#ready"}
   <Ready />
 {:else if desk.place.at === "desk"}

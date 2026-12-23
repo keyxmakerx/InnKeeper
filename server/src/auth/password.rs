@@ -26,6 +26,7 @@ use super::{
     limits, links, notices, now, passkeys,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
+    terms::{self, By},
     ticket::Purpose,
     token, vaults,
 };
@@ -66,9 +67,7 @@ pub async fn sign_up(
     Input(input): Input<SignUp>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
-    if !input.adult {
-        return Err(ApiError(ErrorCode::BadRequest));
-    }
+    terms::check(input.agreement)?;
     let ways = keys::Ways {
         password: input.password.is_some(),
         passkey: input.passkey.is_some(),
@@ -114,6 +113,7 @@ pub async fn sign_up(
         return Err(ApiError(ErrorCode::Conflict));
     }
     attempt.commit().await?;
+    terms::note(&mut db, By::User(user)).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;
     }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{ConfirmPasskey, Notice, Private};
+use crate::{Agreement, ConfirmPasskey, Notice, Private};
 
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -80,8 +80,7 @@ pub struct SignUp {
     pub invite: Private<String>,
     #[ts(as = "String")]
     pub email: Private<String>,
-    /// The person confirmed they are 18 or older. Must be true.
-    pub adult: bool,
+    pub agreement: Agreement,
     /// A password, a passkey or both.
     pub password: Option<NewPassword>,
     /// The answer to the question from `passkey/join/made`.
@@ -122,6 +121,9 @@ pub struct Account {
     pub email_reset: bool,
     /// This server can send email. Without that no reset arrives.
     pub sends_email: bool,
+    /// They have said yes to the terms as they are now. Until then the server gives
+    /// them nothing of what they keep here.
+    pub agreed: bool,
     /// The vault key that new records use.
     pub vault: Uuid,
     /// There is a password. Without one, a passkey confirms changes.

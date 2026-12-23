@@ -8,6 +8,7 @@ import { NoPasskey } from "./passkey";
 const FAILURES: Partial<Record<FailureCode, string>> = {
   offline: "The server did not answer. Check your connection and try again.",
   unauthorized: "You were signed out. Sign in again.",
+  terms_needed: "The terms have changed. Reload this page to read them.",
   not_found: "That is no longer there. Someone may have changed it a moment ago.",
 };
 

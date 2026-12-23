@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join as path, resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
+  agree,
   button,
   fillDetails,
   finish,
@@ -113,6 +114,7 @@ async function device(browser: Browser, viewport?: { width: number; height: numb
 /** Makes the account, and gives back its recovery code. */
 async function joinWith(page: Page, link: string, email: string): Promise<string> {
   await page.goto(link);
+  await agree(page);
   await fillDetails(page, email);
   const code = await shownCode(page);
   await finish(page);
@@ -171,6 +173,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await keeper.goto(INN);
     await keeper.getByLabel("Setup code").fill(SETUP_CODE);
     await button(keeper, "Begin").click();
+    await agree(keeper, "Next");
     await keeper.getByLabel("Email").fill("keeper@desk.example");
     await keeper.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await button(keeper, "Next").click();

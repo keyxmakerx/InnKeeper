@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  agree as agreeToTerms,
   button,
   finish,
   heading,
@@ -492,10 +493,10 @@ test("a stranger signs up without the shared AI, until an admin makes them a mem
   await button(page, "Send me a link").click();
   await expect(heading(page, "Look in your mailbox")).toBeVisible();
   await page.goto(await post.link(email, "join"));
+  await agreeToTerms(page);
   await expect(page.getByLabel("Email")).toHaveValue(email);
   await expect(page.getByLabel("Email")).not.toBeEditable();
   await password(page).fill(PASSWORD);
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: your recovery code").click();
   await finish(page);
   await inside(page);

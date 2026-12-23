@@ -3,6 +3,7 @@
   import Button from "../../ui/Button.svelte";
   import { noteActivity } from "../vault";
   import { here, lookAgain, start } from "./account.svelte";
+  import AgreeFirst from "./AgreeFirst.svelte";
   import ChangedVault from "./ChangedVault.svelte";
   import Doorstep, { hasEntered } from "./Doorstep.svelte";
   import ConfirmEmail from "./ConfirmEmail.svelte";
@@ -79,6 +80,8 @@
   {/key}
 {:else if confirming !== undefined && place.at !== "out" && place.at !== "failed"}
   {#key confirming}<ConfirmEmail token={confirming} onleave={leaveConfirming} />{/key}
+{:else if place.at === "open" && !place.account.agreed}
+  <AgreeFirst account={place.account} />
 {:else if place.at === "open"}
   {@render children()}
 {:else if place.at === "failed"}

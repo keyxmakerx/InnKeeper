@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { totp } from "./people";
+import { agree, totp } from "./people";
 
 // The admin's side, set up the way an owner does it.
 
@@ -24,6 +24,7 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { name, 
 
 /** The two steps of a new admin account. Returns the authenticator secret. */
 export async function fillAccount(page: Page, email: string) {
+  await agree(page, "Next");
   await expect(heading(page, "Make your admin account")).toBeVisible();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(DESK_PASSWORD);

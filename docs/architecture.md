@@ -604,8 +604,15 @@ in seven ways:
 
 ## 10. Adults only
 
-InnKeeper supports explicit roleplay between adults. Sign-up requires confirming
-18 or over. The default prompts and the character assistant treat characters in
+InnKeeper supports explicit roleplay between adults. Whoever joins, and every
+admin, first reads one page of terms and ticks two boxes: 18 or over and of age
+where they live, and agreed. Nobody is asked for a date of birth, a picture or a
+document. The server keeps the version and the time of the yes in `agreements`,
+and nothing else. It insists on it: without a yes to the terms as they are now,
+`Unlocked` and every admin route outside `/admin/api/auth` answer
+`terms_needed`. Signing out and deleting the account still work. The text is in
+`web/src/ui/Terms.svelte`. When it changes in a way that matters, `TERMS` in
+`crates/inn-protocol/src/terms.rs` goes up and everybody is asked once more. The default prompts and the character assistant treat characters in
 sexual scenes as adults and decline sexual content involving minors. Global
 models carry an admin-set "explicit content allowed" flag, because some
 providers forbid it and may close the admin's account. The app shows that beside

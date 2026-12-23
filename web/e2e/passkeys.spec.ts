@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  agree,
   button,
   heading,
   inside,
@@ -203,9 +204,9 @@ test("closing the browser's question changes nothing", async ({ page }) => {
 
 async function joinWithPasskey(page: Page, email = someone()) {
   await page.goto(invite());
+  await agree(page);
   await page.getByLabel("Email").fill(email);
   await page.getByRole("radio", { name: "A passkey" }).check();
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: make a passkey").click();
   await button(page, "Use my passkey").click();
   return email;
@@ -320,6 +321,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
         }
       };
       await page.goto(invite());
+      await agree(page);
       await page.getByRole("radio", { name: "A passkey" }).check();
       await check("join-passkey");
       await join(page);

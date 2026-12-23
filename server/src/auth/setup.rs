@@ -32,7 +32,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::{
     Auth, admin,
     limits::{self, Limits, Who},
-    now, token, totp,
+    now, terms, token, totp,
 };
 use crate::{
     AppState, Routers, api_not_found, config::Config, error::ApiError, finish, health,
@@ -400,6 +400,7 @@ async fn account_finish(
     who: SettingUp,
     Input(input): Input<FirstAdmin>,
 ) -> Result<Response, ApiError> {
+    terms::check(input.agreement)?;
     let secret = setup
         .begun(&who.token, &who.origin, |begun| begun.totp)?
         .ok_or(ApiError(ErrorCode::NotFound))?;
