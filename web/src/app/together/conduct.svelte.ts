@@ -102,7 +102,8 @@ export class Conductor {
     const [next] = store.arrived;
     if (next === undefined) return;
     const { saved } = story;
-    const message = story.find(next.id);
+    // It can be here a moment before the story ends with it.
+    const message = story.branch.find(({ id }) => id === next.id);
     if (!message || !saved) {
       if (await store.forget(next.id)) this.count++;
       return;

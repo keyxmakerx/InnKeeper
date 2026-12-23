@@ -54,6 +54,8 @@ const AT_ONCE = 100;
 const MOST_TEXT = 1_500_000;
 /** Others may write while the host's browser does. */
 const ROUNDS = 10;
+/** A portrait that did not arrive is asked for again after this. */
+const BRING_AGAIN_MS = 60_000;
 
 export interface Unanswered {
   service: ServiceRef;
@@ -153,6 +155,11 @@ export class HostStore implements StoryStore {
   private readonly draw: Draw;
   /** Portraits that somebody brought and that are none. */
   private readonly notTaken = new Set<string>();
+  /** Those that are here and not saved yet, by their hashes. */
+  private readonly brought = new Map<string, Uint8Array>();
+  /** Those that are on their way, or are asked for again later. */
+  private readonly bringing = new Set<string>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   /** Pictures that no record names once what is under way has been written. */
   private unnamed: string[] = [];
   /** The newest messages that only the host has: a scene that nobody of the others knows
@@ -181,6 +188,7 @@ export class HostStore implements StoryStore {
     this.closed = true;
     for (const stop of this.unsubscribe) stop();
     this.listeners.clear();
+    for (const timer of this.timers) clearTimeout(timer);
     this.maps.close();
     this.tree = new Tree();
   }
@@ -253,11 +261,14 @@ export class HostStore implements StoryStore {
     this.arrived = this.arrived.slice(1);
   }
 
-  /** Nobody can follow what was deleted before its turn came. What is still being saved
-   * stays. True if it is gone. */
+  /** Nobody can follow what was deleted before its turn came, or belongs to another
+   * version of the story by now. What the screen only has not shown yet stays. True if
+   * it is gone. */
   forget(id: string): Promise<boolean> {
     return this.inTurn(async () => {
-      if (await this.data.get(id)) return false;
+      const story = await this.story();
+      await this.load();
+      if (this.tree.branch(story?.newest ?? null).messages.some((one) => one.id === id)) return false;
       this.arrived = this.arrived.filter((one) => one.id !== id);
       return true;
     });
@@ -645,14 +656,20 @@ export class HostStore implements StoryStore {
   }
 
   /** Saves the picture on somebody's persona among the host's own, with the record of
-   * this shared story. */
+   * this shared story. Until it is here the one from before stays, because everybody's
+   * messages wait for this. */
   private async takePortrait(shown: Shown | null, { portrait }: Person): Promise<Person["portrait"]> {
     if (shown && shown.hash === portrait?.hash) return portrait;
     let next: Person["portrait"] = null;
     if (shown && !this.notTaken.has(shown.hash)) {
+      const picture = this.brought.get(shown.hash);
+      if (!picture) {
+        void this.bring(shown);
+        return portrait;
+      }
       try {
-        const picture = await this.draw(await this.shared.getPicture(shown, undefined));
         next = { hash: shown.hash, own: await this.data.savePicture(this.book.id, picture) };
+        this.brought.delete(shown.hash);
       } catch (error) {
         if (!isNoPicture(error)) throw error;
         this.notTaken.add(shown.hash);
@@ -660,6 +677,27 @@ export class HostStore implements StoryStore {
     }
     if (portrait) await this.data.removePicture(portrait.own).catch(() => undefined);
     return next;
+  }
+
+  /** Gets a portrait while the story goes on. Without a connection it tries again later. */
+  private async bring(shown: Shown): Promise<void> {
+    const { hash } = shown;
+    if (this.bringing.has(hash)) return;
+    this.bringing.add(hash);
+    let wait = 0;
+    try {
+      this.brought.set(hash, await this.draw(await this.shared.getPicture(shown, undefined)));
+    } catch (error) {
+      if (isNoPicture(error)) this.notTaken.add(hash);
+      else wait = BRING_AGAIN_MS;
+    }
+    if (this.closed) return;
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.bringing.delete(hash);
+      this.kick();
+    }, wait);
+    this.timers.add(timer);
   }
 
   private async takeMessages(): Promise<void> {
