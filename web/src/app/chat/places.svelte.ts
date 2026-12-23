@@ -25,7 +25,9 @@ export type Passing =
   | { what: "moved"; message: string; place: string; before: Stamp }
   /** Somebody set out. Without `to` nobody here knows where. */
   | { what: "left"; who: string; to?: string }
-  | { what: "came"; who: string; message: string };
+  | { what: "came"; who: string; message: string }
+  /** The same in a story with others, where the host lets them in. */
+  | { what: "waits"; who: string; message: string };
 
 /** Somebody who sets out, by a line of the Ledger. */
 export interface Heading {
@@ -47,6 +49,8 @@ interface Options {
   story: Story;
   memory: StoryMemory;
   ledger: () => StoryLedger;
+  /** Whether others are playing in it too. */
+  isShared: () => boolean;
 }
 
 const plain = (name: string) =>
@@ -195,6 +199,13 @@ export class StoryPlaces {
       .map(({ piece }) => piece)
       .filter((one) => now.at.get(one) === now.self && (hasMoved || then.at.get(one) !== then.self));
     if (came.length === 0) return;
+    if (this.options.isShared()) {
+      // On stage the others would get to know them, and that cannot be taken back.
+      const others = this.news.filter((one) => one.what === "moved" || !came.includes(one.who));
+      const waiting = came.map((who) => ({ what: "waits" as const, who, message: message.id }));
+      this.news = [...others, ...waiting];
+      return;
+    }
     if (!(await story.trySave([], (now) => placed(now, came, "stage")))) return;
     const others = this.news.filter((one) => one.what === "moved" || !came.includes(one.who));
     const arrivals = came.map((who) => ({ what: "came" as const, who, message: message.id }));
@@ -231,16 +242,23 @@ export class StoryPlaces {
   }
 
   /** They have not left, or not come. */
-  async notYet(one: Extract<Passing, { who: string }>): Promise<void> {
+  async notYet(one: Extract<Passing, { what: "left" | "came" }>): Promise<void> {
     const back = one.what === "left" ? "stage" : "away";
     if (one.what === "left") await this.options.ledger().stays(one.who);
     if (await this.story.trySave([], (now) => placed(now, [one.who], back))) this.drop(one);
   }
 
+  /** The host lets them into the scene. */
+  async letIn(one: Extract<Passing, { what: "waits" }>): Promise<void> {
+    if (await this.story.trySave([], (now) => placed(now, [one.who], "stage"))) this.drop(one);
+  }
+
   /** The story is still where it was. */
   async notMoved(one: Extract<Passing, { what: "moved" }>): Promise<void> {
-    const came = this.news.filter((other) => other.what === "came" && other.message === one.message);
-    const ids = came.flatMap((other) => ("who" in other ? [other.who] : []));
+    const came = this.news.filter(
+      (other) => (other.what === "came" || other.what === "waits") && other.message === one.message,
+    );
+    const ids = came.flatMap((other) => (other.what === "came" ? [other.who] : []));
     const messages = () => {
       const now = this.story.find(one.message);
       if (!now) return [];

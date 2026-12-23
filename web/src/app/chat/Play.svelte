@@ -420,6 +420,7 @@
   });
   const nameIn = (piece: string) => story.nameOf({ character: piece });
   const passed = (one: Passing): string => {
+    if (one.what === "waits") return `${nameIn(one.who)} is here too.`;
     if (one.what === "came") return `${nameIn(one.who)} is here.`;
     if (one.what === "left") {
       return `${nameIn(one.who)} leaves${one.to ? ` for ${placeInWords(one.to)}` : ""}.`;
@@ -515,6 +516,11 @@
           ? { label: "Leave somebody behind", onclick: () => (leaving = one) }
           : undefined}
         also={{ label: "That’s wrong", onclick: () => void places.notMoved(one) }}
+      />
+    {:else if one.what === "waits"}
+      <StoryNote
+        text={passed(one)}
+        action={{ label: `Bring in ${nameIn(one.who)}`, onclick: () => void places.letIn(one) }}
       />
     {:else}
       <StoryNote

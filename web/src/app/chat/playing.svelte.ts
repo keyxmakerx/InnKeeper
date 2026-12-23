@@ -298,7 +298,8 @@ export class Playing {
     this.memory = new StoryMemory({ ...beside, data: options.data, writing });
     const { data, id } = options;
     const { story, memory } = this;
-    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger });
+    const isShared = () => options.isShared();
+    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger, isShared });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,
