@@ -1,0 +1,142 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import vectors from "../../../../crates/inn-vault/tests/vectors.json";
+import { Names } from "../account/security/names.svelte";
+import { Models } from "../ai/mine.svelte";
+import { ownKey, Uses } from "../ai/uses.svelte";
+import { Voices } from "../aloud/voices.svelte";
+import { readPlaces, savePlace } from "../chat/shelf";
+import { ownId } from "../chat/sources";
+import { readNotes, saveChoices, saveLink } from "../library/notes";
+import { bookmarks } from "../together/book";
+import { newRecoveryCode, createVault, type Place, toBase64 } from "../vault";
+import { initSync } from "../../wasm/inn_wasm";
+import type { Data, Draft, Item } from "./index";
+import { hashOf, isAboutOldKeys, OldVaults } from "./old";
+import stored from "./stored/0.1.0.json";
+
+// The kinds of records that only the page knows. What people have stored has to open
+// in every later version, so never edit `stored/0.1.0.json`: something new goes into a
+// file of its own beside it. `crates/inn-engine/tests/stored.rs` has the other kinds.
+
+const id = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+const contentOf = (number: number) => stored.find((one) => one.id === id(number))!.content;
+
+/** The parts of the store that readers use, holding what 0.1.0 wrote. */
+function store() {
+  const all = new Map<string, Item>(
+    stored.map((one) => [one.id, { ...one, parent: null, synced: true, state: "open" } as Item]),
+  );
+  const data = {
+    problem: null,
+    list: async (collection: string) =>
+      structuredClone([...all.values()].filter((one) => one.collection === collection)),
+    get: async (id: string) => structuredClone(all.get(id)),
+    save: async ({ id = crypto.randomUUID(), collection, content }: Draft) => {
+      all.set(id, { id, collection, parent: null, synced: true, state: "open", content });
+      return id;
+    },
+    subscribe: () => () => {},
+  } as unknown as Data;
+  const now = (number: number) => {
+    const item = all.get(id(number));
+    return item?.state === "open" ? item.content : undefined;
+  };
+  return { data, now };
+}
+
+beforeAll(() => {
+  const wasm = new URL("../../wasm/inn_wasm_bg.wasm", import.meta.url);
+  initSync({ module: readFileSync(wasm) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("AI services and what was chosen for them", async () => {
+  vi.stubGlobal("fetch", async () => Response.json([]));
+  const { data, now } = store();
+  const models = new Models(data);
+  await vi.waitFor(() => expect(models.ready).toBe(true));
+  expect(models.services).toEqual([{ ...contentOf(1), id: id(1) }]);
+  expect(models.default?.model).toBe("made-up-model");
+  expect(models.keeper).toBeNull();
+  models.setDefault(models.default);
+  await vi.waitFor(() => expect(now(2)).not.toBe(contentOf(2)));
+  expect(now(2)).toEqual(contentOf(2));
+  models.close();
+});
+
+test("names of devices, voices, and where a story stands", async () => {
+  const { data, now } = store();
+  const names = new Names(data);
+  await names.set(id(20), {});
+  expect(now(3)).toEqual(contentOf(3));
+
+  const voices = new Voices(data);
+  await voices.loaded;
+  expect(voices.soundOf("device", "narrator")).toEqual({ voice: "a voice", pace: 1.2 });
+  expect(voices.readsNew(id(30))).toBe(true);
+  voices.setWhole(true);
+  await vi.waitFor(() => expect(now(4)).not.toBe(contentOf(4)));
+  expect(now(4)).toEqual(contentOf(4));
+
+  const place = (await readPlaces(data)).get(id(30))!;
+  expect(place).toEqual({ pinned: true, folder: "Harbour", archived: true });
+  await savePlace(data, id(30), place);
+  expect(now(5)).toEqual(contentOf(5));
+});
+
+test("what the library remembers, and how often an AI was used", async () => {
+  const { data, now } = store();
+  const { choices, links, taken } = await readNotes(data);
+  expect({ about: "library_item", ...links[0] }).toEqual(contentOf(7));
+  expect({ about: "library_copy", ...taken[0] }).toEqual(contentOf(8));
+  await saveChoices(data, choices);
+  await saveLink(data, links[0]!);
+  expect(now(6)).toEqual(contentOf(6));
+  expect(now(7)).toEqual(contentOf(7));
+
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 12) });
+  const uses = new Uses(data);
+  await vi.waitFor(() => expect(uses.of(ownKey(id(1))).at(-1)?.count).toBe(3));
+  uses.close();
+});
+
+test("one's place in a story with others", async () => {
+  const { data, now } = store();
+  const [host, player] = await bookmarks(data);
+  expect(host!.now).toEqual(contentOf(11));
+  expect(player!.now).toEqual(contentOf(12));
+  await host!.remember({ seen: null, story_keys: [] });
+  expect(now(11)).toEqual(contentOf(11));
+});
+
+test("the key of an earlier vault, and the list of what it may open", async () => {
+  const bytes = (hex: string) => Uint8Array.from(hex.match(/../g)!, (byte) => parseInt(byte, 16));
+  const { unlocker } = await newRecoveryCode();
+  const old = new OldVaults((await createVault([unlocker])).vault);
+  const { vault, vaultKey } = vectors;
+  const record = vectors.records[0]!;
+  const blob = toBase64(bytes(record.blob));
+  const hash = "UqUWDzqzd6grEFyMfJpkUqfe0XKzrw5QGUoTbG+EcNQ=";
+  expect(await hashOf(blob)).toBe(hash);
+  const key = { about: "old key", vault, key: toBase64(bytes(vaultKey)) };
+  const list = { about: "old key records", vault, records: [[record.id, hash]] };
+  for (const content of [key, list]) {
+    if (!isAboutOldKeys(content)) throw new Error("not known any more");
+    await old.learn(crypto.randomUUID(), content);
+  }
+  const opened = await old.read(record as unknown as Place, blob, false);
+  expect(new TextDecoder().decode(opened)).toBe(record.text);
+});
+
+test("two devices make the same id for a story's own version of a piece", async () => {
+  const [first, above] = vectors.ids;
+  const [chat, message] = vectors.records;
+  const idFor = async (what: string) => vectors.ids.find((one) => one.what === what)?.id ?? "";
+  expect(await ownId({ idFor }, chat!.id, message!.id)).toBe(first!.id);
+  expect(await ownId({ idFor }, chat!.id, message!.id, vectors.method)).toBe(above!.id);
+});

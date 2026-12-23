@@ -63,10 +63,6 @@
 
 <div class="start">
   <h1>Your stories</h1>
-  <Notice look="warning" title="This is a first try">
-    InnKeeper is still being built, and stories you make now may be lost in an update. Keep
-    nothing here that you would miss.
-  </Notice>
 
   {#if locked}
     <Notice title="Your stories from before are still here, locked">
