@@ -906,6 +906,29 @@ test("the new people of a scene join it once both are kept, in whichever order",
   expect(await castOf(scene)).toEqual([pell.id]);
 });
 
+test("somebody whom the person has already joins a scene only by a press", async () => {
+  const ondra = person("Ondra", { summary: "Mends nets." });
+  store.put("character", ondra);
+  ai.moves = [
+    { draft: { ...reckoning, cast: ["Ondra"] } },
+    { draft: { kind: "character", name: "Ondra", line: "Owns six barges." } },
+    { draft: { ref: "character-1", line: "Owns six barges." } },
+    "Here.",
+  ];
+  await talk.send("Make me a story");
+  const scene = talk.drafts.all.find(({ collection }) => collection === "scene")!;
+  const change = talk.drafts.all.find(({ id }) => id === ondra.id)!;
+  // The card does not say that keeping the change brings her in.
+  expect(talk.drafts.peopleOf(scene)).toEqual([]);
+  expect(talk.drafts.scenesOf(change)).toEqual([]);
+  talk.drafts.throwAway(change, part(change, "line").id);
+  await keep(scene, "opening");
+  expect(await castOf(scene)).toEqual([]);
+  await keep(scene, "cast");
+  expect(await castOf(scene)).toEqual([ondra.id]);
+  expect((await saved(ondra.id))!.summary).toBe("Mends nets.");
+});
+
 test("a scene stays whole without somebody who was thrown away", async () => {
   ai.moves = [{ draft: reckoning, "draft#2": { kind: "character", name: "Ondra", line: "Owns six barges." } }, "Here."];
   await talk.send("Make me a story");

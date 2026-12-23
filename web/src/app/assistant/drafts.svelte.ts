@@ -172,6 +172,13 @@ export class Drafts {
     scene.awaited = [...scene.awaited, ...fresh];
   }
 
+  /** Nobody new has that name after all. Returns the scenes that waited for them. */
+  takeAwaited(name: string): Draft[] {
+    const scenes = this.all.filter(({ awaited }) => awaited.some((one) => isSame(one, name)));
+    for (const scene of scenes) scene.awaited = scene.awaited.filter((one) => !isSame(one, name));
+    return scenes;
+  }
+
   /** The new people of a scene. One has no draft while the AI has not written it. */
   peopleOf(scene: Draft): { name: string; draft: Draft | undefined }[] {
     return scene.awaited.map((name) => ({ name, draft: this.named("character", name) }));

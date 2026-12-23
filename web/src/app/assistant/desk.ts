@@ -294,9 +294,10 @@ export class Desk {
     if (!id) return `Open page: ${screen.name}`;
     const { things } = this.options;
     await things.ready();
+    const isHidden = await this.hiddenHere();
     const refOf = (id: string) => {
       const thing = things.get(id);
-      return thing && !things.isSpoiler(thing) ? this.refOf(thing) : undefined;
+      return thing && !isHidden(thing) ? this.refOf(thing) : undefined;
     };
     const ref = refOf(id);
     const { entry } = opener;
@@ -674,6 +675,7 @@ export class Desk {
     if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
       const now = await this.read({ ref: this.refOf(thing) }, service);
       if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
+      if (!id) this.nameInScenes(thing);
       return {
         ...notDrafted(
           `${id ? "" : "The person already has one of that name. "}This is what stands there now. To change it, draft again with this ref, and give each section that changes under its own title, with all of its old text and the change in it.${id ? "" : " If the person wants somebody else, use another name."}`,
@@ -681,8 +683,20 @@ export class Desk {
         ...now,
       };
     }
+    if (!id) this.nameInScenes(thing);
     const began = await this.beginFor(thing, home);
     return began ? this.fill(began, wanted, service) : notDrafted(NOT_OPEN);
+  }
+
+  /** Somebody whom a scene awaits as new is there already, and the AI knows it now. So they
+   * are a part of the scene's draft, which the person keeps or not. */
+  private nameInScenes(thing: Thing): void {
+    const { things, drafts } = this.options;
+    if (thing.collection !== "character") return;
+    for (const scene of drafts.takeAwaited(thing.name)) {
+      const now = scene.exists ? things.get(scene.id)?.content : scene.start;
+      if (now) drafts.fill(scene, now, { sections: [], cast: [{ id: thing.id, name: thing.name }] });
+    }
   }
 
   /** A draft of a change, for the open story alone if this is something in it. */
@@ -782,9 +796,10 @@ export class Desk {
     isScene: boolean,
   ): { cast: { id: string; name: string }[]; unknown: string[]; fresh: string[] } {
     const cast = new Map<string, { id: string; name: string }>();
-    // Small models give names. Only what they were told of counts.
+    // Small models give names. Only what they were told of counts, and not what has a ref
+    // because it is open.
     const called = (name: string) =>
-      [...this.refs.values()].find(
+      [...this.sources.keys()].find(
         (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
       );
     const unknown: string[] = [];
