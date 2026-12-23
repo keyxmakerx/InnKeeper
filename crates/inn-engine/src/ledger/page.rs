@@ -301,10 +301,14 @@ impl<'a> Known<'a> {
 impl LedgerMessage {
     /// Changes that still count.
     pub(super) fn changes(&self) -> impl Iterator<Item = &LedgerChange> {
-        let is_read = self.notes.read == Some(self.revision);
-        let is_story = self.is_story();
         let changes = self.notes.changes.iter();
-        changes.filter(move |change| is_story && (is_read || change.by_hand))
+        changes.filter(|change| self.counts(change))
+    }
+
+    /// Whether this change of the message still counts.
+    pub(super) fn counts(&self, change: &LedgerChange) -> bool {
+        let is_read = self.notes.read == Some(self.revision);
+        self.is_story() && (is_read || change.by_hand)
     }
 }
 

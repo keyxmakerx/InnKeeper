@@ -1565,3 +1565,64 @@ fn a_list_that_is_written_anew_takes_nothing_to_the_other_group() {
     }
     assert!(!apart.contains("key"), "{apart}");
 }
+
+#[test]
+fn the_other_group_learns_nothing_of_what_became_of_a_hidden_thing() {
+    let read = |ledger: &mut Ledger, present: &[Uuid], text: &str, thing: &str| {
+        let from = ledger.messages.len();
+        let mut new = message(from as u128, present);
+        new.text = text.to_owned();
+        ledger.set_chat(from, vec![new]);
+        let due = ledger.due(from, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        let form = json!({"Mara Venn": {"hidden": [thing]}});
+        ledger.answer(&form.to_string()).unwrap();
+        ledger.messages[from].id
+    };
+    let harbour = [MARA, ROBIN];
+    let tell = |ledger: &Ledger, left_out: &[Uuid]| {
+        let told = ledger.tell(NARRATOR, &[TEO, MARA], &people(), left_out, PLENTY);
+        told.join("\n")
+    };
+    let first = "Mara Venn hides a letter.";
+    let last = "Mara Venn hides a ring.";
+    // Where it lies now, and what it is.
+    for (text, thing) in [
+        (
+            "Mara Venn puts the letter under the stair.",
+            "letter (under the stair)",
+        ),
+        ("The letter of Mara Venn is forged.", "forged letter"),
+    ] {
+        let mut ledger = Ledger::default();
+        read(&mut ledger, &ALL, first, "letter");
+        let out = read(&mut ledger, &harbour, text, thing);
+        read(&mut ledger, &ALL, last, "ring");
+        assert!(tell(&ledger, &[]).contains(thing));
+        let apart = tell(&ledger, &[out]);
+        assert!(apart.contains("Hidden: ring, letter (nobody"), "{apart}");
+        // Until a list is written where they hear of it as well.
+        let text = format!("{text} She hides a coin.");
+        read(&mut ledger, &ALL, &text, "coin");
+        let apart = tell(&ledger, &[out]);
+        assert!(apart.contains(thing), "{apart}");
+    }
+
+    // Its name alone does not say where it is.
+    let mut ledger = Ledger::default();
+    let text = "Mara Venn hides a map in the clock.";
+    let out = read(&mut ledger, &harbour, text, "map (in the clock)");
+    let text = "Mara Venn hides a ring and speaks of a map.";
+    read(&mut ledger, &ALL, text, "ring");
+    let apart = tell(&ledger, &[out]);
+    assert!(apart.contains("Hidden: ring, map (nobody"), "{apart}");
+
+    // They knew it from a message that the user has hidden since.
+    let mut ledger = Ledger::default();
+    read(&mut ledger, &ALL, first, "letter");
+    ledger.messages[0].hidden = true;
+    let out = read(&mut ledger, &harbour, first, "letter");
+    read(&mut ledger, &ALL, last, "ring");
+    let apart = tell(&ledger, &[out]);
+    assert!(apart.contains("Hidden: ring (nobody"), "{apart}");
+}

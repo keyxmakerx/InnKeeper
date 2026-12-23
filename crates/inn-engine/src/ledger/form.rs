@@ -120,14 +120,14 @@ impl Thing {
     }
 
     /// "cloak" and "wet cloak" are one, "red scarf" and "red dress" are two.
-    fn is(&self, other: &Self) -> bool {
+    pub(super) fn is(&self, other: &Self) -> bool {
         words(&self.name) == words(&other.name)
             || !self.terms.is_empty()
                 && !other.terms.is_empty()
                 && (self.terms.is_subset(&other.terms) || other.terms.is_subset(&self.terms))
     }
 
-    pub(super) fn is_among(&self, others: &[Self]) -> bool {
+    fn is_among(&self, others: &[Self]) -> bool {
         others.iter().any(|other| self.is(other))
     }
 
@@ -154,6 +154,24 @@ impl Thing {
     /// Whether these words name all of it.
     pub(super) fn is_in(&self, text: &str) -> bool {
         !self.terms.is_empty() && self.terms.is_subset(&terms([text]))
+    }
+
+    pub(super) fn without_state(&self) -> Self {
+        Self {
+            state: None,
+            ..self.clone()
+        }
+    }
+
+    /// The terms of its name and of its state, such as where it is. All its words in
+    /// one, if it has none.
+    pub(super) fn all_terms(&self) -> BTreeSet<String> {
+        let written = self.written();
+        let all = terms([written.as_str()]);
+        if all.is_empty() {
+            return BTreeSet::from([words(&written)]);
+        }
+        all
     }
 
     pub(super) fn written(&self) -> String {

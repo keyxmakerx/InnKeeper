@@ -1,6 +1,6 @@
 //! The Ledger as one group sees it, while the story is at several places.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use inn_protocol::{LedgerChange, LedgerNotes, LedgerValue};
 use uuid::Uuid;
@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::Ledger;
 use super::form::{HIDDEN, Thing, things};
 use super::page::Key;
+use crate::memory::recall::terms;
 use crate::memory::text::words;
 
 impl Ledger {
@@ -34,14 +35,17 @@ impl Ledger {
         }
         for (at, message) in messages.iter_mut().enumerate() {
             if !left_out.contains(&message.id) {
-                for change in &mut message.notes.changes {
+                // One that no longer counts tells the group nothing.
+                let mut notes = std::mem::take(&mut message.notes.changes);
+                for change in notes.iter_mut().filter(|change| message.counts(change)) {
                     hidden.here(change, &message.text);
                 }
+                message.notes.changes = notes;
                 continue;
             }
-            message
-                .changes()
-                .for_each(|change| hidden.elsewhere(change));
+            // Also from one that no longer counts, because a later list may repeat it.
+            let theirs = &message.notes.changes;
+            theirs.iter().for_each(|change| hidden.elsewhere(change));
             let hushed = message
                 .changes()
                 .filter(|one| one.by_hand && one.is_secret());
@@ -61,7 +65,7 @@ impl Ledger {
     }
 }
 
-/// What each of them has hidden, by where the group could know it from.
+/// What each of them has hidden, as the group heard it and as it was told elsewhere.
 #[derive(Default)]
 struct Hidden {
     here: HashMap<Uuid, Vec<Thing>>,
@@ -79,27 +83,48 @@ impl Hidden {
 
     /// Notes what a message says that is left out.
     fn elsewhere(&mut self, change: &LedgerChange) {
-        let here = self.here.entry(change.whose).or_default();
-        let new = Self::list(change).into_iter().flatten();
-        let new = new.filter(|thing| !thing.is_among(here));
-        self.elsewhere.entry(change.whose).or_default().extend(new);
+        let list = Self::list(change).into_iter().flatten();
+        self.elsewhere.entry(change.whose).or_default().extend(list);
     }
 
-    /// Takes off what is only repeated from such a message. What the text names is new
-    /// here too.
+    /// Takes off what is only repeated from such a message: a thing, or what became of
+    /// it there, such as where it lies now. What the text names is new here too.
     fn here(&mut self, change: &mut LedgerChange, text: &str) {
-        let Some(mut list) = Self::list(change) else {
+        let Some(list) = Self::list(change) else {
             return;
         };
-        let before = list.len();
-        if let Some(elsewhere) = self.elsewhere.get_mut(&change.whose) {
-            elsewhere.retain(|thing| !thing.is_in(text));
-            list.retain(|thing| !thing.is_among(elsewhere));
+        let known = self.here.entry(change.whose).or_default();
+        if let Some(elsewhere) = self.elsewhere.get(&change.whose) {
+            let as_heard = |thing: &Thing| Self::as_heard(thing, known, elsewhere, text);
+            let mut left: Vec<String> = Vec::new();
+            for thing in list.iter().filter_map(as_heard) {
+                let thing = thing.written();
+                if !left.contains(&thing) {
+                    left.push(thing);
+                }
+            }
+            if left != list.iter().map(Thing::written).collect::<Vec<_>>() {
+                change.now = (!left.is_empty()).then(|| LedgerValue::Words(left.join(", ").into()));
+            }
         }
-        if list.len() < before {
-            let left: Vec<String> = list.iter().map(Thing::written).collect();
-            change.now = (!left.is_empty()).then(|| LedgerValue::Words(left.join(", ").into()));
+        known.extend(Self::list(change).into_iter().flatten());
+    }
+
+    /// The thing without what only the others heard. None if that is all of it.
+    fn as_heard(thing: &Thing, known: &[Thing], elsewhere: &[Thing], text: &str) -> Option<Thing> {
+        let same = |all: &[Thing]| -> BTreeSet<String> {
+            let all = all.iter().filter(|other| other.is(thing));
+            all.flat_map(Thing::all_terms).collect()
+        };
+        let mut heard = same(known);
+        heard.extend(terms([text]));
+        let theirs = same(elsewhere);
+        let is_told = |term: &String| theirs.contains(term) && !heard.contains(term);
+        if !thing.all_terms().iter().any(is_told) {
+            return Some(thing.clone());
         }
-        self.here.entry(change.whose).or_default().extend(list);
+        let before = known.iter().rev().find(|other| other.is(thing));
+        let before = before.cloned();
+        before.or_else(|| thing.is_in(text).then(|| thing.without_state()))
     }
 }
