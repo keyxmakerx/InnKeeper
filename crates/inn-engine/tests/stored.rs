@@ -1,8 +1,9 @@
 //! What people have stored has to open in every later version.
 //!
 //! `stored/0.1.0.json` holds made-up records as 0.1.0 writes them, with every field
-//! filled in. **Never edit it.** When a field or a word is added, copy it to a file
-//! named after the new version, add what is new to the copy, and name both here: the
+//! filled in, and `stored/0.1.0-beta.1.json` as the test version before it did.
+//! **Never edit them.** When a field or a word is added, copy the newest
+//! to a file named after the new version, add what is new to the copy, and name both here: the
 //! older one still has to open, and the newest one has to hold everything there is.
 //! The rules are in `docs/vault-format.md`, "What is in a record".
 
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 const NEWEST: &str = include_str!("stored/0.1.0.json");
 /// Every version, the newest included.
-const ALL: &[&str] = &[NEWEST];
+const ALL: &[&str] = &[include_str!("stored/0.1.0-beta.1.json"), NEWEST];
 
 /// Whether everything in `old` is still in `new`, which may hold more.
 fn holds(new: &Value, old: &Value) -> bool {

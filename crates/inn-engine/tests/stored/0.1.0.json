@@ -1029,6 +1029,7 @@
     ]
    },
    "stamps": "background",
+   "level": "edge",
    "instructions": "Stay in the harbour.",
    "closing": "One paragraph.",
    "note": {

@@ -45,6 +45,11 @@ met?: Array<string>,
  */
 user?: string | null, 
 /**
+ * Whom the user has described anew since most of the messages were written. Those go
+ * on telling the AI how they were before.
+ */
+changed?: Array<string>, 
+/**
  * New for every turn and every regeneration.
  */
 turn_seed: number, };

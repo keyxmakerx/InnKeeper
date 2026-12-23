@@ -9,6 +9,7 @@
   import type { Choice } from "../ai/mine.svelte";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
+  import Level from "./Level.svelte";
   import type { Playing } from "./playing.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
@@ -18,12 +19,14 @@
     playing: Playing;
     saved: SavedRoleplay;
     cast: readonly Speaker[];
+    /** Other people play in this story too. */
+    shared: boolean;
     /** Every model, also those that write nothing. */
     models: readonly Choice[];
     deciders: readonly Choice[];
     writers: readonly Choice[];
   };
-  let { playing, saved, cast, models, deciders, writers }: Props = $props();
+  let { playing, saved, cast, shared, models, deciders, writers }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -48,8 +51,15 @@
 
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
+  const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
 </script>
 
+<Level
+  value={saved.level}
+  {minors}
+  {shared}
+  onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
+/>
 <TurnOrder
   turns={turnsOf(saved.turns.order)}
   onturns={(turns) => setOrder(orders[turns])}

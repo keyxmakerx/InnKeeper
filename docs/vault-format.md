@@ -137,7 +137,7 @@ in a shared story (`together`) are known to the page alone, under `web/src/app`.
 These hold made-up records as 0.1.0 writes them, with every field filled in, and tests
 that open them:
 
-- `crates/inn-engine/tests/stored/0.1.0.json`, also with private shares, published items
+- `crates/inn-engine/tests/stored/0.1.0.json`, and `0.1.0-beta.1.json` beside it, also with private shares, published items
   and what is in the records of a shared story,
 - `web/src/app/data/stored/0.1.0.json`, for what the page alone knows,
 - `web/src/app/backup/stored/0.1.0.json`, a person's own copy in a file.

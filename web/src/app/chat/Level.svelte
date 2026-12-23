@@ -1,0 +1,66 @@
+<script lang="ts">
+  import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import Segments from "../../ui/Segments.svelte";
+
+  type Props = {
+    value: LibraryLevel | null;
+    /** Somebody in the story is said to be under 18. */
+    minors: boolean;
+    /** Other people play in this story too, so the level does not count. */
+    shared: boolean;
+    onchange: (value: LibraryLevel | null) => void;
+  };
+  let { value, minors, shared, onchange }: Props = $props();
+
+  const options = [
+    { value: "none", label: "As I write" },
+    { value: "sfw", label: "SFW" },
+    { value: "nsfw", label: "NSFW" },
+    { value: "edge", label: "Edge" },
+  ] as const;
+  type Choice = (typeof options)[number]["value"];
+
+  const says: Record<Choice, string> = {
+    none: "Romance and violence are told as openly as you write them.",
+    sfw: "For every reader. Romance ends at a kiss, and fights stay without gore.",
+    nsfw: "For adults. Sex and violence are welcome and told plainly.",
+    edge: "For adults. The kinks and dark themes that you, the characters or the story name shape such scenes.",
+  };
+  const chosen = $derived<Choice>(value ?? "none");
+</script>
+
+<div class="level">
+  <strong>How open it is</strong>
+  <Segments
+    label="How open it is"
+    {options}
+    bind:value={() => chosen, (now) => onchange(now === "none" ? null : now)}
+  />
+  <p>
+    {#if shared}
+      While others play in this story, it is told as openly as all of you write, whatever is chosen here.
+    {:else}
+      {says[chosen]}
+    {/if}
+    {#if minors && chosen !== "sfw"}
+      Somebody in this story is under 18, so the AI is not invited to write sexual scenes.
+    {/if}
+  </p>
+</div>
+
+<style>
+  .level {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+  }
+  strong {
+    font-weight: 600;
+  }
+  p {
+    margin: 0;
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+</style>

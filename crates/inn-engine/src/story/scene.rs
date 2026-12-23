@@ -81,6 +81,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub user: Option<Uuid>,
+    /// Whom the user has described anew since most of the messages were written. Those go
+    /// on telling the AI how they were before.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub changed: Vec<Uuid>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -188,6 +193,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         lorebooks: Vec::new(),
         lore,
         links,
+        changed: story.changed.clone(),
         branch: branch.clone(),
         greeting: None,
         memories: Vec::new(),
@@ -198,6 +204,16 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
             Some(_) => Vec::new(),
             None => limits_in(story),
         },
+        // Nobody who joined was told of a level, so with others it is as openly as all
+        // of them write.
+        level: saved.level.filter(|_| {
+            let mut personas = saved.personas.iter();
+            !personas.any(|one| one.kind == PersonaKind::Player)
+        }),
+        minors: story
+            .characters
+            .iter()
+            .any(|piece| piece.age.is_some_and(|age| age < 18)),
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
         note: saved.note.as_ref().map(|note| DepthNote {
