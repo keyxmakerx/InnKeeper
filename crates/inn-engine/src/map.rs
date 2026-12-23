@@ -43,12 +43,14 @@ use crate::{Macros, private_debug, stamp};
 mod ground;
 mod paint;
 mod room;
+mod same;
 mod steps;
 mod words;
 
 pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
 };
+pub use same::maps_here;
 pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
@@ -86,6 +88,11 @@ pub struct MapQuestion {
     pub people: Vec<MapName>,
     /// All pieces of the story. Only places are used.
     pub pieces: Vec<Piece>,
+    /// What pieces were called before, by the id that they have now. The messages from
+    /// then still say it.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub former_names: Vec<MapName>,
     /// The branch, oldest first.
     pub messages: Vec<SavedMessage>,
     pub ledger: LedgerSettings,
@@ -340,6 +347,8 @@ struct Gazetteer<'a> {
     pieces: Vec<&'a Piece>,
     /// Their names, without articles.
     names: Vec<String>,
+    /// What they were called before, without articles.
+    former: Vec<Vec<String>>,
     found: Vec<Found<'a>>,
     /// Which piece a place in words belongs to. The same stamp comes back often.
     /// Of two places with the same name, the one nearer to the scene counts.
@@ -366,7 +375,13 @@ impl<'a> Gazetteer<'a> {
         pieces.sort_unstable_by_key(|piece| piece.id);
         pieces.dedup_by_key(|piece| piece.id);
         let names = pieces.iter().map(|piece| bare(piece.name.expose()));
+        let former = pieces.iter().map(|piece| {
+            let theirs = sources.former_names.iter().filter(|one| one.id == piece.id);
+            let theirs = theirs.map(|one| bare(&one.name));
+            theirs.filter(|name| !name.is_empty()).collect()
+        });
         let mut places = Self {
+            former: former.collect(),
             names: names.collect(),
             found: Vec::new(),
             fits: HashMap::new(),
@@ -442,8 +457,15 @@ impl<'a> Gazetteer<'a> {
         })
     }
 
+    /// Words other than its name may say that a piece is meant, unless that would give
+    /// a secret away.
+    fn is_plain(&self, piece: usize) -> bool {
+        self.knows_all || !self.pieces[piece].spoiler
+    }
+
     /// The piece that a place in words belongs to: the one with the longest name
-    /// in it, or else the first that a trigger word calls.
+    /// in it, or else with the longest that it had before, or else the first that a
+    /// trigger word calls.
     fn fit(&mut self, place: &str) -> Option<usize> {
         let map = self.maps.map_of(self.scene.as_ref());
         let key = (place.to_owned(), map);
@@ -455,8 +477,16 @@ impl<'a> Gazetteer<'a> {
             .filter(|&at| find_word(&small, &self.names[at]).is_some())
             .max_by_key(|&at| (self.names[at].chars().count(), Reverse((self.far(at), at))));
         let fit = named.or_else(|| {
+            let plain = (0..self.pieces.len()).filter(|&at| self.is_plain(at));
+            let former = plain.flat_map(|at| self.former[at].iter().map(move |name| (at, name)));
+            former
+                .filter(|(_, name)| find_word(&small, name).is_some())
+                .max_by_key(|&(at, name)| (name.chars().count(), Reverse((self.far(at), at))))
+                .map(|(at, _)| at)
+        });
+        let fit = fit.or_else(|| {
             (0..self.pieces.len())
-                .filter(|&at| self.knows_all || !self.pieces[at].spoiler)
+                .filter(|&at| self.is_plain(at))
                 .find(|&at| {
                     let piece = self.pieces[at];
                     calls(&piece.usage.words, &self.macros(piece), place, &self.work)
@@ -507,6 +537,14 @@ impl<'a> Gazetteer<'a> {
             near: None,
             last_there: None,
         }))
+    }
+
+    /// What this place was called before, unless that is a secret.
+    fn former_of(&self, found: &Found) -> &[String] {
+        let piece = found.piece.map(|piece| piece.id);
+        let at = self.pieces.iter().position(|one| Some(one.id) == piece);
+        at.filter(|&at| self.is_plain(at))
+            .map_or(&[], |at| &self.former[at])
     }
 
     /// How far a piece's map is from the one the reader is on.
@@ -758,6 +796,7 @@ struct Sources<'a> {
     maps: &'a [StoryMap],
     shared_ids: &'a HashMap<Uuid, Uuid>,
     pieces: &'a [Piece],
+    former_names: &'a [MapName],
     people: &'a [MapName],
     memories: &'a [MapMemory],
 }
@@ -1018,7 +1057,10 @@ impl<'a> Chart<'a> {
     /// The known place that this memory says somebody went to.
     fn goal(&self, text: &str, who: &str) -> Option<usize> {
         let found = self.places.found.iter().enumerate();
-        let goals = found.filter(|(_, found)| goes_to(text, &found.name, who));
+        let goals = found.filter(|(_, found)| {
+            let mut names = std::iter::once(&found.name).chain(self.places.former_of(found));
+            names.any(|name| goes_to(text, name, who))
+        });
         let goal = goals.max_by_key(|(at, found)| (found.name.chars().count(), Reverse(*at)));
         goal.map(|(at, _)| at)
     }
@@ -1156,6 +1198,7 @@ impl MapQuestion {
             maps: &self.maps,
             shared_ids: &self.shared_ids,
             pieces: &self.pieces,
+            former_names: &self.former_names,
             people: &self.people,
             memories: &self.memories,
         }
@@ -1477,6 +1520,10 @@ pub struct LedgerMap {
     pub maps: Vec<StoryMap>,
     /// All pieces of the story. Only places are used.
     pub pieces: Vec<Piece>,
+    /// As in [`MapQuestion::former_names`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub former_names: Vec<MapName>,
     /// As in [`MapQuestion::shared_ids`].
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -1513,6 +1560,7 @@ pub(crate) fn whereabouts_told(
         maps: &map.maps,
         shared_ids: &map.shared_ids,
         pieces: &map.pieces,
+        former_names: &map.former_names,
         people: &names,
         memories: &[],
     };

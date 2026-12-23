@@ -1,0 +1,25 @@
+# What the voice helper needs. After a change here, make requirements.txt anew:
+#   uv pip compile --generate-hashes --python-version 3.12 --python-platform linux \
+#     --exclude-newer "$(date -d '14 days ago' +%F)" requirements.in -o requirements.txt
+numpy
+onnxruntime
+# Letters to sounds. Its "extras" would bring PyTorch, 6 GB that nothing here uses,
+# so what it needs of them is named below.
+misaki==0.9.4
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+espeakng-loader
+num2words
+phonemizer-fork
+spacy
+# Japanese
+pyopenjtalk-plus
+# Chinese
+cn2an
+jieba
+ordered-set
+pypinyin
+pypinyin-dict
+# Sound as MP3
+lameenc
+# Two of these come as source only
+setuptools

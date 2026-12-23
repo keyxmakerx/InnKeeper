@@ -16,9 +16,9 @@ async function lookAt(page: Page, as: "Map" | "List") {
 }
 
 /** Signs up, makes a story and goes to its map. */
-async function openMap(page: Page) {
+async function openMap(page: Page, write = "Write a story") {
   await join(page, someone(), "e2e-story-data");
-  await button(page, "Write a story").click();
+  await button(page, write).click();
   const title = page.getByRole("textbox", { name: "Title" });
   await expect(title).not.toHaveValue("");
   const name = await title.inputValue();
@@ -194,10 +194,19 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   await beside(page, "What is picked").getByRole("button", { name: "Place" }).click();
   await expect(mark(page, "New place")).toBeVisible();
   await button(page, "Done").click();
+  // Only what is in sight is drawn. The trees around the new place make room for it.
+  const allInSight = async () => {
+    const further = button(page, "Further away");
+    while (await further.isEnabled()) await further.click();
+  };
+  await allInSight();
+  const left = await things.count();
+  expect(left).toBeGreaterThan(0);
   await saved(page);
   await page.reload();
   await expect(mark(page, "New place")).toBeVisible();
-  await expect.poll(() => things.count()).toBeGreaterThan(laid / 2);
+  await allInSight();
+  await expect(things).toHaveCount(left);
 });
 
 test("two places are joined in the list", async ({ page }) => {
@@ -212,6 +221,40 @@ test("two places are joined in the list", async ({ page }) => {
   await expectAccessible(page);
   await place("Greywether Pass").getByRole("button", { name: "To here" }).click();
   await expect(place("New place")).toContainText("From here to Greywether Pass");
+});
+
+test("whoever left is seen on the way, and the list says so", async ({ page }) => {
+  await openMap(page, "Write a story in which somebody leaves");
+  const walker = page.locator(".walker");
+  await expect(walker).toContainText("Marta Quill");
+  const [inn, pass, she] = await Promise.all([mark(page, "The Lantern Inn"), mark(page, "Greywether Pass"), walker].map(middle));
+  const between = (a: number, b: number, c: number) => Math.min(a, b) - 80 < c && c < Math.max(a, b) + 80;
+  expect(between(inn!.x, pass!.x, she!.x) && between(inn!.y, pass!.y, she!.y)).toBe(true);
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking.png` });
+  await lookAt(page, "List");
+  const place = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Greywether Pass" }) });
+  await expect(place).toContainText("Marta");
+  await expect(place).toContainText("On the way here");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking-list.png` });
+});
+
+test("somebody gets a usual place from the list, and keeps it", async ({ page }) => {
+  await openMap(page, "Write a story in which somebody leaves");
+  await lookAt(page, "List");
+  await page.getByRole("button", { name: "Usual place of Marta Quill" }).click();
+  await page.getByRole("combobox", { name: "Where they go" }).selectOption("The Lantern Inn");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual.png` });
+  await button(page, "Save").click();
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual-list.png` });
+  await expectAccessible(page);
+  await saved(page);
+  await page.reload();
+  await lookAt(page, "List");
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
 });
 
 test("the list paints without a finger", async ({ page }) => {

@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { MapArea } from "../../engine/types/MapArea";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
@@ -11,6 +12,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
 import { MapPage } from "./page.svelte";
+import { partedRecords } from "./testing";
 
 beforeAll(() => {
   initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
@@ -245,6 +247,46 @@ test("a mix is kept with the story's map, and can be forgotten", async () => {
   expect(page.sowing.mixes.some(({ own }) => own)).toBe(false);
 });
 
+/** The innkeeper says where she is heading, and then the two part. */
+async function parted(secret: boolean, after = 1) {
+  const { data, store } = pretendData();
+  const { records, story, self, other } = await partedRecords(secret, after);
+  await store.saveAll(records);
+  const page = new MapPage(data, story);
+  await page.open();
+  const named = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
+  const who = () => page.crowd.people.find((one) => one.id === other);
+  return { page, who, self, other, inn: named("The Lantern Inn"), pass: named("Greywether Pass") };
+}
+
+test("somebody walks where they said they would, and arrives", async () => {
+  const { page, who, inn, pass, self } = await parted(false);
+  expect(page.crowd.people.find(({ id }) => id === self)).toMatchObject({ self: true, place: inn });
+  expect(who()).toMatchObject({ said: true, place: inn, heading: { to: pass } });
+  const { done, path } = who()!.heading!;
+  expect(done).toBeGreaterThan(0);
+  expect(done).toBeLessThan(1);
+  expect(path!.length).toBeGreaterThan(1);
+  // While the map is changed nobody walks along an old way.
+  page.begin();
+  expect(who()!.heading).not.toHaveProperty("path");
+
+  const later = await parted(false, 12);
+  expect(later.who()).toMatchObject({ said: true, place: later.pass });
+  expect(later.who()).not.toHaveProperty("heading");
+});
+
+test("a secret walk shows only with everyone, and moves nobody otherwise", async () => {
+  const { page, who, inn } = await parted(true);
+  expect(who()).toMatchObject({ seen: "Day 1", place: inn });
+  expect(who()).not.toHaveProperty("heading");
+  await page.showEveryone(true);
+  expect(who()).toMatchObject({ revealed: true, heading: {} });
+  await page.showEveryone(false);
+  expect(who()).not.toHaveProperty("heading");
+});
+
 test("a map that was changed keeps the look that was guessed", async () => {
   const { page } = await open();
   const { guessed } = page;
@@ -256,6 +298,21 @@ test("a map that was changed keeps the look that was guessed", async () => {
   expect(from()).toBe(guessed);
   page.undo();
   expect(from()).toBe("");
+});
+
+test("somebody with a usual place goes there after a while, and Undo takes it back", async () => {
+  const { page, who, inn, pass, other } = await parted(false, 40);
+  expect(who()).toMatchObject({ place: pass });
+  expect(page.haunts).toEqual([pass, inn]);
+  page.setHome(other, inn);
+  expect(page.homes.get(other)).toBe(inn);
+  expect(who()).toMatchObject({ place: inn });
+  page.undo();
+  expect(page.homes.size).toBe(0);
+  expect(who()).toMatchObject({ place: pass });
+  page.setHome(other, inn);
+  await page.maps.flush();
+  await expect.poll(() => page.story.saved?.map.homes).toEqual([{ who: other, place: inn }]);
 });
 
 test("something of one's own is kept, put down and changed, and goes with one Undo each", async () => {
@@ -379,4 +436,75 @@ test("there is a limit to how many are kept, and it says so", async () => {
   expect(page.made).toHaveLength(60);
   // Those that are there can still be changed.
   expect(page.keepOwn({ ...page.made[3]!, name: "Banner" })).toBe(true);
+});
+
+/** A person's change to one story. */
+const version = (now: OwnPiece["now"], piece: string, book: string): OwnPiece => ({
+  id: crypto.randomUUID(),
+  piece,
+  what: "lore",
+  book,
+  now,
+  own_picture: false,
+  from: null,
+  turn: 0,
+  change: crypto.randomUUID(),
+  written: 1,
+  by: "person",
+  state: "holds",
+  did: null,
+  because: [],
+  original: null,
+});
+
+test("a place with another name in this story has only that one on its map", async () => {
+  const { page, store, placeOf, placed } = await open("Fog.", { place: "Greywether Pass" });
+  const place = placeOf("Greywether Pass")!;
+  const id = place.slice("piece:".length);
+  await page.story.changeHere(id, (now) => ({ ...now, name: "Broken Pass" }));
+  expect(placed()).toEqual(["Broken Pass", "The Lantern Inn"]);
+  expect(page.here).toBe(place);
+  expect(store.items.get(id)).toMatchObject({ content: { name: "Greywether Pass" } });
+  // A new name from the map is for every story, and for this one.
+  await page.rename(place, "High Pass");
+  expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
+  expect(store.items.get(id)).toMatchObject({ content: { name: "High Pass" } });
+});
+
+test("who walked to one of two places that are the same stands at the other", async () => {
+  const { records, story, other } = await partedRecords(false, 30);
+  const { data, store } = pretendData();
+  const { id: book } = records.find(({ collection }) => collection === "lorebook")!;
+  const ridge: Piece = { ...newPiece({ built_in: "place" }, []), name: "Stone Ridge" };
+  await store.saveAll([
+    ...records,
+    { id: ridge.id, collection: "lore", parent: book, content: ridge },
+  ]);
+  const page = new MapPage(data, story);
+  await page.open();
+  const named = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)!;
+  const pass = named("Greywether Pass").place;
+  const isAt = () => page.crowd.people.find(({ id }) => id === other)?.place;
+  expect(isAt()).toBe(pass);
+  page.begin();
+  page.move({ place: pass }, [900, 800]);
+  page.takeOff({ place: `piece:${ridge.id}` });
+  page.putBack(`piece:${ridge.id}`);
+  page.setHome(other, pass);
+  page.finish();
+  await page.maps.flush();
+
+  const same = version({ same_as: ridge.id }, pass.slice("piece:".length), book);
+  await page.story.writeOwn([same]);
+  expect(page.ground.spots.map(({ place }) => page.nameOf(place)).sort()).toEqual([
+    "Stone Ridge",
+    "The Lantern Inn",
+  ]);
+  expect(isAt()).toBe(`piece:${ridge.id}`);
+  expect(page.homes.get(other)).toBe(`piece:${ridge.id}`);
+  expect(page.piece(pass)?.name).toBe("Stone Ridge");
+  await page.story.undoOwn(same.change);
+  expect(isAt()).toBe(pass);
+  expect(named("Greywether Pass").at).toEqual([900, 800]);
 });

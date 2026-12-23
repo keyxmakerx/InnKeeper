@@ -78,6 +78,7 @@ fn question() -> MapQuestion {
             person(DUKE, "Duke Aldric"),
         ],
         pieces: vec![market, den, harbour, inn],
+        former_names: Vec::new(),
         messages: Vec::new(),
         ledger: LedgerSettings::default(),
         memories: Vec::new(),
@@ -752,6 +753,7 @@ fn told(question: &MapQuestion, reader: LedgerReader) -> String {
         settings: question.settings.clone(),
         maps: question.maps.clone(),
         pieces: question.pieces.clone(),
+        former_names: question.former_names.clone(),
         shared_ids: HashMap::new(),
     }));
     let person =
@@ -859,6 +861,30 @@ fn a_line_of_the_ledger_counts_more_than_a_memory() {
     question.pass(6, &[TOM]);
     question.memories = vec![remembers(1_003, "Mara went to the market.")];
     assert_eq!(question.person(MARA).unwrap().at, Some(on(HARBOUR)));
+}
+
+/// The harbour turned out to be the market, or has another name now.
+#[test]
+fn messages_from_before_mean_the_place_that_it_is_now() {
+    let mut question = parting(false);
+    question.pass(6, &[TOM]);
+    question.say("The Harbour, at night", &[TOM, ILSE], "Fog.");
+    question.pieces.retain(|piece| piece.id != id(HARBOUR));
+    let called = |number, name: &str| MapName {
+        id: id(number),
+        name: name.to_owned(),
+    };
+    question.former_names = vec![called(MARKET, "The Harbour")];
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(MARKET)));
+    assert_eq!(question.person(ILSE).unwrap().at, Some(on(MARKET)));
+    assert_eq!(question.places().len(), 2);
+    question.memories = vec![remembers(1_008, "Ilse left for the harbour.")];
+    assert_eq!(question.person(ILSE).unwrap().at, Some(on(MARKET)));
+
+    // That it is a hidden one is the secret itself.
+    question.former_names = vec![called(DEN, "Harbour")];
+    assert_eq!(question.person(MARA).unwrap().at, Some(loose("harbour")));
+    assert!(!question.json().contains("Den"));
 }
 
 /// Two towns, each with an inn, and Tom in one of them.

@@ -3,6 +3,7 @@
  * them step by step. Load the WebAssembly module first. Nothing here stores
  * anything: save what `changeMaps` returns.
  */
+import type { MapHome } from "../protocol/MapHome";
 import type { MapPlace } from "../protocol/MapPlace";
 import type { MapSettings } from "../protocol/MapSettings";
 import type { StoryMap } from "../protocol/StoryMap";
@@ -15,6 +16,7 @@ import type { MapQuestion } from "./types/MapQuestion";
 import type { MapStep } from "./types/MapStep";
 import type { MapView } from "./types/MapView";
 import type { MapSent } from "./types/MapSent";
+import type { Same } from "./types/Same";
 import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
@@ -59,6 +61,18 @@ export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";
 
 /** The id of the map that a story begins with, whether it is stored or not. */
 export const firstMap = (story: string): string => answer(() => core.firstMap(json(story)));
+
+/**
+ * The maps and homes as if each place had always been the one that it turned out to be.
+ * Give these to everything here. What is stored keeps the ids it has until the user
+ * changes that map.
+ */
+export const mapsHere = (
+  maps: StoryMap[],
+  homes: MapHome[],
+  same: readonly Same[],
+): [StoryMap[], MapHome[]] =>
+  same.length === 0 ? [maps, homes] : answer(() => core.mapsHere(json([maps, homes]), json(same)));
 
 const pair = ({ places, ways }: Knowing) => json([places, ways]);
 

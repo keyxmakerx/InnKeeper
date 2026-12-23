@@ -69,6 +69,8 @@ pub struct ServiceInfo {
     /// oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
     /// Nothing while there are too few people for that.
     pub weeks: Option<Vec<u32>>,
+    /// The same for parts of messages that were read aloud, which `weeks` leaves out.
+    pub spoken: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

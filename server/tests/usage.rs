@@ -100,8 +100,8 @@ async fn yesterday_is_deleted() {
     for query in [
         "INSERT INTO token_usage SELECT user_id, day - 1, 1, 1 FROM token_usage",
         "INSERT INTO picture_usage SELECT user_id, day, 1 FROM token_usage",
-        "INSERT INTO service_totals SELECT service_id, week - 4, 9 FROM service_totals",
-        "INSERT INTO service_totals SELECT service_id, week - 5, 9 FROM service_totals WHERE requests = 1",
+        "INSERT INTO service_totals SELECT service_id, week - 4, 9, 0 FROM service_totals",
+        "INSERT INTO service_totals SELECT service_id, week - 5, 9, 0 FROM service_totals WHERE requests = 1",
     ] {
         sqlx::query(query).execute(&inn.db).await.unwrap();
     }
@@ -127,7 +127,7 @@ async fn an_admin_sees_finished_weeks_of_everyone_together() {
     say(&inn, user, &model).await;
     for (ago, requests) in [(1, 11), (3, 1), (5, 70)] {
         let query = format!(
-            "INSERT INTO service_totals SELECT id, {WEEK} - {ago}, {requests} FROM services"
+            "INSERT INTO service_totals SELECT id, {WEEK} - {ago}, {requests}, 0 FROM services"
         );
         sqlx::query(sqlx::AssertSqlSafe(query))
             .execute(&inn.db)
