@@ -100,6 +100,9 @@ export class Models {
   /** The models that make pictures, for `makePicture`. */
   readonly painters: readonly Choice[] = $derived(this.all("pictures"));
 
+  /** The models that read aloud, for `speak`. */
+  readonly speakers: readonly Choice[] = $derived(this.all("speech"));
+
   /**
    * The model for everything without a choice of its own. A model that was
    * chosen and is gone is not replaced: that is for the user to do.
@@ -202,7 +205,7 @@ export class Models {
   /** The model that was stored, unless it is gone or its service has moved. */
   find(ref: ModelRef): Choice | undefined {
     const same = (choice: Choice) => sameModel(choice.ref, ref);
-    return [...this.choices, ...this.deciders, ...this.painters].find(same);
+    return [...this.choices, ...this.deciders, ...this.painters, ...this.speakers].find(same);
   }
 
   /**

@@ -12,3 +12,4 @@ node_modules
 /backups
 *.secret
 compose.override.yaml
+__pycache__

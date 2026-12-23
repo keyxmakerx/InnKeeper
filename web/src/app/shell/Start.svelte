@@ -52,7 +52,7 @@
   const listed = (names: readonly string[]) =>
     new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
 
-  const { stories: Stories, services } = screens;
+  const { stories: Stories, joinedStories: JoinedStories, services } = screens;
   // An example leads to its beginning.
   const Examples = screens.begin && screens.examples;
 </script>
@@ -72,6 +72,7 @@
   {/if}
 
   {#if Stories}<Stories {...inside} />{/if}
+  {#if JoinedStories}<JoinedStories {...inside} />{/if}
 
   {#if screens.bring}
     <div><Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button></div>

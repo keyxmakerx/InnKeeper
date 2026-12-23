@@ -85,6 +85,15 @@ export const PRESETS = [
       "Maple says it runs its models in protected hardware, where nobody can read along, and that its helper checks this. InnKeeper checks none of it. Maple keeps how much its API is used and when. What people write is readable inside the helper for a moment. Maple's terms allow serving others only through its paid API, under conditions (section 5.4). For adult stories, offer its DeepSeek and not its Inkling, whose maker forbids explicit content.",
   },
   {
+    value: "voices",
+    label: "Voices on this server",
+    name: "Voices",
+    kind: "openai_compatible",
+    base_url: "http://voice-helper:8080/v1",
+    about:
+      "Reads replies aloud with 54 voices, without a graphics card. It runs beside InnKeeper and keeps nothing that it reads. It uses up nobody's daily limit.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",
@@ -148,6 +157,7 @@ export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; labe
     { value: "chat", label: "Writes the stories" },
     { value: "pictures", label: "Makes pictures" },
     { value: "decisions", label: "Only directs scenes" },
+    { value: "speech", label: "Reads aloud" },
   ],
   anthropic: [{ value: "chat", label: "Writes the stories" }],
   gemini: [
@@ -203,6 +213,10 @@ export const isMapleHelper = (address: string) => URL.parse(address)?.hostname =
 export const MAPLE_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#maple";
 
 export type Found = Extract<AvailableModels, { type: "found" }>["models"][number];
+
+/** Where the voices of `compose.yaml` answer. */
+export const isVoiceHelper = (address: string) => URL.parse(address)?.hostname === "voice-helper";
+export const VOICES_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#voices";
 
 /** Where the container of `compose.director.yaml` answers. */
 export const CONTAINER = "http://scene-director:8080/v1";

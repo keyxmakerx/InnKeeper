@@ -26,8 +26,10 @@ import {
   type ReplyEvent,
   readerOf,
   settingsTable,
+  speak,
   stream,
   type Target,
+  voicesOf,
 } from "./index";
 
 const root = new URL("../../../../", import.meta.url);
@@ -229,6 +231,61 @@ test("a picture comes from a program of the user's own, once it writes nothing d
   flags = undefined;
   await makePicture(target, lamp, readers);
   expect(seen).toHaveLength(4);
+});
+
+const WAV = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVEfmt "), Buffer.alloc(40)]);
+const hello = { text: "Any rooms?", voice: "af_heart", speed: 1 };
+
+test("a user's own service reads aloud, once it may read the story", async () => {
+  const seen: string[] = [];
+  let answer: Buffer = WAV;
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    seen.push(`${request.url} ${body}`);
+    if (request.url!.endsWith("/voices")) response.end('{"voices":["af_heart","am_michael"]}');
+    else response.end(answer);
+  });
+  const target = { own: own(address) };
+  const readers = [readerOf(target)];
+  expect(await problem(speak(target, hello, []))).toEqual(["not_agreed", null]);
+  expect(await problem(speak(target, { ...hello, text: "a".repeat(2_001) }, readers))).toEqual(["bad_input", null]);
+  expect(seen).toEqual([]);
+  expect((await voicesOf(target)).voices.map(({ id }) => id)).toEqual(["af_heart", "am_michael"]);
+  expect(Buffer.from(await speak(target, hello, readers)).equals(WAV)).toBe(true);
+  expect(seen[0]).toMatch(/^\/audio\/voices/);
+  expect(seen[1]).toMatch(/^\/audio\/speech \{.*"Any rooms\?"/);
+  answer = Buffer.from("<html>Not today</html>");
+  expect((await problem(speak(target, hello, readers)))[0]).toBe("service_failed");
+});
+
+test("speech from a model the admin offers comes whole or not at all", async () => {
+  const global = { id: "m1", reader: READER } as OfferedModel;
+  const readers = [readerOf({ global })];
+  const frame = (kind: number, content: Buffer, size = content.length) => {
+    const head = Buffer.from([kind, 0, 0, 0, 0]);
+    head.writeUInt32BE(size, 1);
+    return Buffer.concat([head, content]);
+  };
+  const asked: unknown[] = [];
+  let answer = frame(1, WAV);
+  await serveApi(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    asked.push([request.url, JSON.parse(body)]);
+    response.end(answer);
+  });
+  expect(await problem(speak({ global }, hello, []))).toEqual(["not_agreed", null]);
+  expect(asked).toEqual([]);
+  expect(Buffer.from(await speak({ global }, hello, readers)).equals(WAV)).toBe(true);
+  expect(asked).toEqual([["/api/relay/speak", { model: "m1", reader: READER, utterance: hello }]]);
+  answer = frame(1, WAV, WAV.length + 1);
+  expect((await problem(speak({ global }, hello, readers)))[0]).toBe("interrupted");
+  answer = Buffer.concat([Buffer.from([2]), Buffer.from('{"code":"rate_limited"}')]);
+  expect((await problem(speak({ global }, hello, readers)))[0]).toBe("rate_limited");
+  // Only the admin can pay there.
+  answer = Buffer.concat([Buffer.from([2]), Buffer.from('{"code":"out_of_credit"}')]);
+  expect((await problem(speak({ global }, hello, readers)))[0]).toBe("shared_out_of_credit");
 });
 
 test("Gemini can decline a picture in an answer that is otherwise well", async () => {
