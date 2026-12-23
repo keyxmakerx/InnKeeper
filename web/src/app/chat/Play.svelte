@@ -28,6 +28,10 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
+  import { Aloud, lineOf } from "../aloud/aloud.svelte";
+  import AloudNote from "../aloud/AloudNote.svelte";
+  import ReadAloud from "../aloud/ReadAloud.svelte";
+  import VoicesPage from "../aloud/VoicesPage.svelte";
   import { NAME } from "../assistant/name";
   import { calledFor, whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
@@ -109,6 +113,20 @@
       }),
   );
   const { story, ledger, memory, places } = playing;
+  const aloud = untrack(
+    () =>
+      new Aloud({
+        records: data,
+        models: () => models,
+        ...(others && { ask: others.asks.speak }),
+        tale: () => {
+          const { cast = [], personas = [], readers = [] } = story.saved ?? {};
+          const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
+          const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
+          return { id, readers, people, unsure: story.unsure };
+        },
+      }),
+  );
   untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
@@ -118,6 +136,7 @@
   });
   onDestroy(() => {
     forget();
+    aloud.close();
     models.close();
     playing.close();
     pictures.close();
@@ -167,9 +186,22 @@
       remembering ||
       searching ||
       nudging ||
+      aloud.open ||
       picturing !== undefined ||
       choosing !== undefined ||
       deleting !== undefined;
+  });
+  $effect(() => {
+    if (story.state !== "open" || playing.writing) return;
+    const last = story.branch.at(-1);
+    // Under its map nobody could stop it.
+    const isOut = under ? () => true : isElsewhere;
+    untrack(() => aloud.came(last, isOut));
+  });
+  $effect(() => {
+    // It was covered again, or the user plays somebody who was not there.
+    const read = aloud.now === undefined ? undefined : story.find(aloud.now);
+    if (read && isHidden(read)) untrack(() => aloud.stop());
   });
   let toldOverflow = $state(false);
 
@@ -399,7 +431,8 @@
   }
   $effect(() => {
     if (!under) return;
-    hereOpen = bringing = everybody = settings = keeping = casting = false;
+    untrack(() => aloud.stop());
+    hereOpen = bringing = everybody = settings = keeping = casting = aloud.open = false;
     looking = remembering = nudging = false;
     leaving = choosing = deleting = pictured = undefined;
   });
@@ -496,6 +529,7 @@
 {/snippet}
 
 {#snippet after()}
+  <AloudNote {aloud} />
   {#if playing.push}
     <StoryNote
       text="For the next reply: {labelOf(playing.push)}."
@@ -652,6 +686,7 @@
     {#snippet tools()}
       <MessageTools
         {playing}
+        {aloud}
         message={line}
         newest={line.id === story.branch.at(-1)?.id}
         onpicture={() => (pictured = line.id)}
@@ -679,6 +714,7 @@
   {#if at === beats.length - 1}{@render nudge()}{/if}
   {#if beat && beat.id !== playing.writing?.id}
     {const { id } = $derived(beat)}
+    <ReadAloud {aloud} line={lineOf(beat)} />
     <IconButton
       icon="picture"
       label={beat.picture ? "See the picture" : "Picture of this moment"}
@@ -903,6 +939,13 @@
         writers={models.choices}
       />
       <div class="look">
+        <Button
+          icon="sound"
+          onclick={() => {
+            settings = false;
+            aloud.open = true;
+          }}>Voices</Button
+        >
         <!-- Only once there is such a page. -->
         {#if screens.write}
           <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
@@ -961,6 +1004,7 @@
     ongo={goTo}
   />
   <LeaveBehind {places} bind:move={leaving} face={(piece) => shown({ character: piece })} />
+  <VoicesPage {aloud} onallow={(service) => story.allow(service)} shared={others && "host"} />
   <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
     {#if keeping}
       {#if ledger.asking}

@@ -23,6 +23,10 @@
   import { nudges } from "../chat/nudges";
   import { Pictures } from "../chat/pictures.svelte";
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
+  import { Aloud, lineOf } from "../aloud/aloud.svelte";
+  import AloudNote from "../aloud/AloudNote.svelte";
+  import ReadAloud from "../aloud/ReadAloud.svelte";
+  import VoicesPage from "../aloud/VoicesPage.svelte";
   import type { Data } from "../data";
   import { typedOutOfCharacter } from "../../engine";
   import SearchStory from "../search/SearchStory.svelte";
@@ -44,8 +48,23 @@
   const story = new Story(records, store.id);
   const pictures = new Pictures(records);
   const company = new Company(untrack(() => room));
+  // Nobody here has said yes to a service of this person's own, so only the device itself reads.
+  const aloud = untrack(
+    () =>
+      new Aloud({
+        records: data,
+        models: () => ({ speakers: [] }),
+        tale: () => {
+          const { cast = [], personas = [] } = story.saved ?? {};
+          const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
+          const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
+          return { id: place, readers: [], people };
+        },
+      }),
+  );
   const opened = story.open();
   onDestroy(() => {
+    aloud.close();
     story.close();
     company.close();
     pictures.close();
@@ -103,6 +122,7 @@
     const next = new Set(uncovered);
     if (open) next.add(id);
     else next.delete(id);
+    if (!open && aloud.now === id) aloud.stop();
     uncovered = next;
   }
 
@@ -130,6 +150,11 @@
   const lit = $derived.by(() => {
     const line = reading ? lines.at(-1) : beat;
     return line && !isMine(line) && !(isCovered(line) && !uncovered.has(line.id)) ? speakerId(line.from) : undefined;
+  });
+  $effect(() => {
+    if (story.state !== "open") return;
+    const last = story.branch.at(-1);
+    untrack(() => aloud.came(last, isCovered));
   });
   const troublesAfter = (id: string | null) => table.troubles.filter(({ after }) => after === id);
 
@@ -212,6 +237,7 @@
   {/each}
 {/snippet}
 {#snippet after()}
+  <AloudNote {aloud} />
   {#if beat}{@render notes(beat.id)}{/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
@@ -258,6 +284,7 @@
     oncopy={copy}
   >
     {#snippet tools()}
+      <ReadAloud {aloud} line={lineOf(line)} />
       {#if isMine(line) && !isOver}
         <IconButton icon="remove" label="Delete" onclick={() => (deleting = line)} />
       {/if}
@@ -341,7 +368,7 @@
           onread={() => (reading = true)}
           oncopy={copy}
           after={at === beats.length - 1 || troublesAfter(beat.id).length ? after : undefined}
-          tools={at === beats.length - 1 && mayWrite ? nudge : undefined}
+          tools={spoken}
         />
       {:else}
         {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
@@ -368,11 +395,16 @@
   </div>
 {/await}
 
+{#snippet spoken()}
+  {#if beat}<ReadAloud {aloud} line={lineOf(beat)} />{/if}
+  {#if at === beats.length - 1 && mayWrite}{@render nudge()}{/if}
+{/snippet}
 {#snippet nudge()}
   <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />
 {/snippet}
 
 <WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isCovered(line) && !uncovered.has(id))} bind:open={who} />
+<VoicesPage {aloud} shared="guest" />
 <SearchStory data={records} {story} bind:open={searching} onshow={show} covered={(line) => isCovered(line) && !uncovered.has(line.id)} />
 <Dialog title="Ledger" bind:open={keeping}>
   {#if keeping}<LedgerSeen {story} face={(id) => (id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id }))} />{/if}

@@ -1,7 +1,9 @@
+import { dayAndMonth } from "../../app/ai/meter";
 import type { AvailableModels } from "../../protocol/AvailableModels";
 import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
+import type { ServiceTrouble } from "../../protocol/ServiceTrouble";
 
 /** From the terms of the Gemini API of 23 March 2026. */
 export const GOOGLE_READS =
@@ -83,6 +85,15 @@ export const PRESETS = [
       "Maple says it runs its models in protected hardware, where nobody can read along, and that its helper checks this. InnKeeper checks none of it. Maple keeps how much its API is used and when. What people write is readable inside the helper for a moment. Maple's terms allow serving others only through its paid API, under conditions (section 5.4). For adult stories, offer its DeepSeek and not its Inkling, whose maker forbids explicit content.",
   },
   {
+    value: "voices",
+    label: "Voices on this server",
+    name: "Voices",
+    kind: "openai_compatible",
+    base_url: "http://voice-helper:8080/v1",
+    about:
+      "Reads replies aloud with 54 voices, without a graphics card. It runs beside InnKeeper and keeps nothing that it reads. It uses up nobody's daily limit.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",
@@ -146,6 +157,7 @@ export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; labe
     { value: "chat", label: "Writes the stories" },
     { value: "pictures", label: "Makes pictures" },
     { value: "decisions", label: "Only directs scenes" },
+    { value: "speech", label: "Reads aloud" },
   ],
   anthropic: [{ value: "chat", label: "Writes the stories" }],
   gemini: [
@@ -171,7 +183,9 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   timed_out: "It took too long to answer.",
   silent: "It stopped in the middle of its answer.",
   bad_credentials: "It did not accept the key.",
-  rate_limited: "It is too busy, or your account there is out of credit.",
+  out_of_credit: "Your account there is out of credit, or its plan has ended.",
+  not_allowed: "It does not let this key do that. Look at your account there.",
+  rate_limited: "It is too busy, or your plan there is used up for now.",
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
   no_tools: "It answered with an error.",
@@ -181,6 +195,17 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
 
+/** What people cannot get past until the admin does something about it. */
+export function troubleOf({ code, day }: ServiceTrouble): string {
+  const since = dayAndMonth(new Date(day * 24 * 60 * 60 * 1000), "UTC");
+  if (code === "out_of_credit") {
+    return `Since ${since} it wants to be paid first. Your account there may be out of credit, or its plan may have ended or not include every model below.`;
+  }
+  return code === "bad_credentials"
+    ? `It has not accepted the key since ${since}. Look at your account there, or enter a new key.`
+    : `Since ${since} it does not let your key use every model below. Your plan there may not include them all.`;
+}
+
 /** Where the helper of `compose.yaml` answers. Only there does the server name Maple as the reader. */
 export const isMapleHelper = (address: string) => URL.parse(address)?.hostname === "maple-proxy";
 
@@ -188,6 +213,10 @@ export const isMapleHelper = (address: string) => URL.parse(address)?.hostname =
 export const MAPLE_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#maple";
 
 export type Found = Extract<AvailableModels, { type: "found" }>["models"][number];
+
+/** Where the voices of `compose.yaml` answer. */
+export const isVoiceHelper = (address: string) => URL.parse(address)?.hostname === "voice-helper";
+export const VOICES_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#voices";
 
 /** Where the container of `compose.director.yaml` answers. */
 export const CONTAINER = "http://scene-director:8080/v1";

@@ -190,7 +190,7 @@ export function upToASentence(text: string): string {
 
 /** In plain words. The error itself can quote the story, so it goes no further. */
 function whyNot(error: unknown): string {
-  if (error instanceof AiError) return explain(error.problem);
+  if (error instanceof AiError) return explain(error);
   if (error instanceof EngineError) return "This model cannot read enough of the story for that.";
   return "That did not work. Try again.";
 }

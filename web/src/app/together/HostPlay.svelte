@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import IconButton from "../../ui/IconButton.svelte";
-  import { decide, makePicture, stream } from "../ai";
+  import { decide, makePicture, speak, stream } from "../ai";
   import Play from "../chat/Play.svelte";
   import type { Playing } from "../chat/playing.svelte";
   import type { Data } from "../data";
@@ -51,7 +51,7 @@
     waits: () => conductor?.waits ?? true,
     met: () => room.store.known,
     goOnWithout: (records) => room.store.goOnWithout(records),
-    asks: gate(room.store, { stream, decide, makePicture }),
+    asks: gate(room.store, { stream, decide, makePicture, speak }),
     onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
   }}
 />

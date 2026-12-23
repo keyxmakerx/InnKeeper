@@ -528,14 +528,14 @@ export class Story {
     const changed = new Set(own.map(({ piece }) => piece));
     const originals = books.flatMap(({ pieces }) => pieces).filter(({ id }) => changed.has(id));
     const versions = own.flatMap(({ now, what, state }) =>
-      "piece" in now && what === "lore" ? [{ ...now.piece, waits: state === "waits" }] : [],
+      "piece" in now && what === "lore" ? [{ ...now.piece, holds: state === "holds" }] : [],
     );
-    const all = [...originals.map((one) => ({ ...one, waits: false })), ...versions];
+    const all = [...originals.map((one) => ({ ...one, holds: true })), ...versions];
     const plain = (name: string) => name.trim().toLowerCase();
     const hidden = new Set(all.flatMap(({ name, spoiler }) => (spoiler ? [plain(name)] : [])));
-    return all.flatMap(({ id, name, waits }) => {
-      // Nobody has called it that yet.
-      if (waits) return [];
+    return all.flatMap(({ id, name, holds }) => {
+      // It waits for a yes, or the person said no to it.
+      if (!holds) return [];
       const is = same.find(({ piece }) => piece === id)?.is ?? id;
       return now.get(is) === name || hidden.has(plain(name)) ? [] : [{ id: is, name }];
     });

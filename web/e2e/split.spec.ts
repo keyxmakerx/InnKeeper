@@ -26,7 +26,7 @@ const place = (page: Page, name: string) => page.getByRole("button", { name: `Pl
 const last = () => service.asked.at(-1)!.messages.map(({ content }) => content).join("\n");
 
 /** Begins the inn story as Sam, and writes once. */
-async function play(page: Page) {
+async function play(page: Page, speaks = false) {
   await join(page, someone(), "e2e-chat-data");
   await page.waitForFunction(() => "data" in window);
   const own: SavedService = {
@@ -34,7 +34,12 @@ async function play(page: Page) {
     kind: "openai_compatible",
     base_url: `${service.address}/v1`,
     key: null,
-    models: [{ id: "small-lantern", name: "small-lantern", context_tokens: 8000 }],
+    models: [
+      { id: "small-lantern", name: "small-lantern", context_tokens: 8000 },
+      ...(speaks
+        ? [{ id: "small-voice", name: "small-voice", purpose: "speech" as const, context_tokens: null }]
+        : []),
+    ],
     no_retention: true,
   };
   await page.evaluate(
@@ -98,6 +103,22 @@ test("whoever stays here has what the others did covered, and can read it anyway
   expect(last()).toContain("Hello?");
   expect(last()).toContain("[Now: First evening | The common room]");
   expect(said.join("\n")).not.toMatch(/beacon|Greywether/i);
+});
+
+test("what is covered is not read aloud, also when it is covered meanwhile", async ({ page }) => {
+  service.seconds = 20;
+  await play(page, true);
+  await stayBehind(page);
+  await expect(page.getByText("Sam wasn’t there")).toBeVisible();
+  await expect(button(page, "Read aloud")).toHaveCount(0);
+  await button(page, "Read it anyway").click();
+  await button(page, "Read aloud").last().click();
+  await expect.poll(() => service.spoken.length).toBeGreaterThan(0);
+  await expect(button(page, "Stop reading aloud")).toBeVisible();
+  await button(page, "Cover it").click();
+  await expect(page.getByText(/ is heard\.$/)).toHaveCount(0);
+  await expect(button(page, "Stop reading aloud")).toHaveCount(0);
+  expect(service.spoken.map(({ input }) => input).join("\n")).toContain("old beacon");
 });
 
 test("two of one's own are in two places, and meet again", async ({ page }) => {

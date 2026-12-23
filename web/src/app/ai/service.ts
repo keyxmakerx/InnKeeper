@@ -85,7 +85,7 @@ export const KEEPS_NOTHING: Record<string, string> = {
 
 /** What the models of each kind of service can be for. The first is usual. */
 export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
-  openai_compatible: ["chat", "pictures", "decisions"],
+  openai_compatible: ["chat", "pictures", "decisions", "speech"],
   anthropic: ["chat"],
   gemini: ["chat", "pictures"],
   automatic1111: ["pictures"],
@@ -101,8 +101,8 @@ export function listens(kind: ProviderKind, address: string): boolean {
   return kind === "openai_compatible" || !isAt(address, oneFormat);
 }
 
-/** Those that do not promise to keep nothing of a picture's description. Nothing is sent. */
-const NO_PICTURES = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
+/** Those that promise to keep nothing of text only, not of pictures or speech. Neither is sent. */
+const ONLY_TEXT = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
 
 /** Whether the address is one of these hosts or a name below it. */
 function isAt(address: string, hosts: string[]): boolean {
@@ -112,8 +112,8 @@ function isAt(address: string, hosts: string[]): boolean {
 
 /** What the models of the service at this address can be for. The first is usual. */
 export function purposesAt(kind: ProviderKind, address: string): readonly ModelPurpose[] {
-  const none = isAt(address, NO_PICTURES);
-  return PURPOSES[kind].filter((purpose) => !none || purpose !== "pictures");
+  const text = isAt(address, ONLY_TEXT);
+  return PURPOSES[kind].filter((use) => !text || (use !== "pictures" && use !== "speech"));
 }
 
 /** Whether the service says how much was used. `usage_call` in Rust knows how to ask. */

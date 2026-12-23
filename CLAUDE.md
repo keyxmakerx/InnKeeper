@@ -16,6 +16,7 @@ safe-for-work text.
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace        # also rewrites web/src/protocol: commit the result
 scripts/build-wasm.sh         # needed once before the web commands
+node scripts/get-models.mjs   # the same, downloads 23 MB
 cd web && npm ci
 npm run check && npm test && npm run build
 npm run e2e                   # real server and browser. CHROMIUM_PATH picks an installed browser

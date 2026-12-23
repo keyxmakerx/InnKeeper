@@ -14,6 +14,10 @@ export type Problem =
   /** Too many requests to our own server. */
   | "slow_down"
   | "allowance_spent"
+  /** The admin's account at the service has no credit, or its plan has ended. */
+  | "shared_out_of_credit"
+  /** The service does not accept the admin's key, or not for this model. */
+  | "shared_no_access"
   /** The page may not contact this address. Only the admin can allow it. */
   | "address_not_allowed"
   /** The browser was told not to let this page reach the user's computer. */
@@ -42,22 +46,31 @@ export class AiError extends Error {
   readonly problem: Problem;
   /** The service's own words. They can quote the chat: show them, never log them. */
   readonly detail: string | null;
+  /** The name of the model that was asked, where one was. */
+  readonly model: string | undefined;
 
-  constructor(problem: Problem, detail: string | null = null) {
+  constructor(problem: Problem, detail: string | null = null, model?: string) {
     // The message can end up in a console, so the detail stays out of it.
     super(problem);
     this.name = "AiError";
     this.problem = problem;
     this.detail = detail;
+    this.model = model;
   }
 }
 
+/** `MODEL` stands for the name of the model. */
 const WORDS: Record<Problem, string> = {
   unreachable: "The AI service did not answer. Check its address and your connection.",
   timed_out: "The AI service took too long. Try again.",
   silent: "The AI service stopped sending. Try again.",
   bad_credentials: "The AI service did not accept the key.",
-  rate_limited: "The AI service is getting too many requests. Wait a moment and try again.",
+  out_of_credit:
+    "The AI service wants to be paid before MODEL can answer. Your account there may be out of credit, or its plan may have ended or not include this model. Look there, or pick another model.",
+  not_allowed:
+    "The AI service does not let your key use MODEL. Your plan there may not include it. Look there, or pick another model.",
+  rate_limited:
+    "The AI service is getting too many requests, or the plan there is used up for now. Wait a moment and try again, or pick another model.",
   context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
   refused: "The AI service declined under its own content rules. Another model may answer.",
   no_tools: "This model cannot run the assistant. Pick another one for it.",
@@ -73,6 +86,10 @@ const WORDS: Record<Problem, string> = {
   model_gone: "This model is no longer offered. Pick another one.",
   slow_down: "That was a lot at once. Wait a minute and try again.",
   allowance_spent: "You have used up today's allowance for shared models. It starts again at midnight UTC.",
+  shared_out_of_credit:
+    "The AI service wants to be paid before MODEL can answer. You did nothing wrong. Whoever runs this InnKeeper needs to look at it. Until then, pick another model.",
+  shared_no_access:
+    "The AI service does not let this InnKeeper use MODEL. You did nothing wrong. Whoever runs this InnKeeper needs to look at it. Until then, pick another model.",
   address_not_allowed:
     "This site may not contact that address. Whoever runs it can allow it, or offer the model to everyone.",
   local_blocked:
@@ -93,8 +110,12 @@ const WORDS: Record<Problem, string> = {
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 
-/** Plain words for the screen. */
-export const explain = (problem: Problem): string => WORDS[problem];
+/** Plain words for the screen. An `AiError` often knows which model it was. */
+export function explain(what: Problem | AiError): string {
+  const { problem, model } = typeof what === "string" ? { problem: what, model: undefined } : what;
+  // A function, because `$&` in a name would mean something else.
+  return WORDS[problem].replace("MODEL", () => (model ? `“${model}”` : "this model"));
+}
 
 /** The same for Maple's program. */
 export const MAPLE_HELP =

@@ -17,7 +17,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { StoryMap } from "../../protocol/StoryMap";
 import type { Speaker } from "../../ui/cast";
 import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
-import { AiError, type stream } from "../ai";
+import { AiError, checkWorks, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
 import type { Heading } from "./places.svelte";
@@ -212,13 +212,13 @@ export class StoryLedger {
   /** The lines for a prompt about this moment, with only what this voice knows and its
    * own group was there for. The screen can show more, such as a try that is being
    * replaced, or a name that somebody only has since. */
-  tell(voice: Audience, tokens: number, moment: Pick<Moment, "roleplay" | "pieces" | "books" | "same" | "whole">): string[] {
+  tell(voice: Audience, tokens: number, moment: Told & Pick<Moment, "roleplay">): string[] {
     const { roleplay, whole } = moment;
     const core = this.current(moment);
     if (!core) return [];
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
     core.setMap(this.map(moment));
-    const gone = leftOut(roleplay, whole, voice);
+    const gone = leftOut(roleplay, [...whole], voice);
     return core.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens);
   }
 
@@ -313,6 +313,7 @@ export class StoryLedger {
     readers: Parameters<typeof stream>[2],
     round: AbortSignal,
   ): Promise<string> {
+    checkWorks(model.target);
     const messages = [
       { role: "system" as const, content: system },
       { role: "user" as const, content: user },

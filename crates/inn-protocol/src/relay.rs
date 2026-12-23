@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Accepts, ModelPurpose, Private, ReasoningEffort};
+use crate::{Accepts, AiJob, ModelPurpose, Private, ReasoningEffort};
 
 /// The request formats InnKeeper can speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -179,6 +179,9 @@ pub struct OfferedModel {
     pub explicit_allowed: bool,
     /// Which settings it uses, and whether it can call tools.
     pub accepts: Accepts,
+    /// What it does for everyone who has not picked a model for it. The app says that
+    /// this comes from the admin, and still asks before it reads a story.
+    pub starts_as: Vec<AiJob>,
 }
 
 /// One event in a streamed reply.
@@ -234,6 +237,11 @@ pub enum RelayErrorCode {
     /// Nothing came from the service for too long.
     Silent,
     BadCredentials,
+    /// The service wants money first: the account has no credit, has reached a limit
+    /// on money, or its plan has ended or does not include this model.
+    OutOfCredit,
+    /// The key is known, but may not do this. Often the plan leaves the model out.
+    NotAllowed,
     RateLimited,
     ContextTooLong,
     /// The service's content rules do not allow this chat or its reply. Part of

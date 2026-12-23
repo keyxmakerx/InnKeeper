@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { flushSync } from "svelte";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
-import { decide, makePicture, type Readers } from "../ai";
+import { decide, makePicture, type Readers, speak } from "../ai";
 import { Playing } from "../chat/playing.svelte";
 import { Story } from "../chat/story.svelte";
 import type { Answer } from "../chat/testing";
@@ -35,7 +35,7 @@ async function sit(answers: Answer[] = []) {
   const toms = new PlayerTable(tom.shared, tom.server, tom.store, tom.book);
   void toms.follow();
   let conductor!: Conductor;
-  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture }) });
+  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture, speak }) });
   const room = { role: "host", server: server.as("host"), shared, desk, store, book, table, close: () => {} } satisfies HostRoom;
   const stop = $effect.root(() => void (conductor = new Conductor(room, playing)));
   open.push(() => {
@@ -187,9 +187,12 @@ test("nothing goes to an AI once somebody is in who has not agreed, also before 
   const spy = async function* (_target: unknown, _chat: unknown, given: Readers) {
     seen.push(given);
   };
-  const { stream } = gate(inn.store, { stream: spy as never, decide, makePicture });
+  const say = async (_target: unknown, _said: unknown, given: Readers) => (seen.push(given), new ArrayBuffer(0));
+  const asks = gate(inn.store, { stream: spy as never, decide, makePicture, speak: say });
+  const { stream } = asks;
   const send = async () => {
     for await (const _ of stream({} as never, {} as never, readers));
+    await asks.speak({} as never, {} as never, readers);
   };
   await send();
   // As another window saves it. The news of it is late.
@@ -199,6 +202,6 @@ test("nothing goes to an AI once somebody is in who has not agreed, also before 
   const other = { ...tom!, player: crypto.randomUUID(), agreed: { services: [], explicit: false } };
   items.set(inn.book.id, { ...item, content: { ...item.content, people: [tom!, other] } });
   await send();
-  expect(seen).toEqual([readers, []]);
+  expect(seen).toEqual([readers, readers, [], []]);
   expect(readers).toHaveLength(1);
 });

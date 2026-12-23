@@ -7,9 +7,14 @@ import type { OwnUse } from "../../protocol/OwnUse";
 import type { Picture } from "../../protocol/Picture";
 import type { PictureFailed } from "../../protocol/PictureFailed";
 import type { Question } from "../../protocol/Question";
+import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
+import type { SpeechFailed } from "../../protocol/SpeechFailed";
+import type { Utterance } from "../../protocol/Utterance";
+import type { Voices } from "../../protocol/Voices";
 import { core } from "./core";
+import { readAll } from "./direct";
 import { AiError, type Problem } from "./problem";
-import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
+import { type Chat, checkAgreed, pieces, type Readers, type ReplyEvent } from "./stream";
 
 const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   unauthorized: "signed_out",
@@ -18,6 +23,12 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   rate_limited: "slow_down",
   allowance_spent: "allowance_spent",
   too_large: "context_too_long",
+};
+
+/** With a shared model, only the admin can do something about these. */
+const forUsers = (code: RelayErrorCode): Problem => {
+  if (code === "out_of_credit") return "shared_out_of_credit";
+  return code === "bad_credentials" || code === "not_allowed" ? "shared_no_access" : code;
 };
 
 /** The models the admin offers to everyone. */
@@ -53,7 +64,8 @@ export async function* streamGlobal(
       // The rest are comments that keep the connection open.
       if (!event.startsWith("data: ")) continue;
       const parsed = read(event.slice("data: ".length));
-      yield* checked([parsed]);
+      if (parsed.type === "error") throw new AiError(forUsers(parsed.code), parsed.detail);
+      yield parsed;
       if (parsed.type === "done") return;
     }
   }
@@ -70,12 +82,15 @@ export async function decideGlobal(
 ): Promise<Decided> {
   checkAgreed(readers, { global: model.reader });
   const response = await post("/api/relay/decide", model, { state, questions }, signal);
+  let decided: Decided;
   try {
-    return (await response.json()) as Decided;
+    decided = (await response.json()) as Decided;
   } catch {
     signal?.throwIfAborted();
     throw new AiError("interrupted");
   }
+  if (decided.type === "failed") throw new AiError(forUsers(decided.code));
+  return decided;
 }
 
 const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
@@ -111,9 +126,43 @@ export async function pictureGlobal(
   return file;
 }
 
+const MAX_SOUND_BYTES = 8 * 1024 * 1024;
+
+/** Asks a model the admin offers. See `speak`. */
+export async function speakGlobal(
+  model: OfferedModel,
+  utterance: Utterance,
+  readers: Readers,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  checkAgreed(readers, { global: model.reader });
+  const { isSound } = await core();
+  const response = await post("/api/relay/speak", model, { utterance }, signal);
+  const frame = await readAll(response, MAX_SOUND_BYTES + 5, signal);
+  if (frame?.[0] === 2) throw new AiError(readFailed(frame.subarray(1)));
+  const whole = frame?.[0] === 1 && frame.length > 5;
+  if (!whole || new DataView(frame.buffer).getUint32(1) !== frame.length - 5) {
+    throw new AiError("interrupted");
+  }
+  const sound = frame.slice(5);
+  if (!isSound(sound)) throw new AiError("service_failed");
+  return sound;
+}
+
+/** Which voices a model the admin offers has. Empty if it does not say. */
+export async function voicesGlobal(model: OfferedModel, signal?: AbortSignal): Promise<Voices> {
+  const response = await post("/api/relay/voices", model, {}, signal);
+  try {
+    return (await response.json()) as Voices;
+  } catch {
+    signal?.throwIfAborted();
+    throw new AiError("interrupted");
+  }
+}
+
 function readFailed(json: Uint8Array): Problem {
   try {
-    return (JSON.parse(new TextDecoder().decode(json)) as PictureFailed).code;
+    return forUsers((JSON.parse(new TextDecoder().decode(json)) as PictureFailed | SpeechFailed).code);
   } catch {
     return "interrupted";
   }

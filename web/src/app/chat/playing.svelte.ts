@@ -33,7 +33,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
 import type { Tuning } from "../../protocol/Tuning";
-import { AiError, decide, explain, type Problem, stream } from "../ai";
+import { AiError, askAgain, checkWorks, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
@@ -340,7 +340,8 @@ export class Playing {
       maps: () => this.maps.all,
       onsetout: (headings) => this.places.setOut(headings),
     });
-    this.memory = new StoryMemory({ ...background, data: options.data });
+    const writing = () => this.writing !== undefined;
+    this.memory = new StoryMemory({ ...background, data: options.data, writing });
     const { data, id } = options;
     const { story, memory } = this;
     this.places = new StoryPlaces({
@@ -836,6 +837,7 @@ export class Playing {
   private run(stretch: Stretch, task?: Task): void {
     const { group } = stretch;
     group.stretch = stretch;
+    askAgain();
     this.makeWay();
     stretch.failed = [];
     this.ledger.news = [];
@@ -1135,6 +1137,7 @@ export class Playing {
     const signal = AbortSignal.any([stretch.signal, late.signal]);
     const chat = { messages, params: { max_tokens: MOST_PICKED }, isBackground: true };
     try {
+      checkWorks(model.target);
       let answer = "";
       for await (const event of this.stream(model.target, chat, this.readers, signal)) {
         if (event.type === "delta") answer += event.text;
@@ -1162,7 +1165,7 @@ export class Playing {
     group.waiting = stretch;
     if (error instanceof AiError) {
       const { problem, detail } = error;
-      group.failure = { task, problem, detail, why: explain(problem) };
+      group.failure = { task, problem, detail, why: explain(error) };
     } else if (error instanceof Unwritten || error instanceof NoPersona) {
       const why = error instanceof Unwritten ? error.why : "persona";
       group.failure = { task, problem: why, detail: null, why: UNWRITTEN[why] };
@@ -1248,14 +1251,26 @@ export class Playing {
     const { speaker, again, finishes } = task;
     const { group } = stretch;
     const { story } = this;
-    const after = again ? task.after : this.follows(task.after, group);
-    // Another version of the last reply is for whoever is here now, and one of
-    // an earlier reply for those who were there.
-    const isLast = again?.id === this.newest;
-    const back = again && !isLast ? story.before(again) : undefined;
-    const then = back?.(story.saved!);
-    const place = again ? groupThatHeard(then ?? story.saved!, again) : this.idOf(group);
-    const moment = this.moment(after, then, place);
+    const at = () => {
+      const after = again ? task.after : this.follows(task.after, group);
+      // Another version of the last reply is for whoever is here now, and one of
+      // an earlier reply for those who were there.
+      const isLast = again?.id === this.newest;
+      const back = again && !isLast ? story.before(again) : undefined;
+      const then = back?.(story.saved!);
+      const place = again ? groupThatHeard(then ?? story.saved!, again) : this.idOf(group);
+      return { after, back, then, place, moment: this.moment(after, then, place) };
+    };
+    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
+    await this.memory.prepare(speaker, at().moment);
+    if (signal.aborted || story.state !== "open") return "stop";
+    // Only now: something may have been said elsewhere or hidden during that wait.
+    const { after, back, then, place, moment } = at();
+    // The ids of the groups change when the user plays somebody else meanwhile.
+    const placeNow = () => {
+      if (back) return place;
+      return again ? groupThatHeard(story.saved!, again) : this.idOf(group);
+    };
     const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
     if (!found) {
       group.waiting = stretch;
@@ -1269,8 +1284,6 @@ export class Playing {
       return "stop";
     }
     group.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
-    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
-
     const { scene, turn, params } = this.ready(task, moment, model);
     // Whoever comes in while it is being written has not heard how it began.
     const present = back ? again!.present : story.presentIn(place);
@@ -1284,7 +1297,12 @@ export class Playing {
       const { talk } = stretch;
       const mayRepeat = talk !== null && talk > 1 && !got.problem && !signal.aborted;
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
-        got = (await this.again(stretch, ask)) ?? got;
+        // What was hidden while the first one was written is not sent again.
+        const anew = () => {
+          const moment = this.moment(after, then, placeNow());
+          return { ...ask, moment, ...this.ready(task, moment, model) };
+        };
+        got = (await this.again(stretch, signal, anew)) ?? got;
       }
       if (this.story.state !== "open") return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
@@ -1312,11 +1330,6 @@ export class Playing {
         );
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
-        // The ids of the groups change when the user plays somebody else meanwhile.
-        const placeNow = () => {
-          if (back) return place;
-          return again ? groupThatHeard(story.saved!, again) : this.idOf(group);
-        };
         const message = () => {
           const made = story.message(
             {
@@ -1376,10 +1389,15 @@ export class Playing {
    * again. Undefined if no words come of it, and then the first one stands: it
    * was good enough to show.
    */
-  private async again(stretch: Stretch, ask: Ask): Promise<Got | undefined> {
+  private async again(
+    stretch: Stretch,
+    signal: AbortSignal,
+    anew: () => Ask,
+  ): Promise<Got | undefined> {
     try {
-      await this.until(stretch, 0, () => ask.signal.aborted);
-      if (ask.signal.aborted) return undefined;
+      await this.until(stretch, 0, () => signal.aborted);
+      if (signal.aborted) return undefined;
+      const ask = anew();
       const got = await this.attempt({ ...ask, scene: { ...ask.scene, again: true } });
       const refused = got.problem instanceof AiError && got.problem.problem === "refused";
       return !refused && hasWords(got.text) ? got : undefined;

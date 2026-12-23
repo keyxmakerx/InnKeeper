@@ -29,17 +29,17 @@ pub fn whereabouts(question: &str, sent: &str) -> Answer {
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
 }
 
+#[wasm_bindgen(js_name = isSamePlace)]
+pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
+    Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
+}
+
 /// `maps` and the homes of the people, as a pair, and gives back the same.
 #[wasm_bindgen(js_name = mapsHere)]
 pub fn maps(maps: &str, same: &str) -> Answer {
     let (mut maps, mut homes): (Vec<StoryMap>, Vec<MapHome>) = read(maps)?;
     maps_here(&mut maps, &mut homes, &read::<Vec<_>>(same)?);
     write(&(maps, homes))
-}
-
-#[wasm_bindgen(js_name = isSamePlace)]
-pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
-    Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
 }
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.

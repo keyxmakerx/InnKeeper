@@ -18,6 +18,7 @@ mod request;
 mod service;
 mod service_usage;
 mod settings;
+mod speech;
 mod tools;
 
 pub use choices::{choices_fit, read_choices};
@@ -32,3 +33,4 @@ pub use reply::ReplyParser;
 pub use request::{Chat, chat_call};
 pub use service::{Caller, HttpCall, Method, Service};
 pub use service_usage::{read_usage, usage_call};
+pub use speech::{is_sound, read_voices, speech_call, speech_fits, voices_call};

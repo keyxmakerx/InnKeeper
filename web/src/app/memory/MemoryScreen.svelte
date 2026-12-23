@@ -405,6 +405,11 @@
       hint="Each time is one more AI request, while InnKeeper is open. When messages are short, it waits for up to twice as many."
       bind:value={every}
     />
+    <Switch
+      label="Also find old messages by their meaning"
+      hint="For stories in English. Each device downloads 20 MB for it once, and nothing of the story leaves it."
+      bind:checked={() => saved.memory.by_meaning, (by_meaning) => void set({ by_meaning })}
+    />
     {#if !nothing}<Button busy={memory.reading} onclick={read}>Remember now</Button>{/if}
   </section>
   <section>

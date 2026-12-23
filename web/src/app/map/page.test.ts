@@ -475,6 +475,8 @@ test("a place with another name in this story has only that one on its map", asy
   const why = { from: message, because: [{ message, revision }] };
   await page.story.writeOwn([{ ...waits, ...why, by: "ai", did: "updated", state: "waits" }]);
   expect(page.story.formerNames()).toEqual([{ id, name: "Greywether Pass" }]);
+  await page.story.undoOwn(waits.change);
+  expect(page.story.formerNames()).toEqual([{ id, name: "Greywether Pass" }]);
   // A new name from the map is for every story, and for this one.
   await page.rename(place, "High Pass");
   expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
