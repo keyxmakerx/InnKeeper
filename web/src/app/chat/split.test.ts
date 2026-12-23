@@ -9,7 +9,7 @@ import { wholeText } from "./sent";
 import { newPersona } from "../characters/personas";
 import { groupOf, inSteps, isCovered, peopleIn } from "./groups";
 import { describeMoment } from "./painting";
-import { headings } from "./stamps";
+import { headings, heldIn, saidElsewhere } from "./stamps";
 import { StoryPlaces } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
 import { Suggesting } from "../suggest/suggesting.svelte";
@@ -119,6 +119,27 @@ test("the story to read says where it goes on, once it has been in two places", 
   // What is covered names no place, and nothing is said twice because of it.
   const isLenas = ({ text }: SavedMessage) => ["Where did he go?", "Marta shrugs."].includes(text);
   expect(said(isLenas).at(-1)).toEqual(last);
+});
+
+test("a message from the other place says where it was said, whoever is played", async () => {
+  const inn = await apart(["The waves are high." + YOURS, "Marta shrugs." + LENAS]);
+  const { playing, story, sam, lena } = inn;
+  const said = (text: string, stamps = story.saved!.stamps) => {
+    const { id } = story.branch.find((one) => one.text === text)!;
+    return saidElsewhere(heldIn({ ...story.saved!, stamps }, story.branch).get(id), story.stamp);
+  };
+  await playing.play(lena);
+  expect(said("The waves are high.")).toBe("The harbour");
+  await say(inn, "Where did he go?");
+  await playing.play(sam);
+  expect(said("Marta shrugs.")).toBe("The common room");
+  expect(said("The waves are high.")).toBeUndefined();
+  expect(said("Marta shrugs.", "background")).toBeUndefined();
+
+  const there = { time: "Midnight", place: "The common room" };
+  expect(saidElsewhere(there, { time: "Dawn", place: "The harbour" })).toBe("Midnight, The common room");
+  expect(saidElsewhere(there, { time: "Dawn", place: "the common room" })).toBeUndefined();
+  expect(saidElsewhere(undefined, there)).toBeUndefined();
 });
 
 test("a story that never split says nothing of where it goes on", async () => {
