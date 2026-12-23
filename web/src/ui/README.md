@@ -168,3 +168,8 @@ a phone.
 
 Fonts: Grenze and Hanken Grotesk, both under the SIL Open Font License, kept
 beside them in `fonts/`.
+
+The lantern in `mark/` is the icon of the app and of `/admin`: `tab.svg` in a
+browser tab, `home.png` on a phone's home screen. The second is the first at 180
+by 180 without the round corners, which phones cut themselves. The development
+server does not show them, the built pages do.
