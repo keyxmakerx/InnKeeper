@@ -9,6 +9,7 @@ import type { ServiceInfo } from "../src/protocol/ServiceInfo";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
 import { pretendManager } from "./account/people";
 import { sealShare, shareFinder } from "../src/app/vault/share";
+import * as guests from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The real server, set up the way an owner does it.
@@ -808,6 +809,48 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   expect(await wren.signIn()).toBe(401);
 });
 
+test("an admin makes someone a link for a new password", async ({ page, browser }) => {
+  test.slow();
+  const guest = await (await browser.newContext()).newPage();
+  const { email, code } = await guests.join(guest);
+  await guests.leave(guest, "Sign out");
+  await setUp(page);
+  const manage = page.getByRole("button", { name: `Manage ${email}` });
+  const make = async () => {
+    await manage.click();
+    await page.getByRole("button", { name: "Make a link for a new password" }).click();
+    await expect(page.getByText("It does not open their stories.")).toBeVisible();
+    await page.getByRole("button", { name: "Make the link" }).click();
+  };
+  await make();
+  const dialog = page.getByRole("dialog", { name: "Send this link" });
+  const link = await dialog.locator("code").innerText();
+  expect(link).toMatch(/^http:\/\/localhost:8080\/reset#[\w-]{40,}$/);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText(link)).toHaveCount(0);
+
+  await guest.goto(link);
+  await expect(guest.getByLabel("Email")).toHaveValue(email);
+  const fresh = "eleven copper kettles behind the orchard";
+  await guest.getByLabel("New password", { exact: true }).fill(fresh);
+  await guests.button(guest, "Set password").click();
+  await expect(guests.heading(guest, "Open your stories")).toBeVisible();
+  await guest.getByLabel("Recovery code").fill(code);
+  await guests.button(guest, "Unlock").click();
+  await guests.inside(guest);
+  await expect(guest.getByText("Your password was reset with a link that whoever runs")).toBeVisible();
+
+  await guests.openSecurity(guest);
+  await guest.getByLabel("Let me set a new password with a link").uncheck();
+  await guest.getByLabel("Your password now", { exact: true }).fill(fresh);
+  await guests.button(guest, "Turn links off").click();
+  await expect(guest.getByText("Links for a new password are off")).toBeVisible();
+  await make();
+  await expect(page.getByText("They have switched such links off")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await guest.context().close();
+});
+
 test("an admin offers ComfyUI with a pasted workflow", async ({ page }) => {
   await setUp(page);
   const name = `Easel ${Date.now()}`;
@@ -1154,6 +1197,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name: "People" }).click();
       await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
       await look("People", "person");
+      await page.getByRole("button", { name: "Make a link for a new password" }).click();
+      await look("People", "new-password");
+      await page.getByRole("button", { name: "Make the link" }).click();
+      await expect(page.getByRole("dialog", { name: "Send this link" })).toBeVisible();
+      await look("People", "new-password-link");
+      await page.getByRole("button", { name: "Done" }).click();
+      await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
       await page.getByRole("button", { name: "Change the picture limit" }).last().click();
       await page.getByLabel("How much?").selectOption("some");
       await look("People", "limit");

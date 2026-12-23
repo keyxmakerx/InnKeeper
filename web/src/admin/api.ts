@@ -26,6 +26,7 @@ import type { LibraryLevel } from "../protocol/LibraryLevel";
 import type { MailSetup } from "../protocol/MailSetup";
 import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
+import type { NewResetLink } from "../protocol/NewResetLink";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
 import type { ReportedContent } from "../protocol/ReportedContent";
@@ -240,6 +241,7 @@ export const cancelInvite = (id: string) => tell("invites/cancel", { id });
 export const users = () => read<UserInfo[]>("users");
 export const switchUser = (id: string, off: boolean) => tell("users/switch", { id, off });
 export const removeCodes = (id: string) => tell("users/remove-codes", { id });
+export const makeResetLink = (id: string) => send<NewResetLink>("users/reset-link", { id });
 export const removeUser = (id: string) => tell("users/remove", { id });
 export const allowances = () => read<Allowances>("allowances");
 export const setAllowance = (of: keyof Allowances, set: SetAllowance) =>

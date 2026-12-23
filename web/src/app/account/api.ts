@@ -297,10 +297,10 @@ export const confirmEmail = (token: string) => call("POST", "email/confirm", { t
 /** Tells nobody whether the address has an account. `not_found`: no email from here. */
 export const requestReset = (email: string) => call("POST", "reset/request", { email });
 
-/** Whether resetting takes a code from the authenticator app too. */
-export async function resetNeedsCode(token: string): Promise<boolean> {
-  return (await read<ResetInfo>(await call("POST", "reset/check", { token }))).code_needed;
-}
+/** Whose password the link changes, and whether that takes a code from the authenticator
+ * app too. */
+export const resetInfo = async (token: string): Promise<ResetInfo> =>
+  read(await call("POST", "reset/check", { token }));
 
 /** Signs in with the new password, which opens nothing yet. */
 export async function finishReset(details: {

@@ -35,7 +35,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, personas, scenes, lorebooks, own kinds, presets, own AI services and chats someone has, how many messages, maps, memory records and changes of its own each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Of a story with several people it knows who is in it with whom, and when somebody writes there. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
-and recovery code), nobody can restore their old messages. An emailed reset
+and recovery code), nobody can restore their old messages. A reset
 returns the *account*, not the *content*. Sign-up must say so and must make the
 user save a recovery code.
 
@@ -183,12 +183,29 @@ limits.
   a new vault key and leaves old records locked, not deleted. "Open what is
   locked" brings them back later with a recovery code, a password or a passkey
   from before (`vault-format.md`).
+- Whoever runs the server can make the same link by hand, for people without a
+  confirmed address or a server without email. It lasts a day, a new one ends
+  the one before, and everything above holds for it too. The admin confirms who
+  they are first. The person sees a notice when it is made and when it is used,
+  the other admins see one when it is made, and the log says only that it
+  happened. An account with only a passkey gets a password by it. Nobody can make
+  one for somebody who switched such links off. The page reads the token from
+  behind the `#`, as with every link, and shows whose password it changes.
 - The browser gives a value made from the vault key when it makes a vault, and
   shows it after unlocking. The server keeps only a keyed hash, which nothing can
   add or change later, and notes for each session which vaults it has shown. That
   is how it tells somebody who can open a vault from somebody who can only sign
   in. A vault that goes out of use gets a date, once. Known limit: this belongs
   to the session, so a stolen cookie of one that has unlocked counts as well.
+- A session that has not shown the vault's key gets nothing of its person: no
+  records, pictures, stories with others, links, pen names, use or shared models.
+  `Unlocked` (`auth/vaults.rs`) stands for that in one place, and a test goes
+  through every route. What everybody may see and `/auth` stay open. What this
+  does not close: such a session can start fresh, which ends the others and
+  leaves a notice, and then sees pen names and today's use, but no old story. It
+  also gets the wrapped copies when it signs in, and can guess at the old
+  password at home, so a long one matters. A vault from before there were such
+  values can never be shown and stays shut. No released version has made one.
 
 ## 6. Record store
 
@@ -539,12 +556,12 @@ device itself.
 - Users see a notice for each admin action on their account. They also see one,
   and get an email if their address is confirmed, when a passkey is added or
   removed, the password changes or goes, codes are switched off or moved to
-  another app, emailed resets are allowed, or the lock changes. It says what,
+  another app, links for a new password are allowed, or the lock changes. It says what,
   when and from roughly which kind of browser ("Firefox on Windows"), in fixed
   words of the server. Nobody can clear the list, which goes back 90 days.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an
-  emailed reset or a fresh start, or whoever controls the mailbox could destroy
+  reset with a link or a fresh start, or whoever controls the mailbox could destroy
   everything. An admin can still remove the account. Copies that others made
   stay with them, and a backup of the server from before still holds it, locked.
 

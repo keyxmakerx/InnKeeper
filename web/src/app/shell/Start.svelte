@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import { ConfirmReminder } from "../account";
   import NewStory from "../chat/NewStory.svelte";
   import SearchStories from "../search/SearchStories.svelte";
   import type { SavedService } from "../ai/mine.svelte";
@@ -63,6 +64,8 @@
 
 <div class="start">
   <h1>Your stories</h1>
+
+  <ConfirmReminder account={inside.account} security={address.security} />
 
   {#if locked}
     <Notice title="Your stories from before are still here, locked">

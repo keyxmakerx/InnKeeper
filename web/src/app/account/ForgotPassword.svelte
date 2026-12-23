@@ -3,7 +3,7 @@
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
-  import { requestReset } from "./api";
+  import { ApiFailure, requestReset } from "./api";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
 
@@ -16,24 +16,43 @@
   let { email: typed, onback }: Props = $props();
   let email = $state(untrack(() => typed));
   let sent = $state(false);
-  const sending = new Sending({
-    not_found:
-      "This server can't send email, so your password can't be reset. A passkey still signs you in.",
-  });
+  /** This server sends no email. */
+  let silent = $state(false);
+  const sending = new Sending();
 
   async function send() {
-    await requestReset(email);
-    sent = true;
+    try {
+      await requestReset(email);
+      sent = true;
+    } catch (error) {
+      if (!(error instanceof ApiFailure) || error.code !== "not_found") throw error;
+      silent = true;
+    }
   }
 </script>
 
-<Doorstep title={sent ? "Look in your mailbox" : "Forgot your password?"}>
+<Doorstep
+  title={sent ? "Look in your mailbox" : silent ? "Ask whoever runs this server" : "Forgot your password?"}
+>
   {#if sent}
     <p>
       If <b>{email}</b> has an account here with a confirmed address, a link is on its way. It works
       once, for 30 minutes.
     </p>
-    <p>Nothing after a few minutes? Look among the junk, or try another address.</p>
+    <p>
+      Nothing after a few minutes? Look among the junk, or try another address. If you never confirmed
+      yours, no link comes. Then ask whoever runs this server to make you one.
+    </p>
+    <div class="actions"><Button look="main" icon="back" onclick={onback}>Back</Button></div>
+  {:else if silent}
+    <p>
+      This server can't send email. Whoever runs it can make you a link for a new password instead. It
+      works once, for a day. A passkey still signs you in without one.
+    </p>
+    <p>
+      Have your recovery code ready. The new password only signs you in, and then the code opens your
+      stories. A passkey or the password you had before does that too.
+    </p>
     <div class="actions"><Button look="main" icon="back" onclick={onback}>Back</Button></div>
   {:else}
     <p>We can send a link that lets you choose a new one.</p>
