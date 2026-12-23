@@ -52,10 +52,15 @@ async fn list(
     let starting = services::starting(&state.db).await?;
     let list = services::list(&state.db).await?.into_iter().map(|service| {
         let on_it = models.extract_if(.., |model| model.service_id == service.id);
+        let (weeks, spoken) = totals
+            .take(service.id)
+            .map(|weeks| (weeks.requests, weeks.spoken))
+            .unzip();
         ServiceInfo {
             id: service.id,
             has_key: service.has_key,
-            weeks: totals.take(service.id),
+            weeks,
+            spoken,
             trouble: state.relay.troubles.of(service.id),
             models: on_it
                 .map(|model| ServiceModel {

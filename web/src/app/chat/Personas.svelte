@@ -36,7 +36,10 @@
     if (open) untrack(() => void load());
     else adding = false;
   });
-  const here = $derived(story.saved?.personas.map(({ id }) => id) ?? []);
+  // Whom somebody else brought is theirs to play.
+  const here = $derived(
+    (story.saved?.personas ?? []).filter(({ kind }) => kind !== "player").map(({ id }) => id),
+  );
   const people = $derived(
     here.map((id) => {
       const piece = story.pieces.get(id);

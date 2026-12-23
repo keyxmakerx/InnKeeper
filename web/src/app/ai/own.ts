@@ -6,6 +6,8 @@ import type { Picture } from "../../protocol/Picture";
 import type { PictureSetup } from "../../protocol/PictureSetup";
 import type { Question } from "../../protocol/Question";
 import type { ServiceUsage } from "../../protocol/ServiceUsage";
+import type { Utterance } from "../../protocol/Utterance";
+import type { Voices } from "../../protocol/Voices";
 import type { WorkflowParts } from "../../protocol/WorkflowParts";
 import { comfyPicture } from "./comfy";
 import { core } from "./core";
@@ -30,6 +32,8 @@ const REPLY_TIME = 15 * 60_000;
 const DECISION_TIME = 2 * 60_000;
 const MAX_DECISION_BYTES = 1024 * 1024;
 const PICTURE_TIME = 5 * 60_000;
+const SPEECH_TIME = 60_000;
+const MAX_SOUND_BYTES = 8 * 1024 * 1024;
 const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
 
 /** Streams a reply straight from the user's own service. Our server is not involved. */
@@ -117,6 +121,44 @@ export async function pictureOwn(
     const file = body && readable(() => readPicture(json, body));
     if (file === undefined) throw new AiError("bad_picture");
     return file;
+  } finally {
+    time.stop();
+  }
+}
+
+/** Asks the user's own service directly. See `speak`. */
+export async function speakOwn(
+  service: OwnService,
+  utterance: Utterance,
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  checkAgreed(readers, { own: service.id });
+  const { speechCall, isSound } = await core();
+  const json = toJson(service);
+  const request = readable(() => speechCall(json, JSON.stringify(utterance)));
+  const time = limitTime(SPEECH_TIME, signal);
+  try {
+    const sound = await readAll(await call(request, time.signal), MAX_SOUND_BYTES, time.signal);
+    if (sound === undefined || !isSound(sound)) throw new AiError("service_failed");
+    return sound;
+  } finally {
+    time.stop();
+  }
+}
+
+/** Which voices a model of the user's own service has. Empty if it does not say. */
+export async function voicesOwn(service: OwnService, signal?: AbortSignal): Promise<Voices> {
+  const { voicesCall, readVoices } = await core();
+  const json = toJson(service);
+  const request = readable(() => voicesCall(json));
+  if (request === undefined) return { voices: [], mixes: false };
+  const time = limitTime(LIST_TIME, signal);
+  try {
+    const response = await send(request, time.signal);
+    const body = await readAll(response, MAX_LIST_BYTES, time.signal);
+    const known = response.ok && body ? body : new Uint8Array();
+    return JSON.parse(readable(() => readVoices(known))) as Voices;
   } finally {
     time.stop();
   }

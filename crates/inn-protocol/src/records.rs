@@ -22,11 +22,16 @@ pub enum Collection {
     Memory,
     /// A map of a story, which is always its parent.
     Map,
+    /// A character, persona or piece of lore as it is in one story, which is always
+    /// its parent.
+    Own,
     Scene,
     /// A kind of piece that the user made.
     Kind,
     /// A private share the user made or received.
     Share,
+    /// A place in a story with several people, with the keys to it.
+    Together,
 }
 
 impl Collection {
@@ -34,7 +39,7 @@ impl Collection {
     pub fn fits_below(self, parent: Option<Self>) -> bool {
         match self {
             Self::Message | Self::Memory => matches!(parent, None | Some(Self::Chat)),
-            Self::Map => parent == Some(Self::Chat),
+            Self::Map | Self::Own => parent == Some(Self::Chat),
             Self::Lore => parent == Some(Self::Lorebook),
             _ => parent.is_none(),
         }
@@ -42,7 +47,10 @@ impl Collection {
 
     /// Whether records of this kind may have a parent at all.
     pub fn can_have_parent(self) -> bool {
-        matches!(self, Self::Message | Self::Memory | Self::Map | Self::Lore)
+        matches!(
+            self,
+            Self::Message | Self::Memory | Self::Map | Self::Own | Self::Lore
+        )
     }
 }
 

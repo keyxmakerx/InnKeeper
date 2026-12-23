@@ -7,6 +7,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
+  import { askBeforeLeaving } from "../shell/unsent.svelte";
   import { askUsage, listOwnModels, type ModelInfo } from "./own";
   import { AiError, explain, LOCAL_HELP, MAPLE_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
@@ -69,6 +70,14 @@
   let missing = $state<{ address?: string; key?: string }>({});
   const stop = new AbortController();
   onDestroy(() => stop.abort());
+
+  // Picking from the list fills in an address, and that is not typing.
+  askBeforeLeaving(
+    () =>
+      name !== (before?.name ?? "") ||
+      key !== "" ||
+      ![before?.base_url ?? "", preset?.base_url ?? ""].includes(address),
+  );
 
   const typed = $derived(preset && !preset.local ? preset.base_url : address);
   const speaks = $derived(preset?.kind ?? kind);

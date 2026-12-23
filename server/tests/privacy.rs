@@ -135,6 +135,43 @@ async fn pictures(inn: &Inn, user: &common::User) {
     }
 }
 
+/// One that works, three that fail, and the list of voices.
+async fn speech(inn: &Inn, user: &common::User) {
+    let sound = format!("ID3{MARK}");
+    for (status, reply) in [
+        (200, sound.clone()),
+        (200, format!("<p>{MARK}</p>")),
+        (400, json!({ "error": { "message": MARK } }).to_string()),
+        (
+            400,
+            json!({ "error": { "code": "content_filter" } }).to_string(),
+        ),
+    ] {
+        let fake = service::start(status, reply.clone()).await;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_for(inn, ModelPurpose::Speech, kind, &fake.address).await;
+        let request =
+            service::request_to("/api/relay/speak", user, service::speak_body(&model, MARK));
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(fake.last_body().contains(MARK));
+        let whole = answer.ends_with(sound.as_bytes());
+        assert_eq!(whole, reply == sound);
+        assert_eq!(String::from_utf8_lossy(&answer).contains(MARK), whole);
+
+        let body = json!({ "model": model.id, "reader": model.reader }).to_string();
+        let request = Request::post(format!("/api/relay/voices?q={MARK}"))
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, &user.cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
+}
+
 /// Sends marked text through every place a request can carry it. New routes
 /// must be added here with a call that succeeds: `routes::assert_all_answered`
 /// fails until they are.
@@ -235,7 +272,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         assert_eq!(answer.contains("[0.75,0.25]"), answered, "{answer}");
     }
     pictures(&inn, user).await;
-    for path in ["/api/relay/chat", "/api/relay/decide", "/api/relay/picture"] {
+    speech(&inn, user).await;
+    for path in ["chat", "decide", "picture", "speak", "voices"] {
+        let path = &format!("/api/relay/{path}");
         let body = format!("{{\"model\":\"{MARK}\"}}");
         let broken = service::request_to(path, user, body);
         inn.app.clone().oneshot(broken).await.unwrap();

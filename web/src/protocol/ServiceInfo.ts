@@ -11,6 +11,10 @@ export type ServiceInfo = { id: string, settings: ServiceSettings, has_key: bool
  */
 weeks: Array<number> | null, 
 /**
+ * The same for parts of messages that were read aloud, which `weeks` leaves out.
+ */
+spoken: Array<number> | null, 
+/**
  * Gone with the next request that works, and when the server restarts.
  */
 trouble: ServiceTrouble | null, };

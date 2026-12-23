@@ -151,6 +151,7 @@ async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
         (ModelPurpose::Chat, "chat", TEA.to_owned()),
         (ModelPurpose::Decisions, "decide", decided.to_string()),
         (ModelPurpose::Pictures, "picture", painted.to_string()),
+        (ModelPurpose::Speech, "speak", "ID3 a sound".to_owned()),
     ] {
         let answer = Arc::new(Mutex::new((402, String::new())));
         let now = answer.clone();
@@ -165,6 +166,7 @@ async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
             ModelPurpose::Chat => service::chat_body(&model, "tea"),
             ModelPurpose::Decisions => service::decide_body(&model, "tea"),
             ModelPurpose::Pictures => service::picture_body(&model, "tea"),
+            ModelPurpose::Speech => service::speak_body(&model, "tea"),
         };
         let path = format!("/api/relay/{path}");
         let ask = async |status: u16, said: &str| {

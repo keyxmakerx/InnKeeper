@@ -188,6 +188,11 @@ pub(super) async fn record(
     service: Uuid,
     tokens: Tokens,
 ) -> Result<(), ApiError> {
+    spend(db, user, tokens).await?;
+    count_for_all(db, service, Counted::Requests).await
+}
+
+async fn spend(db: &SqlitePool, user: Uuid, tokens: Tokens) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO token_usage (user_id, day, input_tokens, output_tokens) \
          SELECT ?1, ?2, ?3, ?4 WHERE (SELECT daily_tokens FROM token_allowances \
@@ -202,7 +207,21 @@ pub(super) async fn record(
     .bind(tokens.output)
     .execute(db)
     .await?;
-    count_for_all(db, service).await
+    Ok(())
+}
+
+/// Counts one part that was read aloud: for everyone together on a line of its own,
+/// and as tokens for the user, unless it was free.
+pub(super) async fn record_speech(
+    db: &SqlitePool,
+    user: Uuid,
+    service: Uuid,
+    tokens: Option<Tokens>,
+) -> Result<(), ApiError> {
+    if let Some(tokens) = tokens {
+        spend(db, user, tokens).await?;
+    }
+    count_for_all(db, service, Counted::Spoken).await
 }
 
 /// Sets how many pictures may be asked for in a day, like [`set_allowance`].
@@ -297,18 +316,31 @@ pub(super) async fn record_picture(
     .bind(today())
     .execute(db)
     .await?;
-    count_for_all(db, service).await
+    count_for_all(db, service, Counted::Requests).await
+}
+
+/// Replies and pictures, or parts that were read aloud.
+enum Counted {
+    Requests,
+    Spoken,
 }
 
 /// Adds one to this week's number, unless the service was removed meanwhile. Always
 /// after the row that a limit needs, which has to be there even if this fails.
-async fn count_for_all(db: &SqlitePool, service: Uuid) -> Result<(), ApiError> {
+async fn count_for_all(db: &SqlitePool, service: Uuid, what: Counted) -> Result<(), ApiError> {
+    let (requests, spoken) = match what {
+        Counted::Requests => (1, 0),
+        Counted::Spoken => (0, 1),
+    };
     sqlx::query(
-        "INSERT INTO service_totals (service_id, week, requests) \
-         SELECT id, ?, 1 FROM services WHERE id = ? \
-         ON CONFLICT (service_id, week) DO UPDATE SET requests = requests + 1",
+        "INSERT INTO service_totals (service_id, week, requests, spoken) \
+         SELECT id, ?, ?, ? FROM services WHERE id = ? \
+         ON CONFLICT (service_id, week) DO UPDATE SET \
+         requests = requests + excluded.requests, spoken = spoken + excluded.spoken",
     )
     .bind(week_of(today()))
+    .bind(requests)
+    .bind(spoken)
     .bind(service)
     .execute(db)
     .await?;
@@ -325,14 +357,30 @@ const ENOUGH_PEOPLE: i64 = 3;
 /// How often each service was asked.
 pub struct Totals {
     weeks: usize,
-    services: HashMap<Uuid, Vec<u32>>,
+    services: HashMap<Uuid, Weeks>,
+}
+
+/// The numbers of one service, the oldest first.
+#[derive(Default)]
+pub struct Weeks {
+    pub requests: Vec<u32>,
+    pub spoken: Vec<u32>,
 }
 
 impl Totals {
-    /// The numbers of one service, the oldest first. `None` if no week may be shown.
-    pub fn take(&mut self, service: Uuid) -> Option<Vec<u32>> {
-        let none = || vec![0; self.weeks];
+    /// `None` if no week may be shown.
+    pub fn take(&mut self, service: Uuid) -> Option<Weeks> {
+        let none = || Weeks::none(self.weeks);
         (self.weeks > 0).then(|| self.services.remove(&service).unwrap_or_else(none))
+    }
+}
+
+impl Weeks {
+    fn none(weeks: usize) -> Self {
+        Self {
+            requests: vec![0; weeks],
+            spoken: vec![0; weeks],
+        }
     }
 }
 
@@ -355,20 +403,28 @@ pub async fn totals(db: &SqlitePool) -> Result<Totals, ApiError> {
         .find(enough)
         .unwrap_or(this_week);
     let weeks = usize::try_from(this_week - first).unwrap_or_default();
-    let rows: Vec<(Uuid, i64, u32)> = sqlx::query_as(
-        "SELECT service_id, week, requests FROM service_totals WHERE week >= ? AND week < ?",
+    let rows: Vec<(Uuid, i64, u32, u32)> = sqlx::query_as(
+        "SELECT service_id, week, requests, spoken FROM service_totals \
+         WHERE week >= ? AND week < ?",
     )
     .bind(first)
     .bind(this_week)
     .fetch_all(db)
     .await?;
-    let mut services = HashMap::<_, Vec<u32>>::new();
-    for (service, week, requests) in rows {
+    let mut services = HashMap::new();
+    for (service, week, requests, spoken) in rows {
         let at = usize::try_from(week - first).unwrap_or_default();
-        let counts = services.entry(service).or_insert_with(|| vec![0; weeks]);
-        counts[at] = requests.div_ceil(10).saturating_mul(10);
+        let counts = services
+            .entry(service)
+            .or_insert_with(|| Weeks::none(weeks));
+        counts.requests[at] = rounded(requests);
+        counts.spoken[at] = rounded(spoken);
     }
     Ok(Totals { weeks, services })
+}
+
+fn rounded(count: u32) -> u32 {
+    count.div_ceil(10).saturating_mul(10)
 }
 
 /// What a user has used today of each limit they have.

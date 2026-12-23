@@ -8,6 +8,7 @@
   import type { Models } from "../ai/mine.svelte";
   import Paint, { type Subject } from "../characters/Paint.svelte";
   import type { Data } from "../data";
+  import type { Asks } from "../together/gate";
   import { backgroundModel, mayRead } from "./models";
   import { describeMoment, everybodyIn, keepWithMessage } from "./painting";
   import type { Pictures } from "./pictures.svelte";
@@ -19,9 +20,11 @@
     models: Models;
     pictures: Pictures;
     message: SavedMessage;
+    /** In a shared story, where everybody has to agree. */
+    asks?: Pick<Asks, "stream" | "makePicture">;
     onclose: () => void;
   };
-  let { data, playing, models, pictures, message, onclose }: Props = $props();
+  let { data, playing, models, pictures, message, asks, onclose }: Props = $props();
   const { story } = $derived(playing);
 
   // A new one stays on its sheet while it is saved with the message.
@@ -39,7 +42,7 @@
     title: "A picture for this moment",
     shape: "wide",
     describe:
-      describes && ((signal) => describeMoment(playing.story, message.id, describes, stream, signal)),
+      describes && ((signal) => describeMoment(playing.story, message.id, describes, asks?.stream ?? stream, signal)),
     reads: "the newest messages, what people wear and what everyone may read about them",
     people: everybodyIn(story),
     asksWhatItShows: true,
@@ -80,6 +83,8 @@
     onallow={(service) => story.allow({ service })}
     onkeep={(picture, words) => keepWithMessage(data, story, message.id, picture, words)}
     {onclose}
+    isShared={asks !== undefined}
+    make={asks?.makePicture}
   >
     {#snippet writes()}
       {#if describes}Goes to {describes.name}, run by {describes.service}.{/if}

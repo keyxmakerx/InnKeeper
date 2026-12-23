@@ -3,4 +3,4 @@
 /**
  * Who a prompt is for.
  */
-export type MemoryReader = { "character": string } | "narrator";
+export type MemoryReader = { "character": string } | { "joined": Array<string> } | "narrator";

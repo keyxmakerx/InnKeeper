@@ -10,9 +10,9 @@
   import type { UsageCount } from "../../ui/usage";
   import Usage from "../../ui/Usage.svelte";
   import HowItWrites from "./HowItWrites.svelte";
-  import { askUsage, decide, keepsRecord, readerOf, stream } from "./index";
+  import { askUsage, decide, keepsRecord, readerOf, speak, stream, voicesOf } from "./index";
   import type { Kept } from "./kept.svelte";
-  import { clockAt, meterOf, unitOf } from "./meter";
+  import { clockAt, meterOf, PARTS, partsOf, unitOf } from "./meter";
   import { type MyService, ownTarget } from "./mine.svelte";
   import PictureSetup from "./PictureSetup.svelte";
   import ModelFinder from "./ModelFinder.svelte";
@@ -28,6 +28,8 @@
     seen?: ModelInfo[];
     /** What was counted here in the last days. */
     counts: UsageCount[];
+    /** The same for what it read aloud. */
+    aloud: UsageCount[];
     /** What the user has set for one of its models. */
     tuning: (model: string) => Tuning | null;
     ontune: (model: string, tuning: Tuning) => void;
@@ -37,7 +39,7 @@
     onremove: () => void;
   };
 
-  let { service, seen, counts, tuning, ontune, kept, onchange, onremove }: Props = $props();
+  let { service, seen, counts, aloud, tuning, ontune, kept, onchange, onremove }: Props = $props();
 
   // Only the first value matters: it opens the list right after adding.
   // svelte-ignore state_referenced_locally
@@ -102,6 +104,7 @@
     chat: "Writes",
     pictures: "Makes pictures",
     decisions: "Only directs scenes",
+    speech: "Reads aloud",
   };
   const uses = $derived(purposesAt(service.kind, service.base_url));
   const purposes = $derived(uses.map((value) => ({ value, label: DOES[value] })));
@@ -136,6 +139,17 @@
           ? `It answers. ${explain("keeps_record")}`
           : "It answers, and can be asked for a picture.";
         test = { model, outcome };
+        return;
+      }
+      if (purpose === "speech") {
+        const [voice] = (await voicesOf(target, stop.signal)).voices;
+        if (!voice) {
+          test = { model, outcome: "It does not say which voices it has. You enter their names in a story." };
+          return;
+        }
+        const hello = { text: "Hello.", voice: voice.id, speed: 1 };
+        await speak(target, hello, [readerOf(target)], stop.signal);
+        test = { model, outcome: "It works. Pick its voices in a story, where you read a message aloud." };
         return;
       }
       if (purpose === "decisions") {
@@ -183,6 +197,9 @@
     failed={silent}
     bind:open
   />
+  {#if aloud.some(({ count }) => count > 0)}
+    <Usage name="{service.name}, read aloud" counts={aloud} unit={partsOf(aloud)} note="{PARTS} Only you see this." />
+  {/if}
   {#if open}
     <div class="more">{@render more()}</div>
   {/if}

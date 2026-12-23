@@ -150,17 +150,19 @@ impl Visitor {
         .fetch_one(&mut *db)
         .await?;
         let size = picture.as_ref().map_or(0, |picture| picture.len());
-        self.rooms
-            .count_report(self.session.user, opened.len() + size)?;
         // The text is worth having without it.
         let left_out = (picture_bytes as u64).saturating_add(size as u64) > self.storage
             && picture.take().is_some();
+        // What is counted is the room that it takes here, once it is sure to be kept.
+        let size = picture.as_ref().map_or(0, |picture| picture.len());
+        let count = |text| self.rooms.count_report(self.session.user, text + size);
 
         let id = known.map_or_else(Uuid::new_v4, |(id, _)| id);
         let picture = picture
             .map(|picture| seal.lock(&place(id, true), &picture))
             .transpose()?;
         if known.is_some() {
+            count(0)?;
             sqlx::query("UPDATE together_reports SET picture = ?, left_out = ? WHERE id = ?")
                 .bind(picture)
                 .bind(left_out)
@@ -180,6 +182,7 @@ impl Visitor {
         if text_bytes + kept.len() as i64 > TEXT_ROOM {
             return Err(ApiError(ErrorCode::RateLimited));
         }
+        count(kept.len())?;
         sqlx::query(
             "INSERT INTO together_reports \
              (id, report, hash, user_id, sent_day, day, content, picture, left_out) \

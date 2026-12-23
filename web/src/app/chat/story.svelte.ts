@@ -6,12 +6,25 @@ import {
   saveMessage,
   saveRoleplay,
 } from "../../engine/saved";
+import {
+  addOwn,
+  editOwn,
+  messagesHere,
+  saveOwn,
+  settleChange,
+  stepOf,
+  treeStepOf,
+} from "../../engine/own";
+import type { Holding } from "../../engine/types/Holding";
+import type { OwnBefore } from "../../engine/types/OwnBefore";
+import type { OwnWrites } from "../../engine/types/OwnWrites";
+import type { Same } from "../../engine/types/Same";
 import type { StoryBook } from "../../engine/types/StoryBook";
-import type { Book } from "../../protocol/Book";
 import type { MemoryMark } from "../../protocol/MemoryMark";
 import type { MessageReader } from "../../protocol/MessageReader";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Outfit } from "../../protocol/Outfit";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -21,9 +34,10 @@ import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
-import type { Moment } from "./scene";
+import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
+import { peopleOf, type Sources, sourcesOf, storyHere } from "./sources";
 
 type State =
   | "opening"
@@ -75,15 +89,33 @@ export class Story {
   branch = $state.raw<readonly SavedMessage[]>([]);
   /** False if something before the first message on screen could not be read. */
   whole = $state(true);
+  /** The cast and the personas as they are in this story, here on this branch. One
+   * who turned out to be another is under both ids. */
   pieces = $state.raw<ReadonlyMap<string, Piece>>(new Map());
-  /** The lorebooks of the roleplay and of its cast. */
+  /** The lorebooks of the roleplay and of its cast, with the lore as it is here. */
   books = $state.raw<readonly StoryBook[]>([]);
+  /** The roleplay to read: whoever is the same is in it once. What is saved is
+   * `saved`, which goes on naming both. */
+  roleplay = $state.raw<SavedRoleplay>();
+  /** Pieces that turned out to be another one here. */
+  same = $state.raw<readonly Same[]>([]);
+  /** Which of the story's own versions each piece comes from. */
+  holding = $state.raw<readonly Holding[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
+  /** Records of the story's own that do not open, without knowing what they change. */
+  private unknown = $state.raw<readonly string[]>([]);
+  private passed = $state.raw<ReadonlySet<string>>(new Set());
+  /** No AI is asked anything until the person has said to go on, see `goOnWithout`. */
+  readonly unsure = $derived.by(() => this.unknown.some((id) => !this.passed.has(id)));
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
   private tree = new Tree();
+  /** The originals and the story's own versions of them. */
+  private sources: Sources = NOTHING;
+  /** Messages in which each piece is the one it turned out to be. */
+  private readonly renamed = { same: "[]", known: new WeakMap<SavedMessage, SavedMessage>() };
   /** Messages that may still have pictures nobody uses. */
   private readonly unclean = new Set<string>();
   private readonly unsubscribe: () => void;
@@ -156,28 +188,37 @@ export class Story {
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
-    const damaged: string[] = [];
-    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id, damaged)));
-    const known = pieces.filter((piece) => piece !== undefined);
-    const shelf = shelfOf(saved, known);
-    const books = await Promise.all(
-      [...shelf].map(async (id): Promise<StoryBook[]> => {
-        const book = await this.read<Book>(id, damaged);
-        if (!book) return [];
-        const lore = await this.data.list<Piece>("lore", id);
-        return [{ book, pieces: lore.flatMap((item) => opened(item, damaged) ?? []) }];
-      }),
-    );
+    const sources = await sourcesOf(this.data, saved);
     if (this.isClosed()) return;
-    this.pieces = new Map(known.map((piece) => [piece.id, piece]));
-    this.books = books.flat();
-    this.damaged = damaged;
+    this.sources = sources;
+    this.damaged = sources.damaged;
+    this.unknown = sources.unknown;
   }
 
-  private async read<T extends { name: string }>(id: string, damaged: string[]) {
-    const item = await this.data.get<T>(id);
-    return item && opened(item, damaged);
+  /** The person has seen that something of this story does not open, and that the
+   * original may stand in for it. It holds until the story is opened again. Returns
+   * the records that they go on without. */
+  goOnWithout(): readonly string[] {
+    this.passed = new Set(this.unknown);
+    return this.unknown;
   }
+
+  /** The messages as if whoever is the same had always been one. Only to read. */
+  private asHere(messages: readonly SavedMessage[], same: readonly Same[]): SavedMessage[] {
+    if (same.length === 0) return messages as SavedMessage[];
+    const { renamed } = this;
+    const key = JSON.stringify(same);
+    if (renamed.same !== key) {
+      renamed.same = key;
+      renamed.known = new WeakMap();
+    }
+    const fresh = messages.filter((one) => !renamed.known.has(one));
+    messagesHere(fresh, [...same]).forEach((one, at) => renamed.known.set(fresh[at]!, one));
+    return messages.map((one) => renamed.known.get(one)!);
+  }
+
+  /** The branch on screen for an AI or a page that tells who is who. */
+  readonly told = $derived.by(() => this.asHere(this.branch, this.same));
 
   /** Lets go of everything. Also call it when the screen goes away. */
   close(): void {
@@ -188,9 +229,13 @@ export class Story {
     this.saved = undefined;
     this.branch = [];
     this.tree = new Tree();
+    this.sources = NOTHING;
     this.pieces = new Map();
     this.books = [];
+    this.roleplay = undefined;
+    this.same = this.holding = [];
     this.damaged = [];
+    this.unknown = [];
     this.unsaved = undefined;
   }
 
@@ -210,9 +255,14 @@ export class Story {
       return void this.open();
     }
     // By what the story names, because some of it can arrive after the story.
-    const named = this.saved ? idsIn(this.saved, this.pieces) : new Set<string>();
+    const named = this.saved
+      ? new Set([...peopleOf(this.saved), ...this.saved.books, ...this.sources.named])
+      : new Set<string>();
     const pieces = changes.some(
-      ({ id, parent }) => named.has(id) || (parent !== null && named.has(parent)),
+      ({ id, parent, collection }) =>
+        named.has(id) ||
+        (parent !== null && named.has(parent)) ||
+        (collection === "own" && parent === this.id),
     );
     // While it opens, what arrives may be too late for what is being read.
     const opening = this.state === "opening" && changes.length > 0;
@@ -257,8 +307,14 @@ export class Story {
     const missing = newest !== null && !tree.get(newest);
     if (missing) newest = tree.latest();
     const { messages, whole } = tree.branch(newest);
+    const { roleplay, pieces, books, same, holding } = storyHere(this.saved, messages, this.sources);
     this.branch = messages;
     this.whole = whole && !missing;
+    this.roleplay = roleplay;
+    this.pieces = pieces;
+    this.books = books;
+    this.same = same;
+    this.holding = holding;
   }
 
   // Saving
@@ -289,9 +345,11 @@ export class Story {
       const known = new Set(peopleOf(before));
       const joining = peopleOf(after).filter((one) => !known.has(one));
       if (joining.length > 0) {
-        const pieces = await Promise.all(joining.map((one) => this.read<Piece>(one, [])));
+        // As they are in this story, if it had them before.
+        const sources = await sourcesOf(data, after);
         if (this.isClosed()) throw new ApiError("closed");
-        after = withStarts(after, pieces.filter((piece) => piece !== undefined));
+        const { pieces } = storyHere(after, this.branch, sources);
+        after = withStarts(after, joining.flatMap((one) => pieces.get(one) ?? []));
       }
       const messages = typeof given === "function" ? given() : given;
       const drafts: Draft[] = messages.map((message) => ({
@@ -313,9 +371,22 @@ export class Story {
       if (joining.length > 0) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
+      // In a story with others the store decides which AI services may read it.
+      if (after !== before) after = { ...after, readers: await this.readersNow(before.readers) };
+      if (this.isClosed()) return;
       this.saved = after;
       this.show();
     });
+  }
+
+  /** As stored a moment ago. What cannot be looked up counts as not allowed. */
+  private async readersNow(before: ServiceRef[]): Promise<ServiceRef[]> {
+    try {
+      const item = await this.data.get<SavedRoleplay>(this.id);
+      return item?.state === "open" ? openRoleplay(JSON.stringify(item.content)).readers : before;
+    } catch {
+      return before;
+    }
   }
 
   /** Saves, or says why not. */
@@ -334,13 +405,9 @@ export class Story {
    * with a character, so a story drafted from a private one does not mark them. If
    * they ever do, `drafted_from_private` has to come along. */
   async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
+    const who = this.same.find(({ piece }) => piece === whose)?.is ?? whose;
     try {
-      await this.inTurn(async () => {
-        const item = await this.data.get<Piece>(whose);
-        if (this.isClosed() || item?.state !== "open") throw new ApiError("closed");
-        const { id, collection, parent, content } = item;
-        await this.data.save({ id, collection, parent, content: withOutfit(content, outfit) });
-      });
+      await this.changePiece(who, (now) => withOutfit(now, outfit));
       this.unsaved = undefined;
       return true;
     } catch (error) {
@@ -349,9 +416,151 @@ export class Story {
     }
   }
 
+  // The story's own versions
+
+  /**
+   * Changes a piece for every story, and in this one too if it has a version of its
+   * own. Without an original, only here.
+   */
+  changePiece(id: string, change: (now: Piece) => Piece): Promise<void> {
+    return this.inTurn(async () => {
+      const { data } = this;
+      const here = this.holding.some(({ piece }) => piece === id);
+      const now = here ? this.pieceHere(id) : undefined;
+      const item = await data.get<Piece>(id);
+      if (this.isClosed()) throw new ApiError("closed");
+      if (item?.state === "open") {
+        const { collection, parent, content } = item;
+        await data.save({ id, collection, parent, content: change(content) });
+      } else if (item || !now) throw new ApiError("closed");
+      if (now) await this.store([this.versionWith(change(now))]);
+    });
+  }
+
+  /** A piece as it is on this branch, lore too. */
+  pieceHere(id: string): Piece | undefined {
+    const lore = this.books.flatMap(({ pieces }) => pieces);
+    return this.pieces.get(id) ?? lore.find((piece) => piece.id === id);
+  }
+
+  /** Changes a piece for this story alone, as a person does. The original stays. */
+  changeHere(id: string, change: (now: Piece) => Piece): Promise<void> {
+    return this.inTurn(async () => {
+      const now = this.pieceHere(id);
+      if (!now) throw new ApiError("closed");
+      await this.store([this.versionWith(change(now))]);
+    });
+  }
+
+  /** The person has read a piece as it is here, and nothing private is in it. Any other
+   * change keeps the mark. */
+  readOver(id: string): Promise<void> {
+    return this.inTurn(async () => {
+      const piece = this.pieceHere(id);
+      if (!piece) throw new ApiError("closed");
+      const version = this.versionWith(piece);
+      if (!("piece" in version.now)) throw new ApiError("closed");
+      const now = { piece: { ...version.now.piece, drafted_from_private: false } };
+      await this.store([{ ...version, now }]);
+    });
+  }
+
+  /**
+   * Stores versions of pieces that are one change, or nothing if one does not fit.
+   * They get their `turn` here. What the Scribe does goes through this too.
+   */
+  writeOwn(versions: OwnPiece[]): Promise<void> {
+    return this.inTurn(() => this.store(versions));
+  }
+
+  /**
+   * Takes back one change. What held before holds again. What an AI did stays among
+   * `own` as undone, and a person's own version goes. Also the "no" to a suggestion.
+   */
+  undoOwn(change: string): Promise<void> {
+    const isOne = (one: OwnPiece) => one.change === change;
+    const byAi = this.sources.own.some((one) => isOne(one) && one.by === "ai");
+    return byAi ? this.settle(change, false) : this.dropOwn(isOne);
+  }
+
+  /** Accepts what an AI suggested, or brings back what it did and was undone. */
+  acceptOwn(change: string): Promise<void> {
+    return this.settle(change, true);
+  }
+
+  private settle(change: string, holds: boolean): Promise<void> {
+    return this.inTurn(() => this.write((before) => settleChange(before, change, holds)));
+  }
+
+  /** Deletes those of the story's own versions and short forms. */
+  dropOwn(goes: (one: OwnPiece) => boolean): Promise<void> {
+    return this.inTurn(async () => {
+      const gone = this.sources.own.filter(goes);
+      for (const { id } of gone) await this.data.remove(id);
+      if (gone.length > 0) await this.renew();
+    });
+  }
+
+  /** All versions there are, of every branch. */
+  get own(): readonly OwnPiece[] {
+    void this.pieces;
+    return this.sources.own;
+  }
+
+  /** The version that a person's change goes into. */
+  private versionWith(piece: Piece): OwnPiece {
+    const { own, characters, books } = this.sources;
+    const shelf = books.find(({ pieces }) => pieces.some(({ id }) => id === piece.id));
+    const original =
+      characters.find(({ id }) => id === piece.id) ??
+      shelf?.pieces.find(({ id }) => id === piece.id) ??
+      null;
+    const isPersona = this.saved!.personas.some(({ id, kind }) => id === piece.id && kind === "persona");
+    const isLore = !this.pieces.has(piece.id);
+    const version = editOwn(this.branch.map(stepOf), [...own], {
+      piece,
+      what: isLore ? "lore" : isPersona ? "persona" : "character",
+      book: isLore ? (shelf?.book.id ?? null) : null,
+      own_picture: false,
+      original,
+      id: crypto.randomUUID(),
+      change: crypto.randomUUID(),
+      now: Date.now(),
+    });
+    // It turned out to be another meanwhile.
+    if (!version) throw new ApiError("closed");
+    return version;
+  }
+
+  private store(versions: OwnPiece[]): Promise<void> {
+    return this.write((before) => addOwn(before, versions));
+  }
+
+  private async write(change: (before: OwnBefore) => OwnWrites): Promise<void> {
+    const { data, id: story } = this;
+    if (this.isClosed() || !this.saved) throw new ApiError("closed");
+    // Another tab may have written some since.
+    const { own } = await sourcesOf(data, this.saved);
+    if (this.isClosed()) throw new ApiError("closed");
+    const personas = this.saved.personas.map(({ id }) => id);
+    const messages = this.tree.messages().map(treeStepOf);
+    const { save, remove } = change({ messages, own: [...own], personas });
+    const drafts = save.map(
+      (one): Draft => ({ id: one.id, collection: "own", parent: story, content: saveOwn(one) }),
+    );
+    await data.saveAll(drafts);
+    for (const id of remove) await data.remove(id);
+    await this.renew();
+  }
+
+  private async renew(): Promise<void> {
+    if (this.saved && !this.isClosed()) await this.loadPieces(this.saved);
+    if (!this.isClosed()) this.show();
+  }
+
   /** Who is on stage beside whoever the user plays, in the order of the cast. */
   get stage(): string[] {
-    return (this.saved?.cast ?? [])
+    return (this.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place === "stage" && piece !== this.saved?.playing)
       .map(({ piece }) => piece);
   }
@@ -485,6 +694,16 @@ export class Story {
     }
     const saved = await this.trySave(() => this.tree.some(versions).map(emptyMessage));
     if (saved) void this.clean(versions);
+    // What an AI wrote down from it says the same in other words.
+    const gone = new Set([...lost, ...versions]);
+    const goes = ({ from, because }: OwnPiece) =>
+      (from !== null && lost.includes(from)) || because.some((one) => gone.has(one.message));
+    try {
+      await this.dropOwn(goes);
+    } catch {
+      if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
+      return false;
+    }
     return saved;
   }
 
@@ -553,8 +772,7 @@ export class Story {
   nameOf(speaker: Speaker): string {
     if (speaker === "narrator") return "The narrator";
     if (speaker === "outside") return "The AI";
-    const piece = this.pieces.get(speakerId(speaker));
-    return piece?.voice?.called || piece?.name || "Someone";
+    return calledIn(this.pieces, speakerId(speaker)) ?? "Someone";
   }
 
   find(id: string): SavedMessage | undefined {
@@ -581,9 +799,11 @@ export class Story {
   /** Everything the engine needs, as of the message `newest`, with those on
    * stage who were `present`, or who are there now. */
   moment(newest: string | null, present?: Present): Moment | undefined {
-    const { saved, pieces, books } = this;
-    const roleplay = saved && onStage(saved, present);
-    return roleplay && { roleplay, branch: this.tree.branch(newest).messages, pieces, books };
+    const { saved } = this;
+    if (!saved) return undefined;
+    const { messages } = this.tree.branch(newest);
+    const { roleplay, pieces, books, same } = storyHere(onStage(saved, present), messages, this.sources);
+    return { roleplay, branch: this.asHere(messages, same), pieces, books, same };
   }
 
   /** Makes `newest` the last message on screen. What came after it is kept as
@@ -632,23 +852,7 @@ export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
   mark: null,
 });
 
-const peopleOf = (saved: SavedRoleplay): string[] => [
-  ...saved.cast.map(({ piece }) => piece),
-  ...saved.personas.map(({ id }) => id),
-];
-const shelfOf = (saved: SavedRoleplay, people: Iterable<Piece>): Set<string> =>
-  new Set([...saved.books, ...[...people].flatMap(({ voice }) => voice?.books ?? [])]);
-/** Everything a story is made of, whether it is here yet or not. */
-const idsIn = (saved: SavedRoleplay, pieces: ReadonlyMap<string, Piece>): Set<string> =>
-  new Set([...peopleOf(saved), ...shelfOf(saved, pieces.values())]);
-
-/** What a record holds. If it was altered or does not open, its name goes into
- * `damaged`, and nothing of it may reach an AI. */
-function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T | undefined {
-  if (item.state === "open") return item.content;
-  damaged.push(item.last?.name ?? "Something without a name");
-  return undefined;
-}
+const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], unknown: [], named: new Set() };
 
 /** A message that does not open any more shows what it last said. It counts as
  * hidden, so no AI is sent it until the user saves it again. */

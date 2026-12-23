@@ -24,6 +24,7 @@
   import Drafted from "../characters/Drafted.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
+  import { askBeforeLeaving } from "../shell/unsent.svelte";
   import Back from "./Back.svelte";
   import { common } from "./catalogue";
   import Differences from "./Differences.svelte";
@@ -128,7 +129,7 @@
         : from === "scene"
           ? scenes.map((content) => ({ kind: from, content }))
           : from === "story"
-            ? stories.map((content) => ({ kind: from, content }))
+            ? stories.map((story) => ({ kind: from, ...story }))
             : books.map((content) => ({ kind: from, content }));
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((one) => {
@@ -190,7 +191,14 @@
       themes = theirs.length ? theirs : [...entry.themes];
     }
     source = sourceOf(next);
+    asChosen = fields();
   }
+
+  /** The fields as `choose` left them, to tell whether the person has changed one since. */
+  let asChosen = "";
+  const fields = () =>
+    JSON.stringify([creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
+  askBeforeLeaving(() => source !== undefined && sent === undefined && fields() !== asChosen);
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));

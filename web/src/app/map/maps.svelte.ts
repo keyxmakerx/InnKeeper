@@ -63,6 +63,8 @@ export class Maps {
   private readonly dirty = new Set<string>();
   /** Those that the store has, or may have. */
   private readonly stored = new Set<string>();
+  /** The pictures that each map had when it opened, and those that were added. */
+  private readonly pictures = new Map<string, Set<string>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly unsubscribe: () => void;
@@ -127,7 +129,9 @@ export class Maps {
       const kept = new Map<string, StoryMap>();
       for (const item of items) {
         const map = this.take(item);
-        if (map) kept.set(item.id, map);
+        if (!map) continue;
+        kept.set(item.id, map);
+        this.pictures.set(item.id, new Set(picturesOf(map)));
       }
       this.kept = kept;
     });
@@ -137,7 +141,9 @@ export class Maps {
   close(): void {
     if (this.isClosed()) return;
     // What was changed last. Too late if the vault has locked.
-    void this.flush();
+    const { kept } = this;
+    const saved = this.flush();
+    if (this.canChange) void saved.then(() => this.tidy(kept));
     this.state = "closed";
     this.unsubscribe();
     this.kept = new Map();
@@ -294,6 +300,43 @@ export class Maps {
     });
   }
 
+  /**
+   * Keeps a picture that belongs to a map, such as one of a thing of one's own on
+   * the first. Returns its id, which goes into the map with a step. Needs a
+   * connection.
+   */
+  async savePicture(map: string, bytes: Uint8Array): Promise<string> {
+    // The server takes a picture only for a record that it has.
+    if (!this.stored.has(map) && !this.dirty.has(map)) {
+      this.put(new Map([[map, this.kept.get(map) ?? openMap(JSON.stringify({ id: map, name: "" }))]]));
+    }
+    await this.flush();
+    if (this.failed) throw new Error("the map is not saved");
+    const picture = await this.data.savePicture(map, bytes);
+    const before = this.pictures.get(map) ?? new Set();
+    this.pictures.set(map, before.add(picture));
+    return picture;
+  }
+
+  /** Deletes the pictures that a map stopped showing, now that nobody can undo it. */
+  private async tidy(kept: Kept): Promise<void> {
+    for (const [id, before] of this.pictures) {
+      const map = kept.get(id);
+      const used = new Set(map && picturesOf(map));
+      if (!map || [...before].every((one) => used.has(one))) continue;
+      try {
+        // Another device may have added one.
+        await this.data.sync();
+        const now = await this.data.get<StoryMap>(id);
+        if (now?.state !== "open") continue;
+        await this.data.keepPictures(id, picturesOf(openMap(JSON.stringify(now.content))));
+      } catch {
+        // Not connected, or it was changed elsewhere just now. The picture stays, and
+        // goes with the map or the next time that one is taken off.
+      }
+    }
+  }
+
   /** One after another, so that none works with old maps. */
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
     const result = this.queue.then(task);
@@ -302,12 +345,19 @@ export class Maps {
   }
 }
 
+/** All pictures that belong to its record. */
+const picturesOf = ({ floors, own }: StoryMap): string[] => [
+  ...floors.flatMap(({ picture }) => picture ?? []),
+  ...own.flatMap(({ made }) => ("picture" in made ? made.picture : [])),
+];
+
 /** A map on which nothing is known yet. */
 const blank = (map: string): Ground => ({
   map,
   name: "",
   inside: null,
   somewhere: false,
+  cut: false,
   distance: "some_way",
   look: "drawn",
   theme: { from: "", name: "", colours: [], forms: [] },

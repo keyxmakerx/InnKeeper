@@ -8,6 +8,10 @@ import type { MapThingKind } from "../../protocol/MapThingKind";
  */
 export type MapLooks = { name?: string | null, form?: string | null, colour?: string | null, theme?: string | null, ground?: MapGround | null, thing?: MapThingKind | null, height?: number | null, width?: number | null, size?: number | null, tall?: number | null, turn?: number | null, 
 /**
- * Of a marker.
+ * Of a marker. It takes the place of `own`.
  */
-sign?: string | null, note?: string | null, };
+sign?: string | null, 
+/**
+ * Of a marker too: something that the user made, in place of its sign.
+ */
+own?: string | null, note?: string | null, };

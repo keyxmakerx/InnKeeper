@@ -41,6 +41,9 @@ const RECORDS_FOR_EVERYONE: usize = 12;
 /// at once.
 const ANSWERS_FOR_ONE_USER: usize = 4;
 const ANSWERS_FOR_EVERYONE: usize = 16;
+/// Pages of records, so that nobody's loading waits behind slow pictures.
+const PAGES_FOR_ONE_USER: usize = 2;
+const PAGES_FOR_EVERYONE: usize = 12;
 
 const WAIT: Duration = Duration::from_secs(60);
 /// A connection that sends little must not keep its place for long.
@@ -57,6 +60,7 @@ pub struct Uploads {
     json: Room,
     records: Room,
     answers: Room,
+    pages: Room,
 }
 
 /// Places that are counted together.
@@ -108,6 +112,7 @@ impl Default for Uploads {
             json: Room::new(JSON_FOR_EVERYONE, &users),
             records: Room::new(RECORDS_FOR_EVERYONE, &Users::new(RECORDS_FOR_ONE_USER)),
             answers: Room::new(ANSWERS_FOR_EVERYONE, &Users::new(ANSWERS_FOR_ONE_USER)),
+            pages: Room::new(PAGES_FOR_EVERYONE, &Users::new(PAGES_FOR_ONE_USER)),
         }
     }
 }
@@ -127,6 +132,10 @@ pub(crate) struct Place {
 impl Uploads {
     pub(crate) async fn answer(&self, user: Uuid) -> Result<Place, ApiError> {
         self.answers.place(user).await
+    }
+
+    pub(crate) async fn page(&self, user: Uuid) -> Result<Place, ApiError> {
+        self.pages.place(user).await
     }
 }
 

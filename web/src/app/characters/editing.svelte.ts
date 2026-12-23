@@ -11,6 +11,7 @@ import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
 import type { Change, Conflict, Data, Item } from "../data";
 import { Kinds } from "./kinds/kinds.svelte";
+import { removeOriginal } from "./removing";
 import { merge, same } from "./story/merge";
 
 export type Content = SavedRoleplay | Piece | Book;
@@ -122,6 +123,14 @@ export abstract class Editing {
   allows(service: ServiceRef): boolean {
     return this.readers.some((one) => sameService(one, service));
   }
+
+  /** Others are in the story too. `allow` then only asks them. */
+  get isShared(): boolean {
+    return false;
+  }
+
+  /** Looks again who may read. Call it right before something goes to an AI service. */
+  async lookAgain(): Promise<void> {}
 
   // What is on the page
 
@@ -429,7 +438,7 @@ export abstract class Editing {
   /** Deletes a record for good. Not a step of Undo. */
   async remove(id: string): Promise<void> {
     await this.flush();
-    await this.data.remove(id);
+    await removeOriginal(this.data, id);
     // A change that could not be saved would bring it back, or lore without its lorebook.
     for (const one of id === this.id ? [...this.dirty] : [id]) {
       this.dirty.delete(one);

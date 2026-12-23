@@ -23,6 +23,8 @@
   import SyncNotice from "../shell/SyncNotice.svelte";
   import ItemLook from "./ItemLook.svelte";
   import MapSettings from "./MapSettings.svelte";
+  import { again, freshName, type Making, toStore } from "./own/making";
+  import Own from "./own/Own.svelte";
   import PaintWhere from "./PaintWhere.svelte";
   import { MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
@@ -85,6 +87,42 @@
     wide: 0.6,
     wipe: false,
   });
+
+  // Things of one's own
+
+  $effect(() => page.loadPictures());
+  let owning = $state(false);
+  /** What somebody makes for the map. It stays when its sheet closes. */
+  let making = $state.raw<Making>();
+  let direct = $state(false);
+  function make(what?: Making) {
+    if (what) making = what;
+    else if (making?.isKept) making = undefined;
+    direct = !!what;
+    owning = true;
+  }
+  /** Says why it was not kept. */
+  async function keepOwn(made: Making): Promise<string | undefined> {
+    const { work, isKept, where } = made;
+    let picture = "picture" in work ? work.picture.id : undefined;
+    if ("picture" in work && !picture) {
+      try {
+        picture = await maps.savePicture(maps.first, work.picture.bytes!);
+      } catch {
+        return "The picture could not be saved. Look whether you are connected, and try again.";
+      }
+      // It is not sent again if something else goes wrong.
+      if (making?.id === made.id) making = { ...made, work: { picture: { ...work.picture, id: picture } } };
+    }
+    if (page.keepOwn(toStore(made, picture), isKept ? undefined : where)) return undefined;
+    const { problem } = page;
+    page.problem = undefined;
+    return problem ?? "That could not be kept.";
+  }
+  function forgetOwn(id: string) {
+    page.forgetOwn(id);
+    if (!page.problem) toast("It is gone. Those on your maps are plain marks now.", () => page.undo());
+  }
 
   /** The brush holds the first mix of the theme until somebody chooses. */
   function paint() {
@@ -321,6 +359,12 @@
           You can look at the others. Nothing can be changed, so that nothing more is lost.
         </Notice>
       {/if}
+      {#if ground.cut}
+        <Notice title="There is more on this map than can be drawn">
+          Some of what is painted shows only as a box, or some doors are missing. Nothing is
+          lost{maps.canChange ? ", and you can still change everything" : ""}.
+        </Notice>
+      {/if}
     </div>
 
     {#if !maps.settings.on}
@@ -347,6 +391,8 @@
             ground={{ ...ground, floors }}
             {places}
             {people}
+            own={maps.atlas.own}
+            pictures={page.addresses}
             list={view === "list"}
             editing={maps.changing}
             brush={painting && !moving ? brush : undefined}
@@ -415,7 +461,10 @@
           <MapBar
             {offers}
             onpaint={paint}
-            onthing={() => (choosing = true)}
+            onthing={() => {
+              choosing = true;
+              void page.lookElsewhere();
+            }}
             onadd={add}
             onundo={maps.canUndo ? () => page.undo() : undefined}
             ondone={finish}
@@ -445,10 +494,34 @@
     {theme}
     onthing={({ thing, form }) => page.addThing(thing, form)}
     onsign={(sign) => page.addMarker(sign)}
+    made={page.made}
+    pictures={page.addresses}
+    onownsign={(own) => page.addOwnMarker(own)}
+    elsewhere={page.elsewhere}
+    onshow={(theirs) => page.showElsewhere(theirs)}
+    oncopy={(theirs, as) => page.copyFrom(theirs, as)}
+    onmake={(as) =>
+      make(
+        as === "sign"
+          ? { id: crypto.randomUUID(), name: freshName("My picture", page.made), work: { picture: {} }, isKept: false, where: as }
+          : undefined,
+      )}
+    onchange={(own) => make(again(own, "picture" in own.made ? page.addresses[own.made.picture] : undefined))}
   />
+  {#if owning}
+    <Own
+      bind:making
+      {direct}
+      {theme}
+      own={page.made}
+      onkeep={keepOwn}
+      onforget={forgetOwn}
+      onclose={() => (owning = false)}
+    />
+  {/if}
   {#if looking && page.picked && !("laid" in page.picked)}
     {#key idOf(page.picked)}
-      <ItemLook {page} item={page.picked} {theme} onclose={() => (looking = false)} />
+      <ItemLook {page} item={page.picked} {theme} onmake={make} onclose={() => (looking = false)} />
     {/key}
   {/if}
   <Dialog

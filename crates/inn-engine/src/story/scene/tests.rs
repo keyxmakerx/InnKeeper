@@ -1396,3 +1396,55 @@ fn a_part_of_the_scene_beside_the_characters_has_its_title() {
         assert_eq!(text.contains("The bell"), !before.is_empty());
     }
 }
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut story = with_tom();
+    let name = |story: &Story, n| {
+        let mut all = story.characters.iter();
+        let piece = all.find(|piece| piece.id == id(n)).unwrap();
+        piece.name.expose().clone()
+    };
+    let wren = name(&story, 1);
+    let tom = story.characters.last_mut().unwrap();
+    tom.name = wren.to_uppercase().into();
+    story.branch[1].name = wren.to_uppercase().into();
+    let plain = with_plain_players(&story);
+    let other = format!("Other {}", wren.to_uppercase());
+    assert_eq!(name(&plain, 4), other);
+    assert_eq!(name(&plain, 1), wren);
+    assert_eq!(*plain.branch[1].name.expose(), other);
+    // The name that they had when they wrote it stays.
+    story.branch[1].name = "Tom".to_owned().into();
+    let plain = with_plain_players(&story);
+    assert_eq!(plain.branch[1].name.expose(), "Tom");
+}
+
+#[test]
+fn a_suggestion_is_told_what_the_persona_may_read() {
+    let mut story = story();
+    let sam = &mut story.characters[3];
+    sam.sections = sections("Sam");
+    let mut habit = section(71, "", "Sam-Among", Reader::Everyone);
+    habit.place = Some(PromptPlace::AmongMessages { below: 0 });
+    sam.sections.push(habit);
+    let scene = scene_for(&story, Audience::Character(id(9))).unwrap();
+    let speaker = Speaker::Character(id(9));
+    let prompt = build_prompt(&scene, speaker, Aim::Suggest, ROOM).unwrap();
+    let texts = prompt.messages.iter().map(|m| m.content.expose().as_str());
+    let text = texts.collect::<Vec<_>>().join("\n---\n");
+    holds(&text, &["Sam-Everyone", "Sam-Character", "Teodor-Everyone"]);
+    lacks(
+        &text,
+        &[
+            "Sam-Narrator",
+            "Sam-Nobody",
+            "Teodor-Character",
+            "Teodor-Narrator",
+            "Wren-Character",
+        ],
+    );
+    assert_eq!(text.matches("Sam-Among").count(), 1);
+    // Whoever the user plays is written by no AI otherwise.
+    assert!(build_prompt(&scene, speaker, Aim::Reply, ROOM).is_err());
+}

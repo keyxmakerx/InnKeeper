@@ -12,6 +12,7 @@ import { TOOLS } from "./desk";
 import { TOPICS } from "./help";
 import { NAME } from "./name";
 import { PretendAi } from "./pretendAi";
+import { Things } from "./things";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -196,6 +197,89 @@ test("the open page has no name until the person agrees, and a no holds", async 
   await again;
   expect(ai.results[0]).toMatchObject({ name: "The Lantern" });
   expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
+});
+
+/** Others are in the story too. `yes`: whether each has agreed to the services in it. */
+function share({ saved }: ReturnType<typeof story>, ...yes: boolean[]) {
+  const shown = (service: ServiceRef) => ({ id: JSON.stringify(service), name: "Attic", local: false });
+  const book = {
+    id: "shared",
+    role: "host",
+    chat: saved.id,
+    described: saved.readers.map((service) => ({ service, ...shown(service) })),
+    wanted: [],
+    people: yes.map((has, at) => ({ player: `p${at}`, gone: false, agreed: { services: has ? saved.readers.map(shown) : [] } })),
+  };
+  store.put("together", book);
+}
+const wanted = async () => {
+  const item = await store.get("shared");
+  return item?.state === "open" ? (item.content as { wanted: ServiceRef[] }).wanted : undefined;
+};
+
+test("a shared story goes only to a service that everybody in it has agreed to", async () => {
+  const one = story("The Lantern", [{ own: HOME }]);
+  share(one, true, false);
+  screen = { name: "write", story: one.saved.id };
+  const talk = begin();
+  ai.moves = [{ read: { ref: "story-1" } }, "I may not."];
+  const sending = talk.send("What happened so far?");
+  await asks(talk);
+  expect(talk.question).toMatchObject({ asksOthers: true });
+  talk.reply(true);
+  await sending;
+  // The host's yes alone is none for the others, but now they are asked.
+  expect(ai.sent).not.toMatch(/Lantern|stew/);
+  expect(await wanted()).toEqual([{ own: HOME }]);
+  expect(await readersOf(one.saved.id)).toEqual([{ own: HOME }]);
+  expect(talk.problem).toContain("has to agree first");
+
+  // They have been asked, so nothing asks again before they have answered.
+  ai.moves = [{ read: { ref: "story-1" } }, "I still may not."];
+  await talk.send("And now?");
+  expect(talk.question).toBeNull();
+  expect(talk.problem).toContain("has to agree first");
+  expect(ai.sent).not.toMatch(/Lantern|stew/);
+
+  share(one, true, true);
+  ai.moves = [{ read: { ref: "story-1" } }, "The stew is hot."];
+  await talk.send("And now?");
+  expect(ai.sent).toContain("The stew is hot.");
+  // In another window somebody comes in who has not agreed. What was read stays here.
+  const before = ai.asked.length;
+  share(one, true, true, false);
+  const more = talk.send("Go on");
+  await asks(talk);
+  talk.reply(false);
+  await more;
+  expect(ai.asked).toHaveLength(before);
+  expect(talk.problem).toContain("may not read");
+});
+
+test("asking the others of a story that is not shared any more does nothing", async () => {
+  const one = story("The Lantern", [{ own: HOME }]);
+  share(one, false);
+  const things = new Things(store.data, () => undefined);
+  await things.ready();
+  expect(things.isShared(one.saved)).toBe(true);
+  const over: object = { role: "player" };
+  store.put("together", { id: "shared", ...over });
+  await things.ready();
+  await things.askOthers(one.saved, { own: HOME });
+  expect(things.isAsked(one.saved, { own: HOME })).toBe(false);
+});
+
+test("nobody can hand over a shared story for the others", async () => {
+  const one = story("The Lantern", [{ own: AWAY }]);
+  share(one, true);
+  const talk = begin();
+  ai.moves = [{ search: { words: "lantern" } }, "Nothing."];
+  await talk.send("Find the Lantern");
+  await talk.handOver(talk.said[1]!.found.find(({ thing }) => thing.id === one.saved.id)!.thing);
+  expect(talk.problem).toContain("has to agree first");
+  expect(await readersOf(one.saved.id)).toEqual([{ own: AWAY }]);
+  expect(await wanted()).toEqual([{ own: HOME }]);
+  expect(ai.sent).not.toMatch(/Marta|stew/);
 });
 
 test("on the page of a character \"this\" is that character, unless it is a spoiler", async () => {

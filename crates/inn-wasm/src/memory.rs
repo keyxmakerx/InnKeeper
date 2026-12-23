@@ -1,7 +1,7 @@
 //! Automatic memory of one open roleplay. Values cross as JSON text, and
 //! `web/src/engine/memory.ts` gives them types.
 
-use inn_engine::memory::{Action, Keeper, Message, PieceRef, Record};
+use inn_engine::memory::{Action, Keeper, Likeness, Message, PieceRef, Record};
 use js_sys::Function;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsError, JsValue};
@@ -99,12 +99,26 @@ impl MemoryKeeper {
         write(&self.0.choose(&read(wanted)?, tokens))
     }
 
-    pub fn recall(&self, reader: &str, history_from: usize, tokens: usize) -> Answer {
-        write(&self.0.recall(&read(reader)?, history_from, tokens))
+    pub fn recall(&self, reader: &str, history_from: usize, alike: &str, tokens: usize) -> Answer {
+        let alike: Vec<Likeness> = read(alike)?;
+        write(&self.0.recall(&read(reader)?, history_from, &alike, tokens))
+    }
+
+    pub fn asks(&self, reader: &str, history_from: usize) -> Answer {
+        write(&self.0.asks(&read(reader)?, history_from))
+    }
+
+    pub fn comparable(&self) -> Answer {
+        write(&self.0.comparable())
     }
 
     pub fn shown(&self) -> Answer {
         write(&self.0.shown())
+    }
+
+    #[wasm_bindgen(js_name = knownTo)]
+    pub fn known_to(&self, who: &str) -> Answer {
+        write(&self.0.known_to(who))
     }
 
     pub fn act(&mut self, action: &str, new_id: &Function) -> Answer {

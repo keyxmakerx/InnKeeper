@@ -9,9 +9,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
-    MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind,
-    MapWithin, Private, StoryMap, first_map,
+    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapMask,
+    MapOwnThing, MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing,
+    MapThingKind, MapWithin, Private, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -35,6 +35,10 @@ pub struct KnownPlace {
     pub near: Option<MapPlace>,
     /// They were there, and did not only hear of it.
     pub been: bool,
+    /// More of it may show than its name and its spot. Not so for a spoiler that
+    /// they have only heard of.
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// All maps of a story, as far as one persona knows them.
@@ -84,6 +88,9 @@ pub struct Ground {
     pub sown: Vec<MapSown>,
     /// The user's own. Nothing of them may get to an AI.
     pub markers: Vec<MapMarker>,
+    /// More would be on it than can be drawn: something painted is only a box, or a
+    /// door between two rooms is missing. Nothing stored is lost.
+    pub cut: bool,
 }
 
 /// A [`MapShape`] that is ready to be drawn.
@@ -211,13 +218,18 @@ fn drawn(
         .filter(|one| !off.contains(&one.place) && seen.insert(&one.place))
         .collect();
     let knows: HashSet<&MapPlace> = known.iter().map(|one| &one.place).collect();
-    let hidden = |place: &MapPlace| !knows.contains(place);
+    let open: HashSet<&MapPlace> = known
+        .iter()
+        .filter(|one| one.open)
+        .map(|one| &one.place)
+        .collect();
+    let hidden = |place: &MapPlace| !open.contains(place);
     let mended: BTreeMap<Uuid, StoryMap> = all
         .iter()
         .filter_map(|(id, map)| Some((*id, map.opened(hidden)?)))
         .collect();
     all.extend(mended.iter().map(|(id, map)| (*id, map)));
-    let mut sheet = Sheet::new(first, &all, &knows);
+    let mut sheet = Sheet::new(first, &all, &knows, &open);
     for one in &known {
         sheet.add(seed, one);
     }
@@ -225,7 +237,7 @@ fn drawn(
     let mut inside: HashMap<Uuid, Option<&MapPlace>> = HashMap::new();
     for (id, map) in &all {
         let place = map.inside.as_ref();
-        inside.insert(*id, place.filter(|place| knows.contains(place)));
+        inside.insert(*id, place.filter(|place| open.contains(place)));
     }
     for id in all.keys() {
         if sheet.circles(*id, &inside) {
@@ -265,28 +277,29 @@ fn drawn(
     }
     let mut shown: Vec<Uuid> = shown.into_iter().collect();
     shown.sort_by_key(|id| (*id != first, *id));
+    let mut left = Left::all();
     let maps: Vec<Ground> = shown
         .into_iter()
         .map(|id| {
             let map = all[&id];
             let been = been.contains(&id);
             let shows = |belongs: &Option<MapPlace>| match belongs {
-                Some(place) => knows.contains(place),
+                Some(place) => open.contains(place),
                 None => been || changing,
             };
-            let mut floors = map.floors_with(|place| knows.contains(place));
+            let mut floors = map.floors_with(|place| open.contains(place));
             let secret = map.secret_floors(hidden);
             let spots = sheet.spots_on(id, &known);
             floors.extend(spots.iter().map(|spot| spot.floor));
             if map.floors.len() < 2 {
                 floors.insert(map.floor(Uuid::nil()));
             } else if changing {
-                let open = map.floors.iter().map(|floor| floor.id);
-                floors.extend(open.filter(|floor| !secret.contains(floor)));
+                let all = map.floors.iter().map(|floor| floor.id);
+                floors.extend(all.filter(|floor| !secret.contains(floor)));
             }
             let has = |floor| floors.contains(&map.floor(floor));
             let inner = map.inside.as_ref();
-            let somewhere = inner.is_some_and(|place| !knows.contains(place));
+            let somewhere = inner.is_some_and(hidden);
             let own_name = || map.name.expose().clone();
             let mut ground = Ground {
                 map: id,
@@ -299,13 +312,13 @@ fn drawn(
                 floors: known_floors(map, &floors, &secret, been),
                 stairs: known_stairs(map, &floors, shows),
                 within: sheet.within_on(id, &known),
-                ways: sheet.joined(map, ways),
+                ways: sheet.joined(map, ways, hidden),
                 spots,
                 shapes: map
                     .shapes
                     .iter()
                     .filter(|one| shows(&one.belongs) && has(one.floor))
-                    .map(|one| ready(one, map.floor(one.floor)))
+                    .map(|one| ready(one, map.floor(one.floor), &mut left))
                     .collect(),
                 sown: map
                     .sown
@@ -316,7 +329,7 @@ fn drawn(
                         ..one.clone()
                     })
                     .collect(),
-                things: known_things(map, &shows, &has),
+                things: known_things(map, &shows, &has, &mut left),
                 markers: map
                     .markers
                     .iter()
@@ -326,7 +339,9 @@ fn drawn(
                         ..one.clone()
                     })
                     .collect(),
+                cut: false,
             };
+            ground.cut = std::mem::take(&mut left.cut);
             ground.clear_the_way();
             ground
         })
@@ -361,13 +376,47 @@ fn drawn(
     }
 }
 
-fn ready(shape: &MapShape, floor: Uuid) -> GroundShape {
+/// What may still be worked out for this drawing, over all of its maps. Only what is
+/// shown counts, so that nothing missing tells of something hidden.
+struct Left {
+    walls: usize,
+    corners: usize,
+    /// Something was too much since this was last asked.
+    cut: bool,
+}
+
+impl Left {
+    const fn all() -> Self {
+        Self {
+            walls: MAP_LIMITS.shared_walls as usize,
+            corners: MAP_LIMITS.corners as usize,
+            cut: false,
+        }
+    }
+
+    /// The outlines of a mask. From the one on that is too much, only a box.
+    fn edges(&mut self, mask: &MapMask) -> Vec<Vec<MapPoint>> {
+        let sides = paint::sides(mask);
+        if sides <= self.corners {
+            let edges = paint::edges(mask);
+            let corners = edges.iter().map(Vec::len).sum::<usize>().max(sides);
+            if corners <= self.corners {
+                self.corners -= corners;
+                return edges;
+            }
+        }
+        (self.corners, self.cut) = (0, true);
+        vec![Area::of_mask(mask).corners().to_vec()]
+    }
+}
+
+fn ready(shape: &MapShape, floor: Uuid, left: &mut Left) -> GroundShape {
     let text = |text: &Private<String>| text.expose().clone();
     GroundShape {
         id: shape.id,
         ground: shape.ground,
         edges: match &shape.mask {
-            Some(mask) => paint::edges(mask),
+            Some(mask) => left.edges(mask),
             None => vec![shape.points.clone()],
         },
         line: shape.line,
@@ -434,6 +483,7 @@ fn known_things(
     map: &StoryMap,
     shows: &impl Fn(&Option<MapPlace>) -> bool,
     has: &impl Fn(Uuid) -> bool,
+    left: &mut Left,
 ) -> Vec<MapThing> {
     let on = |one: Uuid, other: Uuid| map.floor(one) == map.floor(other);
     let rooms = map
@@ -460,12 +510,17 @@ fn known_things(
         .map(|room| (room, Area::of(&room.points)))
         .collect();
     let mut doors = Vec::new();
-    for (at, (one, area)) in shown.iter().enumerate() {
+    'rooms: for (at, (one, area)) in shown.iter().enumerate() {
         for (other, beside) in &shown[at + 1..] {
             let Some(at) = shared_wall(*area, *beside).filter(|_| on(one.floor, other.floor))
             else {
                 continue;
             };
+            if left.walls == 0 {
+                left.cut = true;
+                break 'rooms;
+            }
+            left.walls -= 1;
             let both = one.belongs.as_ref().zip(other.belongs.as_ref());
             let gone = both.is_some_and(|(one, other)| {
                 map.ways.iter().any(|way| {
@@ -531,26 +586,37 @@ struct Sheet<'a> {
 
 impl<'a> Sheet<'a> {
     /// What the user settled. Of two maps with the same place, the first counts.
-    fn new(first: Uuid, all: &BTreeMap<Uuid, &'a StoryMap>, knows: &HashSet<&MapPlace>) -> Self {
+    /// Of a place that is not `open`, only where it is.
+    fn new(
+        first: Uuid,
+        all: &BTreeMap<Uuid, &'a StoryMap>,
+        knows: &HashSet<&MapPlace>,
+        open: &HashSet<&MapPlace>,
+    ) -> Self {
+        let hidden = |place: &MapPlace| !open.contains(place);
         let mut sheet = Self {
             first,
             lowest: all[&first]
-                .landing(|place| !knows.contains(place))
+                .landing(hidden)
                 .unwrap_or_else(|| all[&first].floor(Uuid::nil())),
             spots: HashMap::new(),
             within: HashMap::new(),
         };
         for (id, map) in all {
+            let secret = map.secret_floors(hidden);
             for spot in map.spots.iter().filter(|spot| knows.contains(&spot.place)) {
+                let floor = map.floor(spot.floor);
+                // A floor that nothing else tells of stays unknown.
+                let other = secret.contains(&floor).then(|| map.landing(hidden));
                 sheet.spots.entry(&spot.place).or_insert(Standing {
                     map: *id,
-                    floor: map.floor(spot.floor),
+                    floor: other.flatten().unwrap_or(floor),
                     at: spot.at,
                 });
             }
         }
         for one in all.values().flat_map(|map| &map.within) {
-            let both = knows.contains(&one.place) && knows.contains(&one.inside);
+            let both = knows.contains(&one.place) && open.contains(&one.inside);
             if both && !sheet.spots.contains_key(&one.place) {
                 sheet.within.entry(&one.place).or_insert(&one.inside);
             }
@@ -631,7 +697,12 @@ impl<'a> Sheet<'a> {
     }
 
     /// The user's ways first. One that they took away stays away.
-    fn joined(&self, map: &StoryMap, ways: &[[MapPlace; 2]]) -> Vec<GroundWay> {
+    fn joined(
+        &self,
+        map: &StoryMap,
+        ways: &[[MapPlace; 2]],
+        hidden: impl Fn(&MapPlace) -> bool,
+    ) -> Vec<GroundWay> {
         // From a room, the way leads out of the house.
         let mut done = HashSet::new();
         let own = map
@@ -645,7 +716,7 @@ impl<'a> Sheet<'a> {
             .filter(|(from, to, ..)| {
                 from != to && !done.contains(&(*to, *from)) && done.insert((*from, *to))
             })
-            .filter(|(.., gone)| !gone)
+            .filter(|(from, to, _, gone)| !gone && !hidden(from) && !hidden(to))
             .filter_map(|(from, to, bends, _)| {
                 let (start, end) = (self.spots.get(from)?, self.spots.get(to)?);
                 let together = start.map == map.id && end.map == map.id && start.floor == end.floor;
@@ -1024,6 +1095,7 @@ mod tests {
             place: place(name),
             near: near.map(place),
             been: true,
+            open: true,
         }
     }
 
@@ -1116,6 +1188,85 @@ mod tests {
         squared(one, other).isqrt()
     }
 
+    /// Two columns of rooms that all share one wall.
+    fn columns(id: Uuid, rooms: u128) -> StoryMap {
+        let room = |n: u128| {
+            let left = 1_000 + 1_000 * (n % 2) as u16;
+            let points = [(0, 0), (1_000, 0), (1_000, 1_000), (0, 1_000)];
+            MapShape {
+                id: Uuid::from_u128(1_000 + n * n),
+                points: points.map(|(x, y)| MapPoint(left + x, 1_000 + y)).into(),
+                ..shape(MapGround::Room, None)
+            }
+        };
+        StoryMap {
+            shapes: (0..rooms).map(room).collect(),
+            ..map(id, None, &[])
+        }
+    }
+
+    /// Everything painted on it covers every second cell.
+    fn chessboards(id: Uuid, shapes: u128, cells: u16) -> StoryMap {
+        let mask = MapMask::of(cells, |x, y| (x + y) % 2 == 0);
+        let shape = |n| MapShape {
+            id: Uuid::from_u128(1_000 + n),
+            points: Vec::new(),
+            mask: mask.clone(),
+            ..shape(MapGround::Water, None)
+        };
+        StoryMap {
+            shapes: (0..shapes).map(shape).collect(),
+            ..map(id, None, &[])
+        }
+    }
+
+    #[test]
+    fn a_small_map_never_becomes_a_huge_drawing() {
+        let one = first_map(STORY);
+        let doors = |atlas: &Atlas| -> usize {
+            let things = atlas.maps.iter().map(|map| map.things.len());
+            things.sum()
+        };
+        let corners = |map: &Ground| -> usize {
+            let edges = map.shapes.iter().flat_map(|shape| &shape.edges);
+            edges.map(Vec::len).sum()
+        };
+        let small = |atlas: &Atlas| serde_json::to_string(atlas).unwrap().len() < 5_000_000;
+
+        let full = [columns(one, MAP_LIMITS.shapes.into())];
+        full[0].check().unwrap();
+        let full = draw_to_change(STORY, 7, &full, &[], &[]);
+        assert_eq!((full.maps[0].shapes.len(), doors(&full)), (800, 800));
+        assert!(small(&full) && full.maps[0].cut);
+        // The limit is for all maps together.
+        let many: Vec<StoryMap> = (0..30)
+            .map(|n| columns(if n == 0 { one } else { Uuid::from_u128(n) }, 40))
+            .collect();
+        let many = draw_to_change(STORY, 7, &many, &[], &[]);
+        assert_eq!(doors(&many), 800);
+        assert!(!many.maps[0].cut && many.maps[29].cut);
+        // An ordinary house is far below it.
+        let house = [columns(one, 20)];
+        let house = draw_to_change(STORY, 7, &house, &[], &[]);
+        assert_eq!((doors(&house), house.maps[0].cut), (100, false));
+
+        for cells in [16, 90, 128] {
+            let full = [chessboards(one, MAP_LIMITS.masks.into(), cells)];
+            full[0].check().unwrap();
+            let full = draw_to_change(STORY, 7, &full, &[], &[]);
+            let [map] = full.maps.as_slice() else {
+                panic!("not one map")
+            };
+            assert_eq!(map.shapes.len(), 200);
+            assert!(corners(map) <= 100_000 + 200 * 4);
+            assert!(small(&full) && map.cut);
+            // What is too much is still there, as a box.
+            assert_eq!(map.shapes[199].edges.len(), 1);
+            assert_eq!(map.shapes[199].edges[0].len(), 4);
+            assert_eq!(map.shapes[0].edges.len() == 1, cells == 128);
+        }
+    }
+
     #[test]
     fn a_story_without_a_stored_map_has_one_and_a_new_place_moves_no_other() {
         let names: Vec<String> = (0..350).map(|n| format!("place {n}")).collect();
@@ -1196,6 +1347,68 @@ mod tests {
         let two = atlas(&[], &all(&["inn", "mill"]), &ways);
         let three = atlas(&[], &all(&["inn", "mill", "cave"]), &ways);
         assert!(three.maps[0].spots[..2] == two.maps[0].spots[..]);
+    }
+
+    /// As if nothing but its spot had ever been there.
+    #[test]
+    fn of_a_spoiler_that_they_only_heard_of_the_spot_shows_and_nothing_else() {
+        let floor = |id: u128, name: &str| MapFloor {
+            id: Uuid::from_u128(id),
+            name: name.to_owned().into(),
+            picture: None,
+        };
+        let below = |mut spot: MapSpot| {
+            spot.floor = Uuid::from_u128(1);
+            spot
+        };
+        let mut town = town();
+        town.spots.retain(|spot| spot.place != place("cave"));
+        town.ways = vec![own_way("isle", "inn", vec![], false)];
+        let mut inn = map(HOUSE, Some("inn"), &[("cave", 9, 9)]);
+        inn.floors = vec![floor(2, "ground")];
+        inn.shapes = vec![MapShape {
+            floor: Uuid::from_u128(2),
+            ..shape(MapGround::Room, Some("inn"))
+        }];
+        let clean = [town.clone(), inn.clone()];
+
+        town.shapes = vec![shape(MapGround::Rise, Some("cave"))];
+        town.things = vec![thing(MapThingKind::Landmark, 9, Some("cave"))];
+        town.ways.push(own_way("isle", "cave", vec![], false));
+        town.within = vec![MapWithin {
+            place: place("mill"),
+            inside: place("cave"),
+        }];
+        inn.floors.insert(0, floor(1, "smugglers"));
+        inn.spots = inn.spots.into_iter().map(below).collect();
+        inn.shapes.push(MapShape {
+            floor: Uuid::from_u128(1),
+            ..shape(MapGround::Room, Some("cave"))
+        });
+        inn.stairs = vec![MapStairs {
+            id: Uuid::nil(),
+            kind: MapStairsKind::Stairs,
+            at: MapPoint(9, 9),
+            floors: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+            belongs: Some(place("cave")),
+        }];
+        let maps = [town, inn, map(WORLD, Some("cave"), &[("lake", 9, 9)])];
+
+        let mut places = all(&["inn", "mill", "isle", "cave", "lake"]);
+        places[3].been = false;
+        places[3].open = false;
+        let mut clean = clean.to_vec();
+        // The lake was seen, and that it is in the cave is not known.
+        clean.push(map(WORLD, Some("elsewhere"), &[("lake", 9, 9)]));
+        for draw in [draw, draw_to_change] {
+            let seen = draw(STORY, 7, &maps, &places, &[]);
+            assert!(seen == draw(STORY, 7, &clean, &places, &[]));
+            assert!(seen.stands(&place("cave")).is_some());
+            assert!(!serde_json::to_string(&seen).unwrap().contains("smugglers"));
+            places[3].open = true;
+            assert!(seen != draw(STORY, 7, &maps, &places, &[]));
+            places[3].open = false;
+        }
     }
 
     #[test]

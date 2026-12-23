@@ -17,7 +17,8 @@
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
-  import type { Inside } from "../../shell/screens";
+  import NewStory from "../../chat/NewStory.svelte";
+  import { type Inside, screens } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -30,6 +31,7 @@
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
+  import { whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -58,7 +60,7 @@
   onDestroy(() => {
     assistant.close();
     models.close();
-    page.close();
+    void page.leave();
     shelf.close();
     pictures.close();
   });
@@ -134,20 +136,20 @@
   let deleting = $state<Piece>();
   let asking = $state(false);
   let busy = $state(false);
-  let failed = $state(false);
+  let failed = $state("");
 
   async function remove() {
     const gone = deleting!.id;
     busy = true;
-    failed = false;
+    failed = "";
     try {
       // The address of the entry would lead nowhere.
       const home = gone === id ? page.book?.id : undefined;
       await page.remove(gone);
       if (home) location.replace(address.change(home));
       asking = false;
-    } catch {
-      failed = true;
+    } catch (error) {
+      failed = whyNotRemoved(error);
     } finally {
       busy = false;
     }
@@ -160,6 +162,13 @@
 
   function setBooks(books: string[]) {
     if (person?.voice) page.editPiece(id, `${id}/books`, { voice: { ...person.voice, books } });
+  }
+
+  let beginning = $state(false);
+  /** What was just typed goes along too. */
+  async function begin() {
+    await page.flush();
+    beginning = true;
   }
 
   // Pictures
@@ -224,7 +233,7 @@
               icon="remove"
               onclick={() => {
                 deleting = piece;
-                failed = false;
+                failed = "";
                 asking = true;
               }}>Delete this entry</Button
             >
@@ -274,6 +283,9 @@
     <div class="top">
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
+      {#if screens.write && person?.voice && !persona}
+        <Button icon="play" onclick={begin}>Begin a story</Button>
+      {/if}
     </div>
     <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
@@ -341,6 +353,9 @@
     </Paint>
   {/if}
   <AskAi {assistant} {page} />
+  {#if beginning && person}
+    <NewStory {data} having={[person]} onclose={() => (beginning = false)} />
+  {/if}
   {#if bringing}
     <FromCollection
       {data}
@@ -368,8 +383,8 @@
   {/if}
   {#if deleting}
     <Dialog bind:open={asking} title="Delete {deleting.name || 'this entry'}?" onclose={() => (deleting = undefined)}>
-      <p>No story can use it any more. This cannot be undone.</p>
-      {#if failed}<Notice look="problem">It could not be deleted. Try again.</Notice>{/if}
+      <p>Stories that use it keep a copy of their own, and no other can use it any more. This cannot be undone.</p>
+      {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
         <Button onclick={() => (asking = false)}>Keep it</Button>
         <Button look="danger" {busy} onclick={remove}>Delete for good</Button>

@@ -9,6 +9,9 @@
 import { MemoryKeeper } from "../wasm/inn_wasm";
 import { EngineError, answer, run } from "./call";
 import type { ChosenMemory } from "./types/ChosenMemory";
+import type { Comparable } from "./types/Comparable";
+import type { Likeness } from "./types/Likeness";
+import type { MapMemory } from "./types/MapMemory";
 import type { MemoryAction } from "./types/MemoryAction";
 import type { MemoryAsked } from "./types/MemoryAsked";
 import type { MemoryMessage } from "./types/MemoryMessage";
@@ -134,14 +137,38 @@ export class RoleplayMemory {
     return answer(() => this.#core.choose(json(wanted), tokens));
   }
 
-  /** Old messages that fit the moment, word for word, oldest first. */
-  recall(reader: MemoryReader, historyFrom: number, tokens: number): Passage[] {
-    return answer(() => this.#core.recall(json(reader), historyFrom, tokens));
+  /**
+   * Old messages that fit the moment, word for word, oldest first. `alike` says
+   * how close `comparable` texts are to what `asks` gives. It may be empty, and
+   * may name what this reader must not see: the engine leaves that out.
+   */
+  recall(
+    reader: MemoryReader,
+    historyFrom: number,
+    alike: Likeness[],
+    tokens: number,
+  ): Passage[] {
+    return answer(() => this.#core.recall(json(reader), historyFrom, json(alike), tokens));
+  }
+
+  /** What `recall` would look for now. */
+  asks(reader: MemoryReader, historyFrom: number): string[] {
+    return answer(() => this.#core.asks(json(reader), historyFrom));
+  }
+
+  /** What can be compared by meaning, newest last. Never put this into a prompt. */
+  comparable(): Comparable[] {
+    return answer(() => this.#core.comparable());
   }
 
   /** Everything remembered on this branch, for the screen. */
   shown(): ShownMemory[] {
     return answer(() => this.#core.shown());
+  }
+
+  /** What somebody knows by heart, for the map as they know it. */
+  knownTo(who: string): MapMemory[] {
+    return answer(() => this.#core.knownTo(who));
   }
 
   /** Does what the user asks. Store and delete the records it names. */

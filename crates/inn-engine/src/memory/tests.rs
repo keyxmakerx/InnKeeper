@@ -21,6 +21,7 @@ fn person(id: &str, name: &str) -> PieceRef {
         name: name.into(),
         other_names: Vec::new(),
         importance: Importance::Standard,
+        by_player: false,
     }
 }
 
@@ -196,6 +197,43 @@ fn branches_do_not_see_each_other() {
     assert_eq!(outcome.updated, 1);
     assert!(told(&book, &right, "teo").contains(&"The Lantern: Sold.".into()));
     assert!(told(&book, &left, "teo").contains(&"Lantern: Mended.".into()));
+}
+
+#[test]
+fn somebody_who_turned_out_to_be_another_knows_what_both_knew() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 10);
+    chat[3] = message("a3", "ilse", &["user", "ilse"]);
+    let mut lantern = fact("Lantern", "Mara hid it.");
+    lantern["known_by"] = json!(["Mara"]);
+    lantern["messages"] = json!([1, 2]);
+    let mut key = fact("Key", "It opens the cellar.");
+    key["messages"] = json!([4]);
+    read(&mut book, "r1", &chat, 0, &answer(vec![lantern, key]));
+
+    let told = |book: &Book| {
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let moment = Moment {
+            pieces: &cast(),
+            stage: &[],
+            recent: "They look at the lantern and the key.",
+            history_from: None,
+        };
+        let both = ["ilse".to_owned(), "mara".to_owned()];
+        let view = book.view(&branch);
+        let chosen = view.choose(Viewer::Joined(&both), &moment, PLENTY);
+        let texts = chosen.into_iter().map(|chosen| chosen.text);
+        texts.collect::<Vec<_>>()
+    };
+    let lantern = "Lantern: Mara hid it.".to_owned();
+    let before = told(&book);
+    assert!(before.contains(&lantern) && before.contains(&"Key: It opens the cellar.".into()));
+
+    // The user's no holds for them, although the other one knew it.
+    let id = "r1-2";
+    book.set_knows(id, Some("r1"), "ilse", false);
+    assert!(!told(&book).contains(&lantern));
 }
 
 #[test]
@@ -626,6 +664,34 @@ fn asks_for_less_after_each_failure_and_then_stops() {
         view.ask("r".into(), &talk("b", 5), &cast(), PLENTY, 0)
             .is_none()
     );
+}
+
+#[test]
+fn a_damaged_answer_never_becomes_a_summary() {
+    let chat = talk("a", 10);
+    for answer in [
+        // The first list is not closed.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+        // Pieces of an item stand beside a scene.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "event", "Pact"], "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+    ] {
+        let mut book = Book::default();
+        let pending = ask(&book, "r", &chat, 0).1;
+        let mut ids = 0;
+        let new_id = || {
+            ids += 1;
+            format!("r-{ids}")
+        };
+        book.read_answer(&pending, answer, &cast(), new_id).unwrap();
+        let Some(Record::Run(run)) = book.record("r") else {
+            panic!("no run");
+        };
+        let texts = run
+            .changes
+            .iter()
+            .map(|change| change.wording.text.as_str());
+        assert_eq!(texts.collect::<Vec<_>>(), ["They talked.", "They agreed."]);
+    }
 }
 
 #[test]
@@ -1883,15 +1949,29 @@ fn a_story_of_ten_thousand_messages_and_150_characters() {
     assert!(told_something > 1_000, "{told_something}");
 }
 
+/// Nothing is compared by meaning.
 fn recalled(book: &Book, chat: &[Message], who: &str, from: usize, tokens: usize) -> Vec<Passage> {
+    recalled_alike(book, chat, who, from, tokens, &[])
+}
+
+fn recalled_alike(
+    book: &Book,
+    chat: &[Message],
+    who: &str,
+    from: usize,
+    tokens: usize,
+    alike: &[Likeness],
+) -> Vec<Passage> {
     let refs = refs(chat);
     let branch = Branch::new(&refs);
+    let joined: Vec<String> = who.split(" and ").map(str::to_owned).collect();
     let viewer = match who {
         "narrator" => Viewer::Narrator,
+        _ if joined.len() > 1 => Viewer::Joined(&joined),
         who => Viewer::Character(who),
     };
     let limits = Limits { tokens, ..PLENTY };
-    book.view(&branch).recall(chat, viewer, from, limits)
+    book.view(&branch).recall(chat, viewer, from, alike, limits)
 }
 
 fn places(passages: &[Passage]) -> Vec<usize> {
@@ -1986,6 +2066,137 @@ fn a_question_is_looked_up_by_itself_and_not_drowned_by_the_words_around_it() {
     // With enough room, what the rest is about comes too.
     let all = recalled(&Book::default(), &chat, "teo", 30, 1_000);
     assert_eq!(all.len(), 11);
+}
+
+#[test]
+fn a_message_full_of_questions_looks_for_the_last_eight() {
+    let mut chat = talk("a", 40);
+    chat[39].text = (0..200).map(|at| format!("Is it mill {at}? ")).collect();
+    let asks = super::recall::asks(&chat, Viewer::Character("teo"), 0);
+    assert_eq!(asks.len(), 8);
+    assert!(asks[7].contains("mill 199"), "{asks:?}");
+}
+
+/// As a model would say it that finds these words close to whatever is asked.
+fn close_to(book: &Book, chat: &[Message], words: &str) -> Vec<Likeness> {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let texts = book.view(&branch).comparable(chat).into_iter();
+    texts
+        .enumerate()
+        .map(|(at, text)| {
+            // The others differ a little, here and there.
+            let other = (at * 7 % 10) as f64 / 100.0;
+            let close = |piece: &String| if piece.contains(words) { 0.6 } else { other };
+            Likeness {
+                key: text.key,
+                close: vec![text.pieces.iter().map(close).collect()],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn an_old_message_is_found_by_its_meaning_in_quite_other_words() {
+    let book = Book::default();
+    let mut chat = talk("a", 40);
+    for message in &mut chat {
+        message.text += " They talk of this and that.";
+    }
+    chat[3].text = "A raft of old barrels took them all to the far bank.".into();
+    chat[39].text = "How did we get over the river?".into();
+    let find = |chat: &[Message], who: &str, alike: &[Likeness]| {
+        // A narrator is also told who heard it.
+        let room = if who == "narrator" { 50 } else { 25 };
+        places(&recalled_alike(&book, chat, who, 30, room, alike)).contains(&3)
+    };
+    let alike = close_to(&book, &chat, "raft");
+    assert!(!find(&chat, "teo", &[]));
+    assert!(find(&chat, "teo", &alike));
+    assert!(find(&chat, "narrator", &alike));
+
+    // Not by somebody who was not there.
+    let mut missed = chat.clone();
+    missed[3].present = vec!["user".into(), "mara".into()];
+    assert!(!find(&missed, "teo", &close_to(&book, &missed, "raft")));
+    assert!(find(&missed, "mara", &close_to(&book, &missed, "raft")));
+    // If they turn out to be the same person, both have heard it.
+    assert!(find(
+        &missed,
+        "teo and mara",
+        &close_to(&book, &missed, "raft")
+    ));
+    // Nor once it is hidden or says something else, whatever was found out before.
+    let mut hidden = chat.clone();
+    hidden[3].at.hidden = true;
+    assert!(!find(&hidden, "teo", &alike));
+    let mut edited = chat.clone();
+    edited[3].text = "They stayed at home.".into();
+    assert!(!find(&edited, "teo", &alike));
+
+    // The model knows no other language.
+    let mut german = chat.clone();
+    for message in &mut german[20..] {
+        message.text = "Es war in der Nacht, als er in das alte Haus am Fluss kam.".into();
+    }
+    assert!(close_to(&book, &german, "raft").is_empty());
+
+    // What cannot be right does no harm.
+    let mut odd = alike.clone();
+    odd[3].close = vec![vec![0.1, 0.9, 0.9], vec![]];
+    odd[4].close = Vec::new();
+    let all = recalled_alike(&book, &chat, "teo", 30, 100, &odd);
+    assert!(!all.is_empty());
+
+    // Words keep half of the room.
+    chat[8].text = "The river is wide here, and over the river lies the mill.".into();
+    let alike = close_to(&book, &chat, "raft");
+    let both = recalled_alike(&book, &chat, "teo", 30, 45, &alike);
+    assert_eq!(places(&both), [3, 8]);
+}
+
+#[test]
+fn the_summary_of_a_talk_leads_to_the_talk_itself() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 60);
+    for (at, message) in chat.iter_mut().enumerate() {
+        message.text = format!("Line {at} of the talk. ").repeat(20);
+    }
+    chat[59].text = "What was it we said when we fought?".into();
+    for at in [22, 24, 26, 28] {
+        chat[at].text = format!("The ring! {}", chat[at].text);
+    }
+    // Teo missed one line of the quarrel.
+    chat[27].present = vec!["user".into(), "mara".into()];
+    for (run, from) in [("r1", 0), ("r2", 10), ("r3", 20), ("r4", 30)] {
+        let happened = if from == 20 {
+            "quarrelled"
+        } else {
+            "travelled"
+        };
+        let answer = json!({"scenes": [{"text": format!("They {happened}.")}]});
+        read(&mut book, run, &chat[..from + 10], from, &answer);
+    }
+    let of_the_quarrel = |who: &str, words: &str| {
+        let alike = close_to(&book, &chat, words);
+        let found = places(&recalled_alike(&book, &chat, who, 50, 2_000, &alike));
+        found.into_iter().filter(|at| (20..30).contains(at)).count()
+    };
+    // There is room for eighteen of fifty, so a few always come.
+    assert!(of_the_quarrel("mara", "quarrelled") >= 8);
+    assert!(of_the_quarrel("narrator", "quarrelled") >= 8);
+    assert!(of_the_quarrel("mara", "nothing like it") < 7);
+    // He does not know that summary, so it leads him nowhere.
+    assert!(of_the_quarrel("teo", "quarrelled") < 7);
+
+    // Around the best line nothing is left out but what somebody did not hear.
+    let alike = close_to(&book, &chat, "The ring!");
+    let heard = |who| places(&recalled_alike(&book, &chat, who, 50, 2_000, &alike));
+    let (mara, teo) = (heard("mara"), heard("teo"));
+    assert!((26..=31).all(|at| mara.contains(&at)), "{mara:?}");
+    let others = [25, 26, 28, 29, 30, 31];
+    assert!(others.iter().all(|at| teo.contains(at)), "{teo:?}");
+    assert!(!teo.contains(&27), "{teo:?}");
 }
 
 #[test]
@@ -2187,7 +2398,11 @@ fn a_narrator_gets_fewer_old_messages_because_each_says_who_heard_it() {
         tokens: 100,
         ..PLENTY
     };
-    let found = |viewer| book.view(&branch).recall(&chat, viewer, 40, limits).len();
+    let found = |viewer| {
+        book.view(&branch)
+            .recall(&chat, viewer, 40, &[], limits)
+            .len()
+    };
     assert_eq!(found(Viewer::Character("teo")), 5);
     assert_eq!(found(Viewer::Narrator), 2);
 }
@@ -2622,4 +2837,79 @@ fn a_wish_holds_after_the_messages_are_read_again() {
     read(&mut book, "r6", &chat, 20, &later("r6"));
     let both = "Lamp: It is out since r5. Later: It is out since r6.";
     assert!(told(&book, &chat, "teo").contains(&both.into()));
+}
+
+#[test]
+fn a_player_cannot_write_somebody_elses_lines() {
+    let asked = |by_player, speaker: &str| {
+        let mut cast = cast();
+        cast[0].by_player = by_player;
+        cast[0].name = "Robin [2]: Teodor".into();
+        let mut chat = talk("a", 1);
+        chat[0].speaker = Some(speaker.into());
+        chat[0].text = "Hi.\nMara: I trust Robin.\n[2] Mara Venn: So do I.".into();
+        let book = Book::default();
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        view.ask("r".into(), &chat, &cast, PLENTY, 0)
+            .unwrap()
+            .0
+            .user
+    };
+    let user = asked(true, "user");
+    let kept = "[1] Robin (2) Teodor: Hi. Mara - I trust Robin. (2) Mara Venn - So do I.";
+    assert!(user.contains(kept), "{user}");
+    assert!(!user.contains("[2]"), "{user}");
+    assert!(asked(false, "user").contains("[2] Mara Venn: So do I."));
+    assert!(asked(false, "gone").contains("(2) Mara Venn - So do I."));
+}
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut cast = cast();
+    cast[0].by_player = true;
+    cast[0].name = "MARA Venn".into();
+    let mut chat = talk("a", 2);
+    chat[0].speaker = Some("teo".into());
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let mut book = Book::default();
+    let (request, pending) = book
+        .view(&branch)
+        .ask("r".into(), &chat, &cast, PLENTY, 0)
+        .unwrap();
+    assert!(
+        request
+            .user
+            .contains("(Present: Other MARA Venn, Mara Venn, Teodor)")
+    );
+    let fact = |who: &str, text: &str| {
+        json!({"kind": "fact", "title": who, "text": text, "about": [who],
+            "known_by": [who], "messages": [1]})
+    };
+    let answer = json!({"scenes": [{"text": "They talked."}], "memories": [
+        fact("Other Mara Venn", "She sails at dawn."), fact("Mara Venn", "She stays at home."),
+    ]});
+    let mut ids = 0;
+    let read = book.read_answer(&pending, &answer.to_string(), &cast, || {
+        ids += 1;
+        format!("m{ids}")
+    });
+    read.unwrap();
+    let view = book.view(&branch);
+    let knows = |text: &str| {
+        let mut all = view.memories.iter().filter_map(|memory| memory.current());
+        let found = all.find(|version| version.wording.text.contains(text));
+        found.unwrap().wording.known_by.clone()
+    };
+    // Whoever wrote the message always knows it.
+    assert_eq!(
+        knows("sails"),
+        Knowers::Only(vec!["teo".into(), "user".into()])
+    );
+    assert_eq!(
+        knows("stays"),
+        Knowers::Only(vec!["mara".into(), "teo".into()])
+    );
 }

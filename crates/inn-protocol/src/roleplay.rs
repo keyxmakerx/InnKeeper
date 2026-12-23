@@ -67,7 +67,8 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
 /// One roleplay. A record of the kind `chat`. Its messages are records below it.
 ///
 /// Characters, personas and lorebooks are named by id, so a change to one shows
-/// up in every roleplay. What came from a scene is copied, because the scene may
+/// up in every roleplay that has no version of its own, an
+/// [`OwnPiece`](crate::OwnPiece). What came from a scene is copied, because the scene may
 /// be changed or deleted.
 ///
 /// Never publish or share this. It names AI services and private records.
@@ -157,6 +158,9 @@ pub struct SavedRoleplay {
     pub ledger: LedgerSettings,
     #[serde(default)]
     pub memory: MemoryUse,
+    /// Whether an AI may join, bring up to date and shorten what is known here.
+    #[serde(default)]
+    pub tidying: Tidying,
     /// The maps are in records of their own.
     #[serde(default)]
     pub map: MapSettings,
@@ -189,6 +193,20 @@ pub struct SavedRoleplay {
 
 fn yes() -> bool {
     true
+}
+
+/// What an AI may change in what a roleplay knows. Never the originals, and
+/// characters only after a tap, whatever is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Tidying {
+    /// Lore, lines of the Ledger and memories. Each time it says so, and can be
+    /// taken back.
+    #[default]
+    ByItself,
+    AskFirst,
+    Off,
 }
 
 /// People who are together in another place than those on stage. A message belongs
@@ -281,6 +299,10 @@ pub enum PersonaKind {
     /// for them. They stay in the list after they have left, so that it is known
     /// for good whose words their messages are.
     Player,
+    /// Another person played them, in a story that is the user's alone by now. They
+    /// may be played by the user, who makes them a `Character` by it, or by an AI.
+    /// Until then, what happened without the user's own stays covered.
+    Left,
 }
 
 /// What can be set for one voice. None means the next setting that applies: the
@@ -577,6 +599,9 @@ pub struct MemoryUse {
     /// It begins after the messages of a chat that was brought in from a file.
     /// Reading those too can take many requests, so the user decides it.
     pub skips_imported: bool,
+    /// Old messages are found by their meaning too, not only by their words. A
+    /// small model in the browser does it, and each device downloads that once.
+    pub by_meaning: bool,
 }
 
 impl Default for MemoryUse {
@@ -586,6 +611,7 @@ impl Default for MemoryUse {
             every: 30,
             seen: None,
             skips_imported: false,
+            by_meaning: true,
         }
     }
 }

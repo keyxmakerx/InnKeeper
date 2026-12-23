@@ -124,6 +124,9 @@ pub struct LedgerStep {
 pub enum LedgerLine {
     /// What they are doing. On every page, even if it is not known.
     Doing,
+    /// Where they are on their way to: the name of a place. It ends when they
+    /// arrive or turn back. The map lets them walk there.
+    Heading,
     Feeling,
     /// Everything they wear. It can be locked, removed or ended, which ends each
     /// piece. It has no value of its own.
@@ -315,7 +318,7 @@ impl LedgerLine {
     fn check(&self) -> Checked {
         match self {
             Self::Piece(name) | Self::Other(name) => text(name, LEDGER_LIMITS.name),
-            Self::Doing | Self::Feeling | Self::Clothing => Ok(()),
+            Self::Doing | Self::Heading | Self::Feeling | Self::Clothing => Ok(()),
         }
     }
 }

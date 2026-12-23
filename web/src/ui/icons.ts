@@ -68,6 +68,7 @@ export const icons = {
   star: "M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.8l6-.8z",
   stairs: "M3 20h4.5v-4.5H12V11h4.5V6.5H21",
   stop: "M7 7h10v10H7z",
+  sound: "M4 10v4h3l5 4V6l-5 4zM15.5 9a4.5 4.5 0 010 6M18 6.5a8 8 0 010 11",
   stories: "M4 5h16v11H10l-5 4v-4H4z",
   sword: "M20 4l-1 5L9 19l-4-4L15 5zM4 13l7 7M7 17l-3 3",
   tag: "M4 4h8l8 8-8 8-8-8zM7.5 8.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",

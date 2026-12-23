@@ -65,6 +65,8 @@ pub struct StampReader {
     stamp: Option<Stamp>,
     /// Whether the line may lack its mark, as in `[Evening | Kitchen]`.
     loose: bool,
+    /// What holds now, for a line with a colon in place of the bar.
+    now: Option<Stamp>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -95,12 +97,16 @@ impl StampReader {
             stage: Stage::Line,
             stamp: None,
             loose: false,
+            now: None,
         }
     }
 
     /// For a model that was asked for the line: small ones often leave out its mark.
-    pub fn loosely(mut self, loose: bool) -> Self {
+    /// `now` is the stamp that holds, by which `[Evening: Kitchen]` is told from
+    /// story in brackets.
+    pub fn loosely(mut self, loose: bool, now: Option<Stamp>) -> Self {
         self.loose = loose;
+        self.now = now;
         self
     }
 
@@ -211,6 +217,21 @@ impl StampReader {
         }
     }
 
+    /// Two texts with a colon between them, one of which holds now already.
+    fn with_a_colon(&self, text: &str) -> Option<Stamp> {
+        let now = self.now.as_ref()?;
+        let same = |text: &str, held: &str| {
+            let held = held.trim().to_lowercase();
+            !held.is_empty() && text.trim().to_lowercase() == held
+        };
+        // A time can hold a colon too.
+        let mut colons = text.match_indices(':');
+        let (at, _) = colons.find(|(at, _)| {
+            same(&text[..*at], now.time.expose()) || same(&text[at + 1..], now.place.expose())
+        })?;
+        parse(&format!("{}|{}", &text[..at], &text[at + 1..]))
+    }
+
     /// Two short texts with a bar between them, alone in their brackets and on their
     /// line. Anything else in brackets is story.
     fn look_without_mark(&self, bare: &str, dressing: &str) -> Found {
@@ -224,12 +245,16 @@ impl StampReader {
             return Found::Story;
         }
         let Some(end) = end else {
-            return Found::Unsure(bars == 1);
+            return Found::Unsure(bars == 1 || self.with_a_colon(text).is_some());
         };
-        if bars == 0 || body[end..].starts_with('\n') {
+        if body[end..].starts_with('\n') {
             return Found::Story;
         }
-        let Some(stamp) = parse(text) else {
+        let stamp = match bars {
+            0 => self.with_a_colon(text),
+            _ => parse(text),
+        };
+        let Some(stamp) = stamp else {
             return Found::Story;
         };
         let after = &body[end + 1..];
@@ -424,7 +449,7 @@ mod tests {
         ] {
             let reply = format!("{line}\n\n\"Quiet [so far].\"");
             for at in 0..=reply.len() {
-                let mut reader = StampReader::new("Ilse").loosely(true);
+                let mut reader = StampReader::new("Ilse").loosely(true, None);
                 let mut story = reader.push(&reply[..at]);
                 story.push_str(&reader.push(&reply[at..]));
                 let (rest, stamp) = reader.finish();
@@ -432,7 +457,7 @@ mod tests {
                 assert_eq!(stamp.unwrap().time.expose(), time);
             }
             // With nothing behind it.
-            let mut reader = StampReader::new("Ilse").loosely(true);
+            let mut reader = StampReader::new("Ilse").loosely(true, None);
             assert_eq!(reader.push(&line), "");
             let (story, stamp) = reader.finish();
             assert_eq!((story.as_str(), stamp.is_some()), ("", true), "{line}");
@@ -446,12 +471,35 @@ mod tests {
             "[Tea | or not\nHm.",
             "She nods.\n[Evening | Kitchen]",
         ] {
-            let mut reader = StampReader::new("Ilse").loosely(true);
+            let mut reader = StampReader::new("Ilse").loosely(true, None);
             let single = story.split_inclusive(|_: char| true);
             let seen: String = single.map(|c| reader.push(c)).collect();
             let (rest, stamp) = reader.finish();
             assert_eq!(seen + &rest, story);
             assert!(stamp.is_none(), "{story}");
+        }
+        // With a colon, only if one half of it holds already.
+        let now = Some(Stamp {
+            time: "Evening".to_owned().into(),
+            place: "The kitchen".to_owned().into(),
+        });
+        for (line, stamp) in [
+            ("[Evening: The kitchen above the anvil]", true),
+            ("[08:15: the kitchen]", true),
+            ("[Phone: a new message]", false),
+            ("[The kitchen: quiet]", false),
+            ("[Evening]", false),
+        ] {
+            let reply = format!("{line}\nHm.");
+            for at in 0..=reply.len() {
+                let mut reader = StampReader::new("Ilse").loosely(true, now.clone());
+                let mut story = reader.push(&reply[..at]);
+                story.push_str(&reader.push(&reply[at..]));
+                let (rest, found) = reader.finish();
+                story.push_str(&rest);
+                assert_eq!(story, if stamp { "Hm." } else { &reply }, "{line} at {at}");
+                assert_eq!(found.is_some(), stamp, "{line} at {at}");
+            }
         }
         // Only if it was asked for.
         assert_eq!(read(&[kitchen, "\nHm."]).0, format!("{kitchen}\nHm."));

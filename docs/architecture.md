@@ -133,7 +133,8 @@ limits.
 - The vault id stands in for the user id. It also tells the old and new vaults
   apart after "start fresh", and lets a backup be restored under another account.
 - Password hashing runs in a web worker that ends straight after. The content
-  policy lets no other script start one.
+  policy lets only `web/src/app/workers.ts` start one, and it starts only the
+  app's own.
 - Passkeys always require a fingerprint, face or PIN. The input to the PRF is one
   fixed value for the whole app. The recovery code holds at least 128 random
   bits.
@@ -278,8 +279,12 @@ three minutes. `server/tests/uploads.rs` goes through every route and fails for 
 reads more than 64 KB without a place.
 
 **Large answers** hold a place too until the reader has them, through
-`server/src/answers.rs`: four for each user and 16 in all. A reader who takes nothing
-for a minute or two loses the rest.
+`server/src/answers.rs`: four for each user and 16 in all. Pages of records have two for
+each user and 12 in all, apart from those, so that nobody's story waits behind slow
+pictures. An answer of up to 64 KB gives its place back before it is sent. A reader who
+takes nothing for a minute or two loses the rest, and so does one who takes longer than
+five minutes. Sound that is read aloud takes its place when the service begins to
+answer.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
@@ -295,7 +300,10 @@ not in an address, a log or the browser's storage. While somebody searches, up t
 15 million signs of unlocked text stay in memory, so that one more word is quick.
 
 A message that is covered for this person gives away only that there is something,
-and never its words, its speaker or its time.
+and never its words, its speaker or its time. The search over all stories does not
+even say that. In a story with several people whoever hosts it is asked before what
+they found takes everybody to another branch, and the others search only the branch
+that they see.
 
 ## 7. AI connections
 
@@ -420,6 +428,36 @@ and users can connect their own, which the browser calls directly.
   only the server reaches it.
 - A home machine that only speaks plain http can be reached by the server, or by
   the browser on that same machine. Browsers refuse it from another device.
+
+### Reading aloud
+
+Each character, persona and the narrator has a voice. What stands in quotes is said by
+the character, the rest by the narrator. Three can speak: a service in OpenAI's format,
+our own helper beside the server (`voice/`, off until the admin switches it on), or the
+device itself.
+
+- **Only a tap begins it**, or the switch "Read new replies aloud", which is off and
+  counts for one story. Locking, leaving the page and a second tap stop it.
+- **A voice service is one more reader.** It needs the same yes for each story as any
+  other AI service. In a shared story everybody has to agree, through the same `gate`.
+  Whoever plays in somebody else's story hears it only from their own device. While a
+  change of the story does not open, no service is asked, as for every other AI.
+- **What is covered is never read aloud.** Neither is what is hidden.
+- **Of the device's voices, only those count that the browser calls local**, because the
+  others send the text to the browser's maker. Chromium on Android calls every voice
+  local without knowing it, and the phone's own speech program may use the internet. The
+  page says so. The voice is looked up again right before
+  each part. If it is gone, nothing is read, or the browser would take another one.
+- **Text goes out part by part**, and at most the next part is made ahead, so nobody
+  pays for what they do not hear.
+- **Sound is never stored**, by the app, the server or the helper. The relay passes text
+  and sound through memory only. The helper writes no log and has no way out to the
+  internet.
+- **Who has which voice belongs to the user**, in one encrypted `settings` record. It is
+  not in a story or on a character, so it cannot be shared or published.
+- A voice is tried with a fixed sentence that we made up, never with words of a story.
+- The helper uses up nobody's daily allowance. A service that costs the admin something
+  counts four characters as one token.
 
 ## 8. Accounts and /admin
 
@@ -1027,6 +1065,44 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### What is different in one story
+
+Every story is a session of its own (owner, 2026-12-22). A change there leaves the
+original and every other story as they were.
+
+- **Stored** is only what changed, in records of the kind `own` below their story.
+  One holds a whole character, persona or piece of lore as it is here, or names
+  another piece that this one turned out to be (`same_as`), or a short form of one
+  text for the AI. Messages, cast, links, the Ledger and maps go on naming the id
+  of the piece.
+- **What holds** is the version with the latest message on the branch on screen,
+  and otherwise the original. So rewinding or another answer takes a change back.
+  What an AI brought up to date also stops holding when a message it was read from
+  is edited, hidden or deleted.
+- **One function works it out:** `pieces_here` in `inn-engine` (`story/own.rs`). In
+  the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
+  Nobody else reads these records or takes the originals of a story directly.
+- **A version that does not open** takes its piece out of the story, with a notice.
+  The original does not stand in, because what changed may be a secret. If this
+  device never knew which piece it is about, no AI is asked in that story until
+  the person has said to go on without it. It is never shared or published so.
+- **A reply that is written again** and what is told beside it (the Ledger, the
+  memory) take every name and piece from that moment, not from the newest one.
+- **What an AI did** stays in a list, with what stood there before. Each version is
+  `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
+  counts. A person's change stands above an AI's as a version of its own.
+- **Leaving the story:** what is shared or published is the version of the story.
+  The youngest age below 18 counts, of the originals and versions of everybody who
+  is the same here. Short forms stay.
+- **Playing with others:** the others get everybody as they are in the story, from
+  `asGiven` in `web/src/app/together/host.ts`. While a change does not open, they
+  get nothing new until the host has said to go on without it. Two who turned out
+  to be the same are one for them, and out of sight if either of them is.
+- **Deleting an original** gives every story that uses it a copy first, with its
+  picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
+  person wrote and never one that holds at some end of the story.
+
 ### The map of a story
 
 The owner asked for it on 2026-12-22. It shows the places of a story as far as
@@ -1056,6 +1132,12 @@ of a place is a map of its own, with rooms and floors.
   drawing leaves out what lies under one of those once it shows. So a gap never
   tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
+- **Things of one's own** are kept with the first map and can stand on all of them:
+  one of the app's in other colours, up to 24 solid shapes, an outline that a finger
+  drew, or a small picture, which belongs to the first map's record. A picture that
+  no map shows any more is deleted when the page closes, because until then Undo can
+  bring it back. One from another story is copied, with a new id and a picture of its
+  own, and nothing joins the two afterwards.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.
@@ -1063,32 +1145,46 @@ of a place is a map of its own, with rooms and floors.
   messages, so rewinding undoes it. It is not built yet, and neither are the map
   in three dimensions and a picture under it.
 
-### Second version: several people in one chat
+### Several people in one story
 
-The owner asked for it on 2026-12-22. Each plays their own persona with the same
-cast.
+One person, the host, opens a story of theirs to up to five others. Each of them
+joins by a link that works once and plays a persona of their own.
 
-- **Keys.** A shared chat is a small vault of its own, with its own vault id and
-  random key. Each member keeps that key as a record in their own vault, so
-  neither the vault format nor the record format changes. The server gets tables
-  of its own for it, with who is a member and what was sent, never the key.
-- **Joining** is by a link that works once, like a private share. Someone who
-  leaves or is taken out cannot open what is written after that, because the
-  chat gets a new key. They may have kept what they read before.
-- **Whose AI answers.** One member, the host, runs the characters in their
-  browser with their AI service. Before joining, everyone sees which service will
-  read the chat and says yes, and again if it changes. When the host is away,
-  the characters wait, or another member takes over.
-- **Secrets.** The host's browser holds the narrator's secrets and every
-  character's private sections, because it writes the prompts. All members hold
-  the same key, so what some of them may not read is never locked with it, or
-  only the server would keep it from them. The host keeps it in their own vault,
-  or locks it for the one person it is meant for. Messages are signed by who
-  wrote them, because every member could otherwise write in another's name.
-- An admin sees that a shared chat exists, who is in it, and its size and times.
+- **Two sets of records.** The host plays from their own records, as in any other
+  story. `HostStore` copies to the shared story what may leave, built from a list
+  of fields and never by taking fields away, under new ids. Private sections,
+  memories, instructions, models and scenes that nobody else was in stay with the
+  host. A player's browser makes a story out of what it can open (`PlayerStore`),
+  so both use the same playing screen.
+- **Keys.** The shared story is a small vault of its own. Each player keeps its
+  key and a signing key, made for this story only, in a record of their own. The
+  server never gets either, not even the public halves. Whatever only one player
+  may read, such as a secret line of the Ledger, is locked for that player and the
+  host. `vault-format.md` has the formats, and what they do not protect against.
+- **Joining.** Both screens show the same short code, and the host lets nobody in
+  before they have compared it. Somebody new reads from then on, unless the host
+  picks "from the beginning".
+- **Leaving.** The server cuts off whoever leaves or is taken out at once. Before
+  anything new is written the host's browser makes a new key and signs how the old
+  one ended. They may have kept what they read before.
+- **Order.** Every message is signed by its author and names the one before it, so
+  the server can leave nothing out without everybody seeing "Something is missing
+  here".
+- **Whose AI.** The host's browser asks the host's AI for everything. A service
+  may read the story only once everybody in it has said yes to it. While the host
+  is away the others can write, and the characters wait.
+- **A player's message is a text, a persona, out of character or not, and a
+  picture.** Who was there, the time and place and the Ledger come from the host's
+  browser. What players write never counts as an instruction to an AI.
+- **Covered.** What happened without one's persona is covered until one opens it.
+  That is for suspense and is no lock, because everybody has the key.
+- **Reports.** A player can hand single messages to the admin, each with a key
+  that opens only this one. Browsers and the server read a message with the same
+  function, `read_message`, so nothing can show that a report would not.
+- **A new lock** ends the person's shared stories and takes them out of those of
+  others, because whoever had the old key could write there as them.
 
-So that neither needs old chats to be converted, the stored roleplay has a list
-of personas from the start, and each message by a person names its persona.
+An admin sees that a shared story exists, who is in it, its size and its times.
 
 ### Models and settings
 
@@ -1223,21 +1319,34 @@ background work, and the screen says which one.
 - Users can read, edit, pin, lock and delete memories. Automatic changes never
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
-  and recency. Matching by meaning comes after the first version, as something
-  the user switches on, and only with a small model inside the browser. A
-  service for it would have to read the whole chat. The browser gets the model
-  from this server and from no other site. What it works out from a message is
-  content too, because some of the text can be read back from it. It is stored
-  encrypted or not at all, and deleted with the message.
+  and recency.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
-  found by comparing words, in the browser and without an AI. Half of the room is
-  for what fits the newest message and half for what fits the user's last one,
-  because another character may have spoken since. Both searches use only
+  found by comparing words, in the browser and without an AI. Three searches
+  share the room: what the user's last question is about, what fits the newest
+  message, and what fits the user's last one, because another character may have
+  spoken since. All searches use only
   messages that this character may read, or a whisper to somebody else would
   choose what they are shown. A character is only shown
   messages they were present for, and nobody is shown hidden or out of character
   ones. A narrator is also told who heard each of them.
+- In stories in English, half of that room goes to messages that are close in
+  meaning though their words differ. A small model in the browser finds them, in a
+  worker beside the page. A service for it would have to read the whole chat. The
+  browser gets the model from this server and from no other site, and only once a
+  story no longer fits its prompt. The user can switch it off for each story.
+  What it works out from a message is content too, because some of the text can be
+  read back from it. So it is never stored or sent. It goes when the story closes
+  or the vault locks, and once memory looks at the story again after a message was
+  edited, hidden or deleted. Until then it counts for nothing, because it belongs
+  to the old text. The server does see that a browser fetches the model. The
+  browser only says how close each text is. The engine decides who may read what,
+  as with words. If the model is missing or late, words get the whole room.
+- Who asks for a whole talk ("that fight we had") means no single line of it.
+  The summary of that talk is close in meaning, so its likeness counts for the
+  messages it came from, but only for a voice that knows that summary. A third of
+  the room, if there is enough, goes to one stretch of the story around the best
+  line, without gaps except for what that voice did not hear.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.

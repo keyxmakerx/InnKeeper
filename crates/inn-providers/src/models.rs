@@ -28,7 +28,7 @@ pub struct ModelInfo {
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
         ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => {
-            "/models/user?output_modalities=text,decisions,image"
+            "/models/user?output_modalities=text,decisions,image,speech"
         }
         ProviderKind::OpenaiCompatible if service.is_at("redpill.ai") => {
             if service.no_retention {
@@ -132,7 +132,9 @@ fn purpose(id: &str, model: &Value) -> ModelPurpose {
     match comes_out.or_else(|| model["output_modalities"][0].as_str()) {
         Some("decisions") => ModelPurpose::Decisions,
         Some("image") => ModelPurpose::Pictures,
+        Some("speech") => ModelPurpose::Speech,
         None if id.contains("-image") => ModelPurpose::Pictures,
+        None if id.contains("tts") || id.contains("kokoro") => ModelPurpose::Speech,
         _ => ModelPurpose::Chat,
     }
 }
@@ -146,7 +148,7 @@ fn is_useful(model: &Value) -> bool {
         .is_some_and(|id| id.ends_with(":batch"));
     let other = model["output_modalities"][0]
         .as_str()
-        .is_some_and(|kind| !["text", "image", "decisions"].contains(&kind));
+        .is_some_and(|kind| !["text", "image", "decisions", "speech"].contains(&kind));
     !later
         && !other
         && model["supportedGenerationMethods"]
