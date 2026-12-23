@@ -229,6 +229,15 @@ export class Models {
   }
 
   /**
+   * The scene director that a new story takes along. Without a connection the story
+   * begins without the admin's, and one can be picked there.
+   */
+  async directorForNew(): Promise<ModelRef | null> {
+    await Promise.race([this.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    return this.wantedFor("director");
+  }
+
+  /**
    * The model for a job, unless the story has its own. Undefined if there is none:
    * then the job is left out, or the story's own model does it. A model that was
    * picked and is gone is not replaced. This allows no service to read a story.

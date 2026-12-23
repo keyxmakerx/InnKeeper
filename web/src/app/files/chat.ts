@@ -3,12 +3,14 @@ import { openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { ImportedChat } from "../../engine/types/ImportedChat";
 import type { ImportedMessage } from "../../engine/types/ImportedMessage";
 import type { AuthorNote } from "../../protocol/AuthorNote";
+import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Speaker } from "../../protocol/Speaker";
 import { newPersona } from "../characters/personas";
 import { newThing } from "../characters/thing.svelte";
+import { directedBy } from "../chat/begin";
 import { newSeed } from "../chat/scene";
 import { withStarts } from "../chat/starts";
 import type { Draft } from "../data";
@@ -178,6 +180,8 @@ export interface Wishes {
   note: boolean;
   /** Now, by the clock of this browser. */
   now: number;
+  /** The scene director that a new story takes along. */
+  director?: ModelRef | null;
 }
 
 /** Whom the AI would play although the user does. Nobody can be both. */
@@ -195,7 +199,7 @@ export function playedByBoth(found: FoundChat, who: Wishes["who"]): Piece | unde
  * A story of the user's own out of the file, with a new id for everything. Nothing
  * here asks an AI, and none is allowed to read the story yet.
  */
-export function storyOf(found: FoundChat, { name, who, note, now }: Wishes): { id: string; drafts: Draft[] } {
+export function storyOf(found: FoundChat, { name, who, note, now, director = null }: Wishes): { id: string; drafts: Draft[] } {
   const made: Draft[] = [];
   const speakers = new Map<string, { from: Speaker; name: string; piece?: Piece }>();
   const personas = new Map<string, SavedRoleplay["personas"][number]>();
@@ -290,7 +294,7 @@ export function storyOf(found: FoundChat, { name, who, note, now }: Wishes): { i
     seed: newSeed(),
     newest: after,
   };
-  const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), people.values());
+  const roleplay = withStarts(directedBy(openRoleplay(JSON.stringify(settled)), director), people.values());
   const chat = JSON.parse(saveRoleplay(roleplay)) as unknown;
   return { id, drafts: [...made, { id, collection: "chat", parent: null, content: chat }, ...messages] };
 }

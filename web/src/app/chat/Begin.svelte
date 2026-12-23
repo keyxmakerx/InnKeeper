@@ -88,10 +88,7 @@
     busy = true;
     failed = false;
     try {
-      // Whether a scene director comes along. Without a connection the story begins without
-      // the admin's, and one can be picked there.
-      await Promise.race([models.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]);
-      const made = beginFrom(from, played, chosen, pieces, models.wantedFor("director"));
+      const made = beginFrom(from, played, chosen, pieces, await models.directorForNew());
       await data.saveAll(draftsOf(made));
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
       if (from.picture) {

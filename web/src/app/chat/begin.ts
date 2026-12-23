@@ -19,6 +19,12 @@ const MOST_OPENINGS = 200;
 
 const nobodySet = () => ({ model: null, length: null, settings: {} });
 
+/** A new story with the scene director that the user has for all of them. */
+export const directedBy = (story: SavedRoleplay, model: ModelRef | null): SavedRoleplay => ({
+  ...story,
+  director: { ...story.director, model },
+});
+
 /**
  * A new roleplay from a scene. Takes over a copy of what the scene says, so that
  * the scene can change or go later. Nobody is allowed to read it yet, also not the
@@ -64,8 +70,7 @@ export function beginFrom(
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
   const opened = openRoleplay(JSON.stringify(settled));
-  const directed = { ...opened, director: { ...opened.director, model: director } };
-  const roleplay = withStarts(directed, [persona, ...joining]);
+  const roleplay = withStarts(directedBy(opened, director), [persona, ...joining]);
   if (!opening?.text.trim()) return { roleplay, first: undefined };
 
   const present = { known: [persona.id, ...stage] };
@@ -106,7 +111,12 @@ export function openingMessage(
  * A new roleplay that comes from no scene, with these characters, the first few of
  * them on stage. Their own greetings become the ways to begin it.
  */
-export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): SavedRoleplay {
+export function beginOwn(
+  name: string,
+  persona: Piece,
+  cast: readonly Piece[],
+  director: ModelRef | null = null,
+): SavedRoleplay {
   // Some greetings are written for several at once.
   const fits = ({ text, group }: Opening) => text.trim() !== "" && (!group || cast.length > 1);
   const openings = cast.flatMap(({ id, voice }) =>
@@ -136,7 +146,7 @@ export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): 
     seed: newSeed(),
     drafted_from_private: cast.some((one) => one.drafted_from_private),
   };
-  return withStarts(openRoleplay(JSON.stringify(own)), [persona, ...cast]);
+  return withStarts(directedBy(openRoleplay(JSON.stringify(own)), director), [persona, ...cast]);
 }
 
 /** What to save, in one go. */

@@ -156,3 +156,11 @@ test("20,000 lines are no trouble", async () => {
   expect([branch.length, messages.length]).toEqual([20_000, 40_000]);
   expect(performance.now() - started).toBeLessThan(20_000);
 }, 40_000);
+
+test("the user's scene director comes along with a chat, and may not read it yet", async () => {
+  const found = await readChatFile(fileOf({ chat_metadata: {} }, says("Ilse", "Good evening.")));
+  const director = { service: { own: crypto.randomUUID() }, model: "small-lantern" };
+  const { drafts } = storyOf(found, { name: "The tape", who: new Map(), note: false, now: NOW, director });
+  const roleplay = openRoleplay(JSON.stringify(drafts.find(({ collection }) => collection === "chat")!.content));
+  expect([roleplay.director.model, roleplay.readers]).toEqual([director, []]);
+});

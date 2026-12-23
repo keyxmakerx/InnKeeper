@@ -36,6 +36,8 @@ test("the usual scene director comes along, and may not read anything yet", asyn
   expect(roleplay.director.model).toEqual(decider.ref);
   expect(roleplay.readers).toEqual([]);
   expect(beginFrom(scene, persona, undefined, pieces).roleplay.director.model).toBeNull();
+  const own = beginOwn("Two", persona, [], decider.ref);
+  expect([own.director.model, own.readers]).toEqual([decider.ref, []]);
 });
 
 test("a story takes a copy of its scene's picture, unless it has one by then", async () => {
