@@ -22,6 +22,7 @@ import type { Choice } from "../ai/mine.svelte";
 import type { MapOthers } from "../map/page.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
 import type { Heading } from "./places.svelte";
+import { printOfRound } from "./rounds";
 import { calledIn, hereIn, type Moment } from "./scene";
 import type { Story } from "./story.svelte";
 
@@ -281,10 +282,13 @@ export class StoryLedger {
   /** With `ahead`, which ends it, it goes before a reply. */
   private async readAll(atLeast: number, ahead?: AbortSignal): Promise<void> {
     const { story, models, fallback, background } = this.options;
+    const done = new Set<string>();
     for (let from = 0; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
       if (!core || !due || !story.saved || story.unsure) return;
+      const print = printOfRound(this.known, due.from, due.to);
+      if (done.has(print)) return;
       if (ahead ? ahead.aborted : this.options.busy?.()) return;
       const model = backgroundModel(story.saved, models(), fallback(), background?.());
       const gone = model ? null : wantedInBackground(story.saved, background?.());
@@ -325,6 +329,7 @@ export class StoryLedger {
       if (this.stopping.signal.aborted) return;
       this.tellNews(noted);
       if (!(await this.store(noted))) return;
+      done.add(print);
     }
   }
 

@@ -4,6 +4,7 @@ import { whereIs } from "../assistant/instory";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { RoleplayMemory } from "../../engine/memory";
 import { printOfText } from "../../engine/own";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
@@ -258,6 +259,41 @@ test("a failure waits for the next round, and what no model reads is passed by",
   expect(await evening.memory.act({ type: "read_again", run: round!.run })).toBe(true);
   await evening.memory.remember();
   expect(evening.memory.skipped()).toEqual([]);
+});
+
+test("the same messages are not paid for twice, also if an answer counted for nothing", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  // Never more than ten times, or a fault would hang this test.
+  let left = 10;
+  const always = vi.spyOn(RoleplayMemory.prototype, "due");
+  always.mockImplementation(() => ((left -= 1) > 0 ? [0, 2] : null));
+  await evening.memory.remember();
+  always.mockRestore();
+  expect(evening.remembering).toHaveLength(1);
+});
+
+test("the same summaries are not joined twice, until the user changes a memory", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  await evening.memory.remember();
+  await evening.told(evening.who.Marta);
+  const { memory, remembering } = evening;
+  const before = remembering.length;
+  const request = { system: "Join them.", user: "- They talked.", send: true };
+  const join = vi.spyOn(RoleplayMemory.prototype, "askToCondense");
+  join.mockReturnValue({ request, covers: 0 });
+  // As if the answer had been taken and changed nothing.
+  const taken = vi.spyOn(memory as unknown as { take: () => Promise<string> }, "take");
+  taken.mockResolvedValue("taken");
+  await memory.read();
+  await memory.read();
+  expect(remembering).toHaveLength(before + 1);
+  const [one] = memory.shown();
+  expect(await memory.act({ type: "pin", memory: one!.id, pinned: true })).toBe(true);
+  await memory.read();
+  expect(remembering).toHaveLength(before + 2);
+  join.mockRestore();
 });
 
 test("it waits for the one that was picked, and says why, and no other reads instead", async () => {
