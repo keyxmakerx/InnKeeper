@@ -38,7 +38,6 @@ export const NO_MATCH =
 export const WRONG_PASSKEY =
   "This passkey does not open these pages. Use your password and a code.";
 
-
 export const NOTICES: Record<AdminNoticeKind, string> = {
   setup_link_made: "Someone with access to the machine made a link for adding an admin.",
   admin_added: "Another admin account was made.",

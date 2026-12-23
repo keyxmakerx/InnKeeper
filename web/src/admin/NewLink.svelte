@@ -13,7 +13,10 @@
       Add this setting to InnKeeper, with a new word of your own after it.
       <Command text={SETTING} />
     </li>
-    <li>Start InnKeeper again, and open its log. The link is there.</li>
+    <li>
+      Redeploy InnKeeper. A plain restart does not read new settings. Then open its log. The link
+      is there.
+    </li>
     <li>Take the setting out again.</li>
   </ol>
   <p>Or run this on the machine that InnKeeper runs on. It prints the link:</p>

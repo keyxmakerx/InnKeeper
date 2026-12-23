@@ -405,13 +405,17 @@ An admin who lost the authenticator or the password needs a new account, and onl
 whoever runs the server can allow one:
 
 1. Add the [setting](#settings) `INNKEEPER_ADMIN_CODE` with a new word of your own, such
-   as `INNKEEPER_ADMIN_CODE=lantern-2`, and start InnKeeper again.
+   as `INNKEEPER_ADMIN_CODE=lantern-2`. Then press Redeploy in Arcane, Update the stack
+   in Portainer or Deploy in Dockge. A plain restart does not read new settings. A
+   compose file from before this setting needs its line from the newest
+   [compose.yaml](../compose.yaml) first.
 2. Look into the log. It shows one link, which works once and for a day. Open it and
    make the new admin account.
 3. Remove the lost account in `/admin` under Admins.
 4. Take the setting out again. The same word never makes a second link, so for another
    one write another word.
 
+Until the link is opened, whoever can read the log can use it, so open it right away.
 Every admin sees a notice that a link was made. Nobody's account changes by it.
 
 ## With commands

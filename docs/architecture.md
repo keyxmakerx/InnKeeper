@@ -501,10 +501,10 @@ device itself.
   page leads to the setup, and other routes answer 404. It asks for the setup
   code from `INNKEEPER_SETUP_CODE`, or for one that the server makes at each
   start and logs. That code and the link of `INNKEEPER_ADMIN_CODE` below are the
-  only secrets ever logged. Guesses at a code from the settings are counted together; one that the server made is too long to
-  guess. A right code gives a token for an hour, which the page sends in a
-  header and never as a cookie, and which works only at the address where the
-  code was entered.
+  only secrets ever logged. Guesses at a code from the settings are counted
+  together; one that the server made is too long to guess. A right code gives a
+  token for an hour, which the page sends in a header and never as a cookie, and
+  which works only at the address where the code was entered.
 - Making the first admin ends the setup for good, with a mark of its own in the
   same transaction. That address, always https or localhost, becomes the
   server's own unless `INNKEEPER_ORIGIN` names one. The service then starts anew
