@@ -4,6 +4,7 @@ import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Stamps } from "../../../protocol/Stamps";
 import type { TurnOrder } from "../../../protocol/TurnOrder";
 import { turnNames } from "../../../ui/TurnOrder.svelte";
+import type { Turns } from "../../../protocol/Turns";
 import type { Inherited, SettingRow, SettingValue } from "../../../ui/settings";
 
 type Values = Record<string, SettingValue>;
@@ -119,4 +120,15 @@ export function toSettings(
     talk: { limit: all.talk as number, pause: all.pause as number },
     stamps: all.stamps as Stamps,
   };
+}
+
+/** Those that a scene has too. Its stories begin with them. */
+export const turnRows = rows.filter(({ id }) => id === "order" || id === "most");
+
+export const turnsShown = ({ order, most }: Turns): Values =>
+  Object.fromEntries(Object.entries({ order, most }).filter(([id, value]) => value !== usual[id]));
+
+export function toTurns(values: Values, turns: Turns): Turns {
+  const { order, most } = { ...usual, ...values };
+  return { ...turns, order: order as TurnOrder, most: most as number };
 }

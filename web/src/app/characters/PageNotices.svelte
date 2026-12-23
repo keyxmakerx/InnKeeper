@@ -12,7 +12,7 @@
     problem: Problem | null;
     /** The record that the page as a whole is of. */
     id: string;
-    what: "story" | "character" | "lorebook";
+    what: "story" | "scene" | "character" | "lorebook";
   };
   let { data, page, problem, id, what }: Props = $props();
 </script>

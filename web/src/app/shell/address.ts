@@ -23,7 +23,7 @@ export type Screen =
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
-  /** A character, a persona or a lorebook, changed outside of any story. */
+  /** A character, a persona, a lorebook or a scene, changed outside of any story. */
   | { name: "change"; thing: string }
   /** What the user hopes for and does not want when they play this persona. */
   | { name: "likes"; persona: string }

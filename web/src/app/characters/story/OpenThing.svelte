@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { newPiece, textLengths } from "../../../engine";
+  import type { Importance } from "../../../protocol/Importance";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
@@ -64,11 +65,13 @@
     onpicture: (id: string) => void;
     onvisit: (id: string) => void;
     onopen: (id: string | undefined) => void;
+    /** What a scene says of how important they are in it. */
+    importance?: { value: Importance; set: (value: Importance) => void };
     /** What the page adds at the side. */
     more?: Snippet;
   };
 
-  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen, more }: Props = $props();
+  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen, importance, more }: Props = $props();
 
   /** A persona has none until they have an outfit or a starting page. */
   const usualVoice = newPiece({ built_in: "person" }, []).voice!;
@@ -379,11 +382,12 @@
         <ImportancePicker
           unseen
           bind:value={
-            () => (story ? importanceIn(story, piece) : piece.importance),
-            (importance) =>
-              inside && story
-                ? inside.edit(`${id}/importance`, adjust(story, id, { importance }))
-                : edit("importance", { importance })
+            () => importance?.value ?? (story ? importanceIn(story, piece) : piece.importance),
+            (value) => {
+              if (importance) importance.set(value);
+              else if (inside && story) inside.edit(`${id}/importance`, adjust(story, id, { importance: value }));
+              else edit("importance", { importance: value });
+            }
           }
         />
       </SideBlock>

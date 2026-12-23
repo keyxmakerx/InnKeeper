@@ -149,6 +149,10 @@ export class StoryPage extends Editing {
   });
   readonly lore = $derived.by(() => this.here?.books.flatMap(({ pieces }) => pieces) ?? []);
 
+  get bookIds(): readonly string[] {
+    return this.story?.books ?? [];
+  }
+
   get readers(): readonly ServiceRef[] {
     return this.story ? this.agreements.readersOf(this.story) : [];
   }

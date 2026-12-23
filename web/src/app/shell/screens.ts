@@ -6,7 +6,7 @@ import Play from "../together/PlayOwn.svelte";
 import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
-import Change from "../characters/collection/Change.svelte";
+import Change from "../characters/collection/ChangeAny.svelte";
 import Collection from "../characters/collection/Collection.svelte";
 import Likes from "../characters/likes/Likes.svelte";
 import MapOwn from "../together/MapOwn.svelte";
@@ -56,7 +56,7 @@ interface Screens {
   map?: Component<Inside & { story: string; from?: "write"; map?: string | undefined }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
-  /** Changes a character, a persona or a lorebook outside of any story. */
+  /** Changes a character, a persona, a lorebook or a scene outside of any story. */
   change?: Component<Inside & { thing: string }>;
   /** What the user hopes for and does not want when they play a persona. */
   likes?: Component<Inside & { persona: string }>;
