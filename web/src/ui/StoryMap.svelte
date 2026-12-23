@@ -3,15 +3,17 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { SvelteMap } from "svelte/reactivity";
   import Button from "./Button.svelte";
+  import { type Camera, rise, toGround, toScreen, under } from "./camera";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Lift from "./Lift.svelte";
   import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
   import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
+  import { pacer } from "./pace";
   import Portrait from "./Portrait.svelte";
   import Rooms from "./Rooms.svelte";
-  import { type Camera, rise, type Solid, solidOn, toGround, toScreen, under } from "./solid";
+  import type { Solid } from "./solid";
   import { bendOf, between, lengthOf, lineOf as wayLine, onPath, onTheWay, route } from "./walk";
 
   type Props = {
@@ -82,13 +84,15 @@
     onhome?: (person: MapPerson) => void;
     /** Three dimensions were asked for, and this browser has none. The drawn map shows instead. */
     onflat?: () => void;
+    /** Roofs, trunks and windows are too much for this device. Take `rich` away. */
+    onslow?: () => void;
   };
 
   let {
     places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
     editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
-    open = $bindable(), ongo, onkeep, onwrite, homes = {}, onhome, onflat,
+    open = $bindable(), ongo, onkeep, onwrite, homes = {}, onhome, onflat, onslow,
   }: Props = $props();
 
   /** Pixels for one step. Marks keep their size, only the room between them grows. */
@@ -112,7 +116,8 @@
   let flatOnly = $state(false);
   /** A mark under the finger, before it is let go. */
   let held = $state.raw<{ id: string; spot: Spot; corner?: boolean }>();
-  let seenOnce = false;
+  /** Put into view once for each of the two ways to look at it. */
+  let seenOnce: "solid" | "flat" | undefined;
   /** Whether the page has been shown once. Many things come only after that, or a slow phone shows nothing for a second. */
   let settled = $state(false);
   onMount(() => {
@@ -212,12 +217,16 @@
   const px = (spot: Spot, high = 0): Spot =>
     solid ? toScreen(camera, spot, high) : { x: (spot.x - middle.x) * scale + width / 2, y: (spot.y - middle.y) * scale + height / 2 };
   const ground = (at: Spot): Spot => (solid ? toGround(camera, at) : { x: (at.x - width / 2) / scale + middle.x, y: (at.y - height / 2) / scale + middle.y });
-  const box = $derived.by(() => {
-    const all: Spot[] = [...spots.values(), ...(picture ? [] : scenery), ...rooms.flatMap((one) => [one, { x: one.x + one.wide, y: one.y + one.deep }])];
-    if (picture) all.push({ x: -span / 2, y: (-span * tall) / 2 }, { x: span / 2, y: (span * tall) / 2 });
+  const corners = (parts: readonly Room[]): Spot[] => parts.flatMap((one) => [one, { x: one.x + one.wide, y: one.y + one.deep }]);
+  const reach = (all: readonly Spot[]) => {
     const xs = all.map(({ x }) => x);
     const ys = all.map(({ y }) => y);
-    return { left: Math.min(0, ...xs), right: Math.max(0, ...xs), top: Math.min(0, ...ys), bottom: Math.max(0, ...ys) };
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+  const box = $derived.by(() => {
+    const all: Spot[] = [...spots.values(), ...(picture ? [] : scenery), ...corners(rooms)];
+    if (picture) all.push({ x: -span / 2, y: (-span * tall) / 2 }, { x: span / 2, y: (span * tall) / 2 });
+    return reach([{ x: 0, y: 0 }, ...all]);
   });
   // Laid out for looking at it, these stay the same while the map moves.
   const walledIn = (place: string) => here.some((one) => one.place === place);
@@ -305,6 +314,9 @@
   // Three dimensions. Drawn again only when something about it changes.
   let model = $state.raw<Solid>();
   let again = $state(0);
+  const isSlow = pacer();
+  /** Without the outlines of the floor below. */
+  let bare = $state(false);
   let dark = $state(false);
   let probe = $state<HTMLElement>();
   const seeTheme = () => probe && (dark = getComputedStyle(probe).getPropertyValue("--dark").trim() === "1");
@@ -321,13 +333,23 @@
   });
   $effect(() => {
     if (!canvas) return;
-    const made = solidOn(canvas, () => (again += 1));
-    if (made) model = made;
-    else {
+    const on = canvas;
+    let made: Solid | undefined;
+    let isGone = false;
+    const flat = () => {
+      if (isGone) return;
       flatOnly = true;
       onflat?.();
-    }
+    };
+    // Most people never see it, so it only comes when it is wanted.
+    import("./solid").then(({ solidOn }) => {
+      if (isGone) return;
+      made = solidOn(on, () => (again += 1));
+      if (made) model = made;
+      else flat();
+    }, flat);
     return () => {
+      isGone = true;
       model = undefined;
       made?.free();
     };
@@ -348,7 +370,7 @@
         proposed,
         rooms: here,
         stairs: steps.map((one) => ({ ...one, up: leads(one).up })),
-        below: neighbour(-1),
+        below: bare ? [] : neighbour(-1),
       },
       dark,
     );
@@ -358,7 +380,13 @@
     const now = camera;
     const lamp = self && lit ? spots.get(self.place) : undefined;
     if (!model || !width || !height) return;
-    const frame = requestAnimationFrame(() => model?.draw(now, lamp));
+    const frame = requestAnimationFrame((time) => {
+      model?.draw(now, lamp);
+      if (!isSlow(time)) return;
+      // What costs least to miss goes first.
+      if (!bare && neighbour(-1).length) bare = true;
+      else if (rich) onslow?.();
+    });
     return () => cancelAnimationFrame(frame);
   });
 
@@ -367,18 +395,26 @@
     frame();
     fitted = { middle, scale, turn };
   }
+  /** The same, on the persona's own floor. */
+  function home() {
+    if (self && floors.length) floor = floorOf(self.place);
+    fit();
+  }
   /** As the map stood when it was last put into view. While it still does, there is no way back to offer. */
   let fitted = $state.raw<{ middle: Spot; scale: number; turn: number }>();
   const strayed = $derived(!!fitted && (fitted.scale !== scale || fitted.turn !== turn || Math.hypot(fitted.middle.x - middle.x, fitted.middle.y - middle.y) * scale > 40));
   function frame() {
     if (!width || !height) return;
     turn = 0;
-    if (self && floors.length) floor = floorOf(self.place);
     if (indoors) {
-      const [across, along] = [Math.max(1, box.right - box.left), Math.max(1, (box.bottom - box.top) * (solid ? 0.86 : 1))];
+      // In three dimensions the outline of the floor below may run out of sight, this floor may not.
+      const { left, right, top, bottom } = solid && here.length ? reach(corners(here)) : box;
+      const [across, along] = [Math.max(1, right - left), Math.max(1, (bottom - top) * (solid ? 0.86 : 1))];
       const beyond = width < 640 ? 26 : 80;
       scale = clamp(Math.min((width - beyond) / across, (height - 150) / along), least, 190);
-      middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      // What is in front is drawn wider than what is behind.
+      if (solid) scale *= Math.min(1, (width / 2 - beyond / 2) / (px({ x: right, y: bottom }).x - width / 2));
       return;
     }
     if (peek) {
@@ -387,7 +423,8 @@
     }
     const wide = Math.max(0.01, box.right - box.left);
     const high = Math.max(0.01, (box.bottom - box.top) * (solid ? 0.8 : 1));
-    const all = Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
+    // In three dimensions the land around each place has a size, and is cut off nowhere.
+    const all = solid ? Math.min((width - 32) / (wide + 1.2), (height - 150) / (high + 1)) : Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
     const enough = width < 640 ? 96 : 92;
     scale = Math.max(Math.min(all, 180), enough);
@@ -415,9 +452,16 @@
   }
 
   $effect(() => {
-    if (!width || !height || seenOnce || !places.length) return;
-    seenOnce = true;
+    if (!width || !height || seenOnce === (solid ? "solid" : "flat") || !places.length) return;
+    seenOnce = solid ? "solid" : "flat";
     untrack(fit);
+  });
+  // Another floor may lie elsewhere. Whoever moved the map keeps it as it is.
+  $effect(() => {
+    void level;
+    untrack(() => {
+      if (solid && indoors && seenOnce && !strayed && !editing) fit();
+    });
   });
   // The note takes room from the map: what it is about stays in sight.
   $effect(() => {
@@ -781,6 +825,13 @@
           <button type="button" class="corner" data-corner={room.id} style:left="{x}px" style:top="{y}px" aria-label="Corner. The arrow keys make it larger or smaller" onkeydown={(event) => stretch(event, room)}></button>
         {/each}
       {/if}
+      {#if solid}
+        <!-- A picture of one's own always looks at whoever looks at it. -->
+        {#each things.filter((one) => one.made && "src" in one.made) as one (one.id)}
+          {const { x, y } = $derived(px(one, high(one)))}
+          <img class="standing" src={one.made && "src" in one.made ? one.made.src : undefined} alt="" draggable="false" style:left="{x}px" style:top="{y}px" style:width="{0.4 * scale * (one.size ?? 1)}px" style:z-index={Math.max(0, Math.round(y))} />
+        {/each}
+      {/if}
       {#each steps as one (one.id)}
         {const { x, y } = $derived(px(one))}
         {const { up, to } = $derived(leads(one))}
@@ -815,7 +866,7 @@
           style:left="{low.x}px"
           style:top="{low.y}px"
           style:z-index={solid ? Math.max(0, Math.round(low.y)) : undefined}
-          style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : place.loose || !place.building || place.building === "open" ? 0.2 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
+          style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : !place.building || place.building === "open" ? 0.5 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
           aria-expanded={editing ? undefined : place.id === open}
           aria-pressed={editing ? picked === place.id : undefined}
           onclick={() => pick(place.id)}
@@ -866,7 +917,7 @@
         <IconButton icon="less" label="Further away" disabled={scale <= least} onclick={() => change(1 / 1.35)} />
         {#if solid}<IconButton icon="retry" label="Turn it" onclick={() => change(1, Math.PI / 6)} />{/if}
         </div>
-        {#if !shown && (strayed || (self && !lit))}<button type="button" class="me" onclick={fit}><Icon name={self ? "place" : "map"} size={19} />{self ? "Find me" : "All of it"}</button>{/if}
+        {#if !shown && (strayed || (self && !lit))}<button type="button" class="me" onclick={home}><Icon name={self ? "place" : "map"} size={19} />{self ? "Find me" : "All of it"}</button>{/if}
       </div>{/if}
     </div>
     {#if shown}
@@ -937,6 +988,12 @@
     inset: 0;
     width: 100%;
     height: 100%;
+  }
+  .standing {
+    position: absolute;
+    translate: -50% -100%;
+    height: auto;
+    pointer-events: none;
   }
   .under {
     right: auto;
