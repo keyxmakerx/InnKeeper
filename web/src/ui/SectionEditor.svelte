@@ -16,6 +16,8 @@
      * sight, or folded behind a button. */
     more?: Snippet<[section: SectionValue]>;
     has?: (section: SectionValue) => "shown" | "folded" | undefined;
+    /** Right below each text, such as advice on it. */
+    below?: Snippet<[section: SectionValue]>;
     /** Who can be chosen to read a section. "character" fits only where there is one. */
     readers?: readonly Reader[];
     /** Who reads a new section. By default the narrowest: the user decides what everyone may know. */
@@ -35,6 +37,7 @@
     hint,
     more,
     has,
+    below,
     readers = everyReader,
     start = "character",
     limit = Infinity,
@@ -101,6 +104,7 @@
           hint={hint?.(section)}
           {more}
           has={has?.(section)}
+          {below}
           {readers}
           first={index === 0}
           last={index === sections.length - 1}
