@@ -411,6 +411,12 @@ rules are in section 7 of `architecture.md`, "Reading aloud".
   threads the first sound of 4.4 seconds is there after 1.3 seconds, with two listeners
   after 2.6 and with four after 5.4. It makes one part at a time, lets 8 wait and answers
   429 to the rest.
+- The helper reads a long text in pieces of about 15 seconds of sound, and looks before
+  each whether somebody still listens. A text of more than about two and a half minutes
+  gets 413, because InnKeeper waits for 50 seconds. A number of more than six figures is
+  read figure by figure. After each piece it gives its memory back: 1.3 GB was the most in
+  our tests, and between requests it holds about 0.8. The relay takes 600 letters, and the
+  app sends about 240.
 - Kokoro hardly pauses at a dash or an ellipsis, and cannot act out a feeling. So
   `aloud/script.ts` cuts a message into parts, and the pauses between them are ours.
 
