@@ -78,6 +78,8 @@ services:
     # No memory dumps: they could hold text from a request in progress.
     ulimits:
       core: 0
+      # Room for many connections at once. Docker's own 1024 is little.
+      nofile: 65536
     networks:
       default:
       # One network for each helper, so that they reach InnKeeper and not each other.

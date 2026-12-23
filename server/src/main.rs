@@ -22,7 +22,7 @@ use innkeeper_server::{
     copies::Copies,
     db,
     error::ApiError,
-    files, library, logging,
+    files, library, listen, logging,
     mail::Mail,
     relay::{Relay, usage},
     restart::Restart,
@@ -331,12 +331,11 @@ async fn listen(
 ) -> io::Result<()> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(%address, "listening");
-    let router = router.into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            let _ = ended.wait_for(|end| *end).await;
-        })
-        .await
+    listen::serve(listener, router, async move {
+        let _ = ended.wait_for(|end| *end).await;
+    })
+    .await;
+    Ok(())
 }
 
 async fn stop_signal() {
