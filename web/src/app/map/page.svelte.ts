@@ -79,10 +79,12 @@ export class MapPage {
   constructor(
     readonly data: Data,
     id: string,
+    /** A story that is open already. Whoever opened it closes it. */
+    private readonly openStory?: { story: Story; memory: StoryMemory },
   ) {
     this.pictures = new Pictures(data);
-    this.story = new Story(data, id);
-    this.memory = new StoryMemory({
+    this.story = openStory?.story ?? new Story(data, id);
+    this.memory = openStory?.memory ?? new StoryMemory({
       data,
       story: this.story,
       models: () => [],
@@ -104,14 +106,15 @@ export class MapPage {
   }
 
   async open(): Promise<void> {
-    await this.story.open();
+    if (!this.openStory) await this.story.open();
     if (this.story.state !== "open") return;
-    await Promise.all([this.maps.open(), this.memory.open()]);
+    await Promise.all([this.maps.open(), this.openStory ? undefined : this.memory.open()]);
   }
 
   close(): void {
     this.pictures.close();
     this.maps.close();
+    if (this.openStory) return;
     this.memory.close();
     this.story.close();
   }
@@ -129,7 +132,7 @@ export class MapPage {
     return lore;
   });
   /** What the engine works the places and the people out from. */
-  private question(maps: StoryMap[], hidden: boolean): MapQuestion | undefined {
+  question(maps: StoryMap[] = this.maps.all, hidden = false): MapQuestion | undefined {
     const { story, memory } = this;
     const { roleplay } = story;
     const settings = this.maps.settings;
@@ -195,6 +198,11 @@ export class MapPage {
     const self = this.known?.people.find(({ id }) => id === this.story.saved?.playing);
     return self?.at ?? undefined;
   });
+  /** Where one can go from there, as far as the persona knows, also on another map. */
+  waysFrom(place: MapPlace): MapPlace[] {
+    const ways = (this.known?.ways ?? []).filter((way) => way.includes(place));
+    return ways.map(([from, to]) => (from === place ? to : from));
+  }
   /** The story's time when the persona was last there. Undefined if they never were. */
   lastAt(place: MapPlace): string | undefined {
     return this.places.get(place)?.last_there?.time;

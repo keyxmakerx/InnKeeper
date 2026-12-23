@@ -20,6 +20,7 @@ import { type Garment, type LedgerLine as ShownLine, type LedgerPage as Shown, l
 import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
+import type { Heading } from "./places.svelte";
 import { calledIn, hereIn, type Moment } from "./scene";
 import type { Story } from "./story.svelte";
 
@@ -55,6 +56,8 @@ function named(name: string): LedgerLine {
 }
 const isPiece = (line: LedgerLine): line is { piece: string } =>
   typeof line === "object" && "piece" in line;
+const seenAgo = (messages: number): string =>
+  messages === 0 ? "just now" : `${messages} ${messages === 1 ? "message" : "messages"} ago`;
 const nameOf = (line: LedgerLine): string => {
   if (line === "heading") return lineNames.heading;
   if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
@@ -82,6 +85,8 @@ interface Options {
   maps: () => readonly StoryMap[];
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
+  /** Somebody sets out for another place. */
+  onsetout?: (headings: readonly Heading[]) => Promise<void>;
 }
 
 /** What a page or a prompt is worked out from. */
@@ -361,18 +366,46 @@ export class StoryLedger {
           : [];
       });
     if (noted.length === 0) return true;
+    const headings = this.newHeadings(noted);
     const entries = noted.map(({ message, notes }) => {
       const entry = { notes, revision: revisions.get(message) };
       this.waiting.set(message, entry);
       return [message, entry] as const;
     });
     try {
-      return await story.trySave(messages);
+      const isSaved = await story.trySave(messages);
+      if (isSaved && headings.length > 0) await this.options.onsetout?.(headings);
+      return isSaved;
     } finally {
       for (const [message, entry] of entries) {
         if (this.waiting.get(message) === entry) this.waiting.delete(message);
       }
     }
+  }
+
+  /** Who sets out now and did not before. */
+  private newHeadings(noted: readonly Noted[]): Heading[] {
+    const headings = noted.flatMap(({ message, notes }) =>
+      notes.changes.flatMap(({ whose, line, now, secret }) => {
+        if (line !== "heading") return [];
+        // Nobody sets out who no longer wants to go anywhere.
+        if (typeof now !== "string") return [{ who: whose }];
+        const before = this.options.story.find(message)?.ledger.changes ?? [];
+        const isOld = before.some((one) => one.whose === whose && one.line === line && one.now === now);
+        return isOld ? [] : [{ message, who: whose, to: now, secret }];
+      }),
+    );
+    // Who changed their mind goes where they said last.
+    return headings.filter(
+      (one, at): one is Heading =>
+        "to" in one && !headings.slice(at + 1).some(({ who }) => who === one.who),
+    );
+  }
+
+  /** They are not going anywhere after all. */
+  async stays(whose: string): Promise<void> {
+    const noted = this.current()?.write(whose, "heading", null) ?? [];
+    await this.store(noted);
   }
 
   private tellNews(noted: readonly Noted[]): void {
@@ -420,7 +453,7 @@ export class StoryLedger {
         {
           who: face(whose),
           place: page.place?.place || "Somewhere",
-          seen: away ? `${ago} ${ago === 1 ? "message" : "messages"} ago` : undefined,
+          seen: away ? seenAgo(ago) : undefined,
           lines: this.lines(whose, page.lines),
           removed: saved.ledger.kept
             .filter((one) => one.whose === whose && one.how === "removed")

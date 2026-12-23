@@ -489,6 +489,21 @@ test("a reply that was stopped can be finished", async ({ page }) => {
   await expect(button(page, "Finish this reply")).toHaveCount(0);
 });
 
+test("a message that was typed and not sent waits until the story is opened again", async ({ page }) => {
+  await play(page);
+  await box(page).fill("I have been thinking about this all day.");
+  const story = page.url();
+  await page.goto("/#/");
+  await expect(page.getByRole("link", { name: /Snowed In at the Lantern/ })).toBeVisible();
+  await page.goto(story);
+  await expect(box(page)).toHaveValue("I have been thinking about this all day.");
+  await write(page, "Good evening.");
+  await expect(page.getByRole("article").filter({ hasText: "Good evening." })).toBeVisible();
+  await page.goto("/#/");
+  await page.goto(story);
+  await expect(box(page)).toHaveValue("");
+});
+
 test("a story is renamed, pinned, put in a folder, archived and deleted", async ({ page }) => {
   await play(page);
   await page.goto("/#/");

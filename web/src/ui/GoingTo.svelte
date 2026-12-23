@@ -32,17 +32,18 @@
       </button>
     {/each}
   </div>
-  <IconButton icon="close" label="Stay here" onclick={onstay} />
+  <div class="stay"><IconButton icon="close" label="Stay here" onclick={onstay} /></div>
 </div>
 
 <style>
   .going {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 10px;
     margin-bottom: 7px;
-    padding: 3px 4px 3px 13px;
+    padding: 3px 52px 3px 13px;
     border-radius: 14px;
     background: var(--mark);
     color: var(--onmark);
@@ -73,6 +74,13 @@
   }
   .who {
     display: flex;
+    flex-wrap: wrap;
+  }
+  /* In its corner, so that it never wraps onto a line of its own. */
+  .stay {
+    position: absolute;
+    top: 3px;
+    right: 4px;
   }
   button {
     position: relative;

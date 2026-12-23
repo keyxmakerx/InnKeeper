@@ -62,6 +62,25 @@ test("people and lore that arrive after the story are taken in", async () => {
   expect(story.nameOf(who.Marta)).toBe("Marta Quill");
 });
 
+test("two pages with the same story open do not save over each other", async () => {
+  const { data, story, store } = await playInn();
+  const beside = new Story(data, story.id);
+  await beside.open();
+  // The first is slow, and the second begins meanwhile.
+  const { saveAll } = store;
+  store.saveAll = async (drafts) => {
+    await new Promise((done) => setTimeout(done, 5));
+    return saveAll(drafts);
+  };
+  await Promise.all([
+    story.save([], (now) => ({ ...now, stamps: "background" })),
+    beside.save([], (now) => ({ ...now, map: { ...now.map, on: true } })),
+    story.save([], (now) => ({ ...now, talk: { ...now.talk, limit: 9 } })),
+  ]);
+  const { content } = store.items.get(story.id) as unknown as { content: typeof story.saved };
+  expect(content).toMatchObject({ stamps: "background", map: { on: true }, talk: { limit: 9 } });
+});
+
 test("it says so if the limits of one's own persona cannot be read", async () => {
   const { id, records, here, data, who } = await newDevice();
   await here.saveAll(records);

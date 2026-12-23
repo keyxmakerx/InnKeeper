@@ -9,16 +9,15 @@
   import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { download, fileName } from "../characters/collection/files";
+  import { isCovered } from "../chat/groups";
   import { Tree } from "../chat/tree";
   import type { Data } from "../data";
 
   type Props = {
     data: Pick<Data, "problem" | "get" | "list" | "sync" | "fetchPage">;
     story: string;
-    /** Ids of messages that are covered for whoever saves it. */
-    covered?: readonly string[];
   };
-  let { data, story, covered = [] }: Props = $props();
+  let { data, story }: Props = $props();
 
   let open = $state(false);
   let format = $state<"txt" | "md">("txt");
@@ -60,6 +59,8 @@
     [busy, problem, missing] = [true, undefined, false];
     try {
       const { roleplay, messages, whole } = await readWhole();
+      // What is covered on the screen is not in the file either.
+      const covered = messages.filter(isCovered(roleplay)).map(({ id }) => id);
       const text = storyAsText(roleplay, messages, covered, {
         markdown: format === "md",
         out_of_character: outOfCharacter,
