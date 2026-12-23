@@ -19,13 +19,17 @@
     first?: { names: readonly string[]; goOn: () => void };
     /** Whether a person had the last word. */
     owed?: boolean;
+    /** For the host: who has asked something out of character, and how the AI outside the
+     * story is asked to answer. Without `ask` the story has gone on. */
+    question?: { who: string; ask?: () => void; drop: () => void };
   };
-  let { company, first, owed = false }: Props = $props();
+  let { company, first, owed = false, question }: Props = $props();
 
   const room = $derived(company.room);
   const { table } = $derived(room);
   const writing = $derived(table.people.filter((one) => one.writing));
   const host = $derived(company.host);
+  const left = $derived(`${listed(table.left) || "Somebody"} ${table.left.length > 1 ? "have" : "has"} left`);
 
   /** What is not watched by itself. */
   let count = $state(0);
@@ -122,6 +126,16 @@
       </HereNow>
     {/if}
   {/each}
+  {#if question}
+    <HereNow
+      icon="stories"
+      text="{question.who} asked something out of character."
+      more={question.ask ? "The AI outside the story answers once you ask for it." : "The story has gone on without an answer."}
+    >
+      {#if question.ask}<Button small look="main" onclick={question.ask}>Ask for a reply</Button>{/if}
+      <Button small onclick={question.drop}>All right</Button>
+    </HereNow>
+  {/if}
   {#if adults.length}
     <HereNow
       icon="hourglass"
@@ -203,8 +217,8 @@
     icon="hourglass"
     text={room.role === "host" ? "Changing the lock." : `Waiting for ${host}.`}
     more={room.role === "host"
-      ? "Somebody has left, and nobody can write until the others have a new key."
-      : `Somebody has left the story. Nobody can write until ${host} is back, because their browser first changes the lock.`}
+      ? `${left}, and nobody can write until the others have a new key.`
+      : `${left} the story. Nobody can write until ${host} is back, because their browser first changes the lock.`}
   />
 {:else if table.waiting === "held back"}
   <HereNow

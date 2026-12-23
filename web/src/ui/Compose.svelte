@@ -43,6 +43,8 @@
     turns?: { label: string; onclick: () => void };
     /** Who the person is playing, once they have several to choose from. */
     playing?: { name: string; src?: string; accent?: Accent; onclick: () => void };
+    /** Who alone can ask the AI outside the story, if that is somebody else. */
+    asker?: string;
   };
 
   let {
@@ -64,6 +66,7 @@
     suggest,
     turns,
     playing,
+    asker,
   }: Props = $props();
 
   // With a keyboard on screen, Enter is for a new line.
@@ -92,7 +95,7 @@
   <p class="about" role="status">
     {#if aside}
       <Icon name="stories" size={15} />
-      Not part of the story. An AI outside it answers.
+      Not part of the story. An AI outside it answers{asker ? ` once ${asker} asks it to` : ""}.
     {:else if next}{next} speaks next.{/if}
   </p>
   {#if aside}

@@ -52,7 +52,10 @@ export class Trip {
     const to = place.startsWith(PIECE)
       ? { place: place.slice(PIECE.length) }
       : { named: place.startsWith(LOOSE) ? place.slice(LOOSE.length) : name };
-    this.going = { place: name, to, words, stays: [] };
+    const { saved, stage } = this.story;
+    // Whoever another person plays comes along only if somebody ticks them.
+    const stays = saved?.may_split ? stage.filter((id) => isPlayers(saved, id)) : [];
+    this.going = { place: name, to, words, stays };
     return text;
   }
 
@@ -83,13 +86,13 @@ export class Trip {
   }
 
   /** The message by which somebody else took them along to another place, until they
-   * write there themselves. */
-  readonly taken: { message: string; place: string } | undefined = $derived.by(() => {
+   * write there themselves, and where they were before. */
+  readonly taken: { message: string; place: string; before: string } | undefined = $derived.by(() => {
     const { saved, branch } = this.story;
     if (!saved?.may_split) return undefined;
     const covered = isCovered(saved);
     let before: string | undefined;
-    let found: { message: string; place: string } | undefined;
+    let found: { message: string; place: string; before: string } | undefined;
     /** Whether they were together with somebody the last time that one was anywhere. */
     const together = new Map<string, boolean>();
     for (const line of branch) {
@@ -104,7 +107,7 @@ export class Trip {
       const isMine = speakerId(line.from) === saved.playing;
       if (isMine || comesBack) found = undefined;
       else if (place && before && !isSameName(place, before) && isHeard) {
-        found = { message: line.id, place };
+        found = { message: line.id, place, before };
       }
       if (place) before = place;
     }
@@ -122,6 +125,10 @@ export class Trip {
     const before = this.here;
     this.here = now;
     if (!before) return;
+    // Somebody can have left the story since they came.
+    if (this.news.some(({ who, what }) => what === "came" && !now.includes(who))) {
+      this.news = this.news.filter(({ who, what }) => what !== "came" || now.includes(who));
+    }
     const last = branch.findLast((line) => !line.hidden && !isCovered(saved)(line));
     // Whoever goes off alone knows whom they have left behind.
     const isOwnTrip = last?.stamp?.by_hand && speakerId(last.from) === saved.playing;

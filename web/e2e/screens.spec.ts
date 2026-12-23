@@ -492,7 +492,7 @@ test("a scene you were not in stays covered until you open it", async ({ page })
 test("whoever stays is told that something happened elsewhere, in one line", async ({ page }) => {
   await go(page, "together-apart");
   await expect(page.getByText("You went along to the harbour.")).toBeVisible();
-  await page.getByRole("button", { name: "Stay here" }).click();
+  await page.getByRole("button", { name: "Stay at the common room" }).click();
   await expect(page.getByText("Tam leaves.")).toBeVisible();
   const later = page.getByRole("button", { name: /^(Later|Next)/ }).first();
   await expect(later).toBeEnabled();

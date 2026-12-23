@@ -227,6 +227,46 @@ test("the story to read says to each player where it goes on, and nothing of whe
   expect(await read(tom)).toEqual([[evening, "They"], ...toms, [evening, "“Brr.”"]]);
 }, 30_000);
 
+test.each(["the reply first", "the way back first", "by the player", "hidden"])(
+  "whoever came back stays there once the messages that say so are gone: %s",
+  async (how) => {
+    const inn = await gathered(["“Salt.” [Now: Midnight | The harbour] [Next: Tom]", "“Pah.” [Next: Una]", "“Brr.” [Next: Tom]", "“Ach.” [Next: Tom]"]);
+    const { story, tom, una, isRead, settled, to, line } = inn;
+    await story.save([], (now) => ({ ...now, narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_needed" } } } }));
+    await tom.says("SALTWATER, thinks Tom.", false, await to("The harbour"));
+    await isRead("“Salt.”");
+    await una.says("GRAVELPIT, mutters Una.");
+    await isRead("“Pah.”");
+    await settled();
+    await tom.says("BACKAGAIN, says Tom.", false, await to("The common room"));
+    await isRead("“Brr.”");
+    await vi.waitFor(() => expect(story.saved!.elsewhere).toEqual([]), { timeout: 4000 });
+    await settled();
+    await una.says("HELLO, says Una.");
+    await isRead("HELLO");
+    await settled();
+    const [back, reply] = [line("BACKAGAIN"), line("“Brr.”")];
+    if (how === "hidden") for (const { id } of [reply, back]) await story.hide(id, true);
+    else if (how === "by the player") {
+      const words = (await tom.look()).branch.find(({ text }) => text.startsWith("BACKAGAIN"))!;
+      await tom.store.remove(words.id);
+      await inn.inn.store.meet();
+      await vi.waitFor(() => expect(story.find(back.id)!.text).toBe(""), { timeout: 4000 });
+      await story.delete(line("“Brr.”"));
+    } else for (const { id } of how === "the reply first" ? [reply, back] : [back, reply]) await story.delete(story.find(id)!);
+    await settled();
+    for (const who of [tom, una]) {
+      const { saved, branch, stamp } = await who.look();
+      expect(stamp?.place).toBe("The common room");
+      const hello = branch.find(({ text }) => text.startsWith("HELLO"))!;
+      const all = headings(saved!, branch, inSteps(branch, isCovered(saved!)));
+      expect([hello.stamp?.stamp.place ?? "The common room", all.get(hello.id) ?? "The common room"].join()).not.toContain("harbour");
+    }
+    expect(story.stamp?.place).toBe("The common room");
+  },
+  30_000,
+);
+
 test("one leaves the story while they are apart, and nobody is told what they alone knew", async () => {
   const inn = await gathered(["“Salt.” [Next: Tom]"]);
   const { story, tom, una, sam, toms, isRead, people, to, marta, playing } = inn;
@@ -238,6 +278,7 @@ test("one leaves the story while they are apart, and nobody is told what they al
   await vi.waitFor(() => expect(story.saved!.elsewhere).toEqual([]));
   expect(people(sam)).not.toContain(toms);
   expect(people(sam)).not.toContain(marta);
+  await vi.waitFor(() => expect(JSON.stringify(playing.places.news)).not.toContain(toms));
   const asked = inn.inn.asked.length;
   await una.says("Where is he?");
   await vi.waitFor(() => expect(inn.inn.asked.length).toBeGreaterThan(asked), { timeout: 9000 });
