@@ -4,6 +4,8 @@
   import MarkPicker from "../../ui/MarkPicker.svelte";
   import Rewrite from "../../ui/Rewrite.svelte";
   import { toast } from "../../ui/toasts.svelte";
+  import { type Aloud, lineOf } from "../aloud/aloud.svelte";
+  import ReadAloud from "../aloud/ReadAloud.svelte";
   import { keptMemories, memoriesStay } from "./kept";
   import { markOf, reasons, reasonOf } from "./marks";
   import type { Playing } from "./playing.svelte";
@@ -11,13 +13,14 @@
 
   type Props = {
     playing: Playing;
+    aloud: Aloud;
     message: SavedMessage;
     /** The newest message has nothing to go back from. */
     newest: boolean;
     onpicture: () => void;
     ondelete: () => void;
   };
-  let { playing, message, newest, onpicture, ondelete }: Props = $props();
+  let { playing, aloud, message, newest, onpicture, ondelete }: Props = $props();
   const { story } = $derived(playing);
 
   async function hide(hidden: boolean) {
@@ -46,6 +49,7 @@
       onwrite={(length) => playing.rewrite(message, length === "same" ? undefined : length)}
     />
   {/if}
+  <ReadAloud {aloud} line={lineOf(message)} />
   {#if !newest}<IconButton icon="branch" label="Go back to here" onclick={goBack} />{/if}
   {#if !message.out_of_character}
     <MarkPicker

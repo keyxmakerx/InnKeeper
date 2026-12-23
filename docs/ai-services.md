@@ -363,6 +363,30 @@ over https that opens a socket to a program on the same computer was not tried.
 - `--enable-cors-header` without an address lets every website read the list. With one,
   other websites can still start jobs, but see nothing of them.
 
+## Speech
+
+`speak` in the app asks a model whose purpose is `speech`, straight from the browser
+for a person's own service and through `POST /api/relay/speak` for a global one. The
+rules are in section 7 of `architecture.md`, "Reading aloud".
+
+| Service | Request | To know |
+|---|---|---|
+| [OpenAI](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create.md) | `POST /audio/speech` | At most 4096 characters. It has no list of its voices, so a person types the name. Its speech models end on 6 January 2027, so none is offered as a ready choice |
+| [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/tts.md) | [The same](https://www.openrouter.ai/docs/api/api-reference/tts/create-speech.md) | Voices stand in its list of models |
+| Our own helper, and programs such as Kokoro-FastAPI | The same, and `GET /audio/voices` for the list | |
+
+- **`speech_call` is the only place that builds a request**, and `read_voices` the only
+  one that reads a list. It knows the forms above. A list that it does not know is empty,
+  and then the page asks for the voice's name.
+- Nobody has tried a paid service for real.
+- **`voice/` is the helper**: a small server around Kokoro 82M, which speaks 9 languages
+  and accents with 54 voices. German is not one of them. It uses only the processor. On 4
+  threads the first sound of 4.4 seconds is there after 1.3 seconds, with two listeners
+  after 2.6 and with four after 5.4. It makes one part at a time, lets 8 wait and answers
+  429 to the rest.
+- Kokoro hardly pauses at a dash or an ellipsis, and cannot act out a feeling. So
+  `aloud/script.ts` cuts a message into parts, and the pauses between them are ours.
+
 ## Privacy switches
 
 | Service | Sent |

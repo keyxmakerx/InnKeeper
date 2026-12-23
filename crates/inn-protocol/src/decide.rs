@@ -18,6 +18,8 @@ pub enum ModelPurpose {
     Decisions,
     /// Makes pictures from a description.
     Pictures,
+    /// Reads text aloud.
+    Speech,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
