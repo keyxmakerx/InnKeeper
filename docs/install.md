@@ -31,9 +31,6 @@ Below, `inn.example` stands for your own name.
      and paste the file in place of the example. Then press Create Project.
    - **Portainer:** Stacks, Add stack, Web editor.
    - **Dockge:** Compose.
-
-   As long as only the test version is out, add the [setting](#settings)
-   `INNKEEPER_VERSION=0.1.0-beta.1`. Without it nothing can be downloaded.
 3. If your proxy runs in a container, [add two settings](#a-proxy-in-a-container).
 4. Start it. In Arcane, press Up.
 5. [Point your proxy at it](#your-reverse-proxy).
@@ -430,6 +427,9 @@ without one. Then:
 To stay on one version, give it in `INNKEEPER_VERSION`, such as `0.1.0`. Now and
 then, compare your file with the newest [compose.yaml](../compose.yaml), because
 settings are added.
+
+If you tried a test version such as `0.1.0-beta.1`, take its line with
+`INNKEEPER_VERSION` out, or you stay on it.
 
 ## An admin cannot get in any more
 

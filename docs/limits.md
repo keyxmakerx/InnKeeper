@@ -61,4 +61,4 @@ person who runs the server can and cannot see is in the
 If something goes wrong for you, please
 [say so](https://github.com/keyxmakerx/innkeeper/issues), without anything private in it:
 everybody can read what stands there. If you found a way to read what somebody else wrote,
-or to get into an account, write only that you found one, and not how.
+or to get into an account, [tell us privately](../SECURITY.md) instead.

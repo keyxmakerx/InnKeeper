@@ -6,10 +6,6 @@ runs the server cannot read what its users write.
 
 ![A story in InnKeeper: four characters stand in front of an inn at night, and one of them speaks](docs/pictures/stage.webp)
 
-> **The first version, 0.1.0, is not out yet.** You can already
-> [try a test version](#try-the-test-version). Its stories should still open in
-> 0.1.0, but that is not promised, so write nothing in it that you would miss.
-
 ## What you can do
 
 **Play a story**
@@ -60,14 +56,16 @@ the key. Four things are good to know:
   the app shows it to you first.
 - **Whoever runs the server could change the program.** Use a server of somebody you
   trust.
-- **Nobody can restore your stories for you.** If you lose your password, your passkeys
-  and your recovery code, they stay locked.
+- **Nobody can restore your stories for you.** If you lose your password, you get a link
+  for a new one by email or from whoever runs the server. That opens your account again.
+  Your stories also need a passkey, your recovery code or the old password. Without any of
+  them they stay locked.
 
 The server also sees some things around your stories, such as how many there are and
 who plays with whom.
 [All of it is written down here](docs/architecture.md#1-the-rule-everything-else-follows).
 
-## Try the test version
+## Install it
 
 You need a Linux machine with Docker and 2 GB of free memory, a name such as
 `inn.example` with a reverse proxy that gives it https, and an AI service, online or
@@ -75,19 +73,11 @@ at home. With a program such as [Arcane](https://getarcane.app) or Portainer the
 nothing to type into a terminal.
 
 1. Make a new project named `innkeeper` and paste in all of [compose.yaml](compose.yaml).
-2. Add this line to the project's settings, the file named `.env`. **Without it nothing
-   can be downloaded,** because only the test version is out:
-
-   ```
-   INNKEEPER_VERSION=0.1.0-beta.1
-   ```
-
-3. Follow [the guide](docs/install.md#first-start) from its step 3. It leads you through
+2. Follow [the guide](docs/install.md#first-start) from its step 3. It leads you through
    the proxy, the start and the setup in your browser.
 
 The guide also covers [connecting an AI](docs/install.md#connect-an-ai),
-[backups](docs/install.md#back-up) and [updates](docs/install.md#update). To update from
-one test version to the next, change the number in that line.
+[backups](docs/install.md#back-up) and [updates](docs/install.md#update).
 
 **To look at it on your own computer first,** get this repository, run the following in
 its folder, and open <http://localhost:8080>. Building takes 5 to 20 minutes.
@@ -107,8 +97,8 @@ docker compose -f compose.yaml -f compose.build.yaml up --build
 
 If something goes wrong, please [say so](https://github.com/keyxmakerx/InnKeeper/issues),
 without anything private in it, because everybody can read it. If you found a way to
-read what somebody else wrote, or to get into an account, write only that you found one,
-and not how.
+read what somebody else wrote, or to get into an account,
+[tell us privately](SECURITY.md) instead.
 
 ## For developers
 
