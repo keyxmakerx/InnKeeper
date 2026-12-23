@@ -28,6 +28,13 @@ export function withMeanwhile(now: SavedRoleplay, id: string, what: Meanwhile): 
   return { ...now, cast };
 }
 
+/** With this one among the user's own. Whom somebody else played until they left is a
+ * character like the others by now, and what they were there for lies open. */
+const withOwn = (personas: SavedRoleplay["personas"], id: string): SavedRoleplay["personas"] =>
+  personas.some((one) => one.id === id)
+    ? personas.map((one) => (one.id === id && one.kind === "left" ? { id, kind: "character" } : one))
+    : [...personas, { id, kind: "persona" }];
+
 /**
  * The roleplay with another persona played from now on. The one before stands
  * by, unless they are in the cast already and something else was chosen.
@@ -35,9 +42,7 @@ export function withMeanwhile(now: SavedRoleplay, id: string, what: Meanwhile): 
 export function playAs(now: SavedRoleplay, id: string): SavedRoleplay {
   if (id === now.playing) return now;
   const before = now.playing;
-  const isNew = !now.personas.some((one) => one.id === id);
-  const personas = isNew ? [...now.personas, { id, kind: "persona" as const }] : now.personas;
-  const next = { ...now, personas, playing: id };
+  const next = { ...now, personas: withOwn(now.personas, id), playing: id };
   const chosen = now.cast.some(({ piece }) => piece === before);
   return chosen ? next : withMeanwhile(next, before, "stands_by");
 }

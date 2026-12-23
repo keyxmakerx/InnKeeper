@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { printOfText } from "../../engine/own";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
 import { AiError } from "../ai";
@@ -183,6 +184,32 @@ test("it reads by itself after enough messages, and not when switched off", asyn
   expect(evening.remembering).toHaveLength(1);
 });
 
+test("what came from a file is sent to nobody until the user says so", async () => {
+  const evening = await inn();
+  const { story, memory } = evening;
+  for (let count = 0; count < 6; count += 1) await evening.say(`Marta, the old tale, part ${count}.`);
+  // As if it all had come from a file.
+  await story.trySave(
+    story.branch.map((message) => ({ ...message, present: "unknown" as const })),
+    (now) => ({ ...now, memory: { ...now.memory, every: 10, skips_imported: true } }),
+  );
+  const old = story.branch.length;
+  await memory.remember();
+  expect(evening.remembering).toEqual([]);
+  expect(memory.oldPart()).toMatchObject({ messages: old, requests: Math.ceil(old / 10) });
+
+  for (let count = 0; count < 7; count += 1) await evening.say("Marta, a new day.");
+  expect(evening.remembering.length).toBeGreaterThan(0);
+  expect(evening.remembering.join()).toContain("a new day");
+  expect(evening.remembering.join()).not.toContain("the old tale");
+
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, skips_imported: false } }));
+  expect(memory.oldPart()).toBeUndefined();
+  await memory.remember();
+  expect(evening.remembering.join()).toContain("the old tale, part 0");
+  expect(evening.remembering.join()).toContain("the old tale, part 5");
+});
+
 test("another tab sees it, and it is there after opening the story again", async () => {
   const evening = await inn();
   const second = new StoryMemory(evening.memory["options"]);
@@ -198,6 +225,39 @@ test("another tab sees it, and it is there after opening the story again", async
   await evening.memory.act({ type: "delete", memory: facts(second)[0]!.id });
   await later(10);
   expect(facts(second)).toEqual([]);
+});
+
+test("a memory that is deleted takes its short form along", async () => {
+  const evening = await inn();
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "silver ring", RING));
+  await evening.memory.remember();
+  const [memory] = facts(evening.memory);
+  const short = { section: null, text: "Ring: third stair.", of: printOfText(memory!.id), off: false };
+  await evening.story.writeOwn([
+    {
+      id: crypto.randomUUID(),
+      piece: memory!.id,
+      what: "memory",
+      book: null,
+      now: { short },
+      own_picture: false,
+      from: null,
+      turn: 0,
+      change: crypto.randomUUID(),
+      written: 1,
+      by: "ai",
+      state: "holds",
+      did: "shortened",
+      because: [],
+      original: null,
+    },
+  ]);
+  expect(evening.story.own).toHaveLength(1);
+  await evening.memory.act({ type: "pin", memory: memory!.id, pinned: true });
+  expect(evening.story.own).toHaveLength(1);
+  await evening.memory.act({ type: "delete", memory: memory!.id });
+  expect(evening.story.own).toHaveLength(0);
 });
 
 test("what cannot be stored is not shown as remembered", async () => {

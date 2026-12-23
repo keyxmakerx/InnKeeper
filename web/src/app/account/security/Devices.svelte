@@ -17,8 +17,9 @@
 
   let { list, names, onchange }: Props = $props();
   let problem = $state<string>();
-  /** The id of the one that is being signed out, or "all". */
-  let ending = $state<string>();
+  /** The ids of those that are being signed out, or "all", in the order of the presses. */
+  let ending = $state.raw<readonly string[]>([]);
+  let last = Promise.resolve();
 
   // The one in use stands first, whatever the others did since.
   const sorted = $derived(list.toSorted((a, b) => Number(b.current) - Number(a.current)));
@@ -31,21 +32,25 @@
       trusted ? "Stays open for 30 days." : "",
     ].join(" ");
 
-  async function end(which: string, work: () => Promise<unknown>) {
-    if (ending) return;
-    ending = which;
-    problem = undefined;
-    try {
-      await orSignedOut(work).catch((error: unknown) => {
-        // It is over already, which is what was asked for.
-        if (!(error instanceof ApiFailure) || error.code !== "not_found") throw error;
-      });
-      await onchange();
-    } catch (error) {
-      problem = words(error);
-    } finally {
-      ending = undefined;
-    }
+  /** A press waits for the one before it. If it were lost, somebody would believe
+   * that the others are signed out. */
+  function end(which: string, work: () => Promise<unknown>) {
+    if (ending.includes(which)) return;
+    if (ending.length === 0) problem = undefined;
+    ending = [...ending, which];
+    last = last.then(async () => {
+      try {
+        await orSignedOut(work).catch((error: unknown) => {
+          // It is over already, which is what was asked for.
+          if (!(error instanceof ApiFailure) || error.code !== "not_found") throw error;
+        });
+        await onchange();
+      } catch (error) {
+        problem = words(error);
+      } finally {
+        ending = ending.filter((one) => one !== which);
+      }
+    });
   }
 </script>
 
@@ -60,7 +65,7 @@
       {#if !one.current}
         <Button
           small
-          busy={ending === one.id}
+          busy={ending.includes(one.id)}
           aria-label="Sign out {title(one)}"
           onclick={() => end(one.id, () => endSession(one.id))}
         >
@@ -71,7 +76,7 @@
   {/each}
 </ul>
 {#if list.length > 1}
-  <Button icon="leave" busy={ending === "all"} onclick={() => end("all", endOtherSessions)}>
+  <Button icon="leave" busy={ending.includes("all")} onclick={() => end("all", endOtherSessions)}>
     Sign out everywhere else
   </Button>
 {/if}

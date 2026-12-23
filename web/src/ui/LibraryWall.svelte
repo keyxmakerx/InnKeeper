@@ -10,7 +10,7 @@
 </script>
 
 <!-- What others published. Scenes are twice as wide as people, and small things fill the gaps. -->
-<ul>
+<ul class="comes-each">
   {#each items as item (item.id)}
     <li class={item.kind}>
       <div class="level"><LevelBadge level={item.level} /></div>
@@ -61,10 +61,11 @@
     align-content: end;
     gap: 6px;
     min-height: 200px;
-    padding: 14px;
-    border-left: 7px solid var(--voice);
-    border-radius: 3px 6px 6px 3px;
-    background: color-mix(in srgb, var(--voice) 16%, var(--panel));
+    padding: 14px 14px 14px 22px;
+    border-radius: 8px 16px 16px 8px;
+    /* A book: its spine turns into the cover. */
+    background: linear-gradient(90deg, color-mix(in srgb, var(--voice) 62%, var(--panel)), color-mix(in srgb, var(--voice) 18%, var(--panel)) 13px 55%, color-mix(in srgb, var(--voice) 10%, var(--panel)));
+    box-shadow: var(--low);
     color: inherit;
     overflow-wrap: anywhere;
     text-decoration: none;
@@ -92,8 +93,8 @@
     margin-top: 6px;
   }
   p b {
-    padding: 2px 8px;
-    border-radius: 4px;
+    padding: 2px 10px;
+    border-radius: 99px;
     background: var(--soft);
     font-size: 13px;
     font-weight: 600;

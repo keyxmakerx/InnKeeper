@@ -98,7 +98,8 @@ async fn the_account_moves_to_the_new_vault_at_once() {
     let account = browser.get(SESSION).await.1;
     assert_eq!(account["vault"], json!(new));
     assert_eq!(account["session_key"], Value::Null);
-    assert_eq!(account["notices"][0]["kind"], "lock_changed");
+    let notices = account["notices"].as_array().unwrap();
+    assert_eq!(notices.last().unwrap()["kind"], "lock_changed");
     // Only the passkey that was used once more is left.
     let list = browser.get("/api/auth/passkeys").await.1;
     let list = list.as_array().unwrap();

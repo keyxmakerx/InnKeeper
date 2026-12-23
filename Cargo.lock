@@ -1470,6 +1470,7 @@ dependencies = [
  "regex-syntax",
  "serde",
  "serde_json",
+ "sha2",
  "ts-rs",
  "unicode-normalization",
  "uuid",
@@ -1552,6 +1553,7 @@ dependencies = [
  "hmac",
  "http-body",
  "http-body-util",
+ "httpdate",
  "inn-picture",
  "inn-protocol",
  "inn-providers",
@@ -1576,6 +1578,7 @@ dependencies = [
  "uuid",
  "webauthn-rs",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

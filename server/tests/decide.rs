@@ -55,6 +55,7 @@ async fn answers(usage: Value) -> Fake {
 #[tokio::test]
 async fn likelihoods_come_back_in_the_order_of_the_options() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let fake = answers(json!({ "input_tokens": 90, "output_tokens": 0 })).await;
     let model = offer_decider(&inn, KIND, &fake.address).await;
@@ -124,6 +125,7 @@ async fn each_model_takes_only_the_requests_it_is_for() {
 #[tokio::test]
 async fn a_failure_is_only_a_code() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     for (status, body, code, charged) in [
         (
             401,
@@ -170,6 +172,7 @@ impl Drop for Alarm {
 #[tokio::test]
 async fn hanging_up_stops_the_service_and_still_counts() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let (sender, mut events) = mpsc::channel(4);
     let address = service::serve(Router::new().fallback(move || {

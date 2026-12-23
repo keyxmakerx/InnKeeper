@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures someone asked of the global services each day. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, how often each record was saved, and how often everyone together asked each global service in a week. While someone has a daily limit, it also keeps how many tokens and pictures they used today, and deletes that the next day. No backup has it, and no page of the admin shows it. How much people use services of their own is only in their own encrypted records. From how often such a record was saved, the server sees roughly in how many quarter hours someone used an AI, not how many answers they got. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -267,16 +267,41 @@ not write their own `WHERE user_id`.
 
 **Large uploads.** Every route that takes more than 64 KB reads its body through
 `server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
-seconds for a place, and gives the body 60 seconds to arrive. A user has two
-places. The server has 16 for raw bytes and what goes to an AI service, and 6 for
-other JSON, which takes many times its size in memory while it is read. A request to
-an AI service gives its place back before the reply begins.
+seconds for a place, and gives the body 60 seconds to arrive, as long as it is never
+silent for 15. A user has two places. The server has 16 for raw bytes and what goes to
+an AI service, and 6 for other JSON, which takes many times its size in memory while it
+is read. A request to an AI service gives its place back before the reply begins.
+
+A user's own records and their pictures have places apart from those, two for each user
+and 12 in all, so that a story is saved while replies are written. A picture may take
+three minutes. `server/tests/uploads.rs` goes through every route and fails for one that
+reads more than 64 KB without a place.
+
+**Large answers** hold a place too until the reader has them, through
+`server/src/answers.rs`: four for each user and 16 in all. Pages of records have two for
+each user and 12 in all, apart from those, so that nobody's story waits behind slow
+pictures. An answer of up to 64 KB gives its place back before it is sent. A reader who
+takes nothing for a minute or two loses the rest, and so does one who takes longer than
+five minutes.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
 
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
+
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time. The search over all stories does not
+even say that. In a story with several people whoever hosts it is asked before what
+they found takes everybody to another branch, and the others search only the branch
+that they see.
 
 ## 7. AI connections
 
@@ -285,6 +310,8 @@ regenerating, swiping between replies, editing and branching share one model.
 | Global, offered by the admin (external or on their network) | Browser, server, service | Server memory while it runs, and the service |
 | The user's own external service **[default]** | Browser, service | The service |
 | On the user's own computer | Browser, `localhost` | Nobody else |
+| Maple, with the admin's key | Browser, server, its helper beside the server, Maple | Server and helper while they run, and Maple as far as its protected hardware does not keep it out |
+| Maple, with the user's own key | Browser, its program on the user's own computer, Maple | The same, without our server |
 
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
@@ -307,7 +334,7 @@ with numbers.
 **The user's own services.** The browser decrypts the address and key and calls
 the service itself. The content policy lists the services known to accept this:
 Anthropic, OpenAI, Google, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli
-AI, Infermatic, and any port on `localhost`. The admin can add addresses with
+AI, Infermatic, Lebrel, Hemmingway, and any port on `localhost`. The admin can add addresses with
 `INNKEEPER_EXTRA_AI_ORIGINS`. Each of those also counts for a socket, which
 ComfyUI needs. There is no relay for
 other services in version one, so users cannot make the server contact anything.
@@ -432,7 +459,8 @@ and users can connect their own, which the browser calls directly.
   account, by browser and by address. An account is never locked, but an address
   that has used up its share is refused for up to ten minutes. A browser that
   has signed in before has its own count, so a stranger cannot keep the owner
-  out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
+  out of it, and some places for the slow check of an admin's password are kept
+  for browsers that an admin has used. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, and leaves
@@ -451,7 +479,12 @@ and users can connect their own, which the browser calls directly.
   within the same program (`restart.rs`).
 - `innkeeper admin-code`, run on the machine itself, makes a link for an admin
   who is locked out. It works only on a server that is set up.
-- Users see a notice for each admin action on their account.
+- Users see a notice for each admin action on their account. They also see one,
+  and get an email if their address is confirmed, when a passkey is added or
+  removed, the password changes or goes, codes are switched off or moved to
+  another app, emailed resets are allowed, or the lock changes. It says what,
+  when and from roughly which kind of browser ("Firefox on Windows"), in fixed
+  words of the server. Nobody can clear the list, which goes back 90 days.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an
   emailed reset or a fresh start, or whoever controls the mailbox could destroy
@@ -710,8 +743,8 @@ stop.
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
 - It costs one small extra request for each reply, which the screen says.
-- The same model can answer "when it fits" and the watched events, which also
-  choose from a list, and mark what is worth remembering (section 12). What it
+- The same model answers the watched events, at most 3 at a time as
+  yes-or-no questions, and marks what is worth remembering (section 12). What it
   is asked about one moment goes into one request, because reading the text
   takes longer than answering. It does not write memories unless the user picks
   it for that.
@@ -785,10 +818,24 @@ model voices everyone it plays the narrator, so it reads all but the last. Text
 from another program starts as "this character and the narrator".
 
 **When a piece is used:** always, on trigger words, when it fits the scene, or
-when a linked piece is used. "When it fits" is a small extra AI request. It
-sends the one-line list and the latest messages, and may only choose from that
-list. It is off until the user turns it on, and its reader follows the rule
-below.
+when a linked piece is used.
+
+**When it fits the scene** is one switch for the whole story, on from the start:
+- The engine compares the words of the last four messages with those of each piece,
+  in the browser and without an AI. Words that are ordinary in this story, and the
+  names of who is in it, hardly count. At most two pieces come in this way.
+- The scene director, if the story has one, also picks at most two, from the eight
+  nearest. That is one small request of its own after a reply, once it has said
+  who is next. It gives way to every other question, no reply waits for it, and it
+  counts for the replies that follow.
+- All of it together is at most three pieces and 400 tokens a reply. What is called
+  for goes first.
+- Each voice's lore is found only by what it has heard and among what it may read,
+  so a secret neither comes in nor changes what does. The director's request serves
+  every voice, so it holds only messages that all who are there have heard and
+  sections that everyone may read. Without that, nothing is asked.
+- Pieces left to chance, with a second set of words, or imported without words stay
+  out.
 
 **Rules** are pieces that are always used and stand with the instructions.
 
@@ -984,6 +1031,44 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### What is different in one story
+
+Every story is a session of its own (owner, 2026-12-22). A change there leaves the
+original and every other story as they were.
+
+- **Stored** is only what changed, in records of the kind `own` below their story.
+  One holds a whole character, persona or piece of lore as it is here, or names
+  another piece that this one turned out to be (`same_as`), or a short form of one
+  text for the AI. Messages, cast, links, the Ledger and maps go on naming the id
+  of the piece.
+- **What holds** is the version with the latest message on the branch on screen,
+  and otherwise the original. So rewinding or another answer takes a change back.
+  What an AI brought up to date also stops holding when a message it was read from
+  is edited, hidden or deleted.
+- **One function works it out:** `pieces_here` in `inn-engine` (`story/own.rs`). In
+  the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
+  Nobody else reads these records or takes the originals of a story directly.
+- **A version that does not open** takes its piece out of the story, with a notice.
+  The original does not stand in, because what changed may be a secret. If this
+  device never knew which piece it is about, no AI is asked in that story until
+  the person has said to go on without it. It is never shared or published so.
+- **A reply that is written again** and what is told beside it (the Ledger, the
+  memory) take every name and piece from that moment, not from the newest one.
+- **What an AI did** stays in a list, with what stood there before. Each version is
+  `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
+  counts. A person's change stands above an AI's as a version of its own.
+- **Leaving the story:** what is shared or published is the version of the story.
+  The youngest age below 18 counts, of the originals and versions of everybody who
+  is the same here. Short forms stay.
+- **Playing with others:** the others get everybody as they are in the story, from
+  `asGiven` in `web/src/app/together/host.ts`. While a change does not open, they
+  get nothing new until the host has said to go on without it. Two who turned out
+  to be the same are one for them, and out of sight if either of them is.
+- **Deleting an original** gives every story that uses it a copy first, with its
+  picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
+  person wrote and never one that holds at some end of the story.
+
 ### The map of a story
 
 The owner asked for it on 2026-12-22. It shows the places of a story as far as
@@ -1013,40 +1098,61 @@ of a place is a map of its own, with rooms and floors.
   drawing leaves out what lies under one of those once it shows. So a gap never
   tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
+- **Things of one's own** are kept with the first map and can stand on all of them:
+  one of the app's in other colours, up to 24 solid shapes, an outline that a finger
+  drew, or a small picture, which belongs to the first map's record. A picture that
+  no map shows any more is deleted when the page closes, because until then Undo can
+  bring it back. One from another story is copied, with a new id and a picture of its
+  own, and nothing joins the two afterwards.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.
 - Where people are, and how they walk from place to place, comes from the
-  messages, so rewinding undoes it. Nothing about it is stored. The engine's
-  `story_map` is the one place that decides what a persona knows of the others.
+  messages, so rewinding undoes it. Only the usual place of somebody, where they go
+  after a while with nothing else to do, is stored. The engine's `story_map` is
+  the one place that decides what a persona knows of the others.
   The map in three dimensions and a picture under it are not built yet.
 
-### Second version: several people in one chat
+### Several people in one story
 
-The owner asked for it on 2026-12-22. Each plays their own persona with the same
-cast.
+One person, the host, opens a story of theirs to up to five others. Each of them
+joins by a link that works once and plays a persona of their own.
 
-- **Keys.** A shared chat is a small vault of its own, with its own vault id and
-  random key. Each member keeps that key as a record in their own vault, so
-  neither the vault format nor the record format changes. The server gets tables
-  of its own for it, with who is a member and what was sent, never the key.
-- **Joining** is by a link that works once, like a private share. Someone who
-  leaves or is taken out cannot open what is written after that, because the
-  chat gets a new key. They may have kept what they read before.
-- **Whose AI answers.** One member, the host, runs the characters in their
-  browser with their AI service. Before joining, everyone sees which service will
-  read the chat and says yes, and again if it changes. When the host is away,
-  the characters wait, or another member takes over.
-- **Secrets.** The host's browser holds the narrator's secrets and every
-  character's private sections, because it writes the prompts. All members hold
-  the same key, so what some of them may not read is never locked with it, or
-  only the server would keep it from them. The host keeps it in their own vault,
-  or locks it for the one person it is meant for. Messages are signed by who
-  wrote them, because every member could otherwise write in another's name.
-- An admin sees that a shared chat exists, who is in it, and its size and times.
+- **Two sets of records.** The host plays from their own records, as in any other
+  story. `HostStore` copies to the shared story what may leave, built from a list
+  of fields and never by taking fields away, under new ids. Private sections,
+  memories, instructions, models and scenes that nobody else was in stay with the
+  host. A player's browser makes a story out of what it can open (`PlayerStore`),
+  so both use the same playing screen.
+- **Keys.** The shared story is a small vault of its own. Each player keeps its
+  key and a signing key, made for this story only, in a record of their own. The
+  server never gets either, not even the public halves. Whatever only one player
+  may read, such as a secret line of the Ledger, is locked for that player and the
+  host. `vault-format.md` has the formats, and what they do not protect against.
+- **Joining.** Both screens show the same short code, and the host lets nobody in
+  before they have compared it. Somebody new reads from then on, unless the host
+  picks "from the beginning".
+- **Leaving.** The server cuts off whoever leaves or is taken out at once. Before
+  anything new is written the host's browser makes a new key and signs how the old
+  one ended. They may have kept what they read before.
+- **Order.** Every message is signed by its author and names the one before it, so
+  the server can leave nothing out without everybody seeing "Something is missing
+  here".
+- **Whose AI.** The host's browser asks the host's AI for everything. A service
+  may read the story only once everybody in it has said yes to it. While the host
+  is away the others can write, and the characters wait.
+- **A player's message is a text, a persona, out of character or not, and a
+  picture.** Who was there, the time and place and the Ledger come from the host's
+  browser. What players write never counts as an instruction to an AI.
+- **Covered.** What happened without one's persona is covered until one opens it.
+  That is for suspense and is no lock, because everybody has the key.
+- **Reports.** A player can hand single messages to the admin, each with a key
+  that opens only this one. Browsers and the server read a message with the same
+  function, `read_message`, so nothing can show that a report would not.
+- **A new lock** ends the person's shared stories and takes them out of those of
+  others, because whoever had the old key could write there as them.
 
-So that neither needs old chats to be converted, the stored roleplay has a list
-of personas from the start, and each message by a person names its persona.
+An admin sees that a shared story exists, who is in it, its size and its times.
 
 ### Models and settings
 
@@ -1095,9 +1201,9 @@ Imported cards, lorebooks, library items and AI replies are untrusted:
 - They are shown as text with limited formatting, never as HTML. Remote pictures
   are never loaded. Links are shown as plain text with a copy button, because a
   link can carry private words out in its address.
-- Any model, service, address or setting in them is ignored. "When it fits", and
-  events that wait for a described point, stay off until the user turns them on,
-  because both cost extra AI requests. Numbers in them have upper limits. Only
+- Any model, service, address or setting in them is ignored. Events that wait for
+  a described point stay off until the user turns them on, because they cost
+  extra AI requests. Numbers in them have upper limits. Only
   the user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 
@@ -1374,6 +1480,9 @@ their account since, the report says so.
   longer.
 - The admin's page treats it as hostile: text only, and pictures after a press,
   only PNG, JPEG or WebP within set dimensions. It shows every field.
+- What one account may report in a day is limited, together with its reports from
+  shared stories. This is counted in memory only. How often somebody is reported
+  has no limit, or they could use it up themselves.
 - The admin can stop a user from sharing.
 
 **Format.** The link holds one random 32-byte secret for this share only, never
@@ -1441,7 +1550,6 @@ same assistant with the open card in view.
 |---|---|
 | The points marked **[default]** | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
-| Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 | The first ready-made image, so that nobody has to build it | The owner |
 
 Left out on purpose: replies while the user is away, credits, subscriptions paid

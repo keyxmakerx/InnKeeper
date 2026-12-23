@@ -57,6 +57,8 @@ export interface Account {
   emailConfirmed: boolean;
   /** They allow resets by email. */
   emailReset: boolean;
+  /** Without this no reset reaches anybody. */
+  sendsEmail: boolean;
   /** What happened to the account and was not read yet, oldest first. */
   notices: Notice[];
   /** The vault that new records use. */
@@ -86,6 +88,7 @@ const CODES: Record<ErrorCode, true> = {
   storage_full: true,
   rate_limited: true,
   allowance_spent: true,
+  story_closed: true,
   internal: true,
 };
 
@@ -123,6 +126,7 @@ const account = (body: AccountBody): Account => ({
   email: body.email,
   emailConfirmed: body.email_confirmed,
   emailReset: body.email_reset,
+  sendsEmail: body.sends_email,
   notices: body.notices,
   vault: body.vault,
   password: body.password,

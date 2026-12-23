@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, type Snippet, untrack } from "svelte";
   import type { Audience } from "../../protocol/Audience";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -27,7 +27,12 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
+  import { NAME } from "../assistant/name";
+  import { calledFor, whatHappened } from "./happens";
+  import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
+  import SearchStory from "../search/SearchStory.svelte";
+  import type { Asks } from "../together/gate";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -38,6 +43,7 @@
   import { journey } from "./journey.svelte";
   import LeaveBehind from "./LeaveBehind.svelte";
   import MemoryScreen from "../memory/MemoryScreen.svelte";
+  import { isCovered } from "./groups";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
   import MessageTools from "./MessageTools.svelte";
@@ -47,21 +53,43 @@
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
   import { inOneLine, type Passing, placeInWords } from "./places.svelte";
+  import WaysToBegin from "./WaysToBegin.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
   import StorySettings from "./StorySettings.svelte";
+  import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
+  /** Other people in the story, who play along from their own browsers. */
+  type Others = {
+    /** The first button at the top, such as who plays. */
+    menu: Snippet;
+    /** Over the message box: what they are doing. */
+    now: Snippet;
+    /** Who writes for somebody, if that is one of them. */
+    playedBy: (piece: string) => string | undefined;
+    /** Whether they are still writing. */
+    waits: () => boolean;
+    /** Whom they have met. */
+    met: () => readonly string[];
+    /** The host goes on without what does not open, see `Story.goOnWithout`. */
+    goOnWithout: (records: readonly string[]) => void;
+    /** What asks an AI, once everybody has agreed to it. */
+    asks: Asks;
+    /** Called while the screen is being made, with what plays the story. */
+    onopen: (playing: Playing) => void;
+  };
   type Props = {
     data: Data;
     story: string;
     /** The page of its map lies over it. The reply being written goes on. */
     under?: boolean;
+    others?: Others;
   };
-  let { data, story: id, under = false }: Props = $props();
+  let { data, story: id, under = false, others }: Props = $props();
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
@@ -74,9 +102,12 @@
         deciders: () => models.deciders,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
+        waits: () => others?.waits() ?? false,
+        ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory, places } = playing;
+  untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
   let problem = $state.raw(untrack(() => data.problem));
@@ -91,6 +122,9 @@
   });
 
   let reading = $state(false);
+  let compose = $state<Compose>();
+  /** What the button for a suggested message says and does. */
+  let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The moment on stage, while it is not the newest. */
   let where = $state<string>();
   let active = $state<string>();
@@ -103,6 +137,9 @@
   let casting = $state(false);
   let looking = $state(false);
   let remembering = $state(false);
+  let searching = $state(false);
+  /** What `StoryLog` goes to, once for each time it is set. */
+  let spot = $state.raw<{ key: string }>();
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
   let hereOpen = $state(false);
@@ -126,6 +163,7 @@
       casting ||
       looking ||
       remembering ||
+      searching ||
       nudging ||
       picturing !== undefined ||
       choosing !== undefined ||
@@ -153,10 +191,11 @@
       accent: piece?.accent ?? undefined,
       src: pictures.src(piece?.picture),
       model,
+      player: others?.playedBy(speakerId(from)),
     };
   }
   /** Several of the user's own are in the story, so the words need their name. */
-  const several = $derived((saved?.personas.length ?? 0) > 1);
+  const several = $derived((saved?.personas ?? []).filter(({ kind }) => kind !== "player").length > 1);
   const writer = ({ from, model, name }: SavedMessage): Shown | undefined => {
     if (isPerson(from)) {
       // Whoever else the user played stands there like one of the others.
@@ -193,13 +232,20 @@
     keeping = true;
   }
   const offStage = $derived(
-    (saved?.cast ?? [])
+    (story.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
+  const newest = $derived(story.branch.at(-1));
+  const happened = $derived(
+    newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
+  );
+  const called_for = $derived(
+    offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
+  );
   $effect(() => {
     const all = bringing || everybody || hereOpen;
-    const ids = all ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const ids = all ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
     const own = hereOpen ? [story.persona?.picture] : [];
     pictures.want([saved?.picture, ...own, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
@@ -239,6 +285,8 @@
   const asked = $derived.by(() => {
     const why = playing.ended?.why;
     if (typeof why !== "object" || why.stands_by === saved?.playing) return undefined;
+    // Whoever plays them sees it on their own screen.
+    if (others?.playedBy(why.stands_by)) return undefined;
     const from = story.branch.findLast((line) => !line.hidden && !line.out_of_character)?.from;
     return from && { id: why.stands_by, from: story.nameOf(from) };
   });
@@ -301,6 +349,15 @@
     return { src, alt: picture.description || "no description", onopen: () => (pictured = id) };
   }
 
+  /** Goes to a message of the branch. On stage, unless it is not part of what is played. */
+  function show({ id, hidden, out_of_character }: SavedMessage) {
+    active = id;
+    // At the newest it stays there while the story goes on.
+    where = id === beats.at(-1)?.id ? undefined : id;
+    reading ||= hidden || out_of_character !== null;
+    spot = reading ? { key: id } : undefined;
+  }
+
   function send() {
     where = undefined;
     void playing.send(playing.aside ? readerOf(playing.picked ?? usual) : undefined);
@@ -332,6 +389,11 @@
     const others = names.length ? `, with ${inOneLine(names)}` : "";
     return `You are at ${placeInWords(one.place)} now${others}.`;
   };
+  function goOnWithout() {
+    others?.goOnWithout(story.goOnWithout());
+    if (playing.failure?.problem === "unsure") playing.retry();
+  }
+
   function talk() {
     where = undefined;
     playing.talk();
@@ -363,6 +425,7 @@
 {/snippet}
 
 {#snippet menu()}
+  {@render others?.menu()}
   {#if !several}
     <IconButton
       icon="person"
@@ -419,6 +482,10 @@
         action={{ label: "Not yet", onclick: () => void places.notYet(one) }}
       />
     {/if}
+  {/each}
+  {#if happened}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each called_for as { id, name } (id)}
+    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
   {/each}
   {#if ledger.news.length > 0}
     <LedgerNews
@@ -510,6 +577,15 @@
       {story.damaged.join(", ")}. No AI is told about it.
     </Notice>
   {/if}
+  {#if story.unsure}
+    <Notice look="warning" title="A change of yours does not open">
+      <p>
+        Something is different in this story, and this device cannot read what. An AI could be told
+        what you have hidden here, so none is asked for now. Another device may still open it.
+      </p>
+      <Button small onclick={goOnWithout}>Go on without the change</Button>
+    </Notice>
+  {/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
 
@@ -549,7 +625,10 @@
       onstay={() => (playing.draft = places.stay(playing.draft))}
     />
   {/if}
+  {@render others?.now()}
+  <Suggest {playing} {models} aside={playing.aside} bind:offer={suggest} onback={() => compose?.back()} />
   <Compose
+    bind:this={compose}
     bind:text={playing.draft}
     bind:aside={playing.aside}
     bind:reader={() => playing.picked ?? usual, (to) => (playing.picked = to)}
@@ -561,10 +640,13 @@
     ontalk={playing.stretch ? undefined : talk}
     talk={counted}
     onpause={() => playing.hold()}
+    helper={NAME}
+    onhelper={() => (opener.open = true)}
     mine={{ next: playing.mine, onclick: () => (playing.mine = true) }}
     narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
       ? { name: "narrator", next: called === "narrator", onclick: () => call("narrator") }
       : undefined}
+    {suggest}
     turns={{
       label: orderNames[turnsOf(saved?.turns.order ?? "natural")],
       onclick: () => (settings = true),
@@ -597,10 +679,13 @@
         oncall={call}
         onmodel={(id) => (choosing = voiceOf(id))}
         onbring={() => (bringing = true)}
-        onscene={() => (reading = false)}
+      onscene={() => {
+        reading = false;
+        spot = undefined;
+      }}
         {write}
       >
-        <StoryLog items={lines} key={(line) => line.id}>
+      <StoryLog items={lines} key={(line) => line.id} at={spot}>
           {#snippet top()}
             {#if !story.whole}<StoryNote text="Something before this has not arrived or cannot be read." />{/if}
           {/snippet}
@@ -672,8 +757,11 @@
             tools={again}
           />
         {:else}
+        <div class="unsaid">
+          {#if saved.newest === null}<WaysToBegin {story} />{/if}
           <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
           {@render after()}
+        </div>
         {/if}
       </Stage>
     {:else if story.state !== "closed"}
@@ -720,12 +808,22 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
+    <div>
+      <Button
+        icon="search"
+        onclick={() => {
+          settings = false;
+          searching = true;
+        }}>Search this story</Button
+      >
+    </div>
       <StorySettings
         {playing}
         {saved}
         {cast}
         models={[...models.choices, ...models.deciders, ...models.painters]}
         deciders={models.deciders}
+      writers={models.choices}
       />
       <div class="look">
         <!-- Only once there is such a page. -->
@@ -735,6 +833,9 @@
         {#if screens.map && saved.map.on}
           <Button icon="place" href={address.map(story.id)}>Map</Button>
         {/if}
+      {#if screens.together}
+        <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
+      {/if}
         <Button
           icon="show"
           onclick={() => {
@@ -745,6 +846,15 @@
       </div>
     {/if}
   </Dialog>
+<SearchStory
+  {data}
+  {story}
+  bind:open={searching}
+  onshow={show}
+  onflip={(message, at) => playing.flip(message, at)}
+  covered={saved && isCovered(saved)}
+  shared={others !== undefined}
+/>
   <Dialog title="What will be sent" wide bind:open={looking}>
     {#if looking}<NextRequest {playing} voices={voices()} />{/if}
   </Dialog>
@@ -762,6 +872,7 @@
       {models}
       {pictures}
       message={picturing}
+    asks={others?.asks}
       onclose={() => (pictured = undefined)}
     />
   {/if}
@@ -804,7 +915,7 @@
         {memory}
         {story}
         {saved}
-        people={saved.cast.map(({ piece }) => shown({ character: piece }))}
+      people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
         models={models.choices}
         onopen={(message) => {
           remembering = false;
@@ -841,6 +952,13 @@
 {/if}
 
 <style>
+  .unsaid {
+    color: var(--ink);
+    width: 100%;
+    max-width: 820px;
+    margin-inline: auto;
+    padding-inline: 16px;
+  }
   .look {
     margin-top: 18px;
   }

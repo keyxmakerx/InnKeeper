@@ -16,9 +16,9 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
-  import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
-  import type { Inside } from "../../shell/screens";
+  import NewStory from "../../chat/NewStory.svelte";
+  import { type Inside, screens } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -30,7 +30,8 @@
   import FromCollection from "../story/FromCollection.svelte";
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
-  import { isPerson, linkableOf, rowOf } from "../story/values";
+  import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
+  import { whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -42,6 +43,7 @@
   /** What can be linked, and the names of lorebooks. */
   // svelte-ignore state_referenced_locally
   const shelf = new Shelf(data);
+  let shelved: Promise<void> | undefined;
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
@@ -52,13 +54,13 @@
 
   onMount(() => {
     void page.open();
-    void shelf.open();
+    shelved = shelf.open();
     return data.subscribe(() => (problem = data.problem));
   });
   onDestroy(() => {
     assistant.close();
     models.close();
-    page.close();
+    void page.leave();
     shelf.close();
     pictures.close();
   });
@@ -134,20 +136,20 @@
   let deleting = $state<Piece>();
   let asking = $state(false);
   let busy = $state(false);
-  let failed = $state(false);
+  let failed = $state("");
 
   async function remove() {
     const gone = deleting!.id;
     busy = true;
-    failed = false;
+    failed = "";
     try {
       // The address of the entry would lead nowhere.
       const home = gone === id ? page.book?.id : undefined;
       await page.remove(gone);
       if (home) location.replace(address.change(home));
       asking = false;
-    } catch {
-      failed = true;
+    } catch (error) {
+      failed = whyNotRemoved(error);
     } finally {
       busy = false;
     }
@@ -162,9 +164,20 @@
     if (person?.voice) page.editPiece(id, `${id}/books`, { voice: { ...person.voice, books } });
   }
 
+  let beginning = $state(false);
+  /** What was just typed goes along too. */
+  async function begin() {
+    await page.flush();
+    beginning = true;
+  }
+
   // Pictures
 
   let painting = $state<string>();
+
+  const people = $derived(
+    peopleIn([...shelf.characters, ...shelf.personas, ...shelf.lore], page.kinds),
+  );
 
   function subjectOf(of: string): Subject {
     const piece = page.piece(of);
@@ -173,7 +186,12 @@
       title: `A picture for ${piece?.name || "this"}`,
       shape: person ? "arch" : "wide",
       now: pictures.get(piece?.picture ?? null),
-      describe: (signal) => assistant.describe(of, signal),
+      describe: async (signal) => {
+        // Before that it is not known who has to stay out of it.
+        await shelved;
+        return assistant.describe(of, people, signal);
+      },
+      people,
     };
   }
 
@@ -181,9 +199,6 @@
     await page.savePicture(of, picture);
     pictures.want(page.piece(of)?.picture ?? null);
   }
-
-  const nameOf = ({ id }: Conflict) =>
-    page.piece(id)?.name || (id === book?.id && book.name) || "Something here";
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -218,7 +233,7 @@
               icon="remove"
               onclick={() => {
                 deleting = piece;
-                failed = false;
+                failed = "";
                 asking = true;
               }}>Delete this entry</Button
             >
@@ -268,8 +283,11 @@
     <div class="top">
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
+      {#if screens.write && person?.voice && !persona}
+        <Button icon="play" onclick={begin}>Begin a story</Button>
+      {/if}
     </div>
-    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} {nameOf} />
+    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
     {#if person}
       <h2 class="unseen">About them</h2>
@@ -335,6 +353,9 @@
     </Paint>
   {/if}
   <AskAi {assistant} {page} />
+  {#if beginning && person}
+    <NewStory {data} having={[person]} onclose={() => (beginning = false)} />
+  {/if}
   {#if bringing}
     <FromCollection
       {data}
@@ -362,8 +383,8 @@
   {/if}
   {#if deleting}
     <Dialog bind:open={asking} title="Delete {deleting.name || 'this entry'}?" onclose={() => (deleting = undefined)}>
-      <p>No story can use it any more. This cannot be undone.</p>
-      {#if failed}<Notice look="problem">It could not be deleted. Try again.</Notice>{/if}
+      <p>Stories that use it keep a copy of their own, and no other can use it any more. This cannot be undone.</p>
+      {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
         <Button onclick={() => (asking = false)}>Keep it</Button>
         <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
@@ -419,10 +440,9 @@
   }
   /* As one that is unfolded in a list. */
   .sheet {
-    border-top: 4px solid var(--voice);
-    border-radius: var(--r);
-    background: var(--panel);
-    box-shadow: 0 2px 14px #0003;
+    border-radius: var(--r-big);
+    background: linear-gradient(color-mix(in srgb, var(--voice) 17%, var(--panel)), var(--panel) 170px);
+    box-shadow: var(--low);
   }
   @media (max-width: 640px) {
     .sheet {
@@ -453,6 +473,7 @@
     gap: 10px;
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     overflow-wrap: anywhere;
   }
 </style>

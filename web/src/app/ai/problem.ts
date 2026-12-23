@@ -32,6 +32,8 @@ export type Problem =
   | "keeps_text"
   /** The same, whatever its model. Its address works only in the OpenAI format. */
   | "wrong_language"
+  /** Maple's program is not on the user's own computer. Nothing was sent. */
+  | "helper_elsewhere"
   /** The address is not one. */
   | "bad_address";
 
@@ -64,7 +66,7 @@ const WORDS: Record<Problem, string> = {
   too_old:
     "This ComfyUI is too old to delete what you ask it for. Whoever runs it needs to update it to 0.3.57 or newer.",
   service_failed: "The AI service could not answer.",
-  not_agreed: "You have not allowed this AI service to read this roleplay.",
+  not_agreed: "This AI service has not been allowed to read this roleplay.",
   model_moved: "This model now runs on another service. Choose it again to allow that one.",
   interrupted: "The connection broke off before the reply was complete.",
   signed_out: "You are signed out. Sign in and try again.",
@@ -85,12 +87,18 @@ const WORDS: Record<Problem, string> = {
   keeps_text:
     "This service may keep or pass on what this model is sent, so InnKeeper sent nothing. Pick another model.",
   wrong_language:
-    "InnKeeper can ask this service to keep nothing only in the language of OpenAI. Pick that one.",
+    "InnKeeper uses this service only in the language of OpenAI. Pick that one.",
+  helper_elsewhere:
+    "Maple's program has to run on this computer. Whoever runs it elsewhere could read along. The address starts with http://127.0.0.1: or http://localhost:.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 
 /** Plain words for the screen. */
 export const explain = (problem: Problem): string => WORDS[problem];
+
+/** The same for Maple's program. */
+export const MAPLE_HELP =
+  "In Maple Research, turn on “Local Proxy”, and “Enable CORS for browser clients” under its advanced settings. Maple Work refuses web pages. With Maple's Docker image nothing has to be changed.";
 
 /**
  * What to change so that a program on this computer accepts requests from

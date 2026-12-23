@@ -9,6 +9,7 @@ import {
 } from "../../../engine";
 import type { PictureQuestion } from "../../../engine/types/PictureQuestion";
 import type { ModelRef } from "../../../protocol/ModelRef";
+import type { Piece } from "../../../protocol/Piece";
 import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
 import { AiError, type Chat, explain, stream } from "../../ai";
@@ -43,7 +44,8 @@ export class Assistant {
   use(choice: Choice): void {
     this.picked = choice.ref;
     this.page.allow(choice.ref.service);
-    this.close(true);
+    // The others in a shared story have to agree first.
+    this.close(!this.page.isShared || this.page.allows(choice.ref.service));
   }
 
   close(goOn = false): void {
@@ -73,9 +75,14 @@ export class Assistant {
 
   /**
    * Has the AI that writes describe a piece, or the scene of the story, for a
-   * picture. Nothing of it goes to a picture service here.
+   * picture. Nothing of it goes to a picture service here. It gets no names of
+   * the `people`, or they could end up in the description.
    */
-  async describe(piece: string | undefined, signal: AbortSignal): Promise<string> {
+  async describe(
+    piece: string | undefined,
+    people: readonly Piece[],
+    signal: AbortSignal,
+  ): Promise<string> {
     await this.mayRead("picture", signal);
     const story = this.page.story;
     const about = piece === undefined ? undefined : this.page.piece(piece);
@@ -83,13 +90,19 @@ export class Assistant {
     let asked: PictureQuestion;
     try {
       asked = about
-        ? pictureOfAPiece(about, [], false)
-        : pictureOfThePlace({ roleplay: story!, branch: [], characters: [], books: [], fits: [], turn_seed: 0 });
+        ? pictureOfAPiece(about, [...people], false)
+        : pictureOfThePlace({
+            roleplay: story!,
+            branch: [],
+            characters: [...people],
+            books: [],
+            turn_seed: 0,
+          });
     } catch (error) {
       if (!(error instanceof EngineError)) throw error;
       throw new NotAdjusted("Nothing is written yet that everyone may read. Describe the picture yourself.");
     }
-    const text = readDescription(await this.send(asked, signal));
+    const text = readDescription(await this.send(asked, signal, true));
     if (text === null) throw new NotAdjusted("The AI sent back nothing to use.");
     return text;
   }
@@ -97,6 +110,7 @@ export class Assistant {
   /** Throws unless an AI is chosen and the user lets it read. */
   private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
     if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
+    await this.page.lookAgain();
     if (this.page.allows(this.choice.ref.service)) return;
     this.gets = gets;
     if (!(await this.ask(signal))) throw new NotAdjusted("");
@@ -105,6 +119,7 @@ export class Assistant {
   private async send(
     { instructions, question }: { instructions: string; question: string },
     signal: AbortSignal,
+    isBackground = false,
   ): Promise<string> {
     const { choice, page } = this;
     if (!choice) throw new NotAdjusted("");
@@ -114,8 +129,11 @@ export class Assistant {
         { role: "user", content: question },
       ],
       params: {},
+      isBackground,
     };
     let reply = "";
+    // Somebody may have come into the story since.
+    await page.lookAgain();
     try {
       for await (const event of stream(choice.target, chat, page.readers, signal)) {
         if (event.type === "delta") reply += event.text;

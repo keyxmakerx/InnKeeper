@@ -6,6 +6,7 @@ import * as engine from "../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../engine/saved";
 import type { Roleplay } from "../engine/types/Roleplay";
 import type { Story } from "../engine/types/Story";
+import type { Going } from "../protocol/Going";
 import type { Piece } from "../protocol/Piece";
 import { initSync } from "../wasm/inn_wasm";
 
@@ -104,7 +105,6 @@ test("a stored roleplay becomes a prompt for one voice", () => {
       { id: sam, kind: { built_in: "person" }, name: "Sam" } as unknown as Piece,
     ],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   const scene = engine.sceneFor(story, { character: wren });
@@ -197,7 +197,6 @@ test("lore of somebody off stage offers to bring them in", () => {
     ],
     characters: [],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   // Whom the user plays is missing, so there is no scene yet.
@@ -287,7 +286,7 @@ test("a story goes from the host to a player and the player's message back", () 
   const sent = engine.personaToSend(persona("Tom", 3), null, false);
   expect(() => engine.personaToSend(persona("Tom", 3), null, true)).toThrow("age_needed");
   const tom = engine.takePersona(sent, id(3), false);
-  const words = { text: "Good evening.", out_of_character: null, picture: null };
+  const words = { text: "Good evening.", out_of_character: null, picture: null, going: null };
   engine.checkPlayerMessage(words);
   const arrived = { id: id(4), after: null, written: 5 };
   const present = { known: [id(2), id(3)] };
@@ -327,4 +326,49 @@ test("a story goes from the host to a player and the player's message back", () 
   const hello = engine.viewMessage(sentBySam, arrived);
   expect(hello.present).toEqual({ known: [] });
   expect(engine.withNotes(hello, shared!.notes, []).present).toEqual({ known: [id(12), id(13)] });
+});
+
+test("a group splits up and meets again", () => {
+  const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+  const [sam, tom, harbour] = [id(2), id(3), id(40)];
+  const together = openRoleplay(
+    JSON.stringify({
+      id: id(1),
+      name: "The ferry",
+      personas: [
+        { id: sam, kind: "persona" },
+        { id: tom, kind: "player" },
+      ],
+      cast: [{ piece: tom, place: "stage", muted: true }],
+      playing: sam,
+      seed: 7,
+    }),
+  );
+  const ids = { [sam]: id(12), [tom]: id(13) };
+  const go = (to: Going["to"]) =>
+    engine.takeGoing({ to, with: [] }, tom, together, { [id(70)]: "The harbour" }, ids);
+  expect(go({ place: id(70) })).toEqual({ place: "The harbour", people: [tom] });
+  expect(go({ named: "The crypt" })).toEqual({ place: "The crypt", people: [tom] });
+  expect(go({ place: id(71) })).toBeNull();
+
+  const apart = engine.splitGroup(together, [tom], harbour);
+  expect(apart.elsewhere).toEqual([{ id: harbour, people: [tom] }]);
+  expect(engine.playElsewhere(apart, tom, id(41))).toEqual(apart);
+  const arrived = { id: id(4), after: null, written: 5 };
+  const words = { text: "Good evening.", out_of_character: null, picture: null, going: null };
+  const message = engine.takeMessage(words, tom, "Tom", arrived, { known: [tom] });
+  expect(engine.asGroup(apart, [message], null)!.branch[0]!.text).toBe("");
+  const there = engine.asGroup(apart, [message], harbour)!;
+  expect(there).toMatchObject({ branch: [message], user: sam, roleplay: { playing: tom } });
+  expect(engine.stampOf(there.branch)).toBeNull();
+  expect(engine.asGroup(apart, [message], id(42))).toBeNull();
+  expect(engine.groupsAt(apart, [message]).elsewhere).toHaveLength(1);
+  expect(engine.joinGroups(apart, null, harbour).elsewhere).toEqual([]);
+});
+
+test("the box for main instructions and the advice on lengths have what they need", () => {
+  const { usual, always } = engine.mainInstructions("none");
+  expect(usual).toContain("{{user}}");
+  expect(always.join()).toContain("adult");
+  expect(engine.mainInstructions("voices_everyone").usual).not.toBe(usual);
 });

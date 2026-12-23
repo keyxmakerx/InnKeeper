@@ -65,6 +65,24 @@ export const PRESETS = [
       "Arli AI says it does not log or store what people write. Its smaller plans answer one person at a time.",
   },
   {
+    value: "lebrel",
+    label: "Lebrel",
+    name: "Lebrel",
+    kind: "openai_compatible",
+    base_url: "https://attested.lebrel.ai/v1",
+    about:
+      "Lebrel says it runs its own models in protected hardware and does not store what people write. InnKeeper does not check its proof. Only those models, with names that begin with “lebrel/”, can be offered: the others belong to companies that may store the text.",
+  },
+  {
+    value: "maple",
+    label: "Maple, with its helper",
+    name: "Maple",
+    kind: "openai_compatible",
+    base_url: "http://maple-proxy:8080/v1",
+    about:
+      "Maple says it runs its models in protected hardware, where nobody can read along, and that its helper checks this. InnKeeper checks none of it. Maple keeps how much its API is used and when. What people write is readable inside the helper for a moment. Maple's terms allow serving others only through its paid API, under conditions (section 5.4). For adult stories, offer its DeepSeek and not its Inkling, whose maker forbids explicit content.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",
@@ -85,6 +103,13 @@ export const PRESETS = [
     name: "OpenAI",
     kind: "openai_compatible",
     base_url: "https://api.openai.com/v1",
+  },
+  {
+    value: "xai",
+    label: "xAI (Grok)",
+    name: "xAI",
+    kind: "openai_compatible",
+    base_url: "https://api.x.ai/v1",
   },
   {
     value: "automatic1111",
@@ -155,6 +180,12 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   too_old: "It is too old to delete its jobs again. Update ComfyUI to 0.3.57 or newer, then ask again.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
+
+/** Where the helper of `compose.yaml` answers. Only there does the server name Maple as the reader. */
+export const isMapleHelper = (address: string) => URL.parse(address)?.hostname === "maple-proxy";
+
+/** How to switch it on. */
+export const MAPLE_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#maple";
 
 export type Found = Extract<AvailableModels, { type: "found" }>["models"][number];
 

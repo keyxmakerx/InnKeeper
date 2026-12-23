@@ -78,6 +78,7 @@ calls.
 | N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
+| T. Several people in one story (architecture section 11) | `web/src/app/together`. Its formats: A. `server/src/together`: C. What may leave the host's records: E | A, C, E, F, G |
 | S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
 | Q. Installing: backup command, guide, upgrade test, ready image, licences | `Dockerfile`, `compose.yaml`, `scripts/`, `.github/workflows/`, `docs/install.md`, `server/src/{backup,copies,locked,restore}.rs` | |
 | R. The scene director's container and its download step | `compose.director.yaml` | D |
@@ -142,8 +143,8 @@ container), and several personas in one story (E, G, F).
 Second version: subscribing to creators, suggested replies,
 chat search, saved messages, read aloud,
 full themes, ratings and comments in the library, a timeline of the story, a map
-of it that shows only what the persona knows, several people in one chat (both in
-architecture section 11), thinking templates, DreamJourney card import.
+of it that shows only what the persona knows (architecture section 11), thinking
+templates, DreamJourney card import.
 
 Third: semantic recall, slash commands, co-authors for lorebooks and scenes,
 changing backgrounds with music and a location
@@ -160,7 +161,8 @@ written while the user is away, because only an open browser can read the chat.
   marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
 - A route that takes more than 64 KB reads its body through
-  `server/src/uploads.rs`.
+  `server/src/uploads.rs`. One with a large answer sends it through
+  `server/src/answers.rs`.
 - The number of a migration is the real date and time to the second. Git does
   not notice when two pull requests choose the same one, and the server then
   cannot start, so compare it with main and with the open ones before a merge.

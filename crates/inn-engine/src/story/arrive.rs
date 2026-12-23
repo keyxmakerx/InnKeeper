@@ -166,8 +166,9 @@ mod tests {
                 // Not of this roleplay.
                 book(40, vec![about(41, "cloud")]),
             ],
-            fits: Vec::new(),
+            chosen: None,
             met: Vec::new(),
+            user: None,
             turn_seed: 1,
         }
     }

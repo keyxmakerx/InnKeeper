@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { newPiece } from "../../engine";
 import type { Book } from "../../protocol/Book";
+import type { Piece } from "../../protocol/Piece";
 import type { Data } from "../data";
 import { Device, TestServer } from "../data/testing";
 import { newPersona } from "./personas";
 import { storyRecords } from "./story/testing";
-import { newThing, ThingPage } from "./thing.svelte";
+import { newPlayed, newThing, ThingPage } from "./thing.svelte";
 
 let server: TestServer;
 beforeAll(async () => {
@@ -146,6 +148,35 @@ test("a lorebook is read once, and what is new in it still arrives", async () =>
   other.close();
 });
 
+test("what is typed is saved before a long lorebook has been read again", async () => {
+  const data = await device();
+  const record = newThing("lorebook");
+  const entries = Array.from({ length: 150 }, (_, at) => {
+    const content = { ...newPiece({ built_in: "place" }, []), name: `Room ${at}` };
+    return { id: content.id, collection: "lore" as const, parent: record.id, content };
+  });
+  await data.saveAll([record, ...entries]);
+  const page = await openPage(data, record.id);
+  const get = data.get.bind(data);
+  const read = new Set<string>();
+  const spy = vi.spyOn(data, "get").mockImplementation(async (id) => {
+    if (id !== record.id) read.add(id);
+    return (await get(id)) as never;
+  });
+  // From another tab.
+  await data.saveAll(entries.map((one) => ({ ...one, content: { ...one.content, summary: "Dusty" } })));
+  await vi.waitFor(() => expect(read.size).toBeGreaterThan(0));
+  page.editBook("book", { name: "The long hall" });
+  await page.flush();
+  expect(read.size).toBeLessThan(entries.length);
+  expect(await stored(data, record.id)).toMatchObject({ name: "The long hall" });
+  // The rest still arrives.
+  await vi.waitFor(() => expect(page.lore.every(({ summary }) => summary === "Dusty")).toBe(true));
+  expect(page.lore).toHaveLength(entries.length);
+  spy.mockRestore();
+  page.close();
+});
+
 test("a new picture can be taken back at the character", async () => {
   const data = await device();
   const record = newThing("character");
@@ -157,6 +188,39 @@ test("a new picture can be taken back at the character", async () => {
   page.undo();
   expect(page.person?.picture).toBeNull();
   page.close();
+});
+
+test("something new goes again if nothing was written in it, and only then", async () => {
+  const data = await device();
+  const persona = newPlayed();
+  const played = { id: persona.id, collection: "persona" as const, parent: null, content: persona };
+  for (const record of [newThing("character"), newThing("lorebook"), played]) {
+    await data.save(record);
+    await (await openPage(data, record.id)).leave();
+    expect(await stored(data, record.id), record.collection).toBeUndefined();
+
+    await data.save(record);
+    const page = await openPage(data, record.id);
+    if (record.collection === "lorebook") page.editBook("book", { summary: "Tides" }, true);
+    else page.editPiece(record.id, "summary", { summary: "Tides" }, true);
+    // Typed last, and not in the store yet.
+    await page.leave();
+    expect(await stored(data, record.id), record.collection).toMatchObject({ summary: "Tides" });
+  }
+});
+
+test("an empty lorebook stays if it has lore or a character uses it", async () => {
+  const data = await device();
+  const [full, given, wren] = [newThing("lorebook"), newThing("lorebook"), newThing("character")];
+  const voice = { ...(wren.content as Piece).voice!, books: [given.id] };
+  await data.saveAll([full, given, { ...wren, content: { ...(wren.content as Piece), voice } }]);
+  const page = await openPage(data, full.id);
+  const entry = page.addLore("lore", { built_in: "place" }, "The pier");
+  await page.leave();
+  await (await openPage(data, given.id)).leave();
+  // The page of an entry never takes the entry away.
+  await (await openPage(data, entry)).leave();
+  for (const id of [full.id, given.id, entry]) expect(await stored(data, id)).toBeDefined();
 });
 
 test("an AI may read only for as long as the page is open", async () => {

@@ -3,12 +3,15 @@
 
 use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room,
-    Speaker, Story, Stretch, Turns,
+    Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Reached, Roleplay,
+    Room, Speaker, Story, Stretch, Turns,
 };
-use inn_protocol::{ModelRef, Piece, SavedRoleplay, SceneDirector, ServiceRef, Tuning};
+use inn_protocol::{
+    ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 pub(crate) type Answer = Result<String, String>;
@@ -54,6 +57,18 @@ pub fn lorebook_to_json(book: &str) -> Result<Vec<u8>, String> {
 #[wasm_bindgen(js_name = importChat)]
 pub fn import_chat(file: &[u8]) -> Answer {
     write(&ImportedChat::from_jsonl(file).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = storyAsText)]
+pub fn story_as_text(roleplay: &str, branch: &str, covered: &str, choice: &str) -> Answer {
+    let branch: Vec<SavedMessage> = read(branch)?;
+    let covered: Vec<Uuid> = read(covered)?;
+    Ok(inn_engine::story_as_text(
+        &read(roleplay)?,
+        &branch,
+        &covered,
+        read(choice)?,
+    ))
 }
 
 /// Null if whom the user plays is not in `story`.
@@ -211,6 +226,71 @@ pub fn arrivals_in(story: &str) -> Answer {
     write(&inn_engine::arrivals_in(&read::<Story>(story)?))
 }
 
+/// The questions of `askTheDirector` or `askWhichLore` for a model that writes.
+#[wasm_bindgen(js_name = asAForm)]
+pub fn as_a_form(state: &str, questions: &str) -> Answer {
+    let questions: Vec<Question> = read(questions)?;
+    write(&inn_engine::as_a_form(state, &questions))
+}
+
+/// `answer` is what that model wrote, in any form.
+#[wasm_bindgen(js_name = readTheForm)]
+pub fn read_the_form(questions: &str, answer: &str) -> Answer {
+    let questions: Vec<Question> = read(questions)?;
+    write(&inn_engine::read_the_form(&questions, answer))
+}
+
+/// The changes to store with the last message of the story. `found` is what
+/// `readTheWatched` gave, or an empty list.
+#[wasm_bindgen(js_name = whatEventsDo)]
+pub fn what_events_do(story: &str, found: &str) -> Answer {
+    let found: Vec<Reached> = read(found)?;
+    write(&inn_engine::what_events_do(&read::<Story>(story)?, &found))
+}
+
+#[wasm_bindgen(js_name = whereEventsStand)]
+pub fn where_events_stand(story: &str) -> Answer {
+    write(&inn_engine::where_events_stand(&read::<Story>(story)?))
+}
+
+/// Null if nothing is to be watched for now.
+#[wasm_bindgen(js_name = watchFor)]
+pub fn watch_for(story: &str, most: usize) -> Answer {
+    write(&inn_engine::watch_for(&read::<Story>(story)?, most))
+}
+
+#[wasm_bindgen(js_name = readTheWatched)]
+pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
+    let answers: Vec<Option<Vec<f32>>> = read(answers)?;
+    write(&inn_engine::read_the_watched(&read(watched)?, &answers))
+}
+
+/// Advice on how long each text of a piece should be.
+#[wasm_bindgen(js_name = textLengths)]
+pub fn text_lengths(piece: &str) -> Answer {
+    write(&inn_engine::story::text_lengths(&read::<Piece>(piece)?))
+}
+
+#[wasm_bindgen(js_name = mainInstructions)]
+pub fn main_instructions(style: &str) -> Answer {
+    write(&inn_engine::main_instructions(read(style)?))
+}
+
+/// What to ask the small AI that directs, to pick lore for the next replies.
+#[wasm_bindgen(js_name = askWhichLore)]
+pub fn ask_which_lore(story: &str) -> Answer {
+    write(&inn_engine::ask_which_lore(&read::<Story>(story)?))
+}
+
+#[wasm_bindgen(js_name = readWhichLore)]
+pub fn read_which_lore(question: &str, answer: &str) -> Answer {
+    let answer: Option<Vec<f32>> = read(answer)?;
+    write(&inn_engine::read_which_lore(
+        &read(question)?,
+        answer.as_deref(),
+    ))
+}
+
 /// `available` lists the models that can be used now.
 #[wasm_bindgen(js_name = chooseModel)]
 pub fn choose_model(settings: &str, available: &str) -> Answer {
@@ -269,6 +349,12 @@ pub fn fill_placeholders(text: &str, char: &str, user: &str, chat_seed: u32) -> 
         chat_seed,
     }
     .expand(text)
+}
+
+/// Belongs in every request that can lead to story text.
+#[wasm_bindgen(js_name = adultsRule)]
+pub fn adults_rule() -> String {
+    inn_engine::ADULTS.to_owned()
 }
 
 #[wasm_bindgen(js_name = estimateTokens)]

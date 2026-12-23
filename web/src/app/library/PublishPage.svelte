@@ -24,6 +24,8 @@
   import Drafted from "../characters/Drafted.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
+  import { askBeforeLeaving } from "../shell/unsent.svelte";
+  import Back from "./Back.svelte";
   import { common } from "./catalogue";
   import Differences from "./Differences.svelte";
   import { Own as Owned } from "./holdings.svelte";
@@ -127,7 +129,7 @@
         : from === "scene"
           ? scenes.map((content) => ({ kind: from, content }))
           : from === "story"
-            ? stories.map((content) => ({ kind: from, content }))
+            ? stories.map((story) => ({ kind: from, ...story }))
             : books.map((content) => ({ kind: from, content }));
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((one) => {
@@ -189,7 +191,14 @@
       themes = theirs.length ? theirs : [...entry.themes];
     }
     source = sourceOf(next);
+    asChosen = fields();
   }
+
+  /** The fields as `choose` left them, to tell whether the person has changed one since. */
+  let asChosen = "";
+  const fields = () =>
+    JSON.stringify([creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
+  askBeforeLeaving(() => source !== undefined && sent === undefined && fields() !== asChosen);
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));
@@ -457,9 +466,9 @@
 </script>
 
 <div class={["page", { done: sent }]}>
-  <a class="back" href={sent || !update ? address.library : address.libraryYours}>
-    <Icon name="back" size={18} />{sent || !update ? "Library" : "What you published"}
-  </a>
+  <Back href={sent || !update ? address.library : address.libraryYours}>
+    {sent || !update ? "Library" : "What you published"}
+  </Back>
   <h1 bind:this={top} tabindex="-1">
     {#if sent}It is on the shelf{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
       something{/if}
@@ -838,16 +847,6 @@
   .page > div:not(.find) {
     justify-self: start;
   }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: 6px;
-    min-height: 44px;
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: none;
-  }
   h1,
   p {
     margin: 0;
@@ -926,6 +925,7 @@
   .own {
     padding: 14px 4px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .mut,
   .quiet {
@@ -938,11 +938,12 @@
     width: 100%;
     height: 62px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     text-align: left;
   }
   .pick:hover {
-    background: var(--soft);
+    background: linear-gradient(90deg, #0000, var(--soft) 12% 88%, #0000);
   }
   .name {
     font: 700 18px/1.2 var(--head);

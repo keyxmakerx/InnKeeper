@@ -194,10 +194,19 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   await beside(page, "What is picked").getByRole("button", { name: "Place" }).click();
   await expect(mark(page, "New place")).toBeVisible();
   await button(page, "Done").click();
+  // Only what is in sight is drawn. The trees around the new place make room for it.
+  const allInSight = async () => {
+    const further = button(page, "Further away");
+    while (await further.isEnabled()) await further.click();
+  };
+  await allInSight();
+  const left = await things.count();
+  expect(left).toBeGreaterThan(0);
   await saved(page);
   await page.reload();
   await expect(mark(page, "New place")).toBeVisible();
-  expect(await things.count()).toBeGreaterThan(laid / 2);
+  await allInSight();
+  await expect(things).toHaveCount(left);
 });
 
 test("two places are joined in the list", async ({ page }) => {
@@ -231,6 +240,23 @@ test("whoever left is seen on the way, and the list says so", async ({ page }) =
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking-list.png` });
 });
 
+test("somebody gets a usual place from the list, and keeps it", async ({ page }) => {
+  await openMap(page, "Write a story in which somebody leaves");
+  await lookAt(page, "List");
+  await page.getByRole("button", { name: "Usual place of Marta Quill" }).click();
+  await page.getByRole("combobox", { name: "Where they go" }).selectOption("The Lantern Inn");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual.png` });
+  await button(page, "Save").click();
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual-list.png` });
+  await expectAccessible(page);
+  await saved(page);
+  await page.reload();
+  await lookAt(page, "List");
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
+});
+
 test("the list paints without a finger", async ({ page }) => {
   await openMap(page);
   await change(page);
@@ -260,11 +286,19 @@ for (const [size, viewport] of Object.entries(sizes)) {
     const problems: string[] = [];
     page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
     page.on("pageerror", (error) => problems.push(error.message));
+    const helper = button(page, "Ask Keeper");
+    const apart = async () => {
+      const [one, other] = [(await helper.boundingBox())!, (await button(page, "Closer").locator("..").boundingBox())!];
+      expect(one.x + one.width <= other.x || other.x + other.width <= one.x).toBe(true);
+    };
+    await apart();
     await seen("map");
     await mark(page, "The Lantern Inn").click();
+    await expect(helper).toHaveCount(size === "phone" ? 0 : 1);
     await seen("note");
     await page.keyboard.press("Escape");
     await lookAt(page, "List");
+    await expect(helper).toBeVisible();
     await seen("list");
     await lookAt(page, "Map");
     await button(page, "Settings of the map").click();
@@ -272,6 +306,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await page.keyboard.press("Escape");
 
     await change(page);
+    await expect(helper).toHaveCount(0);
     await seen("change");
     await button(page, "Add").click();
     await seen("add");
@@ -287,6 +322,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await seen("paint");
     await button(page, "Finished painting").click();
     await button(page, "Done").click();
+    await expect(helper).toBeVisible();
     expect(problems).toEqual([]);
   });
 }

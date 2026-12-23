@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import { openRoleplay } from "../../engine/saved";
 import { initSync } from "../../wasm/inn_wasm";
-import { beginFrom, draftsOf, copyPicture } from "./begin";
+import { beginFrom, beginOwn, copyPicture, draftsOf, openingMessage } from "./begin";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -75,4 +75,40 @@ test("a story takes a copy of its scene's picture, unless it has one by then", a
   gone.loadPicture.mockRejectedValue(new Error("gone"));
   await expect(copyPicture(gone as unknown as Store, "of-the-scene", made, waiting)).resolves.toBeUndefined();
   expect(gone.save).not.toHaveBeenCalled();
+});
+
+test("a story of one's own takes the greetings and lorebooks of who is in it", async () => {
+  const { persona, pieces, who } = await playInn();
+  const greeting = (title: string, text: string, group = false) => ({ id: crypto.randomUUID(), title, text, group, stamp: null });
+  const greeted = (id: string, openings: ReturnType<typeof greeting>[]) => {
+    const piece = pieces.get(id)!;
+    return { ...piece, voice: { ...piece.voice!, openings } };
+  };
+  const marta = greeted(who.Marta.character, [
+    greeting("At the door", "{{char}} nods at {{user}}."),
+    greeting("", "Everybody looks up.", true),
+    greeting("Blank", "  "),
+  ]);
+  const osric = greeted(who.Osric.character, []);
+
+  const alone = beginOwn(" The long night ", persona, [marta]);
+  expect(alone).toMatchObject({ name: "The long night", scene: null, newest: null, playing: persona.id });
+  expect(alone.openings.map(({ title, speaker }) => [title, speaker])).toEqual([["At the door", marta.id]]);
+  expect(alone.cast).toMatchObject([{ piece: marta.id, place: "stage" }]);
+  expect(alone.readers).toEqual([]);
+
+  const both = beginOwn("Two", persona, [marta, osric]);
+  expect(both.openings).toHaveLength(2);
+  const present = { known: [persona.id, marta.id] };
+  const first = openingMessage(both, both.openings[0]!, persona, [marta, osric], present);
+  expect(first).toMatchObject({ from: { character: marta.id }, text: "Marta Quill nods at Sam.", present, after: null });
+
+  // Everybody on stage goes into each request in full.
+  const crowd = Array.from({ length: 6 }, () => ({ ...osric, id: crypto.randomUUID() }));
+  const places = beginOwn("Many", persona, crowd).cast.map(({ place }) => place);
+  expect(places).toEqual(["stage", "stage", "stage", "stage", "nearby", "nearby"]);
+
+  expect(beginOwn("Nobody", persona, [])).toMatchObject({ cast: [], openings: [] });
+  const drafted = { ...marta, drafted_from_private: true };
+  expect(beginOwn("Drafted", persona, [drafted]).drafted_from_private).toBe(true);
 });

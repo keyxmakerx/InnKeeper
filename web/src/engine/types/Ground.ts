@@ -54,4 +54,9 @@ sown: Array<MapSown>,
 /**
  * The user's own. Nothing of them may get to an AI.
  */
-markers: Array<MapMarker>, };
+markers: Array<MapMarker>, 
+/**
+ * More would be on it than can be drawn: something painted is only a box, or a
+ * door between two rooms is missing. Nothing stored is lost.
+ */
+cut: boolean, };

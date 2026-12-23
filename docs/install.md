@@ -2,7 +2,7 @@
 
 For the person who runs the server. You need:
 
-- A Linux machine with Docker and about 1 GB of free memory.
+- A Linux machine with Docker and 2 GB of free memory.
 - A program that runs compose files, such as [Portainer](https://docs.portainer.io/start/install-ce)
   or [Dockge](https://github.com/louislam/dockge). You can also do it all
   [with commands](#with-commands).
@@ -85,23 +85,18 @@ location / {
 
 A container cannot reach `127.0.0.1` of the machine, so InnKeeper joins the
 proxy's network. Find that network's name, in Portainer under Networks. For one
-named `proxy`, add a line to `innkeeper` in the compose file, on the same level
-as `image:`
+named `proxy`, add a line in two places of the compose file. Under `networks:` of
+`innkeeper`, below `default:`
 
 ```yaml
-    networks: [default, proxy]
+      proxy:
 ```
 
-and this at the very end:
+and under the other `networks:`, near the end, also below `default:`
 
 ```yaml
-networks:
-  proxy:
-    external: true
+  proxy: { external: true }
 ```
-
-The file with the scene director has both places already. Add only the word
-`proxy` to the first, and the last two lines to the second.
 
 Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
 
@@ -211,7 +206,9 @@ the app. The difference is who calls it:
 
 | AI | Offered by you | Added by a user |
 |---|---|---|
-| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic | Works everywhere | Works everywhere, also on phones |
+| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Arli AI, Lebrel | Works everywhere | Works everywhere, also on phones |
+| Featherless, Infermatic | Their personal plans are for one person. With another plan, pick "Something else" and enter their address | Works everywhere, also on phones |
+| Hemmingway Unlocked | No, its plans are for one person | Works everywhere, also on phones |
 | A program on the server, such as Ollama | Works everywhere, also on phones | See the last row |
 | A program on the user's own computer | No | Works on that computer only, not on their phone |
 | Another machine at home, with plain http | Works everywhere, also on phones | No, browsers refuse it |
@@ -236,6 +233,26 @@ runs the model, if it has a setting for it.
 **An AI program in a container** joins a network with InnKeeper, the same way as
 a [proxy in a container](#a-proxy-in-a-container).
 
+### Maple
+
+Maple says that it runs its models on protected computers, where nobody can read
+along. It works only through a small program of its own, which locks the text before
+it leaves. InnKeeper checks neither.
+
+**To offer it to everybody,** switch the helper on: open the compose file, find the
+note about Maple's helper, and take the `# ` away from the lines that it names.
+Start the stack, and add "Maple" in `/admin` under AI services with your key. The
+key does not belong in the compose file. What people write is readable inside the
+helper for a moment, as with every AI that you offer. Maple's terms allow serving
+others only through its paid API, under conditions
+([section 5.4](https://maple.ai/terms)).
+
+**For a key of your own,** run
+[Maple's program](https://maple.ai/docs/proxy) on the computer you play on, not on
+the server, or the server's owner could read along. Enter the key in InnKeeper and
+leave it out of Maple's program: otherwise every website you visit could write with
+your account. This does not work on a phone.
+
 ### The scene director
 
 A small AI that only chooses, for example who speaks next. It is optional and
@@ -248,9 +265,13 @@ To switch it on, open the stack and put all of
 It is the same file with the scene director beside it, so your data and your
 environment variables stay. **What you changed in the file itself does not.** Carry
 those lines over, such as your proxy's network and above all
-`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How to use a graphics chip, and what to do
-without internet access, stands in the file. Then start the stack, and press "Look
-for it" in `/admin` under AI services.
+`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How
+to use a graphics chip, and what to do without internet access, stands in the file.
+
+It uses four processor threads. If your machine has fewer, set
+`INNKEEPER_DIRECTOR_CPUS` to the number it has, or Docker refuses to start the
+director. Then start the stack, and press "Look for it" in `/admin` under AI
+services.
 
 ## Back up
 
@@ -273,6 +294,10 @@ to the server sees: who has an account, with the email address, when and how muc
 each person stores, and the keys of the AI services you offer. A new password does
 not protect older backups: they still open with the old one. A deleted chat stays
 in older backups until they are deleted too.
+
+How much one person used the AI is in no backup. Backups made by a version from
+before 23 December 2026 do have it, by day, so delete them when you no longer need
+them.
 
 If you lose the restore code, make a new one. It counts for the backups made from
 then on.
@@ -400,5 +425,28 @@ The container's log says what went wrong. It never holds anything people write.
 | Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
 | `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
+| It starts again by itself while many people are busy | It reached its limit of 1.5 GB of memory. Give it more with `INNKEEPER_MEMORY`, such as `3g` |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
 | "The server secret and the database do not belong together" | The storage named `secret` or the one named `data` comes from another installation. Bring back a backup, or the secret that was saved with this database |
+
+## Licence
+
+InnKeeper is under the GNU Affero General Public License, version 3 only. The
+image has its text in `/usr/share/doc/innkeeper/LICENSE`, and beside it, in
+`licences.txt`, the licences of everything built into it.
+
+Running InnKeeper as it is asks nothing of you: the pages already link to its
+source code. If you change it and let others use it, the link must lead to the
+source of your version. Build your image with that address:
+
+```
+docker build --build-arg INNKEEPER_SOURCE=https://code.example/my-innkeeper .
+```
+
+Two optional parts are separate programs with licences of their own. Neither is in
+InnKeeper's image, and each is downloaded only if you switch it on:
+
+- The scene director runs llama.cpp (MIT) with the model d1-2B by Liquid AI. The
+  model's licence, the LFM Open License 1.0, is not open source. A company that
+  earns 10 million dollars or more a year may not use it commercially.
+- Maple's helper, Maple Proxy, is under the MIT licence.

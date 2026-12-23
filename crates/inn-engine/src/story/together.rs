@@ -169,10 +169,12 @@ pub fn met_in(roleplay: &SavedRoleplay, messages: &[SavedMessage], behind: &Behi
             met.push(id);
         }
     };
+    let apart = roleplay.elsewhere.iter().flat_map(|group| &group.people);
     let stage = roleplay.cast.iter();
     let stage = stage.filter(|member| member.place == Presence::Stage);
     stage
         .map(|member| member.piece)
+        .chain(apart.copied())
         .filter(|id| !behind.hides(*id))
         .for_each(&mut add);
     for message in &messages[behind.kept(messages)..] {
@@ -263,6 +265,8 @@ fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
             reader,
             locked: _,
             place: _,
+            // No AI of theirs writes for anybody.
+            shows: _,
         } = section;
         let is_open = *reader == Reader::Everyone && !text.expose().trim().is_empty();
         is_open.then(|| TogetherSection {
@@ -309,9 +313,12 @@ pub fn shared_story(
         cast,
         groups: _,
         books: _,
+        lore_fits: _,
         adjusted: _,
         personas: _,
         playing,
+        elsewhere,
+        may_split,
         narrator,
         narrator_voice: _,
         outside_voice: _,
@@ -324,6 +331,7 @@ pub fn shared_story(
         nudges: _,
         ledger,
         memory: _,
+        tidying: _,
         stamps,
         instructions: _,
         closing: _,
@@ -340,12 +348,25 @@ pub fn shared_story(
         true => open_starts(&messages[..before], ledger),
         false => Vec::new(),
     };
-    let on_stage = cast.iter().filter(|one| one.place == Presence::Stage);
+    let is_apart = |id: Uuid| elsewhere.iter().any(|group| group.people.contains(&id));
+    let on_stage = cast
+        .iter()
+        .filter(|one| one.place == Presence::Stage && !is_apart(one.piece));
     let mut stage: Vec<Uuid> = Vec::new();
     for id in on_stage.map(|one| one.piece).chain([*playing]) {
         let id = ids.of(id).filter(|id| !stage.contains(id));
         stage.extend(id);
     }
+    let is_person = |id: &&Uuid| roleplay.personas.iter().any(|one| one.id == **id);
+    let elsewhere = elsewhere.iter().filter_map(|group| {
+        let met: Vec<&Uuid> = group
+            .people
+            .iter()
+            .filter(|id| ids.of(**id).is_some())
+            .collect();
+        let has_person = met.iter().any(is_person);
+        has_person.then(|| met.into_iter().filter_map(|id| ids.of(*id)).collect())
+    });
     Ok(TogetherStory {
         name: seen(name),
         summary: seen(summary),
@@ -359,6 +380,8 @@ pub fn shared_story(
         ledger: has_ledger,
         starts: ids.open_changes(starts),
         stage,
+        elsewhere: elsewhere.collect(),
+        may_split: *may_split,
     })
 }
 
@@ -619,6 +642,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
             reader,
             locked: _,
             place: _,
+            // No AI of theirs writes for anybody.
+            shows: _,
         } = section;
         Some(PlayerSection {
             title: seen(title),
@@ -668,6 +693,7 @@ fn section(piece: Uuid, at: usize, title: &Private<String>, text: &Private<Strin
         reader: Reader::Everyone,
         locked: false,
         place: None,
+        shows: None,
     }
 }
 
@@ -743,6 +769,8 @@ pub fn take_message(
         text,
         out_of_character,
         picture,
+        // For [`take_going`].
+        going: _,
     } = given;
     let mut message = saved(arrived, Speaker::Persona(persona), text, *picture);
     message.name = name.clone();
@@ -750,6 +778,56 @@ pub fn take_message(
     message.out_of_character = out_of_character.map(aside);
     message.check()?;
     Ok(message)
+}
+
+/// Who goes where, by the host's ids.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Went {
+    #[ts(as = "String")]
+    pub place: Private<String>,
+    /// The player's persona and those who come along, all of one group. For
+    /// [`super::split`], and for `present` of the message.
+    pub people: Vec<Uuid>,
+}
+
+crate::private_debug!(Went);
+
+/// What the "Go there" of a player's message does. `persona` is what the host's
+/// records say about this player, and `known` holds the places that this persona may
+/// know, by their ids on the player's map.
+///
+/// None if anything of it does not fit. Then the message stays where the group was,
+/// and nothing says why. Any typed name works, also that of a place that the persona
+/// does not know, because a refusal would tell that it is there.
+pub fn take_going(
+    going: &Going,
+    persona: Uuid,
+    roleplay: &SavedRoleplay,
+    known: &HashMap<Uuid, Private<String>>,
+    ids: &Ids,
+) -> Option<Went> {
+    let place = match &going.to {
+        Destination::Place(id) => known.get(id)?.clone(),
+        // It comes to stand in the time and place that every AI reads.
+        Destination::Named(name) => match crate::players::plain_name(name.expose()) {
+            name if seen(&name.clone().into()).expose().trim().is_empty() => return None,
+            name => name.into(),
+        },
+    };
+    let group = super::apart::group_of(roleplay, persona)?;
+    let people = if roleplay.may_split {
+        let with = |new: &Uuid| {
+            let mut group = group.iter();
+            group.find(|id| ids.of(**id) == Some(*new)).copied()
+        };
+        let with: Option<Vec<Uuid>> = going.with.iter().map(with).collect();
+        let with = with?.into_iter().filter(|id| *id != persona);
+        std::iter::once(persona).chain(with).collect()
+    } else {
+        group
+    };
+    Some(Went { place, people })
 }
 
 fn aside(reader: TogetherReader) -> OutOfCharacter {
@@ -841,6 +919,12 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         kind: PersonaKind::Persona,
     }];
     let mut members = Vec::new();
+    // The player's own group goes on stage.
+    let mut groups: Vec<&Vec<Uuid>> = std::iter::once(&story.stage)
+        .chain(&story.elsewhere)
+        .collect();
+    let own_group = groups.iter().position(|group| group.contains(playing));
+    let stage = groups.remove(own_group.unwrap_or_default());
     for one in cast.iter().filter(|one| one.id != *playing) {
         one.check(story.explicit)?;
         let TogetherCast {
@@ -873,7 +957,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         }
         members.push(RoleplayMember {
             piece: *id,
-            place: match story.stage.contains(id) {
+            place: match stage.contains(id) {
                 true => Presence::Stage,
                 false => Presence::Away,
             },
@@ -896,6 +980,8 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         ledger,
         starts,
         stage: _,
+        elsewhere: _,
+        may_split,
     } = story;
     let mut all: Vec<Section> = sections
         .iter()
@@ -917,9 +1003,21 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         cast: members,
         groups: Vec::new(),
         books: Vec::new(),
+        lore_fits: true,
         adjusted: Vec::new(),
         personas,
         playing: *playing,
+        elsewhere: groups
+            .into_iter()
+            .enumerate()
+            .filter(|(_, people)| !people.is_empty())
+            .map(|(at, people)| Elsewhere {
+                // Behind the numbers of the sections.
+                id: numbered(*id, STORY_LIMITS.sections as usize + 1 + at),
+                people: people.clone(),
+            })
+            .collect(),
+        may_split: *may_split,
         narrator: Narrator {
             style: match narrator {
                 true => NarratorStyle::BesideCast {
@@ -951,6 +1049,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
             ..LedgerSettings::default()
         },
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
         stamps: match stamps {
             true => Stamps::Shown,
             false => Stamps::Off,

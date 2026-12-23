@@ -158,6 +158,7 @@ mod tests {
             text: "Only for me.".to_owned().into(),
             reader: Reader::Nobody,
             place: None,
+            shows: None,
             locked: false,
         });
         let made = prepare(

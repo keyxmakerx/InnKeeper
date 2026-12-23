@@ -8,18 +8,20 @@ import { full, piece } from "./testing";
 
 const story = (text: string) => {
   const character = piece(1, "Wren");
-  character.sections = [{ title: "Past", text, reader: "everyone", place: null }];
+  character.sections = [{ title: "Past", text, reader: "everyone", place: null, shows: null }];
   return partsOf({ body: { character }, kinds: [], books: [] });
 };
 
 const open = (content: object) => ({ state: "open", content });
-const store = (personas: string[], messages: object[]) =>
+const store = (personas: string[], messages: object[], own: object[] = []) =>
   ({
     list: async (collection: string) =>
       collection === "persona"
         ? personas.map((name) => open({ name }))
         : collection === "chat"
           ? [{ id: "chat", ...open({}) }]
+          : collection === "own"
+            ? own.map(open)
           : messages.map((one) => open({ from: "narrator", name: "", opening: null, ...one })),
   }) as unknown as Pick<Data, "list">;
 
@@ -116,6 +118,16 @@ test("a name is found wherever someone can write, and the button is there only w
   expect(looked).toBeGreaterThan(40);
 });
 
+test("the name that a persona has in one story only is found too", async () => {
+  const own = [
+    { what: "persona", now: { piece: { name: "Zorble" } } },
+    { what: "character", now: { piece: { name: "Wren" } } },
+    { what: "persona", now: { same_as: "x" } },
+  ];
+  const mine = await readMine(store(["Robin"], [], own));
+  expect([...mine.names]).toEqual(["Robin", "Zorble"]);
+});
+
 test("it is said if something could not be searched", async () => {
   const missed = async (collection: string) => {
     const whole = store(["Robin"], [{ text: "Hello." }]);
@@ -123,7 +135,7 @@ test("it is said if something could not be searched", async () => {
       name === collection ? [{ id: "x", state: "damaged" }] : whole.list(name as "chat");
     return (await readMine({ list } as unknown as Pick<Data, "list">)).missed;
   };
-  for (const one of ["persona", "chat", "message"]) expect(await missed(one)).toBe(true);
+  for (const one of ["persona", "chat", "own", "message"]) expect(await missed(one)).toBe(true);
   expect(await missed("none")).toBe(false);
 });
 

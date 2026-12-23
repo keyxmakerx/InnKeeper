@@ -76,6 +76,10 @@
     onkeep?: (place: MapPlace) => void;
     /** Opens what is written about a place. */
     onwrite?: (place: MapPlace) => void;
+    /** By person, the name of their usual place. In the list only. */
+    homes?: Readonly<Record<string, string>>;
+    /** Chooses the usual place of somebody. */
+    onhome?: (person: MapPerson) => void;
     /** Three dimensions were asked for, and this browser has none. The drawn map shows instead. */
     onflat?: () => void;
   };
@@ -84,7 +88,7 @@
     places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
     editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
-    open = $bindable(), ongo, onkeep, onwrite, onflat,
+    open = $bindable(), ongo, onkeep, onwrite, homes = {}, onhome, onflat,
   }: Props = $props();
 
   /** Pixels for one step. Marks keep their size, only the room between them grows. */
@@ -613,20 +617,27 @@
     ...pins.map((one) => ({ id: one.id, floor: one.floor, name: one.note ? `Your mark: ${one.note}` : "Your mark" })),
   ]);
   const isPast = (one: MapPerson) => one.seen !== undefined || one.said;
+  const usually = (one: MapPerson) => (list && homes[one.id] ? `. Usually at ${homes[one.id]}` : "");
   const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen === undefined ? "Here now" : one.seen ? `Last seen here, ${one.seen}` : "Last seen here");
 </script>
+
+{#snippet usual(one: MapPerson)}
+  {#if list && onhome && !one.self}<div class="usual"><Button small icon="house" onclick={() => onhome(one)}>Usual place<span class="unseen"> of {one.name}</span></Button></div>{/if}
+{/snippet}
 
 {#snippet who(place: MapPlace)}
   {#each at(place.id) as one (one.id)}
     <li class={{ past: isPast(one), revealed: one.revealed }}>
       <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-      <span><b>{one.name}</b>{say(one)}</span>
+      <span><b>{one.name}</b>{say(one)}{usually(one)}</span>
+      {@render usual(one)}
     </li>
   {/each}
   {#each coming(place.id) as one (one.id)}
     <li class={{ revealed: one.revealed }}>
       <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-      <span><b>{one.name}</b>On the way here{one.revealed ? ". Your character doesn’t know" : ""}</span>
+      <span><b>{one.name}</b>On the way here{one.revealed ? ". Your character doesn’t know" : ""}{usually(one)}</span>
+      {@render usual(one)}
     </li>
   {/each}
 {/snippet}
@@ -679,7 +690,8 @@
           {#each away as one (one.id)}
             <li class={{ past: isPast(one), revealed: one.revealed }}>
               <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-              <span><b>{one.name}</b>{one.somewhere ? "Somewhere you don’t know" : "On the way out of here"}</span>
+              <span><b>{one.name}</b>{one.somewhere ? "Somewhere you don’t know" : "On the way out of here"}{usually(one)}</span>
+              {@render usual(one)}
             </li>
           {/each}
         </ul>
@@ -786,8 +798,8 @@
       {#each stuck as one (one.id)}
         {const { x, y } = $derived(px(one))}
         {#if editing}
-          <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}><Icon name={one.icon} size={16} /></button>
-        {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px"><Icon name={one.icon} size={16} /></span>{/if}
+          <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}>{#if one.src}<img src={one.src} alt="" />{:else}<Icon name={one.icon} size={16} />{/if}</button>
+        {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px">{#if one.src}<img src={one.src} alt="" />{:else}<Icon name={one.icon} size={16} />{/if}</span>{/if}
       {/each}
       {#each marks as place (place.id)}
         {const spot = $derived(spots.get(place.id)!)}
@@ -894,6 +906,10 @@
   }
   .view:active {
     cursor: grabbing;
+  }
+  /* The note stands in that corner. */
+  .view:has(+ .note) {
+    --free-right: 0px;
   }
   /* The map has no frame. It fades out where the page begins. */
   .earth {
@@ -1147,6 +1163,17 @@
   .pin > :global(svg) {
     rotate: 45deg;
   }
+  .pin:has(img) {
+    width: 44px;
+    height: 44px;
+    background: var(--pin, var(--panel));
+  }
+  .pin img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    rotate: 45deg;
+  }
   .grip {
     position: absolute;
     width: 44px;
@@ -1248,12 +1275,12 @@
   .lost {
     position: absolute;
     bottom: 12px;
-    left: 12px;
+    left: calc(12px + var(--free-left, 0px));
     z-index: 3000;
     display: flex;
     align-items: center;
     gap: 9px;
-    max-width: calc(100% - 90px);
+    max-width: calc(100% - 90px - var(--free-right, 0px) - var(--free-left, 0px));
     margin: 0;
     padding: 5px 13px 5px 7px;
     border-radius: 14px;
@@ -1347,9 +1374,10 @@
     outline-offset: 1px;
     filter: grayscale(0.85) brightness(0.85);
   }
+  /* A page that has something of its own in a corner says how much room it takes. */
   .zoom {
     position: absolute;
-    right: 12px;
+    right: calc(12px + var(--free-right, 0px));
     bottom: 12px;
     display: flex;
     z-index: 3000;
@@ -1382,7 +1410,7 @@
   .note {
     flex: none;
     width: 340px;
-    margin: 8px 12px 12px 0;
+    margin: 8px 12px calc(12px + var(--free-below, 0px)) 0;
     padding: 14px 18px 22px;
     overflow-y: auto;
     border-radius: 14px;
@@ -1446,6 +1474,10 @@
     color: var(--ink);
     font-size: 16px;
   }
+  .usual {
+    margin-left: auto;
+    flex: none;
+  }
   .do {
     display: flex;
     flex-wrap: wrap;
@@ -1480,7 +1512,7 @@
     align-items: start;
     gap: 14px;
     height: 100%;
-    padding: 18px;
+    padding: 18px 18px calc(18px + var(--free-below, 0px));
     overflow-y: auto;
     align-content: start;
   }
@@ -1519,7 +1551,7 @@
       min-height: 44px;
     }
     .list {
-      padding: 12px;
+      padding: 12px 12px calc(12px + var(--free-below, 0px));
     }
   }
 </style>

@@ -23,7 +23,7 @@ async function begin(data: Data): Promise<string> {
 }
 
 async function openPage(data: Data, id: string) {
-  const page = new StoryPage(data, id);
+  const page = new StoryPage(data, id, () => undefined);
   await page.open();
   expect(page.state).toBe("open");
   return page;
@@ -206,6 +206,37 @@ test("an AI service may read once allowed, and no longer when another tab forbid
   page.close();
 });
 
+test("in a shared story everybody has to agree, and nobody is allowed past them", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const [mine, other] = [{ own: crypto.randomUUID() }, { own: crypto.randomUUID() }];
+  await data.save({ id, collection: "chat", content: { ...(await stored(data, id)), readers: [mine] } });
+  const shown = { id: "one", name: "Attic", local: false };
+  const person = (services: object[]) => ({ player: crypto.randomUUID(), gone: false, agreed: { services, explicit: false } });
+  const book = { role: "host", chat: id, described: [{ service: mine, ...shown }], wanted: [], people: [person([shown])] };
+  const mark = await data.save({ collection: "together", parent: null, content: book });
+  let name = "Attic";
+  const page = new StoryPage(data, id, () => ({ name, local: false }));
+  await page.open();
+  expect([page.isShared, page.allows(mine)]).toEqual([true, true]);
+
+  page.allow(other);
+  await vi.waitFor(async () => expect(await stored(data, mark)).toMatchObject({ wanted: [other] }));
+  expect(page.allows(other)).toBe(false);
+  await page.flush();
+  expect(await stored(data, id)).toMatchObject({ readers: [mine] });
+
+  // Under another name it is another service.
+  name = "Cellar";
+  await page.lookAgain();
+  expect(page.allows(mine)).toBe(false);
+  name = "Attic";
+  await data.save({ id: mark, collection: "together", parent: null, content: { ...book, people: [person([shown]), person([])] } });
+  await page.lookAgain();
+  expect(page.allows(mine)).toBe(false);
+  page.close();
+});
+
 test("a section hidden in another tab stays hidden, and Undo does not open it", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);
@@ -259,9 +290,10 @@ test("two devices that change the same piece both keep their version", async () 
   await one.sync();
   await two.sync();
   await vi.waitFor(() => expect(there.conflicts).toHaveLength(1));
-  await there.settle(there.conflicts[0]!, "theirs");
+  // As the page for what was changed in two places does it, in another tab.
+  await two.pick(marta, "theirs");
+  await vi.waitFor(() => expect(there.piece(marta)?.name).toBe("From here"));
   expect(there.conflicts).toEqual([]);
-  expect(there.piece(marta)?.name).toBe("From here");
   const names = (await two.list<{ name: string }>("character")).map(
     (item) => item.state === "open" && item.content.name,
   );
@@ -325,12 +357,12 @@ test("locking takes the story off the page, and leaving saves the last words", a
 test("a new device opens a story that it does not have yet", async () => {
   const [one, two] = await twoDevices();
   const id = await begin(one);
-  const early = new StoryPage(two, id);
+  const early = new StoryPage(two, id, () => undefined);
   await early.open();
   expect(early.state).toBe("gone");
   const cut = await Device.open(people.at(-1)!);
   cut.network = () => Promise.reject(new TypeError("offline"));
-  const offline = new StoryPage(cut.data, id);
+  const offline = new StoryPage(cut.data, id, () => undefined);
   await offline.open();
   expect(offline.state).toBe("absent");
   offline.close();

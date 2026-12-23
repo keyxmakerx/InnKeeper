@@ -10,7 +10,7 @@
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
-  import { PRESETS } from "./kinds";
+  import { isMapleHelper, MAPLE_GUIDE, PRESETS } from "./kinds";
 
   type Props = {
     /** The one to change. Without it, this adds one. */
@@ -73,6 +73,12 @@
         bind:value={preset}
         onchange={fill}
       />
+      {#if preset === "maple"}
+        <Notice>
+          The helper has to be switched on first.
+          <a href={MAPLE_GUIDE} target="_blank" rel="noreferrer">How to switch it on</a>
+        </Notice>
+      {/if}
     {/if}
     <TextField
       label="Name"
@@ -87,7 +93,9 @@
       type="url"
       hint={preset === "nearby" && !service
         ? "For Ollama on the same machine: http://host.docker.internal:11434/v1. On another one, use its address, such as http://192.168.1.20:11434/v1. Either way, set the program to accept connections from other computers."
-        : "The part before /chat/completions, /v1/messages or /models."}
+        : isMapleHelper(address)
+          ? "Leave this as it is. At another address, people would be told that you run the models."
+          : "The part before /chat/completions, /v1/messages or /models."}
       autocomplete="off"
       required
       bind:value={address}

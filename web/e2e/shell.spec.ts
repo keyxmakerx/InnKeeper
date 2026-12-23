@@ -32,6 +32,81 @@ test("each screen has an address that the server never sees", async ({ page }) =
   expect(asked.filter((url) => url.includes("story"))).toEqual([]);
 });
 
+test("a form with something typed asks before it is left", async ({ page }) => {
+  await join(page);
+  await page.goto("/#/services");
+  await button(page, "Add a service").click();
+  // A pick is not typing.
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await link(page, "Settings").click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  await page.goBack();
+
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  const typed = page.getByLabel("Address");
+  await typed.fill("http://127.0.0.1:9/v1");
+  const asks = page.getByRole("dialog", { name: "Leave this page?" });
+  await link(page, "Stories").click();
+  await expect(asks).toBeVisible();
+  await expect(page).toHaveURL(/#\/services$/);
+  await expectAccessible(page);
+  await button(page, "Stay here").click();
+  await expect(asks).toBeHidden();
+  await expect(typed).toHaveValue("http://127.0.0.1:9/v1");
+
+  // The browser's own back button, and Escape for staying.
+  await page.goBack();
+  await expect(asks).toBeVisible();
+  await expect(page).toHaveURL(/#\/services$/);
+  await page.keyboard.press("Escape");
+  await expect(typed).toHaveValue("http://127.0.0.1:9/v1");
+  await expect(heading(page, "AI services")).toBeVisible();
+
+  await page.goBack();
+  await button(page, "Leave").click();
+  await expect(heading(page, "Your stories")).toBeVisible();
+  // Forward is the form's page still, as after any step back, and empty.
+  await page.goForward();
+  await expect(heading(page, "AI services")).toBeVisible();
+  await expect(typed).toBeHidden();
+
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  await link(page, "Stories").click();
+  await button(page, "Leave").click();
+  await expect(heading(page, "Your stories")).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "AI services")).toBeVisible();
+  await expect(asks).toBeHidden();
+
+  // An invitation to a story takes the page whatever is typed: by then it is out of the address.
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  await page.goto("/#join=abc");
+  await expect(page).toHaveTitle("Invited to play · InnKeeper");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(asks).toBeHidden();
+  await expect(typed).toBeHidden();
+  await link(page, "Settings").click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  await page.goto("/#/services");
+
+  // Closing the tab or loading the page again is asked about by the browser itself.
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  const kinds: string[] = [];
+  page.on("dialog", (dialog) => {
+    kinds.push(dialog.type());
+    void dialog.accept();
+  });
+  await page.reload();
+  expect(kinds).toEqual(["beforeunload"]);
+});
+
 test("unlocking leads back to the same screen, signing out to the start", async ({ page }) => {
   const { email } = await join(page);
   await leave(page, "Lock");
@@ -198,4 +273,32 @@ test("signing out asks when unsent changes cannot be counted", async ({ page }) 
   ).toBeVisible();
   await button(page, "Stay signed in").click();
   await expect(heading(page, "Settings")).toBeVisible();
+});
+
+test("the start page names the AI services that are there, and an example is copied once", async ({ page }) => {
+  let models: object[] = [];
+  await page.route("/api/relay/models", (route) => route.fulfill({ json: models }));
+  await join(page);
+  const services = page.getByRole("region", { name: "Who writes the replies" });
+  await expect(services).toContainText("There is none here yet.");
+  const model = { id: "m1", reader: "r1", local: true, name: "House model", context_tokens: null, explicit_allowed: true };
+  const accepts = { settings: [], tools: true, tools_note: null };
+  models = [
+    { ...model, accepts, purpose: "chat", service_name: "Home server" },
+    { ...model, accepts, id: "m2", purpose: "pictures", service_name: "Easel" },
+  ];
+  await page.reload();
+  await expect(services).toContainText("This server offers Home server.");
+  await expect(services).toContainText("You can add one of your own.");
+  await expect(services).not.toContainText("Easel");
+  if (process.env.PICTURES) await services.screenshot({ path: `${process.env.PICTURES}/start.png` });
+
+  const open = async () => {
+    await page.getByRole("button", { name: /Dead Air at Station Nine/ }).click();
+    await expect(page).toHaveURL(/#\/begin\//);
+    return page.url();
+  };
+  const first = await open();
+  await page.goBack();
+  expect(await open()).toBe(first);
 });

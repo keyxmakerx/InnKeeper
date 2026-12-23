@@ -27,7 +27,11 @@ char?: string | null,
  */
 spot?: Spot | null, 
 /**
- * Used whatever `usage` says: an event that is running, or a piece that the
- * "when it fits" request chose.
+ * Used whatever `usage` says: an event that is running.
  */
-now: boolean, };
+now: boolean, 
+/**
+ * It fits the scene, so it comes in although nothing calls for it, if there is
+ * room. The lowest number fits best.
+ */
+fits?: number | null, };

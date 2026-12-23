@@ -111,8 +111,10 @@ pub struct MapLooks {
     pub size: Option<u16>,
     pub tall: Option<u16>,
     pub turn: Option<u16>,
-    /// Of a marker.
+    /// Of a marker. It takes the place of `own`.
     pub sign: Option<String>,
+    /// Of a marker too: something that the user made, in place of its sign.
+    pub own: Option<Uuid>,
     pub note: Option<String>,
 }
 
@@ -423,10 +425,11 @@ impl Desk {
                 .iter()
                 .filter_map(|shape| Some((shape.id, shape.belongs.as_ref()?)));
             let rooms: Vec<_> = rooms.collect();
+            let things: HashSet<Uuid> = ground.things.iter().map(|thing| thing.id).collect();
             for (at, (one, from)) in rooms.iter().enumerate() {
                 for (other, to) in &rooms[at + 1..] {
                     let id = door_between(*one, *other);
-                    if ground.things.iter().any(|thing| thing.id == id) {
+                    if things.contains(&id) {
                         desk.doors.push((id, (*from).clone(), (*to).clone()));
                     }
                 }
@@ -1571,6 +1574,9 @@ impl Desk {
             MapItem::Marker(id) => {
                 let marker = found(&mut map.markers, |one| one.id == *id)?;
                 set(&mut marker.sign, &looks.sign);
+                if looks.sign.is_some() || looks.own.is_some() {
+                    marker.own = looks.own;
+                }
                 set(&mut marker.colour, &looks.colour);
                 set(&mut marker.note, &looks.note);
             }

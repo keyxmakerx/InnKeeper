@@ -14,6 +14,24 @@ part on one page at http://localhost:5176.
   `darkroom`, not only `color-scheme`.
 - Where a picture will be and there is none, the class `unlit` draws a dark room
   with one lamp lit. A flat block of wine reads as something that failed to load.
+- Edges are soft. Corners take `--r` (`--r-tag` for a word on a colour, `--r-big`
+  for a panel), a surface rests on `--low` or `--high` instead of in a frame, and
+  a dividing line fades at its ends: `border-image: var(--rule) 1`, or
+  `--rule-down` for an upright one. A button that is not the main one is filled
+  with `--knob`. Only what is typed or ticked in keeps an `--edge`.
+- A picture never ends in a cut: `melts` on the box around it fades its bottom
+  into the page, over `--melt`. Text stands on a solid colour or on the picture's
+  own shade, never on the part that fades.
+- A portrait wears `framed`: a thin, half see-through line in that character's
+  colour, all the way around. `--rim-of` and `--rim-wide` make it stronger, for
+  whoever speaks. No glow around it beyond the faint one behind the speaker.
+- What appears on a page wears `comes`, and a list of cards `comes-each`, so that
+  they settle one after another. `--quick` is for what is under a finger and
+  `--calm` for what comes and goes, both with `--ease`. What has to fade or fold
+  before it leaves uses `unfold` or `dissolve` from `motion.ts`.
+- Nothing lifts under the pointer, nothing moves for ever beside text that is
+  read, and nobody waits for a movement before they can type or tap. All of it
+  stands still for people whose device asks for less motion.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -47,7 +65,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
@@ -84,7 +102,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 |---|---|
 | `Said` | On the stage: one moment, with steps to earlier and later ones |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, and a quiet line that nobody says |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it |
@@ -93,7 +111,8 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |
 | `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes. With `onoutfit` it can put on the `outfits` of a page and save what is worn under a name |
 | `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
-| `LedgerNews` | After a round: what the Ledger took from it. Opens it |
+| `LedgerNews` | After a round: what the Ledger took from it. Opens it. With the Scribe's changes among its `news`, give it `label="Written down"` and open a `Dialog` with `WrittenDown` instead |
+| `WrittenDown` | What the Ledger and the Scribe wrote down by themselves, each with Undo. One `Written` (`written.ts`) for each change |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
@@ -120,10 +139,13 @@ gallery, or `/?screens#memory` for one of them.
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |
 | `StorySoFar`, `MemoryNews`, `WriteMemory` | The summaries along a line, what the AI wrote down lately, and a memory in your own words |
+| `WrittenHistory` | On the memory page, in a `Fold`: every change of the Scribe by date, 50 at a time |
+| `NotSure` | On the memory page, closed: what the Scribe would do but left alone. Keep it on the page when it is empty |
 | `Differing` | A text with what changed in it marked |
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
 | `AsksYou` | A character spoke to another one of yours |
+| `SourceLink` | Where the source code is. The licence asks for it: on the pages before signing in, in Settings and in the admin pages |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
 
 **The map, and playing together**

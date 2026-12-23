@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import type { Piece } from "../../protocol/Piece";
   import type { ServiceRef } from "../../protocol/ServiceRef";
 
   /** What the picture is of. */
@@ -9,8 +10,15 @@
     shape: "arch" | "wide";
     /** The picture it has now. */
     now?: string;
-    /** Has an AI that writes describe it. Throws `NotAdjusted` with the reason. */
-    describe: (signal: AbortSignal) => Promise<string>;
+    /** Has an AI that writes describe it. Throws `NotAdjusted` with the reason.
+     * Leave it out while no AI may do that. */
+    describe?: (signal: AbortSignal) => Promise<string>;
+    /** Whose names a picture service should not learn by accident. */
+    people: readonly Piece[];
+    /** What the AI that describes it reads, if that is more than what everyone may read. */
+    reads?: string;
+    /** Asks what a picture of the user's own shows, for people who cannot see it. */
+    asksWhatItShows?: boolean;
   }
 </script>
 
@@ -24,11 +32,15 @@
   import { NotAdjusted } from "../../ui/readers";
   import Select from "../../ui/Select.svelte";
   import TextArea from "../../ui/TextArea.svelte";
+  import TextField from "../../ui/TextField.svelte";
   import { sessionEnded } from "../account";
-  import { AiError, explain, isLocal, makePicture, pictureWords, type Readers, sameService } from "../ai";
+  import { AiError, explain, makePicture, pictureWords, type Readers, sameService, staysHere } from "../ai";
   import type { Choice, Models } from "../ai/mine.svelte";
+  import { toast } from "../../ui/toasts.svelte";
+  import { ASKED } from "../together/words";
   import { address } from "../shell/address";
   import { NotAPicture, redraw } from "./pictures.svelte";
+  import { namingOf } from "./story/values";
 
   type Props = {
     subject: Subject;
@@ -37,17 +49,26 @@
     readers: Readers;
     /** Whether these are kept with a story, or only while a page is open. */
     inStory: boolean;
-    /** Adds one, once the user has agreed. `readers` has it right after. */
-    onallow: (service: ServiceRef) => void;
-    /** Saves the picture that was picked. Rejects if it could not. */
-    onkeep: (picture: Uint8Array) => Promise<void>;
+    /** Adds one, once the user has agreed. `readers` has it after that. */
+    onallow: (service: ServiceRef) => unknown;
+    /** Saves the picture that was picked, and the words that say what is on it.
+     * Rejects if it could not. */
+    onkeep: (picture: Uint8Array, words: string) => Promise<void>;
     onclose: () => void;
+    /** Others are in the story too. Then `onallow` only asks them. */
+    isShared?: boolean;
+    /** Looks again who may read, right before something goes out. */
+    onlook?: () => Promise<void>;
+    /** In place of `makePicture`, such as one that looks again who may read. */
+    make?: typeof makePicture;
     /** Which AI writes the description, and a way to change it. */
-    writes: Snippet;
+    writes?: Snippet;
   };
 
-  let { subject, models, readers, inStory, onallow, onkeep, onclose, writes }: Props = $props();
+  let { subject, models, readers, inStory, onallow, onkeep, onclose, isShared = false, onlook, make = makePicture, writes }: Props = $props();
 
+  const NO_PICTURE = "This file is not a picture that your browser can open.";
+  let gone = false;
   let open = $state(true);
   let text = $state("");
   /** The user's own words, while there are others in their place. */
@@ -58,19 +79,22 @@
   const key = (one: Choice) => JSON.stringify([one.ref.service, one.ref.model]);
   const painter = $derived(models.painters.find((one) => key(one) === picked) ?? models.painters[0]);
   const local = $derived(
-    !!painter && "own" in painter.target && isLocal(painter.target.own.base_url),
+    !!painter && "own" in painter.target && staysHere(painter.target.own),
   );
   const known = $derived(!!painter && readers.some((one) => sameService(one, painter.ref.service)));
+
+  /** A name can be a flower too, so this stops nothing. */
+  const naming = $derived(namingOf(text, subject.people));
 
   // Writing the description
 
   let writing = $state.raw<AbortController>();
-  async function describe() {
+  async function describe(ask: NonNullable<Subject["describe"]>) {
     const stop = new AbortController();
     writing = stop;
     problem = "";
     try {
-      const described = await subject.describe(stop.signal);
+      const described = await ask(stop.signal);
       if (text.trim()) before = text;
       text = described;
     } catch (error) {
@@ -83,7 +107,15 @@
 
   // Making the picture
 
-  const files = new Map<string, Uint8Array>();
+  interface Made {
+    bytes: Uint8Array;
+    /** What the AI was told. */
+    words: string;
+    own: boolean;
+  }
+  const files = new Map<string, Made>();
+  /** What the user says is on each picture of their own. */
+  const ownWords = $state<Record<string, string>>({});
   let made = $state.raw<string[]>([]);
   let shown = $state<string>();
   let painting = $state.raw<AbortController>();
@@ -91,7 +123,16 @@
   /** The program of the user's writes down what it is asked for. */
   let keepsRecord = $state(false);
 
+  function add(one: Made) {
+    const src = URL.createObjectURL(new Blob([one.bytes as Uint8Array<ArrayBuffer>]));
+    files.set(src, one);
+    made = [...made, src];
+    shown = src;
+  }
+  const isOwn = $derived(shown !== undefined && files.get(shown)!.own);
+
   onDestroy(() => {
+    gone = true;
     writing?.abort();
     painting?.abort();
     for (const src of files.keys()) URL.revokeObjectURL(src);
@@ -106,22 +147,24 @@
       problem = "Write what the picture shows first.";
       return;
     }
-    // The button said so.
-    if (!known) onallow(painter.ref.service);
     const stop = new AbortController();
     painting = stop;
+    const words = text;
     const shape = subject.shape === "arch" ? "tall" : "wide";
     try {
-      const blob = await makePicture(target, { description: text, shape, intimate: false }, readers, {
+      await onlook?.();
+      if (stop.signal.aborted) return;
+      // The button said so.
+      if (!known) await onallow(painter.ref.service);
+      if (stop.signal.aborted) return;
+      if (!known && isShared) return void toast(ASKED);
+      const blob = await make(target, { description: words, shape, intimate: false }, readers, {
         anyway,
         signal: stop.signal,
       });
       const bytes = await redraw(blob);
       if (stop.signal.aborted) return;
-      const src = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>]));
-      files.set(src, bytes);
-      made = [...made, src];
-      shown = src;
+      add({ bytes, words, own: false });
     } catch (error) {
       if (stop.signal.aborted) return;
       if (error instanceof AiError) {
@@ -141,19 +184,37 @@
     painting = undefined;
   }
 
-  async function save(picture: () => Promise<Uint8Array>) {
+  async function save(picture: () => Promise<Uint8Array>, words = "") {
     saving = true;
     problem = "";
     try {
-      await onkeep(await picture());
+      await onkeep(await picture(), words);
       open = false;
     } catch (error) {
       problem =
         error instanceof NotAPicture
-          ? "This file is not a picture that your browser can open."
+          ? NO_PICTURE
           : "The picture could not be saved. It needs a connection.";
     } finally {
       saving = false;
+    }
+  }
+
+  function keep(src: string) {
+    const { bytes, words, own } = files.get(src)!;
+    return save(async () => bytes, (own ? (ownWords[src] ?? "") : words).trim());
+  }
+
+  /** Keeps it, or asks first what it shows. */
+  async function bring(file: Blob) {
+    if (!subject.asksWhatItShows) return save(() => redraw(file));
+    problem = "";
+    try {
+      const bytes = await redraw(file);
+      if (gone) return;
+      add({ bytes, words: "", own: true });
+    } catch {
+      problem = NO_PICTURE;
     }
   }
 
@@ -171,11 +232,20 @@
       working={painting || saving ? "waiting" : undefined}
       onshow={(src) => (shown = src)}
       onstop={stopPainting}
-      onkeep={(src) => save(async () => files.get(src)!)}
+      onkeep={keep}
       onagain={() => paint()}
-      onfile={(file) => save(() => redraw(file))}
+      onfile={bring}
     />
     <div class="words">
+      {#if isOwn}
+        <TextField
+          label="What it shows"
+          hint="Read aloud to someone who cannot see it. You can leave this empty. No AI gets it."
+          autocomplete="off"
+          maxlength={1000}
+          bind:value={() => ownWords[shown!] ?? "", (words) => (ownWords[shown!] = words)}
+        />
+      {/if}
       {#if painter}
         <TextArea
           label="What {painter.service} is told"
@@ -184,18 +254,27 @@
           hint="Write what can be seen. Change what you like before it goes anywhere."
           bind:value={text}
         />
-        <div class="write">
-          {#if writing}
-            <span role="status">Writing it…</span>
-            <Button small onclick={() => writing?.abort()}>Stop</Button>
-          {:else}
-            <Button small icon="quill" onclick={describe}>Describe it for me</Button>
-            {#if before !== undefined}
-              <Button small onclick={() => ((text = before!), (before = undefined))}>Put my words back</Button>
+        {#if naming}
+          <Notice title={naming}>
+            {painter.service} would see that when {painter.name} paints. Say how they look instead, or
+            leave it if you do not mind.
+          </Notice>
+        {/if}
+        {const describer = $derived(subject.describe)}
+        {#if describer}
+          <div class="write">
+            {#if writing}
+              <span role="status">Writing it…</span>
+              <Button small onclick={() => writing?.abort()}>Stop</Button>
+            {:else}
+              <Button small icon="quill" onclick={() => describe(describer)}>Describe it for me</Button>
+              {#if before !== undefined}
+                <Button small onclick={() => ((text = before!), (before = undefined))}>Put my words back</Button>
+              {/if}
             {/if}
-          {/if}
-          <p class="mut">An AI that writes does this, from what everyone may read. {@render writes()}</p>
-        </div>
+            <p class="mut">An AI that writes does this{subject.reads ? `. It reads ${subject.reads}` : ", from what everyone may read"}. {@render writes?.()}</p>
+          </div>
+        {/if}
         <Select
           label="Painted by"
           options={models.painters.map((one) => ({ value: key(one), label: `${one.name}, ${one.service}` }))}
@@ -207,7 +286,12 @@
         {#await pictureWords(false) then words}
           <p class="mut added"><Icon name="lock" size={16} /><span>Always added: “{words}”</span></p>
         {/await}
-        {#if !known}
+        {#if !known && isShared}
+          <Notice title="The others have to agree first">
+            {painter.service} may not read anything of this story yet. Everybody in it is asked, and once all have
+            said yes, it can paint here.
+          </Notice>
+        {:else if !known}
           <Notice title="New for {inStory ? 'this story' : 'this page'}">
             {painter.service} may not read anything {inStory ? "of this story" : "here"} yet. It is told
             only what is written above. From then on it counts as one that may read
@@ -232,9 +316,9 @@
   </div>
   {#snippet actions()}
     <Button onclick={() => (open = false)}>Close</Button>
-    {#if painter && (!shown || painting)}
-      <Button look="main" icon="picture" busy={!!painting} onclick={() => paint()}>
-        {known ? "Paint it with" : "Allow and paint with"} {painter.service}
+    {#if painter && (!shown || painting || isOwn)}
+      <Button look={isOwn ? "plain" : "main"} icon="picture" busy={!!painting} onclick={() => paint()}>
+        {known ? `Paint it with ${painter.service}` : isShared ? "Ask the others" : `Allow and paint with ${painter.service}`}
       </Button>
     {/if}
   {/snippet}

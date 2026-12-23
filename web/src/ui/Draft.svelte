@@ -90,7 +90,7 @@
   section {
     overflow: hidden;
     border: 1.5px dashed var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-big);
     background: var(--panel);
   }
   header {
@@ -113,6 +113,7 @@
   .field {
     padding: 6px 14px 12px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .kept {
     background: color-mix(in srgb, var(--ok) 10%, var(--panel));
@@ -167,6 +168,7 @@
   .foot {
     padding: 12px 14px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .all {
     display: flex;
@@ -174,6 +176,7 @@
     gap: 8px;
     padding: 12px 14px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   @media (max-width: 640px) {
     .undo {

@@ -59,8 +59,14 @@ test("a service with a monthly price says what it promises, and is asked to keep
   const asked: string[] = [];
   await page.route("https://api.redpill.ai/**", async (route) => {
     asked.push(route.request().url());
+    const right = route.request().headers()["authorization"] === "Bearer sk-walrus";
+    const headers = { "access-control-allow-origin": "*" };
+    const status = right || !route.request().url().endsWith("/usage") ? 200 : 401;
+    const limit = { window: "7d", limit: 100, used: 34, reset_at: new Date(Date.now() + 2 * 864e5) };
+    const usage = { isValid: true, planName: "Lite", rate_limits: [limit] };
     const data = [{ id: "a/tale", name: "Tale", output_modalities: ["text"] }];
-    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+    // The list is public, so only the question about the plan shows a wrong key.
+    await route.fulfill({ status, json: { data, ...usage }, headers });
   });
   await join(page);
   await open(page);
@@ -82,10 +88,80 @@ test("a service with a monthly price says what it promises, and is asked to keep
   await keeps.uncheck();
   await service.selectOption("RedPill");
   await expect(keeps).toBeChecked();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-otter");
+  await button(page, "Connect").click();
+  await expect(page.getByText("did not accept the key")).toBeVisible();
   await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
   await button(page, "Connect").click();
   await expect(page.getByRole("checkbox", { name: "Tale" })).toBeVisible();
-  expect(asked).toEqual(["https://api.redpill.ai/v1/models?tee=true&zdr=true"]);
+  const redpill = page.getByRole("article", { name: "RedPill" });
+  await expect(redpill.getByRole("button", { name: "RedPill 66% left" })).toBeVisible();
+  await expect(redpill).toContainText("Starts again on");
+  expect(new Set(asked)).toEqual(
+    new Set([
+      "https://api.redpill.ai/v1/models?tee=true&zdr=true",
+      "https://api.redpill.ai/v1/usage",
+    ]),
+  );
+});
+
+test("Lebrel shows the models it runs itself, and others only when asked", async ({ page }) => {
+  await page.route("https://attested.lebrel.ai/**", async (route) => {
+    // It lets no web page send a key with this question.
+    expect(route.request().headers()["authorization"]).toBeUndefined();
+    const data = [{ id: "lebrel/tale" }, { id: "other/tale" }];
+    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Lebrel");
+  await expect(page.getByText("which may store the text")).toBeVisible();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByRole("checkbox", { name: "lebrel/tale" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "other/tale" })).toHaveCount(0);
+});
+
+test("Maple goes only through a program on this computer, and is named as the reader", async ({
+  page,
+}) => {
+  const keys = new Set<string | undefined>();
+  await page.route("http://127.0.0.1:9/**", async (route) => {
+    keys.add(route.request().headers()["authorization"]);
+    await route.fulfill({
+      json: { data: [{ id: "tale" }] },
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Maple");
+  await expect(page.getByText("sends what you write on to Maple")).toBeVisible();
+  await expect(page.getByText("does not work on a phone")).toBeVisible();
+  const address = page.getByLabel("Address");
+  await expect(address).toHaveValue("http://127.0.0.1:8080/v1");
+  await address.fill("http://192.168.1.5:8080/v1");
+  await button(page, "Connect").click();
+  await expect(page.getByText("Enter the key from your account there.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByText("has to run on this computer")).toBeVisible();
+  await expect(button(page, "Save anyway")).toHaveCount(0);
+  await address.fill("http://127.0.0.1:9/v1");
+  await button(page, "Connect").click();
+  await page.getByRole("checkbox", { name: "tale" }).check();
+  const maple = page.getByRole("article", { name: "Maple" });
+  await expect(maple).toContainText("sends what you write on to Maple");
+  expect(keys).toEqual(new Set(["Bearer sk-walrus"]));
+  // Later changes keep to the same rule.
+  await button(page, "Done").click();
+  await maple.getByRole("button", { name: "Change" }).click();
+  await address.fill("http://192.168.1.5:8080/v1");
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByText("has to run on this computer")).toBeVisible();
 });
 
 test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {

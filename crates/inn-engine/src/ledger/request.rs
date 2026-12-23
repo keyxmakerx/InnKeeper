@@ -32,6 +32,7 @@ messages changed:
 {\"changes\": [
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Doing\", \"now\": \"mending a net\"},
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Clothing\", \"piece\": \"scarf\", \"now\": \"worn\"},
+{\"message\": 2, \"who\": \"Ada\", \"line\": \"Clothing\", \"piece\": \"clogs\", \"now\": \"muddy\"},
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Carries\", \"now\": \"a hidden letter\", \"secret\": true},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Clothing\", \"piece\": \"mask\", \"now\": \"off\"},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Heading to\", \"now\": \"the lighthouse\"},
@@ -40,17 +41,21 @@ messages changed:
 - message is the number of the message that shows the change. who is the name \
 of the person it is true of, as the ledger writes it. That is often not the one \
 who speaks.
+- line is Doing, Heading to, Clothing, Feeling, or a name of one to three \
+words such as Wound or Carries. Never copy words of a message into it.
+- For every message, look first at what people wear. Each piece that it names is \
+an entry of its own, beside the one for what they do.
 - Doing: what they are doing now, in a few words. Change it when they begin \
 something else, not for each gesture.
-- Heading to: only when they set out for another place. now is the name of that \
-place and nothing more, as the messages or the ledger write it. When they \
-arrive, turn back or change their mind, now is null.
 - Clothing: one entry for each piece that is put on, taken off or changes. piece \
 is its short name. now is \"worn\", \"open\", \"torn\", \"off\" or another word. If a \
 piece is gone for good, now is null. Add pieces that the messages describe and \
 the ledger does not list yet.
 - What people only talk about, remember, imagine or read aloud is not true of \
 anyone. Leave it out.
+- Heading to: only when they set out for another place. now is the name of that \
+place and nothing more, as the messages or the ledger write it. When they \
+arrive, turn back or change their mind, now is null.
 - Feeling: a lasting mood, in a few words.
 - Any other line, only if it will matter for more than a moment, such as Wound \
 or Carries. Name it in one or two words. Use the name in the ledger if it is \
@@ -67,9 +72,10 @@ Clothing and Feeling.";
 
 /// What stands in the example: a piece or a value, and the word that has to be in
 /// the request for it to be more than a copy. Small models do copy it.
-pub(super) const EXAMPLES: [(&str, &str); 5] = [
+pub(super) const EXAMPLES: [(&str, &str); 6] = [
     ("mending a net", "net"),
     ("scarf", "scarf"),
+    ("clogs", "clog"),
     ("a hidden letter", "letter"),
     ("mask", "mask"),
     ("the lighthouse", "lighthouse"),

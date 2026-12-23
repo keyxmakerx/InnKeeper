@@ -548,9 +548,11 @@ fn name(collection: Collection) -> &'static str {
         Collection::Settings => "settings",
         Collection::Memory => "memory",
         Collection::Map => "map",
+        Collection::Own => "own",
         Collection::Scene => "scene",
         Collection::Kind => "kind",
         Collection::Share => "share",
+        Collection::Together => "together",
     }
 }
 

@@ -1,6 +1,7 @@
 //! The InnKeeper server. See `docs/architecture.md`.
 
 pub mod admin;
+pub mod answers;
 pub mod auth;
 pub mod backup;
 pub mod config;
@@ -22,12 +23,14 @@ pub mod secret;
 pub mod security;
 pub mod shares;
 mod storage;
+pub mod together;
 pub mod uploads;
 
 use std::path::Path;
 
 use axum::{
     Json, Router,
+    extract::DefaultBodyLimit,
     http::HeaderValue,
     middleware,
     response::IntoResponse,
@@ -51,6 +54,7 @@ use crate::{
     restore::Restore,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
+    together::Rooms,
     uploads::Uploads,
 };
 
@@ -64,6 +68,8 @@ pub struct AppState {
     /// How many bytes each user may store.
     pub user_storage: u64,
     pub mail: Mail,
+    /// Who is in which shared story right now.
+    pub rooms: Rooms,
     pub restart: Restart,
     pub copies: Copies,
     pub restore: Restore,
@@ -123,8 +129,11 @@ fn app_api(state: &AppState) -> Router<AppState> {
         .nest("/relay", relay::api())
         .merge(records::api())
         .merge(shares::api())
+        .nest("/together", together::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
+        // Whoever takes more says so and reads it through `uploads`.
+        .layer(DefaultBodyLimit::max(64 << 10))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::sessions::identify,

@@ -7,10 +7,18 @@
 export type Screen =
   | { name: "start" }
   | { name: "begin"; scene: string }
+  /** A chat from another program becomes a story. */
+  | { name: "bring" }
   | { name: "play"; story: string }
   /** With an id, that entry of the story is open. */
   | { name: "write"; story: string; piece?: string }
   | { name: "map"; story: string }
+  /** Playing a story of one's own with others: inviting them, and who is in it. */
+  | { name: "together"; story: string }
+  /** Somebody else's story that this person asked to join, or was in. */
+  | { name: "joined"; place: string }
+  /** Playing it. */
+  | { name: "seat"; place: string }
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
@@ -35,9 +43,13 @@ export type LibraryPage =
 export const address = {
   start: "#/",
   begin: (scene: string) => `#/begin/${scene}`,
+  bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
   write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
   map: (story: string) => `#/story/${story}/map`,
+  together: (story: string) => `#/story/${story}/together`,
+  joined: (place: string) => `#/together/${place}`,
+  seat: (place: string) => `#/together/${place}/play`,
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
@@ -60,6 +72,7 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
@@ -82,6 +95,9 @@ export function screenAt(hash: string): Screen {
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
     if (kind === "story" && page === "map") return { name: "map", story: id };
+    if (kind === "story" && page === "together") return { name: "together", story: id };
+    if (kind === "together" && page === undefined) return { name: "joined", place: id };
+    if (kind === "together" && page === "play") return { name: "seat", place: id };
   }
   return { name: "missing" };
 }

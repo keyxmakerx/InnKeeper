@@ -11,6 +11,7 @@ import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
 import type { Change, Conflict, Data, Item } from "../data";
 import { Kinds } from "./kinds/kinds.svelte";
+import { removeOriginal } from "./removing";
 import { merge, same } from "./story/merge";
 
 export type Content = SavedRoleplay | Piece | Book;
@@ -35,6 +36,8 @@ type State =
 const ORDER: readonly Collection[] = ["lorebook", "lore", "character", "persona", "chat"];
 /** Typing is saved after a short rest, and anything else at once. */
 const REST_MS = 500;
+/** How many records are read again before a change made here may be saved. */
+const AT_ONCE = 20;
 
 /** Fills in what an older record leaves out. Throws if a newer one is read. */
 function opened(collection: Collection, content: unknown): Content {
@@ -79,6 +82,9 @@ export abstract class Editing {
   private stored = new Map<string, Content>();
   /** Not in the store yet. */
   private readonly dirty = new Set<string>();
+  /** Changed elsewhere or sent, and not read again yet. */
+  private readonly stale = new Set<string>();
+  private reading = false;
   /** Taken back with Undo. Only these are ever deleted. */
   private readonly undone = new Set<string>();
   /** How many stories use a character or a lorebook, by its id. */
@@ -117,6 +123,14 @@ export abstract class Editing {
   allows(service: ServiceRef): boolean {
     return this.readers.some((one) => sameService(one, service));
   }
+
+  /** Others are in the story too. `allow` then only asks them. */
+  get isShared(): boolean {
+    return false;
+  }
+
+  /** Looks again who may read. Call it right before something goes to an AI service. */
+  async lookAgain(): Promise<void> {}
 
   // What is on the page
 
@@ -291,15 +305,35 @@ export abstract class Editing {
       ({ id, parent }) => named.has(id) || (parent !== null && named.has(parent)),
     );
     // The messages of a story are below it, and are not on its page.
-    const ids = new Set(ours.flatMap(({ id, collection }) => (collection === "message" ? [] : [id])));
-    for (const id of this.unsent) ids.add(id);
-    if (!ids.size) return;
-    this.inTurn(() => this.refresh(ids)).catch((error: unknown) => {
+    for (const { id, collection } of ours) if (collection !== "message") this.stale.add(id);
+    for (const id of this.unsent) this.stale.add(id);
+    this.catchUp().catch((error: unknown) => {
       if (!this.isClosed()) throw error;
     });
   }
 
-  private async refresh(ids: Iterable<string>): Promise<void> {
+  /**
+   * Reads what is stale, a few at a time. A long lorebook takes seconds, and
+   * what is typed meanwhile must not wait that long to be saved.
+   */
+  private async catchUp(): Promise<void> {
+    if (this.reading || !this.stale.size || this.state !== "open") return;
+    this.reading = true;
+    try {
+      while (this.stale.size && this.state === "open") {
+        const ids = [...this.stale].slice(0, AT_ONCE);
+        for (const id of ids) this.stale.delete(id);
+        await this.inTurn(() => this.reread(ids));
+      }
+      if (this.state === "open") await this.inTurn(() => this.settle());
+    } finally {
+      this.reading = false;
+    }
+    // Something may have arrived in the last step.
+    await this.catchUp();
+  }
+
+  private async reread(ids: readonly string[]): Promise<void> {
     for (const id of ids) {
       const item = await this.data.get(id);
       if (this.isClosed()) return;
@@ -325,6 +359,10 @@ export abstract class Editing {
       }
       if (this.take(item) && before) this.rewrite(id, before, this.records.get(id)!.content);
     }
+  }
+
+  private async settle(): Promise<void> {
+    if (this.state !== "open") return;
     await this.gather();
     await this.look();
   }
@@ -400,19 +438,16 @@ export abstract class Editing {
   /** Deletes a record for good. Not a step of Undo. */
   async remove(id: string): Promise<void> {
     await this.flush();
-    await this.data.remove(id);
+    await removeOriginal(this.data, id);
     // A change that could not be saved would bring it back, or lore without its lorebook.
     for (const one of id === this.id ? [...this.dirty] : [id]) {
       this.dirty.delete(one);
       this.unsent.delete(one);
     }
-    await this.inTurn(() => this.refresh([id]));
-  }
-
-  async settle(conflict: Conflict, side: "mine" | "theirs"): Promise<void> {
-    await this.flush();
-    await this.data.pick(conflict.id, side);
-    await this.inTurn(() => this.refresh([conflict.id]));
+    await this.inTurn(async () => {
+      await this.reread([id]);
+      await this.settle();
+    });
   }
 
   // Saving

@@ -20,6 +20,7 @@
   import { type Marked, marked } from "../characters/drafted";
   import { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
+  import { saveAge } from "../chat/change";
   import { ApiError } from "../data";
   import { address, type Shareable } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -28,7 +29,7 @@
   import { around, contentsOf, placeAt } from "./contents";
   import Contents from "./Contents.svelte";
   import { dayText } from "./days";
-  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone } from "./gather";
+  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone, writtenAs } from "./gather";
   import Made from "./Made.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
@@ -107,7 +108,15 @@
       its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
       // As many as the copy would hold: not the hidden ones, and nothing said out of character.
       const told = all.messages.filter((one) => !one.hidden && one.out_of_character === null).length;
-      if (told) its.push({ text: count(told, "message so far", "messages so far"), on: messages });
+      if (told) {
+        its.push({ text: count(told, "message so far", "messages so far"), on: messages });
+        const { others, played } = writtenAs(all);
+        const as = (all: string[]) => new Intl.ListFormat("en").format(all);
+        if (others.length) {
+          its.push({ text: `Also what ${count(others.length, "other person", "other people")} wrote, as ${as(others)}`, on: messages });
+        }
+        if (played.length) its.push({ text: `Also everything written as ${as(played)}`, on: messages });
+      }
       if (story.note?.text || story.instructions || story.closing) {
         its.push({ text: "Your notes to the AI", on: notes });
       }
@@ -143,11 +152,9 @@
   /** Saves the ages that were typed, with the characters themselves. */
   async function saveAges() {
     for (const { kept, age } of people) {
-      const { piece, collection, parent } = kept;
+      const { piece } = kept;
       if (age === (piece.age ?? undefined)) continue;
-      const item = await data.get<object>(piece.id);
-      if (item?.state !== "open") continue;
-      await data.save({ id: piece.id, collection, parent, content: { ...item.content, age } });
+      await saveAge(data, what === "story" ? id : undefined, piece.id, age ?? null);
     }
   }
 
@@ -239,7 +246,7 @@
   const unread = $derived.by(() => {
     if (!all) return [];
     const its = [...all.pieces, ...all.cast].map(
-      ({ piece, ...place }): Marked => ({ ...place, content: piece }),
+      ({ piece, ...place }): Marked => ({ ...place, content: piece, ...(what === "story" && { story: id }) }),
     );
     if (story) its.push({ collection: "chat", parent: null, content: story });
     for (const { book, pieces } of all.books) {

@@ -36,6 +36,8 @@
     mine?: { next: boolean; onclick: () => void };
     /** A narrator who stands beside the cast. Leave out where one voices everyone. */
     narrator?: { name: string; next: boolean; onclick: () => void };
+    /** Has the message written for the person. It goes into the box and is not sent. */
+    suggest?: { label: string; onclick: () => void };
     /** Who speaks after whom, such as "Order: Natural", and where to change it. */
     turns?: { label: string; onclick: () => void };
     /** Who the person is playing, once they have several to choose from. */
@@ -58,6 +60,7 @@
     onpause,
     mine,
     narrator,
+    suggest,
     turns,
     playing,
   }: Props = $props();
@@ -67,7 +70,7 @@
   let box: HTMLTextAreaElement;
 
   // The button that was pressed goes away. On a phone this would bring up the keyboard.
-  function back() {
+  export function back() {
     if (typing.current) box.focus();
   }
 
@@ -103,6 +106,9 @@
   {/if}
   {#if !aside || talk}
     <div class="bar">
+      {#if suggest && !talk && !aside}
+        <button type="button" class="above" onclick={suggest.onclick}><Icon name="edit" size={16} />{suggest.label}</button>
+      {/if}
       {#if ontalk && !talk}
         <button
           type="button"
@@ -165,6 +171,11 @@
         send();
       }}
     ></textarea>
+    {#if suggest && !talk && !aside}
+      <button type="button" class="ooc suggest" aria-label={suggest.label} title={suggest.label} onclick={suggest.onclick}>
+        <Icon name="edit" size={16} /><span class="word">{suggest.label}</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="ooc"
@@ -246,13 +257,17 @@
     gap: 4px;
     min-width: 0;
     padding: 4px;
-    border: 1.5px solid var(--edge);
-    border-radius: 9px;
-    background: var(--glass);
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--field);
+    transition:
+      border-color var(--quick),
+      box-shadow var(--quick);
   }
   .box:has(textarea:focus) {
     border-color: var(--acc);
-    outline: 1.5px solid var(--acc);
+    outline: 1px solid var(--acc);
+    box-shadow: var(--ring);
   }
   .aside .box {
     border-style: dashed;
@@ -272,7 +287,7 @@
     gap: 3px;
     height: 44px;
     padding: 0 5px 0 3px;
-    border-radius: 5px;
+    border-radius: 12px;
   }
   .playing:hover {
     background: var(--soft);
@@ -298,8 +313,8 @@
     min-height: 32px;
     margin: 0 6px 0 4px;
     padding: 0 9px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
+    border: 1px solid var(--edge);
+    border-radius: 99px;
     color: var(--mut);
     font-size: 12px;
     font-weight: 700;
@@ -308,6 +323,13 @@
   .ooc:hover {
     background: var(--soft);
     color: var(--ink);
+  }
+  .suggest {
+    margin-right: 0;
+    border: 0;
+    color: var(--ink);
+    font-size: 14px;
+    letter-spacing: 0;
   }
   .ooc[aria-pressed="true"] {
     border-color: var(--ink);
@@ -320,12 +342,15 @@
     place-items: center;
     width: 46px;
     height: 44px;
-    border-radius: 5px;
+    border-radius: 14px;
     background: var(--acc);
     color: var(--onacc);
   }
   .go:hover {
     background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+  }
+  .go:active {
+    scale: 0.94;
   }
   .quiet,
   .quiet:hover {
@@ -345,17 +370,23 @@
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 0 11px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
-    background: var(--glass);
+    padding: 0 14px;
+    border-radius: 99px;
+    background: var(--knob);
+    box-shadow: var(--low);
     color: var(--ink);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
   }
   .bar button:hover {
-    background: var(--panel);
+    background: var(--knob-over);
+  }
+  .bar button:active {
+    scale: 0.96;
+  }
+  .bar .above {
+    display: none;
   }
   .held {
     flex: 1;
@@ -368,6 +399,23 @@
     select,
     .bar button {
       min-height: 44px;
+    }
+    /* No room for it in the box: it stands above, with its word, and what doesn't fit there scrolls. */
+    .suggest {
+      display: none;
+    }
+    .bar .above {
+      display: inline-flex;
+    }
+    .bar {
+      flex-wrap: nowrap;
+      margin-inline: -8px;
+      padding: 2px 8px 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .bar > * {
+      flex-shrink: 0;
     }
     .ooc,
     .switch {

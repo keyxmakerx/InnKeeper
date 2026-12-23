@@ -81,7 +81,7 @@ pub(super) async fn run(
         };
         if let Some(tokens) = tokens {
             // A failure is logged where it happens. The answer still counts.
-            let _ = usage::record(&state.db, user, tokens).await;
+            let _ = usage::record(&state.db, user, chosen.service_id, tokens).await;
         }
         drop(turn);
         if let Some(decided) = decided {

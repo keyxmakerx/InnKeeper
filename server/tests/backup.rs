@@ -18,6 +18,7 @@ use innkeeper_server::{
     backup::{FORGOTTEN, InUse},
     db,
 };
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
 /// Runs a command on `data`, with `input` as its usual input.
@@ -48,7 +49,8 @@ fn refuses(output: Output, why: &str) {
 }
 
 /// A server with one person, one record, one admin, an open setup code, an open
-/// link to reset a password and an open share.
+/// link to reset a password, an open share and a shared story that somebody asks
+/// to join.
 async fn used() -> Inn {
     let inn = inn(true).await;
     let person = user(&inn).await;
@@ -61,6 +63,16 @@ async fn used() -> Inn {
     .execute(&inn.db)
     .await
     .unwrap();
+    for query in [
+        "INSERT INTO token_usage VALUES (?, 20809, 7731773177317, 1)",
+        "INSERT INTO picture_usage VALUES (?, 20809, 7731773177317)",
+    ] {
+        sqlx::query(query)
+            .bind(person.id)
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    }
     sqlx::query(
         "INSERT INTO email_links (token_hash, user_id, purpose, email, created_at, expires_at)
          VALUES (?, ?, 'reset', 'guest@inn.example', 0, 1)",
@@ -81,6 +93,21 @@ async fn used() -> Inn {
     .execute(&inn.db)
     .await
     .unwrap();
+    for sql in [
+        "INSERT INTO together_stories (id, user_id, host, vault, list_number, list)
+         VALUES (?2, ?1, ?2, ?2, 1, x'21')",
+        "INSERT INTO together_links (id, story, find_hash, last_day, blob)
+         VALUES (?2, ?2, zeroblob(32), 0, ?1)",
+        "INSERT INTO together_asks (link, user_id, player, own_vault, blob)
+         VALUES (?2, ?1, ?2, ?2, x'43')",
+    ] {
+        sqlx::query(sql)
+            .bind(person.id)
+            .bind(Uuid::from_bytes([4; 16]))
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    }
     let mut desk = Browser::admin(&inn);
     let (status, _) = set_up_admin(&inn, &mut desk, "desk@inn.example").await;
     assert_eq!(status, 200);
@@ -95,6 +122,14 @@ async fn count(data: &Path, table: &str) -> i64 {
     let db = db::open(data).await.unwrap();
     let sql = sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
     let found = sqlx::query_scalar(sql).fetch_one(&db).await.unwrap();
+    db.close().await;
+    found
+}
+
+async fn waiting(data: &Path) -> Vec<bool> {
+    let db = db::open(data).await.unwrap();
+    let sql = "SELECT waiting FROM together_stories";
+    let found = sqlx::query_scalar(sql).fetch_all(&db).await.unwrap();
     db.close().await;
     found
 }
@@ -140,6 +175,9 @@ async fn a_running_server_is_copied_and_brought_back_elsewhere() {
             assert_ne!(count(&data, table).await, 0, "{table}");
             assert_eq!(count(&new, table).await, 0, "{table}");
         }
+        // It takes nothing new before its host has looked who is in it.
+        assert_eq!(waiting(&data).await, [false]);
+        assert_eq!(waiting(&new).await, [true]);
         assert_eq!(left(&new), 0);
     }
 }
@@ -259,6 +297,35 @@ async fn nothing_left_behind_gets_into_the_next_copy() {
     assert_eq!(count(&newer, "records").await, 1);
 }
 
+/// Copies are kept for longer than the day that these rows are for.
+#[tokio::test]
+async fn a_copy_does_not_say_what_one_person_used() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+    let count = 7_731_773_177_317_i64.to_be_bytes();
+    // As SQLite writes a number of this size.
+    let trace = |file: &[u8]| file.windows(6).any(|part| part == &count[2..]);
+    assert!(!trace(&copy));
+    let file = inn.dir.path().join("copy.db");
+    fs::write(&file, &copy).unwrap();
+    let options = SqliteConnectOptions::new().filename(&file).read_only(true);
+    let db = SqlitePool::connect_with(options).await.unwrap();
+    for table in ["token_usage", "picture_usage"] {
+        let query = format!("SELECT count(*) FROM {table}");
+        let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+    db.close().await;
+
+    // The test would notice it: the server's own file has it.
+    inn.db.close().await;
+    assert!(trace(&fs::read(db::file(&data)).unwrap()));
+}
+
 /// For a new table: does an old copy of it let someone in, or let something be
 /// used twice? Then it belongs in `FORGOTTEN` in `server/src/backup.rs`. If
 /// not, it belongs here.
@@ -292,17 +359,24 @@ async fn every_table_is_either_kept_or_forgotten() {
         "passkeys",
         "passwords",
         "picture_allowances",
-        "picture_usage",
         "records",
         "service_models",
         "services",
         "server_setup",
+        "service_totals",
         "share_receipts",
         "share_reports",
         "share_stopped",
         "storage",
+        "together_keys",
+        "together_pictures",
+        "together_players",
+        "together_receipts",
+        "together_records",
+        "together_reports",
+        "together_stories",
+        "together_vaults",
         "token_allowances",
-        "token_usage",
         "users",
         "vaults",
         "wrapped_keys",

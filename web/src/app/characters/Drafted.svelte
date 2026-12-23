@@ -79,8 +79,9 @@
   }
   article {
     padding: 14px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--r-big);
+    background: var(--panel);
+    box-shadow: var(--low);
   }
   article > :global(button) {
     margin-top: 16px;

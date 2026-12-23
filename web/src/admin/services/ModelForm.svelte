@@ -16,7 +16,7 @@
   import PictureSetup from "../../app/ai/PictureSetup.svelte";
   import { decidesPictures, purposesAt } from "../../app/ai/service";
   import Rows from "../Rows.svelte";
-  import { type Found, PURPOSES, TROUBLE } from "./kinds";
+  import { type Found, isMapleHelper, MAPLE_GUIDE, PURPOSES, TROUBLE } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -45,6 +45,8 @@
   let choosing = $state(!before);
   let found = $state.raw<readonly Found[]>();
   let trouble = $state<string>();
+  /** Nothing answers where Maple's helper should be. */
+  let helperOff = $state(false);
   let search = $state("");
 
   let theirs = $state(before?.model ?? "");
@@ -60,7 +62,7 @@
   const sending = new Sending({
     conflict: "This service already has that model here.",
     bad_request:
-      "The server cannot use this. A NanoGPT model whose name contains :memory or :online keeps the text or passes it on, so it cannot be offered.",
+      "The server cannot use this. A NanoGPT or OpenRouter model whose name contains :memory or :online keeps the text or passes it on, and so does any Lebrel model whose name does not begin with lebrel/. They cannot be offered.",
   });
   const matching = $derived.by(() => {
     const words = search.trim().toLowerCase().split(/\s+/);
@@ -74,9 +76,13 @@
   const ask = () =>
     asking.run(undefined, async () => {
       trouble = undefined;
+      helperOff = false;
       const answer = await desk.call(() => api.availableModels(service.id));
       if (answer?.type === "found") found = answer.models;
-      else if (answer) trouble = TROUBLE[answer.code];
+      else if (answer) {
+        trouble = TROUBLE[answer.code];
+        helperOff = answer.code === "unreachable" && isMapleHelper(service.settings.base_url);
+      }
     });
   onMount(() => {
     if (choosing) void ask();
@@ -129,7 +135,12 @@
         <p role="status">Asking {service.settings.name} what it has…</p>
       {:else if trouble || asking.problem}
         <Notice look="problem" title="{service.settings.name} gave no list">
-          {trouble ?? asking.problem}
+          {#if helperOff}
+            Maple's helper is not switched on.
+            <a href={MAPLE_GUIDE} target="_blank" rel="noreferrer">How to switch it on</a>
+          {:else}
+            {trouble ?? asking.problem}
+          {/if}
         </Notice>
         <p><Button icon="retry" onclick={ask}>Ask again</Button></p>
       {:else if found}

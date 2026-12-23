@@ -73,7 +73,7 @@
     />
     {#if page.isStill}
       <p>
-        Nobody walks on this map, because this story keeps no Ledger. You can turn it on in the
+        People mostly stand still on this map, because this story keeps no Ledger. You can turn it on in the
         settings of the story. It costs one more short AI request after each round.
       </p>
     {/if}

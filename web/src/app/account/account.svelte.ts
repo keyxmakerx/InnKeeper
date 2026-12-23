@@ -631,7 +631,8 @@ export class UnsureLock extends Error {}
 
 /**
  * Everything a new vault key needs. `key` is the old one. The server hears of it
- * only at `begin`, so that the person has the new recovery code before.
+ * only at `begin`, so that the person has the new recovery code before. `last` runs
+ * right before the change counts, for what nobody can undo.
  */
 export async function newLock(
   account: Account,
@@ -639,6 +640,7 @@ export async function newLock(
   key: string,
   { password, passkeys }: LockWays,
   checked: Checked,
+  last: () => Promise<void> = async () => {},
 ): Promise<NewLock> {
   const { code, unlocker: recovery } = await newRecoveryCode();
   const main = password ? [password.unlocker, recovery] : [recovery];
@@ -676,6 +678,7 @@ export async function newLock(
       if (now?.email !== checked.email || now.authenticator !== checked.authenticator) {
         throw new NotTheSame();
       }
+      await last();
       unsure = true;
       await api.changeVault(account.vault, seq, copies.slice(0, main.length), moved, password);
       return made;

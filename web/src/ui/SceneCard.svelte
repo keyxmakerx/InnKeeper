@@ -59,7 +59,7 @@
     top: 6px;
     right: 6px;
     border-radius: var(--r);
-    background: #1a0a10e0;
+    background: #1a0a10c4;
   }
   .corner :global(button) {
     display: grid;
@@ -84,18 +84,24 @@
     position: relative;
     display: block;
     aspect-ratio: 16 / 9.5;
-    border-radius: 4px;
-    background: var(--wine);
+    border-radius: 16px;
+    background: linear-gradient(#230912, var(--wine));
+    box-shadow: var(--low);
   }
   img {
     width: 100%;
     height: 100%;
-    border-radius: 4px;
+    border-radius: inherit;
+    animation: fade 0.6s ease-out;
+    transition: filter 0.3s;
+  }
+  .window:hover img {
+    filter: brightness(1.1) saturate(1.06);
   }
   .cast {
     position: absolute;
     bottom: -10px;
-    left: 10px;
+    left: 14px;
     display: flex;
     gap: 4px;
   }

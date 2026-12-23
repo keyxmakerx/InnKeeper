@@ -9,6 +9,7 @@ name=innkeeper-smoke-$$
 saved=$(mktemp -d)
 trap 'docker rm -f "$name" >/dev/null 2>&1; docker volume rm "$name" "$name-secret" "$name-backups" >/dev/null 2>&1; rm -r "$saved"' EXIT
 options=(--read-only --cap-drop ALL --security-opt no-new-privileges:true --ulimit core=0
+  --memory 1536m --memory-swap 1536m
   -v "$name:/data" -v "$name-secret:/secret" -v "$name-backups:/backups")
 
 start() { # MORE OPTIONS
@@ -61,6 +62,8 @@ docker exec "$name" innkeeper backup - > "$saved/backup.db"
 docker cp -q "$name:/secret/server.secret" "$saved/server.secret"
 docker cp -q "$name:/usr/share/doc/innkeeper/licences.txt" "$saved/licences.txt"
 grep -q '^axum ' "$saved/licences.txt"
+docker cp -q "$name:/usr/share/doc/innkeeper/LICENSE" "$saved/LICENSE"
+cmp LICENSE "$saved/LICENSE"
 docker rm -f "$name" >/dev/null
 docker volume rm "$name" "$name-secret" >/dev/null
 docker run --rm -i "${options[@]}" "$image" restore-secret - < "$saved/server.secret"

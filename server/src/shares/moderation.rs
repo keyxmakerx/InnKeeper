@@ -71,7 +71,7 @@ pub async fn close(tx: &mut Transaction<'_, Sqlite>, report: Uuid) -> Result<(),
 }
 
 /// Keeps an account from sharing, or allows it again. Stopping also deletes its
-/// shares that nobody has opened yet.
+/// shares that nobody has opened yet, and its links to shared stories.
 pub async fn set_stopped(
     tx: &mut Transaction<'_, Sqlite>,
     account: Uuid,
@@ -82,6 +82,8 @@ pub async fn set_stopped(
             "INSERT INTO share_stopped (user_id) SELECT id FROM users WHERE id = ? \
              ON CONFLICT DO NOTHING",
             "DELETE FROM shares WHERE user_id = ? AND token_hash IS NULL",
+            "DELETE FROM together_links \
+             WHERE story IN (SELECT id FROM together_stories WHERE user_id = ?)",
         ]
     } else {
         &["DELETE FROM share_stopped WHERE user_id = ?"]
@@ -92,7 +94,7 @@ pub async fn set_stopped(
     Ok(())
 }
 
-pub(super) async fn is_stopped(db: &mut SqliteConnection, account: Uuid) -> Result<bool, ApiError> {
+pub(crate) async fn is_stopped(db: &mut SqliteConnection, account: Uuid) -> Result<bool, ApiError> {
     Ok(
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM share_stopped WHERE user_id = ?)")
             .bind(account)

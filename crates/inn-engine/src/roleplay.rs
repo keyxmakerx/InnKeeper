@@ -26,6 +26,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub asked_by: Option<Uuid>,
+    /// The name of the persona whom the user plays, if they are in another place and
+    /// `persona` is one whom another person plays. It is what `{{user}}` means in the
+    /// texts of the story, and nobody writes as if they were here.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<String>,
     /// Whether a narrator writes everyone, stands beside the cast with a model
     /// of their own each, or is not there.
     pub narrator: Narrator,
@@ -140,6 +146,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub left: Option<Left>,
+    /// Only for [`Aim::Suggest`]: what the user has in the message box. The whole
+    /// message is then made of it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub draft: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -324,6 +335,10 @@ pub enum Aim {
     /// Answer the user's last message, which is out of character. Only for the
     /// voice outside the story, and the only thing it does. Store the reply as the prompt's `out_of_character` says.
     Answer,
+    /// Suggest the user's own next message. Only for whom they play now, as a
+    /// character, and with a scene made for them. It goes into the message box and
+    /// is never sent or stored by itself.
+    Suggest,
 }
 
 /// How much the chosen model can take, in tokens.
@@ -337,8 +352,16 @@ pub struct Room {
 }
 
 impl Room {
-    /// What to start with for a model, until the user sets something else.
-    pub fn for_model(context: usize) -> Self {
+    /// The most that is sent until the user sets something else. Every token is paid
+    /// for in every reply, and models remember worse in more of them.
+    pub(crate) const USUAL: usize = 16_000;
+
+    /// What to start with for a model that reads this much.
+    pub fn for_model(reads: usize) -> Self {
+        Self::of(reads.min(Self::USUAL))
+    }
+
+    pub(crate) fn of(context: usize) -> Self {
         Self {
             context,
             reply: (context / 4).min(1_500),
@@ -352,7 +375,7 @@ impl Roleplay {
     pub(crate) fn macros(&self, char: &str) -> Macros {
         Macros {
             char: char.to_owned(),
-            user: self.persona.name.clone(),
+            user: self.user.as_ref().unwrap_or(&self.persona.name).clone(),
             turn_seed: self.turn_seed,
             chat_seed: self.chat_seed,
         }
@@ -363,6 +386,14 @@ impl Roleplay {
     pub(crate) fn opening_macros(&self, char: &str) -> Macros {
         Macros {
             turn_seed: self.chat_seed,
+            ..self.macros(char)
+        }
+    }
+
+    /// The same for our own words, in which `{{user}}` is the persona who is here.
+    pub(crate) fn our_macros(&self, char: &str) -> Macros {
+        Macros {
+            user: self.persona.name.clone(),
             ..self.macros(char)
         }
     }
@@ -405,6 +436,15 @@ impl Roleplay {
         self.stamps != Stamps::Off && in_the_scene
     }
 
+    /// Where and when the story is, as far as `audience` has read it.
+    pub(crate) fn stamp_for(&self, audience: Audience) -> Option<&Stamp> {
+        self.messages_for(audience)
+            .rev()
+            .filter(|(_, line)| line.aside().is_none())
+            .filter_map(|(_, line)| line.stamp.as_ref())
+            .find(|stamp| is_valid(stamp))
+    }
+
     /// Those on stage who wait for a person: the user's personas whom nobody plays
     /// now, and everyone whom another person plays.
     pub(crate) fn standing_by(&self) -> impl Iterator<Item = &Member> {
@@ -415,6 +455,14 @@ impl Roleplay {
     /// Those whom another person plays, on stage or not.
     pub(crate) fn players(&self) -> impl Iterator<Item = &Member> {
         self.cast.iter().filter(|member| member.player)
+    }
+
+    /// The same with the one who is played, if that is another person's here.
+    pub(crate) fn named_players(&self) -> impl Iterator<Item = (Uuid, &str)> {
+        let played = self.user.is_some();
+        let played = played.then_some((self.persona.id, self.persona.name.as_str()));
+        let others = self.players().map(|member| (member.id, member.name()));
+        played.into_iter().chain(others)
     }
 
     /// Whoever is played and those who stand by. All of them wait for a person.
@@ -429,7 +477,8 @@ impl Roleplay {
     /// The same without those whom another person plays.
     pub(crate) fn names_of_the_user(&self, and: &str) -> String {
         let own = self.standing_by().filter(|member| !member.player);
-        let names = std::iter::once(self.persona.name.as_str());
+        let user = self.user.as_ref().unwrap_or(&self.persona.name);
+        let names = std::iter::once(user.as_str());
         listed(names.chain(own.map(Member::name)), and)
     }
 

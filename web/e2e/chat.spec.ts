@@ -587,7 +587,7 @@ test("a scene director picks who is next, and a nudge counts for one reply", asy
   expect(service.directing).toEqual([]);
 
   await button(page, "Turns and settings").click();
-  await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs" });
+  await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs, made for this" });
   await expect(page.getByLabel("It may nudge a reply")).toBeVisible();
   await expectAccessible(page);
   await picture("director-settings");
@@ -658,11 +658,12 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await expect(newest(page)).toContainText("Shut that door.");
   await quiet(page);
   await button(page, "Picture of this moment").click();
-  await button(page, "Have small-lantern describe this moment").click();
-  await expect(page.getByLabel("What small-brush is told")).toHaveValue(/A low room by lamp light/);
+  await expect(page.getByText("It reads the newest messages, what people wear")).toBeVisible();
+  await button(page, "Describe it for me").click();
+  await expect(page.getByLabel("What Lamp under the stairs is told")).toHaveValue(/A low room by lamp light/);
   await expectAccessible(page);
   await picture("paint-moment");
-  const told = page.getByLabel("What small-brush is told");
+  const told = page.getByLabel("What Lamp under the stairs is told");
   const words = await told.inputValue();
   await told.fill(`${words} Marta Quill stands in it.`);
   await expect(page.getByText("This names Marta Quill")).toBeVisible();
@@ -670,7 +671,7 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await picture("paint-named");
   await told.fill(words);
   await expect(page.getByText("This names")).toHaveCount(0);
-  await button(page, "Paint it").click();
+  await button(page, "Paint it with Lamp under the stairs").click();
   await expect(button(page, "Keep this one")).toBeVisible();
   await picture("painted-moment");
   expect(service.painted).toHaveLength(1);
@@ -691,4 +692,53 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await button(page, "Read back").click();
   await expect(page.getByRole("button", { name: "Picture: The door of the inn" })).toBeVisible();
   expect(said.join("\n")).not.toMatch(/lamp|door|Sam/);
+});
+
+test("a suggestion for one's own message goes into the box and is never sent", async ({ page }) => {
+  await play(page);
+  const shot = async (name: string) => {
+    if (!process.env.SHOTS) return;
+    for (const [size, viewport] of Object.entries(sizes)) {
+      await page.setViewportSize(viewport);
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}-${size}.png` });
+    }
+  };
+  await shot("1-suggest");
+  await button(page, "Suggest").click();
+  await expect(page.getByText("costs about as much as a reply")).toBeVisible();
+  await shot("2-first-time");
+  expect(service.asked).toEqual([]);
+  await button(page, "Suggest").click();
+  const question = page.getByRole("dialog", { name: "May this AI service read the story?" });
+  await expect(question).toContainText("Your suggestion would come from small-lantern");
+  expect(service.asked).toEqual([]);
+  service.answers = [say("Sam: I shake off ", "the snow."), say("I ask for soup, and sit down."), say(`She nods.${YOURS}`)];
+  await allow(page);
+  await expect(box(page)).toHaveValue("I shake off the snow.");
+  await expect(box(page)).toBeFocused();
+  await expectAccessible(page);
+  await shot("3-suggested");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await button(page, "Undo").click();
+  await expect(box(page)).toHaveValue("");
+
+  // On a phone it stands above the box, with its word.
+  await page.setViewportSize(sizes.phone);
+  await box(page).fill("((slower, please))");
+  await expect(button(page, "Write it out")).toHaveCount(0);
+  await box(page).fill("soup please");
+  const above = button(page, "Write it out");
+  await expect(above).toBeInViewport({ ratio: 1 });
+  expect((await above.boundingBox())!.y).toBeLessThan((await box(page).boundingBox())!.y);
+  await expectAccessible(page);
+  await above.click();
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("I ask for soup, and sit down.");
+  expect(service.asked).toHaveLength(2);
+  expect(service.asked[1]!.messages.map(({ content }) => content).join("\n")).toContain("soup please");
+  await button(page, "Send").click();
+  await expect(newest(page)).toContainText("She nods.");
+  await quiet(page);
+  await button(page, "Earlier").click();
+  await expect(newest(page)).toContainText("I ask for soup, and sit down.");
 });

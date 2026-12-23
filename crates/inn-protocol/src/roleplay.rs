@@ -67,7 +67,8 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
 /// One roleplay. A record of the kind `chat`. Its messages are records below it.
 ///
 /// Characters, personas and lorebooks are named by id, so a change to one shows
-/// up in every roleplay. What came from a scene is copied, because the scene may
+/// up in every roleplay that has no version of its own, an
+/// [`OwnPiece`](crate::OwnPiece). What came from a scene is copied, because the scene may
 /// be changed or deleted.
 ///
 /// Never publish or share this. It names AI services and private records.
@@ -104,6 +105,9 @@ pub struct SavedRoleplay {
     /// Lets members share settings, such as a model.
     #[serde(default)]
     pub groups: Vec<RoleplayGroup>,
+    /// Lore also comes in when it fits the scene, although nothing calls for it.
+    #[serde(default = "yes")]
+    pub lore_fits: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.
@@ -114,6 +118,13 @@ pub struct SavedRoleplay {
     pub personas: Vec<RoleplayPersona>,
     /// The one of them who writes the user's next message.
     pub playing: Uuid,
+    /// The other groups, while the people are not all in one place. Those on stage
+    /// and the persona whom the user plays are the group that is not in here.
+    #[serde(default)]
+    pub elsewhere: Vec<Elsewhere>,
+    /// Whether the group may split up at all.
+    #[serde(default = "yes")]
+    pub may_split: bool,
     #[serde(default)]
     pub narrator: Narrator,
     #[serde(default)]
@@ -147,6 +158,9 @@ pub struct SavedRoleplay {
     pub ledger: LedgerSettings,
     #[serde(default)]
     pub memory: MemoryUse,
+    /// Whether an AI may join, bring up to date and shorten what is known here.
+    #[serde(default)]
+    pub tidying: Tidying,
     /// The maps are in records of their own.
     #[serde(default)]
     pub map: MapSettings,
@@ -175,6 +189,35 @@ pub struct SavedRoleplay {
     /// For the texts of this record alone. Comes along from a scene.
     #[serde(default)]
     pub drafted_from_private: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What an AI may change in what a roleplay knows. Never the originals, and
+/// characters only after a tap, whatever is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Tidying {
+    /// Lore, lines of the Ledger and memories. Each time it says so, and can be
+    /// taken back.
+    #[default]
+    ByItself,
+    AskFirst,
+    Off,
+}
+
+/// People who are together in another place than those on stage. A message belongs
+/// to whoever was present, so nothing else is stored of a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Elsewhere {
+    pub id: Uuid,
+    /// At least one persona, and whoever is with them.
+    pub people: Vec<Uuid>,
 }
 
 /// A character in a roleplay.
@@ -256,6 +299,10 @@ pub enum PersonaKind {
     /// for them. They stay in the list after they have left, so that it is known
     /// for good whose words their messages are.
     Player,
+    /// Another person played them, in a story that is the user's alone by now. They
+    /// may be played by the user, who makes them a `Character` by it, or by an AI.
+    /// Until then, what happened without the user's own stays covered.
+    Left,
 }
 
 /// What can be set for one voice. None means the next setting that applies: the
@@ -549,6 +596,9 @@ pub struct MemoryUse {
     /// How far memory had read when the user last looked at it: the id of a
     /// message. What came from later ones is marked. None marks nothing.
     pub seen: Option<Uuid>,
+    /// It begins after the messages of a chat that was brought in from a file.
+    /// Reading those too can take many requests, so the user decides it.
+    pub skips_imported: bool,
 }
 
 impl Default for MemoryUse {
@@ -557,6 +607,7 @@ impl Default for MemoryUse {
             on: true,
             every: 30,
             seen: None,
+            skips_imported: false,
         }
     }
 }
@@ -610,6 +661,24 @@ pub(crate) fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
 }
 
 impl SavedRoleplay {
+    /// Nobody is in two places, and no group is without a persona.
+    fn check_groups(&self) -> Result<(), StoryProblem> {
+        let part = StoryPart::Elsewhere;
+        count(part, self.elsewhere.len(), ROLEPLAY_LIMITS.personas)?;
+        unique(part, self.elsewhere.iter().map(|group| group.id))?;
+        let apart = || self.elsewhere.iter().flat_map(|group| &group.people);
+        // Somebody of the cast who is said to be on stage too is elsewhere, and whoever
+        // has left the cast is nobody. Both can happen when the changes of two devices
+        // are put together.
+        unique(part, apart().chain([&self.playing]))?;
+        let is_persona = |id: &Uuid| self.personas.iter().any(|one| one.id == *id);
+        let has_persona = |group: &Elsewhere| group.people.iter().any(is_persona);
+        match self.elsewhere.iter().all(has_persona) {
+            true => Ok(()),
+            false => Err(StoryProblem::Missing { part }),
+        }
+    }
+
     /// Call before saving.
     pub fn check(&self) -> Result<(), StoryProblem> {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
@@ -641,6 +710,8 @@ impl SavedRoleplay {
         if !self.personas.iter().any(is_own) {
             return Err(StoryProblem::Missing { part });
         }
+
+        self.check_groups()?;
 
         let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
         let groups = self.groups.iter().map(|group| &group.voice);

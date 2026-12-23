@@ -183,6 +183,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
                 })
             })
             .collect(),
+        lore_fits: story.lore_fits,
         messages,
         note: story.note.as_ref().filter(|_| choice.note).map(|note| {
             let AuthorNote { text, below } = note;
@@ -240,11 +241,16 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         cast,
         groups,
         books,
+        // With the messages, apart from the scene.
+        lore_fits: _,
         // Already in the pieces.
         adjusted: _,
         // Those that messages name go along by themselves.
         personas: _,
         playing: _,
+        // Only a scene, before anybody has gone anywhere.
+        elsewhere: _,
+        may_split: _,
         narrator,
         // They name the user's models and AI services.
         director: _,
@@ -258,6 +264,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         talk: _,
         ledger: _,
         memory: _,
+        tidying: _,
         stamps: _,
         nudges: _,
         // It can show places that the receiver does not get.
@@ -508,6 +515,7 @@ fn copy_play(
     let SharedPlay {
         people,
         places,
+        lore_fits,
         messages,
         note,
         instructions,
@@ -661,9 +669,12 @@ fn copy_play(
             })
             .collect(),
         books: scene.books.clone(),
+        lore_fits: *lore_fits,
         adjusted: Vec::new(),
         personas: own,
         playing: me.id,
+        elsewhere: Vec::new(),
+        may_split: true,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
         outside_voice: VoiceSettings::default(),
@@ -685,6 +696,7 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
         map: MapSettings {
             seed: receiver.seed,
             ..MapSettings::default()
@@ -871,6 +883,7 @@ mod tests {
             ],
             groups: Vec::new(),
             books: vec![id(40)],
+            lore_fits: false,
             adjusted: vec![
                 AdjustedPiece {
                     piece: id(WREN),
@@ -894,6 +907,8 @@ mod tests {
                 })
                 .into(),
             playing: id(ROBIN),
+            elsewhere: Vec::new(),
+            may_split: true,
             narrator: Narrator::default(),
             narrator_voice: VoiceSettings {
                 model: model(),
@@ -922,6 +937,7 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            tidying: Tidying::default(),
             map: MapSettings::default(),
             drafted_from_private: false,
         };

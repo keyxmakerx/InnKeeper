@@ -891,7 +891,7 @@ fn parse(answer: &str) -> Option<Answer> {
             };
             match unwrap(found.value) {
                 Value::Object(mut root) => {
-                    answer.scenes = objects(root.remove("scenes").or(root.remove("summary")));
+                    answer.scenes = scenes(root.remove("scenes").or(root.remove("summary")));
                     answer.memories = objects(root.remove("memories"));
                 }
                 // Only the inner list.
@@ -916,6 +916,17 @@ fn unwrap(value: Value) -> Value {
         }
         other => other,
     }
+}
+
+/// Beside objects, a bare string is a piece of something damaged, and everybody would be
+/// told it.
+fn scenes(mut value: Option<Value>) -> Vec<Map<String, Value>> {
+    if let Some(Value::Array(items)) = &mut value
+        && items.iter().any(Value::is_object)
+    {
+        items.retain(Value::is_object);
+    }
+    objects(value)
 }
 
 fn objects(value: Option<Value>) -> Vec<Map<String, Value>> {

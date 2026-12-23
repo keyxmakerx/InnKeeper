@@ -9,6 +9,9 @@
 //! and a match in a short message for more than one in a long message. A message
 //! is also found by the words of the memories that came from it, which often
 //! say the same thing differently.
+//!
+//! A question gets a search of its own. In a longer message the words around it
+//! would drown it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -20,7 +23,7 @@ use super::view::View;
 use crate::Passage;
 
 /// The newest messages say what to look for. If the very newest is not the
-/// user's, there is a second search for what the user wrote last among these.
+/// user's, there is another search for what the user wrote last among these.
 pub(crate) const NEWEST: usize = 4;
 /// How much a word counts that is only in the ones before the very newest. They
 /// help to tell what is meant, but they are not what is being talked about.
@@ -36,6 +39,9 @@ const LEAST: f64 = 0.35;
 const LONGEST: usize = 220;
 /// Tokens for the name that is put in front.
 const NAME: usize = 8;
+
+/// The signs that end a question, in the scripts that have one.
+const ASKS: [char; 3] = ['?', '？', '؟'];
 
 /// The usual values of BM25: how soon a repeated word stops counting for more,
 /// and how much a long message is held back.
@@ -66,12 +72,19 @@ pub(super) fn common_words() -> HashSet<&'static str> {
     COMMON.split_whitespace().collect()
 }
 
+/// The sentences that ask something.
+fn questions(text: &str) -> Vec<&str> {
+    let parts = text.lines().flat_map(sentences);
+    parts.filter(|part| part.contains(ASKS)).collect()
+}
+
 impl Message {
     /// What this reader may be given of it.
     fn read_by(&self, viewer: Viewer) -> Option<String> {
         let may_read = match viewer {
             Viewer::Narrator => true,
             Viewer::Character(who) => self.witnessed_by(who),
+            Viewer::Joined(all) => all.iter().any(|who| self.witnessed_by(who)),
         };
         self.story().filter(|_| may_read)
     }
@@ -113,6 +126,21 @@ impl View<'_> {
         // what the user asked would hardly count. So it gets a search of its own.
         let by_user = newest.iter().take(NEWEST).position(|(by_ai, _)| !by_ai);
         let mut searches: Vec<HashMap<String, f64>> = Vec::new();
+        // The user's questions, or else those of whoever spoke last.
+        let asked = [by_user, Some(0)]
+            .into_iter()
+            .flatten()
+            .filter_map(|at| Some(questions(&newest.get(at)?.1)))
+            .find(|asked| !asked.is_empty());
+        if let Some(asked) = asked {
+            let mut wanted = HashMap::new();
+            for question in asked {
+                each_term(question, &common, |term| {
+                    wanted.insert(term.to_owned(), 1.0);
+                });
+            }
+            searches.push(wanted);
+        }
         for from in [Some(0), by_user.filter(|at| *at > 0)]
             .into_iter()
             .flatten()
@@ -201,7 +229,7 @@ impl View<'_> {
                 // For a narrator the prompt adds the names of all who heard it.
                 let heard_by = match viewer {
                     Viewer::Narrator => NAME * chat[message.at].witnesses().count(),
-                    Viewer::Character(_) => 0,
+                    Viewer::Character(_) | Viewer::Joined(_) => 0,
                 };
                 let room = left.saturating_sub(spare + heard_by).min(LONGEST);
                 let part = best_part(&message.text, room, limits.count, |text| {
@@ -225,13 +253,13 @@ impl View<'_> {
                 });
             }
         };
-        if searches.len() == 1 {
-            pick(0, 0);
-        } else {
-            // Half the room each. What one does not need goes to the other.
-            pick(0, limits.tokens / 2);
-            pick(1, 0);
-            pick(0, 0);
+        // The same room for each. What one does not need goes to the others.
+        for search in 0..searches.len() {
+            let used = limits.tokens * (search + 1) / searches.len();
+            pick(search, limits.tokens - used);
+        }
+        for search in 0..searches.len() {
+            pick(search, 0);
         }
         passages.sort_by_key(|passage| passage.at);
         passages
@@ -243,11 +271,7 @@ impl View<'_> {
         let mut retold: HashMap<usize, Vec<&str>> = HashMap::new();
         for version in self.memories.iter().flat_map(|memory| &memory.versions) {
             let wording = &version.wording;
-            let knows = match viewer {
-                Viewer::Narrator => true,
-                Viewer::Character(who) => wording.known_by.include(who),
-            };
-            if !version.stands() || !knows || version.kind == Kind::Summary {
+            if !version.stands() || !viewer.knows(version) || version.kind == Kind::Summary {
                 continue;
             }
             for at in version.sources().filter_map(|id| self.branch.place(id)) {

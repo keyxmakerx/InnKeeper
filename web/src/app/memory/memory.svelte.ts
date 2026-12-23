@@ -1,4 +1,4 @@
-import { EngineError } from "../../engine";
+import { EngineError, estimateTokens } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
 import type { MapMemory } from "../../engine/types/MapMemory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
@@ -8,16 +8,18 @@ import type { MemoryPiece } from "../../engine/types/MemoryPiece";
 import type { MemoryReader } from "../../engine/types/MemoryReader";
 import type { MemoryTouched } from "../../engine/types/MemoryTouched";
 import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Same } from "../../engine/types/Same";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Window } from "../../engine/types/Window";
 import type { Audience } from "../../protocol/Audience";
+import type { MemoryUse } from "../../protocol/MemoryUse";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
-import type { Moment } from "../chat/scene";
+import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
 
@@ -30,6 +32,12 @@ export const MOST_REMEMBERED = 2_000;
 const LEAVE = 4;
 /** Old summaries that are joined after one round, so that it ends. */
 const MOST_JOINED = 3;
+
+/** Rough, for telling the user beforehand: what one request carries of the story, and
+ * what it needs besides, with its answer. */
+const MOST_TEXT = 6_000;
+const EACH_REQUEST = 2_500;
+const EACH_MESSAGE = 10;
 
 interface How {
   on: boolean;
@@ -159,7 +167,7 @@ export class StoryMemory {
   }
 
   /** The engine's memory, brought up to the story as it stands. */
-  private current(branch = this.options.story.branch): RoleplayMemory | undefined {
+  private current(branch: readonly SavedMessage[] = this.options.story.told): RoleplayMemory | undefined {
     if (!this.core || !this.options.story.saved) return undefined;
     if (this.known !== branch) {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
@@ -174,17 +182,16 @@ export class StoryMemory {
 
   /** The people and the lore of the story. What is a spoiler by its very name is
    * left out, because names count as known to everyone. */
-  private pieces(): MemoryPiece[] {
-    const { story } = this.options;
-    const { saved, pieces, books } = story;
+  private pieces(from: Partial<Pick<Moment, "roleplay">> & Pick<Moment, "pieces" | "books"> = this.options.story): MemoryPiece[] {
+    const { roleplay: saved, pieces, books } = from;
     if (!saved) return [];
     const importanceOf = (id: string) => saved.adjusted.find((one) => one.piece === id)?.importance;
     const lore = books.flatMap((book) => book.pieces);
-    return [...pieces.values(), ...lore]
+    return [...peopleIn(from), ...lore]
       .filter(({ spoiler }) => !spoiler)
       .map((piece) => {
         const { id } = piece;
-        const name = pieces.has(id) ? story.nameOf({ character: id }) : piece.name;
+        const name = calledIn(pieces, id) ?? piece.name;
         const other_names = piece.name === name ? [] : [piece.name];
         const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
         const importance = importanceOf(id) ?? piece.importance;
@@ -193,8 +200,8 @@ export class StoryMemory {
   }
 
   private get here(): string[] {
-    const { saved, stage } = this.options.story;
-    return saved ? [...stage, saved.playing] : [];
+    const { roleplay } = this.options.story;
+    return roleplay ? hereIn(roleplay) : [];
   }
 
   // For a reply
@@ -206,13 +213,11 @@ export class StoryMemory {
   fill(scene: Roleplay, voice: Audience, window: Window, moment: Moment): void {
     const core = this.current(moment.branch);
     if (!core) return;
-    const reader: MemoryReader = typeof voice === "object" ? voice : "narrator";
+    const reader = readerFor(voice, moment.same);
     const history_from = window.first_line ?? 0;
     if (typeof voice === "object") this.room = window.memories;
-    const { cast, playing } = moment.roleplay;
-    const there = cast.filter(({ place, piece }) => place === "stage" && piece !== playing);
-    const stage = [...there.map(({ piece }) => piece), playing];
-    const wanted = { reader, pieces: this.pieces(), stage, history_from };
+    const stage = hereIn(moment.roleplay);
+    const wanted = { reader, pieces: this.pieces(moment), stage, history_from };
     scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
     scene.passages =
       window.passages > 0 ? core.recall(reader, history_from, window.passages) : [];
@@ -255,15 +260,34 @@ export class StoryMemory {
     const { story, models, fallback } = this.options;
     const { saved } = story;
     const model = saved && backgroundModel(saved, models(), fallback());
-    return model !== undefined && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
+    return model !== undefined && !story.unsure && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
+  }
+
+  /** What the engine needs to say which messages are next. */
+  private settings({ every, skips_imported }: MemoryUse, on: boolean) {
+    return { on, every, leave: LEAVE, begin: skips_imported ? this.imported() : 0 };
+  }
+
+  /** How many messages at the start of the branch came from a file. */
+  private imported(): number {
+    return this.options.story.branch.findLastIndex(({ present }) => present === "unknown") + 1;
+  }
+
+  oldPart(): { messages: number; requests: number; tokens: number } | undefined {
+    const { saved, branch } = this.options.story;
+    if (!saved?.memory.skips_imported) return undefined;
+    const old = branch.slice(0, this.imported()).filter(({ hidden }) => !hidden);
+    if (old.length === 0) return undefined;
+    const words = old.reduce((all, { text }) => all + estimateTokens(text) + EACH_MESSAGE, 0);
+    const requests = Math.ceil(Math.max(old.length / saved.memory.every, words / MOST_TEXT));
+    return { messages: old.length, requests, tokens: Math.ceil((words + requests * EACH_REQUEST) / 1000) * 1000 };
   }
 
   /** The first of those messages, as many as one round reads. */
   private forgotten(): [from: number, to: number] | undefined {
     const { memory } = this.options.story.saved ?? {};
     if (!memory) return undefined;
-    const { on, every } = memory;
-    const due = this.current()?.due({ on, every, leave: LEAVE }, this.leftOut);
+    const due = this.current()?.due(this.settings(memory, memory.on), this.leftOut);
     return due && due[0] < this.leftOut ? due : undefined;
   }
 
@@ -309,7 +333,7 @@ export class StoryMemory {
       const use = story.saved?.memory;
       if (!use) return;
       const { on, leftOut } = how();
-      const due = this.current()?.due({ on, every: use.every, leave: LEAVE }, leftOut);
+      const due = this.current()?.due(this.settings(use, on), leftOut);
       if (!due) break;
       if (!(await this.isWhole())) return;
       const run = crypto.randomUUID();
@@ -368,7 +392,7 @@ export class StoryMemory {
     const { story, models, fallback } = this.options;
     const core = this.current();
     const { saved } = story;
-    if (!core || !saved || (!ahead && this.options.busy?.())) return "stop";
+    if (!core || !saved || story.unsure || (!ahead && this.options.busy?.())) return "stop";
     const model = backgroundModel(saved, models(), fallback());
     if (!model) return "stop";
     const context = model.context_tokens ?? SMALL_CONTEXT;
@@ -386,7 +410,7 @@ export class StoryMemory {
       { role: "system" as const, content: system },
       { role: "user" as const, content: user },
     ];
-    const chat = { messages, params: { max_tokens: MOST_REMEMBERED } };
+    const chat = { messages, params: { max_tokens: MOST_REMEMBERED }, isBackground: true };
     let text = "";
     const round = (this.round = new AbortController());
     const signal = AbortSignal.any([this.stopping.signal, round.signal, ...(ahead ? [ahead] : [])]);
@@ -441,8 +465,13 @@ export class StoryMemory {
   }
 
   /** Does what the user asks. True once it is saved, false if nothing changed. */
-  act(action: MemoryAction): Promise<boolean> {
-    return this.change((core) => core.act(action));
+  async act(action: MemoryAction): Promise<boolean> {
+    const isDone = await this.change((core) => core.act(action));
+    if (isDone && action.type === "delete") {
+      // A short form says the same.
+      await this.options.story.dropOwn(({ now, piece }) => "short" in now && piece === action.memory);
+    }
+    return isDone;
   }
 
   private change(change: (core: RoleplayMemory) => MemoryTouched): Promise<boolean> {
@@ -484,6 +513,13 @@ export class StoryMemory {
       this.version += 1;
     }
   }
+}
+
+/** Whoever turned out to be the same as others knows what each of them knew. */
+function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
+  if (typeof voice !== "object") return "narrator";
+  const others = same.flatMap(({ piece, is }) => (is === voice.character ? [piece] : []));
+  return others.length > 0 ? { joined: [voice.character, ...others] } : voice;
 }
 
 /** What memory needs of a stored message. */

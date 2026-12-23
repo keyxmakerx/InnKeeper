@@ -6,6 +6,8 @@
     /** Oldest first. For another story or branch, wrap this in a `{#key}`. */
     items: readonly Item[];
     key: (item: Item) => string;
+    /** Goes there, once for each object it is given. */
+    at?: { key: string };
     row: Snippet<[Item, number]>;
     /** Above the oldest, such as what is kept as memory. */
     top?: Snippet;
@@ -13,7 +15,7 @@
     end?: Snippet;
   };
 
-  let { items, key, row, top, end }: Props = $props();
+  let { items, key, at, row, top, end }: Props = $props();
 
   // Only this many are on the page, however long the story is.
   const STEP = 30;
@@ -29,6 +31,12 @@
   let pinned = $state(true);
   let seen = untrack(() => items.length);
   let moving = false;
+  /** What `at` led to last. */
+  let found = $state<string>();
+  /** For a moment, so that it is seen at once. */
+  let lit = $state(false);
+  const LIT_MS = 2000;
+  let unlight: ReturnType<typeof setTimeout> | undefined;
 
   const shown = $derived(items.slice(from, to));
 
@@ -44,6 +52,36 @@
       else if (to === before && to - from < MOST) to = now;
     });
   });
+
+  $effect(() => {
+    const wanted = at;
+    if (wanted) untrack(() => void goTo(wanted.key));
+  });
+
+  async function goTo(wanted: string) {
+    const index = items.findIndex((item) => key(item) === wanted);
+    if (index < 0) return;
+    pinned = false;
+    moving = true;
+    from = Math.max(0, index - STEP);
+    to = Math.min(items.length, index + STEP);
+    // Taken away first, so that it shows again for the same one.
+    lit = false;
+    await tick();
+    found = wanted;
+    lit = true;
+    clearTimeout(unlight);
+    unlight = setTimeout(() => (lit = false), LIT_MS);
+    await tick();
+    const target = inside.querySelectorAll<HTMLElement>(":scope > li")[index - from];
+    // Below the way back, which floats over the upper edge.
+    if (target) {
+      box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 70;
+      // For the keyboard and for whoever has the page read aloud.
+      target.focus({ preventScroll: true });
+    }
+    moving = false;
+  }
 
   function newest() {
     pinned = true;
@@ -87,7 +125,10 @@
       if (pinned) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
-    return () => watcher.disconnect();
+    return () => {
+      watcher.disconnect();
+      clearTimeout(unlight);
+    };
   });
 </script>
 
@@ -98,7 +139,12 @@
     {#if from === 0}{@render top?.()}{/if}
     <ol bind:this={inside}>
       {#each shown as item, index (key(item))}
-        <li aria-setsize={items.length} aria-posinset={from + index + 1}>
+        <li
+          class={{ lit: lit && key(item) === found }}
+          tabindex={key(item) === found ? -1 : undefined}
+          aria-setsize={items.length}
+          aria-posinset={from + index + 1}
+        >
           {@render row(item, from + index)}
         </li>
       {/each}
@@ -138,6 +184,24 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
   }
+  .lit {
+    border-radius: var(--r);
+    box-shadow: 0 0 0 8px transparent;
+    animation: found 2s ease-in;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lit {
+      background: var(--soft);
+      box-shadow: 0 0 0 8px var(--soft);
+    }
+  }
+  @keyframes found {
+    from,
+    40% {
+      background: var(--soft);
+      box-shadow: 0 0 0 8px var(--soft);
+    }
+  }
   .jump {
     display: grid;
     justify-content: center;
@@ -152,10 +216,10 @@
     height: 40px;
     margin-top: -48px;
     padding: 0 14px 0 10px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
-    background: var(--panel);
-    box-shadow: 0 3px 10px #0004;
+    border-radius: 99px;
+    background: var(--knob);
+    box-shadow: var(--low);
+    animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
   }

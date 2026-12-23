@@ -1,7 +1,12 @@
 //! The second step of signing in with a password: a code from an authenticator
 //! app, or a one-time backup code.
 
-use axum::{Json, extract::State, http::StatusCode, response::Response};
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
 use hmac::Mac;
 use inn_protocol::{
     AuthenticatorStart, AuthenticatorTurnedOn, ErrorCode, FinishAuthenticator, NoticeKind, Private,
@@ -202,6 +207,7 @@ pub(super) async fn start(
 pub(super) async fn finish(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<FinishAuthenticator>,
 ) -> Result<Json<AuthenticatorTurnedOn>, ApiError> {
     let ticket: Ticket<NewAuthenticator> = state
@@ -225,7 +231,7 @@ pub(super) async fn finish(
     if !password::has_one(&mut *db, session.user).await? {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    turn_off(&mut db, session.user).await?;
+    let moved = turn_off(&mut db, session.user).await?;
     sqlx::query("INSERT INTO authenticators (user_id, totp, totp_step) VALUES (?, ?, ?)")
         .bind(session.user)
         .bind(sealed)
@@ -245,7 +251,10 @@ pub(super) async fn finish(
             .await?;
         backup_codes.push(format!("{}-{}-{}", &code[..4], &code[4..8], &code[8..]).into());
     }
+    let (user, kind) = (session.user, NoticeKind::CodesMoved);
+    let news = notices::changed_if(moved, &mut db, user, kind, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("authenticator turned on");
     Ok(Json(AuthenticatorTurnedOn { backup_codes }))
 }
@@ -253,10 +262,14 @@ pub(super) async fn finish(
 pub(super) async fn stop(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let mut db = session.write(&state.db).await?;
-    turn_off(&mut db, session.user).await?;
+    let was_on = turn_off(&mut db, session.user).await?;
+    let (user, kind) = (session.user, NoticeKind::CodesOff);
+    let news = notices::changed_if(was_on, &mut db, user, kind, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::warn!("authenticator turned off");
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,6 +1,8 @@
 import { keptBack, sceneFor } from "../../engine";
+import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Same } from "../../engine/types/Same";
 import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
@@ -14,9 +16,31 @@ export interface Moment {
   /** The whole branch, oldest first, hidden messages included. The engine
    * decides what each AI may read. */
   branch: SavedMessage[];
-  /** The cast and the personas, by id. */
+  /** The cast and the personas as they are in the story, by id. Whoever turned out
+   * to be another is under both ids, so take them from `peopleIn`. */
   pieces: ReadonlyMap<string, Piece>;
   books: readonly StoryBook[];
+  /** Those who turned out to be another. */
+  same: readonly Same[];
+  /** Whom other people in the story have met, without those who are kept out of sight. */
+  met?: readonly string[] | undefined;
+}
+
+/** Everyone once. */
+export const peopleIn = ({ pieces }: Pick<Moment, "pieces">): Piece[] => [
+  ...new Set(pieces.values()),
+];
+
+/** Who is there, whoever the user plays last. */
+export const hereIn = ({ cast, playing }: SavedRoleplay): string[] => [
+  ...cast.flatMap(({ place, piece }) => (place === "stage" && piece !== playing ? [piece] : [])),
+  playing,
+];
+
+/** What somebody is called, if they are here. */
+export function calledIn(pieces: Moment["pieces"], id: string): string | undefined {
+  const piece = pieces.get(id);
+  return piece?.voice?.called || piece?.name || undefined;
 }
 
 /** A new one for every turn, also when a reply is written again. */
@@ -26,9 +50,15 @@ export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
  * What the AI that writes as `voice` may be told, and nothing else. Make a new
  * one for every voice. Never put a prompt together from pieces in any other way,
  * because only the engine knows who may read which section and message.
+ * `chosen` is the lore that the scene director chose for this reply.
  */
-export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay {
-  const scene = sceneFor(storyOf(moment, seed), voice);
+export function sceneOf(
+  moment: Moment,
+  voice: Audience,
+  seed: number,
+  chosen?: ChosenLore,
+): Roleplay {
+  const scene = sceneFor({ ...storyOf(moment, seed), chosen }, voice);
   if (!scene) throw new NoPersona();
   return scene;
 }
@@ -37,12 +67,13 @@ export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay
 export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
-const storyOf = ({ roleplay, branch, pieces, books }: Moment, seed: number): Story => ({
+/** For the engine. */
+export const storyOf = ({ roleplay, branch, pieces, books, met }: Omit<Moment, "same">, seed: number): Story => ({
   roleplay,
   branch,
-  characters: [...pieces.values()],
+  characters: peopleIn({ pieces }),
   books: [...books],
-  fits: [],
+  ...(met && { met: [...met] }),
   turn_seed: seed,
 });
 

@@ -59,6 +59,8 @@ pub struct Settings {
     /// The newest messages are left alone, because they are the ones most
     /// often regenerated.
     pub leave: usize,
+    /// How many of the oldest messages are never read.
+    pub begin: usize,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
             on: true,
             every: 30,
             leave: 4,
+            begin: 0,
         }
     }
 }
@@ -143,6 +146,10 @@ impl<'a> Version<'a> {
     /// Whether it counts: neither undone nor withheld.
     pub(super) fn stands(&self) -> bool {
         !self.undone && !self.withheld
+    }
+
+    pub(super) fn is_forgotten_by(&self, who: &str) -> bool {
+        self.forgotten.iter().any(|id| id == who)
     }
 
     /// Ids of those the AI says know this, although they were not there. The
@@ -542,8 +549,8 @@ impl<'a> View<'a> {
             return None;
         }
         let every = settings.every.max(1);
-        let mut start = 0;
-        for read in &self.read {
+        let mut start = settings.begin;
+        for read in self.read.iter().filter(|read| read.end > settings.begin) {
             if read.start > start {
                 // A hole, left by an edited message or a run asked for again.
                 let hole = start..read.start.min(start + every);

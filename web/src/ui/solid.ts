@@ -1,6 +1,6 @@
-import { recipeFor, recipes, sides, type Solid as Part } from "./map-things";
+import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
-import { inside, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
+import { inside, type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
 
 /**
  * The map in three dimensions, drawn by a few hundred lines of our own: no
@@ -127,7 +127,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
   };
   /** Anything with an outline, as high as it is said to be. */
   function upright(outline: readonly Spot[], low: number, high: number, colour: Rgb, cap = colour) {
-    const ring = area(outline) < 0 ? [...outline].reverse() : outline;
+    const fine = every(outline, mostCorners);
+    const ring = area(fine) < 0 ? fine.toReversed() : fine;
     ring.forEach((a, index) => {
       const b = ring[(index + 1) % ring.length]!;
       face([[a.x, a.y, low], [b.x, b.y, low], [b.x, b.y, high], [a.x, a.y, high]], colour);
@@ -219,7 +220,11 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       });
     }
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
-    for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
+    // Where there is very much of it, every piece gets fewer and larger ones.
+    const grounds = rooms.filter((one) => one.ground && one.ground !== "colour").map(cover);
+    discs.splice(mostLand);
+    const fits = fairShare(grounds.map((all) => all.length), mostLand - discs.length);
+    for (const all of grounds) for (const [spot, wide] of thinned(all, fits)) disc(spot.x, spot.y, wide, 9);
     for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
     // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
     // Each square of one step knows the land that reaches into it, or a large map would take seconds here.
@@ -227,8 +232,9 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const one of discs) {
       for (let x = Math.floor(one.x - one.wide); x <= one.x + one.wide; x++) for (let y = Math.floor(one.y - one.wide); y <= one.y + one.wide; y++) {
         const [key, list] = [`${x} ${y}`, squares.get(`${x} ${y}`)];
-        if (list) list.push(one);
-        else squares.set(key, [one]);
+        if (list) {
+          if (list.length < mostNear) list.push(one);
+        } else squares.set(key, [one]);
       }
     }
     const hidden = (spot: Spot, own: Spot) => !!squares.get(`${Math.floor(spot.x)} ${Math.floor(spot.y)}`)?.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
@@ -322,6 +328,43 @@ export function ears(outline: readonly Spot[]): [Spot, Spot, Spot][] {
   if (ring.length === 3) out.push(ring as [Spot, Spot, Spot]);
   return out;
 }
+/** How many circles of land a map can have, and how many of them are looked at in one square of one step. */
+const [mostLand, mostNear] = [4000, 150];
+/** Corners of anything that stands upright. */
+const mostCorners = 240;
+/** Evenly taken from all of them, if there are more than `most`. */
+const every = <T>(all: readonly T[], most: number): readonly T[] => (all.length <= most ? all : Array.from({ length: most }, (_, index) => all[Math.floor((index * all.length) / most)]!));
+/** The most that each can have, so that all of them together have no more than `most`. */
+function fairShare(counts: readonly number[], most: number): number {
+  let left = Math.max(0, most);
+  for (const [index, count] of counts.toSorted((a, b) => a - b).entries()) {
+    const share = Math.floor(left / (counts.length - index));
+    if (count > share) return share;
+    left -= count;
+  }
+  return Infinity;
+}
+/** Fewer circles, and each a little larger. */
+const thinned = (all: readonly [Spot, number][], most: number) => {
+  const larger = Math.min(2, Math.sqrt(all.length / Math.max(1, most)));
+  return all.length <= most ? all : every(all, most).map(([spot, wide]): [Spot, number] => [spot, wide * larger]);
+};
+/** The rings of a line that crosses or touches itself, such as the body and the tail of a fish drawn in one go. */
+export function rings(line: readonly Spot[]): (readonly Spot[])[] {
+  const count = line.length;
+  for (let i = 0; i < count; i++) for (let j = i + 2; j < count; j++) {
+    // The last one ends where the first begins.
+    if (!i && j === count - 1) continue;
+    const [a, b, c, d] = [line[i]!, line[i + 1]!, line[j]!, line[(j + 1) % count]!];
+    const [from, to] = [cross(c, d, a), cross(c, d, b)];
+    if (from === to || from * to > 0 || cross(a, b, c) * cross(a, b, d) > 0) continue;
+    const part = from / (from - to);
+    const at = { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part };
+    const others = (points: readonly Spot[]) => [at, ...points.filter(({ x, y }) => Math.hypot(x - at.x, y - at.y) > 0.001)];
+    return [...rings(others(line.slice(i + 1, j + 1))), ...rings(others([...line.slice(j + 1), ...line.slice(0, i + 1)]))];
+  }
+  return count > 2 ? [line] : [];
+}
 /** Points along a line that are no further apart than this. */
 function spaced(line: readonly Spot[], apart: number): Spot[] {
   const out = line.slice(0, 1);
@@ -392,11 +435,34 @@ function sheetOf({ rooms = [], painted = [], theme = themes.plain }: World, dark
   return { image, x, y, wide, deep };
 }
 
-/** The solids that a thing is drawn from. The others have a shape of their own above. */
-function solidsOf({ kind, form, made }: Scenery, theme: MapTheme): readonly Part[] | undefined {
-  if (made) return "solids" in made ? made.solids : [];
+type Cut = Extract<Made, { outline: unknown }>;
+/** Something that was cut out of a sheet as thick as it says, like the sides of solids. It stands on the ground or lies there. */
+export function plate({ outline, colour, upright, thick }: Cut): Side[] {
+  const [deep, middle] = [Math.max(1, thick), Math.min(0, ...outline.map(({ y }) => y)) / 2];
+  const put = ({ x, y }: Spot, up: number): P => (upright ? [x, -y, up - deep / 2] : [x, up, y - middle]);
+  const parts = rings(outline).map((ring) => (area(ring) < 0 ? [...ring].reverse() : ring));
+  const caps = parts.flatMap(ears);
+  return [
+    ...parts.flatMap((ring) => ring.map((a, index) => {
+      const b = ring[(index + 1) % ring.length]!;
+      return [put(a, 0), put(b, 0), put(b, deep), put(a, deep)];
+    })),
+    ...caps.map((corners) => corners.map((one) => put(one, deep))),
+    // Nobody sees the underside of what lies.
+    ...(upright ? caps.map((corners) => corners.map((one) => put(one, 0)).reverse()) : []),
+  ].map((corners) => ({ corners, colour }));
+}
+
+/** What a thing is drawn from. The others have a shape of their own above, and a picture has none. */
+function solidsOf({ kind, form, made }: Scenery, theme: MapTheme): readonly Part[] | Made | undefined {
+  if (made) return made;
   const entry = recipeFor({ kind, form }, theme);
   return entry && recipes[entry.id];
+}
+function sidesOf(from: readonly Part[] | Made, rich: boolean): Side[] {
+  if (!("solids" in from)) return "outline" in from ? plate(from) : "src" in from ? [] : sides(from, rich);
+  const { solids, tall = 1 } = from;
+  return tall === 1 ? sides(solids, rich) : sides(solids, rich).map(({ corners, colour }) => ({ colour, corners: corners.map(([x, up, front]): P => [x, up * tall, front]) }));
 }
 /** Steps for a hundredth of a thing. */
 const small = 0.003;
@@ -404,11 +470,11 @@ const small = 0.003;
 export type Batch = { mesh: Float32Array<ArrayBuffer>; copies: Float32Array<ArrayBuffer>; count: number };
 /** Equal things once, with a list of where they stand: x, y, how large, turned by, and how much of a draft. */
 export function batches({ scenery, rich = false, proposed = {}, theme = themes.plain }: World, dark: boolean): Batch[] {
-  const groups = new Map<readonly Part[], Map<string, number[]>>();
+  const groups = new Map<readonly Part[] | Made, Map<string, number[]>>();
   for (const one of scenery) {
     const { kind, x, y, id, size = 1, turn, colour = "", made } = one;
     const solids = solidsOf(one, theme);
-    if (!solids?.length) continue;
+    if (!solids || (made && "src" in made)) continue;
     const luck = luckOf(id);
     const kinds = groups.get(solids) ?? groups.set(solids, new Map()).get(solids)!;
     const word = made ? "" : `${recipeFor(one, theme)?.tint ?? ""} ${colour}`;
@@ -426,7 +492,7 @@ export function batches({ scenery, rich = false, proposed = {}, theme = themes.p
       return hex(known(shown).slice(1));
     };
     const out: number[] = [];
-    for (const { corners, colour: name } of sides(solids, rich)) {
+    for (const { corners, colour: name } of sidesOf(solids, rich)) {
       const at = corners.map(([right, up, front]): P => [right * small, front * small, up * small]);
       const [a, b, c] = at as [P, P, P];
       const [u, v] = [b.map((one, index) => one - a[index]!), c.map((one, index) => one - a[index]!)] as [number[], number[]];

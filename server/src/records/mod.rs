@@ -10,12 +10,9 @@ mod store;
 
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{
-        DefaultBodyLimit, FromRequestParts, Query,
-        rejection::{BytesRejection, QueryRejection},
-    },
-    http::{HeaderMap, HeaderName, StatusCode, header, request::Parts},
+    extract::{DefaultBodyLimit, FromRequestParts, Query, rejection::QueryRejection},
+    http::{HeaderMap, StatusCode, request::Parts},
+    response::Response,
     routing::{get, post, put},
 };
 use inn_protocol::{
@@ -25,13 +22,20 @@ use inn_protocol::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{AppState, auth::sessions::CurrentSession, error::ApiError, input::Input};
+use crate::{
+    AppState,
+    answers::Answers,
+    auth::sessions::CurrentSession,
+    error::ApiError,
+    input::Input,
+    uploads::{PictureUpload, RecordUpload},
+};
 pub(crate) use store::latest;
 use store::{Store, Write};
 
 /// Largest sealed record and picture, before base64.
-const MAX_RECORD: usize = SEALED_OVERHEAD + (1 << 20);
-const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
+pub(crate) const MAX_RECORD: usize = SEALED_OVERHEAD + (1 << 20);
+pub(crate) const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
 /// Largest batch, as JSON.
 const MAX_BATCH_BODY: usize = 8 << 20;
 const MAX_BATCH_WRITES: usize = 200;
@@ -81,32 +85,38 @@ struct ChangesQuery {
 /// Everything that changed after `since`, oldest change first.
 async fn changes(
     store: Store,
+    answers: Answers,
     query: Result<Query<ChangesQuery>, QueryRejection>,
-) -> Result<Json<RecordPage>, ApiError> {
+) -> Result<Response, ApiError> {
     let Query(query) = query.map_err(bad_request)?;
     let since = cursor(query.since)?;
-    Ok(Json(store.changes(since, limit(query.limit)).await?))
+    let answer = answers.page().await?;
+    answer.json(&store.changes(since, limit(query.limit)).await?)
 }
 
 async fn list(
     store: Store,
+    answers: Answers,
     Input(query): Input<RecordQuery>,
-) -> Result<Json<RecordPage>, ApiError> {
+) -> Result<Response, ApiError> {
     let before = query.before.map_or(Ok(i64::MAX), cursor)?;
-    let page = store
+    let answer = answers.page().await?;
+    let page: RecordPage = store
         .page(query.collection, query.parent, before, limit(query.limit))
         .await?;
-    Ok(Json(page))
+    answer.json(&page)
 }
 
 /// Applies every write or none. A conflict does not say which record caused it:
 /// the browser finds out by asking for the changes it has not seen.
-async fn batch(store: Store, Input(batch): Input<RecordBatch>) -> Result<StatusCode, ApiError> {
-    if batch.writes.len() > MAX_BATCH_WRITES {
+async fn batch(
+    store: Store,
+    RecordUpload(mut batch): RecordUpload<RecordBatch>,
+) -> Result<StatusCode, ApiError> {
+    if batch.value.writes.len() > MAX_BATCH_WRITES {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    let writes = batch
-        .writes
+    let writes = std::mem::take(&mut batch.value.writes)
         .into_iter()
         .map(Write::try_from)
         .collect::<Result<Vec<_>, _>>()?;
@@ -117,17 +127,11 @@ async fn batch(store: Store, Input(batch): Input<RecordBatch>) -> Result<StatusC
 async fn put_blob(
     store: Store,
     headers: HeaderMap,
-    body: Result<Bytes, BytesRejection>,
+    PictureUpload(upload): PictureUpload,
 ) -> Result<StatusCode, ApiError> {
     let (id, record) = (id(&headers, PICTURE)?, id(&headers, RECORD)?);
-    let data = body.map_err(|error| {
-        ApiError(match error.status() {
-            StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
-            _ => ErrorCode::BadRequest,
-        })
-    })?;
-    check_sealed(&data, MAX_PICTURE)?;
-    store.put_blob(id, record, &data).await?;
+    check_sealed(&upload.body, MAX_PICTURE)?;
+    store.put_blob(id, record, &upload.body).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -140,10 +144,12 @@ async fn list_blobs(
 
 async fn get_blob(
     store: Store,
+    answers: Answers,
     Input(picture): Input<PictureId>,
-) -> Result<([(HeaderName, &'static str); 1], Vec<u8>), ApiError> {
+) -> Result<Response, ApiError> {
+    let answer = answers.place().await?;
     let data = store.get_blob(picture.id).await?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
+    Ok(answer.bytes("application/octet-stream", data))
 }
 
 async fn delete_blob(
@@ -165,7 +171,7 @@ async fn keep_blobs(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok()?.parse().ok())
@@ -176,7 +182,7 @@ fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
 /// length and first byte.
 /// This stops a browser bug from storing readable text. It is no proof of
 /// encryption, which the server cannot check.
-fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
+pub(crate) fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
     if data.len() > max {
         return Err(ApiError(ErrorCode::TooLarge));
     }

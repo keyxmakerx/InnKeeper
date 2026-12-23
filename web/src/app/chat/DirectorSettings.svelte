@@ -8,16 +8,23 @@
   import { modelKey } from "./models";
   import type { Playing } from "./playing.svelte";
 
-  type Props = { playing: Playing; deciders: readonly Choice[] };
-  let { playing, deciders }: Props = $props();
+  type Props = {
+    playing: Playing;
+    /** The small models made for this. */
+    deciders: readonly Choice[];
+    /** The models that write. Any of them can direct too. */
+    writers: readonly Choice[];
+  };
+  let { playing, deciders, writers }: Props = $props();
+  const all = $derived([...deciders, ...writers]);
   const { story, director } = $derived(playing);
   const now = $derived(story.saved?.director);
   const chosen = $derived(now?.model ? modelKey(now.model) : "");
   const options = $derived([
     { value: "", label: "None" },
-    ...deciders.map(({ ref, name, service }) => ({
-      value: modelKey(ref),
-      label: `${name}, run by ${service}`,
+    ...all.map((model) => ({
+      value: modelKey(model.ref),
+      label: `${model.name}, run by ${model.service}${deciders.includes(model) ? ", made for this" : ""}`,
     })),
     ...(chosen && !director.model ? [{ value: chosen, label: "A model that is no longer there" }] : []),
   ]);
@@ -28,22 +35,29 @@
 
 {#if now}
   <div class="director">
-    {#if deciders.length > 0 || chosen}
+    {#if all.length > 0 || chosen}
       <Select
         label="Scene director"
-        hint="A small AI that writes nothing. In the pause before each reply it picks who speaks next. With no pause it has no time to."
+        hint="A quick AI that writes none of the story. In the pause before each reply it picks who speaks next. With no pause it has no time to."
         {options}
         bind:value={() => chosen,
         (key) => {
-          const model = deciders.find(({ ref }) => modelKey(ref) === key)?.ref ?? null;
+          const model = all.find(({ ref }) => modelKey(ref) === key)?.ref ?? null;
           if (model || !key) void change({ model });
         }}
       />
     {:else}
       <h3>Scene director</h3>
       <p>
-        A small AI that writes nothing and picks who speaks next. There is none here yet. Whoever runs
-        this InnKeeper can switch one on, or you can add one of your own with your AI services.
+        A quick AI that writes none of the story and picks who speaks next. It can be any AI model, and
+        there is none here yet. Add one of your own with your AI services.
+      </p>
+    {/if}
+    {#if director.writes}
+      <p>
+        {director.model?.name} also writes, so each reply costs one small request more: about 400 to
+        1,000 tokens, and a line or two of answer. A small, quick model that does not think first suits
+        this best.
       </p>
     {/if}
     {#if director.asking}

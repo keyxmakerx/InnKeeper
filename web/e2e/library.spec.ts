@@ -1,4 +1,5 @@
-import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, type Request, test } from "@playwright/test";
+import type { LibraryItem } from "../src/protocol/LibraryItem";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -174,6 +175,54 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   expect([...ada.problems, ...sam.problems]).toEqual([]);
 });
 
+test("an empty library says so, and each page asks once for what is new", async ({ browser }) => {
+  // The server of the email tests, where nothing is ever published.
+  const context = await browser.newContext({ baseURL: "http://localhost:8097" });
+  const page = await context.newPage();
+  await join(page, someone(), "e2e-email-data");
+  let asked = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/library/catalogue") asked += 1;
+  });
+  const opens = async (where: string, shows: Locator) => {
+    asked = 0;
+    await page.goto(where);
+    await expect(shows).toBeVisible();
+    // Long enough for hundreds more, if a page asks again after each answer.
+    await page.waitForTimeout(1000);
+    expect(asked, where).toBe(1);
+  };
+  const empty = page.getByText("Nothing here yet. Yours could be the first.");
+  await opens("/#/library", empty);
+  await opens("/#/library/yours", h1(page, "What you published"));
+  await opens("/#/library/publish", h1(page, "Publish something"));
+  await opens("/#/library", empty);
+  await context.close();
+});
+
+test("an item that changed after the list came is fetched once", async ({ browser }) => {
+  const { page } = await person(browser);
+  const name = `Marta ${own()}`;
+  await writeStory(page);
+  await pick(page, "Characters", "Marta Quill");
+  await penName(page, `Ada ${own()}`);
+  await describe(page, name);
+  await publish(page);
+  await search(page, "People", name);
+  let asked = 0;
+  await page.route("**/api/library/item", async (route) => {
+    asked += 1;
+    const answer = await route.fetch();
+    const item = (await answer.json()) as LibraryItem;
+    item.entry.revision += 1;
+    await route.fulfill({ response: answer, json: item });
+  });
+  await link(page, name).click();
+  await expect(button(page, "Make it mine")).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(asked).toBe(1);
+});
+
 test("what is published once stays published once, also if the browser cannot save", async ({ browser }) => {
   const ada = await person(browser);
   const sam = await person(browser);
@@ -339,6 +388,11 @@ test("the names someone plays under are pointed out before anything is sent", as
   await penName(page, `Yun ${own()}`);
   await describe(page, "Marta");
   await page.getByLabel("In a few words").fill(`Old friend of Robin. Ask ${email}.`);
+  // Nothing of this is kept before it is published, so a link away asks first.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Stories" }).click();
+  await expect(page.getByRole("dialog", { name: "Leave this page?" })).toBeVisible();
+  await button(page, "Stay here").click();
+  await expect(page.getByLabel("In a few words")).toHaveValue(`Old friend of Robin. Ask ${email}.`);
   await lookedAt(page);
   const first = page.getByRole("region", { name: "Look at this first" });
   await expect(first).toContainText("A name you play under stands");

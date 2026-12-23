@@ -78,6 +78,7 @@ fn question() -> MapQuestion {
             person(DUKE, "Duke Aldric"),
         ],
         pieces: vec![market, den, harbour, inn],
+        former_names: Vec::new(),
         messages: Vec::new(),
         ledger: LedgerSettings::default(),
         memories: Vec::new(),
@@ -752,6 +753,7 @@ fn told(question: &MapQuestion, reader: LedgerReader) -> String {
         settings: question.settings.clone(),
         maps: question.maps.clone(),
         pieces: question.pieces.clone(),
+        former_names: question.former_names.clone(),
         shared_ids: HashMap::new(),
     }));
     let person =
@@ -859,6 +861,30 @@ fn a_line_of_the_ledger_counts_more_than_a_memory() {
     question.pass(6, &[TOM]);
     question.memories = vec![remembers(1_003, "Mara went to the market.")];
     assert_eq!(question.person(MARA).unwrap().at, Some(on(HARBOUR)));
+}
+
+/// The harbour turned out to be the market, or has another name now.
+#[test]
+fn messages_from_before_mean_the_place_that_it_is_now() {
+    let mut question = parting(false);
+    question.pass(6, &[TOM]);
+    question.say("The Harbour, at night", &[TOM, ILSE], "Fog.");
+    question.pieces.retain(|piece| piece.id != id(HARBOUR));
+    let called = |number, name: &str| MapName {
+        id: id(number),
+        name: name.to_owned(),
+    };
+    question.former_names = vec![called(MARKET, "The Harbour")];
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(MARKET)));
+    assert_eq!(question.person(ILSE).unwrap().at, Some(on(MARKET)));
+    assert_eq!(question.places().len(), 2);
+    question.memories = vec![remembers(1_008, "Ilse left for the harbour.")];
+    assert_eq!(question.person(ILSE).unwrap().at, Some(on(MARKET)));
+
+    // That it is a hidden one is the secret itself.
+    question.former_names = vec![called(DEN, "Harbour")];
+    assert_eq!(question.person(MARA).unwrap().at, Some(loose("harbour")));
+    assert!(!question.json().contains("Den"));
 }
 
 /// Two towns, each with an inn, and Tom in one of them.
@@ -1037,8 +1063,20 @@ fn a_place_that_the_user_put_on_the_map_is_there_and_tells_nothing() {
     assert!(record(&question, &[TOM])[1].at.is_none());
     question.say("the mill", &[TOM], "Tom looks for her.");
     assert_eq!(mill(&question), MapKnown::Visited);
-    assert_eq!(record(&question, &[TOM])[1].at, Some(own.clone()));
+    assert_eq!(record(&question, &[TOM])[1].at, Some(loose("mill")));
     assert_eq!(question.places().len(), question.view().known.len());
+    // What else the user wrote in its name stays with them, on the way there too.
+    let long = MapPlace::loose("The Mill, where the kite is");
+    question.maps[0].thought_of = vec![long.clone()];
+    assert!(question.places().contains(&long));
+    assert_eq!(record(&question, &[TOM])[1].at, Some(loose("mill")));
+    let mut walks = question.clone();
+    walks.maps[0].distance = MapDistance::Far;
+    let last = walks.say("The Inn", &[TOM, MARA], "Mara leaves.");
+    heads(last, MARA, Some("the mill"), false);
+    walks.say("", &[TOM], "Rain.");
+    let to = record(&walks, &[TOM])[1].to.clone().unwrap();
+    assert_eq!(to.place, loose("mill"));
     // Without the user's hand, a spot on a stored map is no sign that it is known.
     question.messages.truncate(2);
     question.maps[0].spots = question.view().atlas.maps[0]

@@ -15,7 +15,8 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatRole, NarratorStyle, NarratorTurn, Nudge, Private, STORY_LIMITS, Stamp,
+    ChatMessage, ChatRole, Importance, NarratorStyle, NarratorTurn, Nudge, Private, STORY_LIMITS,
+    Stamp,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -32,9 +33,9 @@ use crate::text::{count_sentences, estimate_tokens};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::work::Work;
 use crate::{
-    Aim, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage, Presence,
-    Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, Wordiness, private_debug,
-    stamp,
+    Aim, Card, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage,
+    Presence, Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, Wordiness,
+    private_debug, stamp,
 };
 
 mod parts;
@@ -54,11 +55,17 @@ const BESIDE_CAST: &str = "This is an ongoing roleplay. You are its narrator and
 Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own.
 {{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Move the story on instead of repeating it, and leave room for them to answer.";
 
+/// For the user's own next message. Their instructions were written for the
+/// characters and would say the opposite.
+const SUGGEST: &str = "This is an ongoing roleplay. A person writes {{user}} in it, and you suggest that person's next message.
+Write only what {{user}} says, does, notices and feels. Keep to the voice and the way of writing of {{user}}'s messages so far, and to what {{user}} would know.
+Leave what everybody else says, does and thinks to whoever writes them. Decide nothing big for {{user}}: the person may change every word.";
+
 const BESIDE: &str = "{{user}} is taking part in the roleplay below and has stepped outside it to talk to you. You are the AI beside the story and nobody in it: not a character, and not its narrator.
 You know all of the story, its secrets too. Help with what {{user}} asks: answer questions, talk the story over, take a wish or suggest ideas. Before you give away something that {{user}} has not found out yet in the story, ask whether they want to know.";
 
 /// Always sent. Neither a card nor the user's own instructions replace it.
-pub(crate) const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
+pub const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
 
 /// Always sent too. Without it, brackets in a card or a reply could pose as the
 /// user's.
@@ -107,6 +114,8 @@ const PASSAGES_HEADING: &str = "# Earlier in the story, word for word
 From old messages, the oldest first. Where two differ, the later one holds now.";
 const SCENARIO: &str = "# Scenario";
 const OPENING: &str = "[The roleplay begins.]";
+/// How the note for a suggestion ends.
+const NO_NAME: &str = "Do not put a name in front.";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
@@ -114,7 +123,7 @@ const NEXT_CUE: &str = "[First write the reply. Then end with one last line in e
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const NEXT_NARRATOR: &str =
-    "\n[Next: narrator] is right when something happens next that is up to none of them.";
+    "\n[Next: narrator] is right when something happens next that is up to none of them.]";
 const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -147,8 +156,36 @@ const LONGEST_REWRITE: usize = 40;
 const THIS_LENGTH: &str = "This goes before anything else that is said about length.";
 /// Kept free for a nudge of the user's own. A longer one moves the cut in the chat.
 const OWN_NUDGE_ROOM: usize = 90;
+/// How many of the user's own messages say how long a suggestion is.
+const OWN_LINES: usize = 3;
+/// More would run into the limit for suggestions.
+const LONGEST_SUGGESTION: usize = 8;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
+
+/// For the box in which the user writes main instructions of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MainInstructions {
+    /// What is sent while they have none of their own.
+    pub usual: String,
+    /// Sent whatever they write.
+    pub always: Vec<String>,
+}
+
+/// With a narrator beside the characters these are the characters'. That narrator
+/// keeps its own, and the user can only add to them.
+pub fn main_instructions(style: NarratorStyle) -> MainInstructions {
+    let usual = match style {
+        NarratorStyle::VoicesEveryone => NARRATOR,
+        NarratorStyle::BesideCast { .. } | NarratorStyle::None => CAST,
+    };
+    let always = [ADULTS, OUTSIDE, PLAYERS];
+    MainInstructions {
+        usual: usual.to_owned(),
+        always: always.map(|text| text.trim().to_owned()).into(),
+    }
+}
 
 #[derive(Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
@@ -259,7 +296,18 @@ pub fn build_prompt(
     if (aim == Aim::Answer) != (speaker == Speaker::Outside) {
         return Err(PromptError::NoSpeaker);
     }
+    let suggested;
+    let scene = if aim == Aim::Suggest {
+        suggested = as_a_member(scene, speaker).ok_or(PromptError::NoSpeaker)?;
+        &suggested
+    } else {
+        scene
+    };
     let (voice, speaker) = match (scene.narrator.style, speaker) {
+        (_, Speaker::Character(id)) if aim == Aim::Suggest => {
+            let member = scene.cast.iter().find(|member| member.id == id);
+            (Audience::Character(id), member)
+        }
         (_, Speaker::Outside) => (Audience::Outside, None),
         (NarratorStyle::None, Speaker::Narrator) => return Err(PromptError::NoSpeaker),
         (_, Speaker::Narrator) => (Audience::Narrator, None),
@@ -304,7 +352,7 @@ pub fn build_prompt(
             return Err(PromptError::MadeForAnother);
         }
         // Whoever has left is not answered any more.
-        let is_here = |id| scene.players().any(|member| member.id == id);
+        let is_here = |id| scene.named_players().any(|(player, _)| player == id);
         if scene.asked_by.is_some_and(|id| !is_here(id)) {
             return Err(PromptError::NothingToAnswer);
         }
@@ -345,6 +393,7 @@ pub fn build_prompt(
         speaker,
         voice,
         several_personas: has_several_personas(scene, voice),
+        suggests: aim == Aim::Suggest,
     };
     // Their own words may have been written by the user, as them.
     last = newest.map(|(_, line)| build.from(line));
@@ -796,6 +845,8 @@ struct Build<'a> {
     voice: Audience,
     /// Whether the user is here as more than one persona, or has been.
     several_personas: bool,
+    /// Whether this is the user's own next message.
+    suggests: bool,
 }
 
 impl Build<'_> {
@@ -820,12 +871,11 @@ impl Build<'_> {
     /// Fills in a text that has another wording if several wait for the user.
     fn for_the_user(&self, one: &str, several: &str, and: &str) -> String {
         if self.scene.standing_by().next().is_none() {
-            return self.shared(one);
+            return self.ours(one);
         }
         // Not through macros, or a name could hold one.
         let names = self.scene.names_of_people(and);
-        self.shared(several)
-            .replace("{{users}}", &plain_name(&names))
+        self.ours(several).replace("{{users}}", &plain_name(&names))
     }
 
     fn on_stage(&self) -> impl Iterator<Item = &Member> {
@@ -853,6 +903,19 @@ impl Build<'_> {
         self.scene.macros(self.shared_name()).expand(text)
     }
 
+    /// Our own words about who is here.
+    fn ours(&self, text: &str) -> String {
+        self.scene.our_macros(self.shared_name()).expand(text)
+    }
+
+    fn ours_opening(&self, text: &str) -> String {
+        let macros = crate::Macros {
+            turn_seed: self.scene.chat_seed,
+            ..self.scene.our_macros(self.shared_name())
+        };
+        macros.expand(text)
+    }
+
     /// For text that opens every request of the roleplay.
     fn shared_opening(&self, text: &str) -> String {
         self.scene.opening_macros(self.shared_name()).expand(text)
@@ -864,25 +927,29 @@ impl Build<'_> {
         if self.voice == Audience::Outside {
             let beside = match self.scene.asked_by {
                 Some(id) => {
-                    let mut players = self.scene.players();
-                    let asker = players.find(|member| member.id == id);
-                    let asker = asker.map_or("Somebody", Member::name);
+                    let mut players = self.scene.named_players();
+                    let asker = players.find(|(player, _)| *player == id);
+                    let asker = asker.map_or("Somebody", |(_, name)| name);
                     BESIDE_PLAYERS.replace("{{asker}}", &plain_name(asker))
                 }
                 None => self.shared_opening(BESIDE),
             };
             return format!("{beside}\n\n{ADULTS}");
         }
-        let built_in = if self.speaker.is_some() {
+        let built_in = if self.suggests {
+            SUGGEST
+        } else if self.speaker.is_some() {
             CAST
         } else {
             NARRATOR
         };
         let mut ours = if self.is_beside() {
             // The user's own were written for the characters.
-            self.shared_opening(BESIDE_CAST)
+            self.ours_opening(BESIDE_CAST)
+        } else if self.suggests {
+            self.ours_opening(built_in)
         } else {
-            self.shared_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
+            self.ours_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
         };
         let more = filled(Some(self.scene.narrator.instructions.expose()));
         if let Some(more) = more.filter(|_| self.voice == Audience::Narrator) {
@@ -915,8 +982,9 @@ impl Build<'_> {
             OUTSIDE_SEVERAL.replace("{{users}}", &names)
         };
         let mut players = String::new();
-        if self.scene.players().next().is_some() {
-            let names = listed(self.scene.players().map(Member::name), "and");
+        let names: Vec<&str> = self.scene.named_players().map(|(_, name)| name).collect();
+        if !names.is_empty() {
+            let names = listed(names.into_iter(), "and");
             players = self.shared_opening(PLAYERS);
             players = players.replace("{{players}}", &plain_name(&names));
         }
@@ -991,6 +1059,8 @@ impl Build<'_> {
         let mut cue = waits(NEXT_CUE);
         let narrator = self.scene.beside() == Some(NarratorTurn::WhenNeeded);
         if narrator && self.speaker.is_some() {
+            // Inside of its bracket.
+            cue.pop();
             cue.push_str(NEXT_NARRATOR);
         }
         cue
@@ -1013,12 +1083,7 @@ impl Build<'_> {
         } else {
             self.voice
         };
-        self.scene
-            .messages_for(audience)
-            .rev()
-            .filter(|(_, line)| line.aside().is_none())
-            .filter_map(|(_, line)| line.stamp.as_ref())
-            .find(|stamp| stamp::is_valid(stamp))
+        self.scene.stamp_for(audience)
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
@@ -1066,13 +1131,22 @@ impl Build<'_> {
         text
     }
 
+    /// What stands behind the name of the persona on the page about them.
+    fn who_plays(&self) -> &'static str {
+        match self.scene.user {
+            _ if self.suggests => "",
+            Some(_) => PLAYED_BY_ANOTHER,
+            None => " (the user)",
+        }
+    }
+
     fn persona(&self) -> String {
         let persona = &self.scene.persona;
-        let about = self.shared_opening(&persona.description);
+        let about = self.ours_opening(&persona.description);
         if about.trim().is_empty() {
             return String::new();
         }
-        format!("# {} (the user)\n{}", persona.name, about.trim())
+        format!("# {}{}\n{}", persona.name, self.who_plays(), about.trim())
     }
 
     /// What fits the moment of a persona with a long page.
@@ -1082,8 +1156,13 @@ impl Build<'_> {
         if more.trim().is_empty() {
             return String::new();
         }
-        let more = self.shared(more);
-        format!("# More about {} (the user)\n{}", persona.name, more.trim())
+        let more = self.ours(more);
+        format!(
+            "# More about {}{}\n{}",
+            persona.name,
+            self.who_plays(),
+            more.trim()
+        )
     }
 
     /// The same whatever fits.
@@ -1491,7 +1570,8 @@ impl Build<'_> {
 
     /// Whether messages need a name in front to show who is speaking.
     fn names_needed(&self) -> bool {
-        self.speaker.is_some() && (self.scene.cast.len() > 1 || self.several_personas)
+        let several = self.scene.cast.len() > 1 || self.several_personas;
+        self.speaker.is_some() && (several || self.suggests)
     }
 
     fn role(&self, from: Speaker) -> ChatRole {
@@ -1645,6 +1725,9 @@ impl Build<'_> {
         if aim == Aim::Answer {
             return ANSWER_CUE.to_owned();
         }
+        if self.suggests {
+            return self.suggest_cue();
+        }
         let ours = self.shared(self.scene.closing.as_deref().unwrap_or_default());
         let text = match self.speaker {
             Some(speaker) if !speaker.card.post_history_instructions.trim().is_empty() => self
@@ -1659,7 +1742,7 @@ impl Build<'_> {
         // Nobody writes for somebody whom another person plays.
         let chosen = chosen.filter(|member| !member.player);
         let cue = match (aim, self.speaker) {
-            (Aim::Continue | Aim::Answer, _) => {
+            (Aim::Continue | Aim::Answer | Aim::Suggest, _) => {
                 "[Continue your last message from exactly where it stopped. Repeat none of it.]"
                     .to_owned()
             }
@@ -1691,6 +1774,40 @@ impl Build<'_> {
             .join("\n\n")
     }
 
+    /// As long as what the user wrote before, because it goes out as theirs.
+    fn suggest_cue(&self) -> String {
+        let name = plain_name(&self.scene.persona.name);
+        let own = self.heard().rev().map(|(_, line)| line);
+        let own = own.filter(|line| line.is_by(self.scene.persona.id));
+        let own: Vec<usize> = own
+            .take(OWN_LINES)
+            .map(|line| count_sentences(&line.text).max(1))
+            .collect();
+        let usual = match own.len() {
+            0 => 2,
+            many => own.iter().sum::<usize>().div_ceil(many),
+        };
+        let draft = filled(self.scene.draft.as_deref()).map(str::trim);
+        let least = draft.map_or(1, count_sentences).max(1);
+        let length = match usual.max(least).min(LONGEST_SUGGESTION) {
+            1 => "one sentence".to_owned(),
+            many => format!("about {many} sentences"),
+        };
+        // Tried with free models: with other words, more of the draft got lost.
+        let what = match draft {
+            Some(draft) => format!(
+                "A draft of {name}'s next message:\n{}\nWrite the finished message from this draft, as {name} only. All that the draft says or does has to be in it, and nothing that goes against it.",
+                unmarked(draft)
+            ),
+            None => format!("Write {name}'s next message, as {name} only."),
+        };
+        // Without this, a small model wrote for others and used what nobody had seen.
+        let only = format!(
+            "{name} knows only what was said aloud or could be seen. Write nothing that anybody else says or does now, and do not tell again what has already happened."
+        );
+        format!("[{what} {only} Make it {length}. {NO_NAME}]")
+    }
+
     fn examples(&self, budget: usize) -> String {
         let Some(speaker) = self.speaker else {
             return String::new();
@@ -1719,6 +1836,9 @@ impl Build<'_> {
 
     fn stops(&self) -> Vec<Private<String>> {
         let mut names = vec![self.scene.persona.name.clone()];
+        if self.suggests {
+            names.clear();
+        }
         if self.speaker.is_some() || self.is_beside() {
             for (_, line) in self.heard().rev() {
                 if names.len() == MOST_STOPS {
@@ -1772,6 +1892,43 @@ fn whose(member: &Member) -> &'static str {
         (_, true) => STANDS_BY,
         _ => "",
     }
+}
+
+/// The scene with whom the user plays as one of the cast, so that all that holds for
+/// a speaker holds for them: only what they have heard and may know. None if it is
+/// somebody else, or another person plays them.
+fn as_a_member(scene: &Roleplay, speaker: Speaker) -> Option<Roleplay> {
+    let id = scene.persona.id;
+    if speaker != Speaker::Character(id) || scene.user.is_some() {
+        return None;
+    }
+    let mut scene = scene.clone();
+    let persona = &mut scene.persona;
+    let card = Card {
+        name: persona.name.clone(),
+        description: std::mem::take(&mut persona.description),
+        ..Card::default()
+    };
+    scene.cast.retain(|member| member.id != id);
+    scene.cast.push(Member {
+        id,
+        card,
+        brief: None,
+        more: None,
+        place: Presence::Stage,
+        muted: false,
+        persona: false,
+        player: false,
+        length: None,
+        wordiness: Wordiness::Usual,
+        importance: Importance::Standard,
+    });
+    for line in &mut scene.branch {
+        if line.from == Speaker::User {
+            line.played.get_or_insert(id);
+        }
+    }
+    Some(scene)
 }
 
 fn has_several_personas(scene: &Roleplay, voice: Audience) -> bool {
@@ -1856,21 +2013,50 @@ fn first_line(text: &str) -> &str {
 }
 
 /// Cleans up a finished reply of one voice among several. Some models put their own name in
-/// front, set all of it in brackets like our notes, or go on to write someone else's
-/// reply.
+/// front, set all of it in brackets like our notes, repeat such a note, or go on to
+/// write someone else's reply.
 pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
-    let reply = unwrapped(reply.trim());
+    let reply = unwrapped(without_notes(reply, speaker));
     let own = without_label(reply, speaker).unwrap_or(reply);
+    let own = without_notes(own, speaker);
     let begins = |line: &str| {
         others
             .iter()
             .any(|name| without_label(line, name).is_some())
+            || without_notes(line, speaker).len() < line.trim().len()
     };
     let end = own
         .match_indices('\n')
         .find(|(at, _)| begins(&own[at + 1..]))
         .map_or(own.len(), |(at, _)| at);
     own[..end].trim().to_owned()
+}
+
+/// Without the notes of ours that a small model says again before it begins: that the
+/// roleplay begins, and what a suggestion was asked for with.
+fn without_notes<'a>(reply: &'a str, speaker: &str) -> &'a str {
+    let name = plain_name(speaker);
+    let asked = [
+        format!("[Write {name}'s next message, as "),
+        format!("[A draft of {name}'s next message:"),
+    ];
+    let bare = OPENING.trim_matches(['[', ']']);
+    let mut rest = reply.trim();
+    loop {
+        let after = if let Some(after) = rest.strip_prefix(OPENING) {
+            after
+        } else if first_line(rest).trim() == bare {
+            &rest[first_line(rest).len()..]
+        } else if asked.iter().any(|note| rest.starts_with(note.as_str())) {
+            let end = format!("{NO_NAME}]");
+            let end = rest.find(&end).map(|at| at + end.len());
+            // One that breaks off is all there is of its paragraph.
+            &rest[end.or(rest.find("\n\n")).unwrap_or(rest.len())..]
+        } else {
+            return rest;
+        };
+        rest = after.trim_start();
+    }
 }
 
 /// Without one pair of square brackets around all of it. Words out of character
@@ -1988,6 +2174,72 @@ mod tests {
     }
 
     #[test]
+    fn a_suggestion_is_the_users_own_next_message() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.instructions = Some("You play {{char}}. Never write for {{user}}.".into());
+        scene.closing = Some("Stay {{char}}.".into());
+        scene.stamps = Stamps::Shown;
+        scene.more_to_come = true;
+        let heard = Present::Known(vec![id(1000), id(1)]);
+        let missed = Line {
+            present: Present::Known(vec![id(1), id(2)]),
+            ..line(Speaker::Character(id(1)), "He must not know.")
+        };
+        scene.branch = vec![
+            line(Speaker::User, "I nod. I sit down. I wait."),
+            missed,
+            Line {
+                present: heard,
+                ..line(Speaker::Character(id(1)), "Tea?")
+            },
+        ];
+        let suggest = |scene: &Roleplay, who| {
+            let prompt = build_prompt(scene, Speaker::Character(id(who)), Aim::Suggest, ROOMY);
+            prompt.inspect(|prompt| check(prompt, ROOMY))
+        };
+        let prompt = suggest(&scene, 1000).unwrap();
+        let sent = all(&prompt);
+        assert!(sent.starts_with("This is an ongoing roleplay. A person writes Sam in it"));
+        assert!(sent.contains("# Sam\nSam is new in town."));
+        assert!(sent.contains("BRIEF-Ilse") && sent.contains("Character 1: Tea?"));
+        for gone in [
+            "SECRET",
+            "must not know",
+            "You play",
+            "Stay ",
+            "[Now:",
+            "[Next:",
+            "the user)",
+        ] {
+            assert!(!sent.contains(gone), "{gone}");
+        }
+        assert!(sent.ends_with(
+            "[Write Sam's next message, as Sam only. Sam knows only what was said aloud or could be seen. Write nothing that anybody else says or does now, and do not tell again what has already happened. Make it about 3 sentences. Do not put a name in front.]"
+        ));
+        let own = |m: &&ChatMessage| m.role == ChatRole::Assistant;
+        let own: Vec<_> = prompt.messages.iter().filter(own).collect();
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].content.expose(), "I nod. I sit down. I wait.");
+        let stops: Vec<_> = prompt.stop.iter().map(|stop| stop.expose()).collect();
+        assert_eq!(stops, ["\nCharacter 1:"]);
+
+        scene.draft = Some(" yes, two sugars ".into());
+        let sent = all(&suggest(&scene, 1000).unwrap());
+        assert!(sent.contains("next message:\nyes, two sugars\nWrite the finished"));
+
+        // Before anything was said, and with a narrator who writes everyone.
+        scene.branch.clear();
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let sent = all(&suggest(&scene, 1000).unwrap());
+        assert!(sent.contains("Make it about 2 sentences.") && !sent.contains("SECRET"));
+
+        // For nobody else, and not for whom another person plays.
+        assert_eq!(suggest(&scene, 1).unwrap_err(), PromptError::NoSpeaker);
+        scene.user = Some("Tom".into());
+        assert_eq!(suggest(&scene, 1000).unwrap_err(), PromptError::NoSpeaker);
+    }
+
+    #[test]
     fn a_character_never_sees_another_ones_card() {
         let mut scene = scene(&["Ilse", "Teodor", "Osric"]);
         scene.cast[2].place = Presence::Away;
@@ -2079,6 +2331,31 @@ mod tests {
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
         assert!(text(&prompt, 3).ends_with("Where is Osric?"));
+    }
+
+    #[test]
+    fn the_box_for_main_instructions_shows_what_is_sent() {
+        for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
+            let mut scene = scene(&["Ilse"]);
+            scene.narrator.style = style;
+            scene.branch = vec![line(Speaker::User, "Hello.")];
+            let speaker = match style {
+                NarratorStyle::VoicesEveryone => Speaker::Narrator,
+                _ => Speaker::Character(scene.cast[0].id),
+            };
+            let sent = |scene: &Roleplay| {
+                let prompt = build_prompt(scene, speaker, Aim::Reply, ROOMY).unwrap();
+                text(&prompt, 0).to_owned()
+            };
+            let shown = main_instructions(style);
+            let usual = sent(&scene);
+            assert!(usual.contains(ADULTS) && shown.always.contains(&ADULTS.to_owned()));
+            scene.instructions = Some(shown.usual);
+            assert_eq!(sent(&scene), usual);
+            scene.instructions = Some("Mine.".into());
+            assert!(sent(&scene).starts_with("Mine.\n\n"));
+            assert!(sent(&scene).contains(ADULTS));
+        }
     }
 
     #[test]
@@ -2552,6 +2829,37 @@ mod tests {
             ("[]", ""),
         ] {
             assert_eq!(tidy_reply(reply, "Tam", &[]), tidy);
+        }
+    }
+
+    #[test]
+    fn a_reply_loses_our_notes_that_it_repeats() {
+        let asked = "[Write Tam's next message, as Tam only. Make it one sentence. Do not put a name in front.]";
+        let draft = "[A draft of Tam's next message:\nnod [once]\n\nleave\nWrite the finished message from this draft, as Tam only. Do not put a name in front.]";
+        for (reply, tidy) in [
+            ("[The roleplay begins.]\n\nI nod.".to_owned(), "I nod."),
+            ("The roleplay begins.".into(), ""),
+            ("The roleplay begins.\nI nod.".into(), "I nod."),
+            ("Tam: [The roleplay begins.] I nod.".into(), "I nod."),
+            (
+                format!("[The roleplay begins.]\n{asked}\nTam: I nod."),
+                "I nod.",
+            ),
+            (format!("{draft}\n\nI nod."), "I nod."),
+            (format!("I nod.\n\n{asked}"), "I nod."),
+            (asked.into(), ""),
+            ("[Write Tam's next message, as Tam only. Make".into(), ""),
+            // The story may say so itself.
+            (
+                "The roleplay begins. I nod.".into(),
+                "The roleplay begins. I nod.",
+            ),
+            (
+                "[Tam nods.] Write Tam's name.".into(),
+                "[Tam nods.] Write Tam's name.",
+            ),
+        ] {
+            assert_eq!(tidy_reply(&reply, "Tam", &[]), tidy, "{reply}");
         }
     }
 
@@ -3207,7 +3515,8 @@ mod tests {
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(sent.contains("You play Wren") || sent.contains("STYLE"));
-        assert!(sent.contains("[Next: narrator]") && sent.contains(LONG));
+        assert!(sent.contains(NEXT_NARRATOR) && sent.contains(LONG));
+        assert!(!sent.contains("no end.]") && sent.contains("no end.\n[Next: narrator]"));
         assert!(!sent.contains("GOTHIC") && !sent.contains("Alone at last."));
         scene.narrator.style = beside(NarratorTurn::WhenAsked);
         assert!(!all(&build(&scene, 1, ROOMY)).contains("[Next: narrator]"));

@@ -2,17 +2,23 @@ import type { Component } from "svelte";
 import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
 import Begin from "../chat/Begin.svelte";
-import Play from "../chat/Play.svelte";
+import Play from "../together/PlayOwn.svelte";
 import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/Change.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import Bring from "../files/Bring.svelte";
 import Map from "../map/Map.svelte";
 import Library from "../library/Library.svelte";
 import Followed from "../share/Followed.svelte";
 import Send from "../share/Send.svelte";
 import type { LibraryPage, Shareable } from "./address";
+import Invite from "../together/Invite.svelte";
+import Invited from "../together/Invited.svelte";
+import Joined from "../together/Joined.svelte";
+import JoinedStories from "../together/JoinedStories.svelte";
+import Seat from "../together/Seat.svelte";
 import Write from "../characters/story/Write.svelte";
 import Examples from "./Examples.svelte";
 
@@ -27,6 +33,9 @@ export interface Inside {
 /**
  * The screens that other folders build. Each adds itself here with one line.
  * What is missing is left out of the app: no link leads to it.
+ *
+ * A screen saves what is typed by itself, or its form calls `askBeforeLeaving`
+ * from `unsent.svelte.ts`, so that a link elsewhere does not lose it unasked.
  */
 interface Screens {
   /** Own stories, on the start page. Shows nothing while there are none. */
@@ -35,6 +44,8 @@ interface Screens {
   examples?: Component<Inside>;
   /** Before the first message: who the person plays, and which opening. */
   begin?: Component<Inside & { scene: string }>;
+  /** Makes a story of a chat from another program. */
+  bring?: Component<Inside>;
   /** Playing a story. Fills the window and has its own way back. `under` while the
    * page of its map lies over it. */
   play?: Component<Inside & { story: string; under?: boolean }>;
@@ -50,6 +61,16 @@ interface Screens {
   share?: Component<Inside & { what: Shareable; id: string }>;
   /** In place of any screen, while `isFollowed` says that a private link was opened. */
   followed?: Component<Inside>;
+  /** Plays a story of the person's own with others. */
+  together?: Component<Inside & { story: string }>;
+  /** In place of any screen, after a link to join was opened. */
+  invited?: Component<Inside>;
+  /** A story of somebody else's: waiting to be let in, and what is left at the end. */
+  joined?: Component<Inside & { place: string }>;
+  /** Playing one of those. Fills the window. */
+  seat?: Component<Inside & { place: string }>;
+  /** Those stories, on the start page. Shows nothing while there are none. */
+  joinedStories?: Component<Inside>;
   /** What people on this server publish for each other. */
   library?: Component<Inside & { page: LibraryPage }>;
   /** The person's own AI services. */
@@ -60,6 +81,7 @@ export const screens: Screens = {
   stories: Stories,
   examples: Examples,
   begin: Begin,
+  bring: Bring,
   play: Play,
   write: Write,
   change: Change,
@@ -69,4 +91,9 @@ export const screens: Screens = {
   map: Map,
   services: Services,
   share: Send,
+  together: Invite,
+  invited: Invited,
+  joined: Joined,
+  seat: Seat,
+  joinedStories: JoinedStories,
 };

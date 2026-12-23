@@ -51,6 +51,7 @@
 <style>
   ul {
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   a {
     display: grid;
@@ -59,6 +60,7 @@
     gap: 0 16px;
     padding: 14px 8px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     color: inherit;
     text-decoration: none;
   }

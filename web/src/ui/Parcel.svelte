@@ -43,7 +43,7 @@
     <p class="title">{title}</p>
     {#if lines.length}
       <ul>
-        {#each lines as { text, on } (text)}
+        {#each lines as { text, on }, index (index)}
           <li class={{ off: !on }}>
             <Icon name={on ? "done" : "close"} size={17} />
             <span>{#if !on}<span class="unseen">Stays behind: </span>{/if}{text}</span>
@@ -52,7 +52,7 @@
       </ul>
     {/if}
     {#if facts.length}
-      <p class="facts">{#each facts as fact (fact)}<span>{fact}</span>{/each}</p>
+      <p class="facts">{#each facts as fact, index (index)}<span>{fact}</span>{/each}</p>
     {/if}
   </div>
 </div>
@@ -64,9 +64,10 @@
     position: relative;
     width: 100%;
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: var(--r-big);
     background: var(--panel);
-    box-shadow: 0 1px 2px #2b182026, 0 10px 28px -14px #2b182059;
+    box-shadow: var(--low);
+    animation: come var(--calm) var(--ease) backwards;
   }
   .view {
     position: relative;
@@ -79,6 +80,7 @@
     inset: 0;
     width: 100%;
     height: 100%;
+    animation: fade 0.6s ease-out;
   }
   .cast {
     position: absolute;
@@ -106,7 +108,7 @@
     width: 84px;
     height: 98px;
     border: 3px solid var(--brass);
-    border-radius: 60px 60px 4px 4px;
+    border-radius: 60px 60px 12px 12px;
   }
   .tear {
     position: relative;
@@ -154,6 +156,8 @@
     display: flex;
     gap: 9px;
     line-height: 1.35;
+    /* A line that changes with a choice is new, and shows it. */
+    animation: come 0.35s var(--ease);
   }
   li :global(svg) {
     flex: none;

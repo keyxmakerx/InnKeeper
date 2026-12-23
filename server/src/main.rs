@@ -23,12 +23,13 @@ use innkeeper_server::{
     error::ApiError,
     files, library, logging,
     mail::Mail,
-    relay::Relay,
+    relay::{Relay, usage},
     restart::Restart,
     restore::{Restore, bring_in},
     routers,
     secret::ServerSecret,
     shares,
+    together::{self, Rooms},
     uploads::Uploads,
 };
 use sqlx::SqlitePool;
@@ -98,6 +99,7 @@ async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>
     let state = open(&mut config).await?;
     let pool = state.db.clone();
     let restart = state.restart.clone();
+    let rooms = state.rooms.clone();
 
     // Ends with this round, when it is dropped.
     let mut chores = JoinSet::new();
@@ -126,6 +128,8 @@ async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>
             () = restart.asked() => Some(LAST_ANSWERS),
         };
         let _ = end.send(true);
+        // The listeners wait for open requests, and these would never end.
+        rooms.close();
         // Docker sets the limit when it stops the server.
         match why {
             Some(limit) => tokio::time::sleep(limit).await,
@@ -152,6 +156,8 @@ async fn purge_hourly(pool: SqlitePool) {
         // A failure is logged where it happens. The next round tries again.
         let _ = auth::purge(&pool).await;
         let _ = shares::purge(&pool).await;
+        let _ = usage::purge(&pool).await;
+        let _ = together::purge(&pool).await;
     }
 }
 
@@ -196,6 +202,7 @@ async fn open(config: &mut Config) -> Result<AppState, Box<dyn Error>> {
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,
+        rooms: Rooms::default(),
         restart: Restart::default(),
     })
 }

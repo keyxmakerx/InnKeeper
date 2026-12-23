@@ -25,11 +25,12 @@ use axum::{
 };
 use futures_util::stream::poll_fn;
 use inn_protocol::{
-    ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode,
+    ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, OwnUse, ProviderKind,
+    RelayErrorCode, ServiceMeter,
 };
 use inn_providers::{
     Caller, Chat, HttpCall, Method, ModelInfo, chat_call, check_version, choices_fit, models_call,
-    parse_models,
+    parse_models, read_usage, usage_call,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -104,6 +105,7 @@ impl fmt::Debug for Relay {
 pub fn api() -> Router<AppState> {
     Router::new()
         .route("/models", get(models))
+        .route("/usage", get(own_usage))
         .route(
             "/chat",
             post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
@@ -123,6 +125,13 @@ async fn models(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OfferedModel>>, ApiError> {
     Ok(Json(services::offered(&state.db, &state.secret).await?))
+}
+
+async fn own_usage(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> Result<Json<OwnUse>, ApiError> {
+    Ok(Json(usage::own(&state.db, user.id).await?))
 }
 
 /// Counts the request and reads what the user sends. In this order, so that
@@ -258,6 +267,35 @@ fn read(body: &[u8]) -> Result<ChatRequest, ApiError> {
         return Err(ApiError(ErrorCode::TooLarge));
     }
     Ok(request)
+}
+
+const MAX_METER_BYTES: usize = 256 * 1024;
+
+/// Asks a service how much of the account was used, if its kind says so.
+pub async fn meter(state: &AppState, service: Uuid) -> Result<ServiceMeter, ApiError> {
+    let service = services::load(&state.db, &state.secret, service, String::new()).await?;
+    let Some(call) = usage_call(&service, Caller::Server) else {
+        return Ok(ServiceMeter::Silent);
+    };
+    let request = state.relay.prepare(call).send();
+    let answer = async {
+        let answer = request
+            .await
+            .map_err(|error| stream::send_failure(&error))?;
+        let status = answer.status();
+        let body = stream::read_up_to(answer, MAX_METER_BYTES).await;
+        if status.is_success() {
+            read_usage(&service, &body).ok_or(RelayErrorCode::ServiceFailed)
+        } else {
+            let failure = inn_providers::failure(status.as_u16(), &body);
+            Err(stream::code_of(&failure))
+        }
+    };
+    let said = tokio::time::timeout(LIST_TIMEOUT, answer).await;
+    Ok(match said.unwrap_or(Err(RelayErrorCode::TimedOut)) {
+        Ok(usage) => ServiceMeter::Said { usage },
+        Err(code) => ServiceMeter::Failed { code },
+    })
 }
 
 /// Asks a service which models it has, for the admin to choose from. This also

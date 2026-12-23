@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::text::only_what_shows;
-use crate::{Accent, LedgerChange, PublicReader, TurnOrder};
+use crate::{Accent, LedgerChange, PublicReader, TogetherAuthor, TurnOrder};
 
 type Checked = Result<(), StoryProblem>;
 
@@ -40,6 +40,11 @@ pub struct TogetherStory {
     pub starts: Vec<LedgerChange>,
     /// Who is on stage now, by the ids of the cast.
     pub stage: Vec<Uuid>,
+    /// Who is together in another place. No places, and nobody whom no player's
+    /// persona has met.
+    pub elsewhere: Vec<Vec<Uuid>>,
+    /// Whether the group may split up.
+    pub may_split: bool,
 }
 
 /// Somebody in the story, as everybody may see them.
@@ -93,18 +98,6 @@ pub struct TogetherMessage {
     pub written_by: TogetherAuthor,
 }
 
-/// Who chose the words. A report says it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum TogetherAuthor {
-    /// The host, or it is an opening or from an old chat.
-    Person,
-    Ai,
-    /// An AI, and then the host changed it by hand.
-    AiChanged,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -155,6 +148,30 @@ pub struct PlayerMessage {
     pub out_of_character: Option<TogetherReader>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub picture: Option<Uuid>,
+    /// "Go there", which is a part of the message, so that both arrive together.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub going: Option<Going>,
+}
+
+/// Where a player's persona goes, and with whom. The host's browser checks it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Going {
+    pub to: Destination,
+    /// Those of the group who come along, by their ids in the shared story.
+    pub with: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Destination {
+    /// A place on the player's map, by its id there.
+    Place(Uuid),
+    /// Any other, as the player has typed it. Nothing says whether the host has one
+    /// of that name.
+    Named(#[ts(as = "String")] Private<String>),
 }
 
 /// The persona that a player brings. For the host alone, whose AI reads the
@@ -229,7 +246,13 @@ impl TogetherStory {
         }
         .check()?;
         count(StoryPart::Cast, self.stage.len(), STORY_LIMITS.cast)?;
-        unique(StoryPart::Cast, self.stage.iter())
+        let part = StoryPart::Elsewhere;
+        count(part, self.elsewhere.len(), ROLEPLAY_LIMITS.personas)?;
+        for group in &self.elsewhere {
+            count(part, group.len(), STORY_LIMITS.cast)?;
+        }
+        let all = self.stage.iter().chain(self.elsewhere.iter().flatten());
+        unique(StoryPart::Cast, all)
     }
 }
 
@@ -283,10 +306,27 @@ impl TogetherNotes {
 impl PlayerMessage {
     pub fn check(&self) -> Checked {
         let part = StoryPart::Message;
-        if self.picture.is_none() && !crate::text::shows_something(self.text.expose()) {
+        let says = self.picture.is_some() || crate::text::shows_something(self.text.expose());
+        if !says && self.going.is_none() {
             return Err(StoryProblem::Missing { part });
         }
-        meter().text(part, &self.text, STORY_LIMITS.text)
+        let mut meter = meter();
+        if let Some(going) = &self.going {
+            let part = StoryPart::Elsewhere;
+            // Nobody goes anywhere outside the story.
+            if self.out_of_character.is_some() {
+                return Err(StoryProblem::Unused { part });
+            }
+            count(part, going.with.len(), STORY_LIMITS.cast)?;
+            unique(part, going.with.iter())?;
+            if let Destination::Named(name) = &going.to {
+                if !crate::text::shows_something(name.expose()) {
+                    return Err(StoryProblem::Missing { part });
+                }
+                meter.text(StoryPart::Place, name, STORY_LIMITS.name)?;
+            }
+        }
+        meter.text(part, &self.text, STORY_LIMITS.text)
     }
 }
 
