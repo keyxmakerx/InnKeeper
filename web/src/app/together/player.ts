@@ -1,0 +1,356 @@
+import { personaToSend, takeMessage, viewMessage, viewStory, withNotes } from "../../engine";
+import { openRoleplay } from "../../engine/saved";
+import type { Arrived } from "../../engine/types/Arrived";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { isDeleted, isPerson, speakerId } from "../chat/story.svelte";
+import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
+import { Album, type Draw, drawAnew, shownIn, withPictureId } from "./album";
+import type { Bookmark, PlayerBook } from "./book";
+import { fieldsOf, serviceFrom } from "./desk";
+import type { TogetherNotes } from "../../protocol/TogetherNotes";
+import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
+import { type Entry, isAboutContent, type Shared, type Write } from "./shared";
+import { isOldEnough } from "./words";
+
+/** Something in the story that this browser cannot show. */
+export interface Trouble {
+  /** The message it comes after. None if it is the first. */
+  after: string | null;
+  /** `gap`: others have something here that never arrived. `gone`: the server no
+   * longer has it, and nobody has said yet that it was taken away. `odd`: the message
+   * itself is there and does not fit. `alone`: of what the host writes for this
+   * player only. */
+  what: "gap" | "unreadable" | "gone" | "odd" | "alone";
+  /** Whose it is, if that is known. */
+  name: string | undefined;
+}
+
+/**
+ * Answers like the store of one's own records, from what a player may read of a
+ * shared story. Nothing is stored on the device. It takes the player's own words
+ * and refuses every other change, because all else is the host's.
+ */
+export class PlayerStore implements StoryStore {
+  /** What could not be shown, in the order of the story. */
+  troubles: readonly Trouble[] = [];
+  story: StoryRecord | undefined;
+
+  private items = new Map<string, Item>();
+  /** What a message was made from, so that only what changed is made anew. */
+  private made = new Map<string, { from: string; entry: Entry; message: SavedMessage }>();
+  private readonly listeners = new Set<(changes: Change[]) => void>();
+  private readonly stop: (() => void)[];
+  private people: readonly CastRecord[] = [];
+  private readonly album: Album;
+
+  constructor(
+    private readonly data: Pick<Data, "problem" | "subscribe" | "loadPicture">,
+    private readonly book: Bookmark<PlayerBook>,
+    private readonly shared: Shared,
+    private readonly draw: Draw = drawAnew,
+  ) {
+    this.album = new Album(shared, (own) => data.loadPicture(own), draw);
+    this.stop = [
+      shared.subscribe(() => this.look()),
+      data.subscribe(() => {
+        if (data.problem === "closed") this.close();
+      }),
+    ];
+    this.look();
+  }
+
+  close(): void {
+    for (const stop of this.stop) stop();
+    this.items.clear();
+    this.made.clear();
+    this.tell([]);
+    this.listeners.clear();
+  }
+
+  /** The id of the story on the playing screen. */
+  get id(): string {
+    return this.shared.seat.story;
+  }
+
+  /** Everybody in the story, characters and players. */
+  get cast(): readonly CastRecord[] {
+    return this.people;
+  }
+
+  /** What the host asks of this person and they have not said yes to. */
+  get asked(): Agreed {
+    const { agreed } = this.book.now;
+    const { wanted = [], wants_explicit = false } = this.story ?? {};
+    const isKnown = (one: ServiceShown) => agreed.services.some((other) => isSame(other, one));
+    return { services: wanted.filter((one) => !isKnown(one)), explicit: wants_explicit && !agreed.explicit };
+  }
+
+  /** What reads the story now, as the host has named it. */
+  get services(): readonly ServiceShown[] {
+    return this.story?.services ?? [];
+  }
+
+  // Reading
+
+  get problem() {
+    return this.data.problem;
+  }
+
+  subscribe(listener: (changes: Change[]) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private tell(changes: Change[]): void {
+    for (const listener of [...this.listeners]) listener(changes);
+  }
+
+  async get<T>(id: string): Promise<Item<T> | undefined> {
+    return this.items.get(id) as Item<T> | undefined;
+  }
+
+  async list<T>(collection: Item["collection"], parent: string | null = null): Promise<Item<T>[]> {
+    return [...this.items.values()].filter((one) => one.collection === collection && one.parent === parent) as Item<T>[];
+  }
+
+  fetchPage = async () => null;
+  conflicts = async () => [];
+  sync = () => this.shared.pull();
+  savePicture = async (): Promise<string> => refuse();
+  removePicture = async (): Promise<void> => refuse();
+  keepPictures = async (): Promise<void> => {};
+
+  async loadPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
+    for (const { state, vault, content } of (["message", "cast", "story"] as const).flatMap((kind) => this.shared.all(kind))) {
+      if (state !== "open" || content === null) continue;
+      const { cast, story } = content as Partial<CastRecord & StoryRecord>;
+      const shown = shownIn(cast ?? story ?? content);
+      if (shown?.id === id) return (await this.draw(await this.shared.getPicture(shown, vault))) as Uint8Array<ArrayBuffer>;
+    }
+    return this.data.loadPicture(id);
+  }
+
+  /** Makes a story out of the records that are here now. */
+  private look(): void {
+    try {
+      this.read();
+    } catch (error) {
+      // The host's browser has sent something that no story can be made of.
+      if (!isAboutContent(error)) throw error;
+      this.troubles = [{ after: null, what: "unreadable", name: undefined }];
+      this.tell([]);
+    }
+  }
+
+  private read(): void {
+    const { shared } = this;
+    // Under a new key they are written anew.
+    const isNow = ({ state, vault }: Entry) => state === "open" && vault === shared.vault;
+    const found = shared.all("story").find(isNow);
+    if (!found) return;
+    const record = storyFrom(found.content);
+    const people = shared.all("cast").filter((one) => isNow(one) && one.content !== null).map(({ content }) => content as CastRecord);
+    const mine = people.find(({ player }) => player === shared.player)?.cast.id;
+    // The host's browser has not sat this person down yet.
+    if (!mine) return;
+    this.story = record;
+    this.people = people;
+
+    const notes = new Map<string, TogetherNotes>();
+    const secrets = new Map<string, SecretRecord["ledger"]>();
+    const isOpen = ({ state }: Entry) => state === "open";
+    for (const { content } of shared.all("notes").filter(isOpen)) notes.set((content as NotesRecord).message, (content as NotesRecord).notes);
+    for (const { only, content } of shared.all("ledger").filter(isOpen)) {
+      if (only !== null) secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
+    }
+    const theirs = people.filter(({ player }) => player !== null && player !== shared.host).map(({ cast }) => cast.id);
+    const hosts = people.filter(({ player }) => player === shared.host).map(({ cast }) => cast.id);
+    // Until the host's browser has said who was there, nothing is covered.
+    const everybody = people.filter(({ player }) => player !== null).map(({ cast }) => cast.id);
+
+    const next = new Map<string, Item>();
+    const made: typeof this.made = new Map();
+    const troubles: Trouble[] = [];
+    const off = new Set(record.off);
+    let after: string | null = null;
+    for (const [at, one] of shared.messages().entries()) {
+      const { id, state, author, content } = one;
+      const by = people.find(({ player }) => player === author)?.cast;
+      if (shared.isGapBefore(id)) troubles.push({ after, what: "gap", name: undefined });
+      if (state === "unreadable") troubles.push({ after, what: "unreadable", name: by?.name });
+      if (state === "emptied") troubles.push({ after, what: "gone", name: by?.name });
+      if (state !== "open" || content === null || off.has(id)) continue;
+      const its = notes.get(id);
+      const secret = secrets.get(id) ?? [];
+      const from = JSON.stringify([after, by?.id, by?.name, its, secret, its ? null : everybody]);
+      let known = this.made.get(id);
+      if (known?.entry !== one || known.from !== from) {
+        const arrived = { id, after, written: at };
+        try {
+          const message = author === shared.host ? asHosts(content, arrived, secret, hosts, theirs) : asPlayers(content, by, author, arrived, everybody, its, secret);
+          known = { from, entry: one, message };
+        } catch (error) {
+          if (!isAboutContent(error)) throw error;
+          troubles.push({ after, what: "unreadable", name: by?.name });
+          continue;
+        }
+      }
+      made.set(id, known);
+      next.set(id, this.item("message", id, known.message, this.id));
+      after = id;
+      if (shared.isOdd(id)) troubles.push({ after, what: "odd", name: undefined });
+    }
+    if (shared.isCut) troubles.push({ after, what: "gap", name: undefined });
+    if (shared.isAloneCut) troubles.push({ after, what: "alone", name: undefined });
+
+    const cast = people.map((one) => withPictureId(one.cast));
+    const persona = this.persona(this.book.now.persona.picture);
+    const { roleplay, pieces } = viewStory({ id: this.id, story: withPictureId(record.story), cast, playing: mine, persona, newest: after });
+    next.set(this.id, this.item("chat", this.id, roleplay));
+    for (const piece of pieces) next.set(piece.id, this.item("persona", piece.id, piece));
+
+    const before = this.items;
+    this.items = next;
+    this.made = made;
+    this.troubles = troubles;
+    const changes: Change[] = [];
+    for (const [id, item] of new Map([...before, ...next])) {
+      if (!isSame(before.get(id), next.get(id))) changes.push(changeOf(item));
+    }
+    this.tell(changes);
+  }
+
+  private persona(picture: string | null) {
+    const { persona, agreed } = this.book.now;
+    return personaToSend(persona, picture, agreed.explicit);
+  }
+
+  private item<T>(collection: Item["collection"], id: string, content: T, parent: string | null = null): Item<T> {
+    return { id, collection, parent, synced: true, state: "open", content };
+  }
+
+  // Writing
+
+  async save(draft: Draft): Promise<string> {
+    return (await this.saveAll([draft]))[0]!;
+  }
+
+  async saveAll(drafts: Draft[]): Promise<string[]> {
+    const words = drafts.flatMap((draft) => this.wordsIn(draft));
+    const ids = await this.shared.write(words);
+    // The story shows the message under the id that everybody knows it by.
+    const drafted = drafts.flatMap(({ id, collection, parent = null }) => (id ? [{ id, collection, parent }] : []));
+    this.tell([...drafted, { id: this.id, collection: "chat", parent: null }]);
+    return drafts.map(({ id }, n) => id ?? ids[n]!);
+  }
+
+  private wordsIn({ id, collection, parent, content }: Draft): Write[] {
+    if (collection === "chat" && id === this.id) {
+      const now = (this.items.get(id) as { content: SavedRoleplay } | undefined)?.content;
+      const settled = (story: unknown) => ({ ...openRoleplay(JSON.stringify(story)), newest: null });
+      return isSame(settled(now), settled(content)) ? [] : refuse();
+    }
+    if (collection !== "message" || parent !== this.id || !id) return refuse();
+    const message = content as SavedMessage;
+    const entry = this.shared.get(id);
+    if (!entry) {
+      if (!isPerson(message.from)) return refuse();
+      return [{ kind: "message", seed: `message/${id}`, content: asWords(message, this.book.now.persona) }];
+    }
+    if (entry.author !== this.shared.player || entry.state !== "open") return refuse();
+    if (isDeleted(message)) return [{ kind: "message", id, content: undefined }];
+    // Under a key that is no longer used, words can only be taken away.
+    if (entry.vault !== this.shared.vault) return refuse();
+    return [{ kind: "message", id, content: { ...(entry.content as OthersMessage), text: message.text } }];
+  }
+
+  async remove(id: string): Promise<void> {
+    const entry = this.shared.get(id);
+    if (entry?.kind !== "message" || entry.author !== this.shared.player) return refuse();
+    await this.shared.write([{ kind: "message", id, content: undefined }]);
+  }
+
+  /** Brings the persona and what the player has said yes to. Only the host gets them. */
+  async bring(): Promise<void> {
+    const { shared, album } = this;
+    const { agreed, persona } = this.book.now;
+    const only = shared.player;
+    const old = shownIn(shared.get(await shared.idOf("persona"))?.content);
+    const write = async () => {
+      const picture = await album.show("persona", persona.picture, true);
+      const writes: Write[] = [];
+      for (const [kind, content] of [["persona", { ...this.persona(null), picture }], ["yes", agreed]] as const) {
+        const known = shared.get(await shared.idOf(kind));
+        if (!known || !isSame(known.content, content)) writes.push({ kind, seed: kind, only, content });
+      }
+      await shared.write(writes);
+      return picture;
+    };
+    let picture = await write();
+    if (await album.send()) picture = await write();
+    if (old && old.id !== picture?.id) await shared.removePictures([old.id]);
+  }
+
+  /** Says yes to what the host has asked. `age`: of whom this person plays, if it was not
+   * stated before. */
+  async agree(change: (now: Agreed) => Agreed, age?: number): Promise<void> {
+    await this.book.change((now) => {
+      const persona = age === undefined ? now.persona : { ...now.persona, age };
+      const agreed = change(now.agreed);
+      if (agreed.explicit && !isOldEnough(persona)) throw new ApiError("forbidden");
+      return { ...now, persona, agreed };
+    });
+    await this.bring();
+  }
+}
+
+const asHosts = (content: unknown, arrived: Arrived, secret: SecretRecord["ledger"], hosts: readonly string[], theirs: readonly string[]): SavedMessage => {
+  const { notes, ...message } = content as NonNullable<HostMessage>;
+  const { from } = message;
+  // The host cannot speak as somebody else's persona, nor pass it off as a character.
+  if (typeof from === "object") {
+    const id = speakerId(from);
+    if (theirs.includes(id) || ("persona" in from && !hosts.includes(id))) throw new TypeError("Not the host's");
+  }
+  return withNotes(viewMessage(withPictureId(message), arrived), notes, secret);
+};
+
+function asPlayers(
+  content: unknown,
+  by: CastRecord["cast"] | undefined,
+  author: string,
+  arrived: Arrived,
+  everybody: string[],
+  notes: TogetherNotes | undefined,
+  secret: SecretRecord["ledger"],
+): SavedMessage {
+  const { name: _, ...words } = content as OthersMessage;
+  const message = takeMessage(withPictureId(words), by?.id ?? author, by?.name ?? "Someone", arrived, { known: everybody });
+  return notes ? withNotes(message, notes, secret) : message;
+}
+
+/** What the host's browser says about the story, in the shape that the rest counts on. */
+function storyFrom(given: unknown): StoryRecord {
+  const { story, services, wanted, wants_explicit, off } = fieldsOf(given, ["story", "services", "wanted", "wants_explicit", "off"]);
+  const areLists = Array.isArray(services) && Array.isArray(wanted) && Array.isArray(off) && off.every((one) => typeof one === "string");
+  if (!areLists || typeof wants_explicit !== "boolean") throw new TypeError("No story");
+  return { story: story as StoryRecord["story"], services: services.map(serviceFrom), wanted: wanted.map(serviceFrom), wants_explicit, off };
+}
+
+const isSame = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+const changeOf = ({ id, collection, parent }: Item): Change => ({ id, collection, parent });
+
+function refuse(): never {
+  throw new ApiError("forbidden");
+}
+
+/** All that leaves the browser of whoever wrote it. */
+function asWords({ text, out_of_character }: SavedMessage, { name }: Piece): OthersMessage {
+  const reader = out_of_character?.reader;
+  // A character does not answer out of character for one person alone.
+  const to = reader === undefined ? null : reader === "everyone" ? reader : reader.only === "narrator" ? "narrator" : "outside";
+  // Nobody goes anywhere alone in a shared story yet.
+  return { text, out_of_character: to, going: null, picture: null, name };
+}

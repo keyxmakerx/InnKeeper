@@ -552,6 +552,7 @@ fn name(collection: Collection) -> &'static str {
         Collection::Scene => "scene",
         Collection::Kind => "kind",
         Collection::Share => "share",
+        Collection::Together => "together",
     }
 }
 

@@ -23,6 +23,7 @@ import { sameService } from "../ai";
 import { storyOf } from "../chat/scene";
 import { sourcesOf, storyHere } from "../chat/sources";
 import type { Data, Item } from "../data";
+import { Agreements, type Describe } from "../together/agreed.svelte";
 
 /** One thing of the person's own that the assistant can find. */
 export type Thing = { id: string; name: string } & (
@@ -57,8 +58,14 @@ export class Things {
   private loading: Promise<void> | undefined;
   private closed = false;
   private readonly unsubscribe: () => void;
+  private readonly agreements: Agreements;
 
-  constructor(private readonly data: Data) {
+  constructor(
+    private readonly data: Data,
+    /** What the others in a shared story are told about an AI service. */
+    describe: Describe,
+  ) {
+    this.agreements = new Agreements(data, describe);
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return this.close();
       if (changes.some(({ collection }) => WATCHED.includes(collection))) this.stale = true;
@@ -79,6 +86,8 @@ export class Things {
       this.loading ??= this.load().finally(() => (this.loading = undefined));
       await this.loading;
     }
+    // Read each time, because somebody may have come into a story in another window.
+    if (!this.closed) await this.agreements.read();
   }
 
   private async load(): Promise<void> {
@@ -153,13 +162,14 @@ export class Things {
 
   /**
    * Whether this service may be told anything of it. A story lists the services
-   * that may read it. What stories are made of may go where one of those stories
+   * that may read it, and in a shared one everybody has to agree. What stories are made of may go where one of those stories
    * may go, and what no story uses is free, as long as every story can be read.
    * What was drafted from other things may hold words of a story, so it is free
    * only for the service that `wrote` it.
    */
   mayGoTo(thing: Thing, service: ServiceRef, wrote = false): boolean {
-    const allows = ({ readers }: SavedRoleplay) => readers.some((one) => sameService(one, service));
+    const allows = (story: SavedRoleplay) =>
+      this.agreements.readersOf(story).some((one) => sameService(one, service));
     // One that is gone or no longer opens may have lost the permission since.
     if (thing.collection === "chat") return this.all.has(thing.id) && allows(thing.content);
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
@@ -208,8 +218,26 @@ export class Things {
     return book !== undefined && this.isSpoiler(book);
   }
 
-  /** Lets a service read one story from now on, as the question in the chat does. */
+  /** Whether others are in this story too, so that they have to agree as well. */
+  isShared({ id }: Pick<Thing, "id">): boolean {
+    return this.agreements.isShared(id);
+  }
+
+  /** Asks the others in a shared story whether this service may read it. */
+  askOthers({ id }: Pick<Thing, "id">, service: ServiceRef): Promise<void> {
+    return this.agreements.ask(id, service);
+  }
+
+  /** Whether the others were asked already, and somebody has not said yes. */
+  isAsked({ id }: Pick<Thing, "id">, service: ServiceRef): boolean {
+    return this.agreements.isAsked(id, service);
+  }
+
+  /** Lets a service read one story from now on, as the question in the chat does.
+   * Only for a story that is not shared. */
   async allow(story: string, service: ServiceRef): Promise<void> {
+    await this.agreements.read();
+    if (this.agreements.isShared(story)) return;
     const item = await this.data.get(story);
     if (item?.state !== "open") return;
     const now = openRoleplay(JSON.stringify(item.content));

@@ -19,6 +19,7 @@ const THINGS: Record<Collection, string> = {
   scene: "A scene",
   kind: "A kind of your own",
   share: "Something you shared or were given",
+  together: "Your place in a story with other people",
 };
 
 const FIELDS: Record<string, string> = {

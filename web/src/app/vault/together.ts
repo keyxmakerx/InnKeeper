@@ -284,12 +284,27 @@ export async function openSharedPicture(
 }
 
 /** Opens one message for whoever gets a report, and nothing else. Base64. */
-export async function reportKey(
+export const reportKey = (shared: OpenVault, place: RecordPlace, blob: Uint8Array): Promise<string> =>
+  keyOf(shared, "message", place, blob);
+
+/** The same for a picture that a reported message shows. `named` as in `openSharedPicture`. */
+export async function reportPictureKey(
   shared: OpenVault,
+  id: string,
+  named: string,
+  blob: Uint8Array,
+): Promise<string> {
+  if (toBase64(await sha256(blob)) !== named) throw new VaultError("damaged");
+  return keyOf(shared, "blob", { id, version: 1 }, blob);
+}
+
+async function keyOf(
+  shared: OpenVault,
+  kind: "message" | "blob",
   place: RecordPlace,
   blob: Uint8Array,
 ): Promise<string> {
-  const key = await shared.recordKey(recordPlace("message", place), blob);
+  const key = await shared.recordKey(recordPlace(kind, place), blob);
   const written = toBase64(key);
   key.fill(0);
   return written;

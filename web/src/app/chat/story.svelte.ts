@@ -196,9 +196,11 @@ export class Story {
   }
 
   /** The person has seen that something of this story does not open, and that the
-   * original may stand in for it. It holds until the story is opened again. */
-  goOnWithout(): void {
+   * original may stand in for it. It holds until the story is opened again. Returns
+   * the records that they go on without. */
+  goOnWithout(): readonly string[] {
     this.passed = new Set(this.unknown);
+    return this.unknown;
   }
 
   /** The messages as if whoever is the same had always been one. Only to read. */
@@ -369,9 +371,22 @@ export class Story {
       if (joining.length > 0) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
+      // In a story with others the store decides which AI services may read it.
+      if (after !== before) after = { ...after, readers: await this.readersNow(before.readers) };
+      if (this.isClosed()) return;
       this.saved = after;
       this.show();
     });
+  }
+
+  /** As stored a moment ago. What cannot be looked up counts as not allowed. */
+  private async readersNow(before: ServiceRef[]): Promise<ServiceRef[]> {
+    try {
+      const item = await this.data.get<SavedRoleplay>(this.id);
+      return item?.state === "open" ? openRoleplay(JSON.stringify(item.content)).readers : before;
+    } catch {
+      return before;
+    }
   }
 
   /** Saves, or says why not. */
@@ -434,6 +449,19 @@ export class Story {
       const now = this.pieceHere(id);
       if (!now) throw new ApiError("closed");
       await this.store([this.versionWith(change(now))]);
+    });
+  }
+
+  /** The person has read a piece as it is here, and nothing private is in it. Any other
+   * change keeps the mark. */
+  readOver(id: string): Promise<void> {
+    return this.inTurn(async () => {
+      const piece = this.pieceHere(id);
+      if (!piece) throw new ApiError("closed");
+      const version = this.versionWith(piece);
+      if (!("piece" in version.now)) throw new ApiError("closed");
+      const now = { piece: { ...version.now.piece, drafted_from_private: false } };
+      await this.store([{ ...version, now }]);
     });
   }
 
@@ -515,7 +543,7 @@ export class Story {
     const { own } = await sourcesOf(data, this.saved);
     if (this.isClosed()) throw new ApiError("closed");
     const personas = this.saved.personas.map(({ id }) => id);
-    const messages = this.tree.everything().map(treeStepOf);
+    const messages = this.tree.messages().map(treeStepOf);
     const { save, remove } = change({ messages, own: [...own], personas });
     const drafts = save.map(
       (one): Draft => ({ id: one.id, collection: "own", parent: story, content: saveOwn(one) }),

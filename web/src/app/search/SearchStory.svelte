@@ -19,12 +19,14 @@
     open?: boolean;
     /** Shows a message of the branch that is on screen by now. */
     onshow: (message: SavedMessage) => void;
-    /** Puts another version on screen. Leave out where nobody can. */
+    /** Puts another version on screen. Without it only what is on screen is searched. */
     onflip?: (message: SavedMessage, at: number) => Promise<void>;
     /** What happened without whom this person plays. */
     covered?: (message: SavedMessage) => boolean;
+    /** Others are in the story, and are wherever it is. */
+    shared?: boolean;
   };
-  let { data, story, open = $bindable(false), onshow, onflip, covered }: Props = $props();
+  let { data, story, open = $bindable(false), onshow, onflip, covered, shared = false }: Props = $props();
 
   const STEP = 50;
   let typed = $state("");
@@ -35,7 +37,7 @@
   const words = $derived(wordsIn(typed));
   const result = $derived(
     texts && words.length > 0
-      ? searchIn(texts, words, { most, nameOf: (from) => story.nameOf(from), covered })
+      ? searchIn(texts, words, { most, nameOf: (from) => story.nameOf(from), covered, onlyHere: !onflip })
       : undefined,
   );
 
@@ -68,7 +70,9 @@
     untrack(() => void read());
   });
   $effect(() => {
-    if (story.state === "closed") open = false;
+    if (story.state !== "closed") return;
+    open = false;
+    asking = undefined;
   });
   /** What was said last about another branch, while its Undo still counts. */
   let told: number | undefined;
@@ -78,11 +82,16 @@
     if (told !== undefined && toasts.now?.id === told) toasts.now = undefined;
   });
 
-  async function show(id: string) {
+  /** The message of another branch that would take everybody along. */
+  let asking = $state<string>();
+
+  async function show(id: string, isAgreed = !shared) {
     const message = story.find(id);
+    const isHere = () => story.branch.some((one) => one.id === id);
+    if (message && !isHere() && !isAgreed) return void (asking = id);
+    asking = undefined;
     open = false;
     if (!message) return toast("This message is gone");
-    const isHere = () => story.branch.some((one) => one.id === id);
     if (!isHere()) {
       const before = story.branch.at(-1)?.id;
       const versions = story.versions(message);
@@ -141,6 +150,19 @@
       <div><Button onclick={() => (most += STEP)}>Show more</Button></div>
     {/if}
   {/if}
+</Dialog>
+<Dialog
+  title="Go there with everybody?"
+  bind:open={() => asking !== undefined, (to) => to || (asking = undefined)}
+>
+  <p>
+    This is not in the story as it goes now. Everybody in the story goes there with you, and it goes
+    on from there.
+  </p>
+  {#snippet actions()}
+    <Button onclick={() => (asking = undefined)}>Stay here</Button>
+    <Button look="main" onclick={() => void show(asking!, true)}>Go there</Button>
+  {/snippet}
 </Dialog>
 
 <style>

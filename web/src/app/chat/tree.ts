@@ -26,7 +26,7 @@ export class Tree {
     return this.all.get(id);
   }
 
-  everything(): SavedMessage[] {
+  messages(): SavedMessage[] {
     return [...this.all.values()];
   }
 

@@ -124,6 +124,14 @@ export abstract class Editing {
     return this.readers.some((one) => sameService(one, service));
   }
 
+  /** Others are in the story too. `allow` then only asks them. */
+  get isShared(): boolean {
+    return false;
+  }
+
+  /** Looks again who may read. Call it right before something goes to an AI service. */
+  async lookAgain(): Promise<void> {}
+
   // What is on the page
 
   get kinds(): readonly Kind[] {

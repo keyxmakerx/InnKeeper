@@ -69,6 +69,11 @@ export interface PlayingOptions {
   deciders?: () => readonly Choice[];
   stream?: typeof stream;
   decide?: typeof decide;
+  /** Whether other people in the story are still writing. No reply begins before
+   * they are done. */
+  waits?: () => boolean;
+  /** Whom other people in the story have met. An answer to them tells of nobody else. */
+  met?: () => readonly string[];
 }
 
 /** A push for one reply: one of ours, or one in the user's own words. */
@@ -239,7 +244,8 @@ export class Playing {
   /** A reply waits while old messages are read, before they are forgotten. */
   catchingUp = $state.raw<AbortController>();
 
-  private readonly stream: typeof stream;
+  /** What asks an AI about this story. In one with others it looks first who has agreed. */
+  readonly stream: typeof stream;
   /** Replies since one last had to wait for that. */
   private sinceCaughtUp = BETWEEN_CATCHING_UP;
   private running: Promise<void> | undefined;
@@ -300,7 +306,7 @@ export class Playing {
   }
 
   get held(): boolean {
-    return this.paused || this.mine || this.covered || this.draft.trim() !== "";
+    return this.paused || this.mine || this.covered || this.draft.trim() !== "" || !!this.options.waits?.();
   }
 
   /** How many replies may follow the user's message. */
@@ -359,7 +365,8 @@ export class Playing {
       out_of_character: reader === undefined ? null : { reader, standing: false },
     });
     const before = story.moment(this.newest);
-    if (before) message.events = eventsOf(before, message);
+    // An event that was changed here could begin by its old words.
+    if (before && !story.unsure) message.events = eventsOf(before, message);
     this.clear();
     const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
     if (!saved) return;
@@ -379,9 +386,11 @@ export class Playing {
     this.begin(new Stretch(null, this.newest), aside);
   }
 
-  /** Lets the characters talk among themselves until the scene comes to rest. */
-  talk(): void {
-    this.begin(new Stretch(this.story.saved?.talk.limit ?? null, this.newest));
+  /** Lets the characters talk among themselves until the scene comes to rest, or after
+   * `most` replies. */
+  talk(most = Infinity): void {
+    const limit = this.story.saved?.talk.limit;
+    this.begin(new Stretch(limit === undefined ? null : Math.min(limit, most), this.newest));
   }
 
   /** Makes someone the next to speak, once, or takes that back. */
@@ -492,7 +501,10 @@ export class Playing {
     const { asking } = this;
     if (!asking) return;
     const saved = await this.story.allow(asking.model.ref);
-    if (saved && this.asking === asking) this.resume(asking.task);
+    if (!saved || this.asking !== asking) return;
+    // In a story with others it waits for them too. The screen says for whom.
+    if (this.story.saved && mayRead(this.story.saved, asking.model.ref)) this.resume(asking.task);
+    else this.decline();
   }
 
   /** Tries once more to save a reply that could not be saved. */
@@ -602,6 +614,8 @@ export class Playing {
 
   private async go(stretch: Stretch, task?: Task): Promise<void> {
     for (;;) {
+      const { waits } = this.options;
+      if (waits?.()) await this.until(stretch, Infinity, () => !waits());
       task ??= await this.next(stretch);
       if (!task) return;
       this.reply = { task, stopping: new AbortController() };
@@ -857,11 +871,16 @@ export class Playing {
 
   // One reply
 
+  /** Whom the others in the story have met. Undefined in a story of one's own. */
+  get met(): readonly string[] | undefined {
+    return this.options.met?.();
+  }
+
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
     if (this.story.unsure) throw new Unwritten("unsure");
-    return moment;
+    return { ...moment, met: this.met };
   }
 
   private tuningOf({ ref }: Choice): Tuning | null {

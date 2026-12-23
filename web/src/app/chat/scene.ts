@@ -22,6 +22,8 @@ export interface Moment {
   books: readonly StoryBook[];
   /** Those who turned out to be another. */
   same: readonly Same[];
+  /** Whom other people in the story have met, without those who are kept out of sight. */
+  met?: readonly string[] | undefined;
 }
 
 /** Everyone once. */
@@ -66,11 +68,12 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
 /** For the engine. */
-export const storyOf = ({ roleplay, branch, pieces, books }: Omit<Moment, "same">, seed: number): Story => ({
+export const storyOf = ({ roleplay, branch, pieces, books, met }: Omit<Moment, "same">, seed: number): Story => ({
   roleplay,
   branch,
   characters: peopleIn({ pieces }),
   books: [...books],
+  ...(met && { met: [...met] }),
   turn_seed: seed,
 });
 

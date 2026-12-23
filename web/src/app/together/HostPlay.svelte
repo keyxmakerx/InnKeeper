@@ -1,0 +1,57 @@
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import IconButton from "../../ui/IconButton.svelte";
+  import { decide, makePicture, stream } from "../ai";
+  import Play from "../chat/Play.svelte";
+  import type { Playing } from "../chat/playing.svelte";
+  import type { Data } from "../data";
+  import { Company } from "./company.svelte";
+  import { Conductor } from "./conduct.svelte";
+  import { gate } from "./gate";
+  import NowLine from "./NowLine.svelte";
+  import type { HostRoom } from "./room.svelte";
+  import WhoPlays from "./WhoPlays.svelte";
+
+  let { data, room, story }: { data: Data; room: HostRoom; story: string } = $props();
+
+  // Whoever opens the story again is asked again.
+  untrack(() => room.store.goOnWithout([]));
+  const company = untrack(() => new Company(room));
+  let conductor = $state.raw<Conductor>();
+  let who = $state(false);
+  onDestroy(() => {
+    conductor?.close();
+    company.close();
+  });
+
+  const others = $derived(new Map(company.players.filter((one) => !one.self).map((one) => [one.id, one.name])));
+  /** Who writes for somebody in the story, if that is another person. */
+  function playedBy(piece: string): string | undefined {
+    const player = room.table.people.find(({ persona }) => persona === piece)?.player;
+    return player && others.get(player);
+  }
+</script>
+
+{#snippet menu()}
+  <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
+{/snippet}
+{#snippet now()}
+  <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} owed={conductor?.owed} />
+{/snippet}
+
+<!-- The host's own screen, with the others in it. -->
+<Play
+  data={room.store as unknown as Data}
+  {story}
+  others={{
+    menu,
+    now,
+    playedBy,
+    waits: () => conductor?.waits ?? true,
+    met: () => room.store.known,
+    goOnWithout: (records) => room.store.goOnWithout(records),
+    asks: gate(room.store, { stream, decide, makePicture }),
+    onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
+  }}
+/>
+<WhoPlays {data} {company} bind:open={who} />
