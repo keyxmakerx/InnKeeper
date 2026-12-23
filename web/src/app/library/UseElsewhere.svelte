@@ -54,9 +54,9 @@
   }
 
   async function put(into: Into) {
-    const { story: item, pictures, under } = made!;
+    const { story: item, pictures, beside } = made!;
     const load = (id: string) => data.loadPicture(id).catch(() => undefined);
-    const placed = await placeMap(data, item, "", into, (number) => load(pictures[number]!), under, load);
+    const placed = await placeMap(data, item, "", into, (number) => load(pictures[number]!), beside, load);
     const lost = placed.missing ? " Not all of its pictures could be brought along." : "";
     toast(`The map is in that story now.${lost}`);
     location.hash = address.map(placed.story, placed.map);

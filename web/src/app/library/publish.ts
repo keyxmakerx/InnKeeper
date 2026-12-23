@@ -2,9 +2,10 @@ import { checkPublish, EngineError, prepareItem, tidyLabel, type ToPublish } fro
 import { prepareMaps, type WholeMaps } from "../../engine/map";
 import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
+import type { MapBeside } from "../../engine/types/MapBeside";
 import type { MapPick } from "../../engine/types/MapPick";
 import type { Numbers } from "../../engine/types/Numbers";
-import type { UnderFloor } from "../../engine/types/UnderFloor";
+import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { Kind } from "../../protocol/Kind";
 import type { LibraryItem } from "../../protocol/LibraryItem";
 import type { LibraryLevel } from "../../protocol/LibraryLevel";
@@ -22,7 +23,7 @@ import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
 import { type Marked, marked } from "../characters/drafted";
 import { piecesOf } from "./lines";
-import type { Link, Source } from "./notes";
+import type { Link, Source, Taken } from "./notes";
 import { withPlayer } from "./private";
 
 /** Something of the user's own that could be published. */
@@ -143,6 +144,17 @@ export const beginsWith = (own: Own, all: Holdings): boolean =>
     ({ voice }) => voice !== null && voice.ledger.lines.length + voice.ledger.outfits.length > 0,
   );
 
+/** Who made the maps that these were taken from, as long as they are in the library.
+    Only the note of that says so when none of their places has a text. */
+export const makersOfMaps = (
+  { pick }: OwnMap,
+  taken: readonly Taken[],
+  entry: (item: string) => CatalogueEntry | undefined,
+): string[] =>
+  taken
+    .filter(({ record }) => record === pick.map || pick.inner.includes(record))
+    .flatMap(({ item }) => entry(item)?.creator.name ?? []);
+
 /** Who made it, as far as it says so. Empty if the user did. */
 export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {
   const chosen = partsOf(own, all).books.filter(({ book }) => books.includes(book.id));
@@ -170,8 +182,8 @@ export interface Draft {
   /** Titles of sections that stay behind, because no AI may read them. */
   leftOut: string[];
   tagsLeftOut: string[];
-  /** Pictures under a map, which never get into the library. */
-  under: UnderFloor[];
+  /** What of a map never gets into the library. */
+  beside?: MapBeside | undefined;
 }
 
 /** The front of an item, in words that may differ from the private ones. */
@@ -196,13 +208,13 @@ export function replaceNames(at: object, names: readonly string[]): void {
 }
 
 function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numbers?: Numbers) {
-  const [made, under] = prepareMaps(whole, pick, kinds, numbers);
+  const [made, beside] = prepareMaps(whole, pick, kinds, numbers);
   const { body } = made.story;
   if (body !== "lorebook" && "map" in body) {
     // Elsewhere the app would guess another look, from the words of another story.
     for (const { theme } of body.map.maps) theme.from ||= look;
   }
-  return { ...made, under };
+  return { ...made, beside };
 }
 
 /** A map may have no name of its own, and shows the story's then. Elsewhere it goes
@@ -237,8 +249,8 @@ export function draft(
   const made =
     own.kind === "map"
       ? preparedMap(own.content, all.kinds, numbers)
-      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers), under: [] };
-  const { story, under } = made;
+      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers), beside: undefined };
+  const { story, beside } = made;
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);
   if (own.kind === "map") nameWithin(story);
@@ -260,7 +272,7 @@ export function draft(
     numbers: made.numbers,
     leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
-    under,
+    beside,
   };
 }
 

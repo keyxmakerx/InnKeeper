@@ -49,6 +49,7 @@
     find,
     frontOf,
     makersOf,
+    makersOfMaps,
     type Own,
     type OwnMap,
     PictureProblem,
@@ -277,11 +278,13 @@
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));
   const attached = $derived(own ? booksOf(own, owned.all) : []);
-  const makers = $derived(
-    own
-      ? makersOf(own, owned.all, books).filter((one) => !mine?.creators.some(({ name }) => name === one))
-      : [],
-  );
+  const makers = $derived.by(() => {
+    if (!own) return [];
+    const maps =
+      own.kind === "map" ? makersOfMaps(own.content, library.notes.taken, (item) => library.entry(item)) : [];
+    const all = new Set([...maps, ...makersOf(own, owned.all, books)]);
+    return [...all].filter((one) => !mine?.creators.some(({ name }) => name === one));
+  });
   const highest = $derived(mine?.highest_level ?? "edge");
   const mature = $derived(level === "nsfw" || level === "edge");
   /** The rule holds for the level that readers will see. */
@@ -342,7 +345,8 @@
   async function withPicture(next: Draft): Promise<ReadonlyMap<string, Uint8Array<ArrayBuffer>>> {
     const { body } = next.story;
     if (body === "lorebook" || !("map" in body) || !withCard) return new Map();
-    const of = JSON.stringify(body.map.maps);
+    // A place that is hidden now may not stay in an older drawing.
+    const of = JSON.stringify([body.map.maps, body.map.own, mapSecrets(next.story)]);
     const bytes = card?.of === of ? drawn.get(card.id) : await cardOf(next.story);
     hasNoCard = !bytes;
     if (!bytes) return new Map();

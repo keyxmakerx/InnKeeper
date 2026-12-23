@@ -405,8 +405,12 @@ impl PublicMaps {
             return RANGE;
         }
 
-        // Somebody reads these, so nothing may hide in them.
-        let line = |meter: &mut Meter, text| meter.text(PART, text, limits.name);
+        // Somebody reads these, so nothing may hide in them. A stored map takes only
+        // clean lines, so another item could be neither shown nor taken.
+        let line = |meter: &mut Meter, text| {
+            meter.text(PART, text, limits.name)?;
+            super::name(text)
+        };
         for map in &self.maps {
             line(meter, &map.name)?;
             line(meter, &map.theme.name)?;
@@ -602,6 +606,7 @@ mod tests {
         let range = StoryProblem::OutOfRange { part };
         let unused = StoryProblem::Unused { part };
         let twice = StoryProblem::Repeated { part };
+        let hidden = StoryProblem::Hidden { part };
         let id = Uuid::from_u128(7);
         for (path, value, problem) in [
             (
@@ -643,6 +648,9 @@ mod tests {
                 json!({ "named": "a\u{200b}b" }),
                 StoryProblem::Hidden { part },
             ),
+            ("/places/1", json!({ "named": "Mill " }), hidden),
+            ("/maps/0/name", json!(" Marsh"), hidden),
+            ("/maps/0/floors/0/name", json!("Up\ndown"), hidden),
             (
                 "/maps/0/shapes/0/name",
                 json!("a\u{202e}b"),

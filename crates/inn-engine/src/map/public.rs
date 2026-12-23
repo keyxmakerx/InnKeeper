@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use inn_protocol::text::is_line;
 use inn_protocol::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -122,8 +123,22 @@ pub struct PublishedMaps {
     pub pictures: Vec<Uuid>,
     /// Sections of the picked texts that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
-    /// The picked pictures under floors, which are not in the item.
+    pub beside: MapBeside,
+}
+
+/// What the item leaves out, for another story of the user's own. It never gets into
+/// the library.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapBeside {
+    /// The picked pictures under floors.
     pub under: Vec<UnderFloor>,
+    /// Places, by their numbers in the item, that are not in the user's words: only the
+    /// story or an AI named them, or an AI wrote the piece whose name they go by.
+    pub suggested: Vec<u16>,
+    /// Pieces, by their numbers, that an AI wrote after it had read private things, see
+    /// [`Piece::drafted_from_private`].
+    pub drafted: Vec<u16>,
 }
 
 /// A picture under one floor of the item, both counted from 0.
@@ -137,7 +152,7 @@ pub struct UnderFloor {
     pub shows: bool,
 }
 
-private_debug!(PublishedMaps);
+private_debug!(PublishedMaps, MapBeside);
 
 const TOO_MANY: PublishError = PublishError::TooMany;
 
@@ -234,6 +249,13 @@ fn in_spoilers<'a>(whole: WholeMaps<'a>, maps: &'a [Ground]) -> HashSet<&'a MapP
     all_in(spoilers.collect(), lies)
 }
 
+/// Places that the user made in their own words. Those that they only kept are not.
+fn in_own_words(maps: &[StoryMap]) -> HashSet<&MapPlace> {
+    let suggested: HashSet<&MapPlace> = maps.iter().flat_map(|map| &map.suggested).collect();
+    let own = maps.iter().flat_map(|map| &map.thought_of);
+    own.filter(|place| !suggested.contains(place)).collect()
+}
+
 fn ends(from: &MapPlace, to: &MapPlace) -> [String; 2] {
     let mut ends = [from, to].map(|place| String::from(place.clone()));
     ends.sort_unstable();
@@ -243,10 +265,7 @@ fn ends(from: &MapPlace, to: &MapPlace) -> [String; 2] {
 /// Everything on this map and on those inside it that the user can pick.
 pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
     let atlas = whole.draw();
-    // Those that the user only kept are not in their words.
-    let suggested: HashSet<&MapPlace> = whole.maps.iter().flat_map(|map| &map.suggested).collect();
-    let own = whole.maps.iter().flat_map(|map| &map.thought_of);
-    let own: HashSet<&MapPlace> = own.filter(|place| !suggested.contains(place)).collect();
+    let own = in_own_words(whole.maps);
     let deep = in_spoilers(whole, &atlas.maps);
     let is_spoiler = |place| {
         let piece = whole.piece(place);
@@ -375,16 +394,22 @@ pub fn publish_maps(
         at.and_then(|at| u16::try_from(at).ok())
     };
 
+    // Nothing trims the name of a piece, and a map takes only a clean line.
+    let name_of = |place: &MapPlace| whole.name(place).trim().to_owned();
     // Two places can have one name, and only pieces are told apart then.
-    let mut named: HashSet<MapPlace> = HashSet::new();
+    let loose = places.iter().filter(|place| whole.piece(place).is_none());
+    let mut named: HashSet<MapPlace> = loose
+        .map(|place| MapPlace::loose(&name_of(place)))
+        .collect();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut left_out = Vec::new();
     let mut shown: Vec<Option<Uuid>> = Vec::new();
     for place in &places {
         let piece = whole.piece(place);
         let with_text = piece.filter(|_| texts.contains(place));
-        let name = MapPlace::loose(&whole.name(place));
-        let is_new = named.insert(name);
+        let name = name_of(place);
+        let is_line = is_line(&name, 1, MAP_LIMITS.name as usize);
+        let by_name = piece.is_some() && is_line && named.insert(MapPlace::loose(&name));
         let goes = match (with_text, piece) {
             (Some(piece), _) => {
                 let hidden = piece.sections.iter();
@@ -392,7 +417,7 @@ pub fn publish_maps(
                 left_out.extend(hidden.map(|one| one.id));
                 Some(piece.clone())
             }
-            (None, Some(piece)) if piece.spoiler || !is_new => Some(bare(piece)),
+            (None, Some(piece)) if piece.spoiler || !by_name => Some(bare(piece)),
             _ => None,
         };
         shown.push(goes.as_ref().map(|piece| piece.id));
@@ -503,10 +528,22 @@ pub fn publish_maps(
     let own = std::mem::take(&mut out.own);
     let own = own.into_iter().map(|own| out.own_thing(own));
     let own = own.collect::<Result<_, _>>()?;
+    let in_own_words = in_own_words(whole.maps);
+    let mut suggested = Vec::new();
+    let mut drafted = Vec::new();
+    for (at, (place, shown)) in places.iter().zip(&shown).enumerate() {
+        let by_ai = whole.piece(place).map(|piece| piece.drafted_from_private);
+        match (shown.and_then(|id| numbers.known(id)), by_ai) {
+            (Some(number), Some(true)) => drafted.push(number),
+            (None, Some(true)) => suggested.push(self::number(at)?),
+            (None, None) if !in_own_words.contains(place) => suggested.push(self::number(at)?),
+            _ => {}
+        }
+    }
     let places = shown.into_iter().zip(&places).map(|(piece, place)| {
         match piece.and_then(|id| numbers.known(id)) {
             Some(number) => PublicMapPlace::Piece(number),
-            None => PublicMapPlace::Named(whole.name(place).into()),
+            None => PublicMapPlace::Named(name_of(place).into()),
         }
     });
     Ok(PublishedMaps {
@@ -524,7 +561,11 @@ pub fn publish_maps(
         },
         pictures: out.pictures,
         left_out,
-        under,
+        beside: MapBeside {
+            under,
+            suggested,
+            drafted,
+        },
     })
 }
 
@@ -812,6 +853,8 @@ pub struct MapTarget<'a> {
     pub loose: &'a [MapPlace],
     /// Those of them that the user says are the same as in the copy.
     pub same: &'a [MapPlace],
+    /// See [`MapBeside::suggested`].
+    pub suggested: &'a [u16],
 }
 
 /// Records to save below the story, all of them or none.
@@ -864,8 +907,9 @@ pub fn take_maps(
         PublicMapPlace::Piece(_) => None,
     }));
     let mut called = Vec::new();
+    let mut suggested = Vec::new();
     let mut places = Vec::new();
-    for place in &maps.places {
+    for (at, place) in (0..).zip(&maps.places) {
         places.push(match place {
             PublicMapPlace::Piece(number) => {
                 let id = pieces.get(number).copied();
@@ -889,6 +933,9 @@ pub fn take_maps(
                         (place, name) = free;
                         used.insert(place.clone());
                     }
+                }
+                if into.suggested.contains(&at) {
+                    suggested.push(place.clone());
                 }
                 called.push(MapCalled {
                     place: place.clone(),
@@ -947,6 +994,8 @@ pub fn take_maps(
         .map(|one| one.place.clone())
         .collect();
     listing.thought_of.extend(thought_of);
+    suggested.retain(|place| !listing.suggested.contains(place));
+    listing.suggested.extend(suggested);
     listing
         .called
         .retain(|one| called.iter().all(|new| new.place != one.place));
@@ -1024,6 +1073,7 @@ pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> 
         begun: false,
         loose: &[],
         same: &[],
+        suggested: &[],
     };
     let taken = take_maps(maps, &ids, into, &mut new).ok()?;
     let hidden = map_secrets(story)?.places;
@@ -1381,6 +1431,46 @@ mod tests {
     }
 
     #[test]
+    fn whatever_a_place_is_called_the_item_can_be_shown_and_taken() {
+        let mut told = told();
+        // Nothing trims them, and the second is called as a loose place is.
+        for (piece, name) in told
+            .pieces
+            .iter_mut()
+            .zip(["Inn ", "old  oak", "Cave\u{a0}"])
+        {
+            piece.name = name.to_owned().into();
+            piece.spoiler = false;
+        }
+        let mut pick = told.usual();
+        pick.places.push(place(3));
+        // `publish` checks it too.
+        let made = told.publish(&pick);
+        let named = |place: &PublicMapPlace| match place {
+            PublicMapPlace::Named(name) => name.expose().clone(),
+            PublicMapPlace::Piece(number) => {
+                let mut pieces = made.story.pieces();
+                let piece = pieces.find(|one| one.number == *number).unwrap();
+                format!("piece {:?}", piece.name.expose())
+            }
+        };
+        let mut names: Vec<_> = body(&made.story).places.iter().map(named).collect();
+        names.sort();
+        let expected = ["Cave", "Inn", "Old Oak", "Pantry", "piece \"old  oak\""];
+        assert_eq!(names, expected);
+        assert!(show_maps(&made.story, false).is_some());
+        let into = MapTarget {
+            story: id(0xaaaa),
+            maps: &[],
+            begun: false,
+            loose: &[],
+            same: &[],
+            suggested: &[],
+        };
+        assert!(take(&made.story, into).1.is_ok());
+    }
+
+    #[test]
     fn what_is_picked_goes_along_and_a_spoiler_stays_one() {
         let told = told();
         let mut pick = told.usual();
@@ -1402,7 +1492,7 @@ mod tests {
             picture,
             shows,
         };
-        assert_eq!(made.under, [under]);
+        assert_eq!(made.beside.under, [under]);
         assert!(!made.pictures.contains(&id(80)));
         assert_eq!(maps.maps[0].floors.len(), 2);
         let pieces = &made.story.books[0].pieces;
@@ -1642,6 +1732,7 @@ mod tests {
             begun: false,
             loose: &[],
             same: &[],
+            suggested: &[],
         };
         let (pieces, taken) = take(&made.story, into);
         let taken = taken.unwrap();
@@ -1656,6 +1747,87 @@ mod tests {
                 .any(|spot| spot.place == MapPlace::Piece(pieces[0].id))
         );
         assert_eq!(taken.pictures[0].record, map.id);
+    }
+
+    #[test]
+    fn what_an_ai_wrote_or_named_stays_so_in_another_story() {
+        let mut told = told();
+        for piece in &mut told.pieces {
+            piece.drafted_from_private = piece.id != id(2);
+        }
+        let mut pick = told.usual();
+        // Its text goes, that of the inn stays, and the cave is a spoiler.
+        pick.places
+            .extend([place(3), MapPlace::loose("hushed ford")]);
+        let bare = told.publish(&pick);
+        pick.texts = vec![place(1)];
+        let made = told.publish(&pick);
+        let names = |made: &PublishedMaps| -> [Vec<String>; 2] {
+            let places = &body(&made.story).places;
+            let beside = &made.beside;
+            let pieces = made.story.pieces();
+            let drafted = pieces.filter(|one| beside.drafted.contains(&one.number));
+            let suggested = beside.suggested.iter();
+            let suggested = suggested.map(|at| match &places[usize::from(*at)] {
+                PublicMapPlace::Named(name) => name.expose().clone(),
+                PublicMapPlace::Piece(_) => panic!("a piece has its own mark"),
+            });
+            [
+                drafted.map(|one| one.name.expose().clone()).collect(),
+                suggested.collect(),
+            ]
+        };
+        let own = |names: &[&str]| {
+            names
+                .iter()
+                .map(|one| (*one).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&bare),
+            [own(&["HUSHED cave"]), own(&["The Inn", "HUSHED ford"])]
+        );
+        assert_eq!(
+            names(&made),
+            [own(&["The Inn", "HUSHED cave"]), own(&["HUSHED ford"])]
+        );
+        // Nothing of it is in what others would get.
+        let json = serde_json::to_string(&made.story).unwrap();
+        assert!(!json.contains("drafted") && !json.contains("suggested"));
+
+        let story = id(0xaaaa);
+        let into = MapTarget {
+            story,
+            maps: &[],
+            begun: false,
+            loose: &[],
+            same: &[],
+            suggested: &made.beside.suggested,
+        };
+        let map = take(&made.story, into).1.unwrap().maps.remove(0);
+        assert_eq!(map.suggested, [MapPlace::loose("hushed ford")]);
+        assert!(map.thought_of.contains(&map.suggested[0]));
+        // The same under a new name, where the story has one of that name.
+        let loose = [MapPlace::loose("hushed ford")];
+        let into = MapTarget {
+            begun: true,
+            loose: &loose,
+            ..into
+        };
+        let maps = take(&made.story, into).1.unwrap().maps;
+        let suggested = maps.iter().flat_map(|map| &map.suggested);
+        assert!(suggested.eq(&[MapPlace::loose("hushed ford (2)")]));
+        // From there it goes to nobody by itself either.
+        let there = WholeMaps {
+            story,
+            maps: std::slice::from_ref(&map),
+            places: &[known(MapPlace::loose("hushed ford"))],
+            ways: &[],
+            ..told.whole()
+        };
+        let offer = offer(there, map.id);
+        let ford = offer.places.iter().find(|one| one.name == "HUSHED ford");
+        assert_eq!(ford.unwrap().source, PlaceSource::Story);
     }
 
     #[test]
@@ -1675,6 +1847,7 @@ mod tests {
             begun: true,
             loose: &loose,
             same: std::slice::from_ref(&oak),
+            suggested: &[],
         };
         let taken = take(&made.story, into).1.unwrap();
         // The copy, and the first map with its lists.

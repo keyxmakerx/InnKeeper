@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use inn_engine::library::Prepared;
 use inn_engine::map::{
-    self, KnownPlace, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace, STEP_LINES,
-    UnderFloor, WholeMaps, change, describe, draw, draw_to_change, map_secrets, maps_here, met,
+    self, KnownPlace, MapBeside, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace,
+    STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_secrets, maps_here, met,
     offer, publish_maps, read_steps, show_maps, take_maps,
 };
 use inn_engine::story::Numbers;
@@ -190,8 +190,8 @@ pub fn offer_maps(whole: &str, map: &str) -> Answer {
     write(&offer(read::<Whole>(whole)?.all(), read(map)?))
 }
 
-/// The readable copy of the [`MapPick`], as `prepareItem` gives it, and the pictures
-/// under its floors, which are not in it.
+/// The readable copy of the [`MapPick`], as `prepareItem` gives it, and the
+/// [`MapBeside`] of it.
 #[wasm_bindgen(js_name = prepareMaps)]
 pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answer {
     let whole: Whole = read(whole)?;
@@ -206,8 +206,8 @@ pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answ
         left_out: made.left_out,
         tags_left_out: Vec::new(),
     };
-    let under: Vec<UnderFloor> = made.under;
-    write(&(prepared, under))
+    let beside: MapBeside = made.beside;
+    write(&(prepared, beside))
 }
 
 /// Null if it holds no maps that can be shown.
@@ -240,6 +240,7 @@ struct Into {
     begun: bool,
     loose: Vec<MapPlace>,
     same: Vec<MapPlace>,
+    suggested: Vec<u16>,
 }
 
 /// Only for an item that has passed `checkStory`. `numbers` are those of the copy
@@ -256,6 +257,7 @@ pub fn take(maps: &str, numbers: &str, into: &str, new_id: &js_sys::Function) ->
         begun: into.begun,
         loose: &into.loose,
         same: &into.same,
+        suggested: &into.suggested,
     };
     let mut refused = None;
     let taken = with_ids(new_id, |next| {

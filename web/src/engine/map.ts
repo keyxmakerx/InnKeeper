@@ -18,6 +18,7 @@ import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
+import type { MapBeside } from "./types/MapBeside";
 import type { MapOffer } from "./types/MapOffer";
 import type { MapPick } from "./types/MapPick";
 import type { MapQuestion } from "./types/MapQuestion";
@@ -33,7 +34,6 @@ import type { Same } from "./types/Same";
 import type { SharedMaps } from "./types/SharedMaps";
 import type { ShownMaps } from "./types/ShownMaps";
 import type { TakenMaps } from "./types/TakenMaps";
-import type { UnderFloor } from "./types/UnderFloor";
 import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
@@ -215,14 +215,13 @@ export interface WholeMaps extends Knowing {
 export const offerMaps = (whole: WholeMaps, map: string): MapOffer =>
   answer(() => core.offerMaps(json(whole), json(map)));
 
-/** The readable copy of what was picked, and the picked pictures under its floors, which
- * are not in it. `numbers` are those of the last revision. */
+/** The readable copy of what was picked, and what of it only the user's own stories get. `numbers` are those of the last revision. */
 export const prepareMaps = (
   whole: WholeMaps,
   pick: MapPick,
   kinds: readonly Kind[],
   numbers: Numbers = { given: {}, used: 0 },
-): [Prepared, UnderFloor[]] =>
+): [Prepared, MapBeside] =>
   answer(() => core.prepareMaps(json(whole), json(pick), json(kinds), json(numbers)));
 
 /** Published maps as they are drawn. Null if the item holds none. */
@@ -248,6 +247,8 @@ export interface MapTarget {
   loose: readonly MapPlace[];
   /** Those of them that the user says are the same as in the item. */
   same: readonly MapPlace[];
+  /** See `MapBeside`. */
+  suggested: readonly number[];
 }
 
 /**
