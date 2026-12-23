@@ -232,7 +232,7 @@
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
   {:else if screen.name === "map" && StoryMap}
-    {#key screen.story}<StoryMap {...inside} story={screen.story} />{/key}
+    {#key screen.story}<StoryMap {...inside} story={screen.story} from={screen.from} />{/key}
   {:else}
     <div class="missing">
       <h1>Nothing here</h1>

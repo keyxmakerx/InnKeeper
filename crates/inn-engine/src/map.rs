@@ -1552,10 +1552,43 @@ pub struct LedgerMap {
 
 private_debug!(LedgerMap);
 
-/// For each person on the way or already gone there, what a reader is told in
-/// place of the bare line: "on the way to the harbour". The same as on the map
-/// that is worked out for this reader, except that memories stand in the prompt
-/// themselves.
+/// Somebody on the way, or already gone there.
+pub(crate) struct Whereto {
+    place: String,
+    is_there: bool,
+    is_secret: bool,
+}
+
+impl Whereto {
+    /// What stands behind `line`, which says where they are heading: "on the way to
+    /// Harbour". A character hears the name of the place only from the line itself.
+    pub(crate) fn told(&self, line: &str, reader: LedgerReader) -> String {
+        let named = find_word(&line.to_lowercase(), &self.place.to_lowercase()).is_some();
+        let knows_all = reader == LedgerReader::Narrator;
+        if !named && !knows_all {
+            let told = if self.is_there {
+                "there by now"
+            } else {
+                "on the way there"
+            };
+            return told.to_owned();
+        }
+        let secret = if knows_all && self.is_secret {
+            ", a secret so far"
+        } else {
+            ""
+        };
+        if self.is_there {
+            format!("at {} by now{secret}", self.place)
+        } else {
+            format!("on the way to {}{secret}", self.place)
+        }
+    }
+}
+
+/// For each person on the way or already gone there, how far they are. The same as
+/// on the map that is worked out for this reader, except that memories stand in the
+/// prompt themselves.
 ///
 /// "Show everyone" changes nothing here.
 pub(crate) fn whereabouts_told(
@@ -1563,7 +1596,7 @@ pub(crate) fn whereabouts_told(
     map: &LedgerMap,
     people: &[LedgerPerson],
     reader: LedgerReader,
-) -> HashMap<Uuid, String> {
+) -> HashMap<Uuid, Whereto> {
     if !map.settings.on {
         return HashMap::new();
     }
@@ -1585,14 +1618,19 @@ pub(crate) fn whereabouts_told(
         memories: &[],
     };
     let chart = Chart::new(ledger, &sources, reader);
-    let name = |at: usize| chart.places.found[at].name.as_str();
     let told = chart.people.iter().filter_map(|(who, person)| {
         person.said.as_ref()?;
-        let told = match person.stand {
-            Stand::At(at) => format!("at {} by now", name(at?)),
-            Stand::Way { to, .. } => format!("on the way to {}", name(to)),
+        let (at, is_there) = match person.stand {
+            Stand::At(at) => (at?, true),
+            Stand::Way { to, .. } => (to, false),
         };
-        Some((*who, told))
+        let found = &chart.places.found[at];
+        let walk = Whereto {
+            place: found.name.clone(),
+            is_there,
+            is_secret: found.piece.is_some_and(|piece| piece.spoiler),
+        };
+        Some((*who, walk))
     });
     told.collect()
 }

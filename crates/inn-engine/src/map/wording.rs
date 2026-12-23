@@ -653,12 +653,20 @@ impl<'a> Book<'a> {
             Some(Kind::Thing(_, form)) => form,
             Some(Kind::Place | Kind::Stairs(_)) | None => return Vec::new(),
         };
-        let is = |one: &&Named| {
-            let number = one.name.strip_prefix(base).map(str::trim_start);
-            one.kind == base
-                || number.is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+        let of = |base: &str| -> Vec<&Named> {
+            let is = |one: &&Named| {
+                let number = one.name.strip_prefix(base).map(str::trim_start);
+                one.kind == base
+                    || number.is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+            };
+            self.things.iter().filter(is).collect()
         };
-        self.things.iter().filter(is).collect()
+        let found = of(base);
+        // One with a name was added as a building.
+        if found.is_empty() && base == thing_word(MapThingKind::Dwelling) {
+            return of(ground_word(Some(MapGround::Building), false));
+        }
+        found
     }
 
     fn known(&self, name: &str) -> Read<&Named> {
@@ -1117,6 +1125,24 @@ impl<'a> Book<'a> {
                 }
                 if let (Some(place), Some(name)) = (&place, &name) {
                     steps.extend(called(place, name));
+                }
+                // Green ground alone would be a meadow.
+                if ground == MapGround::Growth {
+                    let tree = MapMix {
+                        thing: MapThingKind::TallPlant,
+                        form: Private::default(),
+                        colour: Private::default(),
+                        many: false,
+                    };
+                    steps.push(MapStep::Scatter {
+                        id: self.id()?,
+                        mix: vec![tree],
+                        area: MapArea::In(item.clone()),
+                        apart: MapApart::Usual,
+                        alike: false,
+                        floor,
+                        belongs: None,
+                    });
                 }
                 let item = place.map_or(item, MapItem::Place);
                 let name = name.unwrap_or_else(|| self.number(kind));
@@ -2196,7 +2222,7 @@ const KINDS: &[(&str, Kind)] = &[
     ("ladder", Kind::Stairs(MapStairsKind::Ladder)),
     ("room", ground(MapGround::Room)),
     ("building", ground(MapGround::Building)),
-    ("house", ground(MapGround::Building)),
+    ("house", thing(MapThingKind::Dwelling, "")),
     ("wall", ground(MapGround::Wall)),
     ("ground", ground(MapGround::Ground)),
     ("platform", Kind::Platform),

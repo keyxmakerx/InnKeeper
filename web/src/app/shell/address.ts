@@ -12,7 +12,8 @@ export type Screen =
   | { name: "play"; story: string }
   /** With an id, that entry of the story is open. */
   | { name: "write"; story: string; piece?: string }
-  | { name: "map"; story: string }
+  /** `from` is where its way back leads, if not to playing. */
+  | { name: "map"; story: string; from?: "write" }
   /** Playing a story of one's own with others: inviting them, and who is in it. */
   | { name: "together"; story: string }
   /** Somebody else's story that this person asked to join, or was in. */
@@ -48,7 +49,7 @@ export const address = {
   bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
   write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
-  map: (story: string) => `#/story/${story}/map`,
+  map: (story: string, from?: "write") => `#/story/${story}/map${from ? `/${from}` : ""}`,
   together: (story: string) => `#/story/${story}/together`,
   joined: (place: string) => `#/together/${place}`,
   seat: (place: string) => `#/together/${place}/play`,
@@ -91,6 +92,9 @@ export function screenAt(hash: string): Screen {
   const [piece] = more;
   if (start === "#" && kind === "story" && page === "write" && id && ID.test(id)) {
     if (piece && ID.test(piece) && more.length === 1) return { name: "write", story: id, piece };
+  }
+  if (start === "#" && kind === "story" && page === "map" && id && ID.test(id)) {
+    if (piece === "write" && more.length === 1) return { name: "map", story: id, from: piece };
   }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };

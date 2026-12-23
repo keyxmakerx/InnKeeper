@@ -61,7 +61,8 @@ test("a change of the map or of a place counts from the next reply on", async ()
   await expect.poll(told).toContain("at Greywether Pass by now");
   expect(shown()?.heading).toBeUndefined();
   await page.rename(shown()!.place as MapPlace, "Broken Pass");
-  await expect.poll(told).toContain("at Broken Pass by now");
+  // The line still has the old name, and a character hears no other.
+  await expect.poll(told).toContain("Greywether Pass (there by now)");
   // Without a map it is the bare line.
   await change({ map: { ...story.map, on: false } });
   await expect.poll(told).toContain("Heading to: Greywether Pass");

@@ -5,6 +5,8 @@
 //! does not look at places, ways and rooms: the drawing leaves out what lies under
 //! those, so a wood closes again when a house is taken away.
 
+use std::collections::HashSet;
+
 use inn_protocol::{
     MAP_LIMITS, MapGround, MapLaid, MapMix, MapPlace, MapPoint, MapShape, MapSown, MapThing,
     MapThingKind, Private, StoryMap,
@@ -413,6 +415,65 @@ impl Desk {
         Ok(())
     }
 
+    /// What was laid in this wood, as patches of its own: one patch can go through
+    /// several woods. Only what the user sees, and nothing that belongs to another
+    /// place. `painted`: also on green ground from a brush, or what a rubber left of a
+    /// wood.
+    pub(super) fn trees_of(&mut self, wood: Uuid, painted: bool) -> Result<Vec<Uuid>, MapRefusal> {
+        let shown = self.shown.clone();
+        let map = self.here()?;
+        let Some(wood) = map.shapes.iter().find(|one| one.id == wood) else {
+            return Ok(Vec::new());
+        };
+        let is_wood = wood.ground == Some(MapGround::Growth) && !wood.line;
+        if !is_wood || (wood.mask.is_some() && !painted) {
+            return Ok(Vec::new());
+        }
+        // Its edge may have moved by a part of a cell since.
+        let cells = Cells::of(wood);
+        let cells = cells.wider(i32::from(cells.wide()));
+        let (wood, floor, belongs) = (wood.id, map.floor(wood.floor), wood.belongs.clone());
+        let is_own = |one: &MapSown| {
+            let is_other = one.belongs.is_some() && one.belongs != belongs;
+            !is_other && shown.contains(&one.id) && map.floor(one.floor) == floor
+        };
+        let own = map.sown.iter().filter(|one| is_own(one));
+        let own: HashSet<Uuid> = own.map(|one| one.id).collect();
+        let mut ids: HashSet<Uuid> = map.sown.iter().map(|one| one.id).collect();
+        let (mut trees, mut split) = (Vec::new(), Vec::new());
+        for patch in map.sown.iter_mut().filter(|one| own.contains(&one.id)) {
+            let (within, rest): (Vec<MapLaid>, Vec<MapLaid>) = patch
+                .laid
+                .iter()
+                .copied()
+                .partition(|one| cells.holds(one.at()));
+            if within.is_empty() {
+                continue;
+            }
+            if rest.is_empty() {
+                trees.push(patch.id);
+                continue;
+            }
+            let mut id = patch.id.as_u128() ^ wood.as_u128();
+            while !ids.insert(Uuid::from_u128(id)) {
+                id = id.wrapping_add(1);
+            }
+            let id = Uuid::from_u128(id);
+            patch.laid = rest;
+            split.push(MapSown {
+                id,
+                laid: within,
+                mix: patch.mix.clone(),
+                floor: patch.floor,
+                belongs: patch.belongs.clone(),
+            });
+            trees.push(id);
+        }
+        map.sown.extend(split);
+        self.shown.extend(&trees);
+        Ok(trees)
+    }
+
     /// Makes one of the laid things a thing of its own, at the same spot.
     pub(super) fn lift(&mut self, sown: Uuid, at: MapPoint, id: Uuid) -> Done {
         if !self.shown.contains(&sown) {
@@ -463,7 +524,11 @@ impl Desk {
         } else {
             let spots = map.spots.iter();
             let spots = spots.filter(|spot| map.floor(spot.floor) == map.floor(line.floor));
-            let spots: Vec<MapPoint> = spots.map(|spot| spot.at).collect();
+            let houses = map.things.iter().filter(|one| {
+                one.thing == MapThingKind::Dwelling && map.floor(one.floor) == map.floor(line.floor)
+            });
+            let spots = spots.map(|spot| spot.at);
+            let spots: Vec<MapPoint> = spots.chain(houses.map(|one| one.at)).collect();
             winding(Random::from_text(0, &line.id.to_string()), from, to, &spots)
         };
         let shape = MapShape {
@@ -567,7 +632,7 @@ fn frame(map: &StoryMap, floor: Uuid) -> Area {
     }
 }
 
-/// A line with two gentle bends. Of a few, the one furthest from any place.
+/// A line with two gentle bends. Of a few, the one furthest from any place or house.
 fn winding(mut random: Random, from: MapPoint, to: MapPoint, spots: &[MapPoint]) -> Vec<MapPoint> {
     let (x, y) = (f64::from(from.0), f64::from(from.1));
     let (dx, dy) = (f64::from(to.0) - x, f64::from(to.1) - y);
