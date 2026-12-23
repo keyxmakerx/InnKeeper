@@ -34,7 +34,11 @@ export function pretendData() {
     list: async (collection: string, parent: string | null = null) =>
       [...items.values()].filter((one) => one.collection === collection && one.parent === parent),
     fetchPage: async () => null,
-    idFor: async (what: string) => what,
+    idFor: async (what: string) => {
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(what)));
+      const hex = Array.from(hash.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+    },
     tell,
     /** Replaced by tests in which something arrives. */
     sync: async () => {},

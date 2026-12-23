@@ -106,6 +106,14 @@ export function unplaced(
   });
 }
 
+/**
+ * The id of the version that a person's first change to a piece makes, on top of the
+ * version that holds, if there is one. Two devices that begin it at the same time make
+ * the same record, so that the person is asked, as with everything else.
+ */
+export const ownId = (data: Pick<Data, "idFor">, story: string, piece: string, on = "") =>
+  data.idFor(`own ${story} ${piece} ${on}`);
+
 /** Loads them from the store. */
 export async function sourcesOf(
   data: Pick<Data, "get" | "list">,

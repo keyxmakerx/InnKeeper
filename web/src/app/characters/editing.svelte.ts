@@ -83,6 +83,7 @@ export abstract class Editing {
 
   protected records = $state.raw<Records>(new Map());
   protected history = $state.raw(new History<Before>());
+  private lastChanged: ReadonlySet<string> = new Set();
   /** Changed here, and not on the server yet. */
   private readonly unsent = new SvelteSet<string>();
   /** As the store has them. */
@@ -140,6 +141,11 @@ export abstract class Editing {
 
   /** Something is missing that may have kept a text from an AI. */
   get unsure(): boolean {
+    return false;
+  }
+
+  /** Some of it is not on this device yet, and does not show. */
+  get arriving(): boolean {
     return false;
   }
 
@@ -396,6 +402,12 @@ export abstract class Editing {
     }
   }
 
+  /** Takes something off the page that is not in the store any more. */
+  protected forget(id: string): void {
+    this.stored.delete(id);
+    this.set([[id, undefined]]);
+  }
+
   protected heardMessages(_ids: readonly string[]): void {}
 
   /** Called before something from elsewhere shows, to load what it needs. */
@@ -441,7 +453,10 @@ export abstract class Editing {
   /** `at` is where on the page, for Undo. Typing in one place is one change. */
   protected change(at: string, entries: Entries, typing = false): void {
     if (this.state !== "open" || entries.length === 0) return;
-    this.history.add(at, new Map(entries.map(([id]) => [id, this.records.get(id)])), typing);
+    // Typing can go on in another record, such as when an AI changed the piece meanwhile.
+    const isElsewhere = this.history.at === at && !entries.every(([id]) => this.lastChanged.has(id));
+    this.lastChanged = new Set(entries.map(([id]) => id));
+    this.history.add(at, new Map(entries.map(([id]) => [id, this.records.get(id)])), typing && !isElsewhere);
     this.set(entries);
     for (const [id, held] of entries) if (!held) this.undone.add(id);
     this.changed(

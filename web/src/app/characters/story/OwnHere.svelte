@@ -104,6 +104,7 @@
     margin: 0 0 18px;
   }
   .here p {
+    flex-basis: 100%;
     margin: 0;
     color: var(--mut);
     font-size: 14px;

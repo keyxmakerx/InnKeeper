@@ -22,16 +22,19 @@ async function twoStories(page: Page) {
 
 /** The page of the other story, or of what is in the collection. */
 async function lookAt(page: Page, where: "The other one" | "the collection") {
-  if (where === "the collection") return void (await page.goto("/#/characters"));
+  if (where === "the collection") return void (await page.goto("/#/collection"));
   await page.goto("/#/");
-  await button(page, `Change ${where}`).click();
+  const story = await page.getByRole("link", { name: where }).getAttribute("href");
+  await page.goto(`/${story}/write`);
   await expect(field(page, "Title")).toHaveValue(where);
 }
 
-async function looksRight(page: Page, name: string) {
+/** `open` opens a dialog anew in each size, because it looks at its height then. */
+async function looksRight(page: Page, name: string, open?: string) {
   const before = page.viewportSize()!;
   for (const [size, viewport] of Object.entries(sizes)) {
     await page.setViewportSize(viewport);
+    if (open) await button(page, open).click();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await expectAccessible(page);
@@ -39,6 +42,7 @@ async function looksRight(page: Page, name: string) {
         await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}-${colorScheme}.png` });
       }
     }
+    if (open) await page.keyboard.press("Escape");
   }
   await page.setViewportSize(before);
 }
@@ -50,11 +54,13 @@ test("a line changed in one story leaves the other story and the collection alon
   await page.getByLabel("Address of an AI").fill(`${service.address}/v1`);
   await button(page, "Add the AI").click();
   await button(page, "Write two stories").click();
+  await expect(field(page, "Title")).toHaveValue("Snowed In at the Lantern");
   const here = page.url();
   await row(page, "Marta Quill").click();
   await expect(only(page)).toBeVisible();
   await expect(button(page, "Also change the original")).toHaveCount(0);
   await field(page, "In one line").fill("Keeps the inn, and a brass telescope.");
+  await field(page, "Personality, text").fill("Polishes the brass telescope when she is worried.");
   await saved(page);
   await expect(button(page, "Also change the original")).toBeVisible();
   await looksRight(page, "own-changed");
@@ -87,50 +93,50 @@ test("Undo back to nothing leaves no version behind, for a persona too", async (
   await page.reload();
   await expect(row(page, "Robin of the Pass")).toBeVisible();
   await row(page, "Robin of the Pass").click();
-  // By hand, in one go. Then the story follows the original again.
-  await field(page, "Name").fill("Robin");
-  await expect(button(page, "Back to the original")).toHaveCount(0);
   await field(page, "Name").fill("Somebody");
-  await expect(button(page, "Back to the original")).toBeVisible();
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(field(page, "Name")).toHaveValue("Robin of the Pass");
+  // By hand. Then the story follows the original again.
+  await field(page, "Name").fill("Robin");
+  await expect(button(page, "Back to the original")).toHaveCount(0);
+  await saved(page);
   await lookAt(page, "The other one");
   await expect(row(page, "Robin")).not.toContainText("of the Pass");
 });
 
 test("the original gets the text of the story, or the story goes back to it", async ({ page }) => {
+  test.slow();
   await twoStories(page);
   const here = page.url();
   await row(page, "Marta Quill").click();
   await field(page, "Name").fill("Marta the Bold");
-  await field(page, "Personality").fill("Counts everything twice, and says so.");
+  await field(page, "Personality, text").fill("Counts everything twice, and says so.");
   await saved(page);
   const asked = page.waitForEvent("filechooser");
   await button(page, "Choose a picture").click();
-  await dialog(page).getByRole("button", { name: /file|computer|device/i }).first().click();
+  await dialog(page).getByText("Use a picture of your own").click();
   await (await asked).setFiles(resolve(import.meta.dirname, "gallery/art/wren.webp"));
-  await dialog(page).getByRole("button", { name: /^(Use|Keep|Take)/ }).first().click();
   await expect(dialog(page)).toHaveCount(0);
 
+  await looksRight(page, "own-back", "Back to the original");
   await button(page, "Back to the original").click();
   await expect(dialog(page)).toContainText("Marta Quill");
   await expect(dialog(page)).toContainText("Counts everything twice");
-  await looksRight(page, "own-back");
   await dialog(page).getByRole("button", { name: "Back to the original" }).click();
   await expect(field(page, "Name")).toHaveValue("Marta Quill");
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(field(page, "Name")).toHaveValue("Marta the Bold");
   await expect(page.locator("[data-open] img").first()).toHaveAttribute("src", /^blob:/);
 
+  await looksRight(page, "own-take", "Also change the original");
   await button(page, "Also change the original").click();
-  await looksRight(page, "own-take");
   await dialog(page).getByRole("button", { name: "Change the original" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(button(page, "Also change the original")).toHaveCount(0);
   await saved(page);
   await lookAt(page, "The other one");
   await row(page, "Marta the Bold").click();
-  await expect(field(page, "Personality")).toHaveValue("Counts everything twice, and says so.");
+  await expect(field(page, "Personality, text")).toHaveValue("Counts everything twice, and says so.");
   await expect(page.locator("[data-open] img").first()).toHaveAttribute("src", /^blob:/);
   await page.goto(here);
   await expect(row(page, "Marta the Bold")).toBeVisible();

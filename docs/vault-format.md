@@ -50,7 +50,8 @@ It also makes the id of a record that there is only one of, so that two devices 
 make it meet in the same record: the first 16 bytes of `HMAC-SHA-256(browser key,
 "innkeeper/v1/id" + a zero byte + what it is)`, with the bits of a random id set. The
 server cannot tell such an id from a random one. A story's own version of a character
-gets its id this way, and an id worked out without a key would show who is in which story.
+gets its id this way. If it is taken back and begun again, it has the same id, so the
+server can see that much. The key is needed for it, because an id worked out without one would show who is in which story.
 
 ### Showing that one holds the key
 

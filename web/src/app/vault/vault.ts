@@ -196,7 +196,6 @@ export class OpenVault {
     return crypto.subtle.unwrapKey("raw", wrapped, keys.session, inner, AES, readable, uses);
   }
 
-  /** How one part of a record is encrypted: its nonce, and the place it is bound to. */
   /**
    * The id for something that there is only one of. The same words give the same id
    * on each device, so that two devices which make it meet in one record. The server
@@ -212,6 +211,7 @@ export class OpenVault {
     return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
   }
 
+  /** How one part of a record is encrypted: its nonce, and the place it is bound to. */
   async #aes(place: Place, part: Part, iv: Bytes): Promise<AesGcmParams> {
     return { name: AES, iv, additionalData: await this.#binding(place, part) };
   }

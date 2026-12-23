@@ -10,7 +10,7 @@ import type { Piece } from "../../../protocol/Piece";
 import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
-import { type Here, versionsIn } from "../../chat/sources";
+import { type Here, ownId, unplaced, versionsIn } from "../../chat/sources";
 import { Tree } from "../../chat/tree";
 import { ApiError, type Data, type Item } from "../../data";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
@@ -40,7 +40,7 @@ export class StoryPage extends Editing {
   );
   /** All messages, read once a version depends on them. */
   private tree = $state.raw(new Tree());
-  private messagesRead = false;
+  private messagesRead = $state(false);
   /** Versions that do not open here, as `versionsIn` tells them. */
   private closedOwn = $state.raw<Pick<ReturnType<typeof versionsIn>, "broken" | "unknown">>({
     broken: new Set(),
@@ -67,25 +67,39 @@ export class StoryPage extends Editing {
       collection === "own" ? [content as OwnPiece] : [],
     ),
   );
+  /** Versions that depend on a message which is not here yet, or does not open. What is
+   * typed now would go under them once it comes. */
+  private readonly unplaced = $derived.by(() => {
+    if (!this.messagesRead) return [];
+    const { whole } = this.tree.branch(this.story?.newest ?? null);
+    return unplaced(this.ofOwn, whole, (id) => this.tree.get(id) !== undefined);
+  });
+  /** Whom nobody can show or change here now. */
+  private readonly hidden = $derived(
+    new Set([
+      ...this.closedOwn.broken,
+      ...this.ofOwn.flatMap(({ id, piece }) => (this.unplaced.includes(id) ? [piece] : [])),
+    ]),
+  );
   /** Everybody and all lore as they are at the newest message. */
   private readonly here = $derived.by(() => this.hereWith(() => true));
 
   private hereWith(counts: (one: OwnPiece) => boolean): Here | undefined {
     if (!this.story) return undefined;
-    const { broken } = this.closedOwn;
+    const { hidden } = this;
     const characters: Piece[] = [];
     const books = new Map<string, StoryBook>();
     const all = [...this.records];
     for (const [id, { collection, content }] of all) {
       if (collection === "lorebook") books.set(id, { book: content as Book, pieces: [] });
-      if ((collection === "character" || collection === "persona") && !broken.has(id)) {
+      if ((collection === "character" || collection === "persona") && !hidden.has(id)) {
         characters.push(content as Piece);
       }
     }
     for (const [id, { collection, parent, content }] of all) {
-      if (collection === "lore" && !broken.has(id)) books.get(parent!)?.pieces.push(content as Piece);
+      if (collection === "lore" && !hidden.has(id)) books.get(parent!)?.pieces.push(content as Piece);
     }
-    const own = this.ofOwn.filter((one) => !broken.has(one.piece) && counts(one));
+    const own = this.ofOwn.filter((one) => !hidden.has(one.piece) && counts(one));
     return whatIsHere({ saved: this.story, branch: this.branch, characters, books: [...books.values()], own });
   }
   private readonly byId = $derived.by(() => {
@@ -143,7 +157,11 @@ export class StoryPage extends Editing {
   /** A version did not open, and nobody can say of what it is. It may have kept
    * something from an AI, so none is asked. */
   override get unsure(): boolean {
-    return this.closedOwn.unknown.length > 0;
+    return this.closedOwn.unknown.length > 0 || this.arriving;
+  }
+
+  override get arriving(): boolean {
+    return this.unplaced.length > 0;
   }
 
   /** Whether the story has a version of its own of it. */
@@ -245,9 +263,13 @@ export class StoryPage extends Editing {
     });
     // It is another one here, and that one is on the page in its place.
     if (!version) return [];
+    // Those stand only on the original.
+    if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [] });
     const isThere = this.records.has(version.id);
     const others = versions.filter((one) => one.id !== version.id);
     if (!others.some(({ state }) => state === "holds") && isOriginal(version, original)) {
+      // Typing may go on in it.
+      this.ids.set(placeOf(id), version.id);
       return isThere ? [[version.id, undefined]] : [];
     }
     // Saving sets it again, with what other devices have written.
@@ -294,7 +316,19 @@ export class StoryPage extends Editing {
       if (this.isClosed()) return;
     }
     this.unreadable = unreadable;
+    if (this.state === "opening") await this.dropEmpty();
     await this.makeIds();
+  }
+
+  /** A page that closed while a picture was on its way leaves a version that says
+   * nothing, and the story would no longer follow the original. */
+  private async dropEmpty(): Promise<void> {
+    const old = Date.now() - 600_000;
+    for (const one of this.ofOwn) {
+      if (one.written > old || !isOriginal(one, this.original(one.piece))) continue;
+      await this.data.remove(one.id);
+      this.forget(one.id);
+    }
   }
 
   /** The original keeps its own picture. */
@@ -413,12 +447,14 @@ export class StoryPage extends Editing {
   }
 
   private async makeIds(): Promise<void> {
-    const missing = [...this.byId.keys()]
-      .map((id) => placeOf(id, this.holding.get(id)))
-      .filter((place) => !this.ids.has(place));
-    const made = await Promise.all(missing.map((place) => this.data.idFor(`own ${this.id} ${place}`)));
+    // Both, because the version that holds now may go.
+    const all = [...this.byId.keys()].flatMap((id) => [[id, ""], [id, this.holding.get(id) ?? ""]] as const);
+    const missing = all.filter(([id, on]) => !this.ids.has(placeOf(id, on)));
+    const made = await Promise.all(missing.map(([id, on]) => ownId(this.data, this.id, id, on)));
     // Somebody may have typed meanwhile.
-    missing.forEach((place, at) => this.ids.has(place) || this.ids.set(place, made[at]!));
+    missing.forEach(([id, on], at) => {
+      if (!this.ids.has(placeOf(id, on))) this.ids.set(placeOf(id, on), made[at]!);
+    });
   }
 
   /** Another tab or device may have begun the same version. */

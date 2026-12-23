@@ -37,7 +37,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
-import { peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
+import { ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
 
 type State =
   | "opening"
@@ -461,7 +461,7 @@ export class Story {
         const { collection, parent, content } = item;
         await data.save({ id, collection, parent, content: change(content) });
       } else if (item || !now) throw new ApiError("closed");
-      if (now) await this.store([this.versionWith(change(now))]);
+      if (now) await this.store([await this.versionWith(change(now))]);
     });
   }
 
@@ -476,7 +476,7 @@ export class Story {
     return this.inTurn(async () => {
       const now = this.pieceHere(id);
       if (!now) throw new ApiError("closed");
-      await this.store([this.versionWith(change(now))]);
+      await this.store([await this.versionWith(change(now))]);
     });
   }
 
@@ -486,7 +486,7 @@ export class Story {
     return this.inTurn(async () => {
       const piece = this.pieceHere(id);
       if (!piece) throw new ApiError("closed");
-      const version = this.versionWith(piece);
+      const version = await this.versionWith(piece);
       if (!("piece" in version.now)) throw new ApiError("closed");
       const now = { piece: { ...version.now.piece, drafted_from_private: false } };
       await this.store([{ ...version, now }]);
@@ -559,7 +559,7 @@ export class Story {
   });
 
   /** The version that a person's change goes into. */
-  private versionWith(piece: Piece): OwnPiece {
+  private async versionWith(piece: Piece): Promise<OwnPiece> {
     const { own, characters, books } = this.sources;
     const shelf = books.find(({ pieces }) => pieces.some(({ id }) => id === piece.id));
     const original =
@@ -568,13 +568,15 @@ export class Story {
       null;
     const isPersona = this.saved!.personas.some(({ id, kind }) => id === piece.id && kind === "persona");
     const isLore = !this.pieces.has(piece.id);
+    const on = this.holding.find((one) => one.piece === piece.id)?.version;
+    const id = await ownId(this.data, this.id, piece.id, on);
     const version = editOwn(this.branch.map(stepOf), [...own], {
       piece,
       what: isLore ? "lore" : isPersona ? "persona" : "character",
       book: isLore ? (shelf?.book.id ?? null) : null,
       own_picture: false,
       original,
-      id: crypto.randomUUID(),
+      id,
       change: crypto.randomUUID(),
       now: Date.now(),
     });
