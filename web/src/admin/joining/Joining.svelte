@@ -34,9 +34,12 @@
 
   /** False if the person thinks better of it when asked for proof. */
   async function save(change: Partial<JoinSettings>): Promise<boolean> {
-    if (!joining) return false;
-    const settings = { ...joining.settings, ...change };
-    const done = await desk.call(async () => (await api.saveJoining(settings), true));
+    const done = await desk.call(async () => {
+      // Another admin may have closed the sign-up since this page was opened.
+      const { settings } = await api.joining();
+      await api.saveJoining({ ...settings, ...change });
+      return true;
+    });
     await read();
     return done === true;
   }

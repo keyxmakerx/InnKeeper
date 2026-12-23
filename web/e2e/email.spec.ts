@@ -485,6 +485,18 @@ test("a stranger signs up without the shared AI, until an admin makes them a mem
   await places.fill("50");
   await expect(desk.getByText("0 of 50 places for visitors are taken.")).toBeVisible();
   await expect(desk.getByText("Anyone can sign up now.")).toBeHidden({ timeout: 15_000 });
+  // Another admin has closed it since. Saving something else here must not open it.
+  const closed = openDatabase(DATA);
+  closed.exec("UPDATE joining SET open = 0");
+  closed.close();
+  await desk.getByRole("form", { name: "Visitors" }).getByRole("button", { name: "Save" }).click();
+  await expect(desk.getByText("Saved. It counts from now on")).toBeVisible();
+  await expect(open).not.toBeChecked();
+  await open.check();
+  await expect(open).toBeEnabled();
+  await expect(open).toBeChecked();
+  await expect(desk.getByText("Saved. It counts from now on")).toBeHidden({ timeout: 15_000 });
+  await expect(desk.getByText("Anyone can sign up now.")).toBeHidden({ timeout: 15_000 });
   await looks(desk, "sign-up");
 
   await page.goto("/");
