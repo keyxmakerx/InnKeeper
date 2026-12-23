@@ -10,6 +10,7 @@ import { newPersona } from "../characters/personas";
 import { groupOf, inSteps, isCovered, peopleIn } from "./groups";
 import { describeMoment } from "./painting";
 import { headings } from "./stamps";
+import { StoryPlaces } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
 import { Suggesting } from "../suggest/suggesting.svelte";
 
@@ -129,6 +130,21 @@ test("a story that never split says nothing of where it goes on", async () => {
     const saved = { ...story.saved!, may_split };
     expect(headings(saved, story.branch, inSteps(story.branch, () => false)).size).toBe(0);
   }
+});
+
+test("that two places cost more is said when the group splits up, not when the story is opened", async () => {
+  const inn = await apart(["The waves are high." + YOURS, "A gull cries." + YOURS]);
+  const { places, playing } = inn;
+  const split = { what: "split" };
+  await say(inn, "Look.");
+  expect(places.news).not.toContainEqual(split);
+  const options = (places as unknown as { options: ConstructorParameters<typeof StoryPlaces>[0] }).options;
+  const again = new StoryPlaces(options);
+  await again.open();
+  again.sent(false);
+  expect(again.news).toEqual([]);
+  again.close();
+  playing.close();
 });
 
 test("two places take turns, and a message in one does not cut off the other", async () => {
