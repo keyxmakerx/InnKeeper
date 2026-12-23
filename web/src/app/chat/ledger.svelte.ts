@@ -13,7 +13,7 @@ import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Speaker } from "../../ui/cast";
-import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
+import { type Garment, type LedgerLine as ShownLine, type LedgerPage as Shown, lineNames, type Outfit } from "../../ui/ledger";
 import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
@@ -53,7 +53,7 @@ function named(name: string): LedgerLine {
 const isPiece = (line: LedgerLine): line is { piece: string } =>
   typeof line === "object" && "piece" in line;
 const nameOf = (line: LedgerLine): string => {
-  if (line === "heading") return "Heading to";
+  if (line === "heading") return lineNames.heading;
   if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
   return "piece" in line ? line.piece : line.other;
 };
@@ -451,7 +451,7 @@ export class StoryLedger {
       {
         ...(doing ? about(doing) : {
               id: keyOf("doing"),
-              name: "Doing",
+              name: lineNames.doing,
               secret: this.hushed[whose] ?? !this.newestKnows(whose),
             }),
         locked: this.kept(whose, "doing") === "locked",
