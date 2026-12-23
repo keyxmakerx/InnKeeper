@@ -34,7 +34,7 @@ export async function keepCopy(
 
   const ids = new Map([[shown.playing, persona.id]]);
   const sections = [shown, ...others].flatMap((one) => one.sections);
-  for (const { id } of [shown, ...others, ...messages, ...sections]) {
+  for (const { id } of [shown, ...others, ...messages, ...sections, ...shown.elsewhere]) {
     if (!ids.has(id)) ids.set(id, crypto.randomUUID());
   }
   const renamed = <T>(content: T): T =>

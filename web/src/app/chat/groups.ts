@@ -35,6 +35,22 @@ export function groupThatHeard(
   return groups.length === 0 || groups.includes(null) ? null : groups[0]!;
 }
 
+/** Whether anybody whom a person plays in this group, as people stand now, was there. */
+export function isHeardIn(
+  now: SavedRoleplay,
+  group: string | null,
+): (message: Pick<SavedMessage, "present" | "from">) => boolean {
+  const there = new Set(peopleIn(now, group).filter((one) => isPersona(now, one)));
+  return ({ present, from }) =>
+    present === "unknown" ||
+    present.known.some((one) => there.has(one)) ||
+    (typeof from === "object" && "persona" in from && there.has(from.persona));
+}
+
+/** Whether another person plays them. */
+export const isPlayers = ({ personas }: SavedRoleplay, id: string): boolean =>
+  personas.some((one) => one.id === id && one.kind === "player");
+
 /** The roleplay with these gone from wherever they are. */
 export function goneFrom(now: SavedRoleplay, who: readonly string[]): SavedRoleplay {
   const left = now.elsewhere

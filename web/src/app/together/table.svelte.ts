@@ -12,7 +12,13 @@ import type { PlayerStore, Trouble } from "./player";
 import type { Shared } from "./shared";
 
 /** What a player can ask of the host's browser. */
-export type Wish = "stop" | "talk" | { reply: Audience | null } | { nudge: string };
+export type Wish =
+  | "stop"
+  | "talk"
+  | { reply: Audience | null }
+  | { nudge: string }
+  /** They did not come along with this message, by its id in the shared story. */
+  | { stay: string };
 
 /** Somebody at the table. */
 export interface Seated {
@@ -54,8 +60,8 @@ abstract class Table {
   waiting = $state<Waiting>();
   /** The connection to the others is down. What is written here waits. */
   alone = $state(false);
-  /** Nobody else is writing, nor was a moment ago. */
-  quiet = $state(true);
+  /** The others who are writing, or were a moment ago. */
+  private busy = $state.raw<ReadonlySet<string>>(new Set());
 
   protected news: TogetherNews | undefined;
   protected readonly stop = new AbortController();
@@ -65,7 +71,7 @@ abstract class Table {
   protected get unseen(): boolean {
     return false;
   }
-  private loud: ReturnType<typeof setTimeout> | undefined;
+  private readonly settling = new Map<string, ReturnType<typeof setTimeout>>();
   private told = 0;
   private silent: ReturnType<typeof setTimeout> | undefined;
 
@@ -88,8 +94,20 @@ abstract class Table {
   /** Ends the open request. The story itself stays open. */
   stopFollowing(): void {
     this.stop.abort();
-    clearTimeout(this.loud);
+    for (const timer of this.settling.values()) clearTimeout(timer);
+    this.settling.clear();
     clearTimeout(this.silent);
+  }
+
+  /** Nobody else is writing, nor was a moment ago. */
+  get quiet(): boolean {
+    return this.busy.size === 0;
+  }
+
+  /** The same for those who play these personas. */
+  quietAmong(personas: readonly string[]): boolean {
+    if (this.quiet) return true;
+    return !this.people.some(({ player, persona }) => persona && personas.includes(persona) && this.busy.has(player));
   }
 
   close(): void {
@@ -100,17 +118,20 @@ abstract class Table {
   protected hear(news: TogetherNews | undefined): void {
     this.alone = news === undefined;
     this.news = news;
-    const writing = (news?.writing ?? []).some((player) => player !== this.shared.player);
-    if (writing) {
-      clearTimeout(this.loud);
-      this.loud = undefined;
-      this.quiet = false;
-    } else if (!this.quiet) {
-      this.loud ??= setTimeout(() => {
-        this.loud = undefined;
-        this.quiet = true;
-      }, QUIET_MS);
+    const writing = new Set((news?.writing ?? []).filter((player) => player !== this.shared.player));
+    for (const player of writing) {
+      clearTimeout(this.settling.get(player));
+      this.settling.delete(player);
     }
+    for (const player of this.busy) {
+      if (writing.has(player) || this.settling.has(player)) continue;
+      const settled = () => {
+        this.settling.delete(player);
+        this.busy = new Set([...this.busy].filter((one) => one !== player));
+      };
+      this.settling.set(player, setTimeout(settled, QUIET_MS));
+    }
+    if ([...writing].some((player) => !this.busy.has(player))) this.busy = new Set([...this.busy, ...writing]);
     this.look();
   }
 
@@ -292,11 +313,15 @@ export class HostTable extends Table {
       this.heard.add(id);
       const person = this.book.now.people.find(({ player, gone }) => player === author && !gone);
       const wish = wishFrom(content);
-      if (!person?.persona || !wish || this.paused.has(author)) continue;
+      if (!person?.persona || !wish) continue;
+      // Nobody goes anywhere against their will. The story itself says whether it is too late.
+      const stays = typeof wish === "object" && "stay" in wish;
+      if (this.paused.has(author) && !stays) continue;
+      // Neither that nor stopping costs anything.
+      const isFree = wish === "stop" || stays;
       // Somebody has written since, or the server kept it back until now.
-      if (wish !== "stop" && !this.shared.isAboutNow(id)) continue;
-      // Stopping costs nothing.
-      if (wish !== "stop" && !this.mayStart(author)) continue;
+      if (!isFree && !this.shared.isAboutNow(id)) continue;
+      if (!isFree && !this.mayStart(author)) continue;
       for (const take of [...this.wishes]) take(wish, person.persona.id);
     }
     void this.done(fresh.map(({ id }) => id));
@@ -394,6 +419,7 @@ function wishFrom(given: unknown): Wish | undefined {
     const { nudge } = given;
     return typeof nudge === "string" && nudge.trim() && nudge.length <= LONGEST_NUDGE ? { nudge } : undefined;
   }
+  if ("stay" in given) return typeof given.stay === "string" ? { stay: given.stay } : undefined;
   if (!("reply" in given)) return undefined;
   const { reply } = given;
   if (reply === null || reply === "narrator") return { reply };

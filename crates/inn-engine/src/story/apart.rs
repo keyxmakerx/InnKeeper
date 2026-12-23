@@ -141,10 +141,14 @@ pub fn as_group(
     let mut view = roleplay.clone();
     let mut user = None;
     if group.is_some() {
-        let own = |one: &&RoleplayPersona| one.kind != PersonaKind::Player;
-        let mut there = roleplay.personas.iter();
-        let there: Vec<_> = there.by_ref().filter(|p| here.contains(&p.id)).collect();
-        let playing = there.iter().copied().find(own).or(there.first().copied())?;
+        // The user's own come first, then whom nobody else plays any more.
+        let rank = |one: &&RoleplayPersona| match one.kind {
+            PersonaKind::Persona | PersonaKind::Character => 0,
+            PersonaKind::Left => 1,
+            PersonaKind::Player => 2,
+        };
+        let there = roleplay.personas.iter();
+        let playing = there.filter(|p| here.contains(&p.id)).min_by_key(rank)?;
         view.playing = playing.id;
         if playing.kind == PersonaKind::Player {
             user = Some(roleplay.playing);
@@ -461,9 +465,12 @@ pub fn groups_at(roleplay: &SavedRoleplay, branch: &[SavedMessage]) -> SavedRole
     let may_be_apart = |id: Uuid| roleplay.may_split && groups.with(id).is_some();
     // If nobody has heard the user's own yet, only others were there last, or the user
     // has taken another persona since.
-    let is = |id: &Uuid, is_player: bool| {
+    let is = |id: &Uuid, of_other: bool| {
         let mut all = roleplay.personas.iter();
-        all.any(|one| one.id == *id && (one.kind == PersonaKind::Player) == is_player)
+        all.any(|one| {
+            let is_other = matches!(one.kind, PersonaKind::Player | PersonaKind::Left);
+            one.id == *id && is_other == of_other
+        })
     };
     let of_others = roleplay.may_split
         && last.iter().any(|id| is(id, true))

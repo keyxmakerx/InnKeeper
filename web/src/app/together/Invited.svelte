@@ -165,7 +165,7 @@
                 Whoever joins later may be shown what you wrote.
               </span>
             </li>
-            <li><Icon name="door" size={19} /><span>What is covered or secret is for the suspense. It is not a lock.</span></li>
+            <li><Icon name="door" size={19} /><span>What is covered or secret is for the suspense. It is not a lock. If you go off alone, the others can still open what you write there.</span></li>
             <li>
               <Icon name={invite.says.explicit ? "warning" : "done"} size={19} />
               <span>

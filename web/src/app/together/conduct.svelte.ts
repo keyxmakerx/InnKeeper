@@ -1,3 +1,5 @@
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import { groupOf, groupThatHeard, isHeardIn, isPlayers, peopleIn } from "../chat/groups";
 import { addEvents, eventsOf } from "../chat/happens";
 import { nudges } from "../chat/nudges";
 import type { Playing } from "../chat/playing.svelte";
@@ -11,16 +13,21 @@ const MOST_TALK = 10;
 /**
  * Plays the host's story for everybody in it: when the characters answer somebody
  * else, and what the others may ask for. It only ever presses the same buttons as
- * the host, so that every limit and every pause of theirs holds.
+ * the host, so that every limit and every pause of theirs holds. While the story is in
+ * several places, each of them has its own turns. Null is the one on the host's screen.
  */
 export class Conductor {
-  /** The last message whose answer has been begun, or that nobody is to answer. */
-  private done = $state.raw<string>();
-  /** The message after which the host did not want to wait for everybody. */
-  private wentOn = $state.raw<string>();
+  /** Messages whose answer has been begun, or that nobody is to answer. */
+  private done = $state.raw<ReadonlySet<string>>(new Set());
+  /** Those after which the host did not want to wait for everybody. */
+  private wentOn = $state.raw<ReadonlySet<string>>(new Set());
+  /** In what order messages came to be here, a reply from when it was begun. Somebody
+   * writes after what they have read, so theirs can stand before one that is older. */
+  private readonly order = new Map<string, number>();
   /** Goes up when the book changes, which nothing watches by itself. */
   private count = $state(0);
-  /** What somebody else's message sets off is being saved with it. */
+  /** A message from somebody else is being followed on the map, and what it sets off is
+   * being saved with it. */
   private following = $state(false);
   private readonly stop: (() => void)[];
 
@@ -41,17 +48,28 @@ export class Conductor {
       if (playing.draft.trim()) table.typing();
       else table.stopTyping();
     });
-    $effect(() => table.goesOn(playing.stretch !== undefined && !playing.paused));
+    $effect(() => {
+      const all = this.groups.map((one) => playing.groupAt(one));
+      table.goesOn(all.some(({ stretch, paused }) => stretch !== undefined && !paused));
+    });
+    $effect(() => {
+      const ids = playing.story.branch.map(({ id }) => id);
+      if (playing.writing) ids.push(playing.writing.id);
+      for (const id of ids) if (!this.order.has(id)) this.order.set(id, this.order.size);
+    });
     $effect(() => {
       // Somebody cuts in on characters who talk among themselves.
-      if (!table.quiet && playing.stretch && (playing.stretch.talk ?? 1) > 1) void playing.stop();
+      for (const group of this.groups) {
+        const talk = playing.groupAt(group).stretch?.talk ?? 1;
+        if (talk > 1 && !this.isQuiet(group)) void playing.stop(group);
+      }
     });
     $effect(() => {
       void this.count;
       if (!this.following && playing.story.branch.length > 0) void this.follow();
     });
     $effect(() => {
-      if (this.isDue) this.answer();
+      for (const group of this.groups) if (this.isDue(group)) this.answer(group);
     });
   }
 
@@ -60,82 +78,125 @@ export class Conductor {
     this.room.table.goesOn(false);
   }
 
-  /** Nothing is asked of an AI for so long. */
-  get waits(): boolean {
-    const { table } = this.room;
-    return !table.quiet || this.first.length > 0 || !table.plays;
+  /** The places in which the story goes on now. */
+  private get groups(): (string | null)[] {
+    return [null, ...(this.playing.story.saved?.elsewhere.map(({ id }) => id) ?? [])];
+  }
+
+  private isQuiet(group: string | null): boolean {
+    const { saved } = this.playing.story;
+    return !saved || this.room.table.quietAmong(peopleIn(saved, group));
+  }
+
+  /** Nothing is asked of an AI there for so long. */
+  waits(group: string | null): boolean {
+    return !this.room.table.plays || !this.isQuiet(group) || this.firstIn(group).length > 0;
   }
 
   /** What came in from the others, in the order of the story: which events begin or end
-   * with it. Nobody answers before that, or the reply would not know of them. */
+   * with it, who meets whom by it, and what the host reads about it. Nobody answers
+   * before that, or the reply would not know of it. */
   private async follow(): Promise<void> {
     const { store } = this.room;
-    const { story } = this.playing;
+    const { story, places } = this.playing;
     const [next] = store.arrived;
     if (next === undefined) return;
-    const message = story.find(next);
-    if (!message) {
-      if (await store.forget(next)) this.count++;
+    const { saved } = story;
+    const message = story.find(next.id);
+    if (!message || !saved) {
+      if (await store.forget(next.id)) this.count++;
       return;
     }
     this.following = true;
     try {
-      const before = story.moment(message.after);
+      const before = story.moment(message.after, undefined, groupThatHeard(saved, message));
       // An event that was changed in this story could begin by its old words.
-      if (before && !story.unsure) await addEvents(this.playing, message, eventsOf(before, message));
+      const changes = before && !story.unsure ? eventsOf(before, message) : [];
+      if (next.left.length > 0) places.went(next.left);
+      await places.follow(message);
+      await addEvents(this.playing, message, changes);
     } finally {
       store.followed();
       this.following = false;
     }
   }
 
-  private get newest() {
-    return this.playing.story.branch.findLast(({ hidden, out_of_character }) => !hidden && !out_of_character);
+  private newestIn(group: string | null) {
+    const { story } = this.playing;
+    if (!story.saved) return undefined;
+    const isHeard = isHeardIn(story.saved, group);
+    return story.branch.findLast((one) => !one.hidden && !one.out_of_character && isHeard(one));
   }
 
-  /** Whether a person had the last word, so that the characters have something to answer. */
+  /** Whether a person had the last word on stage, so that the characters have something
+   * to answer. */
   get owed(): boolean {
-    const { newest } = this;
+    const newest = this.newestIn(null);
     return !!newest && isPerson(newest.from);
   }
 
-  /** Whom the characters wait for, if everybody writes once first. */
+  /** Whom the characters on the host's screen wait for, if everybody writes once first. */
   get first(): string[] {
+    return this.firstIn(null);
+  }
+
+  private firstIn(group: string | null): string[] {
     void this.count;
     const { table, book } = this.room;
     const { story } = this.playing;
-    const { newest } = this;
-    if (!book.now.everyone_first || !newest || !isPerson(newest.from) || this.wentOn === newest.id) return [];
-    const said = story.branch.filter(({ hidden, out_of_character }) => !hidden && !out_of_character);
+    const { saved } = story;
+    const newest = this.newestIn(group);
+    if (!saved || !book.now.everyone_first || !newest || !isPerson(newest.from) || this.wentOn.has(newest.id)) return [];
+    const isHeard = isHeardIn(saved, group);
+    const there = peopleIn(saved, group);
+    const said = story.branch.filter((one) => !one.hidden && !one.out_of_character && isHeard(one));
     const since = said.slice(said.findLastIndex(({ from }) => !isPerson(from)) + 1);
     const wrote = new Set(since.map(({ from }) => speakerId(from)));
-    const missing = table.people.filter(({ here, persona }) => here && persona && !wrote.has(persona)).map(({ called }) => called);
-    return wrote.has(story.saved?.playing ?? "") ? missing : [...missing, "you"];
+    const missing = table.people
+      .filter(({ here, persona }) => here && persona && there.includes(persona) && !wrote.has(persona))
+      .map(({ called }) => called);
+    return !there.includes(saved.playing) || wrote.has(saved.playing) ? missing : [...missing, "you"];
   }
 
   goOn = (): void => {
-    this.wentOn = this.newest?.id;
+    const newest = this.newestIn(null);
+    if (newest) this.wentOn = new Set([...this.wentOn, newest.id]);
   };
 
-  /** Whether somebody else has written and it is time to answer. */
-  private get isDue(): boolean {
-    void this.count;
-    const { playing, room } = this;
-    const last = playing.story.branch.findLast(({ hidden }) => !hidden);
-    // What a player asks out of character waits for the host's tap.
-    if (!last || last.id === this.done || last.out_of_character || !isPerson(last.from)) return false;
-    if (last.from.persona === playing.story.saved?.playing) return false;
-    if (this.following || room.store.arrived.length > 0) return false;
-    return !this.waits && !playing.stretch && !playing.asking && !playing.modelless && !playing.failure && !playing.paused;
+  /** The last message there. Replies that were begun before somebody's words came in do
+   * not answer them, wherever they stand. */
+  private toAnswer(group: string | null): SavedMessage | undefined {
+    const { story } = this.playing;
+    const last = this.playing.lastIn(group);
+    if (!story.saved || !last || isPerson(last.from)) return last;
+    const isHeard = isHeardIn(story.saved, group);
+    const heard = story.branch.filter((one) => !one.hidden && isHeard(one));
+    const at = heard.findLastIndex(({ from }) => isPerson(from));
+    const came = ({ id }: SavedMessage) => this.order.get(id) ?? Infinity;
+    const said = heard[at];
+    return said && heard.slice(at + 1).every((one) => came(one) < came(said)) ? said : last;
   }
 
-  private answer(): void {
+  /** Whether somebody else has written there and it is time to answer. */
+  private isDue(group: string | null): boolean {
+    void this.count;
     const { playing, room } = this;
-    const last = playing.story.branch.findLast(({ hidden }) => !hidden)!;
-    this.done = last.id;
+    const { saved } = playing.story;
+    const last = this.toAnswer(group);
+    // What a player asks out of character waits for the host's tap.
+    if (!saved || !last || this.done.has(last.id) || last.out_of_character || !isPerson(last.from)) return false;
+    if (!isPlayers(saved, last.from.persona) || this.following || room.store.arrived.length > 0) return false;
+    const { stretch, asking, modelless, failure, paused } = playing.groupAt(group);
+    return !this.waits(group) && !stretch && !asking && !modelless && !failure && !paused;
+  }
+
+  private answer(group: string | null): void {
+    const { playing, room } = this;
+    const last = this.toAnswer(group)!;
+    this.done = new Set([...this.done, last.id]);
     const by = room.table.people.find(({ persona }) => isPerson(last.from) && persona === last.from.persona);
     if (by && !room.table.mayStart(by.player)) return;
-    playing.answer();
+    playing.answer(group);
   }
 
   /** They name a character as the shared story does. */
@@ -145,28 +206,43 @@ export class Conductor {
     return character === undefined ? undefined : { reply: { character } };
   }
 
-  private hear(wish: Wish, _persona: string): void {
+  private hear(wish: Wish, persona: string): void {
     const { playing } = this;
-    if (wish === "stop") return void playing.stop();
-    if (playing.paused || playing.covered) return;
-    this.done = playing.story.branch.at(-1)?.id;
-    if (wish === "talk") return playing.talk(MOST_TALK);
+    const { saved } = playing.story;
+    if (!saved) return;
+    if (typeof wish === "object" && "stay" in wish) return void this.stays(wish.stay, persona);
+    const group = groupOf(saved, persona);
+    if (wish === "stop") return void playing.stop(group);
+    const there = playing.groupAt(group);
+    if (there.paused || (group === null && playing.covered)) return;
+    const last = this.toAnswer(group);
+    if (last) this.done = new Set([...this.done, last.id]);
+    if (wish === "talk") return playing.talk(MOST_TALK, group);
     if ("nudge" in wish) {
       const known = nudges.find(({ nudge }) => nudge === wish.nudge);
       if (!known) return;
-      playing.push = { nudge: known.nudge };
-      if (!playing.stretch) playing.answer();
+      there.push = { nudge: known.nudge };
+      if (!there.stretch) playing.answer(group);
       return;
     }
     const { reply } = wish;
-    if (reply === null) return playing.answer();
-    const { cast, narrator } = playing.story.saved ?? {};
+    if (reply === null) return playing.answer(group);
+    const { cast, narrator } = saved;
     const isThere =
       reply === "narrator"
-        ? narrator?.style !== "none"
-        : reply !== "outside" && cast?.some(({ piece, place, muted }) => piece === reply.character && place === "stage" && !muted);
+        ? narrator.style !== "none"
+        : reply !== "outside" &&
+          peopleIn(saved, group).includes(reply.character) &&
+          cast.some(({ piece, muted }) => piece === reply.character && !muted);
     // Tapped a second time it would be taken back.
-    const isChosen = playing.chosen !== undefined && speakerId(playing.chosen) === speakerId(reply);
-    if (isThere && !isChosen) playing.call(reply);
+    const isChosen = there.chosen !== undefined && speakerId(there.chosen) === speakerId(reply);
+    if (isThere && !isChosen) playing.call(reply, group);
+  }
+
+  /** Somebody did not go along with a message, which they know by its shared id. */
+  private async stays(shared: string, persona: string): Promise<void> {
+    const { playing, room } = this;
+    const id = await room.store.ownIdOf(shared);
+    if (id) await playing.places.stays(id, persona);
   }
 }

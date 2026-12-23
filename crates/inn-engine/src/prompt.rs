@@ -214,8 +214,8 @@ pub struct Prompt {
     pub stop: Vec<Private<String>>,
     /// An estimate that leans high.
     pub tokens: usize,
-    /// Position in the branch of the oldest message included. None if there
-    /// are no messages yet.
+    /// Position in the branch of the oldest message included, or 0 as long as every
+    /// message that the speaker heard fits. None if there are no messages yet.
     pub first_line: Option<usize>,
     pub lore: Vec<ActiveEntry>,
     /// Everything above and what was left out, to show to the user.
@@ -516,7 +516,10 @@ pub fn build_prompt(
     };
     let start = first_kept(&costs, for_lines);
     let kept = &lines[start..];
-    let first_line = kept.first().map(|(at, ..)| *at);
+    // Whoever came late did not hear the first ones, and that leaves nothing out.
+    let first_line = kept
+        .first()
+        .map(|(at, ..)| if start == 0 { 0 } else { *at });
     // Whole blocks are dropped, so some of the messages' room is mostly empty.
     // Old ones may have it when they are asked about. That moves no cut.
     let empty = for_lines.saturating_sub(costs[start..].iter().sum());
@@ -2510,6 +2513,17 @@ mod tests {
         let prompt = build(&scene, 1, small);
         assert!(!all(&prompt).contains("EXAMPLE"));
         assert!(prompt.first_line.unwrap() > 0);
+    }
+
+    #[test]
+    fn nothing_was_left_out_for_somebody_who_came_late() {
+        let mut scene = scene(&["Ilse", "Bram"]);
+        scene.branch = vec![line(Speaker::User, "Word."); 4];
+        scene.branch[0].present = Present::Known(vec![id(2)]);
+        scene.branch[1].present = Present::Known(vec![id(2)]);
+        let prompt = build(&scene, 1, ROOMY);
+        assert_eq!(all(&prompt).matches("Word.").count(), 2);
+        assert_eq!(prompt.first_line, Some(0));
     }
 
     #[test]
