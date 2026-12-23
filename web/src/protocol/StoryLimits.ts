@@ -18,9 +18,9 @@ point: number,
  */
 word: number, 
 /**
- * Each half of a time and place.
+ * The time of a time and place. The place may be as long as the name of one.
  */
-stamp: number, tags: number, sections: number, 
+time: number, tags: number, sections: number, 
 /**
  * In each list of trigger words.
  */

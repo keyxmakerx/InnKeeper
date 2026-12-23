@@ -290,3 +290,25 @@ test("nobody goes to a place while its name in this story does not open", async 
   await isRead("I go.");
   expect(line("I go.").stamp?.stamp.place).toBe("Grey Mill");
 }, 20_000);
+
+test("a place with the longest name can be gone to, typed or on the map", async () => {
+  const inn = await gathered();
+  const { story, playing, tom, mill, line, settled, isRead, to, inn: { store, shared } } = inn;
+  playing.hold();
+  const [typed, drawn] = ["The harbour ", "The mill "].map((name) => name.padEnd(200, "x")) as [string, string];
+  await story.changeHere(mill.id, (now) => ({ ...now, name: drawn }));
+  const said = story.message({ from: "narrator", name: "", text: `They speak of ${drawn}.` });
+  await story.save([said], (now) => ({ ...now, newest: said.id }));
+  await settled();
+  const mapped: Going = { to: { place: await shared.idOf(`place/${mill.id}`) }, with: [] };
+  for (const [words, going, place] of [["I go.", await to(typed), typed], ["I go on.", mapped, drawn]] as const) {
+    await tom.says(words, false, going);
+    await isRead(words);
+    expect(line(words).stamp?.stamp.place).toBe(place);
+    await tom.says(`After: ${words}`);
+    await isRead(`After: ${words}`);
+    await vi.waitFor(() => expect(store.behind).toBeUndefined());
+    await settled();
+    expect((await tom.look()).stamp?.place).toBe(place);
+  }
+}, 20_000);

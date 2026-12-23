@@ -1131,17 +1131,21 @@ impl Build<'_> {
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
-    /// chat.
+    /// chat. Only a place with an unusually long name takes more, while the story is
+    /// there.
     fn stamp_room(&self) -> usize {
         if self.scene.stamps == Stamps::Off {
             return 0;
         }
-        let widest = "\u{3042}".repeat(STORY_LIMITS.stamp as usize);
+        let widest = "\u{3042}".repeat(STORY_LIMITS.time as usize);
         let line = stamp::line(&Stamp {
             time: widest.clone().into(),
             place: widest.into(),
         });
-        estimate_tokens(&line) + estimate_tokens(STAMP_CUE) + 2
+        let now = self
+            .stamp()
+            .map_or(0, |now| estimate_tokens(&stamp::line(now)));
+        estimate_tokens(&line).max(now) + estimate_tokens(STAMP_CUE) + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -3883,6 +3887,27 @@ mod tests {
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));
+    }
+
+    #[test]
+    fn a_long_name_of_a_place_still_fits() {
+        let long = "\u{3042}".repeat(STORY_LIMITS.name as usize);
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Background;
+        scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
+        scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
+        let small = Room {
+            context: 2000,
+            reply: 300,
+        };
+        let short = build(&scene, 1, small);
+        scene.branch[99].stamp = None;
+        assert_eq!(build(&scene, 1, small).first_line, short.first_line);
+        scene.branch[99] = stamped(Speaker::User, "Day 3", &long);
+        let prompt = build(&scene, 1, small);
+        assert!(all(&prompt).contains(&format!("[Now: Day 3 | {long}]")));
+        assert!(prompt.tokens <= small.context - small.reply);
+        assert!(prompt.first_line > short.first_line);
     }
 
     #[test]
