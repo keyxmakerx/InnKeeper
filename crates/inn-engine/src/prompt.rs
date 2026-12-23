@@ -162,8 +162,12 @@ const LISTENING_SEVERAL_NARRATOR: &str =
 const STANDS_BY: &str = " (also the user's, only standing by)";
 const NEAR_THE_END: &str = "[This conversation ends soon. Bring it towards a natural close: settle what is open or let it rest, and begin nothing new.]";
 const THE_END: &str = "[This is the last reply of this conversation. Bring it to a natural close now. Begin nothing new, and leave no question open.]";
-/// Old messages say what somebody was, and there are more of them.
-const CHANGED: &str = "[{{names}} have been described anew. Who and what they are is what their description says now, and older messages that say something else are wrong about it. What has happened in the story still counts.]";
+/// Old messages say what somebody was, and there are more of them. Said again near the
+/// end, what they are now counts more. A small model that was told of a change instead
+/// spoke of what they had been all the more.
+const CHANGED: &str = "[As of now, {{name}}: {{brief}}]";
+const CHANGED_NAME: &str =
+    "[The description of {{name}} is newer than the messages. Write {{name}} as described.]";
 /// How many it names.
 const MOST_CHANGED: usize = 3;
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
@@ -1137,25 +1141,25 @@ impl Build<'_> {
     /// because the prompt begins differently anyway.
     fn changed_cue(&self) -> String {
         let persona = &self.scene.persona;
-        let persona = std::iter::once((persona.id, persona.name.as_str()));
-        let cast = self.scene.cast.iter();
-        let cast = cast
-            .filter(|member| member.on_stage())
-            .map(|member| (member.id, member.name()));
-        let names: Vec<&str> = persona
+        let persona = std::iter::once((persona.id, persona.name.as_str(), None));
+        let cast = self.scene.cast.iter().filter(|member| member.on_stage());
+        let cast = cast.map(|member| (member.id, member.name(), member.brief.as_deref()));
+        let cues: Vec<String> = persona
             .chain(cast)
-            .filter(|(id, _)| self.scene.changed.contains(id))
-            .map(|(_, name)| name)
+            .filter(|(id, ..)| self.scene.changed.contains(id))
             .take(MOST_CHANGED)
+            .map(|(_, name, brief)| {
+                let cue = match filled(brief) {
+                    Some(brief) => {
+                        let brief = self.scene.macros(name).expand(brief);
+                        CHANGED.replace("{{brief}}", &plain_name(first_line(brief.trim())))
+                    }
+                    None => CHANGED_NAME.to_owned(),
+                };
+                cue.replace("{{name}}", &plain_name(name))
+            })
             .collect();
-        if names.is_empty() {
-            return String::new();
-        }
-        let cue = match names.len() {
-            1 => CHANGED.replace("have been", "has been"),
-            _ => CHANGED.to_owned(),
-        };
-        cue.replace("{{names}}", &plain_name(&listed(names.into_iter(), "and")))
+        cues.join("\n")
     }
 
     /// Always kept free, so that this does not move the cut in the chat.
@@ -2522,12 +2526,12 @@ mod tests {
         let mut scene = scene(&["Ilse", "Teodor", "Osric"]);
         scene.cast[2].place = Presence::Away;
         scene.branch = vec![line(Speaker::User, "Hello, otter.")];
-        assert!(!all(&build(&scene, 1, ROOMY)).contains("described anew"));
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("As of now"));
         scene.changed = vec![id(1), id(3)];
         let sent = all(&build(&scene, 2, ROOMY));
-        assert!(sent.contains("[Ilse has been described anew. Who and what they are"));
-        scene.changed.push(scene.persona.id);
-        assert!(all(&build(&scene, 1, ROOMY)).contains("[Sam and Ilse have been described"));
+        assert!(sent.contains("[As of now, Ilse: BRIEF-Ilse wears a grey coat.]"));
+        scene.changed = vec![scene.persona.id];
+        assert!(all(&build(&scene, 1, ROOMY)).contains("[The description of Sam is newer"));
     }
 
     #[test]
