@@ -71,7 +71,7 @@ who plays with whom.
 
 You need a Linux machine with Docker and 2 GB of free memory, a name such as
 `inn.example` with a reverse proxy that gives it https, and an AI service, online or
-at home. [Arcane](https://getarcane.app), Portainer and Dockge all work, and there is
+at home. With a program such as [Arcane](https://getarcane.app) or Portainer there is
 nothing to type into a terminal.
 
 1. Make a new project named `innkeeper` and paste in all of [compose.yaml](compose.yaml).
@@ -112,8 +112,8 @@ and not how.
 
 ## For developers
 
-The server is written in Rust, the pages in Svelte. Encryption and the roleplay engine
-are Rust too and run in the browser as WebAssembly.
+The server is written in Rust, the pages in Svelte. The roleplay engine is Rust too and
+runs in the browser as WebAssembly.
 
 - [How it is built](docs/architecture.md), and [how stories are locked](docs/vault-format.md)
 - [Commands and conventions](CLAUDE.md)
