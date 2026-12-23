@@ -86,6 +86,13 @@ function queuesOf(data: Data): Map<string, Promise<unknown>> {
   changes.set(data, known);
   return known;
 }
+/** Changes a stored story once every change before this one is done. */
+export function inTurnFor<T>(data: Data, story: string, task: () => Promise<T>): Promise<T> {
+  const queues = queuesOf(data);
+  const result = (queues.get(story) ?? Promise.resolve()).then(task);
+  queues.set(story, result.catch(() => undefined));
+  return result;
+}
 /** For a store that stands before these data: whatever opens a story by either waits
  * for the other. */
 export function takeTurnsWith(store: Data, data: Data): void {
@@ -365,10 +372,7 @@ export class Story {
 
   /** One change after another, so that none is made from old content. */
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
-    const queues = queuesOf(this.data);
-    const result = (queues.get(this.id) ?? Promise.resolve()).then(task);
-    queues.set(this.id, result.catch(() => undefined));
-    return result;
+    return inTurnFor(this.data, this.id, task);
   }
 
   /**
