@@ -1,5 +1,7 @@
 import { roomForModel } from "../../engine";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
+import { mapsHere } from "../../engine/map";
+import type { LedgerMap } from "../../engine/types/LedgerMap";
 import type { LedgerPerson } from "../../engine/types/LedgerPerson";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
 import type { Noted } from "../../engine/types/Noted";
@@ -12,6 +14,7 @@ import type { LedgerSettings } from "../../protocol/LedgerSettings";
 import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { StoryMap } from "../../protocol/StoryMap";
 import type { Speaker } from "../../ui/cast";
 import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
 import { AiError, type stream } from "../ai";
@@ -70,9 +73,15 @@ interface Options {
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
   stream: typeof stream;
+  /** The story's maps, so that a prompt says the same as the map of whoever reads it. */
+  maps: () => readonly StoryMap[];
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
 }
+
+/** What a page or a prompt is worked out from. */
+type Told = Partial<Pick<Moment, "roleplay">> &
+  Pick<Moment, "pieces" | "books" | "same"> & { branch: readonly SavedMessage[] };
 
 /**
  * The Ledger of the open story: has an AI note what changed after each round,
@@ -152,9 +161,23 @@ export class StoryLedger {
   }
 
   /** The story on screen. What goes to an AI for a reply comes from its moment. */
-  private shown(): Partial<Pick<Moment, "roleplay">> & Pick<Moment, "pieces"> & { branch: readonly SavedMessage[] } {
-    const { roleplay, pieces, told: branch } = this.options.story;
-    return { roleplay, pieces, branch };
+  private shown(): Told {
+    const { roleplay, pieces, books, same, told: branch } = this.options.story;
+    return { roleplay, pieces, books, same, branch };
+  }
+
+  /** What a prompt about this moment needs to say how far somebody is on their way. */
+  private map({ roleplay, books, same }: Told): LedgerMap | null {
+    if (!roleplay?.map.on) return null;
+    const { story, maps } = this.options;
+    const [all, homes] = mapsHere([...maps()], roleplay.map.homes, same);
+    return {
+      story: story.id,
+      settings: { ...roleplay.map, homes },
+      maps: all,
+      pieces: books.flatMap(({ pieces }) => pieces),
+      former_names: story.formerNames({ books, same }),
+    };
   }
 
   private people({ roleplay: saved, pieces } = this.shown()): LedgerPerson[] {
@@ -186,8 +209,11 @@ export class StoryLedger {
   tell(voice: Audience, tokens: number, moment = this.shown()): string[] {
     const { roleplay } = moment;
     if (!roleplay) return [];
+    const core = this.current(moment);
+    if (!core) return [];
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
-    return this.current(moment)?.tell(reader, hereIn(roleplay), this.people(moment), tokens) ?? [];
+    core.setMap(this.map(moment));
+    return core.tell(reader, hereIn(roleplay), this.people(moment), tokens);
   }
 
   // Reading the story
