@@ -474,7 +474,9 @@ test("a place with another name in this story has only that one on its map", asy
   const { id: message, revision } = page.story.branch.at(-1)!;
   const why = { from: message, because: [{ message, revision }] };
   await page.story.writeOwn([{ ...waits, ...why, by: "ai", did: "updated", state: "waits" }]);
-  expect(page.story.formerNames).toEqual([{ id, name: "Greywether Pass" }]);
+  expect(page.story.formerNames()).toEqual([{ id, name: "Greywether Pass" }]);
+  await page.story.undoOwn(waits.change);
+  expect(page.story.formerNames()).toEqual([{ id, name: "Greywether Pass" }]);
   // A new name from the map is for every story, and for this one.
   await page.rename(place, "High Pass");
   expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
@@ -525,7 +527,7 @@ test("the name of a hidden place does not say that it is the same as an open one
   expect(page.here).toBe(`piece:${mine.id}`);
   const { book } = page.story.books.find(({ pieces }) => pieces.some(({ id }) => id === mine.id))!;
   await page.story.writeOwn([version({ same_as: pass }, mine.id, book.id)]);
-  expect(page.story.formerNames).toEqual([]);
+  expect(page.story.formerNames()).toEqual([]);
   expect(page.here).toBe("loose:silver mine");
   expect(placed()).toEqual(["Greywether Pass", "Silver Mine", "The Lantern Inn"]);
 });

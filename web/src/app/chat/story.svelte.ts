@@ -16,6 +16,7 @@ import {
   treeStepOf,
 } from "../../engine/own";
 import type { Holding } from "../../engine/types/Holding";
+import type { MapName } from "../../engine/types/MapName";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
 import type { Same } from "../../engine/types/Same";
@@ -510,25 +511,24 @@ export class Story {
   /** What lore was called before it got another name in this story or turned out to be
    * another, by the id that it has now. Without names of hidden lore, because that it
    * is the same as something open can be the secret. */
-  readonly formerNames = $derived.by(() => {
-    void this.pieces;
+  formerNames({ books: here, same }: Pick<Moment, "books" | "same"> = this): MapName[] {
+    const now = new Map(here.flatMap(({ pieces }) => pieces).map(({ id, name }) => [id, name]));
     const { books, own } = this.sources;
     const changed = new Set(own.map(({ piece }) => piece));
     const originals = books.flatMap(({ pieces }) => pieces).filter(({ id }) => changed.has(id));
     const versions = own.flatMap(({ now, what, state }) =>
-      "piece" in now && what === "lore" ? [{ ...now.piece, waits: state === "waits" }] : [],
+      "piece" in now && what === "lore" ? [{ ...now.piece, holds: state === "holds" }] : [],
     );
-    const all = [...originals.map((one) => ({ ...one, waits: false })), ...versions];
+    const all = [...originals.map((one) => ({ ...one, holds: true })), ...versions];
     const plain = (name: string) => name.trim().toLowerCase();
     const hidden = new Set(all.flatMap(({ name, spoiler }) => (spoiler ? [plain(name)] : [])));
-    return all.flatMap(({ id, name, waits }) => {
-      // Nobody has called it that yet.
-      if (waits) return [];
-      const is = this.same.find(({ piece }) => piece === id)?.is ?? id;
-      const isNow = this.pieceHere(is)?.name === name;
-      return isNow || hidden.has(plain(name)) ? [] : [{ id: is, name }];
+    return all.flatMap(({ id, name, holds }) => {
+      // It waits for a yes, or the person said no to it.
+      if (!holds) return [];
+      const is = same.find(({ piece }) => piece === id)?.is ?? id;
+      return now.get(is) === name || hidden.has(plain(name)) ? [] : [{ id: is, name }];
     });
-  });
+  }
 
   /** The version that a person's change goes into. */
   private versionWith(piece: Piece): OwnPiece {
