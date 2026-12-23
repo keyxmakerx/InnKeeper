@@ -14,4 +14,9 @@ id: string, name: string, other_names?: Array<string>,
 /**
  * As set for this roleplay.
  */
-importance?: Importance, };
+importance?: Importance, 
+/**
+ * Another person plays them. Then what they write, and their name, can pose
+ * as nobody else in a request.
+ */
+by_player: boolean, };

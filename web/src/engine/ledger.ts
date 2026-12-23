@@ -16,6 +16,7 @@ import type { Worn } from "../protocol/Worn";
 import { LedgerKeeper } from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { LedgerDue } from "./types/LedgerDue";
+import type { LedgerMap } from "./types/LedgerMap";
 import type { LedgerMessage } from "./types/LedgerMessage";
 import type { LedgerPage } from "./types/LedgerPage";
 import type { LedgerPerson } from "./types/LedgerPerson";
@@ -61,6 +62,14 @@ export class RoleplayLedger {
 
   setSettings(settings: LedgerSettings): void {
     run(() => this.#core.setSettings(json(settings)));
+  }
+
+  /**
+   * With it, `tell` says how far somebody is on the way, the same as the map does.
+   * Null for a story without a map. Call it again when a map or a place changes.
+   */
+  setMap(map: LedgerMap | null): void {
+    run(() => this.#core.setMap(json(map)));
   }
 
   /**

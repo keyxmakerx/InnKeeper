@@ -45,8 +45,8 @@ test("the persona knows the open places from the start, and the others once they
   const branch = [message("Rain.", "The  Inn"), message("Wind.", "Old Harbour")];
   const { known, here, last, names: spoken } = placesOf({ persona, branch, lore: [inn] });
   expect(known.places).toEqual([
-    { place: `piece:${inn.id}`, been: true, near: null },
-    { place: "loose:old harbour", been: true, near: `piece:${inn.id}` },
+    { place: `piece:${inn.id}`, been: true, open: true, near: null },
+    { place: "loose:old harbour", been: true, open: true, near: `piece:${inn.id}` },
   ]);
   expect(known.ways).toEqual([[`piece:${inn.id}`, "loose:old harbour"]]);
   expect(here).toBe("loose:old harbour");
@@ -100,13 +100,14 @@ test("a hidden piece shows once somebody names it to the persona, and no sooner"
     message("Meet me in the crypt.", "Inn", alone),
   );
   expect(hidden).toEqual({
-    places: [{ place: `piece:${inn.id}`, been: true, near: null }],
+    places: [{ place: `piece:${inn.id}`, been: true, open: true, near: null }],
     ways: [],
   });
   const told = see(message("There is a crypt, below.", "Inn"));
   expect(told.places[1]).toEqual({
     place: `piece:${crypt.id}`,
     been: false,
+    open: false,
     near: `piece:${inn.id}`,
   });
   expect(told.ways).toEqual([[`piece:${inn.id}`, `piece:${crypt.id}`]]);

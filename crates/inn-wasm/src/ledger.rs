@@ -34,6 +34,12 @@ impl LedgerKeeper {
         Ok(())
     }
 
+    #[wasm_bindgen(js_name = setMap)]
+    pub fn set_map(&mut self, map: &str) -> Result<(), String> {
+        self.0.set_map(read(map)?);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = setChat)]
     pub fn set_chat(&mut self, from: usize, messages: &str) -> Result<(), String> {
         self.0.set_chat(from, read(messages)?);
