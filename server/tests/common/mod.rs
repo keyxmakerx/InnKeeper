@@ -31,7 +31,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
-use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD, SETUP_HEADER};
+use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD, SETUP_HEADER, TERMS};
 use inn_vault::{Part, Place, SIGNED_FORMAT, SealedRecord, TWICE_SEALED_LEN, pad};
 use innkeeper_server::{
     AppState,
@@ -231,6 +231,11 @@ pub fn key(kind: &str, vault: Uuid, fill: u8) -> Value {
     json!({ "id": Uuid::new_v4(), "vault": vault, "kind": kind, "blob": blob(fill, 95) })
 }
 
+/// Both boxes ticked, for the terms as they are now.
+pub fn agreement() -> Value {
+    json!({ "adult": true, "terms": TERMS })
+}
+
 /// A complete sign-up. The sign-in half is `blob(1, 32)`, and what shows the
 /// vault's key is `blob(9, 32)`.
 pub fn sign_up_body(invite: &str, email: &str) -> Value {
@@ -238,7 +243,7 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
     json!({
         "invite": invite,
         "email": email,
-        "adult": true,
+        "agreement": agreement(),
         "password": { "kdf": 1, "salt": blob(7, 16), "proof": blob(1, 32) },
         "keys": [key("password", vault, 2), key("recovery", vault, 3)],
         "vault_proof": blob(9, 32),
@@ -396,6 +401,7 @@ pub async fn set_up_server(page: &mut Browser, code: &str, email: &str) -> (u16,
     let secret = started["secret"].as_str().unwrap().to_owned();
     let body = json!({
         "email": email, "password": ADMIN_PASSWORD, "totp": totp(&secret, 0),
+        "agreement": agreement(),
     });
     let (status, _) = page.post("/admin/api/setup/account/finish", body).await;
     (status, secret)
@@ -410,7 +416,7 @@ pub async fn set_up_admin(inn: &Inn, desk: &mut Browser, email: &str) -> (u16, S
     let secret = start["secret"].as_str().unwrap().to_owned();
     let body = json!({
         "code": code.expose(), "email": email, "password": ADMIN_PASSWORD,
-        "totp": totp(&secret, 0),
+        "totp": totp(&secret, 0), "agreement": agreement(),
     });
     let (status, _) = desk.post("/admin/api/auth/setup/finish", body).await;
     (status, secret)

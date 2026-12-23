@@ -175,6 +175,8 @@ const RESEND_AT_ONCE = 200;
  * Closes by itself when the vault locks or another tab signs out. `problem` is
  * then `closed`, and subscribers are told.
  */
+const storeName = (user: string) => `innkeeper-records-${user}`;
+
 export class Data {
   /** Why the last sync failed, if it did. */
   problem: Problem | null = null;
@@ -217,7 +219,7 @@ export class Data {
   }
 
   static async open(options: DataOptions): Promise<Data> {
-    const name = `innkeeper-records-${options.user}`;
+    const name = storeName(options.user);
     const factory = options.indexedDB ?? indexedDB;
     const send = options.fetch ?? fetch.bind(globalThis);
     const local = await LocalRecords.open(name, factory);
@@ -791,6 +793,11 @@ export class Data {
   async forget(): Promise<void> {
     this.close();
     await done(this.factory.deleteDatabase(this.name));
+  }
+
+  /** The same without opening it, for whoever may not go in. */
+  static async forgetFor(user: string): Promise<void> {
+    await done(indexedDB.deleteDatabase(storeName(user)));
   }
 
   // Changing the vault key

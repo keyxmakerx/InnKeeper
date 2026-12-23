@@ -25,7 +25,7 @@ export async function setUp(origin: string) {
   };
   token = (await post("begin", { code: SETUP_CODE })).token!;
   const { secret } = await post("account/start", {});
-  const admin = { email: "first@desk.example", password: PASSWORD, totp: totp(secret!) };
+  const admin = { email: "first@desk.example", password: PASSWORD, totp: totp(secret!), agreement: { adult: true, terms: 1 } };
   await post("account/finish", admin);
   // The service starts anew.
   while (!(await isDone().catch(() => false))) await new Promise((next) => setTimeout(next, 100));

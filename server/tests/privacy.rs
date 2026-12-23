@@ -20,7 +20,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob,
+    Browser, Inn, ORIGIN, agreement, blob,
     comfy::{self, Mood},
     inn, key, lock, new_inn,
     passkey::{self, SoftPasskey},
@@ -593,7 +593,7 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "terms": MARK, "agreement": { "adult": MARK, "terms": MARK }, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
@@ -627,6 +627,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/vault/change",
         "/api/auth/vault/prepare",
         "/api/auth/vault/show",
+        "/api/auth/terms",
         "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
@@ -663,6 +664,7 @@ async fn real_account_calls(inn: &Inn) {
         .unwrap()
         .parse()
         .unwrap();
+    post(&mut browser, "terms", agreement()).await;
     // Again as a signed-in user, whose bodies are read further.
     refused_account_calls(&mut browser).await;
 
@@ -1105,6 +1107,7 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "setup/finish",
         "sign-in",
         "confirm",
+        "terms",
         "notices/read",
         "admins/remove",
         "passkey/sign-in",
@@ -1117,7 +1120,8 @@ async fn refused_admin_calls(desk: &mut Browser) {
             let body = json!({
                 "code": MARK, "email": email, "password": format!("{MARK}-password"),
                 "totp": MARK, "up_to": MARK, "ticket": MARK, "credential": { "id": MARK },
-                "id": MARK,
+                "id": MARK, "adult": MARK, "terms": MARK,
+                "agreement": { "adult": MARK, "terms": MARK },
             });
             let path = format!("/admin/api/auth/{route}");
             let status = desk.post(&path, body).await.0;
@@ -1145,8 +1149,10 @@ async fn real_admin_calls(inn: &Inn) -> (String, Vec<u8>) {
     let secret = start["secret"].as_str().unwrap();
     let finish = json!({
         "code": code.expose(), "email": email, "password": password, "totp": totp(secret, 0),
+        "agreement": agreement(),
     });
     post(&mut desk, "setup/finish", finish).await;
+    post(&mut desk, "terms", agreement()).await;
     refused_admin_calls(&mut desk).await;
 
     assert_eq!(desk.get("/admin/api/auth/session").await.0, 200);

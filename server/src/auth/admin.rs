@@ -28,6 +28,7 @@ use super::{
     caller::Caller,
     conflict_if_taken, email, limits, now,
     sessions::{build_cookie, cookie, in_background},
+    terms::{self, By},
     token, totp,
 };
 use crate::{AppState, error::ApiError, input::Input, seal::Seal, secret::ServerSecret};
@@ -142,6 +143,7 @@ pub fn api() -> Router<AppState> {
         .route("/sign-in", post(sign_in))
         .route("/confirm", post(confirm))
         .route("/session", get(session))
+        .route("/terms", post(terms::admin_agree))
         .route("/notices/read", post(notices_read))
         .route("/sign-out", post(sign_out))
         .merge(admin_care::api())
@@ -360,7 +362,12 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
             Ok(AdminNotice { id, kind, at })
         })
         .collect::<Result<_, ApiError>>()?;
-    Ok(AdminAccount { email, notices })
+    let agreed = terms::agreed(&mut *db.acquire().await?, By::Admin(admin)).await?;
+    Ok(AdminAccount {
+        email,
+        agreed,
+        notices,
+    })
 }
 
 pub(super) fn check_new_password(password: &Private<String>) -> Result<(), ApiError> {
@@ -401,6 +408,7 @@ async fn setup_finish(
     State(state): State<AppState>,
     Input(input): Input<AdminSetup>,
 ) -> Result<Response, ApiError> {
+    terms::check(input.agreement)?;
     let hash = token::hash(input.code.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
     let given: Vec<u8> =
         sqlx::query_scalar("SELECT totp FROM admin_setup WHERE token_hash = ? AND expires_at > ?")
@@ -465,7 +473,7 @@ impl NewAdmin {
         })
     }
 
-    /// Makes the account, tells the other admins and starts its first session.
+    /// Call [`terms::check`] first. Makes the account, tells the other admins and starts its first session.
     pub(super) async fn add(&self, db: &mut SqliteConnection) -> Result<Private<String>, ApiError> {
         sqlx::query(
             "INSERT INTO admins (id, created_at, email, salt, verifier, totp, totp_step)
@@ -481,6 +489,7 @@ impl NewAdmin {
         .execute(&mut *db)
         .await
         .map_err(conflict_if_taken)?;
+        terms::note(db, By::Admin(self.id)).await?;
         notify(db, AdminNoticeKind::AdminAdded, self.id).await?;
         start(db, self.id).await
     }

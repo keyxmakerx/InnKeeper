@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::Private;
+use crate::{Agreement, Private};
 
 /// Carries the token from [`SetupBegun`] with every later step.
 pub const SETUP_HEADER: &str = "x-innkeeper-setup";
@@ -45,4 +45,5 @@ pub struct FirstAdmin {
     /// Six digits from the authenticator app, which prove it was set up.
     #[ts(as = "String")]
     pub totp: Private<String>,
+    pub agreement: Agreement,
 }
