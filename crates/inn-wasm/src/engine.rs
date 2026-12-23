@@ -457,7 +457,7 @@ mod tests {
     fn a_minimal_scene_from_the_page_is_enough() {
         let id = "00000000-0000-0000-0000-000000000001";
         let scene = format!(
-            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
+            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"limits":[],"chat_seed":1,"turn_seed":2,
                 "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
                 "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
                     {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#
