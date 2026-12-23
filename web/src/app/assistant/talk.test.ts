@@ -560,6 +560,37 @@ test("it opens only pages of the app, with a button", async () => {
   ]);
 });
 
+test("for what it cannot do it opens the page where the person can", async () => {
+  const { saved, marta } = story("The Lantern", [{ own: HOME }]);
+  const robin = saved.personas[0]!.id;
+  const talk = begin();
+  const open = (...pages: [string, string?][]) =>
+    Object.fromEntries(pages.map(([page, ref], at) => [`open#${at}`, { page, ...(ref ? { ref } : {}) }]));
+  ai.moves = [
+    { search: { words: "" } },
+    open(["together", "story-3"], ["map", "story-3"], ["share", "story-3"], ["share", "character-1"], ["change", "character-1"], ["likes", "persona-2"]),
+    open(["maps"], ["publish"], ["published"], ["bring"], ["two_devices"], ["collection"]),
+    open(["likes", "character-1"], ["share", "persona-2"], ["change", "story-3"], ["together", "character-1"], ["admin"], ["likes"]),
+    "Press what you need.",
+  ];
+  await talk.send("Where?");
+  expect(talk.said[1]!.links.map(({ href }) => href)).toEqual([
+    `#/story/${saved.id}/together`,
+    `#/story/${saved.id}/map`,
+    `#/share/story/${saved.id}`,
+    `#/share/character/${marta.id}`,
+    `#/collection/${marta.id}/change`,
+    `#/collection/${robin}/likes`,
+    "#/library/maps",
+    "#/library/publish",
+    "#/library/yours",
+    "#/bring",
+    "#/changed",
+    "#/collection",
+  ]);
+  for (const result of ai.results) expect(result).toHaveProperty("problem");
+});
+
 test("another service gets the conversation only if it may read all that is in it", async () => {
   const { saved } = story("The Lantern", [{ own: HOME }]);
   const other = await PretendAi.start();
@@ -702,7 +733,11 @@ test("a model without tools can still talk", async () => {
   expect(talk.plain).toBe(true);
   expect(ai.asked[0]!.tools).toHaveLength(TOOLS.length);
   expect(ai.asked[1]!.tools).toBeUndefined();
-  expect(ai.asked[1]!.messages[0]!.content).toContain(TOPICS.privacy);
+  // It cannot ask for a topic, so it gets those that fit, and not the whole help.
+  expect(ai.asked[1]!.messages[0]!.content).toContain(TOPICS.stories);
+  expect(ai.asked[1]!.messages[0]!.content).not.toContain(TOPICS.privacy);
+  await talk.send("Who can read what I write?");
+  expect(ai.asked[2]!.messages[0]!.content).toContain(TOPICS.privacy);
 });
 
 test("a question is given back if the AI wants to be paid first", async () => {

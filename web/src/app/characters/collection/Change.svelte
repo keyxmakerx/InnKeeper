@@ -18,6 +18,7 @@
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
   import NewStory from "../../chat/NewStory.svelte";
+  import { opener } from "../../assistant/opener.svelte";
   import { type Inside, screens } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
@@ -90,6 +91,10 @@
   // An address can be that of one entry.
   // svelte-ignore state_referenced_locally
   let open = $state<string | undefined>(id);
+  $effect(() => {
+    opener.entry = open;
+    return () => (opener.entry = undefined);
+  });
   let query = $state("");
   let choosing = $state(false);
   let making = $state(false);

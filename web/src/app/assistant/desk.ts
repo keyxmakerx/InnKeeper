@@ -1,15 +1,19 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
+import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
 import { sameService } from "../ai";
 import { LibraryError } from "../library/api";
+import { fold, hasAll, wordsIn } from "../search/words";
 import { address, type Screen } from "../shell/address";
 import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
+import type { InStory } from "./instory";
 import type { Published } from "./published";
 import { mapLines } from "../../engine/map";
 import type { OpenMap, Proposed } from "./onmap.svelte";
+import { opener } from "./opener.svelte";
 import { find } from "./search";
 import { givenAway, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
@@ -87,7 +91,24 @@ const KINDS: Record<string, readonly ThingKind[]> = {
   story: ["chat"],
 };
 
-const LIBRARY_KINDS = ["character", "lorebook", "scene"] as const;
+const LIBRARY_KINDS = ["character", "lorebook", "scene", "map"] as const;
+
+/** Pages that need no ref. */
+const PAGES = {
+  start: { screen: "start", label: "Your stories", href: address.start },
+  bring: { screen: "bring", label: "Bring in a chat", href: address.bring },
+  collection: { screen: "collection", label: "Your collection", href: address.collection },
+  library: { screen: "library", label: "The library", href: address.library },
+  maps: { screen: "library", label: "Maps in the library", href: address.libraryMaps },
+  published: { screen: "library", label: "What you published", href: address.libraryYours },
+  publish: { screen: "library", label: "Publish something", href: address.libraryPublish() },
+  services: { screen: "services", label: "AI services", href: address.services },
+  settings: { screen: "settings", label: "Settings", href: address.settings },
+  security: { screen: "security", label: "Security", href: address.security },
+  two_devices: { screen: "changed", label: "Changed in two places", href: address.changed },
+} as const satisfies Record<string, Link & { screen: Screen["name"] }>;
+/** Pages of one thing. */
+const PAGES_OF = ["play", "write", "map", "together", "begin", "change", "likes", "share", "item"] as const;
 
 const TEXT = { type: "string" };
 const titled = (more: Record<string, object> = {}) => ({
@@ -131,19 +152,19 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "read",
-    "Reads one of the person's own things by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones.",
-    { ref: { type: "string" }, page: { type: "integer" } },
+    "Reads one of the person's own things by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones. Of a story you can also read only what you need: with part, what is remembered of it or its Ledger, which says what everybody does and wears now, and with words, the messages that have all of them.",
+    { ref: TEXT, page: { type: "integer" }, part: { type: "string", enum: ["remembered", "ledger"] }, words: TEXT },
     ["ref"],
   ),
   tool(
     "open",
-    "Puts a button on the person's screen that opens a page of the app, or a story, scene or published item by its ref.",
+    "Puts a button on the person's screen that opens a page of the app. What you cannot do yourself, they do there.",
     {
       page: {
         type: "string",
-        enum: ["start", "collection", "services", "settings", "security", "library", "item", "play", "write", "begin"],
+        enum: [...Object.keys(PAGES), ...PAGES_OF],
         description:
-          "start: all stories. services: AI services. play and write need the ref of a story, begin that of a scene, item that of something in the library.",
+          "start: all stories. bring: a chat from SillyTavern. services: AI services. These need a ref: play, write, map and together (inviting others) that of a story, begin that of a scene, change that of anything in the collection, likes (likes and limits) that of a persona, share that of a character, lorebook or story, item that of something in the library.",
       },
       ref: { type: "string" },
     },
@@ -208,6 +229,7 @@ const notDrafted = (text: string) => problem(`Nothing is drafted, and the person
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
 const NOTHING = { found: [], note: "Nothing to tell you about." };
+const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 const problem = (text: string) => ({ problem: text });
 
 /**
@@ -234,6 +256,8 @@ export class Desk {
   waits = false;
   /** What the AI has read a page of. */
   private readonly seen = new Set<string>();
+  /** The story whose page is open. Its people and lore are read and changed as they are there. */
+  private home: string | undefined;
   /** It holds text that somebody else may have written. Never false again. */
   private texts = false;
   /** It holds the names of a map, some of which an AI may have made up in a story. */
@@ -264,10 +288,18 @@ export class Desk {
 
   private async page(screen: Screen): Promise<string> {
     const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
+    this.home = "story" in screen ? screen.story : undefined;
     if (!id) return `Open page: ${screen.name}`;
-    await this.options.things.ready();
-    const thing = this.options.things.get(id);
-    return thing && !this.options.things.isSpoiler(thing) ? `Open page: ${screen.name}, ref ${this.refOf(thing)}` : `Open page: ${screen.name}`;
+    const { things } = this.options;
+    await things.ready();
+    const refOf = (id: string) => {
+      const thing = things.get(id);
+      return thing && !things.isSpoiler(thing) ? this.refOf(thing) : undefined;
+    };
+    const ref = refOf(id);
+    const { entry } = opener;
+    const open = entry && entry !== id ? refOf(entry) : undefined;
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}`;
   }
 
   /**
@@ -483,25 +515,89 @@ export class Desk {
     await things.ready();
     const known = things.get(id);
     if (!known || things.isSpoiler(known)) return problem("It is not there any more.");
-    const needsYes = !this.mayGoTo(known, service) || (this.outside && !this.opened.has(id));
-    if (needsYes && !(await this.askFor([known], service, false))) {
+    const home = this.homeOf(known, draft);
+    const asked = home && !this.mayGoTo(home, service) ? [home] : [];
+    if ((this.outside && !this.opened.has(id)) || (!asked.length && !this.mayGoTo(known, service))) asked.push(known);
+    if (asked.length && !(await this.askFor(asked, service, false))) {
       return problem("The person did not let you read it. Go on without it.");
     }
     // It may have changed while the question was open.
     await things.ready();
-    const thing = things.get(id);
+    let thing = things.get(id);
     if (!thing || things.isSpoiler(thing) || !this.mayGoTo(thing, service)) {
       return problem("It is not there any more.");
     }
+    if (home) {
+      const story = things.get(home.id);
+      if (!story || !this.mayGoTo(story, service)) return problem("It is not there any more.");
+      const here = await this.asIn(home.id, thing);
+      if (!here) return problem(NOT_OPEN);
+      if (here.own) {
+        this.sources.set(story.id, story);
+        // What the Scribe wrote comes from the story.
+        this.texts ||= here.own.byAi;
+      }
+      thing = here.thing;
+      if (things.isSpoiler(thing)) return problem("It is not there any more.");
+    }
+    const part = thing.collection === "chat" && this.partOf(thing, wanted);
+    const pages = part ? await part : await this.pagesOf(thing, service);
+    if (!pages) return problem(NOT_OPEN);
     this.opened.add(id);
-    this.seen.add(id);
+    if (!part) this.seen.add(this.placeOf(id, home?.id));
     this.take(thing);
-    const pages = await this.pagesOf(thing, service);
     const page = Number.isInteger(wanted.page) ? Math.max(1, wanted.page as number) : 1;
     const text = pages[page - 1];
     if (text === undefined) return problem(`It has ${pages.length} pages.`);
-    return { ...this.lineOf(thing), page, pages: pages.length, text };
+    return {
+      ...this.lineOf(thing),
+      page,
+      pages: pages.length,
+      ...(home ? { note: "As it is in the open story. A change to it counts only there." } : {}),
+      text,
+    };
   }
+
+  /** Only some of a story, or undefined if all of it is wanted. */
+  private partOf(
+    { content }: Thing & { collection: "chat" },
+    { part, words }: Record<string, unknown>,
+  ): Promise<string[] | undefined> | undefined {
+    const looked = typeof words === "string" ? wordsIn(words.slice(0, 200)) : [];
+    if (part !== "remembered" && part !== "ledger" && !looked.length) return undefined;
+    const { things } = this.options;
+    return things.inStory(content).then(async (story) => {
+      if (!story) return undefined;
+      if (part === "remembered") {
+        const lines = await story.remembered(things.records);
+        return cut(lines.join("\n") || "Nothing is remembered yet.");
+      }
+      if (part === "ledger") {
+        const lines = story.ledger();
+        return cut(lines ? lines.join("\n") || "Nothing stands in it yet." : "This story keeps no Ledger.");
+      }
+      const found = story.messages().filter(({ text }) => hasAll(fold(text), looked));
+      return found.length ? newestFirst(found.map(sayingOf)) : ["No message that you may read has these words."];
+    });
+  }
+
+  /** The open story, if this is something in it. A draft stays where it began. */
+  private homeOf(thing: Thing, draft?: Draft): Thing | undefined {
+    const { things } = this.options;
+    if (draft) return draft.only && things.get(draft.only.id);
+    return this.home !== undefined && things.isUsedIn(thing, this.home) ? things.get(this.home) : undefined;
+  }
+
+  /** Something as it is in a story. Undefined if that does not open. */
+  private async asIn(home: string, thing: Thing): Promise<{ thing: Thing; own: { byAi: boolean } | undefined } | undefined> {
+    const story = this.options.things.get(home);
+    const here = story?.collection === "chat" ? await this.options.things.inStory(story.content) : undefined;
+    const piece = here?.piece(thing.id);
+    return here && piece && { thing: { ...thing, name: piece.name, content: piece } as Thing, own: here.ownOf(thing.id) };
+  }
+
+  /** What the AI has read is one thing in the collection and another in a story. */
+  private placeOf = (id: string, home?: string): string => (home ? `${id} in ${home}` : id);
 
   private open(wanted: Record<string, unknown>): object {
     const { things, has, showLink } = this.options;
@@ -553,8 +649,9 @@ export class Desk {
     }
     if (!thing) return this.fill(drafts.begin(wanted.kind as NewKind), wanted, service);
     if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
+    const home = this.homeOf(thing);
     // Or it would write over what it does not know.
-    if (!this.seen.has(thing.id)) {
+    if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
       const now = await this.read({ ref: this.refOf(thing) }, service);
       if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
       return {
@@ -564,7 +661,15 @@ export class Desk {
         ...now,
       };
     }
-    return this.fill(drafts.beginFor(thing), wanted, service);
+    const began = await this.beginFor(thing, home);
+    return began ? this.fill(began, wanted, service) : notDrafted(NOT_OPEN);
+  }
+
+  /** A draft of a change, for the open story alone if this is something in it. */
+  private async beginFor(thing: Thing, home = this.homeOf(thing)): Promise<Draft | undefined> {
+    if (!home) return this.options.drafts.beginFor(thing);
+    const here = await this.asIn(home.id, thing);
+    return here && this.options.drafts.beginFor(here.thing, { id: home.id, name: home.name });
   }
 
   /** What the person has under that name, if the AI could find it without a question. */
@@ -591,18 +696,21 @@ export class Desk {
     await this.options.things.ready();
     const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
-    if (!name) return "draft" in this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
+    if (!name) return "draft" in await this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
     const known = this.namesake(kind, name, service);
     const draft =
       drafts.named(kind, name) ??
       // A model with tools may have read it.
-      (known && this.seen.has(known.id) ? drafts.beginFor(known) : drafts.begin(kind));
-    return "draft" in this.fill(draft, wanted, service);
+      (known && this.seen.has(this.placeOf(known.id, this.homeOf(known)?.id)) ? await this.beginFor(known) : undefined) ??
+      drafts.begin(kind);
+    return "draft" in await this.fill(draft, wanted, service);
   }
 
-  private fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): object {
+  private async fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts, showDraft } = this.options;
-    const now = draft.exists ? things.get(draft.id) : { content: draft.start };
+    const known = things.get(draft.id);
+    const inStory = known && draft.only && (await this.asIn(draft.only.id, known))?.thing;
+    const now = !draft.exists ? { content: draft.start } : draft.only ? inStory : known;
     if (!now) return notDrafted("It is not there any more.");
     const { cast, unknown } = this.castOf(wanted.cast);
     const book = typeof wanted.book === "string" ? things.get(this.refs.get(wanted.book) ?? "") : undefined;
@@ -634,7 +742,7 @@ export class Desk {
     showDraft(draft);
     return {
       draft: draft.ref,
-      note: "The person sees it and decides about each part. Nothing is saved yet.",
+      note: `The person sees it and decides about each part. Nothing is saved yet.${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
       ...(problems.length ? { problems } : {}),
     };
   }
@@ -684,22 +792,28 @@ export class Desk {
   }
 
   /** Those of a list inside another thing that may be named along with it. */
-  private named(ids: readonly string[], service: ServiceRef): object[] {
+  private named(ids: readonly string[], service: ServiceRef, story?: InStory): object[] {
     return ids.flatMap((id) => {
-      const thing = this.options.things.get(id);
+      const known = this.options.things.get(id);
+      const piece = story?.piece(id);
+      // If it does not open as it is there, the original does not stand in: something may be hidden in it.
+      if (story && !piece && known?.collection !== "lorebook") return [];
+      const thing = known && piece ? ({ ...known, name: piece.name, content: piece } as Thing) : known;
       if (!thing || this.options.things.isSpoiler(thing) || !this.mayGoTo(thing, service)) return [];
       this.take(thing);
       return [this.lineOf(thing)];
     });
   }
 
-  private async pagesOf(thing: Thing, service: ServiceRef): Promise<string[]> {
+  private async pagesOf(thing: Thing, service: ServiceRef): Promise<string[] | undefined> {
     const { things } = this.options;
+    const story = thing.collection === "chat" ? await things.inStory(thing.content) : undefined;
+    if (thing.collection === "chat" && !story) return undefined;
     const parts: string[] = sectionsForAi(thing).map(
       ({ title, text, locked }) => `## ${title}${locked ? " (locked)" : ""}\n${text}`,
     );
     const list = (title: string, ids: readonly string[]) => {
-      const names = this.named(ids, service);
+      const names = this.named(ids, service, story);
       if (names.length) parts.push(`## ${title}\n${names.map((one) => JSON.stringify(one)).join("\n")}`);
     };
     const { content } = thing;
@@ -723,11 +837,12 @@ export class Desk {
     if (thing.collection === "scene") {
       for (const { title, text } of thing.content.openings) parts.push(`## Opening ${title}\n${text}`);
     }
-    if (thing.collection !== "chat") return cut(parts.join("\n\n"));
+    if (thing.collection !== "chat" || !story) return cut(parts.join("\n\n"));
     list("Played by the person", thing.content.personas.map(({ id }) => id));
-    const messages = (await things.messagesOf(thing.content)).map(
-      ({ name, text }) => `${name || "Narrator"}: ${text}`,
-    );
+    if (story.hasCovered) {
+      parts.push("## Covered\nSome of it happened without whom the person plays. They see that it is covered, and you are not told it.");
+    }
+    const messages = story.messages().map(sayingOf);
     const [first = "", ...more] = cut(parts.join("\n\n"));
     const [newest, ...older] = newestFirst(messages);
     return [newest ? `${first}\n\n## Newest messages\n${newest}` : first, ...older, ...more];
@@ -786,6 +901,8 @@ export class Desk {
   }
 }
 
+const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${name || "Narrator"}: ${text}`;
+
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
 
@@ -830,31 +947,41 @@ function linkTo(
   thing: Thing | undefined,
   item: CatalogueEntry | undefined,
 ): (Link & { screen: Screen["name"] }) | undefined {
+  if (typeof page === "string" && Object.hasOwn(PAGES, page)) return PAGES[page as keyof typeof PAGES];
+  const kind = thing?.collection;
+  const called = (otherwise: string) => thing?.name || otherwise;
   switch (page) {
-    case "start":
-      return { screen: page, label: "Your stories", href: address.start };
-    case "collection":
-      return { screen: page, label: "Your collection", href: address.collection };
-    case "services":
-      return { screen: page, label: "AI services", href: address.services };
-    case "settings":
-      return { screen: page, label: "Settings", href: address.settings };
-    case "security":
-      return { screen: page, label: "Security", href: address.security };
-    case "library":
-      return { screen: page, label: "The library", href: address.library };
     case "item":
       if (!item) return undefined;
       return { screen: "library", label: `Look at ${item.name}`, href: address.libraryItem(item.id) };
     case "play":
-    case "write": {
-      if (thing?.collection !== "chat") return undefined;
-      const label = `${page === "play" ? "Play" : "Open the page of"} ${thing.name || "the story"}`;
-      return { screen: page, label, href: address[page](thing.id) };
+    case "write":
+    case "map":
+    case "together": {
+      if (kind !== "chat") return undefined;
+      const name = called("the story");
+      const labels = {
+        play: `Play ${name}`,
+        write: `Open the page of ${name}`,
+        map: `Map of ${name}`,
+        together: `Play ${name} with others`,
+      };
+      return { screen: page, label: labels[page], href: address[page](thing!.id) };
     }
     case "begin":
-      if (thing?.collection !== "scene") return undefined;
-      return { screen: page, label: `Begin ${thing.name || "the scene"}`, href: address.begin(thing.id) };
+      if (kind !== "scene") return undefined;
+      return { screen: page, label: `Begin ${called("the scene")}`, href: address.begin(thing!.id) };
+    case "change":
+      if (!thing || kind === "chat" || kind === "scene") return undefined;
+      return { screen: page, label: `Open ${called("it")}`, href: address.change(thing.id) };
+    case "likes":
+      if (kind !== "persona") return undefined;
+      return { screen: page, label: `Likes and limits of ${called("your persona")}`, href: address.likes(thing!.id) };
+    case "share": {
+      const what = kind === "chat" ? "story" : kind;
+      if (what !== "story" && what !== "character" && what !== "lorebook") return undefined;
+      return { screen: page, label: `Share ${called("it")} with one person`, href: address.share(what, thing!.id) };
+    }
     default:
       return undefined;
   }

@@ -5,8 +5,6 @@ import {
   openKind,
   openPiece,
   openScene,
-  sceneFor,
-  storyMessages,
 } from "../../engine";
 import { openMessage, openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
 import type { Accent } from "../../protocol/Accent";
@@ -21,10 +19,10 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
-import { storyOf } from "../chat/scene";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
+import { InStory } from "./instory";
 
 /** One thing of the person's own that the assistant can find. */
 export type Thing = { id: string; name: string } & (
@@ -71,6 +69,11 @@ export class Things {
       if (data.problem === "closed") return this.close();
       if (changes.some(({ collection }) => WATCHED.includes(collection))) this.stale = true;
     });
+  }
+
+  /** For what a story keeps beside its messages. */
+  get records(): Pick<Data, "list"> {
+    return this.data;
   }
 
   close(): void {
@@ -252,11 +255,18 @@ export class Things {
     });
   }
 
+  /** Whether this story uses it, so that it can have a version of its own there. */
+  isUsedIn(thing: Thing, story: string): boolean {
+    if (thing.collection !== "character" && thing.collection !== "persona" && thing.collection !== "lore") return false;
+    const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
+    return users.some(({ id }) => id === story);
+  }
+
   /**
-   * The messages of a story that a request may hold which is nobody's voice,
-   * oldest first: nothing hidden and nothing out of character.
+   * A story with its own versions, on the branch that the person plays. Undefined
+   * while something of it does not open, because that may be what they hid there.
    */
-  async messagesOf(story: SavedRoleplay): Promise<SavedMessage[]> {
+  async inStory(story: SavedRoleplay): Promise<InStory | undefined> {
     const items = await this.data.list("message", story.id);
     const messages = new Map(
       items.flatMap((item) => {
@@ -276,12 +286,9 @@ export class Things {
     }
     branch.reverse();
     const sources = await sourcesOf(this.data, story);
-    // What the person hid in this story may be in what does not open.
-    if (sources.unknown.length > 0) return [];
-    if (unplaced(sources.own, next === null, branch).length > 0) return [];
-    const { roleplay, pieces, books } = storyHere(story, branch, sources);
-    const scene = sceneFor(storyOf({ roleplay, branch, pieces, books }, 0), "outside");
-    return scene ? storyMessages(scene).map((at) => branch[at]!) : [];
+    if (sources.unknown.length > 0) return undefined;
+    if (unplaced(sources.own, next === null, branch).length > 0) return undefined;
+    return new InStory(story, branch, storyHere(story, branch, sources), sources.own);
   }
 }
 
