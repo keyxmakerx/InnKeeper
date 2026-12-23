@@ -108,6 +108,21 @@ pub struct Section {
     /// None means the piece's own.
     #[serde(default)]
     pub place: Option<PromptPlace>,
+    /// How strongly a trait shows in what they say and do. None sends the text as it
+    /// is. Counts only for a piece with a voice.
+    #[serde(default)]
+    pub shows: Option<Shows>,
+}
+
+/// So that a short temper does not become the whole character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Shows {
+    /// Now and then, when something brings it out.
+    Hint,
+    Noticeable,
+    Strong,
 }
 
 /// Which models may be sent a section.
@@ -504,6 +519,9 @@ pub struct SectionStart {
     #[ts(as = "String")]
     pub title: Private<String>,
     pub reader: Reader,
+    /// Means nothing until somebody has written a text.
+    #[serde(default)]
+    pub shows: Option<Shows>,
 }
 
 /// Colours a user can choose from. The theme decides the exact shades, so that

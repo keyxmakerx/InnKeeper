@@ -26,6 +26,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub asked_by: Option<Uuid>,
+    /// The name of the persona whom the user plays, if they are in another place and
+    /// `persona` is one whom another person plays. It is what `{{user}}` means in the
+    /// texts of the story, and nobody writes as if they were here.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<String>,
     /// Whether a narrator writes everyone, stands beside the cast with a model
     /// of their own each, or is not there.
     pub narrator: Narrator,
@@ -360,7 +366,7 @@ impl Roleplay {
     pub(crate) fn macros(&self, char: &str) -> Macros {
         Macros {
             char: char.to_owned(),
-            user: self.persona.name.clone(),
+            user: self.user.as_ref().unwrap_or(&self.persona.name).clone(),
             turn_seed: self.turn_seed,
             chat_seed: self.chat_seed,
         }
@@ -371,6 +377,14 @@ impl Roleplay {
     pub(crate) fn opening_macros(&self, char: &str) -> Macros {
         Macros {
             turn_seed: self.chat_seed,
+            ..self.macros(char)
+        }
+    }
+
+    /// The same for our own words, in which `{{user}}` is the persona who is here.
+    pub(crate) fn our_macros(&self, char: &str) -> Macros {
+        Macros {
+            user: self.persona.name.clone(),
             ..self.macros(char)
         }
     }
@@ -425,6 +439,14 @@ impl Roleplay {
         self.cast.iter().filter(|member| member.player)
     }
 
+    /// The same with the one who is played, if that is another person's here.
+    pub(crate) fn named_players(&self) -> impl Iterator<Item = (Uuid, &str)> {
+        let played = self.user.is_some();
+        let played = played.then_some((self.persona.id, self.persona.name.as_str()));
+        let others = self.players().map(|member| (member.id, member.name()));
+        played.into_iter().chain(others)
+    }
+
     /// Whoever is played and those who stand by. All of them wait for a person.
     pub(crate) fn names_of_people(&self, and: &str) -> String {
         let others = self.standing_by().map(Member::name);
@@ -437,7 +459,8 @@ impl Roleplay {
     /// The same without those whom another person plays.
     pub(crate) fn names_of_the_user(&self, and: &str) -> String {
         let own = self.standing_by().filter(|member| !member.player);
-        let names = std::iter::once(self.persona.name.as_str());
+        let user = self.user.as_ref().unwrap_or(&self.persona.name);
+        let names = std::iter::once(user.as_str());
         listed(names.chain(own.map(Member::name)), and)
     }
 

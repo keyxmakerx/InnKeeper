@@ -1,6 +1,6 @@
 use inn_protocol::{
     Again, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength, RoleplayGroup,
-    RoleplayMember, RoleplayPersona, ServiceRef, Voice, VoiceSettings, Wordiness,
+    RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings, Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
@@ -88,6 +88,7 @@ fn story() -> Story {
         books: Vec::new(),
         fits: Vec::new(),
         met: Vec::new(),
+        user: None,
         turn_seed: 1,
     }
 }
@@ -369,8 +370,12 @@ fn a_spoiler_is_not_named_to_the_characters() {
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![lore])];
     let text = sent(&story, wren());
-    holds(&text, &["A bell rings at night."]);
+    // Alone it would read as if it were about whoever stands above it.
+    holds(&text, &["\n\nSomething else: A bell rings at night."]);
     lacks(&text, &["drowned king"]);
+    story.books[0].pieces[0].kind = KindRef::BuiltIn(BuiltInKind::Rule);
+    holds(&sent(&story, wren()), &["\n\nA bell rings at night."]);
+    story.books[0].pieces[0].kind = KindRef::BuiltIn(BuiltInKind::Thing);
     let text = sent(&story, Audience::Narrator);
     holds(
         &text,
@@ -551,7 +556,10 @@ fn placeholders_do_not_name_a_spoiler() {
     story.books = vec![book(20, vec![king])];
     lacks(&sent(&story, wren()), &["rings a bell"]);
     story.branch[0].text = "King Osric?".to_owned().into();
-    holds(&sent(&story, wren()), &["\n\nsomeone rings a bell."]);
+    holds(
+        &sent(&story, wren()),
+        &["\n\nSomething else: someone rings a bell."],
+    );
     let scene = scene_for(&story, wren()).unwrap();
     assert_eq!((scene.lore[0].title.as_str(), scene.lore.len()), ("", 1));
     let told = "King Osric (a secret so far): King Osric rings a bell.";
@@ -1132,4 +1140,262 @@ fn a_piece_without_words_comes_in_by_its_name() {
     let text = says(&mut story, "The mill or the inn?");
     holds(&text, &["Inn-Everyone"]);
     lacks(&text, &["Mill-Everyone"]);
+}
+
+const HARBOUR: u128 = 40;
+
+/// Tom (4) has gone to the harbour with Teodor. Sam and Wren are at the inn.
+fn apart() -> Story {
+    let mut story = with_tom();
+    let together = [1, 2, 4, 9];
+    let at = |n: u128, who: u128, there: &[u128], place: Option<&str>, text: &str| {
+        let from = match who {
+            1 | 2 => inn_protocol::Speaker::Character(id(who)),
+            _ => inn_protocol::Speaker::Persona(id(who)),
+        };
+        SavedMessage {
+            present: Present::Known(there.iter().map(|n| id(*n)).collect()),
+            stamp: place.map(|place| inn_protocol::MessageStamp {
+                stamp: inn_protocol::Stamp {
+                    time: "Dusk".to_owned().into(),
+                    place: place.to_owned().into(),
+                },
+                by_hand: false,
+            }),
+            ..message(n, from, text)
+        }
+    };
+    story.branch = vec![
+        at(60, 9, &together, Some("The inn"), "Shared-Start."),
+        at(61, 4, &[2, 4], Some("The harbour"), "Harbour-One."),
+        at(62, 9, &[1, 9], None, "Inn-One."),
+        at(63, 2, &[2, 4], None, "Harbour-Two."),
+        at(64, 1, &[1, 9], None, "Inn-Two."),
+    ];
+    story.roleplay = super::super::split(&story.roleplay, &[id(4), id(2)], id(HARBOUR));
+    story.roleplay.check().unwrap();
+    story
+}
+
+fn seen_by(story: &Story, group: Option<u128>) -> Story {
+    let group = group.map(id);
+    let view = super::super::as_group(&story.roleplay, &story.branch, group).unwrap();
+    assert_eq!(view.branch.len(), story.branch.len());
+    Story {
+        roleplay: view.roleplay,
+        branch: view.branch,
+        user: view.user,
+        ..story.clone()
+    }
+}
+
+#[test]
+fn no_request_for_a_group_holds_what_another_does() {
+    let mut story = apart();
+    let ooc = |n, who, reader, standing, text| SavedMessage {
+        out_of_character: Some(OutOfCharacter { reader, standing }),
+        ..message(n, inn_protocol::Speaker::Persona(id(who)), text)
+    };
+    story.roleplay.narrator.style = NarratorStyle::VoicesEveryone;
+    // Also if nobody has asked for the group's view before.
+    for inn in [story.clone(), seen_by(&story, None)] {
+        let text = sent(&inn, Audience::Narrator);
+        holds(&text, &["Shared-Start", "Inn-One", "Inn-Two", "The inn"]);
+        lacks(&text, &["Harbour-One", "Harbour-Two", "The harbour"]);
+        let picture = crate::picture_of_the_moment(&inn, false).unwrap();
+        let text = serde_json::to_string(&picture).unwrap();
+        holds(&text, &["Inn-One"]);
+        lacks(&text, &["Harbour", "harbour"]);
+    }
+    let harbour = seen_by(&story, Some(HARBOUR));
+    let text = sent(&harbour, Audience::Narrator);
+    holds(
+        &text,
+        &["Shared-Start", "Harbour-One", "Harbour-Two", "The harbour"],
+    );
+    lacks(&text, &["Inn-One", "Inn-Two"]);
+    let picture = crate::picture_of_the_moment(&harbour, false).unwrap();
+    lacks(&serde_json::to_string(&picture).unwrap(), &["Inn-"]);
+
+    // A question out of character is answered for the group of whoever asks.
+    let mut asks = story.clone();
+    asks.branch.push(SavedMessage {
+        present: Present::Known(vec![id(9), id(1)]),
+        ..ooc(70, 9, MessageReader::Everyone, false, "Where are they?")
+    });
+    let text = sent(&asks, Audience::Outside);
+    holds(&text, &["Inn-One"]);
+    lacks(&text, &["Harbour-One"]);
+    asks.branch.pop();
+    asks.branch.push(SavedMessage {
+        present: Present::Known(vec![id(4), id(2)]),
+        ..ooc(70, 4, MessageReader::Everyone, false, "Where are they?")
+    });
+    let text = sent(&asks, Audience::Outside);
+    holds(&text, &["Harbour-One", "Tom"]);
+    lacks(&text, &["Inn-One", "Somebody"]);
+
+    // What the user wants to hold from then on holds everywhere.
+    let mut wish = story.clone();
+    wish.branch.insert(
+        3,
+        SavedMessage {
+            present: Present::Known(vec![id(9), id(1)]),
+            ..ooc(71, 9, MessageReader::Everyone, true, "Keep it slow.")
+        },
+    );
+    let text = sent(&seen_by(&wish, Some(HARBOUR)), Audience::Narrator);
+    holds(&text, &["Keep it slow."]);
+
+    // Once they meet, both halves are in.
+    story.roleplay = super::super::join(&story.roleplay, None, Some(id(HARBOUR)));
+    story.roleplay.check().unwrap();
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["Harbour-One", "Harbour-Two", "Inn-One", "Inn-Two"]);
+}
+
+#[test]
+fn a_group_without_the_user_is_played_as_that_of_whoever_is_there() {
+    let mut story = apart();
+    let teodor = story.characters.iter_mut().find(|one| one.id == id(2));
+    teodor.unwrap().sections[0].text = "Owes {{user}} money.".to_owned().into();
+    let harbour = seen_by(&story, Some(HARBOUR));
+    assert_eq!(harbour.roleplay.playing, id(4));
+    let text = sent(&harbour, Audience::Character(id(2)));
+    holds(
+        &text,
+        &[
+            "Leave what Tom and the other characters say",
+            "# Tom (played by another person)",
+            "Other people than Sam play these: Tom.",
+            "When a message of Sam's own holds",
+            "Owes Sam money.",
+        ],
+    );
+    lacks(&text, &["(the user)", "Wren-Summary", "# Sam"]);
+    let scene = scene_for(&harbour, Audience::Narrator).unwrap();
+    assert_eq!(scene.yet_to_write(), [id(4)]);
+    let speakers: Vec<Uuid> = scene
+        .cast
+        .iter()
+        .filter(|member| member.place == Presence::Stage)
+        .map(|member| member.id)
+        .collect();
+    assert_eq!(speakers, [id(2)]);
+    // The user's own instructions are about whoever is there too.
+    let inn = sent(&seen_by(&story, None), wren());
+    holds(&inn, &["Leave what Sam and the other characters say"]);
+    lacks(&inn, &["Teodor-Summary"]);
+}
+
+#[test]
+fn whoever_leaves_the_story_opens_no_other_group() {
+    let mut story = apart();
+    story.roleplay.personas.push(RoleplayPersona {
+        id: id(5),
+        kind: PersonaKind::Player,
+    });
+    for message in [1, 3] {
+        story.branch[message].present = Present::Known([2, 4, 5].map(id).into());
+    }
+    let text = sent(&story, Audience::Narrator);
+    lacks(&text, &["Harbour-One", "Harbour-Two"]);
+    // Until that group is gone too.
+    story.roleplay.elsewhere.clear();
+    story.roleplay.personas.retain(|one| one.id != id(4));
+    holds(&sent(&story, Audience::Narrator), &["Harbour-One"]);
+    // Whom nobody played may be heard as before.
+    let mut story = apart();
+    story.branch[3].present = Present::Known(vec![id(2)]);
+    holds(&sent(&story, Audience::Narrator), &["Harbour-Two"]);
+    story.branch[3].present = Present::Unknown;
+    holds(&sent(&story, Audience::Narrator), &["Harbour-Two"]);
+}
+
+#[test]
+fn an_event_is_told_where_it_began() {
+    let mut story = apart();
+    let mut storm = character(24, "Storm");
+    storm.plan = Some(Plan::default());
+    story.roleplay.books = vec![id(30)];
+    story.books = vec![book(30, vec![storm])];
+    story.branch[3].events = vec![inn_protocol::EventChange {
+        event: id(24),
+        change: EventStep::Started,
+    }];
+    lacks(&sent(&story, Audience::Narrator), &["Storm-Everyone"]);
+    let harbour = seen_by(&story, Some(HARBOUR));
+    holds(&sent(&harbour, Audience::Narrator), &["Storm-Everyone"]);
+    story.roleplay = super::super::join(&story.roleplay, None, Some(id(HARBOUR)));
+    holds(&sent(&story, Audience::Narrator), &["Storm-Everyone"]);
+}
+
+#[test]
+fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
+    let mut story = story();
+    let as_written = [Audience::Narrator, wren()].map(|voice| sent(&story, voice));
+    let hint = "Seldom seen, only when something really brings it out:\n";
+    for (at, shows) in [Shows::Hint, Shows::Noticeable, Shows::Strong]
+        .into_iter()
+        .enumerate()
+    {
+        story.characters[0].sections[1].shows = Some(shows);
+        for (voice, before) in [Audience::Narrator, wren()].into_iter().zip(&as_written) {
+            let text = sent(&story, voice);
+            let own = format!("{hint}Wren-Character.\nIn everyday talk Wren is easy company");
+            assert_eq!(text.contains(&own), at == 0);
+            assert_eq!(text.contains(hint), at == 0);
+            assert!(!text.contains("{{char}}"));
+            // Nothing else changes.
+            let text = text.replace(hint, "");
+            let (above, below) = text.split_once("Wren-Character.\n").unwrap();
+            let below = below.split_once('\n').unwrap().1;
+            assert_eq!(&format!("{above}Wren-Character.\n{below}"), before);
+        }
+    }
+    story.characters[0].sections[1].shows = Some(Shows::Hint);
+    let mut piece = story.characters[0].clone();
+    piece.voice.as_mut().unwrap().called = "Birdie".to_owned().into();
+    story.characters[0] = piece;
+    holds(
+        &sent(&story, Audience::Narrator),
+        &["In everyday talk Birdie is easy company"],
+    );
+
+    // Not for others, nor before there is a text, nor without a voice.
+    let teodor = Audience::Character(id(2));
+    story.characters[0].sections[0].shows = Some(Shows::Hint);
+    lacks(&sent(&story, teodor), &[hint]);
+    story.characters[0].sections[0].shows = None;
+    story.characters[0].sections[1].text = " ".to_owned().into();
+    lacks(&sent(&story, wren()), &[hint]);
+    story.characters[0].sections = sections("Wren");
+    story.characters[0].sections[1].shows = Some(Shows::Hint);
+    story.characters[0].voice = None;
+    lacks(&sent(&story, Audience::Narrator), &[hint]);
+
+    // Nobody writes for whom the user plays.
+    story.characters[3].voice = Some(Voice::default());
+    story.characters[3].sections = sections("Sam");
+    story.characters[3].sections[1].shows = Some(Shows::Strong);
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["Sam-Character"]);
+    lacks(&text, &["the first thing anybody notices"]);
+}
+
+#[test]
+fn a_part_of_the_scene_beside_the_characters_has_its_title() {
+    let mut story = story();
+    let mut bell = section(51, "The bell", "It rings by itself.", Reader::Everyone);
+    for (place, before) in [
+        (PromptPlace::BeforeCharacters, "## The bell\n"),
+        (PromptPlace::AfterCharacters, "## The bell\n"),
+        (PromptPlace::Instructions, ""),
+    ] {
+        bell.place = Some(place);
+        story.roleplay.sections = vec![bell.clone()];
+        let text = sent(&story, wren());
+        holds(&text, &[&format!("{before}It rings by itself.")]);
+        assert_eq!(text.contains("The bell"), !before.is_empty());
+    }
 }

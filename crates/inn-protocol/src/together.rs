@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{Destination, Going, Private};
 
 /// The most people in one story, the host included.
 pub const MAX_PLAYERS: usize = 6;
@@ -517,6 +517,9 @@ pub struct ReportedContent {
     #[ts(as = "Option<String>")]
     pub name: Option<Private<String>>,
     pub written_by: Option<TogetherAuthor>,
+    /// The place that a player typed in to go to. Others read it.
+    #[ts(as = "Option<String>")]
+    pub going_to: Option<Private<String>>,
     /// No browser of ours shows a message like this. `text` is then all that stood
     /// in it, as it was sent.
     pub unreadable: bool,
@@ -536,6 +539,18 @@ pub struct MessageText {
     pub written_by: Option<TogetherAuthor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<ShownPicture>,
+    #[serde(default)]
+    pub going: Option<Going>,
+}
+
+impl MessageText {
+    /// The words of a player's own in "Go there". None for a place of the host's.
+    pub fn going_to(&self) -> Option<&Private<String>> {
+        match &self.going.as_ref()?.to {
+            Destination::Named(name) => Some(name),
+            Destination::Place(_) => None,
+        }
+    }
 }
 
 /// A picture as a message names it.
@@ -580,6 +595,8 @@ mod tests {
             r#"{"text":"\ud83d\ude42","name":null,"picture":null,"notes":{"a":1}}"#,
             r#"{"text":"Hi","name":"Wren","written_by":"ai_changed"}"#,
             &picture,
+            r#"{"text":"","going":{"to":{"named":"The quay"},"with":[]}}"#,
+            r#"{"text":"","going":null}"#,
         ] {
             assert!(read_message(good.as_bytes()).is_some(), "{good}");
         }
@@ -593,6 +610,13 @@ mod tests {
             r#"{"text":"Hi","name":5}"#,
             r#"{"text":"Hi","written_by":"robot"}"#,
             r#"{"text":"Hi","picture":{}}"#,
+            r#"{"text":"Hi","going":"The quay"}"#,
+            r#"{"text":"Hi","going":{"to":{"named":"The quay"}}}"#,
+            r#"{"text":"Hi","going":{"to":{"named":"The quay"},"with":[],"note":"Hm"}}"#,
+            r#"{"text":"Hi","going":{"to":{"named":"The quay","named":"Hm"},"with":[]}}"#,
+            r#"{"text":"Hi","going":{"to":{"named":"Hm"},"to":{"named":"Hm"},"with":[]}}"#,
+            r#"{"text":"Hi","going":null,"going":{"to":{"named":"Hm"},"with":[]}}"#,
+            r#"{"text":"Hi","going":{"to":{"named":"The quay\ud83d"},"with":[]}}"#,
             r#"{"text":"Hi","picture":"00000000-0000-0000-0000-000000000000"}"#,
         ] {
             assert!(read_message(odd.as_bytes()).is_none(), "{odd}");

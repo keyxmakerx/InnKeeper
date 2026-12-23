@@ -17,4 +17,9 @@ at: number,
  * After an emailed reset or a fresh start: until then nobody can delete the
  * old stories without their key.
  */
-safe_until: number | null, };
+safe_until: number | null, 
+/**
+ * From which kind of browser, roughly, such as "Firefox on Windows". In words
+ * of the server, by what the browser said of itself.
+ */
+browser: string | null, };

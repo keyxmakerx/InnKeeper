@@ -122,6 +122,7 @@ export const toSections = (values: readonly SectionValue[], before: readonly Sec
       reader,
       locked,
       place: known?.place ?? null,
+      shows: known?.shows ?? null,
     };
   });
 
