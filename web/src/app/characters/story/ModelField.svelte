@@ -3,7 +3,7 @@
   import type { Audience } from "../../../protocol/Audience";
   import type { ModelRef } from "../../../protocol/ModelRef";
   import Select from "../../../ui/Select.svelte";
-  import { type Models, sameModel } from "../../ai/mine.svelte";
+  import { type Models, sameModel, type SideJob } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
   import type { StoryPage } from "./page.svelte";
 
@@ -15,16 +15,22 @@
     about?: string;
     /** Whose model it is. None for the story's own. */
     voice?: Audience;
+    /** Work that is nobody's voice, for which the user can have picked one for all stories. */
+    job?: SideJob;
     value: ModelRef | null;
     onchange: (value: ModelRef | null) => void;
   };
 
-  let { page, models, label, about, voice, value, onchange }: Props = $props();
+  let { page, models, label, about, voice, job, value, onchange }: Props = $props();
 
   const key = (ref: ModelRef) => JSON.stringify([ref.service, ref.model]);
   const picked = $derived(value ? models.find(value) : undefined);
   /** What writes while nothing is picked here. */
   const usual = $derived.by(() => {
+    if (job && models.wantedFor(job)) {
+      const name = models.forJob(job)?.name;
+      return { name, label: `Your usual one: ${name ?? "not there any more"}` };
+    }
     const all = modelsFor(page.story!, voice ?? "narrator", models.default);
     const above = voice ? all : { user: all.user };
     const without = { ...above, member: null, narrator: null, outside: null };
@@ -44,6 +50,7 @@
   ]);
   const hint = $derived.by(() => {
     if (!value) return about;
+    if (!picked && job) return "Until you pick another, this work waits. It never goes to another by itself.";
     if (!picked) return models.ready ? `Until you pick another, ${usual.name ?? "nobody"} writes.` : about;
     // Picking one here sends nothing, and allows nothing yet.
     return page.allows(picked.ref.service)

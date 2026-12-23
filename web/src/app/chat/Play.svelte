@@ -25,6 +25,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
+  import { SCRIBE } from "../ai/jobs";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
   import AloudNote from "../aloud/AloudNote.svelte";
@@ -94,6 +95,7 @@
         models: () => models.choices,
         deciders: () => models.deciders,
         fallback: () => models.default,
+        background: () => models.wantedFor("background"),
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
@@ -102,6 +104,10 @@
       }),
   );
   const { story, ledger, memory } = playing;
+  /** Would remember and note things, and has not been allowed to read this story. */
+  const scribe = $derived(memory.asking ?? ledger.asking);
+  /** Why nothing is remembered or noted at the moment. */
+  const waits = $derived(memory.waits ?? ledger.waits);
   const aloud = untrack(
     () =>
       new Aloud({
@@ -532,6 +538,36 @@
       text="The model chosen for {story.nameOf(playing.standIn.speaker)} is no longer there, so {playing.standIn.model} writes instead."
     />
   {/if}
+  {#if scribe && !playing.asking}
+    <StoryNote
+      text="{scribe.name}, run by {scribe.service}, would read this story to remember it. You have not allowed that."
+      action={{
+        label: "Allow for this story",
+        onclick: () => void memory.allow().then(() => ledger.allow()),
+      }}
+      also={{ label: "Pick another", onclick: () => (remembering = true) }}
+    />
+  {/if}
+  {#if playing.director.asking && !playing.asking}
+    {const { name, service, ref } = $derived(playing.director.asking)}
+    <StoryNote
+      text="{name}, run by {service}, would read along to pick who speaks next. You have not allowed that."
+      action={{ label: "Allow for this story", onclick: () => void story.allow(ref) }}
+      also={{ label: "Pick another", onclick: () => (settings = true) }}
+    />
+  {/if}
+  {#if waits}
+    <StoryNote
+      text="{SCRIBE} is waiting. {waits} What is new is read once it works again."
+      action={{ label: "Pick another", onclick: () => (remembering = true) }}
+    />
+  {/if}
+  {#if playing.director.waits}
+    <StoryNote
+      text="The scene director is waiting. {playing.director.waits} Until then your turn order decides."
+      action={{ label: "Pick another", onclick: () => (settings = true) }}
+    />
+  {/if}
   {#if playing.overflows && !toldOverflow}
     <StoryNote
       text="This story has grown long. Its oldest messages are no longer sent to the AI."
@@ -880,6 +916,9 @@
       {saved}
       people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
       models={models.choices}
+      usual={models.wantedFor("background")
+        ? (models.forJob("background")?.name ?? "not there any more")
+        : undefined}
       onopen={(message) => {
         remembering = false;
         active = message;

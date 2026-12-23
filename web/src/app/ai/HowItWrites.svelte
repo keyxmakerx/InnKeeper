@@ -6,7 +6,9 @@
   import SettingsForm from "../../ui/SettingsForm.svelte";
   import { core } from "./core";
   import { accepts, settingsTable, type Target } from "./index";
-  import { doubts, rowsFor, toTuning, toValues, type Usual, usualFor } from "./tuning";
+  import type { Kept } from "./kept.svelte";
+  import KeptSettings from "./KeptSettings.svelte";
+  import { doubts, fitting, rowsFor, toTuning, toValues, type Usual, usualFor } from "./tuning";
 
   type Props = {
     target: Target;
@@ -15,9 +17,11 @@
     /** What the user has set for it. */
     tuning: Tuning | null;
     onchange: (tuning: Tuning) => void;
+    /** What the user has kept under a name. */
+    kept: Kept;
   };
 
-  let { target, context, tuning, onchange }: Props = $props();
+  let { target, context, tuning, onchange, kept }: Props = $props();
 
   /** A slider changes many times on its way, and each save goes to the server. */
   const PAUSE = 500;
@@ -79,6 +83,13 @@
         This is not saved. Use at most 16 stop words of at most 100 letters each.
       </Notice>
     {/if}
+    <!-- Above the settings, because their list is long. -->
+    <KeptSettings
+      {kept}
+      {refused}
+      settings={toTuning(values)}
+      onuse={(settings) => change(toValues(fitting(rows, settings)), check)}
+    />
     <SettingsForm
       {rows}
       inherited={usual}

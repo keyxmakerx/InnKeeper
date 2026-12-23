@@ -10,6 +10,10 @@ const LASTING: ReadonlySet<Problem> = new Set([
   "shared_out_of_credit",
 ]);
 
+/** Whether trying again would fail as well, until somebody has done something. */
+export const lasts = (thrown: unknown): thrown is AiError =>
+  thrown instanceof AiError && LASTING.has(thrown.problem);
+
 /** By model and not by service, because a plan can leave out a single model. */
 const spent = new Map<string, Problem>();
 
@@ -22,7 +26,7 @@ export const nameOf = (target: Target) =>
 /** What was thrown, with the name of the model that it is about. */
 export function failed(target: Target, thrown: unknown): unknown {
   if (!(thrown instanceof AiError)) return thrown;
-  if (LASTING.has(thrown.problem)) spent.set(keyOf(target), thrown.problem);
+  if (lasts(thrown)) spent.set(keyOf(target), thrown.problem);
   return new AiError(thrown.problem, thrown.detail, nameOf(target));
 }
 

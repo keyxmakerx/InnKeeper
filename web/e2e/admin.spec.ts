@@ -452,6 +452,20 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
   await page.getByRole("button", { name: "Offer it" }).click();
   await part.getByRole("button", { name: "Time it: tiny" }).click();
   await expect(part.getByText("so it is ready in time.")).toBeVisible();
+
+  // It becomes the one that everybody begins with.
+  const jobs = page.getByRole("region", { name: "Which AI does what" });
+  const director = jobs.getByRole("combobox", { name: "Scene director" });
+  await expect(jobs.getByRole("listitem")).toHaveCount(5);
+  await expect(jobs.getByRole("combobox")).toHaveCount(1);
+  await director.selectOption({ label: `tiny, ${name}` });
+  await expect(director).toBeEnabled();
+  await page.reload();
+  await expect(director.locator("option:checked")).toHaveText(`tiny, ${name}`);
+  await look("jobs");
+  await director.selectOption("Not set");
+  await expect(director).toBeEnabled();
+  await expect(director.locator("option:checked")).toHaveText("Not set");
   await removeService(page, name);
   service.stop();
 });
