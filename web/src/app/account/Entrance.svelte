@@ -93,6 +93,7 @@
       account={place.account}
       unopened={place.copies !== undefined}
       signOutFailed={place.signOutFailed}
+      brokenOff={place.brokenOff}
     />
   {/key}
 {:else if place.at === "recovery"}
