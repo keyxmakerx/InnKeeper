@@ -50,7 +50,14 @@ const PRIVATE = [
   "counts the lanterns", // what Bo writes
   "third lantern", // what the AI answers both
   "lowest hatch",
+  "Night Kiln", // the chat from SillyTavern
+  "Corwin Thistle",
+  "blue glaze cracked",
+  "whose cup it was",
+  "potter's sister",
 ];
+/** The key of the owner's AI service. */
+const KEY = "sk-pretend-five-herons-on-one-roof";
 
 let service: PretendService;
 test.beforeAll(async () => void (service = await PretendService.start()));
@@ -94,12 +101,14 @@ async function device(browser: Browser, viewport?: { width: number; height: numb
   return page;
 }
 
-async function joinWith(page: Page, link: string, email: string) {
+/** Makes the account, and gives back its recovery code. */
+async function joinWith(page: Page, link: string, email: string): Promise<string> {
   await page.goto(link);
   await fillDetails(page, email);
-  await shownCode(page);
+  const code = await shownCode(page);
   await finish(page);
   await inside(page);
+  return code;
 }
 
 const filesIn = (folder: string): string[] =>
@@ -119,11 +128,12 @@ const codings = (words: string): Buffer[] => {
   });
   return [Buffer.from(words), Buffer.from(words, "utf16le"), ...inside.map((code) => Buffer.from(code))];
 };
-const wanted = PRIVATE.map((words) => ({ words, codings: codings(words) }));
+const wanted = (all: string[]) => all.map((words) => ({ words, codings: codings(words) }));
+const privately = wanted(PRIVATE);
 
-/** The first of the private words that is in there. */
-const found = (bytes: Buffer): string | undefined =>
-  wanted.find(({ codings }) => codings.some((code) => bytes.includes(code)))?.words;
+/** The first of the words that is in there. */
+const found = (bytes: Buffer, all = privately): string | undefined =>
+  all.find(({ codings }) => codings.some((code) => bytes.includes(code)))?.words;
 
 test("the search for private words finds them", () => {
   for (const words of PRIVATE) {
@@ -143,6 +153,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   const ada = await device(browser);
   const bo = await device(browser);
   const links: string[] = [];
+  const codes: string[] = [];
 
   await test.step("the owner sets the inn up and offers an AI", async () => {
     await keeper.goto(INN);
@@ -166,7 +177,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     const adding = dialog(keeper, "Add an AI service");
     await adding.getByLabel("Name", { exact: true }).fill("The Attic");
     await adding.getByLabel("Address").fill(`${service.address}/v1`);
-    await adding.getByLabel("Key", { exact: true }).fill("sk-pretend");
+    await adding.getByLabel("Key", { exact: true }).fill(KEY);
     await adding.getByRole("button", { name: "Add", exact: true }).click();
     await dialog(keeper, "Models on The Attic").getByRole("button", { name: "Choose small-lantern" }).click();
     const offer = dialog(keeper, "Offer this model");
@@ -176,8 +187,8 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("two people join with their links", async () => {
-    await joinWith(ada, links[0]!, "ada@inn.example");
-    await joinWith(bo, links[1]!, "bo@inn.example");
+    codes.push(await joinWith(ada, links[0]!, "ada@inn.example"));
+    codes.push(await joinWith(bo, links[1]!, "bo@inn.example"));
   });
 
   await test.step("Ada writes a story of her own", async () => {
@@ -333,8 +344,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await ada.getByRole("textbox", { name: "Pen name" }).fill("Harbour Light");
     await button(ada, "Make this name").click();
     await ada.getByRole("radio", { name: "SFW" }).first().check();
-    await ada.waitForTimeout(500);
-    await expect(ada.getByText("Looking for your private things in it…")).toHaveCount(0);
+    await expect(ada.getByText(/^Nothing of yours was found/)).toBeVisible();
     await ada.getByRole("checkbox", { name: "I have looked through it" }).check();
     await button(ada, "Publish").click();
     await expect(heading(ada, "It is on the shelf")).toBeVisible();
@@ -428,6 +438,31 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(button(ada, "Stop")).toHaveCount(0);
   });
 
+  await test.step("Ada brings in a chat from SillyTavern, and it goes on here", async () => {
+    await ada.goto("/#/");
+    await ada.getByRole("main").getByRole("link", { name: "Bring in a chat from SillyTavern" }).click();
+    const lines = [
+      { chat_metadata: {}, user_name: "unused", character_name: "unused" },
+      { name: "Corwin Thistle", is_user: false, mes: "The blue glaze cracked again." },
+      { name: "Quillon", is_user: true, mes: "Ask whose cup it was." },
+    ];
+    const buffer = Buffer.from(lines.map((line) => JSON.stringify(line)).join("\n"));
+    await ada.locator("input[type=file]").setInputFiles({ name: "Night Kiln.jsonl", mimeType: "", buffer });
+    await expect(ada.getByText("2 messages", { exact: true })).toBeVisible();
+    await ada.getByLabel("Name of the story").fill("The Night Kiln");
+    await button(ada, "Make it a story").click();
+    service.answers = [say("“It was the potter's sister's,” says Corwin.")];
+    await box(ada).fill("Well?");
+    await button(ada, "Send").click();
+    // No AI has read the old chat until she says so.
+    await expect(button(ada, "Allow for this story")).toBeVisible();
+    expect(JSON.stringify([service.asked, service.read, service.remembering])).not.toContain("blue glaze");
+    await button(ada, "Allow for this story").click();
+    await expect(ada.getByText("“It was the potter's sister's,”")).toBeVisible();
+    await expect(button(ada, "Stop")).toHaveCount(0);
+    expect(JSON.stringify(service.asked.at(-1)!.messages)).toContain("The blue glaze cracked again.");
+  });
+
   const copy = info.outputPath("ada.innkeeper");
   await test.step("Ada saves everything to a file", async () => {
     await openSecurity(ada);
@@ -462,6 +497,9 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(phone.locator('[data-part="people"]')).toContainText("Odile Marrow");
     await phone.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
     await expect(phone.locator("[data-mark]").filter({ hasText: "Kelder Jetty" })).toBeVisible();
+    await phone.goto("/#/");
+    await phone.getByRole("main").getByRole("link", { name: /The Night Kiln/ }).click();
+    await expect(phone.getByText("“It was the potter's sister's,”")).toBeVisible();
     await phone.goto("/#/collection");
     await expect(
       phone.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Juniper Ashlock" }),
@@ -479,9 +517,16 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     expect(files.some((file) => file.endsWith("innkeeper.db"))).toBe(true);
     // The search works: what was published can be read there.
     expect(files.some((file) => readFileSync(file).includes("Sells maps of places"))).toBe(true);
-    for (const file of files) expect(found(readFileSync(file)), file).toBeUndefined();
+    // Nor what opens it, or the owner's own key.
+    expect(codes.every((code) => code.length > 20)).toBe(true);
+    const secrets = wanted([PASSWORD, KEY, ...codes.flatMap((code) => [code, code.replaceAll("-", "")])]);
+    for (const file of files) {
+      expect(found(readFileSync(file)), file).toBeUndefined();
+      expect(found(readFileSync(file), secrets) !== undefined, `a secret in ${file}`).toBe(false);
+    }
     const log = readFileSync(path(target, "e2e-whole.log"));
     expect(log.toString()).toContain("/api/records");
     expect(found(log)).toBeUndefined();
+    expect(found(log, secrets) !== undefined, "a secret in the log").toBe(false);
   });
 });
