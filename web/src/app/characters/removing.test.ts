@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
+import { makeShare } from "../../engine";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
@@ -91,6 +92,43 @@ test("a second try keeps the original as it is by then", async () => {
   if (!("piece" in now)) throw new Error("not a piece");
   expect(now.piece.name).toBe("Marta the Bold");
   expect(pictures.has(now.piece.picture!)).toBe(true);
+});
+
+test("a story keeps the limits of a persona that is deleted, and never its wishes", async () => {
+  const { story, store, data } = await inn();
+  const id = story.saved!.playing;
+  const item = store.items.get(id)!;
+  if (item.state !== "open") throw new Error("not open");
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  const hints = [{ id: crypto.randomUUID(), text: "A lantern is lit." }];
+  const wishes = [{ id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints }];
+  await store.saveAll([{ ...item, content: { ...(item.content as Piece), limits, wishes } }]);
+  await removeOriginal(data, id);
+  expect(store.items.has(id)).toBe(false);
+  const stored = JSON.stringify(versionsIn(store.items));
+  expect(stored).toContain("No spiders");
+  expect(stored).not.toMatch(/night walk|lantern/);
+
+  const again = new Story(data, story.id);
+  await again.open();
+  expect(again.persona).toMatchObject({ limits, wishes: [] });
+  await again.changeHere(id, (now) => ({ ...now, name: "Captain Sam" }));
+  expect(again.persona).toMatchObject({ name: "Captain Sam", limits, wishes: [] });
+  // What is given to somebody holds none.
+  const { what, cast, personas, characters, messages } = await gather(data, "story", story.id);
+  if (typeof what === "string" || !("story" in what)) throw new Error("not a story");
+  const all = (kept: typeof cast) => kept.map(({ piece }) => piece);
+  const its = { story: what.story, cast: all(cast), personas: all(personas), messages };
+  const choice = {
+    explicit: false,
+    adults_in_messages: false,
+    without_my_name: false,
+    note: false,
+    instructions: false,
+  };
+  const { share } = makeShare({ story: its }, [], [], characters, choice);
+  expect(JSON.stringify(share)).toContain("Captain Sam");
+  expect(JSON.stringify(share)).not.toContain("No spiders");
 });
 
 test("a lorebook goes with its lore, and the story still has all of it", async () => {

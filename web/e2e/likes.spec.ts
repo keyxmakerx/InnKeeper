@@ -132,3 +132,34 @@ for (const [size, viewport] of Object.entries(sizes)) {
     expect(wide).toBeLessThanOrEqual(0);
   });
 }
+
+test("before a persona is deleted it says what becomes of their limits and wishes", async ({ page }) => {
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Fill the collection").click();
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "You play", exact: true }).check();
+  const persona = page.getByRole("list", { name: "You play" }).getByRole("button").first();
+  const asked = page.getByRole("dialog");
+  await persona.click();
+  await button(page, "Delete").click();
+  await expect(asked).toContainText("One story uses it, and keeps a copy of its own. This cannot");
+  await button(page, "Back").click();
+  await page.getByRole("link", { name: "Change" }).click();
+  await page.getByRole("link", { name: "Open the page" }).click();
+  await button(page, "Add to “Never”").click();
+  await page.keyboard.type("Spiders, up close");
+  await button(page, "Add a wish").click();
+  await field(page, "What do you wish for?").fill(WISH);
+  await button(page, "Write them myself").click();
+  await field(page, "Hint 1").fill(HINTS[0]!);
+  await expect(row(page)).toContainText("1 hint");
+  await saved(page);
+
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "You play", exact: true }).check();
+  await persona.click();
+  await button(page, "Delete").click();
+  await expect(asked).toContainText(
+    "keeps a copy of its own. Its limits stay in that story, and its secret wishes are deleted.",
+  );
+});

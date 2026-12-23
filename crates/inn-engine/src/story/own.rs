@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
     Audience, Book, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece, OwnState,
-    Piece, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay, ShortForm, Speaker,
-    Start, StoryPart, StoryProblem,
+    Piece, PlayerLimit, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay, ShortForm,
+    Speaker, Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -223,7 +223,16 @@ impl<'a> Ranked<'a> {
             Some(version) => version.picture,
             None => original.and_then(|original| original.picture),
         };
-        keep_with(&mut piece, original);
+        // Both stand only on the original, so that they are the same in every story.
+        // Of one that was deleted a story still knows the limits.
+        piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
+        piece.limits = match original {
+            Some(original) => original.limits.clone(),
+            None => {
+                let kept = versions.iter().find(|version| is_kept(version));
+                kept.map_or_else(Vec::new, |version| limits_kept(version))
+            }
+        };
         Some(piece)
     }
 
@@ -298,11 +307,20 @@ fn narrower(one: Reader, other: Reader) -> Reader {
     first.unwrap_or(Reader::Everyone)
 }
 
-/// The limits and the secret wishes of whom the user plays stand only on the original,
-/// so that they are the same in every story. A version has none of its own.
-fn keep_with(piece: &mut Piece, original: Option<&Piece>) {
-    piece.limits = original.map_or_else(Vec::new, |one| one.limits.clone());
-    piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
+/// Whether this is what the story keeps of an original that was deleted, also if a
+/// person has changed it since. See [`keep_originals`].
+fn is_kept(own: &OwnPiece) -> bool {
+    own.from.is_none()
+        && own.own_picture
+        && own.by == OwnBy::Person
+        && own.turn == 0
+        && own.short().is_none()
+}
+
+/// What the player of a deleted persona does not want. No other version may say so.
+fn limits_kept(own: &OwnPiece) -> Vec<PlayerLimit> {
+    let piece = own.piece_now().filter(|_| is_kept(own));
+    piece.map_or_else(Vec::new, |piece| piece.limits.clone())
 }
 
 /// The pieces of this story at the end of this branch.
@@ -636,14 +654,20 @@ pub fn add_own(before: &OwnBefore, new: Vec<OwnPiece>) -> Result<OwnWrites, Stor
     fit(before, new, false)
 }
 
-/// With `below`, new ones come below every other version.
+/// With `below`, new ones come below every other version, and only those bring limits
+/// along: they are what is kept of an original.
 fn fit(before: &OwnBefore, new: Vec<OwnPiece>, below: bool) -> Result<OwnWrites, StoryProblem> {
     let part = StoryPart::Own;
     let tree = Tree::new(&before.messages);
     let mut save = new;
     for at in 0..save.len() {
+        let id = save[at].id;
         if let OwnContent::Piece(piece) = &mut save[at].now {
-            keep_with(piece, None);
+            piece.wishes = Vec::new();
+            if !below {
+                let known = before.own.iter().find(|one| one.id == id);
+                piece.limits = known.map_or_else(Vec::new, limits_kept);
+            }
         }
         let version = &save[at];
         version.check()?;
@@ -1035,7 +1059,8 @@ pub struct Leaving {
 private_debug!(Leaving);
 
 /// What a story keeps of originals that are about to be deleted: each as it is, from
-/// the beginning and below every other version. The story has to hold all of it, the
+/// the beginning and below every other version, with the limits of a persona and without
+/// its wishes. The story has to hold all of it, the
 /// pictures too, before the first original goes.
 ///
 /// `now` is in milliseconds since 1970.
@@ -1044,9 +1069,6 @@ pub fn keep_originals(
     leaving: Vec<Leaving>,
     now: u64,
 ) -> Result<OwnWrites, StoryProblem> {
-    let is_kept = |own: &OwnPiece| {
-        own.from.is_none() && own.own_picture && own.by == OwnBy::Person && own.turn == 0
-    };
     let mut before = before.clone();
     let mut stale = Vec::new();
     let mut versions = Vec::new();
@@ -1063,6 +1085,15 @@ pub fn keep_originals(
         let mut kept = kept.filter(|own| own.piece == piece.id).peekable();
         if kept.peek().is_some() {
             if !kept.clone().all(is_older) {
+                // The limits are the original's until it is gone.
+                let limits = |own: &OwnPiece| limits_kept(own) == piece.limits;
+                versions.extend(kept.filter(|own| !limits(own)).map(|own| {
+                    let mut own = own.clone();
+                    if let OwnContent::Piece(kept) = &mut own.now {
+                        kept.limits = piece.limits.clone();
+                    }
+                    own
+                }));
                 continue;
             }
             stale.extend(kept.map(|own| own.id));
@@ -1093,10 +1124,11 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either, nor do limits and wishes, because no version holds them.
+/// either, nor do limits and wishes, because they are the same in every story.
 pub fn print_of(piece: &Piece) -> String {
     let mut piece = piece.clone();
-    keep_with(&mut piece, None);
+    piece.limits = Vec::new();
+    piece.wishes = Vec::new();
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

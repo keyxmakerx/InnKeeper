@@ -195,6 +195,27 @@ for (const when of ["before", "after"] as const) {
   });
 }
 
+test("what somebody typed to unlock is gone when the next person signs in", async ({ context }) => {
+  const here = await context.newPage();
+  const { email } = await join(here);
+  await leave(here, "Sign out");
+  await expect(heading(here, "Sign in")).toBeVisible();
+  await join(here);
+  const there = await context.newPage();
+  await there.goto("/");
+  await leave(here, "Lock");
+  await expect(heading(there, "Welcome back")).toBeVisible();
+  await password(there).fill("half a pass");
+  await button(here, "Sign out").click();
+  await expect(heading(here, "Sign in")).toBeVisible();
+  await here.getByLabel("Email").fill(email);
+  await password(here).fill(PASSWORD);
+  await button(here, "Sign in").click();
+  await inside(here);
+  await expect(there.getByLabel("Email")).toHaveValue(email);
+  await expect(password(there)).toHaveValue("");
+});
+
 /** Holds back the answers to these requests until the returned function is called. */
 async function holdBack(context: BrowserContext, addresses: RegExp) {
   let release = () => {};
