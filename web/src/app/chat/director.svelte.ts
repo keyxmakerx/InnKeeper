@@ -49,6 +49,9 @@ interface Options {
   happened: (moment: Moment, message: SavedMessage, found: Reached[]) => void;
   /** What the user made of a hint in `message`, to be stored with it. */
   hinted?: (message: SavedMessage, notes: HintNote[]) => void;
+  /** Whether the story is open to others, also before the first one is in it. Then
+   * nothing about a hint is asked. */
+  isShared?: () => boolean;
 }
 
 /** One question to the scene director that is on its way. */
@@ -134,7 +137,8 @@ export class StoryDirector {
     // Room for the one about lore is kept.
     const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
     // A watched event goes first. Neither may tell of the other.
-    const hints = watched ? null : askAboutHints(storyOf(moment, 0), isDue);
+    const mayAsk = !watched && !this.options.isShared?.();
+    const hints = mayAsk ? askAboutHints(storyOf(moment, 0), isDue) : null;
     const state = question?.state ?? watched?.state ?? hints?.state;
     if (state === undefined) return undefined;
 

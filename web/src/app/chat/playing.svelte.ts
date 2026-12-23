@@ -4,6 +4,8 @@ import {
   buildPrompt,
   cameOut,
   hasWords,
+  hintAgain,
+  hintDue,
   nextTurn,
   promptWindow,
   readReply,
@@ -15,6 +17,7 @@ import {
 } from "../../engine";
 import type { EventChange } from "../../protocol/EventChange";
 import type { Aim } from "../../engine/types/Aim";
+import type { DueHint } from "../../engine/types/DueHint";
 import type { Left } from "../../engine/types/Left";
 import type { NewLength } from "../../engine/types/NewLength";
 import type { Over } from "../../engine/types/Over";
@@ -39,10 +42,10 @@ import type { Data } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
-import { addEvents, eventsOf, rememberEnds } from "./happens";
+import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
-import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
+import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 
@@ -67,6 +70,9 @@ export interface PlayingOptions {
   tuningOf?: (model: ModelRef) => Tuning | null;
   /** The models that may direct a scene. */
   deciders?: () => readonly Choice[];
+  /** Whether the story is open to others, also before the first one is in it. Then no
+   * hint of a wish is given or asked about. */
+  isShared?: () => boolean;
   stream?: typeof stream;
   decide?: typeof decide;
 }
@@ -174,6 +180,8 @@ class Stretch {
   failed: readonly Task[] = [];
   /** What wrote the last reply. */
   wrote: Choice | undefined;
+  /** While a hint waits: whether the scene director finds that this is its moment. */
+  moment: Look | undefined;
 
   constructor(
     /** The limit of "Let them talk", 1 for a tap, and null after a message. */
@@ -268,6 +276,8 @@ export class Playing {
       stream: this.stream,
       happened: (moment, message, found) =>
         void addEvents(this, message, eventsOf(moment, this.story.find(message.id) ?? message, found)),
+      hinted: (message, notes) => void addHints(this.story, message, notes),
+      isShared: options.isShared,
     });
   }
 
@@ -366,17 +376,21 @@ export class Playing {
     void rememberEnds(this, message.id, message.events);
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
-    this.look(new Stretch(null, null), newSeed());
-    this.answer();
+    const isDue = this.isHintDue();
+    const look = this.look(new Stretch(null, null), newSeed(), isDue);
+    this.answer(isDue ? look : undefined);
   }
 
-  /** Has the last message answered. */
-  answer(): void {
+  /** Has the last message answered. `look` is what the scene director was just asked
+   * about a hint that waits. */
+  answer(look?: Look): void {
     const { last } = this;
     const aside = last?.out_of_character
       ? this.task({ speaker: "outside", aim: "answer" })
       : undefined;
-    this.begin(new Stretch(null, this.newest), aside);
+    const stretch = new Stretch(null, this.newest);
+    stretch.moment = look;
+    this.begin(stretch, aside);
   }
 
   /** Lets the characters talk among themselves until the scene comes to rest. */
@@ -619,6 +633,7 @@ export class Playing {
     // Only the first answer to the user's own message comes at once.
     const pauses = ids.length > 0 || talk !== null;
     let spent = 0;
+    if (stretch.moment) await this.isAnswered(stretch, stretch.moment);
     if (stretch.isNew) {
       const look = this.look(stretch, seed);
       if (look && !this.chosen) spent = await this.beDirected(stretch, look, seed);
@@ -747,17 +762,64 @@ export class Playing {
   }
 
   /** Shows the newest message to the scene director, if there is one. */
-  private look(stretch: Stretch, seed: number): Look | undefined {
+  private look(stretch: Stretch, seed: number, isDue = false): Look | undefined {
     try {
       const moment = this.moment(this.newest);
       const message = moment.branch.at(-1);
       if (!message || message.hidden) return undefined;
       const turns = this.turns(stretch, moment.roleplay.turns);
       const { said } = stretch;
-      return this.director.look(moment, message, turns, this.count(stretch), said, seed);
+      return this.director.look(moment, message, turns, this.count(stretch), said, seed, isDue);
     } catch {
       // The story goes on without it, and says what is wrong if that matters.
       return undefined;
+    }
+  }
+
+  // Hints of a hidden wish
+
+  /** Whether one waits for whoever may answer now. Then the scene director is asked if
+   * this is its moment. */
+  private isHintDue(): boolean {
+    const { saved } = this.story;
+    if (!saved || !this.story.persona?.wishes.length) return false;
+    try {
+      const moment = this.moment(this.newest);
+      const cast = saved.cast.filter(({ place }) => place === "stage");
+      const voices: Audience[] = ["narrator", ...cast.map(({ piece }) => ({ character: piece }))];
+      return voices.some((speaker) => this.hintFor(this.task({ speaker, aim: "reply" }), moment));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The hint that this reply is given, if any: only in answer to the user, or the same
+   * once more for another version of a reply. Never in a story that is open to others.
+   */
+  private hintFor(task: Task, moment: Moment, stretch?: Stretch): DueHint | null {
+    const { speaker, aim, seed, again } = task;
+    if (this.options.isShared?.() || aim !== "reply" || speaker === "outside") return null;
+    try {
+      if (again) return again.hints.length ? hintAgain(storyOf(moment, seed), again.hints) : null;
+      const last = moment.branch.at(-1);
+      if (!last || !isPerson(last.from) || last.out_of_character) return null;
+      if (!this.story.persona?.wishes.length || (stretch?.talk ?? 1) > 1) return null;
+      if (stretch?.moment?.isMoment === false) return null;
+      return hintDue(storyOf(moment, seed), speaker);
+    } catch {
+      // Nobody's reply may be lost over this.
+      return null;
+    }
+  }
+
+  /** Gives the scene director as long as a pause. Typing on does not hold it up,
+   * because the answer to the user's message is not held either. */
+  private async isAnswered(stretch: Stretch, look: Look): Promise<void> {
+    const until = Date.now() + (this.story.saved?.talk.pause ?? 0) * 1000;
+    while (look.found === undefined && Date.now() < until) {
+      stretch.signal.throwIfAborted();
+      await new Promise((done) => setTimeout(done, TICK_MS));
     }
   }
 
@@ -868,7 +930,12 @@ export class Playing {
   }
 
   /** What the engine makes the request for this reply from. */
-  private ready(task: Task, moment: Moment, model: Choice): Pick<Ask, "scene" | "turn" | "params"> {
+  private ready(
+    task: Task,
+    moment: Moment,
+    model: Choice,
+    hint: DueHint | null,
+  ): Pick<Ask, "scene" | "turn" | "params"> {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
     const own = this.tuningOf(model);
     const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
@@ -876,7 +943,7 @@ export class Playing {
     const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
     const own_nudge = push && "own" in push ? push.own : undefined;
-    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
+    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge, hint };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
     if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
@@ -892,7 +959,7 @@ export class Playing {
     if (!found) return "no_model";
     const { model } = found;
     const task = this.task({ speaker, aim: speaker === "outside" ? "answer" : "reply", push: this.push });
-    const { scene, turn } = this.ready(task, moment, model);
+    const { scene, turn } = this.ready(task, moment, model, this.hintFor(task, moment));
     return { moment, model, prompt: this.prompt(scene, turn), room: turn.room.context };
   }
 
@@ -922,7 +989,8 @@ export class Playing {
     this.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const signal = AbortSignal.any([stretch.signal, stopping.signal]);
 
-    const { scene, turn, params } = this.ready(task, moment, model);
+    const hint = this.hintFor(task, moment, stretch);
+    const { scene, turn, params } = this.ready(task, moment, model, hint);
     // Whoever comes in while it is being written has not heard how it began.
     const present = then ?? this.story.present;
     const id = finishes ?? crypto.randomUUID();
@@ -980,6 +1048,7 @@ export class Playing {
           after,
         );
         message.events = eventsOf(moment, message);
+        if (hint && !problem) message.hints = [{ hint: hint.hint, what: "given" }];
         await save([message], (now) => ({ ...onStage(now, then), newest: id }));
         void rememberEnds(this, id, message.events);
       }

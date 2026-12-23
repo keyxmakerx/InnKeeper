@@ -182,8 +182,11 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       return options.map(({ name }) => (name.startsWith(said) ? 0.95 : 0.01));
     });
   };
+  /** Whether the story is open to others. */
+  const others = { isShared: false };
   const playing = new Playing({
     data,
+    isShared: () => others.isShared,
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,
@@ -203,5 +206,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { model, params, tuning, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { others, model, params, tuning, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }
