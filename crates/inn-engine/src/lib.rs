@@ -50,7 +50,8 @@ pub use picture::{
     picture_of_the_moment, picture_of_the_place, read_description,
 };
 pub use prompt::{
-    ADULTS, Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
+    ADULTS, MainInstructions, Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt,
+    main_instructions, tidy_reply, window,
 };
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
@@ -58,15 +59,18 @@ pub use roleplay::{
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
 pub use story::{
-    KeptBack, Story, StoryBook, WhyKept, arrivals_in, kept_back, models_for, scene_for,
+    KeptBack, LoreQuestion, Reached, Story, StoryBook, Watched, WhyKept, arrivals_in,
+    ask_which_lore, kept_back, models_for, read_the_watched, read_which_lore, scene_for, watch_for,
+    what_events_do, where_events_stand,
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Direction, DirectorQuestion, Left, NextQuestion, NextTurn, Over,
-    StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next, came_out,
-    has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
+    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
+    StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
+    came_out, has_words, next_turn, read_the_director, read_the_form, read_who_is_next,
+    says_it_again,
 };
 
 /// Gives types that hold private text a `Debug` that shows only their name.

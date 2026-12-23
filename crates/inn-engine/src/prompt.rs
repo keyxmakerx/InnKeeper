@@ -150,6 +150,30 @@ const OWN_NUDGE_ROOM: usize = 90;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
+/// For the box in which the user writes main instructions of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MainInstructions {
+    /// What is sent while they have none of their own.
+    pub usual: String,
+    /// Sent whatever they write.
+    pub always: Vec<String>,
+}
+
+/// With a narrator beside the characters these are the characters'. That narrator
+/// keeps its own, and the user can only add to them.
+pub fn main_instructions(style: NarratorStyle) -> MainInstructions {
+    let usual = match style {
+        NarratorStyle::VoicesEveryone => NARRATOR,
+        NarratorStyle::BesideCast { .. } | NarratorStyle::None => CAST,
+    };
+    let always = [ADULTS, OUTSIDE, PLAYERS];
+    MainInstructions {
+        usual: usual.to_owned(),
+        always: always.map(|text| text.trim().to_owned()).into(),
+    }
+}
+
 #[derive(Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Prompt {
@@ -2107,6 +2131,31 @@ mod tests {
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
         assert!(text(&prompt, 3).ends_with("Where is Osric?"));
+    }
+
+    #[test]
+    fn the_box_for_main_instructions_shows_what_is_sent() {
+        for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
+            let mut scene = scene(&["Ilse"]);
+            scene.narrator.style = style;
+            scene.branch = vec![line(Speaker::User, "Hello.")];
+            let speaker = match style {
+                NarratorStyle::VoicesEveryone => Speaker::Narrator,
+                _ => Speaker::Character(scene.cast[0].id),
+            };
+            let sent = |scene: &Roleplay| {
+                let prompt = build_prompt(scene, speaker, Aim::Reply, ROOMY).unwrap();
+                text(&prompt, 0).to_owned()
+            };
+            let shown = main_instructions(style);
+            let usual = sent(&scene);
+            assert!(usual.contains(ADULTS) && shown.always.contains(&ADULTS.to_owned()));
+            scene.instructions = Some(shown.usual);
+            assert_eq!(sent(&scene), usual);
+            scene.instructions = Some("Mine.".into());
+            assert!(sent(&scene).starts_with("Mine.\n\n"));
+            assert!(sent(&scene).contains(ADULTS));
+        }
     }
 
     #[test]

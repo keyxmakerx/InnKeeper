@@ -572,7 +572,7 @@ test("a scene director picks who is next, and a nudge counts for one reply", asy
   expect(service.directing).toEqual([]);
 
   await button(page, "Turns and settings").click();
-  await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs" });
+  await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs, made for this" });
   await expect(page.getByLabel("It may nudge a reply")).toBeVisible();
   await expectAccessible(page);
   await picture("director-settings");

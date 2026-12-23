@@ -86,7 +86,7 @@ fn story() -> Story {
             piece(9, "Sam"),
         ],
         books: Vec::new(),
-        fits: Vec::new(),
+        chosen: None,
         met: Vec::new(),
         user: None,
         turn_seed: 1,
@@ -389,7 +389,6 @@ fn the_roleplay_decides_when_a_piece_is_used() {
     let mut lore = piece(21, "Quay");
     lore.sections = vec![section(22, "", "Tar and rope.", Reader::Everyone)];
     lore.usage.words.any = vec!["harbour".to_owned().into()];
-    lore.usage.when_it_fits = true;
     let usage = lore.usage.clone();
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![lore])];
@@ -406,10 +405,8 @@ fn the_roleplay_decides_when_a_piece_is_used() {
         story.clone()
     };
     assert!(!used(&adjust(|usage| usage.enabled = false)));
-    let mut fits = adjust(|usage| usage.words.any.clear());
-    assert!(!used(&fits));
-    fits.fits = vec![id(21)];
-    assert!(used(&fits));
+    let by_name = adjust(|usage| usage.words.any.clear());
+    assert!(!used(&by_name));
 }
 
 #[test]
