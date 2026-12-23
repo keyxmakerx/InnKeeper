@@ -267,7 +267,7 @@ export class StoryPage extends Editing {
     if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [] });
     const isThere = this.records.has(version.id);
     const others = versions.filter((one) => one.id !== version.id);
-    if (!others.some(({ state }) => state === "holds") && isOriginal(version, original)) {
+    if (!isNeeded(others) && isOriginal(version, original)) {
       // Typing may go on in it.
       this.ids.set(placeOf(id), version.id);
       return isThere ? [[version.id, undefined]] : [];
@@ -325,7 +325,8 @@ export class StoryPage extends Editing {
   private async dropEmpty(): Promise<void> {
     const old = Date.now() - 600_000;
     for (const one of this.ofOwn) {
-      if (one.written > old || !isOriginal(one, this.original(one.piece))) continue;
+      const others = this.versionsAt(one.piece).filter(({ id }) => id !== one.id);
+      if (one.written > old || isNeeded(others) || !isOriginal(one, this.original(one.piece))) continue;
       await this.data.remove(one.id);
       this.forget(one.id);
     }
@@ -634,6 +635,14 @@ export class StoryPage extends Editing {
     return piece.id;
   }
 }
+
+/**
+ * Whether a version has to stay beside these, also when it says what the original
+ * says. An AI's would hold again without it. And what the person last said about who
+ * may read a section would again be what stands in an older one.
+ */
+const isNeeded = (others: readonly OwnPiece[]) =>
+  others.some(({ by, state }) => by === "person" || state === "holds");
 
 const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
 

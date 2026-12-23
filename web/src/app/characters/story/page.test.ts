@@ -593,8 +593,8 @@ test("what is hidden here stays hidden when somebody goes back in the story", as
   const because = [{ message: next.id, revision: next.revision }];
   await write(data, id, byScribe({ ...marta, summary: "Later" }, { from: next.id, because }));
   await vi.waitFor(() => expect(page.piece(marta.id)?.summary).toBe("Later"));
-  const reader = (reader: Section["reader"]) => ({
-    sections: page.piece(marta.id)!.sections.map((one, at) => (at === 0 ? { ...one, reader } : one)),
+  const reader = (reader: Section["reader"], on = page) => ({
+    sections: on.piece(marta.id)!.sections.map((one, at) => (at === 0 ? { ...one, reader } : one)),
   });
   page.editPiece(marta.id, "a", reader("nobody"));
   await page.flush();
@@ -604,7 +604,17 @@ test("what is hidden here stays hidden when somebody goes back in the story", as
   const back = await openPage(data, id);
   expect(back.piece(marta.id)).toMatchObject({ summary: marta.summary });
   expect(back.piece(marta.id)!.sections[0]!.reader).toBe("nobody");
+  // Opened up at a message where the hiding does not hold. It says what the original says.
+  const { sections: original } = marta;
+  back.editPiece(marta.id, "a", { sections: original });
+  await back.flush();
+  expect(back.piece(marta.id)!.sections[0]!.reader).toBe(original[0]!.reader);
   back.close();
+  const again = await openPage(data, id);
+  expect(again.piece(marta.id)!.sections[0]!.reader).toBe(original[0]!.reader);
+  again.editPiece(marta.id, "a", reader("nobody", again));
+  await again.flush();
+  again.close();
   await goTo(next.id);
   const open = await openPage(data, id);
   const { sections } = open.piece(marta.id)!;

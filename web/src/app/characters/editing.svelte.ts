@@ -51,13 +51,16 @@ function opened(collection: Collection, content: unknown): Content {
   return collection === "lorebook" ? openBook(content) : openPiece(content);
 }
 
-/** Why it cannot be saved as it is, in a code. */
-function refusal({ collection, content }: Held): string | undefined {
+/** As it is saved, or in a code why it cannot be. */
+function checked(held: Held): Held | string {
+  const { collection, content } = held;
   try {
+    // Takes out what no version may hold, such as secret wishes.
+    if (collection === "own") return { ...held, content: saveOwn(content as OwnPiece) as OwnPiece };
     if (collection === "chat") saveRoleplay(content as SavedRoleplay);
     else if (collection === "lorebook") checkBook(content as Book);
-    else if (collection === "own") saveOwn(content as OwnPiece);
     else checkPiece(content as Piece);
+    return held;
   } catch (error) {
     if (error instanceof EngineError || error instanceof SavedError) return error.message;
     throw error;
@@ -575,9 +578,9 @@ export abstract class Editing {
           held = { ...held, content: merge(base!, held.content, theirs) };
         }
       }
-      const reason = refusal(held);
-      if (reason) refused.set(id, reason);
-      else drafts.push([id, held]);
+      const saved = checked(held);
+      if (typeof saved === "string") refused.set(id, saved);
+      else drafts.push([id, saved]);
     }
     drafts.sort(([, a], [, b]) => ORDER.indexOf(a.collection) - ORDER.indexOf(b.collection));
     const more = await this.fit(drafts, refused);
