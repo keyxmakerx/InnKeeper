@@ -102,8 +102,8 @@
     </div>
   </Panel>
 
-  <Panel title="Visitors" line="People who signed up without an invite." icon="key">
-    {#key joining}<Visitors settings={joining.settings} {save} />{/key}
+  <Panel title="Visitors" line="People who signed up without an invite." icon="door">
+    <Visitors settings={joining.settings} {save} />
     <p class="quiet">
       To give one of them what members have, open them under <a href="#people">People</a>.
     </p>

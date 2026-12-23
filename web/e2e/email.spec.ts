@@ -476,8 +476,13 @@ test("a stranger signs up without the shared AI, until an admin makes them a mem
   await desk.getByRole("link", { name: "Sign-up" }).click();
   const open = desk.getByLabel("Anyone can sign up");
   await expect(open).not.toBeChecked();
+  // What was typed and not saved yet outlives the switch, and is not saved by it.
+  const places = desk.getByLabel("How many visitors at most");
+  await places.fill("12");
   await open.check();
   await expect(desk.getByText("Anyone can sign up now.")).toBeVisible();
+  await expect(places).toHaveValue("12");
+  await places.fill("50");
   await expect(desk.getByText("0 of 50 places for visitors are taken.")).toBeVisible();
   await expect(desk.getByText("Anyone can sign up now.")).toBeHidden({ timeout: 15_000 });
   await looks(desk, "sign-up");

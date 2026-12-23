@@ -8,7 +8,7 @@
   import { Sending } from "../form.svelte";
 
   type Props = {
-    /** As saved. The form is made anew when they change. */
+    /** As saved when the page opened. What is typed stays when they are read again. */
     settings: JoinSettings;
     save: (change: Partial<JoinSettings>) => Promise<boolean>;
   };
