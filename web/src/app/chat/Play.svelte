@@ -27,6 +27,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
+  import { SCRIBE } from "../ai/jobs";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { Aloud, lineOf } from "../aloud/aloud.svelte";
   import AloudNote from "../aloud/AloudNote.svelte";
@@ -107,6 +108,7 @@
         models: () => models.choices,
         deciders: () => models.deciders,
         fallback: () => models.default,
+        background: () => models.wantedFor("background"),
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
@@ -115,6 +117,10 @@
       }),
   );
   const { story, ledger, memory, places } = playing;
+  /** Would remember and note things, and has not been allowed to read this story. */
+  const scribe = $derived(memory.asking ?? ledger.asking);
+  /** Why nothing is remembered or noted at the moment. */
+  const waits = $derived(memory.waits ?? ledger.waits);
   const aloud = untrack(
     () =>
       new Aloud({
@@ -461,7 +467,7 @@
   };
   function goOnWithout() {
     others?.goOnWithout(story.goOnWithout());
-    if (playing.failure?.problem === "unsure") playing.retry();
+    if (["unsure", "arriving"].includes(playing.failure?.problem ?? "")) playing.retry();
   }
 
   function talk() {
@@ -641,6 +647,36 @@
       text="The model chosen for {story.nameOf(playing.standIn.speaker)} is no longer there, so {playing.standIn.model} writes instead."
     />
   {/if}
+  {#if scribe && !playing.asking}
+    <StoryNote
+      text="{scribe.name}, run by {scribe.service}, would read this story to remember it. You have not allowed that."
+      action={{
+        label: "Allow for this story",
+        onclick: () => void memory.allow().then(() => ledger.allow()),
+      }}
+      also={{ label: "Pick another", onclick: () => (remembering = true) }}
+    />
+  {/if}
+  {#if playing.director.asking && !playing.asking}
+    {const { name, service, ref } = $derived(playing.director.asking)}
+    <StoryNote
+      text="{name}, run by {service}, would read along to pick who speaks next. You have not allowed that."
+      action={{ label: "Allow for this story", onclick: () => void story.allow(ref) }}
+      also={{ label: "Pick another", onclick: () => (settings = true) }}
+    />
+  {/if}
+  {#if waits}
+    <StoryNote
+      text="{SCRIBE} is waiting. {waits} What is new is read once it works again."
+      action={{ label: "Pick another", onclick: () => (remembering = true) }}
+    />
+  {/if}
+  {#if playing.director.waits}
+    <StoryNote
+      text="The scene director is waiting. {playing.director.waits} Until then your turn order decides."
+      action={{ label: "Pick another", onclick: () => (settings = true) }}
+    />
+  {/if}
   {#if playing.overflows && !toldOverflow}
     <StoryNote
       text="This story has grown long. Its oldest messages are no longer sent to the AI."
@@ -656,10 +692,15 @@
       {/if}
     </Notice>
   {/if}
-  {#if story.unsure}
+  {#if story.arriving}
+    <Notice title="This story is still arriving">
+      What you changed in it may rest on a message that is not here yet. No AI is asked before that.
+    </Notice>
+  {:else if story.unsure}
     <Notice look="warning" title="A change of yours does not open">
       <p>
-        Something is different in this story, and this device cannot read what. An AI could be told
+        Something is different in this story, and this device cannot read what, or a message that it
+        rests on is missing. An AI could be told
         what you have hidden here, so none is asked for now. Another device may still open it.
       </p>
       <Button small onclick={goOnWithout}>Go on without the change</Button>
@@ -1043,6 +1084,9 @@
         {saved}
         people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
         models={models.choices}
+      usual={models.wantedFor("background")
+        ? (models.forJob("background")?.name ?? "not there any more")
+        : undefined}
         onopen={(message) => {
           remembering = false;
           active = message;

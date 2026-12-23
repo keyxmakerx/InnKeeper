@@ -17,9 +17,9 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { StoryMap } from "../../protocol/StoryMap";
 import type { Speaker } from "../../ui/cast";
 import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
-import { AiError, checkWorks, type stream } from "../ai";
+import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
-import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
+import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
 import type { Heading } from "./places.svelte";
 import { calledIn, hereIn, type Moment } from "./scene";
 import type { Story } from "./story.svelte";
@@ -76,6 +76,8 @@ interface Options {
   story: Story;
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
+  /** What the user picked for this work in all stories. */
+  background?: () => ModelRef | null;
   stream: typeof stream;
   /** The story's maps, so that a prompt says the same as the map of whoever reads it. */
   maps: () => readonly StoryMap[];
@@ -99,6 +101,15 @@ export class StoryLedger {
   news = $state.raw<readonly { whose: string; text: string }[]>([]);
   /** An AI service that would have to be allowed first. Nothing was sent to it. */
   asking = $state.raw<Choice>();
+  /** Why nothing is noted until somebody does something about it. */
+  get waits(): string | undefined {
+    const { story, models, fallback, background } = this.options;
+    const { saved } = story;
+    if (!saved || !this.stuck) return undefined;
+    const own = wantedInBackground(saved, background?.());
+    return stillStuck(this.stuck, own ?? backgroundModel(saved, models(), fallback())?.ref);
+  }
+  private stuck = $state.raw<Stuck>();
   /** Why the user's last change was not taken. */
   problem = $state<string>();
 
@@ -136,7 +147,7 @@ export class StoryLedger {
     this.hushed = {};
     this.ids.clear();
     this.waiting.clear();
-    this.asking = this.problem = this.settings = undefined;
+    this.asking = this.problem = this.stuck = this.settings = undefined;
   }
 
   /** Ends the round that is running. A reply goes first. Its messages wait. */
@@ -238,10 +249,10 @@ export class StoryLedger {
   /** Whether so many messages wait that the first ones would soon be missed, and an
    * AI may read them. */
   get isBehind(): boolean {
-    const { story, models, fallback } = this.options;
+    const { story, models, fallback, background } = this.options;
     const { saved } = story;
     if (saved?.ledger.runs !== "by_itself" || story.unsure) return false;
-    const model = backgroundModel(saved, models(), fallback());
+    const model = backgroundModel(saved, models(), fallback(), background?.());
     if (!model || !mayRead(saved, model.ref)) return false;
     return (this.current()?.due(0, TOO_MANY) ?? null) !== null;
   }
@@ -263,13 +274,15 @@ export class StoryLedger {
 
   /** With `ahead`, which ends it, it goes before a reply. */
   private async readAll(atLeast: number, ahead?: AbortSignal): Promise<void> {
-    const { story, models, fallback } = this.options;
+    const { story, models, fallback, background } = this.options;
     for (let from = 0; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
       if (!core || !due || !story.saved || story.unsure) return;
       if (ahead ? ahead.aborted : this.options.busy?.()) return;
-      const model = backgroundModel(story.saved, models(), fallback());
+      const model = backgroundModel(story.saved, models(), fallback(), background?.());
+      const gone = model ? null : wantedInBackground(story.saved, background?.());
+      this.stuck = gone ? { ref: gone, why: NOT_THERE } : undefined;
       if (!model) return;
       this.asking = mayRead(story.saved, model.ref) ? undefined : model;
       if (this.asking) return;
@@ -295,6 +308,9 @@ export class StoryLedger {
         // Nothing is changed, and these messages wait for the next round. After a
         // refusal or rubbish the rest is still read. A service that is not there
         // or takes no more requests would fail at that too.
+        if (lasts(error) && !this.stopping.signal.aborted) {
+          this.stuck = { ref: model.ref, why: explain(error) };
+        }
         const goesOn = !(error instanceof AiError) || error.problem === "refused";
         if (this.stopping.signal.aborted || !goesOn) return;
         from = request.covers.to;

@@ -19,9 +19,9 @@ import type { HintNote } from "../../protocol/HintNote";
 import type { Question } from "../../protocol/Question";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, checkWorks, type decide, explain, type stream } from "../ai";
+import { AiError, checkWorks, type decide, explain, lasts, type stream } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
-import { mayRead } from "./models";
+import { mayRead, NOT_THERE, stillStuck, type Stuck } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
 import { isDeleted, type Story } from "./story.svelte";
 
@@ -77,6 +77,8 @@ const listOf = ({ pieces }: LoreQuestion) => [...pieces].sort().join();
 export class StoryDirector {
   /** Why it did not answer the last time. */
   problem = $state<string>();
+  /** The same, if only the user can do something about it. */
+  private stuck = $state.raw<Stuck>();
   private closed = false;
   private looking: AbortController | undefined;
   /** Ends when it has answered what it was asked last. */
@@ -97,6 +99,13 @@ export class StoryDirector {
     this.lore = undefined;
     this.notCalm = undefined;
     this.problem = undefined;
+    this.stuck = undefined;
+  }
+
+  /** Why the turn order decides instead, until somebody does something about it. */
+  get waits(): string | undefined {
+    const ref = this.options.story.saved?.director.model;
+    return ref && !this.model ? NOT_THERE : stillStuck(this.stuck, ref);
   }
 
   /** The model chosen for this story, if it is still there. */
@@ -232,6 +241,12 @@ export class StoryDirector {
     return isRecent ? lore?.chosen : undefined;
   }
 
+  /** It answers, whatever the answer is worth. */
+  private answered(problem?: string): void {
+    this.problem = problem;
+    this.stuck = undefined;
+  }
+
   private async ask(
     model: Choice,
     state: string,
@@ -245,7 +260,7 @@ export class StoryDirector {
       const readers = this.options.story.saved?.readers ?? [];
       if (!this.writes) {
         const answers = await this.options.decide(model.target, state, questions, readers, signal);
-        if (tells && !this.closed) this.problem = undefined;
+        if (tells && !this.closed) this.answered();
         return answers;
       }
       const form = asAForm(state, questions);
@@ -261,12 +276,13 @@ export class StoryDirector {
       }
       const answers = readTheForm(questions, written);
       const isEmpty = answers.every((answer) => answer === null);
-      if (tells && !this.closed && !signal.aborted) this.problem = isEmpty ? NO_NUMBERS : undefined;
+      if (tells && !this.closed && !signal.aborted) this.answered(isEmpty ? NO_NUMBERS : undefined);
       return isEmpty ? null : answers;
     } catch (error) {
       // Its own words are never shown or kept. They could quote the story.
       if (tells && error instanceof AiError && !signal.aborted && !this.closed) {
         this.problem = explain(error);
+        this.stuck = lasts(error) ? { ref: model.ref, why: this.problem } : undefined;
       }
       return null;
     }

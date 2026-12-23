@@ -40,7 +40,7 @@ import { groupThatHeard, isCovered, peopleIn } from "./groups";
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
-import { peopleOf, type Sources, sourcesOf, storyHere } from "./sources";
+import { peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
 
 type State =
   | "opening"
@@ -120,13 +120,21 @@ export class Story {
   limitsUnknown = $state(false);
   /** Records of the story's own that do not open, without knowing what they change. */
   private unknown = $state.raw<readonly string[]>([]);
+  /** Versions that rest on a message that is not here. */
+  private unplaced = $state.raw<readonly string[]>([]);
+  /** The messages of the story are still being fetched. */
+  private fetching = $state(false);
   private passed = $state.raw<ReadonlySet<string>>(new Set());
   /** No AI is asked anything until the person has said to go on, see `goOnWithout`. */
-  readonly unsure = $derived.by(() => this.unknown.some((id) => !this.passed.has(id)));
+  readonly unsure = $derived.by(() => this.isOpen(this.unknown) || this.isOpen(this.unplaced));
+  /** `unsure` only until the rest of the story is here. There is nothing to decide yet. */
+  readonly arriving = $derived.by(() => this.unsure && this.fetching && !this.isOpen(this.unknown));
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
   private tree = new Tree();
+  /** Messages in it that do not open any more, as they were before. */
+  private readonly shut = new Set<string>();
   /** The originals and the story's own versions of them. */
   private sources: Sources = NOTHING;
   /** Messages in which each piece is the one it turned out to be. */
@@ -177,6 +185,8 @@ export class Story {
     const messages = await data.list<SavedMessage>("message", id);
     if (this.isClosed()) return;
     this.tree = new Tree(messages.flatMap(readable));
+    this.shut.clear();
+    for (const { id, state } of messages) if (state !== "open") this.shut.add(id);
     this.saved = saved;
     this.show();
     this.state = "open";
@@ -186,6 +196,7 @@ export class Story {
   /** On a new device the chat can be there before its messages are. */
   private async fetchRest(): Promise<void> {
     const { data, id } = this;
+    this.fetching = true;
     try {
       let before: number | undefined;
       while (!this.whole && !this.isClosed()) {
@@ -198,7 +209,13 @@ export class Story {
     } catch (error) {
       // The ordinary sync brings them later. Until then the screen says so.
       if (!(error instanceof ApiError)) throw error;
+    } finally {
+      this.fetching = false;
     }
+  }
+
+  private isOpen(records: readonly string[]): boolean {
+    return records.some((id) => !this.passed.has(id));
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
@@ -214,8 +231,9 @@ export class Story {
    * original may stand in for it. It holds until the story is opened again. Returns
    * the records that they go on without. */
   goOnWithout(): readonly string[] {
-    this.passed = new Set(this.unknown);
-    return this.unknown;
+    const records = [...this.unknown, ...this.unplaced];
+    this.passed = new Set(records);
+    return records;
   }
 
   /** The messages as if whoever is the same had always been one. Only to read. */
@@ -251,7 +269,7 @@ export class Story {
     this.same = this.holding = [];
     this.damaged = [];
     this.limitsUnknown = false;
-    this.unknown = [];
+    this.unknown = this.unplaced = [];
     this.unsaved = undefined;
   }
 
@@ -297,6 +315,8 @@ export class Story {
       const item = await data.get<SavedMessage>(one);
       if (this.isClosed()) return;
       const [message] = item ? readable(item) : [];
+      if (item && item.state !== "open") this.shut.add(one);
+      else this.shut.delete(one);
       if (message) this.tree.put(message);
       else this.tree.remove(one);
     }
@@ -326,6 +346,9 @@ export class Story {
     const { roleplay, pieces, books, same, holding } = storyHere(this.saved, messages, this.sources);
     this.branch = messages;
     this.whole = whole && !missing;
+    const { shut } = this;
+    const opens = this.whole && !messages.some(({ id }) => shut.has(id));
+    this.unplaced = unplaced(this.sources.own, opens, (id) => !!tree.get(id) && !shut.has(id));
     this.roleplay = roleplay;
     this.pieces = pieces;
     this.books = books;
@@ -770,12 +793,42 @@ export class Story {
     const goes = ({ from, because }: OwnPiece) =>
       (from !== null && lost.includes(from)) || because.some((one) => gone.has(one.message));
     try {
-      await this.dropOwn(goes);
+      const going = new Set(this.sources.own.filter(goes).map(({ id }) => id));
+      await this.keepLimits(going);
+      await this.dropOwn(({ id }) => going.has(id));
     } catch {
       if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
       return false;
     }
     return saved;
+  }
+
+  /** What the person said about who may read a piece counts for the whole story, so it
+   * stays when the version goes with its message. The words of the version do not. */
+  private keepLimits(going: ReadonlySet<string>): Promise<void> {
+    return this.inTurn(async () => {
+      const { own, characters, books } = this.sources;
+      const originals = [...characters, ...books.flatMap(({ pieces }) => pieces)];
+      const drafts = own.filter(({ id }) => going.has(id)).flatMap((one): Draft[] => {
+        const { by, now, piece } = one;
+        if (by !== "person" || !("piece" in now)) return [];
+        const others = own.filter((other) => other.piece === piece && !going.has(other.id));
+        const mine = others.filter((other) => other.by === "person");
+        if (mine.some(({ written }) => written > one.written)) return [];
+        const isOpen = !now.piece.spoiler && now.piece.sections.every(({ reader }) => reader === "everyone");
+        if (isOpen && mine.length === 0) return [];
+        const base =
+          originals.find(({ id }) => id === piece) ?? others.flatMap(({ now }) => ("piece" in now ? [now.piece] : []))[0];
+        // Nothing of it is left that somebody could read.
+        if (!base) return [];
+        const sections = now.piece.sections.map((section) => ({ ...section, title: "", text: "" }));
+        // No version holds what a persona wishes for.
+        const rest = { ...base, picture: null, limits: [], wishes: [], spoiler: now.piece.spoiler, sections };
+        const content = saveOwn({ ...one, id: crypto.randomUUID(), own_picture: false, original: null, now: { piece: rest } });
+        return [{ id: content.id, collection: "own", parent: this.id, content }];
+      });
+      if (drafts.length > 0) await this.data.saveAll(drafts);
+    });
   }
 
   /** The pictures that all messages but these use. Undefined if some of the story

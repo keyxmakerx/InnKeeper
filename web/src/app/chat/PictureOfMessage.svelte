@@ -34,7 +34,9 @@
   const kept = $derived(another ? null : message.picture);
 
   const { saved } = $derived(story);
-  const writer = $derived(saved && backgroundModel(saved, models.choices, models.default));
+  const writer = $derived(
+    saved && backgroundModel(saved, models.choices, models.default, models.wantedFor("background")),
+  );
   const describes = $derived(writer && saved && mayRead(saved, writer.ref) ? writer : undefined);
   const subject = $derived<Subject>({
     title: "A picture for this moment",
