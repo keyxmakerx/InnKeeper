@@ -81,6 +81,7 @@
     gap: 18px;
     padding-top: 20px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   summary {
     cursor: pointer;
