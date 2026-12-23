@@ -26,7 +26,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use inn_protocol::{
-    BuiltInKind, KindRef, LedgerSettings, MapPlace, MapSettings, Piece, Present, Reader,
+    BuiltInKind, KindRef, LedgerSettings, MapPlace, MapSettings, Piece, Present, Private, Reader,
     SavedMessage, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
@@ -190,6 +190,9 @@ pub struct MapSent {
     pub unseen: Vec<Uuid>,
     /// The players get the times and places of the messages too.
     pub stamps: bool,
+    /// Whom the host plays, for `{{user}}` in the texts of places.
+    #[ts(as = "String")]
+    pub user: Private<String>,
 }
 
 /// The map as it is shown.

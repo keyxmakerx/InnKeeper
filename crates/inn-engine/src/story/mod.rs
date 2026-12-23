@@ -76,7 +76,7 @@ pub use together::{
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, stamps_to_hear,
     take_going, take_message, take_persona, view_message, view_story, with_notes,
 };
-pub(crate) use together::{open_sections, section as shown_section};
+pub(crate) use together::{filled, open_sections, section as shown_section};
 pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
 pub use wishes::{DueHint, WishState, hint_again, hint_due, where_wishes_stand};
 pub(crate) use wishes::{limits_as_lines, limits_in};

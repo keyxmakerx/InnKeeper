@@ -599,12 +599,29 @@ fn a_story_that_hides_its_stamps_names_no_place_by_them() {
     host.say("QUILL chapel", &[TOM], "Rain at the Harbour.");
     let host = host.hosted();
     let sent = MapSent {
+        user: "Sam".to_owned().into(),
         stamps: false,
         ..everything(&host, &[TOM])
     };
     let given = host.shared(&sent, SHARED);
     assert_eq!(names(&given), ["Harbour"]);
     assert!(!text(&given).to_uppercase().contains("QUILL"));
+}
+
+#[test]
+fn names_are_filled_in_the_texts_of_a_place() {
+    let mut host = question();
+    for piece in &mut host.pieces {
+        piece.summary = "{{user}} likes {{char}}.{{// QUILL}}".to_owned().into();
+        piece.sections[0].text = "{{user}} sleeps here.{{// QUILL}}".to_owned().into();
+    }
+    host.say("Harbour", &[TOM], "Rain.");
+    let given = host.hosted().to_players(&[TOM]);
+    let [SharedPlace { place, .. }] = &given.places[..] else {
+        panic!()
+    };
+    assert_eq!(place.summary.expose(), "Sam likes Harbour.");
+    assert_eq!(place.sections[0].text.expose(), "Sam sleeps here.");
 }
 
 #[test]

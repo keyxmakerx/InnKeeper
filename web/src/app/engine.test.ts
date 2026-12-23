@@ -301,8 +301,9 @@ test("a story goes from the host to a player and the player's message back", () 
   const bad = { [id(3)]: id(3) };
   expect(engine.metIn(roleplay, [message], behind)).toEqual([id(3)]);
   const opened = { explicit: false, so_far: "" };
-  const story = engine.sharedStory(roleplay, [message], opened, behind, ids);
-  const cast = [tom, persona("Sam", 2)].map((one) => engine.castOf(one, roleplay, false, ids));
+  const names = { [id(2)]: "Sam", [id(3)]: "Tom" };
+  const story = engine.sharedStory(roleplay, [message], opened, behind, ids, names);
+  const cast = [tom, persona("Sam", 2)].map((one) => engine.castOf(one, roleplay, false, ids, names));
   const [shared] = engine.sharedMessages(roleplay, [message], behind, [], ids);
   expect(shared).toMatchObject({ of: id(4), message: null, notes: { present: [id(12), id(13)] } });
   expect(() => engine.sharedMessages(roleplay, [message], behind, [], bad)).toThrow("bad_ids");

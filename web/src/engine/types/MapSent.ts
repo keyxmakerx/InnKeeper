@@ -24,4 +24,8 @@ unseen: Array<string>,
 /**
  * The players get the times and places of the messages too.
  */
-stamps: boolean, };
+stamps: boolean, 
+/**
+ * Whom the host plays, for `{{user}}` in the texts of places.
+ */
+user: string, };

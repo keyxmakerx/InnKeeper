@@ -1046,7 +1046,7 @@ export class HostStore implements StoryStore {
     const writes: Write[] = [];
     await this.putCast(given, writes);
     await this.putMessages(given.roleplay, told, branch, writes);
-    await this.putStory(given.roleplay, told, branch, writes);
+    await this.putStory(given, told, branch, writes);
     await this.putMaps(given, messages, told, writes);
     return writes;
   }
@@ -1080,6 +1080,7 @@ export class HostStore implements StoryStore {
   private async putCast({ roleplay: story, pieces }: Given, writes: Write[]): Promise<void> {
     const { shared, book } = this;
     const ids = await this.idsOf(story, book.now.known);
+    const names = namesOf(pieces);
     for (const own of [...new Set([...Object.keys(ids), ...book.now.known.met])]) {
       const piece = pieces.get(own);
       // Whoever turned out to be another is there as that one.
@@ -1093,7 +1094,7 @@ export class HostStore implements StoryStore {
       let content: CastRecord | null = null;
       if (piece && own in ids) {
         const { picture } = piece;
-        const cast = castOf(piece, story, book.now.explicit, await this.withPicture(ids, picture));
+        const cast = castOf(piece, story, book.now.explicit, await this.withPicture(ids, picture), names);
         content = { cast: { ...cast, picture: await this.album.show(seed, cast.picture && picture) }, player, called };
       }
       await this.put(writes, "cast", seed, content);
@@ -1127,8 +1128,8 @@ export class HostStore implements StoryStore {
     const lastSent = branch.findLastIndex(({ id }) => shared.get(names.get(id)!) !== undefined);
     const stays = new Set(book.now.stays);
     for (const id of by_hand) stays.delete(id);
-    for (const [at, message] of branch.entries()) {
     const stamps = new Map(messages.map(({ id, stamp }) => [id, stamp]));
+    for (const [at, message] of branch.entries()) {
       const name = names.get(message.id)!;
       const entry = shared.get(name);
       const isTheirs = this.isFromOthers(message);
@@ -1201,7 +1202,7 @@ export class HostStore implements StoryStore {
   }
 
   private async putStory(
-    story: SavedRoleplay,
+    { roleplay: story, pieces }: Given,
     messages: readonly SavedMessage[],
     branch: readonly SavedMessage[],
     writes: Write[],
@@ -1220,7 +1221,7 @@ export class HostStore implements StoryStore {
     const seed = `story/${shared.vault}`;
     const its = await this.withPicture(ids, story.picture);
     const unseen = known.unseen.map(asSame(this.same));
-    const told = sharedStory(story, messages, { explicit, so_far }, this.keptBack(messages, unseen), its);
+    const told = sharedStory(story, messages, { explicit, so_far }, this.keptBack(messages, unseen), its, namesOf(pieces));
     const content: StoryRecord = {
       story: { ...told, picture: await this.album.show(seed, told.picture && story.picture) },
       services: await Promise.all((await this.agreed(story.readers)).map((one) => this.show(one))),
@@ -1363,6 +1364,9 @@ export function personaIn({ people }: HostBook, id: string): Item<Piece> | undef
 }
 
 const NO_VOICE = { model: null, length: null, settings: {} };
+
+const namesOf = (pieces: ReadonlyMap<string, Piece>): Record<string, string> =>
+  Object.fromEntries([...pieces].map(([id, { name }]) => [id, name]));
 
 /** Who somebody turned out to be, or they themselves. */
 const asSame = (same: readonly Same[]) => (id: string) => same.find(({ piece }) => piece === id)?.is ?? id;

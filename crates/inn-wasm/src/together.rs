@@ -38,6 +38,7 @@ pub fn shared_story(
     opened: &str,
     behind: &str,
     ids: &str,
+    names: &str,
 ) -> Answer {
     let shared: TogetherStory = story::shared_story(
         &read::<SavedRoleplay>(roleplay)?,
@@ -45,6 +46,7 @@ pub fn shared_story(
         &read(opened)?,
         &read(behind)?,
         &read(ids)?,
+        &read(names)?,
     )
     .map_err(failed)?;
     shared.check().map_err(failed)?;
@@ -52,12 +54,24 @@ pub fn shared_story(
 }
 
 #[wasm_bindgen(js_name = castOf)]
-pub fn cast_of(piece: &str, roleplay: &str, explicit: bool, ids: &str) -> Answer {
+pub fn cast_of(piece: &str, roleplay: &str, explicit: bool, ids: &str, names: &str) -> Answer {
     let roleplay: SavedRoleplay = read(roleplay)?;
-    let shared: TogetherCast =
-        story::cast_of(&read::<Piece>(piece)?, &roleplay, &read(ids)?).map_err(failed)?;
+    let shared: TogetherCast = story::cast_of(
+        &read::<Piece>(piece)?,
+        &roleplay,
+        &read(ids)?,
+        &read(names)?,
+    )
+    .map_err(failed)?;
     shared.check(explicit).map_err(failed)?;
     write(&shared)
+}
+
+/// An object of whole stamps by the ids of messages.
+#[wasm_bindgen(js_name = stampsToHear)]
+pub fn stamps_to_hear(roleplay: &str, messages: &str) -> Answer {
+    let messages: Vec<SavedMessage> = read(messages)?;
+    write(&story::stamps_to_hear(&read(roleplay)?, &messages))
 }
 
 #[wasm_bindgen(js_name = sharedMessages)]
@@ -67,13 +81,6 @@ pub fn shared_messages(
     behind: &str,
     by_hand: &str,
     ids: &str,
-/// An object of whole stamps by the ids of messages.
-#[wasm_bindgen(js_name = stampsToHear)]
-pub fn stamps_to_hear(roleplay: &str, messages: &str) -> Answer {
-    let messages: Vec<SavedMessage> = read(messages)?;
-    write(&story::stamps_to_hear(&read(roleplay)?, &messages))
-}
-
 ) -> Answer {
     let shared = story::shared_messages(
         &read::<SavedRoleplay>(roleplay)?,

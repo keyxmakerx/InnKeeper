@@ -36,7 +36,7 @@ export interface Going {
   same: readonly Same[];
   /** The branch on screen. */
   messages: readonly SavedMessage[];
-  /** The same with the ids of whoever somebody turned out to be. */
+  /** The same as the others get them: with the ids of whoever somebody turned out to be. */
   told: readonly SavedMessage[];
   /** Those of them that the others have. */
   sent: readonly SavedMessage[];
@@ -155,7 +155,7 @@ export class MapsOut {
       : [...shelf].flatMap((book) => this.lore.get(book)!);
     const called = people.map(({ id, name, voice }) => ({ id, name: voice?.called || name }));
     const { map: settings, ledger, playing, stamps } = story;
-    const small = JSON.stringify([settings, ledger, playing, stamps, called, unseen, personas, players, ids, same, books && pieces]);
+    const small = JSON.stringify([settings, ledger, playing, stamps, called, people.find(({ id }) => id === playing)?.name, unseen, personas, players, ids, same, books && pieces]);
     const from = [small, maps, ...(books ? [] : pieces), null, ...messages, null, ...sent];
     const ask = async () => {
       const shared_ids: Record<string, string> = { ...ids };
@@ -179,7 +179,8 @@ export class MapsOut {
         shared_ids,
         shared_seed: await seedOf(this.nameFor),
       };
-      return { question, what: { personas, players, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown" } };
+      const user = people.find(({ id }) => id === playing)?.name ?? "someone";
+      return { question, what: { personas, players, messages: sent.map(({ id }) => id), unseen, stamps: stamps === "shown", user } };
     };
     return { from, pieces, ask };
   }
