@@ -1510,7 +1510,7 @@ fn a_prompt_for_one_place_says_nothing_of_what_was_noted_at_the_other() {
 fn a_list_that_is_written_anew_takes_nothing_to_the_other_group() {
     let mut ledger = Ledger::default();
     let hides = |things: Value| json!({"Mara Venn": {"hidden": things}}).to_string();
-    let mut read = |ledger: &mut Ledger, present: &[Uuid], text: &str, things: Value| {
+    let read = |ledger: &mut Ledger, present: &[Uuid], text: &str, things: Value| {
         let from = ledger.messages.len();
         let mut new = message(from as u128, present);
         new.text = text.to_owned();
