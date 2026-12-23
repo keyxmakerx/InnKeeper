@@ -148,7 +148,7 @@ export class Suggesting {
     const scene = { ...sceneOf(moment, speaker, newSeed()), draft };
     const turn = { speaker, aim: "suggest" as const, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = ledger.tell(speaker, window.ledger, moment);
     memory.fill(scene, speaker, window, moment);
     const { messages, repeats, stop } = buildPrompt(scene, turn);
     const most = Math.min(params.max_tokens ?? MOST_SUGGESTED, MOST_SUGGESTED);
