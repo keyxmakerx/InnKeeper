@@ -681,13 +681,13 @@
         oncall={call}
         onmodel={(id) => (choosing = voiceOf(id))}
         onbring={() => (bringing = true)}
-      onscene={() => {
-        reading = false;
-        spot = undefined;
-      }}
+        onscene={() => {
+          reading = false;
+          spot = undefined;
+        }}
         {write}
       >
-      <StoryLog items={lines} key={(line) => line.id} at={spot}>
+        <StoryLog items={lines} key={(line) => line.id} at={spot}>
           {#snippet top()}
             {#if !story.whole}<StoryNote text="Something before this has not arrived or cannot be read." />{/if}
           {/snippet}
@@ -759,11 +759,11 @@
             tools={again}
           />
         {:else}
-        <div class="unsaid">
-          {#if saved.newest === null}<WaysToBegin {story} />{/if}
-          <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
-          {@render after()}
-        </div>
+          <div class="unsaid">
+            {#if saved.newest === null}<WaysToBegin {story} />{/if}
+            <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
+            {@render after()}
+          </div>
         {/if}
       </Stage>
     {:else if story.state !== "closed"}
@@ -810,22 +810,22 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
-    <div>
-      <Button
-        icon="search"
-        onclick={() => {
-          settings = false;
-          searching = true;
-        }}>Search this story</Button
-      >
-    </div>
+      <div>
+        <Button
+          icon="search"
+          onclick={() => {
+            settings = false;
+            searching = true;
+          }}>Search this story</Button
+        >
+      </div>
       <StorySettings
         {playing}
         {saved}
         {cast}
         models={[...models.choices, ...models.deciders, ...models.painters]}
         deciders={models.deciders}
-      writers={models.choices}
+        writers={models.choices}
       />
       <div class="look">
         <!-- Only once there is such a page. -->
@@ -835,9 +835,9 @@
         {#if screens.map && saved.map.on}
           <Button icon="place" href={address.map(story.id)}>Map</Button>
         {/if}
-      {#if screens.together}
-        <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
-      {/if}
+        {#if screens.together}
+          <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
+        {/if}
         <Button
           icon="show"
           onclick={() => {
@@ -848,15 +848,15 @@
       </div>
     {/if}
   </Dialog>
-<SearchStory
-  {data}
-  {story}
-  bind:open={searching}
-  onshow={show}
-  onflip={(message, at) => playing.flip(message, at)}
-  covered={saved && isCovered(saved)}
-  shared={others !== undefined}
-/>
+  <SearchStory
+    {data}
+    {story}
+    bind:open={searching}
+    onshow={show}
+    onflip={(message, at) => playing.flip(message, at)}
+    covered={saved && isCovered(saved)}
+    shared={others !== undefined}
+  />
   <Dialog title="What will be sent" wide bind:open={looking}>
     {#if looking}<NextRequest {playing} voices={voices()} />{/if}
   </Dialog>
@@ -874,7 +874,7 @@
       {models}
       {pictures}
       message={picturing}
-    asks={others?.asks}
+      asks={others?.asks}
       onclose={() => (pictured = undefined)}
     />
   {/if}
@@ -917,7 +917,7 @@
         {memory}
         {story}
         {saved}
-      people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
+        people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
         models={models.choices}
         onopen={(message) => {
           remembering = false;
