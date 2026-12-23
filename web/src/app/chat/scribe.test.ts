@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
+import { splitGroup } from "../../engine";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import { initSync } from "../../wasm/inn_wasm";
@@ -128,6 +129,92 @@ test("what a memory added to lore goes with the memory at once", async () => {
   hold(...held);
   expect(now()).toBe(was);
   expect(story.own.map(({ state }) => state)).toEqual(["undone"]);
+});
+
+test("what changes while a question waits is not asked with its old text", async () => {
+  const inn = async () => {
+    const { story, hold } = await opened();
+    const book = story.books.find(({ pieces }) => pieces.length > 0)!;
+    const [first, second] = book.pieces.filter((one) => one.sections.some(({ reader }) => reader === "everyone"));
+    const says = "The old tower by the river keeps a brass bell. ";
+    for (const piece of [first!, second!]) {
+      await story.changeHere(piece.id, (now) => ({
+        ...now, spoiler: false, sections: [{ ...now.sections[0]!, text: `${now.name}. ${says}`, reader: "everyone", locked: false }],
+      }));
+    }
+    const held = hold(memory(story, "The old tower by the river fell and its brass bell is lost."));
+    return { story, hold, held };
+  };
+  type Inn = Awaited<ReturnType<typeof inn>>;
+  /** Asks one after another, and does this once the first was asked. */
+  const askedWith = async ({ story, held }: Inn, act: (waits: string) => unknown, memories = () => held) => {
+    const asked: string[] = [];
+    await bringLoreUpToDate(story, RUN, memories, async (pairs, stands) => {
+      expect(pairs).toHaveLength(2);
+      const answers: Compared["answers"] = [];
+      for (const pair of pairs) {
+        const isAsked = stands(pair);
+        if (isAsked) asked.push(pair.piece);
+        answers.push(isAsked ? { likely: [0, 1, 0] } : null);
+        if (answers.length === 1) await act(pairs[1]!.piece);
+      }
+      return { answers, isMeasured: true };
+    });
+    return asked;
+  };
+  const section = (story: Story, id: string, part: object) =>
+    story.changeHere(id, (now) => ({ ...now, sections: now.sections.map((one) => ({ ...one, ...part })) }));
+
+  const calm = await inn();
+  expect(await askedWith(calm, () => {})).toHaveLength(2);
+  expect(calm.story.own.filter(({ by }) => by === "ai")).toHaveLength(2);
+
+  const changes: ((story: Story, id: string) => unknown)[] = [
+    (story, id) => section(story, id, { reader: "nobody" }),
+    (story, id) => section(story, id, { text: "" }),
+    (story, id) => section(story, id, { text: "The old tower by the river has a new brass bell." }),
+    (story, id) => story.changeHere(id, (now) => ({ ...now, spoiler: true })),
+    (story) => story.save([], (now) => ({ ...now, tidying: "off" })),
+  ];
+  for (const change of changes) {
+    const one = await inn();
+    expect(await askedWith(one, (id) => change(one.story, id))).toHaveLength(1);
+  }
+
+  // The group parts, and nothing of it is written either.
+  const parts = await inn();
+  const away = parts.story.saved!.cast.find(({ place }) => place === "stage")!.piece;
+  const lena = crypto.randomUUID();
+  const split = await askedWith(parts, () =>
+    parts.story.save([], (now) =>
+      splitGroup(
+        {
+          ...now,
+          personas: [...now.personas, { id: lena, kind: "player" }],
+          cast: [...now.cast, { ...now.cast.find(({ piece }) => piece === away)!, piece: lena }],
+        },
+        [lena, away],
+        crypto.randomUUID(),
+      ),
+    ),
+  );
+  expect(parts.story.saved!.elsewhere).toHaveLength(1);
+  expect(split).toHaveLength(1);
+  expect(parts.story.own.some(({ by }) => by === "ai")).toBe(false);
+
+  // A line from an earlier memory stands in the lore that waits, and that memory goes.
+  const line = await inn();
+  const early = memory(line.story, "The old tower by the river has a new brass bell.", undefined, "00000000-0000-7000-8000-000000000002");
+  let all = line.hold(early, ...line.held);
+  await bringLoreUpToDate(line.story, early.versions[0]!.run!, () => all, says([0, 1, 0]));
+  const texts: string[] = [];
+  await bringLoreUpToDate(line.story, RUN, () => all, (pairs, stands) => {
+    expect(JSON.stringify(pairs)).toContain("has a new brass bell");
+    all = line.hold(...line.held);
+    texts.push(...pairs.filter(stands).map(({ state, in_words }) => state + in_words));
+    return Promise.resolve(null);
+  });
+  expect(texts.join()).not.toContain("has a new brass bell");
 });
 
 test("while the memories are not here, no line of theirs is", async () => {
