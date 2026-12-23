@@ -27,6 +27,7 @@
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
   import { NAME } from "../assistant/name";
+  import { calledFor, whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
   import SearchStory from "../search/SearchStory.svelte";
@@ -45,12 +46,14 @@
   import PictureOfMessage from "./PictureOfMessage.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
+  import WaysToBegin from "./WaysToBegin.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
   import StorySettings from "./StorySettings.svelte";
+  import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
   type Props = { data: Data; story: string };
@@ -87,6 +90,9 @@
   let aside = $state(false);
   /** Who else reads what is said out of character, once the user has picked. */
   let picked = $state<string>();
+  let compose = $state<Compose>();
+  /** What the button for a suggested message says and does. */
+  let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The moment on stage, while it is not the newest. */
   let where = $state<string>();
   let active = $state<string>();
@@ -190,6 +196,11 @@
     (saved?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
+  );
+  const newest = $derived(story.branch.at(-1));
+  const happened = $derived(newest && whatHappened(story, newest));
+  const called_for = $derived(
+    offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
   $effect(() => {
     const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
@@ -372,6 +383,10 @@
       action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
     />
   {/if}
+  {#if happened}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each called_for as { id, name } (id)}
+    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
+  {/each}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -489,7 +504,9 @@
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
     />
   {/if}
+  <Suggest {playing} {models} {aside} bind:offer={suggest} onback={() => compose?.back()} />
   <Compose
+    bind:this={compose}
     bind:text={playing.draft}
     bind:aside
     bind:reader={() => picked ?? usual, (to) => (picked = to)}
@@ -507,6 +524,7 @@
     narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
       ? { name: "narrator", next: called === "narrator", onclick: () => call("narrator") }
       : undefined}
+    {suggest}
     turns={{
       label: orderNames[turnsOf(saved?.turns.order ?? "natural")],
       onclick: () => (settings = true),
@@ -611,8 +629,11 @@
           tools={again}
         />
       {:else}
-        <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
-        {@render after()}
+        <div class="unsaid">
+          {#if saved.newest === null}<WaysToBegin {story} />{/if}
+          <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
+          {@render after()}
+        </div>
       {/if}
     </Stage>
   {:else if story.state !== "closed"}
@@ -677,6 +698,7 @@
       {cast}
       models={[...models.choices, ...models.deciders, ...models.painters]}
       deciders={models.deciders}
+      writers={models.choices}
     />
     <div class="look">
       <!-- Only once there is such a page. -->
@@ -791,6 +813,13 @@
 </Dialog>
 
 <style>
+  .unsaid {
+    color: var(--ink);
+    width: 100%;
+    max-width: 820px;
+    margin-inline: auto;
+    padding-inline: 16px;
+  }
   .look {
     margin-top: 18px;
   }

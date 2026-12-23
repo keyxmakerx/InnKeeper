@@ -26,11 +26,13 @@
   import Stored from "./Stored.svelte";
   import Shapes from "./Shapes.svelte";
   import Safety from "./Safety.svelte";
+  import Scribe from "./Scribe.svelte";
   import Sent from "./Sent.svelte";
   import { pictures } from "./art/maps";
   import painted from "./art/map.webp";
   import Share from "./Share.svelte";
   import Together from "./Together.svelte";
+  import Uses from "./Uses.svelte";
 
   /** Only the newest ones. */
   let { fresh = false }: { fresh?: boolean } = $props();
@@ -48,6 +50,7 @@
     { id: "map-picture", title: "Map 3: painted", about: "A picture from your picture AI under the places. This one is a stand-in I drew.", at: "stories", src: painted, full: true },
     { id: "map-change", title: "Change a map", about: "Tap something, add something, paint, or say it in words.", at: "stories", src: pictures.change, full: true },
     { id: "map-paint", title: "Paint a map", about: "Things, ground or colour, with one finger. Two fingers move the map.", at: "stories", src: pictures.paint, full: true },
+    { id: "map-shapes", title: "Things for a map", about: "The first 30, each drawn flat, in 3D and in detailed 3D.", at: "stories", src: pictures.things },
     { id: "map-floors", title: "A building with floors", about: "A school, only as an example. You draw your own.", at: "stories", src: pictures.floors, full: true },
     { id: "map-floors-solid", title: "The same building in 3D", about: "Low walls, a raised platform, and the floor below.", at: "stories", src: pictures.inside, full: true },
     { id: "map-desert", title: "Another theme: desert", about: "The same town. Every colour and shape can be changed.", at: "stories", src: pictures.desert, full: true },
@@ -59,6 +62,7 @@
     { id: "join", title: "Being invited", about: "What you agree to, whom you bring, and the code you compare.", at: "stories", src: things[14]!.src! },
     { id: "together", title: "Playing together", about: "Who is here, who is writing. Tap the people at the top.", at: "stories", src: faces.tam.src, tall: true, full: true },
     { id: "together-covered", title: "A scene you weren’t in", about: "Covered for the suspense. A tap opens it.", at: "stories", src: faces.ivo.src, tall: true, full: true },
+    { id: "together-apart", title: "When the group splits up", about: "Juno took everybody along. Tap “Stay here” and see what happens.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-away", title: "When the host is away", about: "You can go on writing. The characters wait.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-left", title: "After somebody has left", about: "Writing opens again once the host is back.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-asks", title: "When the host picks another AI", about: "It reads nothing of the story until everybody said yes.", at: "stories", src: faces.maren.src, tall: true, full: true },
@@ -66,6 +70,7 @@
     { id: "ended", title: "The end of a shared story", about: "Everyone can keep a copy of what they could read.", at: "stories", src: things[3]!.src! },
   ];
   const older: Screen[] = [
+    { id: "uses", title: "How much of an AI service is used", about: "One line for each. A tap shows the rest.", at: "settings", src: things[12]!.src! },
     { id: "library", title: "The library", about: "Browse and search what others published, and choose what you want to see.", at: "library", src: things[5]!.src! },
     { id: "item-circus", title: "One thing in it", about: "What it is, who is in it, making it yours, updates and reports.", at: "library", src: things[0]!.src! },
     { id: "gate-manor", title: "Something you chose not to see", about: "What a link to it shows first.", at: "library", src: things[9]!.src! },
@@ -75,6 +80,8 @@
     { id: "assistant", title: "The assistant", about: "Finds things and writes drafts with you. Try “Make a character with me”.", at: "people", src: faces.keeper.src, tall: true },
     { id: "pictures", title: "Pictures by AI", about: "A portrait, a place or this moment. Or a picture of your own.", at: "people", src: faces.mirelle.src, tall: true },
     { id: "memory", title: "What is remembered", about: "Tap a face to see what they know.", at: "stories", src: faces.ivo.src, tall: true },
+    { id: "scribe", title: "What was written down after a reply", about: "One small line. A tap shows it all, with Undo.", at: "stories", src: faces.wren.src, tall: true },
+    { id: "scribe-history", title: "What the Scribe changed", about: "By date, and what it wasn’t sure about.", at: "stories", src: faces.ivo.src, tall: true },
     { id: "personas", title: "Playing several characters", about: "Tap your face in the message box to switch.", at: "stories", src: faces.maren.src, tall: true },
     { id: "security", title: "Security", about: "Everything that opens your stories, and where you are signed in.", at: "settings", src: things[12]!.src! },
     { id: "conflict", title: "Changed in two places", about: "When your phone and computer disagree.", at: "stories", src: faces.wren.src, tall: true },
@@ -83,7 +90,7 @@
     { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
   const all = $derived(fresh ? newest : [...newest, ...older]);
-  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
+  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, scribe: Scribe, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes, uses: Uses };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());
@@ -91,13 +98,13 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
-  const Shown = $derived(simple[page]);
-  const full = $derived(page === "personas" || !!now?.full);
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page.startsWith("map-usual") || page.startsWith("map-shapes") || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
+  const Shown = $derived(simple[page.startsWith("map-shapes") ? "map-shapes" : page]);
+  const full = $derived(page === "personas" || page === "scribe" || !!now?.full);
   const map = $derived(({
     "map-picture": { look: "picture" }, "map-drawn": { look: "drawn" }, "map-solid": { look: "solid" }, "map-everyone": { look: "drawn", everyone: true },
     "map-change": { look: "drawn", editing: true }, "map-paint": { look: "drawn", editing: true, painting: true }, "map-floors": { look: "drawn", on: "school" }, "map-floors-solid": { look: "solid", on: "school" }, "map-floors-change": { look: "drawn", on: "school", editing: true },
-    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
+    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-usual": { look: "solid", large: "usual" }, "map-usual-flat": { look: "drawn", large: "usual" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
   } as const)[page]);
   const together = $derived(page.startsWith("together") ? ((page.slice(9) || "here") as "here") : undefined);
 </script>
@@ -117,6 +124,7 @@
         {#snippet helper()}{#if page !== "assistant" && !full}<Helper title="Keeper" bind:open={helping}><p>The assistant has a screen of its own in this preview.</p></Helper>{/if}{/snippet}
         {#if item}<Item {item} gate={page.startsWith("gate")} />
         {:else if page.startsWith("creator-")}<Browse by={page.slice(8)} />
+        {:else if page === "scribe-history"}<Remember scribe />
         {:else if page.startsWith("stored")}<Stored theme={page.includes("city") ? "modern city" : "countryside"} inn={page.includes("inn")} look={page.includes("solid") ? "solid" : "drawn"} editing={page.includes("change") || page.includes("paint")} painting={page.includes("paint")} />
         {:else if map}<Map {...map} />
         {:else if together}<Together now={together} />
@@ -128,7 +136,7 @@
   <main class="list">
     <h1>{fresh ? "Three maps, and playing together" : "Every screen that had no picture yet"}</h1>
     <p>Tap one and try it. The buttons work, the people and stories are made up, and nothing you type goes anywhere.</p>
-    {#if fresh}<p><b>Early draft.</b> Still to come: many more things to put on a map, your own 3D shapes, and the full round of tests.</p>{/if}
+    {#if fresh}<p><b>Early draft.</b> Still to come: more things to put on a map, your own 3D shapes, and the full round of tests.</p>{/if}
     <ul>
       {#each all as one (one.id)}
         <li><a href="#{one.id}"><img src={one.src} alt="" class={{ tall: one.tall }} /><span><b>{one.title}</b>{one.about}</span></a></li>

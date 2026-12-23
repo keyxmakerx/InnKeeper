@@ -62,6 +62,7 @@
     gap: 12px;
     min-height: 48px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   span {
     min-width: 0;

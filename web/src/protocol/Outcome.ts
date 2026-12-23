@@ -5,8 +5,8 @@
  */
 export type Outcome<Id> = { id: Id, 
 /**
- * What happens in the story. The user picks it by hand, or the small AI
- * request notices it.
+ * What happens in the story. The user picks it by hand, or the scene
+ * director notices it.
  */
 point: string, 
 /**

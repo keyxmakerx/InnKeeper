@@ -36,6 +36,8 @@
     mine?: { next: boolean; onclick: () => void };
     /** A narrator who stands beside the cast. Leave out where one voices everyone. */
     narrator?: { name: string; next: boolean; onclick: () => void };
+    /** Has the message written for the person. It goes into the box and is not sent. */
+    suggest?: { label: string; onclick: () => void };
     /** Who speaks after whom, such as "Order: Natural", and where to change it. */
     turns?: { label: string; onclick: () => void };
     /** Who the person is playing, once they have several to choose from. */
@@ -58,6 +60,7 @@
     onpause,
     mine,
     narrator,
+    suggest,
     turns,
     playing,
   }: Props = $props();
@@ -67,7 +70,7 @@
   let box: HTMLTextAreaElement;
 
   // The button that was pressed goes away. On a phone this would bring up the keyboard.
-  function back() {
+  export function back() {
     if (typing.current) box.focus();
   }
 
@@ -103,6 +106,9 @@
   {/if}
   {#if !aside || talk}
     <div class="bar">
+      {#if suggest && !talk && !aside}
+        <button type="button" class="above" onclick={suggest.onclick}><Icon name="edit" size={16} />{suggest.label}</button>
+      {/if}
       {#if ontalk && !talk}
         <button
           type="button"
@@ -165,6 +171,11 @@
         send();
       }}
     ></textarea>
+    {#if suggest && !talk && !aside}
+      <button type="button" class="ooc suggest" aria-label={suggest.label} title={suggest.label} onclick={suggest.onclick}>
+        <Icon name="edit" size={16} /><span class="word">{suggest.label}</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="ooc"
@@ -313,6 +324,13 @@
     background: var(--soft);
     color: var(--ink);
   }
+  .suggest {
+    margin-right: 0;
+    border: 0;
+    color: var(--ink);
+    font-size: 14px;
+    letter-spacing: 0;
+  }
   .ooc[aria-pressed="true"] {
     border-color: var(--ink);
     background: var(--ink);
@@ -367,6 +385,9 @@
   .bar button:active {
     scale: 0.96;
   }
+  .bar .above {
+    display: none;
+  }
   .held {
     flex: 1;
     color: var(--about, var(--mut));
@@ -378,6 +399,23 @@
     select,
     .bar button {
       min-height: 44px;
+    }
+    /* No room for it in the box: it stands above, with its word, and what doesn't fit there scrolls. */
+    .suggest {
+      display: none;
+    }
+    .bar .above {
+      display: inline-flex;
+    }
+    .bar {
+      flex-wrap: nowrap;
+      margin-inline: -8px;
+      padding: 2px 8px 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .bar > * {
+      flex-shrink: 0;
     }
     .ooc,
     .switch {

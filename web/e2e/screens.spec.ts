@@ -3,7 +3,8 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes"];
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "scribe", "scribe-history", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
+  "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone", "map-shapes", "map-shapes-city-rich"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
 for (const [size, viewport] of Object.entries(sizes)) {
@@ -24,6 +25,17 @@ for (const [size, viewport] of Object.entries(sizes)) {
         await page.getByRole("button", { name: /^Ivo promised/ }).click();
         await expect(page.getByRole("group", { name: "Who knows it" })).toBeVisible();
         await expectAccessible(page);
+
+        await go(page, "scribe");
+        await page.getByRole("button", { name: /^Written down: Wren/ }).click();
+        await page.getByRole("button", { name: "Undo: Lore: The mill bridge" }).click();
+        await expectAccessible(page);
+
+        await go(page, "scribe-history");
+        await page.getByRole("button", { name: /^The Scribe wasn’t sure/ }).click();
+        await page.getByRole("button", { name: /^Everything the Scribe changed/ }).click();
+        await expectAccessible(page);
+        expect(await page.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth)).toBe(0);
 
         await go(page, "library");
         await page.getByRole("button", { name: /^You see SFW/ }).click();
@@ -154,6 +166,44 @@ test("answering as the one who was asked changes who is played", async ({ page }
   await expect(page.getByRole("button", { name: /^Tam/ })).toHaveAttribute("aria-current", "true");
   await page.getByRole("radio", { name: "Leaves" }).first().check();
   await expect(page.getByText("Does not see what happens meanwhile.").first()).toBeVisible();
+});
+
+test("what the Scribe did is taken back and brought back by keyboard", async ({ page }) => {
+  await go(page, "scribe");
+  await page.getByRole("button", { name: /^Written down: Wren’s apron is off and 3 more/ }).focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("dialog", { name: "Written down just now" });
+  await panel.getByRole("button", { name: "Undo: Lore: The mill bridge" }).focus();
+  await page.keyboard.press("Enter");
+  const again = panel.getByRole("button", { name: "Bring back: Lore: The mill bridge" });
+  await expect(again).toBeFocused();
+  await expect(panel.getByText("Taken back. It is as it was before.")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("Added below your text, only in this story.")).toBeVisible();
+});
+
+test("the Scribe's changes stand by date, fifty at a time, and can be narrowed", async ({ page }) => {
+  await go(page, "scribe-history");
+  await page.getByRole("button", { name: "Everything the Scribe changed 66" }).click();
+  await expect(page.getByRole("region", { name: "Yesterday" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Undo: Lore: The ferry" })).toHaveCount(0);
+  await expect(page.locator("li time")).toHaveCount(50);
+  await page.getByRole("button", { name: "Show more" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("li time")).toHaveCount(66);
+  await expect(page.getByText("That is all of them.")).toBeFocused();
+  await page.getByRole("radio", { name: "Lore" }).check({ force: true });
+  await expect(page.locator("li time")).toHaveCount(23);
+});
+
+test("what the Scribe wasn't sure about can be answered or left, and the keyboard keeps its place", async ({ page }) => {
+  await go(page, "scribe-history");
+  await page.getByRole("button", { name: /^The Scribe wasn’t sure/ }).click();
+  await page.getByRole("article", { name: "Do these say the same thing?" }).getByRole("button", { name: "They are two things" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Nothing was changed/)).toBeFocused();
+  await page.getByRole("button", { name: "Leave them all as they are" }).click();
+  await expect(page.getByText("Nothing is open with the Scribe any more.")).toBeFocused();
 });
 
 test("a face shows only what that person knows", async ({ page }) => {
@@ -301,4 +351,167 @@ test("a hidden piece stays on under an outfit, and out of a saved one", async ({
   await page.getByRole("textbox", { name: "Save what Ivo wears now as" }).fill("Tonight");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Put on Tonight" }) }).last()).toHaveText(/TonightWhite shirt, black waistcoat, long coat, leather gloves\s*Put on/);
+});
+
+test("a line about an AI service unfolds by keyboard, and is asked again", async ({ page }) => {
+  await go(page, "uses");
+  const line = page.getByRole("button", { name: /^RedPill/ });
+  await line.focus();
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Starts again on Monday at 02:00")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: /^Checked 2 minutes ago/ }).click();
+  await expect(page.getByRole("button", { name: /^Checked just now/ })).toBeVisible();
+});
+
+test("the page to try opens on a finished map, and every part of it is one tap away", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  const problems = await open(page, "/?tour");
+  await expect(page.getByRole("heading", { level: 1, name: "Saltmarsh" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Find me" })).toHaveCount(0);
+  await expectAccessible(page);
+  for (const [tab, heading] of [["Change it", "Change the map"], ["Buildings", "Tidewater School"], ["Together", "The Last Room at the Lantern"]] as const) {
+    await page.getByRole("link", { name: tab }).click();
+    await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+    await expectAccessible(page);
+  }
+  await page.getByRole("combobox", { name: "Which part" }).selectOption("Being invited");
+  await expect(page.getByRole("button", { name: "Ask to join" })).toBeVisible();
+  await expectAccessible(page);
+  expect(problems).toEqual([]);
+});
+
+test("a place opens by keyboard, and the list says the same as the map", async ({ page }) => {
+  await go(page, "map-drawn");
+  const place = page.getByRole("button", { name: /^The Lantern\b.*with a map of its own/ });
+  await place.focus();
+  await page.keyboard.press("Enter");
+  await expect(place).toHaveAttribute("aria-expanded", "true");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Settings of the map" }).click();
+  await page.getByRole("radio", { name: "List" }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listitem").filter({ hasText: "The Lantern" }).first()).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("only what is picked moves with the arrow keys, and Undo puts it back", async ({ page }) => {
+  await go(page, "map-change");
+  const place = page.locator("[data-mark=lantern]");
+  const left = () => place.evaluate((mark: HTMLElement) => Number.parseFloat(mark.style.left) - Number.parseFloat((mark.parentElement!.querySelector("[data-mark=harbour]") as HTMLElement).style.left));
+  const before = await left();
+  await place.focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await left()).toBeCloseTo(before);
+  await page.keyboard.press("Enter");
+  await expect(place).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(left).toBeGreaterThan(before + 5);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(left).toBeCloseTo(before);
+});
+
+test("a stroke of the brush puts things down, and Undo takes all of them away", async ({ page }) => {
+  await go(page, "map-paint");
+  const things = page.locator(".thing");
+  const before = await things.count();
+  const map = (await page.locator(".view").boundingBox())!;
+  await page.mouse.move(map.x + 80, map.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(map.x + 260, map.y + 240, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(() => things.count()).toBeGreaterThan(before + 1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(things).toHaveCount(before);
+  await page.getByRole("button", { name: /^Paints / }).click();
+  await expectAccessible(page);
+});
+
+test("a draft of the map is only kept when somebody says so", async ({ page }) => {
+  await go(page, "map-change");
+  const things = page.locator(".thing");
+  const before = await things.count();
+  for (const answer of ["Undo", "Keep"]) {
+    await page.getByRole("button", { name: "Say what to change" }).click();
+    await page.getByRole("textbox", { name: "Say what to change" }).fill("Put a wood around the chapel");
+    await page.keyboard.press("Enter");
+    const draft = page.getByRole("region", { name: "What Keeper would change" });
+    await expect(draft).toBeVisible();
+    await expectAccessible(page);
+    await draft.getByRole("button", { name: answer }).click();
+    await expect(draft).toBeHidden();
+    if (answer === "Undo") await expect(things).toHaveCount(before);
+    else expect(await things.count()).toBeGreaterThan(before);
+  }
+});
+
+test("going somewhere is written in the message, and can be called off", async ({ page }) => {
+  await go(page, "moving");
+  const message = page.getByRole("textbox").first();
+  await page.getByRole("button", { name: /Lantern/ }).first().click();
+  const here = page.getByRole("dialog", { name: "Here" });
+  await expect(here).toBeVisible();
+  await expectAccessible(page);
+  await here.getByRole("button", { name: /harbour/i }).first().click();
+  await expect(here).toBeHidden();
+  await expect(message).not.toHaveValue("");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Stay here" }).click();
+  await expect(message).toHaveValue("");
+});
+
+test("joining a story waits until every question is answered", async ({ page }) => {
+  await go(page, "join");
+  const join = page.getByRole("button", { name: /^(Ask to join|Join)/ });
+  await expect(join).toBeDisabled();
+  const who = page.getByRole("radiogroup", { name: "Who do you play?" }).getByRole("radio").first();
+  await who.focus();
+  await page.keyboard.press("Space");
+  await expect(join).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Harbour Large may read what I write here" }).check();
+  await expect(join).toBeDisabled();
+  await page.getByRole("checkbox", { name: /^I am 18 or older/ }).check();
+  await expect(join).toBeDisabled();
+  await page.getByRole("textbox", { name: "What the others call you" }).fill("Sam");
+  await expect(join).toBeEnabled();
+});
+
+test("a scene you were not in stays covered until you open it", async ({ page }) => {
+  await go(page, "together-covered");
+  const secret = page.getByText("You will tell Mara that the door was");
+  await expect(secret).toHaveCount(0);
+  await page.getByRole("button", { name: /^(Open|Uncover|Read)/ }).first().click();
+  await expect(secret.first()).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("whoever stays is told that something happened elsewhere, in one line", async ({ page }) => {
+  await go(page, "together-apart");
+  await expect(page.getByText("You went along to the harbour.")).toBeVisible();
+  await page.getByRole("button", { name: "Stay here" }).click();
+  await expect(page.getByText("Tam leaves.")).toBeVisible();
+  const later = page.getByRole("button", { name: /^(Later|Next)/ }).first();
+  await expect(later).toBeEnabled();
+  await later.click();
+  await expect(page.getByText("Elsewhere, 3 messages")).toBeVisible();
+  await expect(page.getByText("This rope was cut")).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Read it anyway" }).click();
+  await expect(page.getByText("This rope was cut")).toBeVisible();
+});
+
+test("the tag says that everyone comes along, until somebody is taken off it", async ({ page }) => {
+  await go(page, "moving");
+  await page.getByRole("button", { name: /Lantern/ }).first().click();
+  await page.getByRole("dialog", { name: "Here" }).getByRole("button", { name: /harbour/i }).first().click();
+  const tag = page.getByRole("status").filter({ hasText: "Going to the harbour" });
+  await expect(tag).toHaveText(/with everyone$/);
+  await page.getByRole("button", { name: "Tam comes along" }).click();
+  await expect(tag).toContainText("with Wren");
+  await expect(tag).toContainText("won’t read this");
+  await expectAccessible(page);
 });

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { AdminPasskeyInfo } from "../../protocol/AdminPasskeyInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { toast } from "../../ui/toasts.svelte";
@@ -48,8 +49,7 @@
   }
 </script>
 
-<section aria-labelledby="passkeys">
-  <h2 id="passkeys">Your passkeys</h2>
+<Panel title="Your passkeys" icon="key">
   <p>
     A passkey signs you in with your fingerprint, face or PIN, in place of your password and a code.
     Those keep working too.
@@ -81,7 +81,7 @@
       <p>This browser is too old for passkeys, or the page is not opened over https.</p>
     {/if}
   </div>
-</section>
+</Panel>
 
 <Dialog
   title="Remove this passkey?"
@@ -97,10 +97,3 @@
     <Button look="danger" onclick={removeIt}>Remove</Button>
   {/snippet}
 </Dialog>
-
-<style>
-  section {
-    display: grid;
-    gap: 14px;
-  }
-</style>

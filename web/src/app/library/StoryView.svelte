@@ -88,6 +88,7 @@
 <style>
   section {
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
     /* A big lorebook has a thousand of these. */
     content-visibility: auto;
     contain-intrinsic-size: auto 60px;
@@ -161,6 +162,6 @@
   img {
     max-width: min(100%, 320px);
     max-height: 320px;
-    border-radius: 6px;
+    border-radius: var(--r);
   }
 </style>

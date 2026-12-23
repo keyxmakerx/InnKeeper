@@ -95,7 +95,6 @@ export class Assistant {
             branch: [],
             characters: [...people],
             books: [],
-            fits: [],
             turn_seed: 0,
           });
     } catch (error) {

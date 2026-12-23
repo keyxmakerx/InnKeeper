@@ -42,6 +42,14 @@ test("a door leaves a gap in both rooms that touch", () => {
   for (const room of rooms) expect(walls(room)).toHaveLength(5);
 });
 
+test("a room has only the doors in its own walls, and never hundreds", () => {
+  const box = (x: number): [number, number][][] => [[[x, 1000], [x + 500, 1000], [x + 500, 1500], [x, 1500]]];
+  const door = { thing: "door", form: "", colour: "", size: 100, turn: 0, floor: zero } as const;
+  const doors = Array.from({ length: 500 }, (_, n) => ({ ...door, id: `d${n}`, at: [1000, 1000 + n] as [number, number] }));
+  const { rooms } = drawnFrom({ ...empty, shapes: [1000, 1500, 3000].map((x) => ({ ...shape, id: `${x}`, ground: "room", edges: box(x) })), things: [{ ...door, id: "d", at: [1500, 1250] }, ...doors] }, [], []);
+  expect(rooms.map((room) => room.doors!.length)).toEqual([60, 1, 0]);
+});
+
 test("somebody walks along the way that is drawn", () => {
   const { ways, moved } = drawnFrom({ ...empty, spots: [{ place: "piece:inn", at: [1000, 1000], floor: zero }, { place: "piece:mill", at: [2000, 2000], floor: zero }], ways: [{ from: "piece:inn", to: "piece:mill", points: [[1000, 1000], [2000, 1000], [2000, 2000]] }] }, known, []);
   const spots = new Map(Object.entries(moved));
@@ -76,4 +84,24 @@ test("what is picked keeps its kind", () => {
   expect(itemOf(ground, "m")).toEqual({ marker: "m" });
   expect(itemOf(ground, "gone")).toBeUndefined();
   expect(idOf({ marker: "m" })).toBe("m");
+});
+
+test("one tree of a wood is picked by where it stands, because its number changes", () => {
+  const laid = [[10, 10, 0, 100, 0], [20, 30, 0, 100, 0]] satisfies Ground["sown"][number]["laid"];
+  const wood = { id: "a:b", mix: [], laid, floor: zero, belongs: null };
+  const ground: Ground = { ...empty, sown: [wood] };
+  const second = itemOf(ground, "a:b:1");
+  expect(second).toEqual({ laid: { sown: "a:b", at: [20, 30] } });
+  expect(idOf(second, ground.sown)).toBe("a:b:1");
+  expect(idOf(second, [{ ...wood, laid: laid.slice(1) }])).toBe("a:b:0");
+  expect(idOf(second, [])).toBeUndefined();
+  expect(itemOf(ground, "a:b:2")).toBeUndefined();
+});
+
+test("a thing whose form nobody knows shows as the usual one of its kind", () => {
+  const thing = (thing: Ground["things"][number]["thing"], form: string) => ({ id: form, thing, form, colour: "", at: [1, 1], size: 100, turn: 0, floor: zero, belongs: null }) as Ground["things"][number];
+  const things = [thing("seat", "ottoman"), thing("vehicle", ""), thing("vehicle", "bus"), thing("landmark", "constructor")];
+  const forms = (from: string) => drawnFrom({ ...empty, theme: { ...empty.theme, from }, things }, [], []).scenery.map(({ form }) => form);
+  expect(forms("plain")).toEqual(["bench", "cart", "bus", "fountain"]);
+  expect(forms("city")).toEqual(["bench", "car", "bus", "fountain"]);
 });

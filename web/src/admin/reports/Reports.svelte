@@ -11,6 +11,7 @@
   import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
@@ -246,8 +247,7 @@
     <p><Button icon="retry" onclick={load}>Try again</Button></p>
   {/if}
   {#if library}
-    <section aria-labelledby="shares">
-      <h2 id="shares">Private shares</h2>
+    <Panel title="Private shares" icon="share">
       {#if shares.length}
         <Rows label="Reported shares" items={senders}>
           {#snippet row({ all })}
@@ -260,10 +260,9 @@
           it reports it.
         </p>
       {/if}
-    </section>
+    </Panel>
 
-    <section aria-labelledby="together">
-      <h2 id="together">Stories played together</h2>
+    <Panel title="Stories played together" icon="people">
       {#if together.length}
         <Rows label="Reported messages" items={together.map((one) => ({ id: one.report, one }))}>
           {#snippet row({ one })}
@@ -282,10 +281,9 @@
           reports a message. Then you see that message and nothing else.
         </p>
       {/if}
-    </section>
+    </Panel>
 
-    <section aria-labelledby="items">
-      <h2 id="items">In the library</h2>
+    <Panel title="In the library" icon="library">
       {#if library.reported.length}
         <Rows
           label="Reported items"
@@ -304,11 +302,10 @@
       {:else}
         <p class="quiet">Nothing reported.</p>
       {/if}
-    </section>
+    </Panel>
 
     {#if library.withdrawn.length}
-      <section aria-labelledby="withdrawn">
-        <h2 id="withdrawn">Taken back by their creators</h2>
+      <Panel title="Taken back by their creators" icon="undo">
         <p class="quiet">
           These had a report, or a level that you changed. The text is gone. This line stays for 90
           days, in case the same thing comes back.
@@ -325,17 +322,16 @@
             <span class="when">{day(one.day)}</span>
           {/snippet}
         </Rows>
-      </section>
+      </Panel>
     {/if}
 
-    <section aria-labelledby="level">
-      <h2 id="level">What the library accepts</h2>
+    <Panel title="What the library accepts" icon="eye">
       <p class="quiet">
         This counts for new and changed items. What is already there stays. Stories that nobody
         publishes are not affected.
       </p>
       <OptionCards label="Highest level" options={levels} bind:value={level} onchange={setLevel} />
-    </section>
+    </Panel>
   {:else if !loading.problem}
     <p>Opening…</p>
   {/if}
@@ -417,7 +413,6 @@
 {/if}
 
 <style>
-  section,
   .top,
   form {
     display: grid;

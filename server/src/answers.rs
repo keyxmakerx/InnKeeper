@@ -32,6 +32,8 @@ use crate::{
 
 /// A reader who takes nothing for this long loses the rest.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// And one who is slow loses the rest after so many times [`PATIENCE`].
+const MOST_ROUNDS: u32 = 5;
 /// Copied out one at a time, so that what waits on the way to a slow reader does not
 /// keep all of it in memory.
 const PIECE: usize = 64 << 10;
@@ -59,6 +61,12 @@ impl Answers {
     pub async fn place(&self) -> Result<Answer, ApiError> {
         Ok(Answer(self.uploads.answer(self.user).await?))
     }
+
+    /// The same for a page of records. These have places of their own, because nobody
+    /// can go on with their story without them.
+    pub async fn page(&self) -> Result<Answer, ApiError> {
+        Ok(Answer(self.uploads.page(self.user).await?))
+    }
 }
 
 /// A place for one answer.
@@ -66,13 +74,19 @@ pub struct Answer(Place);
 
 impl Answer {
     pub fn bytes(self, mime: &'static str, data: Vec<u8>) -> Response {
-        let left = Arc::new(Mutex::new(Some(Left {
-            data,
-            taken: 0,
-            _place: self.0,
-        })));
-        tokio::spawn(let_go(Arc::downgrade(&left)));
-        let mut response = Response::new(Body::new(Slowly(left)));
+        let body = if data.len() <= PIECE {
+            // Most are so small that the place can be given back at once.
+            Body::from(data)
+        } else {
+            let left = Arc::new(Mutex::new(Some(Left {
+                data,
+                taken: 0,
+                _place: self.0,
+            })));
+            tokio::spawn(let_go(Arc::downgrade(&left)));
+            Body::new(Slowly(left))
+        };
+        let mut response = Response::new(body);
         let mime = HeaderValue::from_static(mime);
         response.headers_mut().insert(header::CONTENT_TYPE, mime);
         response
@@ -123,21 +137,55 @@ impl HttpBody for Slowly {
     }
 }
 
-/// Takes the rest away from a reader who has stopped. The connection cannot do it
-/// itself, because nothing asks it for more while the reader takes nothing.
+/// Takes the rest away from a reader who has stopped or takes too long. The connection
+/// cannot do it itself, because nothing asks it for more while the reader takes nothing.
 async fn let_go(left: Weak<Shared>) {
     let mut before = None;
-    loop {
+    for round in 1.. {
         sleep(PATIENCE).await;
         let Some(left) = left.upgrade() else {
             return;
         };
         let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
         let now = left.as_ref().map(|left| left.taken);
-        if now.is_none() || now == before {
+        if now.is_none() || now == before || round == MOST_ROUNDS {
             *left = None;
             return;
         }
         before = now;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use http_body_util::BodyExt;
+
+    use super::*;
+
+    async fn answer(uploads: &Uploads, size: usize) -> Response {
+        let place = uploads.answer(uuid::Uuid::nil()).await.unwrap();
+        Answer(place).bytes("application/octet-stream", vec![7; size])
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_reader_has_five_minutes() {
+        let mut answer = answer(&Uploads::default(), 100 * PIECE).await;
+        for _ in 0..29 {
+            sleep(Duration::from_secs(10)).await;
+            assert!(answer.body_mut().frame().await.unwrap().is_ok());
+        }
+        sleep(Duration::from_secs(11)).await;
+        assert!(answer.body_mut().frame().await.unwrap().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_small_answer_gives_its_place_back_at_once() {
+        let uploads = Uploads::default();
+        let mut answers = Vec::new();
+        for _ in 0..40 {
+            answers.push(answer(&uploads, PIECE).await);
+        }
+        let whole = answers.pop().unwrap().into_body().collect().await.unwrap();
+        assert_eq!(whole.to_bytes().len(), PIECE);
     }
 }

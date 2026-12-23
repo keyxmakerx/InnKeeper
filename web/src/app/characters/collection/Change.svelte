@@ -17,7 +17,8 @@
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
-  import type { Inside } from "../../shell/screens";
+  import NewStory from "../../chat/NewStory.svelte";
+  import { type Inside, screens } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -58,7 +59,7 @@
   onDestroy(() => {
     assistant.close();
     models.close();
-    page.close();
+    void page.leave();
     shelf.close();
     pictures.close();
   });
@@ -160,6 +161,13 @@
 
   function setBooks(books: string[]) {
     if (person?.voice) page.editPiece(id, `${id}/books`, { voice: { ...person.voice, books } });
+  }
+
+  let beginning = $state(false);
+  /** What was just typed goes along too. */
+  async function begin() {
+    await page.flush();
+    beginning = true;
   }
 
   // Pictures
@@ -274,6 +282,9 @@
     <div class="top">
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
+      {#if screens.write && person?.voice && !persona}
+        <Button icon="play" onclick={begin}>Begin a story</Button>
+      {/if}
     </div>
     <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
@@ -341,6 +352,9 @@
     </Paint>
   {/if}
   <AskAi {assistant} {page} />
+  {#if beginning && person}
+    <NewStory {data} having={[person]} onclose={() => (beginning = false)} />
+  {/if}
   {#if bringing}
     <FromCollection
       {data}
@@ -425,10 +439,9 @@
   }
   /* As one that is unfolded in a list. */
   .sheet {
-    border-top: 4px solid var(--voice);
-    border-radius: var(--r);
-    background: var(--panel);
-    box-shadow: 0 2px 14px #0003;
+    border-radius: var(--r-big);
+    background: linear-gradient(color-mix(in srgb, var(--voice) 17%, var(--panel)), var(--panel) 170px);
+    box-shadow: var(--low);
   }
   @media (max-width: 640px) {
     .sheet {
@@ -459,6 +472,7 @@
     gap: 10px;
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     overflow-wrap: anywhere;
   }
 </style>

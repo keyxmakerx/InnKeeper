@@ -201,8 +201,12 @@ test("other devices are listed and can be signed out", async ({ browser }) => {
   const { email } = await join(page);
   const others = [await browser.newPage(), await browser.newPage(), await browser.newPage()];
   for (const other of others) {
+    // The security page asks for the names once as it opens, and next after 20
+    // seconds. So each device has to have sent its own before that.
+    const named = other.waitForResponse("**/api/records/batch");
     await signIn(other, email);
     await inside(other);
+    expect((await named).ok()).toBe(true);
   }
   await openSecurity(page);
   await press(page, "Where you are signed in");
