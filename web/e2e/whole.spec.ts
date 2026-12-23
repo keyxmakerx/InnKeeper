@@ -124,12 +124,14 @@ const filesIn = (folder: string): string[] =>
   });
 
 /** The words as they stand in a file: plain, or somewhere inside of Base64, which looks
-    different at each of three places. */
+    different at each of three places. A letter of it holds six bits, and only those count
+    that the words decide alone. For seven letters these are eight at least, so chance does
+    not spell them. */
 const codings = (words: string): Buffer[] => {
+  const { length } = Buffer.from(words);
   const inside = [0, 1, 2].flatMap((at) => {
-    const text = Buffer.concat([Buffer.alloc(at), Buffer.from(words)]);
-    const whole = text.subarray(0, text.length - (text.length % 3));
-    const code = whole.toString("base64").slice(at && 4);
+    const whole = Buffer.concat([Buffer.alloc(at), Buffer.from(words)]).toString("base64");
+    const code = whole.slice(Math.ceil((at * 8) / 6), Math.floor(((at + length) * 8) / 6));
     return [code, code.replaceAll("+", "-").replaceAll("/", "_")];
   });
   return [Buffer.from(words), Buffer.from(words, "utf16le"), ...inside.map((code) => Buffer.from(code))];
@@ -143,6 +145,7 @@ const found = (bytes: Buffer, all = privately): string | undefined =>
 
 test("the search for private words finds them", () => {
   for (const words of PRIVATE) {
+    expect(Math.min(...codings(words).map(({ length }) => length))).toBeGreaterThanOrEqual(7);
     for (const before of ["", "a", "ab", "abc"]) {
       const text = Buffer.from(`${before}${words}. And so on.`);
       expect(found(text)).toBeDefined();
