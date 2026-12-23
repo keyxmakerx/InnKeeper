@@ -73,7 +73,12 @@ pub fn picture_of_the_moment(
     story: &Story,
     intimate: bool,
 ) -> Result<PictureQuestion, PictureError> {
-    let story = &*crate::story::as_seen(story, crate::story::Audience::Narrator);
+    let mut ledger = Ledger::new(story.roleplay.ledger.clone());
+    ledger.set_chat(0, story.branch.iter().map(Into::into).collect());
+    let narrator = crate::story::Audience::Narrator;
+    let left_out = crate::story::left_out(&story.roleplay, &story.branch, narrator);
+    let ledger = ledger.of_group(&left_out).unwrap_or(ledger);
+    let story = &*crate::story::as_seen(story, narrator);
     let saved = &story.roleplay;
     let people: Vec<&Piece> = story
         .characters
@@ -109,8 +114,6 @@ pub fn picture_of_the_moment(
         return Err(PictureError::NothingToShow);
     }
 
-    let mut ledger = Ledger::new(saved.ledger.clone());
-    ledger.set_chat(0, story.branch.iter().map(Into::into).collect());
     let about: Vec<String> = people
         .iter()
         .filter(|piece| !piece.spoiler)

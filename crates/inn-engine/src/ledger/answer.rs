@@ -13,12 +13,13 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::Ledger;
+use super::form::{Form, without_secret};
 use super::page::{Key, Known, LedgerReader, Secrets, learns};
 use super::request::Pending;
+use super::{Ledger, LedgerPerson};
 use crate::lenient::{as_bool, as_number, as_text, split_commas};
 use crate::memory::json;
-use crate::memory::text::{one_line, words};
+use crate::memory::text::{Haystack, one_line, short_name, words};
 use crate::private_debug;
 
 /// Far more than a sensible answer holds.
@@ -34,7 +35,7 @@ const MOST_NOTED: usize = LEDGER_LIMITS.changes as usize / 2;
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../engine/types/")]
 pub enum LedgerError {
-    /// No list of changes in it. A refusal looks like this too.
+    /// No form in it. A refusal looks like this too.
     NotUsable,
     /// Every message it is about was edited or left the branch, or no request is
     /// out.
@@ -67,7 +68,12 @@ impl Ledger {
     /// message that was read, also those in which nothing changed. Store them all.
     pub fn answer(&mut self, answer: &str) -> Result<Vec<Noted>, LedgerError> {
         let pending = self.waiting.take().ok_or(LedgerError::Outdated)?;
-        let items = items(answer).ok_or(LedgerError::NotUsable)?;
+        let mut forms = forms(answer, &pending);
+        // Some models say what changed all the same.
+        let items = match forms.is_empty() {
+            true => items(answer).ok_or(LedgerError::NotUsable)?,
+            false => more(&forms, &pending),
+        };
         let places: HashMap<Uuid, usize> = self
             .messages
             .iter()
@@ -90,7 +96,8 @@ impl Ledger {
         let first = sent.iter().flatten().min().copied();
         let first = first.ok_or(LedgerError::Outdated)?;
 
-        let mut found: Vec<(usize, LedgerChange)> = Vec::new();
+        let counts: Vec<usize> = sent.iter().flatten().copied().collect();
+        let mut found = self.compare(&mut forms, &pending, &counts);
         for item in items.iter().take(MOST_ITEMS) {
             let number = item.get("message").and_then(as_number);
             let number = number.map_or(sent.len(), |number| number as usize);
@@ -163,7 +170,7 @@ impl Ledger {
                         if words(name.expose()).split(' ').count() > LONGEST_LINE_NAME {
                             return None;
                         }
-                        if is_over(change.now.as_ref()) {
+                        if is_over(name.expose(), change.now.as_ref()) {
                             change.now = None;
                         }
                     }
@@ -225,7 +232,7 @@ impl Ledger {
 
 impl Ledger {
     /// Whether the user ever wrote this line or keeps it in some way.
-    fn is_users(&self, whose: Uuid, key: &Key) -> bool {
+    pub(super) fn is_users(&self, whose: Uuid, key: &Key) -> bool {
         let noted = self.messages.iter().flat_map(|one| &one.notes.changes);
         let by_hand = noted.filter(|change| change.by_hand);
         let mut theirs = by_hand.chain(&self.settings.starts);
@@ -256,12 +263,21 @@ impl Ledger {
 }
 
 /// Whether it says that something such as a wound is no more.
-fn is_over(now: Option<&LedgerValue>) -> bool {
-    matches!(now, Some(LedgerValue::Words(now)) if says_over(now.expose()))
+fn is_over(name: &str, now: Option<&LedgerValue>) -> bool {
+    let Some(LedgerValue::Words(now)) = now else {
+        return false;
+    };
+    // A broken arm still is one, and a broken curse is none.
+    let is_magic = ["curse", "spell"]
+        .iter()
+        .any(|one| words(name).contains(one));
+    says_over(now.expose()) || is_magic && words(now.expose()) == "broken"
 }
 
 fn says_over(now: &str) -> bool {
-    const OVER: [&str; 5] = [
+    const OVER: [&str; 7] = [
+        "gone",
+        "lifted",
         "healed",
         "fully healed",
         "recovered",
@@ -400,10 +416,6 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         let ends = ["", "none", "null", "ended", "nothing"];
         !ends.contains(&words(now).as_str())
     });
-    let is_copied = |text: &String| pending.copied.contains(&words(text).as_str());
-    if piece.iter().chain(&now).any(is_copied) {
-        return None;
-    }
     let most = LEDGER_LIMITS.value as usize;
     let is_clothing = matches!(words(&name).as_str(), "clothing" | "clothes" | "wearing");
     let now = match (&piece, now) {
@@ -457,7 +469,7 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
 }
 
 /// The name of a line or a piece, if it fits.
-fn name_of(text: &str) -> Option<Private<String>> {
+pub(super) fn name_of(text: &str) -> Option<Private<String>> {
     let text = one_line(text, usize::MAX);
     let most = LEDGER_LIMITS.name as usize;
     is_line(&text, 1, most).then(|| Private::new(text))
@@ -477,6 +489,70 @@ fn who(named: &str, pending: &Pending) -> Option<Uuid> {
         let mut names = std::iter::once(&person.name).chain(&person.other_names);
         names.any(|name| words(name) == named)
     });
+    if let Some(person) = people.next() {
+        return people.next().is_none().then_some(person.id);
+    }
+    let short = |person: &&LedgerPerson| short_name(&person.name).as_ref() == Some(&named);
+    let mut people = pending.people.iter().filter(short);
     let person = people.next()?;
     people.next().is_none().then_some(person.id)
+}
+
+/// Whether a message speaks of them, also by their first name.
+pub(super) fn is_named(person: &LedgerPerson, text: &str) -> bool {
+    let text = Haystack::new(text);
+    let mut names = std::iter::once(&person.name).chain(&person.other_names);
+    names.any(|name| text.has(name) || short_name(name).is_some_and(|name| text.has(&name)))
+}
+
+/// The forms in the best JSON of the answer: the one about the most people.
+fn forms(answer: &str, pending: &Pending) -> Vec<Form> {
+    const FIELDS: [&str; 6] = ["doing", "heading", "wears", "carries", "hidden", "hurt"];
+    if answer.len() > LONGEST_ANSWER {
+        return Vec::new();
+    }
+    let all = json::find(answer).into_iter().map(|found| {
+        let Value::Object(root) = found.value else {
+            return Vec::new();
+        };
+        let mut forms: Vec<Form> = Vec::new();
+        for (name, form) in root {
+            // Where it broke off, a list can end too early.
+            if found.broke_in.as_ref() == Some(&name) {
+                continue;
+            }
+            if let (Some(whose), Value::Object(fields)) = (who(&name, pending), form)
+                && FIELDS.iter().any(|field| fields.contains_key(*field))
+                && forms.iter().all(|other| other.whose != whose)
+            {
+                forms.push(Form { whose, fields });
+            }
+        }
+        forms
+    });
+    all.max_by_key(Vec::len).unwrap_or_default()
+}
+
+/// The other lines of the forms, in the shape of an entry in a list of changes.
+fn more(forms: &[Form], pending: &Pending) -> Vec<Map<String, Value>> {
+    let all = forms.iter().filter_map(|form| {
+        let own = pending.people.iter().zip(&pending.names);
+        let mut own = own.filter(|(person, _)| person.id == form.whose);
+        let name = own.next()?.1;
+        Some(form.more()?.into_iter().map(move |(line, now)| {
+            let entry = [("who", name.as_str().into()), ("line", line.into())];
+            let (now, secret) = match now {
+                Value::String(now) => {
+                    let (now, secret) = without_secret(&now);
+                    (now.into(), secret)
+                }
+                now => (now, false),
+            };
+            let entry = entry
+                .into_iter()
+                .chain([("now", now), ("secret", secret.into())]);
+            entry.map(|(key, value)| (key.to_owned(), value)).collect()
+        }))
+    });
+    all.flatten().collect()
 }

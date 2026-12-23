@@ -832,6 +832,29 @@ export const asGroup = (
   group: string | null,
 ) => answer<GroupView | null>(() => core.asGroup(json(roleplay), json(branch), json(group)));
 
+/**
+ * The ids of the messages that a voice is told nothing of now, because only other groups
+ * heard them. `roleplay` is what `asGroup` gives, and `branch` the whole one. For the
+ * Ledger's `tell` and what memory gives a prompt.
+ */
+export const leftOut = (
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  voice: Audience,
+) => answer<string[]>(() => core.leftOut(json(roleplay), json(branch), json(voice)));
+
+/** The same for each group, for joining old summaries. Empty for a story that is whole. */
+export const leftOutOfEach = (roleplay: SavedRoleplay, branch: readonly SavedMessage[]) =>
+  answer<string[][]>(() => core.leftOutOfEach(json(roleplay), json(branch)));
+
+/**
+ * "Stay here": this person was not there for the message after all. Save what comes back
+ * for each message that was written on the way. Memory has to hear of it too, as the
+ * action `unheard` with the ids of all of them.
+ */
+export const unheard = (message: SavedMessage, who: string) =>
+  answer<SavedMessage>(() => core.unheard(json(message), json(who)));
+
 /** These people leave their group for another place. */
 export const splitGroup = (roleplay: SavedRoleplay, going: readonly string[], id: string) =>
   answer<SavedRoleplay>(() => core.splitGroup(json(roleplay), json(going), json(id)));
