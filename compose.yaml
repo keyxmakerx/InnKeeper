@@ -1,11 +1,11 @@
-# InnKeeper. Paste this file into Portainer, Dockge or a similar program as it
+# InnKeeper. Paste this file into Arcane, Portainer or a similar program as it
 # is, or keep it in a folder and run "docker compose up -d" there.
 # https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md
 #
 # After the start, open the address your reverse proxy has for port 8080. The
-# setup begins there. Every line below works as it stands. To change one, write
-# your value in place of ${...}, or give the name in the program's list of
-# "environment variables" (or in a file named .env beside this one).
+# setup begins there. Nothing below has to be changed. A setting is a line such as
+# INNKEEPER_PORT=8090 in the project's file named .env, or in the program's list of
+# "environment variables".
 
 services:
   innkeeper:
@@ -18,9 +18,9 @@ services:
       INNKEEPER_SETUP_CODE: ${INNKEEPER_SETUP_CODE:-}
       # Only allow /admin at this address, such as https://inn-admin.example. It
       # is safer: a flaw in the app then cannot reach your admin session. Then
-      # /admin answers only at port 8081, so take the # away there too, and give
-      # the app's own address in INNKEEPER_ORIGIN. If you have only one address,
-      # let your proxy refuse everything under /admin that comes from outside.
+      # /admin answers only at port 8081 of the container, see INNKEEPER_ADMIN_PORT
+      # below. Give the app's own address in INNKEEPER_ORIGIN too. If you have only
+      # one address, let your proxy refuse everything under /admin from outside.
       INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-}
       # The app's address, such as https://inn.example. If it is empty, it is the
       # address where you do the setup.
@@ -38,16 +38,18 @@ services:
       INNKEEPER_EXTRA_AI_ORIGINS: ${INNKEEPER_EXTRA_AI_ORIGINS:-}
     ports:
       # Reachable from this machine only. Point your reverse proxy here. If it
-      # runs on another machine, write this machine's address in your home network
-      # in place of 127.0.0.1, and let your firewall admit only the proxy.
-      - "${INNKEEPER_LISTEN:-127.0.0.1}:8080:8080"
-      # - "${INNKEEPER_LISTEN:-127.0.0.1}:8081:8081" # only /admin
+      # runs on another machine, give this machine's address in your home network as
+      # INNKEEPER_LISTEN, and let your firewall admit only the proxy.
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:${INNKEEPER_PORT:-8080}:8080"
+      # Only /admin, if it has an address of its own. Otherwise nothing answers here,
+      # and Docker picks any free port.
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:${INNKEEPER_ADMIN_PORT:-}:8081"
     volumes:
       - data:/data
       - secret:/secret
-      # The nightly backups. For another disk, write a folder in place of the word
-      # before the colon. It must belong to the user with the number 65532.
-      - backups:/backups
+      # The nightly backups. For another disk, give a folder there as
+      # INNKEEPER_BACKUPS. It must belong to the user with the number 65532.
+      - ${INNKEEPER_BACKUPS:-backups}:/backups
     # Lets the server reach an AI service on this same machine.
     extra_hosts: ["host.docker.internal:host-gateway"]
     read_only: true
@@ -136,7 +138,11 @@ services:
   #     core: 0
 
 networks:
+  # If your proxy runs in a container: the name of its network as INNKEEPER_NETWORK,
+  # and INNKEEPER_NETWORK_EXISTS=true. The proxy then finds this one as "innkeeper".
   default:
+    name: ${INNKEEPER_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${INNKEEPER_NETWORK_EXISTS:-false}
   # The range is outside those that Docker hands out. INNKEEPER_TRUSTED_PROXY must
   # not include it.
   # maple: { ipam: { config: [{ subnet: 10.213.88.0/28 }] } }

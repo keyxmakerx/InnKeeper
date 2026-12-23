@@ -75,17 +75,22 @@ pub async fn log_request(request: Request, next: Next) -> Response {
         .map_or("(page or unknown)", MatchedPath::as_str)
         .to_owned();
     let id = Uuid::new_v4().to_string();
+    // Docker asks every 30 seconds, which would push all else out of sight.
+    let by_docker =
+        route.ends_with("/health") && request.headers().contains_key("x-innkeeper-background");
 
     let mut response = next.run(request).await;
 
-    tracing::info!(
-        method,
-        route,
-        status = response.status().as_u16(),
-        ms = started.elapsed().as_millis() as u64,
-        id,
-        "request"
-    );
+    if !(by_docker && response.status().is_success()) {
+        tracing::info!(
+            method,
+            route,
+            status = response.status().as_u16(),
+            ms = started.elapsed().as_millis() as u64,
+            id,
+            "request"
+        );
+    }
     // Lets a user quote an id to the admin without revealing anything else.
     if let Ok(value) = HeaderValue::from_str(&id) {
         response.headers_mut().insert("x-request-id", value);

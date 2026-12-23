@@ -3,8 +3,9 @@
 For the person who runs the server. You need:
 
 - A Linux machine with Docker and 2 GB of free memory.
-- A program that runs compose files, such as [Portainer](https://docs.portainer.io/start/install-ce)
-  or [Dockge](https://github.com/louislam/dockge). You can also do it all
+- A program that runs compose files, such as [Arcane](https://getarcane.app),
+  [Portainer](https://docs.portainer.io/start/install-ce) or
+  [Dockge](https://github.com/louislam/dockge). You can also do it all
   [with commands](#with-commands).
 - A name such as `inn.example` that leads to your home, and a reverse proxy that
   gives it https. Without https, browsers switch off the encryption InnKeeper
@@ -24,16 +25,19 @@ Below, `inn.example` stands for your own name.
 ## First start
 
 1. Open [compose.yaml](../compose.yaml) and copy all of it.
-2. Paste it into a new stack named `innkeeper`. In Portainer that is Stacks, Add
-   stack, Web editor. In Dockge it is Compose.
-3. Think of a setup code of at least 12 characters, and give it as the
-   environment variable `INNKEEPER_SETUP_CODE`. Portainer has a list for these
-   below the editor, and Dockge a field named `.env`. The code proves that the
-   server is yours. If you leave it out, InnKeeper makes one at every start and
-   shows it in the container's log.
-4. Start the stack.
+2. Paste it into a new project named `innkeeper`. Nothing in it has to be changed.
+   - **Arcane:** Projects, Create Project. Click "My New Project" to change the name,
+     and paste the file in place of the example. Then press Create Project.
+   - **Portainer:** Stacks, Add stack, Web editor.
+   - **Dockge:** Compose.
+3. If your proxy runs in a container, [add two settings](#a-proxy-in-a-container).
+4. Start it. In Arcane, press Up.
 5. [Point your proxy at it](#your-reverse-proxy).
-6. Open `https://inn.example`. It leads you through the rest: the setup code, your
+6. Look for the **setup code** in the log. In Arcane, open Services and press Start
+   beside Logs. The code proves that the server is yours. Every start makes another
+   one until the setup is done. You can also choose your own, of at least 12
+   characters, as the [setting](#settings) `INNKEEPER_SETUP_CODE`.
+7. Open `https://inn.example`. It leads you through the rest: the setup code, your
    admin account, and an authenticator app on your phone.
 
 In `/admin` you then invite people, connect an AI and switch on
@@ -44,8 +48,15 @@ The address where you do the setup becomes the app's address. To move to another
 one later, fill in `INNKEEPER_ORIGIN`, such as `https://inn.example`. Passkeys
 belong to one address and must then be added again.
 
-All other settings are explained in the compose file. Change one in the same list
-as the setup code, and start the stack again.
+### Settings
+
+Nearly everything is set in `/admin`. The few things that Docker has to know are
+settings, one `NAME=value` on each line. The compose file explains them all.
+
+- **Arcane:** in the project under Configuration, press the first sign beside Files
+  and make a file named `.env`. Write the lines there, press Save, then Redeploy.
+- **Portainer:** "Environment variables" below the editor, then Update the stack.
+- **Dockge:** the field named `.env`, then Deploy.
 
 ## Your reverse proxy
 
@@ -84,18 +95,12 @@ location / {
 ### A proxy in a container
 
 A container cannot reach `127.0.0.1` of the machine, so InnKeeper joins the
-proxy's network. Find that network's name, in Portainer under Networks. For one
-named `proxy`, add a line in two places of the compose file. Under `networks:` of
-`innkeeper`, below `default:`
+proxy's network. Find that network's name, in Arcane or Portainer under Networks.
+For one named `proxy`, add two [settings](#settings):
 
-```yaml
-      proxy:
 ```
-
-and under the other `networks:`, near the end, also below `default:`
-
-```yaml
-  proxy: { external: true }
+INNKEEPER_NETWORK=proxy
+INNKEEPER_NETWORK_EXISTS=true
 ```
 
 Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
@@ -104,7 +109,7 @@ Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
 host with your domain name, scheme `http`, forward host `innkeeper` and port
 `8080`. Under SSL, ask for a certificate and switch on "Force SSL".
 
-**Traefik.** Add labels to `innkeeper` in the same way. `websecure` and
+**Traefik.** Add labels to `innkeeper` in the compose file. `websecure` and
 `letsencrypt` stand for the names in your own Traefik settings:
 
 ```yaml
@@ -135,8 +140,8 @@ home. It is easiest to do this before the setup:
 
 1. Fill in both `INNKEEPER_ORIGIN`, such as `https://inn.example`, and
    `INNKEEPER_ADMIN_ORIGIN`, such as `https://inn-admin.example`.
-2. In the compose file, take away the `#` before the line with `8081`. A proxy in a
-   container does not need this.
+2. Give a free port of this machine as `INNKEEPER_ADMIN_PORT`, such as `8081`. A
+   proxy in a container does not need this.
 3. Send all of `inn-admin.example` to port 8081, in the same way as the first name
    to 8080. For Traefik, that is a second router and a second service.
 
@@ -187,7 +192,7 @@ it. Until you name the proxy, that second limit is off. Fill in
 | Your proxy | Value |
 |---|---|
 | On the same machine | `172.16.0.0/12` |
-| In a container | The range of the proxy's network. Portainer shows it under Networks as "IPV4 IPAM Subnet" |
+| In a container | The range of the proxy's network. Arcane and Portainer show it under Networks as the subnet |
 | On another machine | That machine's address, such as `192.168.1.5` |
 
 Then start InnKeeper again. Name no more than this: whatever is in that range
@@ -230,8 +235,14 @@ runs on the machine, it must let Docker in:
 answer, which can then take minutes. Switch the thinking off in the program that
 runs the model, if it has a setting for it.
 
-**An AI program in a container** joins a network with InnKeeper, the same way as
-a [proxy in a container](#a-proxy-in-a-container).
+**An AI program in a container** needs a network with InnKeeper. Add InnKeeper's to
+the compose file of that program, under `networks:` of its service and at the end. It
+is named `innkeeper_default`, or as you gave it in `INNKEEPER_NETWORK`:
+
+```yaml
+networks:
+  innkeeper_default: { external: true }
+```
 
 ### Maple
 
@@ -300,7 +311,7 @@ Under Backups in `/admin`:
 2. Switch on nightly backups, and choose how many days to keep them.
 3. Copy them to another machine now and then, because a backup on the same disk is
    lost with it. You can download each one, or let another program copy the volume
-   `backups`. To have them on another disk, change that line in the compose file.
+   `backups`. To have them on another disk, give a folder there as `INNKEEPER_BACKUPS`.
 
 A backup is one file with everything in it, also the server secret that password
 sign-in depends on. What people wrote stays locked in it a second time, with keys
@@ -353,6 +364,8 @@ others in:
 Make a [backup](#back-up) first, because there is no way back to an older version
 without one. Then:
 
+- **Arcane:** open the project, press Redeploy, and switch on "Pull latest images
+  for this redeploy". Arcane also lists it under Updates when there is a new version.
 - **Portainer:** open the stack, choose Editor, Update the stack, and switch on
   "Re-pull image and redeploy".
 - **Dockge:** open the stack and press Update.
@@ -374,8 +387,10 @@ it again.
 | See the log | `docker compose logs innkeeper` |
 | A new way in for an admin who lost the authenticator | `docker compose exec innkeeper innkeeper admin-code` |
 
-In Portainer or Dockge, the last one is `innkeeper admin-code`, with the container's
-console set to run that in place of a shell. The image has no shell.
+The last one in Portainer: open the container's console, and set it to run
+`innkeeper admin-code` in place of a shell. The image has no shell, so Arcane's and
+Dockge's own do not open. There it needs a terminal on the machine:
+`docker exec innkeeper-innkeeper-1 innkeeper admin-code`.
 
 Never add `-v` to `docker compose down`. It deletes everything.
 
@@ -441,6 +456,7 @@ The container's log says what went wrong. It never holds anything people write.
 | The page says that it needs https | You opened it by its number or without a proxy. Use the name your proxy has for it |
 | Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
 | `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
+| It does not start because a port is taken | Give another one as `INNKEEPER_PORT`, such as `8090`, and send your proxy there |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
 | It starts again by itself while many people are busy | It reached its limit of 1.5 GB of memory. Give it more with `INNKEEPER_MEMORY`, such as `3g` |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
