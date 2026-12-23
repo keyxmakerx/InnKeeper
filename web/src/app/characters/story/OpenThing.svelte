@@ -23,6 +23,7 @@
   import UsageField from "../../../ui/UsageField.svelte";
   import { address } from "../../shell/address";
   import type { Assistant } from "./assistant.svelte";
+  import OwnHere from "./OwnHere.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
   import type { Editing } from "../editing.svelte";
@@ -105,6 +106,13 @@
   const refused = $derived(page.refusedFor(id));
   const group = $derived(story?.groups.find((one) => one.id === member?.group)?.name ?? "");
 
+  /** What an id in a text is called. */
+  const names = (one: string) =>
+    page.piece(one)?.name ??
+    inside?.original(one)?.name ??
+    page.kinds.find((kind) => kind.id === one)?.name ??
+    inside?.books.find(({ book }) => book.id === one)?.book.name;
+
   const showsOf = (section: string) => piece.sections.find((one) => one.id === section)?.shows ?? null;
 
   const lengths = $derived(textLengths(piece));
@@ -148,10 +156,7 @@
     <div class="gap"><Notice look="warning" title="Not saved">{whyNot(refused)}</Notice></div>
   {/if}
   {#if inside}
-    <p class="here">
-      {#if inside.isNew(id)}It is new, so your collection has it like this too.
-      {:else}Changes here count only in this story.{/if}
-    </p>
+    <OwnHere page={inside} {id} {names} />
   {:else if stories}
     <div class="gap">
       <Notice>
@@ -197,6 +202,9 @@
     {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} inset />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
+  {#if inside && !inside.isNew(id)}
+    <p class="mut">Who may read a section counts for the whole story, also when you go back in it.</p>
+  {/if}
   {#if piece.sections.length > 1}
     <HowLong length={lengthOf(lengths, "whole")} of="All sections together" />
   {/if}
@@ -415,11 +423,6 @@
 <style>
   .gap {
     margin-bottom: 22px;
-  }
-  .here {
-    margin: 0 0 16px;
-    color: var(--mut);
-    font-size: 14px;
   }
   .lines {
     margin-top: 22px;

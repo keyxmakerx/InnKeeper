@@ -1,5 +1,5 @@
 import { EngineError, newPiece } from "../../../engine";
-import { addOwn, editOwn, stepOf, treeStepOf } from "../../../engine/own";
+import { addOwn, editOwn, printOf, saveOwn, settleChange, stepOf, treeStepOf } from "../../../engine/own";
 import { openMessage } from "../../../engine/saved";
 import type { StoryBook } from "../../../engine/types/StoryBook";
 import type { Book } from "../../../protocol/Book";
@@ -12,10 +12,12 @@ import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { type Here, versionsIn } from "../../chat/sources";
 import { Tree } from "../../chat/tree";
-import type { Data, Item } from "../../data";
+import { ApiError, type Data, type Item } from "../../data";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
 import { emptyBook } from "../records";
+import { isThere } from "../removing";
+import { same } from "./merge";
 import { inVersion, isOriginal, isVersion, whatIsHere } from "./versions";
 
 /**
@@ -50,6 +52,8 @@ export class StoryPage extends Editing {
    * goes on from. The same after Undo, in another tab and on another device, so that
    * two of them never make two versions but ask, as with every other record. */
   private readonly ids = new Map<string, string>();
+  /** Pictures of versions that went, for Undo. The server deletes them with the version. */
+  private readonly kept = new Map<string, { picture: string; bytes: Uint8Array }>();
   /** Versions that only wait for a picture. */
   private readonly empty = new Set<string>();
   /** What each version began as, for when it was begun elsewhere as well. */
@@ -64,7 +68,9 @@ export class StoryPage extends Editing {
     ),
   );
   /** Everybody and all lore as they are at the newest message. */
-  private readonly here = $derived.by((): Here | undefined => {
+  private readonly here = $derived.by(() => this.hereWith(() => true));
+
+  private hereWith(counts: (one: OwnPiece) => boolean): Here | undefined {
     if (!this.story) return undefined;
     const { broken } = this.closedOwn;
     const characters: Piece[] = [];
@@ -79,9 +85,9 @@ export class StoryPage extends Editing {
     for (const [id, { collection, parent, content }] of all) {
       if (collection === "lore" && !broken.has(id)) books.get(parent!)?.pieces.push(content as Piece);
     }
-    const own = this.ofOwn.filter(({ piece }) => !broken.has(piece));
+    const own = this.ofOwn.filter((one) => !broken.has(one.piece) && counts(one));
     return whatIsHere({ saved: this.story, branch: this.branch, characters, books: [...books.values()], own });
-  });
+  }
   private readonly byId = $derived.by(() => {
     const lore = this.here?.books.flatMap(({ pieces }) => pieces) ?? [];
     return new Map([...lore.map((piece) => [piece.id, piece] as const), ...(this.here?.pieces ?? [])]);
@@ -148,6 +154,48 @@ export class StoryPage extends Editing {
   /** Whether changes go into the original, because it was made just now. */
   isNew(id: string): boolean {
     return this.made.has(id);
+  }
+
+  isLore(id: string): boolean {
+    return this.here?.books.some(({ pieces }) => pieces.some((piece) => piece.id === id)) ?? false;
+  }
+
+  /** As it is in the collection or its lorebook. Undefined if it is gone there. */
+  original(id: string): Piece | undefined {
+    const held = this.records.get(id);
+    return held && ["character", "persona", "lore"].includes(held.collection) ? (held.content as Piece) : undefined;
+  }
+
+  /** Whether the original has changed since the story got its version of it. */
+  changedSince(id: string): boolean {
+    const [original, version] = [this.original(id), this.ofOwn.find((one) => one.id === this.holding.get(id))];
+    return !!original && !!version && version.original !== printOf(original);
+  }
+
+  /** All that there are, also those that do not count here or wait for a yes. */
+  get versions(): readonly OwnPiece[] {
+    return this.ofOwn;
+  }
+
+  /** Whether a version is what the story shows. */
+  holds({ id, piece, now }: OwnPiece): boolean {
+    return this.holding.get(piece) === id || ("same_as" in now && !this.byId.has(piece));
+  }
+
+  /** Whether the story as it is now has come past where the version begins. */
+  isOnBranch({ from }: OwnPiece): boolean {
+    return from === null || this.branch.some(({ id }) => id === from);
+  }
+
+  /** What a message says. */
+  textOf(message: string): string | undefined {
+    return this.tree.get(message)?.text;
+  }
+
+  /** What the piece would be here if this change had not been made. */
+  without({ piece, change }: OwnPiece): Piece | undefined {
+    const here = this.hereWith((one) => one.change !== change);
+    return here?.pieces.get(piece) ?? here?.books.flatMap(({ pieces }) => pieces).find(({ id }) => id === piece);
   }
 
   override waiting(id?: string): boolean {
@@ -283,6 +331,87 @@ export class StoryPage extends Editing {
     return this.empty.has(item.id) || super.take(item);
   }
 
+  private versionsAt(id: string): OwnPiece[] {
+    return this.ofOwn.filter((one) => one.piece === id && isVersion(one));
+  }
+
+  /** The original gets what this story says, and the story follows it again. */
+  async alsoOriginal(id: string): Promise<void> {
+    await this.flush();
+    const [before, shown] = [this.original(id)?.picture ?? null, this.piece(id)?.picture ?? null];
+    // A picture belongs to one record, so the original gets one of its own.
+    const picture =
+      shown === before || !shown ? shown : await this.data.savePicture(id, await this.data.loadPicture(shown));
+    // Those of another branch go on there.
+    const goes = this.versionsAt(id).filter((one) => one.state === "holds" && this.isOnBranch(one));
+    await this.keepPictures(goes);
+    const held = this.records.get(id);
+    const [piece, original] = [this.piece(id), this.original(id)];
+    const version = this.ofOwn.find((one) => one.id === this.holding.get(id));
+    if (!held || !piece || !original || !version || !("piece" in version.now)) throw new ApiError("closed");
+    // In this story, a link can lead to another one than it names.
+    const { links } = version.now.piece;
+    const { limits, wishes } = original;
+    const content: Piece = { ...piece, picture, links, limits, wishes };
+    this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes)]);
+    await this.flush();
+  }
+
+  /** The story follows the original again, on every branch. */
+  async backToOriginal(id: string): Promise<void> {
+    await this.flush();
+    const goes = this.versionsAt(id).filter(({ state }) => state !== "undone");
+    await this.keepPictures(goes);
+    this.change(`${id}/own`, withoutThem(goes));
+    await this.flush();
+  }
+
+  private async keepPictures(versions: readonly OwnPiece[]): Promise<void> {
+    for (const { id, now, own_picture } of versions) {
+      const picture = own_picture && "piece" in now && now.piece.picture;
+      if (picture) this.kept.set(id, { picture, bytes: await this.data.loadPicture(picture) });
+    }
+  }
+
+  /** Puts back the pictures of versions that Undo has brought back. */
+  override async flush(): Promise<void> {
+    await super.flush();
+    for (const [version, { picture, bytes }] of [...this.kept]) {
+      if (this.isClosed() || !this.records.has(version)) continue;
+      this.kept.delete(version);
+      try {
+        await this.data.sync();
+        if (!(await isThere(this.data, picture))) await this.data.savePicture(version, bytes, picture);
+      } catch {
+        // With the next change it is tried again.
+        this.kept.set(version, { picture, bytes });
+        this.failed = !this.isClosed();
+      }
+    }
+  }
+
+  /**
+   * Takes what the Scribe suggested or did and was undone, or with `holds` off takes it
+   * back. Not a step of Undo, because it can be answered the other way at any time.
+   */
+  async answer(change: string, holds: boolean): Promise<void> {
+    await this.flush();
+    await this.inTurn(async () => {
+      const { save, remove } = settleChange(await this.ownBefore(), change, holds);
+      const drafts = save.map((one) => ({ id: one.id, collection: "own" as const, parent: this.id, content: saveOwn(one) }));
+      if (drafts.length > 0) await this.data.saveAll(drafts);
+      for (const id of remove) await this.data.remove(id);
+    });
+  }
+
+  /** As the store has it now, because another device may have written some. */
+  private async ownBefore() {
+    const personas = this.story!.personas.map(({ id }) => id);
+    const { own } = versionsIn(await this.data.list<OwnPiece>("own", this.id), []);
+    if (own.some(needsMessages) && !this.messagesRead) await this.readMessages();
+    return { messages: this.tree.messages().map(treeStepOf), own, personas };
+  }
+
   private async makeIds(): Promise<void> {
     const missing = [...this.byId.keys()]
       .map((id) => placeOf(id, this.holding.get(id)))
@@ -331,19 +460,18 @@ export class StoryPage extends Editing {
     });
   }
 
-  /** What the store has now decides, because another device may have written some. */
   protected override async fit(drafts: [string, Held][], refused: Map<string, string>): Promise<string[]> {
     const mine = drafts.filter(([, { collection }]) => collection === "own");
     if (mine.length === 0 || !this.story) return [];
-    const personas = this.story.personas.map(({ id }) => id);
-    const items = await this.data.list<OwnPiece>("own", this.id);
-    const { own } = versionsIn(items, []);
-    if (own.some(needsMessages) && !this.messagesRead) await this.readMessages();
-    const messages = this.tree.messages().map(treeStepOf);
+    const { own, ...before } = await this.ownBefore();
     const gone: string[] = [];
-    for (const [id, held] of mine) {
+    // Those that Undo brings back keep their order.
+    const turn = ([, { content }]: [string, Held]) => (content as OwnPiece).turn;
+    for (const [id, held] of mine.toSorted((one, two) => turn(one) - turn(two))) {
+      // Nothing about it has changed, such as after Undo right away.
+      if (own.some((one) => same(one, held.content))) continue;
       try {
-        const { save, remove } = addOwn({ messages, own, personas }, [held.content as OwnPiece]);
+        const { save, remove } = addOwn({ ...before, own }, [held.content as OwnPiece]);
         const at = drafts.findIndex(([one]) => one === id);
         drafts[at] = [id, { ...held, content: save[0]! }];
         own.splice(0, own.length, ...own.filter((one) => one.id !== id && !remove.includes(one.id)), save[0]!);
@@ -470,6 +598,8 @@ export class StoryPage extends Editing {
     return piece.id;
   }
 }
+
+const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
 
 const placeOf = (piece: string, holding = "") => `${piece} ${holding}`;
 

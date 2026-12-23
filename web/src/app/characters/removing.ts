@@ -106,7 +106,8 @@ async function keepPicture(data: Store, { id, now, piece }: OwnPiece, going: Goi
   await data.savePicture(id, await data.loadPicture(from), copy);
 }
 
-async function isThere(data: Store, picture: string): Promise<boolean> {
+/** Whether the server has this picture. */
+export async function isThere(data: Store, picture: string): Promise<boolean> {
   try {
     await data.loadPicture(picture);
     return true;
