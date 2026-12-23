@@ -65,7 +65,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
