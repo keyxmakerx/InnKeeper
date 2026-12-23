@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import SearchStories from "../search/SearchStories.svelte";
   import type { SavedService } from "../ai/mine.svelte";
   import { listGlobalModels } from "../ai/global";
   import { address } from "./address";
@@ -10,6 +11,7 @@
   let inside: Inside = $props();
   /** After a fresh start, until it is opened again. */
   let locked = $state(false);
+  let searching = $state(false);
   /** Names of the AI services for replies. Missing until they are known. */
   let offered = $state.raw<string[]>();
   let own = $state.raw<string[]>();
@@ -71,13 +73,14 @@
     </Notice>
   {/if}
 
-  {#if Stories}<Stories {...inside} />{/if}
+  {#if Stories}<SearchStories data={inside.data} bind:searching><Stories {...inside} /></SearchStories>{/if}
 
-  {#if screens.bring}
+  <!-- Beside what was found, the rest would look like more of it. -->
+  {#if screens.bring && !searching}
     <div><Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button></div>
   {/if}
 
-  {#if Examples}
+  {#if Examples && !searching}
     <section aria-labelledby="examples">
       <h2 id="examples">Stories to try</h2>
       <p>Open one and it becomes yours to play and change.</p>
