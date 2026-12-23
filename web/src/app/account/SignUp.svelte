@@ -150,6 +150,7 @@
       <TextField
         label="Email"
         type="email"
+        name="email"
         autocomplete="username"
         hint="Whoever runs this server can see it. Other people here cannot."
         error={taken ? "There is already an account with this email." : undefined}

@@ -8,6 +8,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
 import { inTurnFor } from "../chat/one-by-one";
+import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import {
   check,
@@ -92,6 +93,8 @@ export class Draft {
     readonly kind: NewKind | undefined,
     /** As it was when the draft began. */
     readonly start: Content,
+    /** The change counts only in this story, and the original stays. */
+    readonly only: { id: string; name: string } | undefined = undefined,
   ) {
     this.exists = !this.isNew;
   }
@@ -142,10 +145,10 @@ export class Drafts {
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
-  beginFor({ id, collection, content }: Thing): Draft {
+  beginFor({ id, collection, content }: Thing, only?: Draft["only"]): Draft {
     return (
-      this.all.find((one) => one.id === id) ??
-      this.add(new Draft(this.nextRef(), collection, undefined, content))
+      this.all.find((one) => one.id === id && one.only?.id === only?.id) ??
+      this.add(new Draft(this.nextRef(), collection, undefined, content, only))
     );
   }
 
@@ -353,11 +356,15 @@ export class Drafts {
     const saving = this.queue.then(async () => {
       let now: Content | undefined;
       try {
-        now = await this.read(draft);
-        const changed = change(now);
-        const content = draft.marked || draft.borrowed ? mark(changed) : changed;
-        check(draft.collection, content);
-        await this.write(draft, content);
+        const next = (before: Content) => {
+          now = before;
+          const changed = change(before);
+          const content = draft.marked || draft.borrowed ? mark(changed) : changed;
+          check(draft.collection, content);
+          return content;
+        };
+        if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
+        else await this.write(draft, next(await this.read(draft)));
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
         draft.problem = wordsFor(error);
@@ -372,6 +379,19 @@ export class Drafts {
     });
     this.queue = saving;
     return saving;
+  }
+
+  /** Changes somebody or some lore for one story alone, as the page of the story does. */
+  private async changeIn(id: string, piece: string, change: (now: Content) => Content): Promise<void> {
+    const story = new Story(this.data, id);
+    try {
+      await story.open();
+      // Under another id it turned out to be somebody else.
+      if (story.state !== "open" || story.unsure || story.pieceHere(piece)?.id !== piece) throw new NotApplied("gone");
+      await story.changeHere(piece, (now) => change(now) as Piece);
+    } finally {
+      story.close();
+    }
   }
 
   private async read(draft: Draft): Promise<Content> {

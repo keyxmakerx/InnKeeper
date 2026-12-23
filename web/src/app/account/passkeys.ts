@@ -1,4 +1,5 @@
 import type { PasskeyStart } from "../../protocol/PasskeyStart";
+import { isPasskey } from "../../ui/passkeyFields";
 import { passkeyExtensions, readPasskey, type Unlocker } from "../vault";
 import type { PasskeyProof } from "./api";
 
@@ -45,7 +46,7 @@ export async function makePasskey(start: PasskeyStart): Promise<UsedPasskey> {
 }
 
 async function answer(start: PasskeyStart, credential: Credential | null): Promise<UsedPasskey> {
-  if (!(credential instanceof PublicKeyCredential)) throw new DOMException("", "NotAllowedError");
+  if (!isPasskey(credential)) throw new DOMException("", "NotAllowedError");
   const { json, unlocker } = await readPasskey(credential);
   return {
     id: credential.id,

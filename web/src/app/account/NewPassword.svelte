@@ -42,6 +42,7 @@
   <TextField
     {label}
     type="password"
+    name="new-password"
     autocomplete="new-password"
     hint="At least {SHORTEST_PASSWORD} characters. Four or five unrelated words work well."
     required

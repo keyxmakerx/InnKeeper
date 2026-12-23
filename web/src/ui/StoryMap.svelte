@@ -229,7 +229,7 @@
   const box = $derived.by(() => {
     const all: Spot[] = [...spots.values(), ...(picture ? [] : scenery), ...corners(rooms)];
     if (picture) all.push({ x: -span / 2, y: (-span * tall) / 2 }, { x: span / 2, y: (span * tall) / 2 });
-    return reach([{ x: 0, y: 0 }, ...all]);
+    return reach(all.length ? all : [{ x: 0, y: 0 }]);
   });
   // Laid out for looking at it, these stay the same while the map moves.
   const walledIn = (place: string) => here.some((one) => one.place === place);
@@ -454,16 +454,19 @@
     }
     if (peek) {
       scale = 108;
-      return goTo(self?.place);
+      return goTo(self?.place ?? places[0]?.id);
     }
-    const wide = Math.max(0.01, box.right - box.left);
-    const high = Math.max(0.01, (box.bottom - box.top) * (solid ? 0.8 : 1));
+    // A single place is the middle. What lies on one side of it gets as much room on the other.
+    const single = spots.size === 1 && !picture ? [...spots.values()][0] : undefined;
+    const about = single ?? { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    const wide = Math.max(0.01, 2 * Math.max(about.x - box.left, box.right - about.x));
+    const high = Math.max(0.01, 2 * Math.max(about.y - box.top, box.bottom - about.y) * (solid ? 0.8 : 1));
     // In three dimensions the land around each place has a size, and is cut off nowhere.
     const all = solid ? Math.min((width - 32) / (wide + 1.2), (height - 150) / (high + 1)) : Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
     const enough = Math.min(width < 640 ? 96 : 92, Math.max(all, apart()));
     scale = Math.max(Math.min(all, 180), enough);
-    middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    middle = about;
     if (all < enough) {
       // Ground and trees may run out of sight, if that brings every place into it. As little of them as that takes.
       const { left, right, top, bottom } = reach([...spots.values()]);

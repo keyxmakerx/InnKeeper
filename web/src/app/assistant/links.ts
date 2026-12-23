@@ -30,6 +30,30 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
         { icon: "idea", text: "What is missing in this story?" },
         { icon: "flame", text: "Who could cause trouble here?" },
       ];
+    case "map":
+      return [
+        { icon: "place", text: "What can I do with this map?" },
+        { icon: "show", text: "Why are some places missing?" },
+        { icon: "copy", text: "How do I use it in another story?" },
+      ];
+    case "together":
+    case "joined":
+    case "seat":
+      return [
+        { icon: "people", text: "How does playing together work?" },
+        { icon: "show", text: "What do the others see?" },
+        { icon: "info", text: "What happens when we split up?" },
+      ];
+    case "likes":
+      return [
+        { icon: "heart", text: "How do secret wishes work?" },
+        { icon: "show", text: "Who is told my limits?" },
+      ];
+    case "bring":
+      return [
+        { icon: "info", text: "How do I bring in a chat from SillyTavern?" },
+        { icon: "book", text: "What is remembered of an old chat?" },
+      ];
     case "collection":
       return [
         make,
@@ -54,6 +78,8 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
     case "services":
       return [
         { icon: "computer", text: "How do I use an AI on my own computer?" },
+        { icon: "quill", text: "Which AI does what?" },
+        { icon: "info", text: "How do I spend less?" },
         { icon: "show", text: "Who can read what I write?" },
       ];
     case "security":

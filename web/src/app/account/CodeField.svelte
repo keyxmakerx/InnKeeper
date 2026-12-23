@@ -12,6 +12,7 @@
   hint={backup
     ? "Six digits from your authenticator app, or one of your backup codes."
     : "Six digits from your authenticator app."}
+  name="one-time-code"
   autocomplete="one-time-code"
   autocapitalize="none"
   spellcheck="false"

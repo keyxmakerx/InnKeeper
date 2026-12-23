@@ -60,7 +60,7 @@
       draft.borrowed &&
         `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
       draft.careful &&
-        "It had also read text by others, which can hold tricks. So decide about each part by itself.",
+        `${NAME} had read text by others, which can hold tricks. So decide about each part by itself.`,
     ]
       .filter(Boolean)
       .join(" ") || undefined,
@@ -82,7 +82,7 @@
     const open = talk.openStory();
     return open?.id === draft.joined ? undefined : open;
   });
-  const link = $derived(draft.exists ? talk.placeOf(draft) : undefined);
+  const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
 </script>
 
 <Draft
@@ -93,13 +93,16 @@
   onchange={decide}
   single={draft.careful}
   {note}
-  foot={books || link || draft.problem || shorter.length ? foot : undefined}
+  foot={draft.only || books || link || draft.problem || shorter.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
 </Draft>
 
 {#snippet foot()}
   <div class="foot">
+    {#if draft.only}
+      <p class="only">Counts only in <Shown text={draft.only.name || "this story"} />. The original stays as it is.</p>
+    {/if}
     {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
     {#if shorter.length}
       <div class="ways">
@@ -139,6 +142,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .only {
+    font-size: 14px;
+    color: var(--mut);
   }
   .problem {
     color: var(--bad);

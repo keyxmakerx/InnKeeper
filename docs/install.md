@@ -180,8 +180,37 @@ location /admin {
 }
 ```
 
+In Nginx Proxy Manager, open the proxy host and paste this under Advanced, or
+behind the gear, also with your own range:
+
+```
+location /admin {
+    allow 192.168.1.0/24;
+    deny all;
+    include conf.d/include/proxy.conf;
+}
+```
+
+For Traefik, add these labels to the ones above:
+
+```yaml
+      traefik.http.routers.inn-admin.rule: Host(`inn.example`) && PathPrefix(`/admin`)
+      traefik.http.routers.inn-admin.entrypoints: websecure
+      traefik.http.routers.inn-admin.tls.certresolver: letsencrypt
+      traefik.http.routers.inn-admin.service: inn
+      traefik.http.routers.inn-admin.middlewares: inn-home
+      traefik.http.middlewares.inn-home.ipallowlist.sourcerange: 192.168.1.0/24
+```
+
 If another proxy or a service such as Cloudflare stands in front of yours, every
 visitor comes from there. Set the limit there in that case.
+
+**Check it from outside.** Switch off Wi-Fi on your phone and open
+`https://inn.example/admin`, or `/admin` at the second name if only your home may
+open that one. No page to sign in may appear. If one does, everybody looks to your
+proxy as if they were at home, which a tunnel or a second proxy can cause. If
+instead you are refused at home, your router sends you around by its outer address:
+let the name lead straight to the proxy inside your network.
 
 ### Check the headers
 

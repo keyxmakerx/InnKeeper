@@ -9,7 +9,7 @@
       icon: "people",
       href: "#people",
       name: "Invite yourself and others",
-      about: "This admin account does not play. Each invite is a link that works once.",
+      about: "This admin account cannot play. An invite makes you a second account for that. Let your password manager save it as a new login, not in place of this one.",
     },
     {
       icon: "key",

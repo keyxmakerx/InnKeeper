@@ -122,6 +122,7 @@ test("a key is hidden without looking like a password to a password manager", as
   const field = page.getByLabel("Key", { exact: true });
   await expect(field).toHaveAttribute("type", "text");
   await expect(field).toHaveAttribute("autocomplete", "off");
+  await expect(field).toHaveAttribute("data-bwignore", "true");
   await expect(field).toHaveCSS("-webkit-text-security", "disc");
   await page.getByRole("button", { name: "Show key" }).click();
   await expect(field).toHaveCSS("-webkit-text-security", "none");

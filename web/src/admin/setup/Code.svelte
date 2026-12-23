@@ -56,6 +56,7 @@
       <TextField
         label="Setup code"
         hint="You chose it in your compose file. If you left it empty there, the container's log shows one."
+        notLogin
         autocomplete="off"
         autocapitalize="none"
         spellcheck={false}

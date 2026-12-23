@@ -15,33 +15,45 @@
     type?: "text" | "email" | "password" | "url" | "key";
     hint?: string;
     error?: string;
+    /** A secret, but not the password of this site: managers must not save or replace it. */
+    notLogin?: boolean;
   } & Omit<HTMLInputAttributes, "value" | "type" | "id" | "class">;
 
-  let { label, value = $bindable(""), type = "text", hint, error, ...rest }: Props = $props();
+  let { label, value = $bindable(""), type = "text", hint, error, notLogin = false, ...rest }: Props = $props();
   let shown = $state(false);
+  let input = $state<HTMLInputElement>();
   const secret = $derived(type === "password" || type === "key");
-  /** The last four ask Bitwarden, 1Password, LastPass and Dashlane to leave a key alone. */
-  const plainly = {
-    autocomplete: "off",
-    autocapitalize: "none",
-    spellcheck: false,
+
+  // Password managers look for a password field when a form is sent.
+  $effect(() => {
+    const form = shown ? input?.form : undefined;
+    const hide = () => (shown = false);
+    form?.addEventListener("submit", hide);
+    return () => form?.removeEventListener("submit", hide);
+  });
+
+  const PLAIN = { autocomplete: "off", autocapitalize: "none", spellcheck: false } as const;
+  /** The ways Bitwarden, 1Password, LastPass and Dashlane are told to stay away. */
+  const APART = {
     "data-bwignore": "true",
     "data-1p-ignore": "true",
     "data-lpignore": "true",
     "data-form-type": "other",
-  } as const;
+  };
 </script>
 
 <Field {label} {hint} {error}>
   {#snippet control(links)}
     <div class="box">
       <input
-        {...type === "key" ? plainly : {}}
+        {...type === "key" ? PLAIN : {}}
         {...rest}
+        {...notLogin || type === "key" ? APART : {}}
         {...links}
         class={["control", { secret, veiled: type === "key" && !shown }]}
         type={shown || type === "key" ? "text" : type}
         bind:value
+        bind:this={input}
       />
       {#if secret}
         <span class="reveal">

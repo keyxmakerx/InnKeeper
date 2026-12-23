@@ -1164,6 +1164,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    margin-bottom: 8px;
   }
   .gap {
     flex: 1;
