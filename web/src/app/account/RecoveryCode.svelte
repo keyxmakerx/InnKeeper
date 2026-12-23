@@ -21,8 +21,9 @@
 
 <Doorstep title="Save your recovery code">
   <p>
-    If you lose every other way in, only this code opens your stories. Nobody can look it up for
-    you, not even whoever runs this server.
+    If you lose your password and your passkeys, only this code opens your stories. It does not sign
+    you in: for that you get a link for a new password first, by email or from whoever runs this
+    server. Nobody can look the code up for you, not even they.
   </p>
   {#if again}
     <Notice look="warning" title="This is a new code">

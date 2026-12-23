@@ -23,6 +23,15 @@ pub struct NewInvite {
     pub link: Private<String>,
 }
 
+/// A link for a new password, for somebody who forgot theirs. Shown once, works
+/// once, for a day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NewResetLink {
+    #[ts(as = "String")]
+    pub link: Private<String>,
+}
+
 /// An invite that nobody has used yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

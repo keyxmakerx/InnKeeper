@@ -3,8 +3,9 @@
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
+  import TextField from "../../ui/TextField.svelte";
   import { resetPassword } from "./account.svelte";
-  import { ApiFailure, resetNeedsCode } from "./api";
+  import { ApiFailure, resetInfo } from "./api";
   import CodeField from "./CodeField.svelte";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
@@ -20,6 +21,7 @@
 
   let { token, open, onleave }: Props = $props();
   let codeNeeded = $state(false);
+  let email = $state("");
   let dead = $state(false);
   let password = $state("");
   let code = $state("");
@@ -37,7 +39,11 @@
 
   onMount(() => {
     // Any other failure shows up again when the form is sent.
-    unlessDead(async () => (codeNeeded = await resetNeedsCode(token))).catch(() => {});
+    unlessDead(async () => {
+      const info = await resetInfo(token);
+      codeNeeded = info.code_needed;
+      email = info.email;
+    }).catch(() => {});
   });
 
   async function reset() {
@@ -53,8 +59,9 @@
 {#if dead}
   <Doorstep title="This link no longer works">
     <p>
-      It works once, for 30 minutes. If you used it already, your new password counts. Otherwise ask
-      for another link.
+      It works once, and only for a while: 30 minutes if it came by email, a day if whoever runs this
+      server made it. If you used it already, your new password counts. Otherwise ask for another
+      link.
     </p>
     <div class="actions"><Button look="main" onclick={onleave}>Go on</Button></div>
   </Doorstep>
@@ -73,7 +80,11 @@
     {/if}
     <form onsubmit={(event) => sending.run(event, reset)}>
       {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
-      <NewPassword label="New password" personal={[]} bind:value={password} />
+      {#if email}
+        <!-- Shown so that a password manager saves the new password for the right account. -->
+        <TextField label="Email" type="email" name="email" autocomplete="username" readonly value={email} />
+      {/if}
+      <NewPassword label="New password" personal={email ? [email] : []} bind:value={password} />
       {#if codeNeeded}<CodeField bind:value={code} />{/if}
       <Switch look="box" label={STAY_LABEL} hint={STAY_HINT} bind:checked={trusted} />
       <div class="actions">

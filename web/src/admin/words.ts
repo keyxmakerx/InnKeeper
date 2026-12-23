@@ -51,6 +51,7 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   item_taken_down: "Another admin took something out of the library.",
   user_stopped: "Another admin stopped someone from sharing or publishing.",
   user_allowed_again: "Another admin allowed someone to share or publish again.",
+  reset_link_made: "Another admin made someone a link for a new password. If you know nothing about it, ask them.",
   backup_downloaded: "Another admin downloaded a backup.",
   backup_deleted: "Another admin deleted a backup.",
   nightly_backups_off: "Another admin switched the nightly backups off.",

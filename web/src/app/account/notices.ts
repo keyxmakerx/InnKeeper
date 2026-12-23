@@ -6,6 +6,10 @@ const RUNS = "tell whoever runs this server";
 const NOT_YOU = `If that was not you, remove passkeys that you do not know, choose a new password, and ${RUNS}.`;
 const SAID: Record<NoticeKind, string> = {
   password_reset: `Your password was reset with a link from your mailbox. If that was not you, somebody can read your mail: change your password, and ${RUNS}.`,
+  password_reset_by_admin:
+    "Your password was reset with a link that whoever runs this server made. If that was not you, change your password, and ask them who got the link.",
+  reset_link_by_admin:
+    "Whoever runs this server made a link for a new password for you. If you did not ask for it, ask them why. You can switch such links off in the security settings.",
   email_changed: `Your account uses another email address now. If you did not do that, change your password, and ${RUNS}.`,
   started_fresh:
     "Your account was started fresh. Stories from before are still there, but locked. If that was not you, change your password.",
@@ -21,7 +25,7 @@ const SAID: Record<NoticeKind, string> = {
   password_removed: `Your password was removed, so only passkeys sign in now. ${NOT_YOU}`,
   codes_off: `Signing in with your password no longer takes a code. ${NOT_YOU}`,
   codes_moved: `The codes for signing in come from another app now. ${NOT_YOU}`,
-  resets_allowed: `Your password can now be reset by email. ${NOT_YOU}`,
+  resets_allowed: `A link can set a new password for you again. ${NOT_YOU}`,
 };
 
 /** What a notice says to the person. */

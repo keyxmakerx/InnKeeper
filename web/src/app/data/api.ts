@@ -42,6 +42,8 @@ function brokenOff(): never {
 export class RecordApi {
   /** What was shown, and whether the server took it. */
   private readonly shown = new Map<string, boolean>();
+  /** How many keys the server has taken so far. */
+  private taken = 0;
 
   constructor(
     private readonly fetch: typeof globalThis.fetch,
@@ -53,27 +55,27 @@ export class RecordApi {
   ) {}
 
   async changes(since: number): Promise<RecordPage> {
-    return (await this.call(`/api/records/changes?since=${since}`)).json().catch(brokenOff);
+    return (await this.shownCall(`/api/records/changes?since=${since}`)).json().catch(brokenOff);
   }
 
   async list(collection: Collection, parent: string | null, before?: number): Promise<RecordPage> {
     const query: RecordQuery = { collection, parent, before: before ?? null, limit: null };
-    return (await this.call("/api/records/list", post(query))).json().catch(brokenOff);
+    return (await this.shownCall("/api/records/list", post(query))).json().catch(brokenOff);
   }
 
   async write(writes: RecordWrite[]): Promise<void> {
-    await this.change("/api/records/batch", post({ writes } satisfies RecordBatch));
+    await this.shownCall("/api/records/batch", post({ writes } satisfies RecordBatch));
   }
 
   async putPicture(id: string, record: string, blob: Uint8Array<ArrayBuffer>): Promise<void> {
     const headers = { "x-picture-id": id, "x-record-id": record };
-    await this.call("/api/blobs", { method: "PUT", headers, body: blob });
+    await this.shownCall("/api/blobs", { method: "PUT", headers, body: blob });
   }
 
   async getPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
     for (let tries = 1; ; tries++) {
       try {
-        const response = await this.call("/api/blobs/get", post({ id } satisfies PictureId));
+        const response = await this.shownCall("/api/blobs/get", post({ id } satisfies PictureId));
         return new Uint8Array(await response.arrayBuffer().catch(brokenOff));
       } catch (error) {
         // A few at a time, and the server has let this one wait for a minute.
@@ -84,15 +86,15 @@ export class RecordApi {
   }
 
   async pictures(after: string | null): Promise<PicturePage> {
-    return (await this.call("/api/blobs/list", post({ after } satisfies PictureQuery))).json();
+    return (await this.shownCall("/api/blobs/list", post({ after } satisfies PictureQuery))).json();
   }
 
   async deletePicture(id: string): Promise<void> {
-    await this.change("/api/blobs/delete", post({ id } satisfies PictureId));
+    await this.shownCall("/api/blobs/delete", post({ id } satisfies PictureId));
   }
 
   async keepPictures(pictures: KeepPictures): Promise<void> {
-    await this.change("/api/blobs/keep", post(pictures));
+    await this.shownCall("/api/blobs/keep", post(pictures));
   }
 
   /** So that each sync shows the keys again if the server asks for one. */
@@ -106,31 +108,34 @@ export class RecordApi {
   }
 
   /**
-   * Replacing and deleting takes a session that has shown the key of what is
-   * there. `vault_unproven` after that means that no key here fits.
+   * Everything here takes a session that has shown the key of the vault in use,
+   * replacing and deleting also that of what is there. `vault_unproven` after that
+   * means that no key here fits.
    */
-  private async change(path: string, init: RequestInit): Promise<Response> {
+  private async shownCall(path: string, init: RequestInit = {}): Promise<Response> {
+    const before = this.taken;
     try {
       return await this.call(path, init);
     } catch (error) {
-      if (!isUnproven(error) || !(await this.showKeys())) throw error;
+      if (!isUnproven(error)) throw error;
+      // Another request may have shown the key while this one was on its way.
+      if (!(await this.showKeys()) && this.taken === before) throw error;
       return this.call(path, init);
     }
   }
 
   look(path: string): Promise<Response> {
-    return this.call(path);
+    return this.shownCall(path);
   }
 
-  /** For the other parts whose changes the server takes only from whoever has shown
-   * the key. */
+  /** For the other parts whose routes want the key shown. */
   send(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-    return this.change(path, { ...post(body), ...(signal && { signal }) });
+    return this.shownCall(path, { ...post(body), ...(signal && { signal }) });
   }
 
   /** The same for bytes that are not JSON. */
   put(path: string, headers: Record<string, string>, body: Uint8Array<ArrayBuffer>): Promise<Response> {
-    return this.change(path, { method: "PUT", headers, body });
+    return this.shownCall(path, { method: "PUT", headers, body });
   }
 
   /** Shows each key once. True if the server took any. */
@@ -146,6 +151,7 @@ export class RecordApi {
         },
       );
       this.shown.set(proof, good);
+      if (good) this.taken++;
       any ||= good;
     }
     return any;

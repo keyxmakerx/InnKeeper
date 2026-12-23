@@ -47,6 +47,7 @@ export async function rememberVault({ user, email }: Whose, vault: string): Prom
 
 /** After the account was deleted. */
 export async function forgetVault({ user, email }: Whose): Promise<void> {
+  keepAsked(asked().filter((one) => one !== user));
   const { [user]: _, [await hashed(email)]: __, ...others } = all();
   try {
     localStorage.setItem(NAME, JSON.stringify(others));
@@ -54,3 +55,27 @@ export async function forgetVault({ user, email }: Whose): Promise<void> {
     // Then nothing was remembered.
   }
 }
+
+/** The accounts whose address this browser has asked to confirm. */
+const ASKED = "innkeeper-asked-to-confirm";
+
+function asked(): unknown[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(ASKED) ?? "[]");
+    return Array.isArray(found) ? found : [];
+  } catch {
+    return []; // Storage is blocked or holds something else.
+  }
+}
+
+function keepAsked(users: unknown[]): void {
+  try {
+    if (users.length > 0) localStorage.setItem(ASKED, JSON.stringify(users));
+    else localStorage.removeItem(ASKED);
+  } catch {
+    // Then they are asked once more.
+  }
+}
+
+export const askedToConfirm = (user: string): boolean => asked().includes(user);
+export const noteAsked = (user: string): void => keepAsked([...asked(), user]);

@@ -9,6 +9,7 @@
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { day, inADay, size, type Shared, words } from "../words";
+  import ResetLink from "./ResetLink.svelte";
 
   const STOPPED: Record<StopFrom, { yes: string; no: string }> = {
     sharing: { yes: "cannot share anything privately now.", no: "can share privately again." },
@@ -28,6 +29,7 @@
   const id = $props.id();
   let removing = $state.raw<UserInfo>();
   let typed = $state("");
+  let resetting = $state.raw<UserInfo>();
 
   function theirs(of: Shared) {
     const { own, everyone } = limits[of];
@@ -112,6 +114,24 @@
           >
         </div>
       </section>
+      <section>
+        <h3>Forgot their password?</h3>
+        <p>
+          {user.off
+            ? "Switch the account on first, then you can make them a link for a new password."
+            : "You can make them a link for a new password, also without a mail server. Their stories stay locked until their recovery code, a passkey or the old password opens them."}
+        </p>
+        {#if !user.off}
+          <div>
+            <Button
+              onclick={() => {
+                resetting = user;
+                user = undefined;
+              }}>Make a link for a new password</Button
+            >
+          </div>
+        {/if}
+      </section>
       {#if user.authenticator}
         <section>
           <h3>Lost their authenticator?</h3>
@@ -174,6 +194,10 @@
     >
   {/snippet}
 </Dialog>
+
+{#if resetting}
+  <ResetLink user={resetting} onclose={() => (resetting = undefined)} />
+{/if}
 
 <style>
   .inside {

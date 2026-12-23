@@ -9,6 +9,8 @@ export type Problem =
   /** The connection to our own server broke off. */
   | "interrupted"
   | "signed_out"
+  /** The server has to see once more that the stories are open here. */
+  | "not_shown"
   /** The admin took the model away. */
   | "model_gone"
   /** Too many requests to our own server. */
@@ -83,6 +85,7 @@ const WORDS: Record<Problem, string> = {
   model_moved: "This model now runs on another service. Choose it again to allow that one.",
   interrupted: "The connection broke off before the reply was complete.",
   signed_out: "You are signed out. Sign in and try again.",
+  not_shown: "Lock your stories and open them again.",
   model_gone: "This model is no longer offered. Pick another one.",
   slow_down: "That was a lot at once. Wait a minute and try again.",
   allowance_spent: "You have used up today's allowance for shared models. It starts again at midnight UTC.",

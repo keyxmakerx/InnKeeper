@@ -1922,6 +1922,10 @@ async fn an_open_request_ends_with_the_right_to_it() {
 
     // Signed out in another tab: not one more line.
     let mut again = finch.without_key(&inn).await;
+    let account = again.browser.get("/api/auth/session").await.1;
+    let show = json!({ "vault": account["vault"], "proof": blob(9, 32) });
+    let shown = again.browser.post("/api/auth/vault/show", show).await.0;
+    assert_eq!(shown, 204);
     let mut second = listen(&again).await;
     second.next().await.unwrap();
     again.browser.post("/api/auth/sign-out", json!({})).await;

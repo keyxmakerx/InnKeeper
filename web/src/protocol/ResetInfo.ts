@@ -4,4 +4,8 @@ export type ResetInfo = {
 /**
  * Whether to ask for a code as well.
  */
-code_needed: boolean, };
+code_needed: boolean, 
+/**
+ * Whose account it is, so that a password manager saves the right one.
+ */
+email: string, };

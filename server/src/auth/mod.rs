@@ -22,7 +22,7 @@ mod new_key;
 pub mod notices;
 mod passkeys;
 mod password;
-mod reset;
+pub mod reset;
 pub(crate) mod second;
 pub mod sessions;
 pub mod setup;
@@ -314,6 +314,13 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
     .fetch_optional(db)
     .await?
     .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    // With it a page would open and be refused everything, and it could not show the
+    // key, which takes the password or a passkey. Without it, it asks for those.
+    let key = match vaults::shown_in_use(&mut *db.acquire().await?, user, session).await {
+        Ok(_) => key,
+        Err(ApiError(ErrorCode::VaultUnproven)) => None,
+        Err(error) => return Err(error),
+    };
     Ok(Account {
         user,
         email: email.into(),

@@ -33,7 +33,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     answers::Answers,
-    auth::CurrentUser,
+    auth::{CurrentUser, vaults::Unlocked},
     error::ApiError,
     input::Input,
     uploads::{JsonUpload, Upload},
@@ -75,7 +75,7 @@ impl FromRequestParts<AppState> for Publisher {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let user = Unlocked::from_request_parts(parts, state).await?.user();
         Ok(Self::new(&state.db, user))
     }
 }
@@ -110,12 +110,13 @@ async fn item(
 
 /// The type comes from the check at upload, never from the uploader.
 async fn show_picture(
-    publisher: Publisher,
+    State(state): State<AppState>,
+    user: CurrentUser,
     answers: Answers,
     Input(wanted): Input<LibraryId>,
 ) -> Result<Response, ApiError> {
     let answer = answers.place().await?;
-    let (format, data) = publisher.picture(wanted.id).await?;
+    let (format, data) = Publisher::new(&state.db, user).picture(wanted.id).await?;
     Ok(answer.bytes(format.mime(), data))
 }
 

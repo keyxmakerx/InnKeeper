@@ -5,8 +5,8 @@
 mod common;
 
 use common::{
-    Browser, Inn, blob, inn, key, passkey::SoftPasskey, post::Post, set_up_admin, sign_up_body,
-    totp,
+    Browser, Inn, ORIGIN, blob, inn, key, passkey::SoftPasskey, post::Post, set_up_admin,
+    sign_up_body, totp,
 };
 use innkeeper_server::auth::invites;
 use serde_json::{Value, json};
@@ -21,6 +21,7 @@ const REQUEST: &str = "/api/auth/reset/request";
 const CHECK: &str = "/api/auth/reset/check";
 const RESET: &str = "/api/auth/reset/finish";
 const ALLOW: &str = "/api/auth/reset/allow";
+const BY_ADMIN: &str = "/admin/api/users/reset-link";
 const FRESH: &str = "/api/auth/start-fresh";
 const FIREFOX: &str = "Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0";
 
@@ -108,7 +109,7 @@ async fn a_reset_gives_back_the_account_and_keeps_every_key() {
 
     let mut fresh = Browser::new(&world.inn);
     let info = fresh.post(CHECK, json!({ "token": token })).await;
-    assert_eq!(info, (200, json!({ "code_needed": false })));
+    assert_eq!(info, (200, json!({ "code_needed": false, "email": WREN })));
     let (status, answer) = fresh.post(RESET, reset(&token, 4)).await;
     assert_eq!((status, &answer["status"]), (200, &json!("signed_in")));
     // The copies are the ones from sign-up. The server cannot make others.
@@ -781,6 +782,126 @@ async fn an_account_says_whether_this_server_sends_email() {
     assert_eq!(wren.get(SESSION).await.1["sends_email"], true);
 }
 
+/// The secret part of a new link from the admin for this account.
+async fn link_by_admin(desk: &mut Browser, user: &Value) -> String {
+    let (status, made) = desk.post(BY_ADMIN, json!({ "id": user })).await;
+    assert_eq!(status, 200);
+    let link = made["link"].as_str().unwrap();
+    let token = link.strip_prefix(&format!("{ORIGIN}/reset#"));
+    token.expect("the page for a new password").to_owned()
+}
+
+#[tokio::test]
+async fn an_admin_helps_someone_whose_address_nobody_confirmed() {
+    let mut world = world().await;
+    let (mut wren, _) = sign_up(&world.inn, WREN).await;
+    let user = wren.get(SESSION).await.1["user"].clone();
+    let first = link_by_admin(&mut world.desk, &user).await;
+    assert_eq!(notices(&wren.get(SESSION).await.1), ["reset_link_by_admin"]);
+    let token = link_by_admin(&mut world.desk, &user).await;
+    let mut fresh = Browser::new(&world.inn);
+    let dead = fresh.post(CHECK, json!({ "token": first })).await.0;
+    assert_eq!(dead, 404, "a new link ends the one before");
+
+    // It works for a day, and not only for as long as one that was sent.
+    let age = async |hours: i64| {
+        sqlx::query(
+            "UPDATE email_links SET created_at = created_at - ?1, expires_at = expires_at - ?1",
+        )
+        .bind(hours * 3600)
+        .execute(&world.inn.db)
+        .await
+        .unwrap();
+    };
+    age(23).await;
+    let info = fresh.post(CHECK, json!({ "token": token })).await;
+    assert_eq!(info, (200, json!({ "code_needed": false, "email": WREN })));
+    age(2).await;
+    assert_eq!(fresh.post(RESET, reset(&token, 4)).await.0, 404);
+    age(-3).await;
+
+    let (status, answer) = fresh.post(RESET, reset(&token, 4)).await;
+    assert_eq!(status, 200);
+    // All that guards an emailed reset holds here too.
+    let told = answer["account"]["notices"].as_array().unwrap();
+    let last = told.last().unwrap();
+    assert_eq!(last["kind"], "password_reset_by_admin");
+    assert!(last["safe_until"].is_number());
+    assert_eq!(answer["keys"].as_array().unwrap().len(), 2);
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    assert_eq!(fresh.post(RESET, reset(&token, 5)).await.0, 404);
+    let delete = fresh.post("/api/auth/account/delete", json!({})).await.0;
+    assert_eq!(delete, 409);
+    assert_eq!(wren.post(SIGN_IN, password(WREN, 4)).await.0, 200);
+    // Whoever has that address may be somebody else.
+    world.post.assert_quiet().await;
+}
+
+#[tokio::test]
+async fn an_admin_s_link_tells_a_confirmed_address_and_needs_the_code() {
+    let mut world = world().await;
+    let (mut wren, _) = world.guest(WREN).await;
+    let user = wren.get(SESSION).await.1["user"].clone();
+    let start = wren
+        .post("/api/auth/authenticator/start", json!({}))
+        .await
+        .1;
+    let secret = start["secret"].as_str().unwrap();
+    let finish = json!({ "ticket": start["ticket"], "code": totp(secret, 0) });
+    let on = wren.post("/api/auth/authenticator/finish", finish).await.0;
+    assert_eq!(on, 200);
+
+    let token = link_by_admin(&mut world.desk, &user).await;
+    let told = world.post.next().await;
+    assert_eq!(told.to, WREN);
+    assert!(!told.text.contains("https://") && !told.text.contains(&token));
+    let mut fresh = Browser::new(&world.inn);
+    let mut body = reset(&token, 4);
+    assert_eq!(fresh.post(RESET, body.clone()).await.0, 403);
+    body["code"] = totp(secret, 30).into();
+    assert_eq!(fresh.post(RESET, body).await.0, 200);
+    let told = world.post.next().await;
+    assert_eq!(told.to, WREN);
+    assert!(told.text.contains("the person who runs your server made"));
+}
+
+#[tokio::test]
+async fn an_admin_cannot_let_in_who_does_not_want_that() {
+    let mut world = world().await;
+    let (mut wren, _) = sign_up(&world.inn, WREN).await;
+    let user = wren.get(SESSION).await.1["user"].clone();
+    let make = json!({ "id": user });
+    let token = link_by_admin(&mut world.desk, &user).await;
+    let allow = async |browser: &mut Browser, allowed: bool| {
+        let status = browser.post(ALLOW, json!({ "allowed": allowed })).await.0;
+        assert_eq!(status, 204);
+    };
+    allow(&mut wren, false).await;
+    assert_eq!(world.desk.post(BY_ADMIN, make.clone()).await.0, 409);
+    allow(&mut wren, true).await;
+    let mut fresh = Browser::new(&world.inn);
+    assert_eq!(fresh.post(RESET, reset(&token, 4)).await.0, 404);
+
+    let switch = async |desk: &mut Browser, off: bool| {
+        let body = json!({ "id": user, "off": off });
+        assert_eq!(desk.post("/admin/api/users/switch", body).await.0, 204);
+    };
+    let token = link_by_admin(&mut world.desk, &user).await;
+    switch(&mut world.desk, true).await;
+    assert_eq!(world.desk.post(BY_ADMIN, make.clone()).await.0, 409);
+    switch(&mut world.desk, false).await;
+    assert_eq!(fresh.post(RESET, reset(&token, 4)).await.0, 404);
+
+    let nobody = json!({ "id": Uuid::new_v4() });
+    assert_eq!(world.desk.post(BY_ADMIN, nobody).await.0, 404);
+    sqlx::query("UPDATE admin_sessions SET confirmed_at = 0")
+        .execute(&world.inn.db)
+        .await
+        .unwrap();
+    let refused = world.desk.post(BY_ADMIN, make).await;
+    assert_eq!(refused, (403, json!({ "code": "confirm_needed" })));
+}
+
 #[tokio::test]
 async fn a_user_can_switch_resets_off() {
     let mut world = world().await;
@@ -857,7 +978,7 @@ async fn what_protects_an_account_does_not_change_in_silence() {
         assert_eq!(wren.post(ALLOW, json!({ "allowed": allowed })).await.0, 204);
     }
     let told = world.post.next().await.text;
-    assert!(told.contains("Resets by email were switched on"));
+    assert!(told.contains("Resets were switched on"));
     let stop = wren.post("/api/auth/authenticator/stop", json!({})).await.0;
     assert_eq!(stop, 204);
     world.post.assert_quiet().await;

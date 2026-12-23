@@ -8,6 +8,7 @@ import type { MyLibrary } from "../../protocol/MyLibrary";
 import type { Publish } from "../../protocol/Publish";
 import type { Published } from "../../protocol/Published";
 import type { ReportReason } from "../../protocol/ReportReason";
+import { fetchShown } from "../account/shown";
 
 /** `offline` means that no answer came: it may have worked all the same. */
 export type LibraryProblem = ErrorCode | "offline";
@@ -25,7 +26,7 @@ export class LibraryError extends Error {
  * write addresses into their logs.
  */
 export class LibraryApi {
-  constructor(private readonly fetch: typeof globalThis.fetch = globalThis.fetch.bind(globalThis)) {}
+  constructor(private readonly fetch: typeof globalThis.fetch = fetchShown) {}
 
   catalogue = async (since: number): Promise<CataloguePage> =>
     (await this.call(`catalogue?since=${since}`, {})).json();

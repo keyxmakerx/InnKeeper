@@ -5,14 +5,17 @@
 //! gives a value made from the vault's key when it makes the vault, and shows it
 //! again after unlocking.
 
-use axum::{extract::State, http::StatusCode};
+use axum::{
+    extract::{FromRequestParts, State},
+    http::{StatusCode, request::Parts},
+};
 use hmac::Mac;
 use inn_protocol::{ErrorCode, PrepareVault, Private, ShowVaultKey};
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 use super::{
-    Auth, conflict_if_taken,
+    Auth, CurrentUser, conflict_if_taken,
     keys::KEPT_FOR,
     now,
     sessions::{ConfirmedSession, CurrentSession},
@@ -248,7 +251,37 @@ pub async fn shown_in_use(
     .ok_or(ApiError(ErrorCode::VaultUnproven))
 }
 
-/// Fails if the vault in use has a value and this session has not shown it.
+/// Somebody who is signed in and has shown that they can open the vault in use. A
+/// password alone does not say that: after a reset it opens nothing, and whoever set
+/// it may be somebody else. So every route takes this that tells something about a
+/// person, or changes it, and stands neither below `/auth` nor among what everybody
+/// may see.
+///
+/// A vault from before there were values can never be shown, so it stays shut. No
+/// released version has made one.
+#[derive(Debug, Clone, Copy)]
+pub struct Unlocked(pub CurrentSession);
+
+impl FromRequestParts<AppState> for Unlocked {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let session = CurrentSession::from_request_parts(parts, state).await?;
+        let mut db = state.db.acquire().await?;
+        shown_in_use(&mut db, session.user, session.id).await?;
+        Ok(Self(session))
+    }
+}
+
+impl Unlocked {
+    pub fn user(&self) -> CurrentUser {
+        CurrentUser { id: self.0.user }
+    }
+}
+
+/// Fails if the vault in use has a value and this session has not shown it. Unlike
+/// [`Unlocked`] this lets somebody with a vault from before there were values
+/// change their lock.
 pub(super) async fn require_shown_in_use(
     db: &mut SqliteConnection,
     user: Uuid,

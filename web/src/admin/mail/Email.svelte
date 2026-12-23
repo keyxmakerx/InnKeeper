@@ -110,6 +110,10 @@
   back the account. Old stories stay locked until they use a passkey, the old password or their
   recovery code.
 </p>
+<p class="quiet">
+  Links go only to confirmed addresses. Everybody who joined before email was set up has to confirm
+  theirs once, in the settings under “Security”. Their start page tells them.
+</p>
 {#if loading.problem}
   <Notice look="problem">{loading.problem}</Notice>
   <p><Button icon="retry" onclick={load}>Try again</Button></p>
@@ -201,7 +205,10 @@
       </div>
     </Panel>
     <Panel title="Stop sending email" icon="stop">
-      <p>People who forget their password can then get in only with a passkey.</p>
+      <p>
+        People who forget their password then need a passkey, or a link for a new password that you
+        make for them under “People”.
+      </p>
       {#if taking.problem}<Notice look="problem">{taking.problem}</Notice>{/if}
       <div>
         <Button look="danger" busy={taking.busy} onclick={() => (removing = true)}

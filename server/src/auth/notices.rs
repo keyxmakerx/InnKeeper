@@ -27,8 +27,10 @@ const KEPT_FOR: i64 = 90 * DAY;
 /// flood a mailbox.
 const MOST_A_DAY: usize = 5;
 
-const KINDS: [NoticeKind; 14] = [
+const KINDS: [NoticeKind; 16] = [
     NoticeKind::PasswordReset,
+    NoticeKind::PasswordResetByAdmin,
+    NoticeKind::ResetLinkByAdmin,
     NoticeKind::EmailChanged,
     NoticeKind::StartedFresh,
     NoticeKind::LockChanged,
@@ -47,6 +49,8 @@ const KINDS: [NoticeKind; 14] = [
 const fn name(kind: NoticeKind) -> &'static str {
     match kind {
         NoticeKind::PasswordReset => "password_reset",
+        NoticeKind::PasswordResetByAdmin => "password_reset_by_admin",
+        NoticeKind::ResetLinkByAdmin => "reset_link_by_admin",
         NoticeKind::EmailChanged => "email_changed",
         NoticeKind::StartedFresh => "started_fresh",
         NoticeKind::LockChanged => "lock_changed",
@@ -93,9 +97,14 @@ pub(super) async fn add_latest(
 
 /// A message about a change, to be sent once the change is stored.
 #[must_use]
-pub(super) struct News(Option<(String, Letter)>);
+pub struct News(Option<(String, Letter)>);
 
 impl News {
+    /// `to`: the address, if it is confirmed.
+    pub(super) fn to(to: Option<String>, letter: Letter) -> Self {
+        Self(to.map(|to| (to, letter)))
+    }
+
     pub fn send(self, state: &AppState) {
         if let Some((to, letter)) = self.0 {
             state.mail.send_later(&state.db, to, letter);
@@ -191,9 +200,9 @@ fn letter(kind: NoticeKind, browser: Option<&str>) -> Option<Letter> {
              old app and the old backup codes no longer work.",
         ),
         NoticeKind::ResetsAllowed => (
-            "Resets by email were switched on",
-            "The password of your InnKeeper account can now be reset with a link sent to this \
-             address.",
+            "Resets were switched on",
+            "The password of your InnKeeper account can now be reset with a link, sent to this \
+             address or made by the person who runs your server.",
         ),
         NoticeKind::LockChanged => (
             "The lock on your stories was changed",
@@ -255,7 +264,12 @@ fn from_rows(rows: Vec<Row>) -> Result<Vec<Notice>, ApiError> {
                 .into_iter()
                 .find(|k| name(*k) == kind)
                 .ok_or(ApiError(ErrorCode::Internal))?;
-            let safe = matches!(kind, NoticeKind::PasswordReset | NoticeKind::StartedFresh);
+            let safe = matches!(
+                kind,
+                NoticeKind::PasswordReset
+                    | NoticeKind::PasswordResetByAdmin
+                    | NoticeKind::StartedFresh
+            );
             let safe_until = safe.then_some(at + KEYS_KEPT_FOR);
             Ok(Notice {
                 id,
