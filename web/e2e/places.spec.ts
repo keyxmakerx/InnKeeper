@@ -129,8 +129,8 @@ test("a reply that goes elsewhere says so, and somebody who sets out is gone", a
   await button(page, "That’s wrong").click();
   await expect(page.getByRole("button", { name: "Place: The common room" })).toBeVisible();
 
-  // Both rounds have been read by now, so the next one is about what comes here.
-  await expect.poll(() => service.read.length).toBe(2);
+  // All of it has been read by now, in one round or two, so the next is about what comes here.
+  await expect.poll(() => JSON.stringify(service.read.at(-1))).toContain("They climb.");
   service.answers = [say("They wait.", YOURS), say("The fire cracks.", YOURS)];
   service.forms = [{ "Osric Vane": { heading: "the stables" } }];
   // The Ledger reads once four messages have come together.

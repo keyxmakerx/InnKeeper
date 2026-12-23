@@ -85,7 +85,8 @@ export function rowOf(piece: Piece, kinds: readonly Kind[], src: string | undefi
     id: piece.id,
     name: piece.name,
     line: piece.summary,
-    accent: piece.accent ?? look.accent,
+    // As on the stage: without a colour of their own, people are grey.
+    accent: piece.accent ?? (person ? "gray" : look.accent),
     person,
     src,
     kind: person ? undefined : look,
