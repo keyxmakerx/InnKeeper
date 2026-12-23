@@ -1,8 +1,13 @@
 //! The maps of a story. Values cross as JSON text, and `web/src/engine/map.ts`
 //! gives them types.
 
-use inn_engine::map::{KnownPlace, MapQuestion, MapSent, MapStep, change, draw, draw_to_change};
-use inn_protocol::{MapPlace, MapSettings, StoryMap, first_map};
+use std::collections::HashSet;
+
+use inn_engine::map::{
+    KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe, draw,
+    draw_to_change, maps_here, read_steps,
+};
+use inn_protocol::{MapHome, MapPlace, MapSettings, StoryMap, first_map};
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -22,6 +27,19 @@ pub fn story_map(question: &str) -> Answer {
 pub fn whereabouts(question: &str, sent: &str) -> Answer {
     let sent: MapSent = read(sent)?;
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
+}
+
+#[wasm_bindgen(js_name = isSamePlace)]
+pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
+    Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
+}
+
+/// `maps` and the homes of the people, as a pair, and gives back the same.
+#[wasm_bindgen(js_name = mapsHere)]
+pub fn maps(maps: &str, same: &str) -> Answer {
+    let (mut maps, mut homes): (Vec<StoryMap>, Vec<MapHome>) = read(maps)?;
+    maps_here(&mut maps, &mut homes, &read::<Vec<_>>(same)?);
+    write(&(maps, homes))
 }
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.
@@ -52,6 +70,54 @@ pub fn change_maps(
     write(&change(story, &settings, &maps, &seen, map, &steps))
 }
 
+/// How an AI writes a change.
+#[wasm_bindgen(js_name = mapLines)]
+pub fn map_lines() -> String {
+    STEP_LINES.to_owned()
+}
+
+/// `names` are the [`NamedPlace`]s that the AI may hear of. No other place is told.
+#[wasm_bindgen(js_name = tellMap)]
+pub fn tell_map(story: &str, seed: u32, maps: &str, known: &str, map: &str, names: &str) -> Answer {
+    let maps: Vec<StoryMap> = read(maps)?;
+    let (places, ways): (Vec<KnownPlace>, Vec<[MapPlace; 2]>) = read(known)?;
+    let names: Vec<NamedPlace> = read(names)?;
+    let seen = draw_to_change(read(story)?, seed, &maps, &places, &ways);
+    write(&describe(&seen, read(map)?, &names))
+}
+
+/// `at` is the map and the floor that the user looks at. `ids` are new, for what the
+/// lines add.
+#[wasm_bindgen(js_name = readMapSteps)]
+#[allow(clippy::too_many_arguments)]
+pub fn read_map_steps(
+    story: &str,
+    seed: u32,
+    maps: &str,
+    known: &str,
+    at: &str,
+    names: &str,
+    hidden: &str,
+    text: &str,
+    ids: &str,
+) -> Answer {
+    let maps: Vec<StoryMap> = read(maps)?;
+    let (places, ways): (Vec<KnownPlace>, Vec<[MapPlace; 2]>) = read(known)?;
+    let (map, floor): (Uuid, Uuid) = read(at)?;
+    let names: Vec<NamedPlace> = read(names)?;
+    let ids: Vec<Uuid> = read(ids)?;
+    let seen = draw_to_change(read(story)?, seed, &maps, &places, &ways);
+    let mut hidden: Vec<MapPlace> = read(hidden)?;
+    let known: HashSet<&MapPlace> = places.iter().map(|one| &one.place).collect();
+    let stored = maps.iter().flat_map(|map| {
+        let spots = map.spots.iter().map(|spot| &spot.place);
+        let within = map.within.iter().map(|one| &one.place);
+        spots.chain(within).chain(&map.left_off)
+    });
+    hidden.extend(stored.filter(|place| !known.contains(place)).cloned());
+    write(&read_steps(&seen, map, &names, &hidden, floor, text, &ids))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,5 +142,27 @@ mod tests {
         assert_eq!(draw_maps(STORY, 1, "[]", "MARKER", false), bad);
         let step = r#"[{"MARKER":{}}]"#;
         assert_eq!(change_maps(STORY, "{}", "[]", known, &map, step), bad);
+    }
+
+    #[test]
+    fn a_map_is_told_and_changed_in_words() {
+        let known =
+            r#"[[{"place":"loose:inn","been":true},{"place":"loose:cave","been":true}],[]]"#;
+        let names = r#"[{"place":"loose:inn","name":"The Inn"}]"#;
+        let map = first(STORY).unwrap();
+        let told = tell_map(STORY, 0, "[]", known, &map, names).unwrap();
+        assert!(told.contains("The Inn") && !told.contains("cave"));
+
+        let at = format!("[{map},\"00000000-0000-0000-0000-000000000000\"]");
+        let ids = r#"["00000000-0000-0000-0000-000000000009"]"#;
+        let read = |text, names| read_map_steps(STORY, 0, "[]", known, &at, names, "[]", text, ids);
+        let steps = read("add well beside the inn\nremove cave", names).unwrap();
+        let steps: serde_json::Value = serde_json::from_str(&steps).unwrap();
+        assert_eq!(steps["steps"][0]["thing"]["form"], "well");
+        assert_eq!(
+            steps["lines"][1]["problem"],
+            serde_json::json!({"unknown": "cave"})
+        );
+        assert_eq!(read("", "MARKER"), Err("\"bad_input\"".to_owned()));
     }
 }

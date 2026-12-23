@@ -51,7 +51,7 @@ export async function describeMoment(
     }
   } catch (error) {
     // Anything else can quote the story, so it goes no further.
-    if (error instanceof AiError) throw new NotAdjusted(explain(error.problem));
+    if (error instanceof AiError) throw new NotAdjusted(explain(error));
     if (error instanceof EngineError) {
       throw new NotAdjusted("Nothing here says what could be seen. Write the description yourself.");
     }

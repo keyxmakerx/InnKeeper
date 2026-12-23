@@ -526,6 +526,22 @@ export class Story {
     return this.sources.own;
   }
 
+  /** What lore was called before it got another name in this story or turned out to be
+   * another, by the id that it has now. */
+  readonly formerNames = $derived.by(() => {
+    void this.pieces;
+    const { books, own } = this.sources;
+    const changed = new Set(own.map(({ piece }) => piece));
+    const originals = books.flatMap(({ pieces }) => pieces).filter(({ id }) => changed.has(id));
+    const versions = own.flatMap(({ now, what }) =>
+      "piece" in now && what === "lore" ? [now.piece] : [],
+    );
+    return [...originals, ...versions].flatMap(({ id, name }) => {
+      const is = this.same.find(({ piece }) => piece === id)?.is ?? id;
+      return this.pieceHere(is)?.name === name ? [] : [{ id: is, name }];
+    });
+  });
+
   /** The version that a person's change goes into. */
   private versionWith(piece: Piece): OwnPiece {
     const { own, characters, books } = this.sources;
@@ -822,7 +838,8 @@ export class Story {
     if (!saved) return undefined;
     const { messages } = this.tree.branch(newest);
     const { roleplay, pieces, books, same, short } = storyHere(onStage(saved, present), messages, this.sources);
-    return { roleplay, branch: this.asHere(messages, same), pieces, books, same, short };
+    const branch = this.asHere(messages, same);
+    return { roleplay, branch, whole: branch, pieces, books, same, short };
   }
 
   /** Makes `newest` the last message on screen. What came after it is kept as

@@ -15,7 +15,7 @@
 
 <!-- What went wrong with a service, and what to do about it. -->
 <Notice look="problem">
-  <p>{explain(problem.problem)}</p>
+  <p>{explain(problem)}</p>
   {#if problem.detail}<p class="words">It said: “{problem.detail}”</p>{/if}
   {#if through && problem.problem === "local_silent"}
     <p>{MAPLE_HELP}</p>

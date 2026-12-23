@@ -10,6 +10,8 @@ use uuid::Uuid;
 use super::*;
 use crate::Passage;
 
+mod apart;
+
 const PLENTY: Limits<'static> = Limits {
     tokens: 12_000,
     count: &|text| text.len() / 4,
@@ -419,6 +421,60 @@ fn every_automatic_change_can_be_undone_and_redone() {
 }
 
 #[test]
+fn a_run_has_the_time_it_was_written_and_old_ones_still_open() {
+    let chat = talk("a", 10);
+    let mut book = Book::default();
+    let reply = answer(vec![fact("Key", "Mara has the brass key.")]);
+    read(&mut book, "old", &chat[..5], 0, &reply);
+    book.set_time(1_766_439_000_000);
+    read(&mut book, "new", &chat, 5, &reply);
+
+    let stored = |id| serde_json::to_value(book.record(id).unwrap()).unwrap();
+    assert_eq!(stored("new")["written"], json!(1_766_439_000_000_u64));
+    // As it was stored before there was a time.
+    assert_eq!(stored("old").get("written"), None);
+    assert_eq!(stored("old").get("links"), None);
+    for id in ["old", "new"] {
+        let again: Record = serde_json::from_value(stored(id)).unwrap();
+        assert!(Some(again) == book.record(id));
+    }
+}
+
+#[test]
+fn a_link_goes_with_either_of_its_memories() {
+    let chat = talk("a", 5);
+    let mut book = Book::default();
+    let reply = answer(vec![
+        fact("Key", "Mara has the brass key."),
+        fact("Brass key", "The brass key is Mara's."),
+        fact("Boat", "The boat leaks."),
+    ]);
+    read(&mut book, "run", &chat, 0, &reply);
+    let Some(Record::Run(mut run)) = book.record("run") else {
+        panic!();
+    };
+    let ids: Vec<String> = run.changes.iter().map(|one| one.memory.clone()).collect();
+    let link = |memory: &str, other: &str| {
+        json!({
+            "memory": memory, "other": other, "is": "the_same", "by": "ai",
+            "state": "waits", "written": 5,
+        })
+    };
+    run.links = serde_json::from_value(json!([link(&ids[1], &ids[0])])).unwrap();
+    let before = told(&book, &chat, "mara");
+    book.put(Record::Run(run));
+    let note = json!({"type": "note", "memory": ids[2], "links": [link(&ids[2], &ids[0])]});
+    book.put(serde_json::from_value(note).unwrap());
+    assert_eq!(told(&book, &chat, "mara"), before);
+
+    let touched = book.delete(&ids[0]);
+    assert_eq!(touched.saved, ["run", ids[2].as_str()]);
+    let stored = |id| serde_json::to_value(book.record(id).unwrap()).unwrap();
+    assert_eq!(stored("run").get("links"), None);
+    assert_eq!(stored(&ids[2]).get("links"), None);
+}
+
+#[test]
 fn deleting_removes_every_wording() {
     let mut book = Book::default();
     let chat = talk("a", 20);
@@ -457,6 +513,14 @@ fn deleting_removes_every_wording() {
     assert_eq!(outcome.unwrap().skipped, 1);
 }
 
+/// As if it were no short message, so that a round does not wait for more.
+fn long(message: &Message) -> Cue<'_> {
+    Cue {
+        tokens: 50,
+        ..message.cue()
+    }
+}
+
 fn due(book: &Book, chat: &[Message], left_out: usize) -> Option<std::ops::Range<usize>> {
     let refs = refs(chat);
     let branch = Branch::new(&refs);
@@ -465,7 +529,7 @@ fn due(book: &Book, chat: &[Message], left_out: usize) -> Option<std::ops::Range
         ..Settings::default()
     };
     book.view(&branch)
-        .due(&settings, left_out, |at| chat[at].cue())
+        .due(&settings, left_out, |at| long(&chat[at]))
 }
 
 #[test]
@@ -486,7 +550,7 @@ fn reads_when_a_round_is_full_or_messages_drop_out_of_the_prompt() {
     };
     let refs = refs(&chat);
     let branch = Branch::new(&refs);
-    assert_eq!(book.view(&branch).due(&off, 40, |at| chat[at].cue()), None);
+    assert_eq!(book.view(&branch).due(&off, 40, |at| long(&chat[at])), None);
 }
 
 #[test]
@@ -502,7 +566,7 @@ fn what_came_from_a_file_is_read_only_once_the_user_says_so() {
         let refs = refs(&chat[..long]);
         let branch = Branch::new(&refs);
         let view = book.view(&branch);
-        view.due(&settings, left_out, |at| chat[at].cue())
+        view.due(&settings, left_out, |at| self::long(&chat[at]))
     };
     assert_eq!(from(&book, 30, 30, 25), None);
     assert_eq!(from(&book, 30, 43, 30), None);
@@ -1124,7 +1188,8 @@ fn hiding_a_message_has_its_round_read_again() {
         &answer(vec![fact("Key", "SECRET")]),
     );
     chat[3].at.hidden = true;
-    assert_eq!(due(&book, &chat, 0), Some(0..10));
+    // One more comes along in the place of the one that is hidden.
+    assert_eq!(due(&book, &chat, 0), Some(0..11));
     assert!(told(&book, &chat, "teo").is_empty());
     let (request, _) = ask(&book, "r2", &chat, 0);
     assert!(!request.user.contains("SECRET") && !request.user.contains("Words of a3."));
@@ -1401,7 +1466,7 @@ fn due_by_default(book: &Book, chat: &[Message]) -> Option<std::ops::Range<usize
     let refs = refs(chat);
     let branch = Branch::new(&refs);
     let view = book.view(&branch);
-    view.due(&Settings::default(), 0, |at| chat[at].cue())
+    view.due(&Settings::default(), 0, |at| long(&chat[at]))
 }
 
 #[test]
@@ -1423,8 +1488,55 @@ fn a_round_ends_where_the_people_change_or_the_scene_rests() {
     assert_eq!(due_by_default(&book, &chat), Some(0..20));
     chat[15].mark = Some(MemoryMark::Rest);
     assert_eq!(due_by_default(&book, &chat), Some(0..16));
-    // It does not start a round.
+    // It starts a round, once the newest have settled and half a round has come.
+    assert_eq!(due_by_default(&book, &chat[..20]), Some(0..16));
+    assert_eq!(due_by_default(&book, &chat[..19]), None);
+    chat[13].mark = Some(MemoryMark::Rest);
+    assert_eq!(due_by_default(&book, &chat[..18]), None);
+    // Not if nobody is sent it.
+    chat[15].at.hidden = true;
     assert_eq!(due_by_default(&book, &chat[..33]), None);
+}
+
+/// How many rounds a story takes that is read while it is played.
+fn rounds(chat: &[Message], cue: fn(&Message) -> Cue<'_>) -> usize {
+    let mut book = Book::default();
+    let mut rounds = 0;
+    for len in 1..=chat.len() {
+        let refs = refs(&chat[..len]);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        if let Some(due) = view.due(&Settings::default(), 0, |at| cue(&chat[at])) {
+            rounds += 1;
+            let run = format!("r{rounds}");
+            let read_now = &chat[..due.end];
+            read(&mut book, &run, read_now, due.start, &answer(vec![]));
+        }
+    }
+    rounds
+}
+
+#[test]
+fn a_rest_costs_no_more_rounds_and_short_messages_cost_fewer() {
+    let mut chat = talk("a", 304);
+    assert_eq!(rounds(&chat, long), 10);
+    for at in (19..chat.len()).step_by(20) {
+        chat[at].mark = Some(MemoryMark::Rest);
+    }
+    // Each ends where the scene rests, as it did when a rest did not begin one.
+    assert_eq!(rounds(&chat, long), 15);
+
+    let chat = talk("a", 304);
+    assert_eq!(rounds(&chat, Message::cue), 5);
+    // What leaves the prompt does not wait.
+    let refs = refs(&chat[..12]);
+    let branch = Branch::new(&refs);
+    let book = Book::default();
+    let due = |left_out| {
+        let view = book.view(&branch);
+        view.due(&Settings::default(), left_out, |at| chat[at].cue())
+    };
+    assert_eq!((due(0), due(1)), (None, Some(0..8)));
 }
 
 #[test]
@@ -1826,7 +1938,7 @@ fn catch_up(book: &mut Book, chat: &[Message], cast: &[PieceRef], dice: &mut Dic
     let mut tries = 0;
     loop {
         let view = book.view(&branch);
-        let Some(due) = view.due(&Settings::default(), 0, |at| chat[at].cue()) else {
+        let Some(due) = view.due(&Settings::default(), 0, |at| long(&chat[at])) else {
             break;
         };
         let run = format!("run{}", dice.roll(usize::MAX));
@@ -1949,15 +2061,29 @@ fn a_story_of_ten_thousand_messages_and_150_characters() {
     assert!(told_something > 1_000, "{told_something}");
 }
 
+/// Nothing is compared by meaning.
 fn recalled(book: &Book, chat: &[Message], who: &str, from: usize, tokens: usize) -> Vec<Passage> {
+    recalled_alike(book, chat, who, from, tokens, &[])
+}
+
+fn recalled_alike(
+    book: &Book,
+    chat: &[Message],
+    who: &str,
+    from: usize,
+    tokens: usize,
+    alike: &[Likeness],
+) -> Vec<Passage> {
     let refs = refs(chat);
     let branch = Branch::new(&refs);
+    let joined: Vec<String> = who.split(" and ").map(str::to_owned).collect();
     let viewer = match who {
         "narrator" => Viewer::Narrator,
+        _ if joined.len() > 1 => Viewer::Joined(&joined),
         who => Viewer::Character(who),
     };
     let limits = Limits { tokens, ..PLENTY };
-    book.view(&branch).recall(chat, viewer, from, limits)
+    book.view(&branch).recall(chat, viewer, from, alike, limits)
 }
 
 fn places(passages: &[Passage]) -> Vec<usize> {
@@ -2052,6 +2178,140 @@ fn a_question_is_looked_up_by_itself_and_not_drowned_by_the_words_around_it() {
     // With enough room, what the rest is about comes too.
     let all = recalled(&Book::default(), &chat, "teo", 30, 1_000);
     assert_eq!(all.len(), 11);
+}
+
+#[test]
+fn a_message_full_of_questions_looks_for_the_last_eight() {
+    let mut chat = talk("a", 40);
+    chat[39].text = (0..200).map(|at| format!("Is it mill {at}? ")).collect();
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let book = Book::default();
+    let asks = book.view(&branch).asks(&chat, Viewer::Character("teo"));
+    assert_eq!(asks.len(), 8);
+    assert!(asks[7].contains("mill 199"), "{asks:?}");
+}
+
+/// As a model would say it that finds these words close to whatever is asked.
+fn close_to(book: &Book, chat: &[Message], words: &str) -> Vec<Likeness> {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let texts = book.view(&branch).comparable(chat).into_iter();
+    texts
+        .enumerate()
+        .map(|(at, text)| {
+            // The others differ a little, here and there.
+            let other = (at * 7 % 10) as f64 / 100.0;
+            let close = |piece: &String| if piece.contains(words) { 0.6 } else { other };
+            Likeness {
+                key: text.key,
+                close: vec![text.pieces.iter().map(close).collect()],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn an_old_message_is_found_by_its_meaning_in_quite_other_words() {
+    let book = Book::default();
+    let mut chat = talk("a", 40);
+    for message in &mut chat {
+        message.text += " They talk of this and that.";
+    }
+    chat[3].text = "A raft of old barrels took them all to the far bank.".into();
+    chat[39].text = "How did we get over the river?".into();
+    let find = |chat: &[Message], who: &str, alike: &[Likeness]| {
+        // A narrator is also told who heard it.
+        let room = if who == "narrator" { 50 } else { 25 };
+        places(&recalled_alike(&book, chat, who, 30, room, alike)).contains(&3)
+    };
+    let alike = close_to(&book, &chat, "raft");
+    assert!(!find(&chat, "teo", &[]));
+    assert!(find(&chat, "teo", &alike));
+    assert!(find(&chat, "narrator", &alike));
+
+    // Not by somebody who was not there.
+    let mut missed = chat.clone();
+    missed[3].present = vec!["user".into(), "mara".into()];
+    assert!(!find(&missed, "teo", &close_to(&book, &missed, "raft")));
+    assert!(find(&missed, "mara", &close_to(&book, &missed, "raft")));
+    // If they turn out to be the same person, both have heard it.
+    assert!(find(
+        &missed,
+        "teo and mara",
+        &close_to(&book, &missed, "raft")
+    ));
+    // Nor once it is hidden or says something else, whatever was found out before.
+    let mut hidden = chat.clone();
+    hidden[3].at.hidden = true;
+    assert!(!find(&hidden, "teo", &alike));
+    let mut edited = chat.clone();
+    edited[3].text = "They stayed at home.".into();
+    assert!(!find(&edited, "teo", &alike));
+
+    // The model knows no other language.
+    let mut german = chat.clone();
+    for message in &mut german[20..] {
+        message.text = "Es war in der Nacht, als er in das alte Haus am Fluss kam.".into();
+    }
+    assert!(close_to(&book, &german, "raft").is_empty());
+
+    // What cannot be right does no harm.
+    let mut odd = alike.clone();
+    odd[3].close = vec![vec![0.1, 0.9, 0.9], vec![]];
+    odd[4].close = Vec::new();
+    let all = recalled_alike(&book, &chat, "teo", 30, 100, &odd);
+    assert!(!all.is_empty());
+
+    // Words keep half of the room.
+    chat[8].text = "The river is wide here, and over the river lies the mill.".into();
+    let alike = close_to(&book, &chat, "raft");
+    let both = recalled_alike(&book, &chat, "teo", 30, 45, &alike);
+    assert_eq!(places(&both), [3, 8]);
+}
+
+#[test]
+fn the_summary_of_a_talk_leads_to_the_talk_itself() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 60);
+    for (at, message) in chat.iter_mut().enumerate() {
+        message.text = format!("Line {at} of the talk. ").repeat(20);
+    }
+    chat[59].text = "What was it we said when we fought?".into();
+    for at in [22, 24, 26, 28] {
+        chat[at].text = format!("The ring! {}", chat[at].text);
+    }
+    // Teo missed one line of the quarrel.
+    chat[27].present = vec!["user".into(), "mara".into()];
+    for (run, from) in [("r1", 0), ("r2", 10), ("r3", 20), ("r4", 30)] {
+        let happened = if from == 20 {
+            "quarrelled"
+        } else {
+            "travelled"
+        };
+        let answer = json!({"scenes": [{"text": format!("They {happened}.")}]});
+        read(&mut book, run, &chat[..from + 10], from, &answer);
+    }
+    let of_the_quarrel = |who: &str, words: &str| {
+        let alike = close_to(&book, &chat, words);
+        let found = places(&recalled_alike(&book, &chat, who, 50, 2_000, &alike));
+        found.into_iter().filter(|at| (20..30).contains(at)).count()
+    };
+    // There is room for eighteen of fifty, so a few always come.
+    assert!(of_the_quarrel("mara", "quarrelled") >= 8);
+    assert!(of_the_quarrel("narrator", "quarrelled") >= 8);
+    assert!(of_the_quarrel("mara", "nothing like it") < 7);
+    // He does not know that summary, so it leads him nowhere.
+    assert!(of_the_quarrel("teo", "quarrelled") < 7);
+
+    // Around the best line nothing is left out but what somebody did not hear.
+    let alike = close_to(&book, &chat, "The ring!");
+    let heard = |who| places(&recalled_alike(&book, &chat, who, 50, 2_000, &alike));
+    let (mara, teo) = (heard("mara"), heard("teo"));
+    assert!((26..=31).all(|at| mara.contains(&at)), "{mara:?}");
+    let others = [25, 26, 28, 29, 30, 31];
+    assert!(others.iter().all(|at| teo.contains(at)), "{teo:?}");
+    assert!(!teo.contains(&27), "{teo:?}");
 }
 
 #[test]
@@ -2253,7 +2513,11 @@ fn a_narrator_gets_fewer_old_messages_because_each_says_who_heard_it() {
         tokens: 100,
         ..PLENTY
     };
-    let found = |viewer| book.view(&branch).recall(&chat, viewer, 40, limits).len();
+    let found = |viewer| {
+        book.view(&branch)
+            .recall(&chat, viewer, 40, &[], limits)
+            .len()
+    };
     assert_eq!(found(Viewer::Character("teo")), 5);
     assert_eq!(found(Viewer::Narrator), 2);
 }
@@ -2763,4 +3027,194 @@ fn a_player_with_the_name_of_another_is_told_apart() {
         knows("stays"),
         Knowers::Only(vec!["mara".into(), "teo".into()])
     );
+}
+
+#[test]
+fn what_two_memories_say_word_for_word_is_told_once() {
+    let long = "Mara gave the harbour master a silver ring for the crossing.";
+    let more = format!("{long} He bit it and laughed.");
+    let chat = talk("a", 30);
+    // One in each of three rounds, so that none is merged with another.
+    let told_of = |facts: [Value; 3], change: &dyn Fn(&mut Book)| {
+        let mut book = Book::default();
+        for (n, fact) in facts.into_iter().enumerate() {
+            let chat = &chat[..10 * (n + 1)];
+            read(
+                &mut book,
+                &format!("r{n}"),
+                chat,
+                10 * n,
+                &answer(vec![fact]),
+            );
+        }
+        change(&mut book);
+        let all = told(&book, &chat, "narrator");
+        let all = all
+            .into_iter()
+            .filter(|line| !line.starts_with("Story part"));
+        all.collect::<Vec<_>>()
+    };
+    let nothing = |_: &mut Book| {};
+    let other = fact("Weather", "It snows.");
+    // The later one says all of the first and more.
+    let facts = || [fact("Ring", long), fact("Crossing", &more), other.clone()];
+    let all = told_of(facts(), &nothing);
+    assert_eq!(all.iter().filter(|line| line.contains(long)).count(), 1);
+    assert!(all.iter().any(|line| line.contains("laughed")), "{all:?}");
+
+    // Each of these is told whole: pinned, about somebody else, known to others, short
+    // under another title, and inside another sentence.
+    let count = |facts, change: &dyn Fn(&mut Book)| told_of(facts, change).len();
+    assert_eq!(count(facts(), &|book| drop(book.pin("r0-2", true))), 3);
+    let mut else_about = fact("Crossing", &more);
+    else_about["about"] = json!(["Robin"]);
+    assert_eq!(
+        count([fact("Ring", long), else_about, other.clone()], &nothing),
+        3
+    );
+    let hush = |book: &mut Book| drop(book.set_knows("r1-2", None, "teo", false));
+    assert_eq!(count(facts(), &hush), 3);
+    let short = [
+        fact("Ring", "It broke."),
+        fact("Lantern", "It broke."),
+        other.clone(),
+    ];
+    assert_eq!(count(short, &nothing), 3);
+    let doubt = format!("Nobody believes that {long}");
+    let inside = [fact("Ring", long), fact("Crossing", &doubt), other.clone()];
+    assert_eq!(count(inside, &nothing), 3);
+    // What a listed one says already is not even taken in.
+    let newer = [fact("Crossing", &more), fact("Ring", long), other];
+    assert_eq!(count(newer, &nothing), 2);
+}
+
+#[test]
+fn a_memory_copied_under_a_new_title_is_dropped_unless_somebody_learns_it() {
+    let key = "Mara gave Robin the silver key to the cellar of the inn.";
+    let added = |known_by: Value, title: &str, text: &str, about: &str| {
+        let chat = talk("a", 20);
+        let mut book = Book::default();
+        let mut first = fact("Silver key", key);
+        first["known_by"] = known_by;
+        read(&mut book, "r0", &chat[..10], 0, &answer(vec![first]));
+        let mut again = fact(title, text);
+        again["about"] = json!([about]);
+        let outcome = read(&mut book, "r1", &chat, 10, &answer(vec![again]));
+        (outcome.added - 1, outcome.skipped)
+    };
+    let all = json!(["everyone"]);
+    assert_eq!(added(all.clone(), "Cellar", key, "Mara Venn"), (0, 1));
+    let short = "Mara gave Robin the key to the cellar.";
+    assert_eq!(added(all.clone(), "Cellar", short, "Robin"), (0, 1));
+    assert_eq!(added(all.clone(), "Cellar", key, "Ilse"), (1, 0));
+    let changed = "Robin gave Mara the key to the cellar.";
+    assert_eq!(added(all, "Cellar", changed, "Robin"), (1, 0));
+    // Teodor would learn it from the new one alone.
+    let two = json!(["Mara Venn", "Robin"]);
+    assert_eq!(added(two, "Cellar", key, "Mara Venn"), (1, 0));
+}
+
+#[test]
+fn small_questions_ride_along_with_a_round() {
+    use super::{Question, Subject};
+    let chat = talk("a", 30);
+    let mut book = Book::default();
+    let facts = [
+        fact("Ring", "Mara lost her silver ring."),
+        fact("Jewel", "The silver ring of Mara is gone."),
+        fact("Debt", "Mara owes Teo."),
+    ];
+    read(&mut book, "r0", &chat[..10], 0, &answer(facts.to_vec()));
+    drop(book.set_knows("r0-4", None, "teo", false));
+    let same = |id: &str, one: &str, other: &str| Question {
+        id: id.into(),
+        about: Subject::SameMemory(one.into(), other.into()),
+    };
+    let other = |id: &str, known_by| Question {
+        id: id.into(),
+        about: Subject::Other {
+            text: "The bridge is made of oak.\nIs that still true?".into(),
+            known_by,
+        },
+    };
+    let questions = [
+        same("gone", "r0-2", "r9-9"),
+        same("readers", "r0-2", "r0-4"),
+        other("secret", Knowers::Only(vec!["mara".into()])),
+        same("rings", "r0-2", "r0-3"),
+        other("bridge", Knowers::Everyone),
+    ];
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let ask = |book: &Book, tries, questions: &[Question]| {
+        let view = book.view(&branch);
+        let run = "r1".to_owned();
+        let asked = view.ask_along(run, &chat[10..20], &cast(), PLENTY, tries, questions);
+        asked.unwrap()
+    };
+
+    // Without any, and after an answer that was of no use, the request is as it was.
+    let plain = ask(&book, 0, &[]).0;
+    assert!(!plain.user.contains("# Questions"));
+    assert!(ask(&book, 1, &questions).1.asked.is_empty());
+    assert!(ask(&book, 0, &questions[..3]).0 == plain);
+
+    let (request, pending) = ask(&book, 0, &questions);
+    let (_, block) = request.user.split_once("# Questions").unwrap();
+    assert!(block.contains("\nq2: The bridge is made of oak. Is that still true?\n"));
+    assert!(!block.contains("q3") && request.system == plain.system);
+    assert!(pending.has_asked("rings") && !pending.has_asked("readers"));
+
+    let scenes = r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}], "memories": ["#;
+    let read = |rest: &str| {
+        let mut book = book.clone();
+        let mut n = 0;
+        let new_id = || {
+            n += 1;
+            format!("r1-{n}")
+        };
+        book.read_answer(&pending, &format!("{scenes}{rest}"), &cast(), new_id)
+    };
+    let of = |rest: &str| {
+        let answers = read(rest).unwrap().answers.into_iter();
+        let answers = answers.map(|one| (one.id, one.text, one.messages.len()));
+        answers.collect::<Vec<_>>()
+    };
+    let rings = |text: &str| ("rings".to_owned(), text.to_owned(), 0);
+    let burned = r#"{"text": "It burned.", "messages": [2, 3]}"#;
+    let all = format!(r#"], "answers": {{"q1": "Yes, both.", "q2": {burned}}}}}"#);
+    let bridge = ("bridge".to_owned(), "It burned.".to_owned(), 2);
+    assert_eq!(of(&all), [rings("yes"), bridge]);
+    assert_eq!(
+        of(r#"], "answers": {"q1": "not sure", "q7": "yes"}}"#),
+        [rings("no")]
+    );
+    assert_eq!(of(r#"], "answers": ["yes"]}"#), [rings("yes")]);
+    assert_eq!(of("]}"), []);
+    // It changed one of the two in the same answer.
+    let changed = r#"{"ref": "REF", "title": "Ring", "text": "Teo found the silver ring."}"#;
+    let listed = pending.listed.iter().position(|id| id == "r0-2").unwrap();
+    let changed = changed.replace("REF", &format!("m{}", listed + 1));
+    assert_eq!(
+        of(&format!(r#"{changed}], "answers": {{"q1": "yes"}}}}"#)),
+        []
+    );
+
+    // Cut off in the questions, nothing that matters is lost. Before them, it is.
+    assert_eq!(
+        of(r#"], "answers": {"q1": "no", "q2": "It bu"#),
+        [rings("no")]
+    );
+    assert_eq!(of(r#"], "answers": {"q1"#), []);
+    let cut = read(r#"{"title": "Ring", "te"#);
+    assert_eq!(cut.unwrap_err(), AnswerError::CutShort);
+    // The same if it gave the answers first.
+    let first = r#"{"scenes": [{"text": "They talked."}], "answers": {"q1": "no"}"#;
+    for rest in [r#", "memories": [{"title": "Ring", "te"#, "", r#", "mem"#] {
+        let cut = format!("{first}{rest}");
+        let read = book
+            .clone()
+            .read_answer(&pending, &cut, &cast(), String::new);
+        assert_eq!(read.unwrap_err(), AnswerError::CutShort, "{rest}");
+    }
 }

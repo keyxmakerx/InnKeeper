@@ -58,11 +58,11 @@ test("a round of the Ledger, from stored messages and back", () => {
   const again = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null, starts: [] });
   again.setChat(0, [{ ...forLedger(first), notes: noted[0]!.notes }, forLedger(stored)]);
   expect(again.page(ilse, { character: sam })).toEqual(ledger.page(ilse, { character: sam }));
-  expect(again.tell("narrator", [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
+  expect(again.tell("narrator", [sam, ilse], people, [], 200)).toEqual(["Ilse. Clothing: apron."]);
 
   const written = again.write(ilse, { other: "Carries" }, "a lamp", true);
   expect(written.map((note) => note.message)).toEqual([reply.id]);
-  expect(again.tell({ character: sam }, [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
+  expect(again.tell({ character: sam }, [sam, ilse], people, [], 200)).toEqual(["Ilse. Clothing: apron."]);
   expect(() => again.write(ilse, "doing", "a".repeat(121), false)).toThrow("too_long");
   again.write(ilse, { other: "Health" }, { now: 30, most: 50 }, true);
   const lines = again.page(ilse, "narrator").lines;
@@ -79,10 +79,10 @@ test("someone comes with a page of their own and puts on an outfit", () => {
   const ledger = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null, starts });
   const reply = saved(4, {});
   ledger.setChat(0, [forLedger(reply)]);
-  expect(ledger.tell({ character: sam }, [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: coat."]);
+  expect(ledger.tell({ character: sam }, [sam, ilse], people, [], 200)).toEqual(["Ilse. Clothing: coat."]);
   const noted = ledger.wear(ilse, [worn("dress", "open"), worn("boots")]);
   expect(noted.map(({ message }) => message)).toEqual([reply.id]);
-  expect(ledger.tell({ character: sam }, [sam, ilse], people, 200)).toEqual([
+  expect(ledger.tell({ character: sam }, [sam, ilse], people, [], 200)).toEqual([
     "Ilse. Clothing: boots, dress (open).",
   ]);
 });

@@ -170,7 +170,7 @@
       if (error instanceof AiError) {
         if (error.problem === "signed_out") void sessionEnded();
         keepsRecord = error.problem === "keeps_record" && "own" in target;
-        problem = keepsRecord ? "" : explain(error.problem);
+        problem = keepsRecord ? "" : explain(error);
       } else {
         problem = explain("bad_picture");
       }

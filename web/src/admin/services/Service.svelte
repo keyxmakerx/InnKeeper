@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { clockAt, meterOf, namedWeeks, unitOf } from "../../app/ai/meter";
+  import { clockAt, meterOf, namedWeeks, PARTS, partsOf, unitOf } from "../../app/ai/meter";
   import { saysUsage } from "../../app/ai/service";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import type { ServiceMeter } from "../../protocol/ServiceMeter";
   import type { ServiceModel } from "../../protocol/ServiceModel";
   import Button from "../../ui/Button.svelte";
+  import Notice from "../../ui/Notice.svelte";
   import Usage from "../../ui/Usage.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import Rows from "../Rows.svelte";
-  import { GOOGLE_READS, KINDS } from "./kinds";
+  import { GOOGLE_READS, KINDS, troubleOf } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -37,6 +38,7 @@
       service.models.every(({ settings }) => settings.purpose === "pictures"),
   );
   const counts = $derived(namedWeeks(service.weeks ?? []));
+  const aloud = $derived(namedWeeks(service.spoken ?? []));
   const note = $derived(
     [
       meter?.note,
@@ -83,6 +85,20 @@
     failed={silent}
     bind:open
   />
+  {#if service.trouble}
+    <Notice look="warning">
+      {troubleOf(service.trouble)} This goes away with the next answer that works.
+    </Notice>
+  {/if}
+  {#if aloud.some(({ count }) => count > 0)}
+    <Usage
+      name="{name}, read aloud"
+      counts={aloud}
+      unit={partsOf(aloud)}
+      span={aloud.length === 1 ? "one week" : `${aloud.length} weeks`}
+      note="{PARTS} This is what everyone used together in finished weeks, rounded up."
+    />
+  {/if}
   {#if open}
     <div class="more">
       <header>

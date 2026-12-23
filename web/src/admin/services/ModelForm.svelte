@@ -16,7 +16,7 @@
   import PictureSetup from "../../app/ai/PictureSetup.svelte";
   import { decidesPictures, purposesAt } from "../../app/ai/service";
   import Rows from "../Rows.svelte";
-  import { type Found, isMapleHelper, MAPLE_GUIDE, PURPOSES, TROUBLE } from "./kinds";
+  import { type Found, isMapleHelper, isVoiceHelper, MAPLE_GUIDE, PURPOSES, TROUBLE, VOICES_GUIDE } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -45,8 +45,12 @@
   let choosing = $state(!before);
   let found = $state.raw<readonly Found[]>();
   let trouble = $state<string>();
-  /** Nothing answers where Maple's helper should be. */
-  let helperOff = $state(false);
+  /** Nothing answers where one of our own helpers should be: its name, and how to switch it on. */
+  let helperOff = $state.raw<{ name: string; guide: string }>();
+  const helper = (address: string) => {
+    if (isMapleHelper(address)) return { name: "Maple's helper", guide: MAPLE_GUIDE };
+    return isVoiceHelper(address) ? { name: "The voice helper", guide: VOICES_GUIDE } : undefined;
+  };
   let search = $state("");
 
   let theirs = $state(before?.model ?? "");
@@ -76,12 +80,12 @@
   const ask = () =>
     asking.run(undefined, async () => {
       trouble = undefined;
-      helperOff = false;
+      helperOff = undefined;
       const answer = await desk.call(() => api.availableModels(service.id));
       if (answer?.type === "found") found = answer.models;
       else if (answer) {
         trouble = TROUBLE[answer.code];
-        helperOff = answer.code === "unreachable" && isMapleHelper(service.settings.base_url);
+        helperOff = answer.code === "unreachable" ? helper(service.settings.base_url) : undefined;
       }
     });
   onMount(() => {
@@ -136,8 +140,8 @@
       {:else if trouble || asking.problem}
         <Notice look="problem" title="{service.settings.name} gave no list">
           {#if helperOff}
-            Maple's helper is not switched on.
-            <a href={MAPLE_GUIDE} target="_blank" rel="noreferrer">How to switch it on</a>
+            {helperOff.name} is not switched on.
+            <a href={helperOff.guide} target="_blank" rel="noreferrer">How to switch it on</a>
           {:else}
             {trouble ?? asking.problem}
           {/if}
@@ -197,7 +201,7 @@
         />
         {#if lacking}<Notice look="problem">Paste a workflow first.</Notice>{/if}
       {/if}
-      {#if purpose !== "pictures"}
+      {#if purpose !== "pictures" && purpose !== "speech"}
         <TextField
           label="How much it can read at once"
           hint="In tokens, such as 32768. Leave it empty if you don’t know."

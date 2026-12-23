@@ -10,11 +10,13 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use super::book::{Book, Change, Kind, Knowers, Run, Touched, Wording};
+use super::book::{Book, Change, Kind, Knowers, MessageRef, Run, Touched, Wording};
 use super::json;
+use super::question::{self, Answered, Subject};
 use super::recall::terms;
+use super::repeat::says_nothing_new;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
-use super::text::{is_unspaced, one_line, short_name, title_key, words};
+use super::text::{Haystack, is_unspaced, one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
 /// Far more than a sensible answer holds.
@@ -85,12 +87,18 @@ pub struct Outcome {
     /// Characters the AI says know something, although they were not there. They
     /// are not told. The user can change that with [`Book::tell`].
     pub claimed: usize,
+    /// To the questions that rode along, as far as it says something about them.
+    pub answers: Vec<Answered>,
 }
 
 struct Answer {
     scenes: Vec<Map<String, Value>>,
     memories: Vec<Map<String, Value>>,
+    /// To the questions, if it came as far as that.
+    answers: Option<Value>,
     complete: bool,
+    /// It broke off in the answers to the questions, after the memories.
+    lost_answers: bool,
 }
 
 impl Book {
@@ -108,6 +116,7 @@ impl Book {
         let pieces = &told_apart(pieces);
         let mut run = Run {
             messages: pending.messages.clone(),
+            passed: pending.passed.clone(),
             ..Run::empty(pending.run.clone())
         };
         let mut outcome = Outcome {
@@ -137,7 +146,7 @@ impl Book {
             run.parts = condense.parts.clone();
             run.built_on = condense.built_on.clone();
             outcome.added = 1;
-            self.runs.push(run);
+            self.add_run(run);
             return Ok(outcome);
         }
 
@@ -148,6 +157,7 @@ impl Book {
             // Messages at the end that it does not mention stay unread.
             let pending = &pending.up_to(pending.read_to(&answer)?);
             run.messages.clone_from(&pending.messages);
+            run.passed.clone_from(&pending.passed);
             let known = self.known(pending);
             let common = pending.common_ground(&known, pieces);
             for scene in answer.scenes.iter().take(MOST_ITEMS) {
@@ -167,7 +177,8 @@ impl Book {
                 outcome.added += 1;
             }
             if !pending.last_try {
-                if !answer.complete {
+                let has_all = !pending.asked.is_empty() && answer.lost_answers;
+                if !answer.complete && !has_all {
                     return Err(AnswerError::CutShort);
                 }
                 if run.changes.is_empty() {
@@ -213,8 +224,11 @@ impl Book {
             }
             let claims = run.changes.iter().chain(&run.held);
             outcome.claimed = claims.map(|change| change.claimed.len()).sum();
+            if let Some(answers) = &answer.answers {
+                outcome.answers = pending.read_answers(answers, &run);
+            }
         }
-        self.runs.push(run);
+        self.add_run(run);
         Ok(outcome)
     }
 
@@ -225,7 +239,9 @@ impl Book {
     /// First are the ids of these memories. One that another of them follows
     /// already has no say any more.
     fn wishes(&self, pending: &Pending, change: &Change) -> (Vec<String>, Vec<String>) {
-        let ids: HashSet<&str> = pending.messages.iter().map(|m| m.id.as_str()).collect();
+        let own = pending.messages.iter().enumerate();
+        let own = own.filter(|(at, _)| !pending.passed.contains(at));
+        let ids: HashSet<&str> = own.map(|(_, m)| m.id.as_str()).collect();
         let sources = change
             .sources
             .iter()
@@ -236,7 +252,9 @@ impl Book {
         let mut titled = Vec::new();
         let mut near = Vec::new();
         for run in self.runs.iter().filter(|run| !run.outcome) {
-            let is_same_round = run.messages.iter().any(|m| ids.contains(m.id.as_str()));
+            let has = |m: &MessageRef| ids.contains(m.id.as_str());
+            // Most runs fall out with the first look.
+            let is_same_round = run.messages.iter().any(has) && run.own().any(has);
             for old in &run.changes {
                 if old.memory == change.memory {
                     titled.push(old);
@@ -271,8 +289,9 @@ impl Book {
         if !pending.last_try || self.runs.iter().any(|run| run.id == pending.run) {
             return Touched::default();
         }
-        self.runs.push(Run {
+        self.add_run(Run {
             messages: pending.messages.clone(),
+            passed: pending.passed.clone(),
             skipped: true,
             ..Run::empty(pending.run.clone())
         });
@@ -379,6 +398,25 @@ impl Pending {
         (!places.is_empty()).then_some(places)
     }
 
+    fn read_answers(&self, answers: &Value, run: &Run) -> Vec<Answered> {
+        let cited = |value: &Value| {
+            let places = self.cited(Some(value)).unwrap_or_default().into_iter();
+            let ids = places.filter_map(|at| Some(self.messages.get(at)?.id.clone()));
+            ids.collect()
+        };
+        let mut read = question::read(&self.asked, answers, cited);
+        // What it said of two memories no longer holds if it changed one of them too.
+        let changed = |id: &String| run.changes.iter().any(|change| change.memory == *id);
+        read.retain(|answered| {
+            !self.asked.iter().any(|asked| {
+                asked.id == answered.id
+                    && matches!(&asked.about, Subject::SameMemory(one, other)
+                        if changed(one) || changed(other))
+            })
+        });
+        read
+    }
+
     fn all_sent(&self) -> Vec<usize> {
         let places = 0..self.present.len();
         places.filter(|at| self.is_sent(*at)).collect()
@@ -388,6 +426,7 @@ impl Pending {
     fn up_to(&self, end: usize) -> Self {
         let mut short = self.clone();
         short.messages.truncate(end);
+        short.passed.retain(|at| *at < end);
         short.present.truncate(end);
         short.speakers.truncate(end);
         short.stamps.truncate(end);
@@ -423,7 +462,8 @@ impl Pending {
             .filter(|at| **at < end && !covered.contains(*at));
         let many = left_out.count() > (sent.len() / 5).max(2);
         // So little at a time would take far too many requests.
-        let is_short = end * 2 < len;
+        let own = |end: usize| end - self.passed.iter().filter(|at| **at < end).count();
+        let is_short = own(end) * 2 < own(len);
         if (many || is_short) && !self.last_try {
             return Err(AnswerError::LeavesOut);
         }
@@ -476,7 +516,8 @@ impl Pending {
     }
 
     /// Words that everyone in these messages knows: the names of pieces, and the
-    /// memories the AI was shown, which all of them know. Not the other names,
+    /// memories and questions the AI was shown, which all of them may know. Not the other
+    /// names,
     /// because who somebody really is can be the secret.
     fn common_ground(
         &self,
@@ -486,7 +527,11 @@ impl Pending {
         let names = pieces.iter().map(|piece| piece.name.as_str());
         let listed = self.listed.iter().filter_map(|id| known.get(id.as_str()));
         let listed = listed.flat_map(|(_, wording)| [wording.title.as_str(), &wording.text]);
-        terms(names.chain(listed))
+        let questions = self.asked.iter().filter_map(|asked| match &asked.about {
+            Subject::Other { text, .. } => Some(text.as_str()),
+            Subject::SameMemory(..) => None,
+        });
+        terms(names.chain(listed).chain(questions))
     }
 
     /// The words of a text that are in none of its own messages but in others of
@@ -696,6 +741,9 @@ impl Reader<'_> {
         }
 
         let Some(id) = target else {
+            if self.is_listed_already(&change.wording) {
+                return None;
+            }
             change.memory = new_id();
             self.run.changes.push(change);
             self.outcome.added += 1;
@@ -711,6 +759,34 @@ impl Reader<'_> {
             self.outcome.updated += 1;
         }
         Some(())
+    }
+
+    /// Whether one memory that the request showed says all of it about the same, and all who would know
+    /// this one know that one. It has another title, or it would not be new.
+    fn is_listed_already(&self, new: &Wording) -> bool {
+        let listed = self.pending.listed.iter();
+        let listed = listed.filter_map(|id| self.known.get(id.as_str()));
+        let listed: Vec<&Wording> = listed.map(|(_, wording)| &**wording).collect();
+        let texts = listed.iter().map(|old| old.text.as_str());
+        let texts = texts.collect::<Vec<_>>().join(" ");
+        let names = || {
+            let names = self.pieces.iter();
+            names.flat_map(|piece| std::iter::once(&piece.name).chain(&piece.other_names))
+        };
+        listed.iter().any(|old| {
+            let is_known = match (&old.known_by, &new.known_by) {
+                (Knowers::Everyone, _) => true,
+                (Knowers::Only(old), Knowers::Only(new)) => new.iter().all(|id| old.contains(id)),
+                (Knowers::Only(_), Knowers::Everyone) => false,
+            };
+            let is_about = |name: &String| {
+                old.about.iter().any(|old| words(old) == words(name))
+                    || Haystack::new(&old.text).has(name)
+            };
+            is_known
+                && new.about.iter().all(is_about)
+                && says_nothing_new(&new.text, &old.text, names().map(String::as_str), &texts)
+        })
     }
 
     /// Whether a memory can have become this one under a new title: apart from
@@ -887,12 +963,17 @@ fn parse(answer: &str) -> Option<Answer> {
             let mut answer = Answer {
                 scenes: Vec::new(),
                 memories: Vec::new(),
+                answers: None,
                 complete,
+                lost_answers: false,
             };
+            let broke_in_answers = !cut && found.broke_in.as_deref() == Some("answers");
             match unwrap(found.value) {
                 Value::Object(mut root) => {
+                    answer.lost_answers = broke_in_answers && root.contains_key("memories");
                     answer.scenes = scenes(root.remove("scenes").or(root.remove("summary")));
                     answer.memories = objects(root.remove("memories"));
+                    answer.answers = root.remove("answers");
                 }
                 // Only the inner list.
                 list => {

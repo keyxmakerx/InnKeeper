@@ -494,6 +494,8 @@ fn says_changed(answer: &PairAnswer) -> bool {
         }
         PairAnswer::Said(said) => {
             let said = said.expose().to_lowercase();
+            // Some models write down what they think before it.
+            let said = said.rsplit("</think>").next().unwrap_or_default();
             let mut words = said.split(|c: char| !c.is_alphanumeric());
             words.find(|word| !word.is_empty()) == Some("yes")
         }

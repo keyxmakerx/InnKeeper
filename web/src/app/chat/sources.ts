@@ -133,7 +133,7 @@ export async function sourcesOf(
     }),
   );
   const named = new Set([...people, ...shelf]);
-  held ??= own.some(isAdded) ? await memoriesOf(data, saved.id) : () => [];
+  held ??= own.some(isAdded) ? await memoriesOf(data, saved) : () => [];
   return { characters, books: books.flat(), own, damaged, unknown, named, held };
 }
 

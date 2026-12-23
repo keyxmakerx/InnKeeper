@@ -20,7 +20,7 @@ const RUN = "00000000-0000-7000-8000-000000000001";
 function memory(story: Story, text: string, only?: string[], run = RUN): ShownMemory {
   const wording = { title: "", text, about: [], pieces: [], keywords: [], known_by: only ? { only } : ("everyone" as const) };
   const version = {
-    run, kind: "event" as const, wording, messages: [story.saved!.newest!], stamps: [], claimed: [],
+    run, written: null, kind: "event" as const, wording, messages: [story.saved!.newest!], stamps: [], claimed: [],
     edited: false, undone: false, adds: false, doubtful: false, withheld: false,
   };
   return { id: crypto.randomUUID(), pinned: false, locked: false, condensed: false, side: false, untold: [], versions: [version], held: [] };

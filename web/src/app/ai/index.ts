@@ -9,39 +9,46 @@ import type { Picture } from "../../protocol/Picture";
 import type { Question } from "../../protocol/Question";
 import type { Setting } from "../../protocol/Setting";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Utterance } from "../../protocol/Utterance";
+import type { Voices } from "../../protocol/Voices";
 import { core } from "./core";
-import { decideGlobal, pictureGlobal, streamGlobal } from "./global";
-import { decideOwn, ownAccepts, pictureOwn, streamOwn } from "./own";
+import { decideGlobal, pictureGlobal, speakGlobal, streamGlobal, voicesGlobal } from "./global";
+import { decideOwn, ownAccepts, pictureOwn, speakOwn, streamOwn, voicesOwn } from "./own";
 import { AiError } from "./problem";
 import type { OwnService } from "./service";
+import { failed, worked } from "./spent";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { limitsUsed, listGlobalModels } from "./global";
 export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
+export { askAgain, checkWorks } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
 
-const listeners = new Set<(target: Target) => void>();
+/** What a service was used for. Speech is counted by itself, because a reply has many parts. */
+export type Use = "asked" | "aloud";
+type Listener = (target: Target, use: Use) => void;
+const listeners = new Set<Listener>();
 
 /** Tells whenever a service has answered. Stop it with the function it gives. */
-export function onUse(listener: (target: Target) => void): () => void {
+export function onUse(listener: Listener): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
 
-function answered(target: Target): void {
-  for (const listener of listeners) listener(target);
+function answered(target: Target, use: Use = "asked"): void {
+  worked(target);
+  for (const listener of listeners) listener(target, use);
 }
 
 /**
- * Asks for a reply. This, `decide` and `makePicture` are the only ways to send
- * anything of a roleplay anywhere. They send
- * nothing and throws `not_agreed` unless `readers`, the list kept with the
- * roleplay, has the target's `readerOf`.
+ * Asks for a reply. This, `decide`, `makePicture` and `speak` are the only ways to
+ * send anything of a roleplay anywhere. They send nothing and throw `not_agreed`
+ * unless `readers`, the list kept with the roleplay, has the target's `readerOf`.
  */
 export async function* stream(
   target: Target,
@@ -57,10 +64,14 @@ export async function* stream(
     "own" in target
       ? streamOwn(target.own, chat, readers, signal)
       : streamGlobal(target.global, chat, readers, signal);
-  for await (const event of events) {
-    if (first) answered(target);
-    first = false;
-    yield event;
+  try {
+    for await (const event of events) {
+      if (first) answered(target);
+      first = false;
+      yield event;
+    }
+  } catch (thrown) {
+    throw failed(target, thrown);
   }
 }
 
@@ -78,12 +89,16 @@ export async function decide(
   readers: Readers,
   signal?: AbortSignal,
 ): Promise<(number[] | null)[]> {
-  const decided = await ("own" in target
-    ? decideOwn(target.own, state, questions, readers, signal)
-    : decideGlobal(target.global, state, questions, readers, signal));
-  if (decided.type === "failed") throw new AiError(decided.code);
-  answered(target);
-  return decided.answers;
+  try {
+    const decided = await ("own" in target
+      ? decideOwn(target.own, state, questions, readers, signal)
+      : decideGlobal(target.global, state, questions, readers, signal));
+    if (decided.type === "failed") throw new AiError(decided.code);
+    answered(target);
+    return decided.answers;
+  } catch (thrown) {
+    throw failed(target, thrown);
+  }
 }
 
 /**
@@ -99,11 +114,41 @@ export async function makePicture(
   readers: Readers,
   { anyway = false, signal }: { anyway?: boolean; signal?: AbortSignal } = {},
 ): Promise<Blob> {
-  const file = await ("own" in target
-    ? pictureOwn(target.own, picture, readers, anyway, signal)
-    : pictureGlobal(target.global, picture, readers, signal));
+  const asked =
+    "own" in target
+      ? pictureOwn(target.own, picture, readers, anyway, signal)
+      : pictureGlobal(target.global, picture, readers, signal);
+  const file = await asked.catch((thrown: unknown) => {
+    throw failed(target, thrown);
+  });
   answered(target);
   return new Blob([file as Uint8Array<ArrayBuffer>], { type: TYPES[file[0]!] ?? "" });
+}
+
+/**
+ * Has one part of a message spoken, as a sound file that nothing keeps. Voices
+ * come from `voicesOf`.
+ */
+export async function speak(
+  target: Target,
+  utterance: Utterance,
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const asked =
+    "own" in target
+      ? speakOwn(target.own, utterance, readers, signal)
+      : speakGlobal(target.global, utterance, readers, signal);
+  const sound = await asked.catch((thrown: unknown) => {
+    throw failed(target, thrown);
+  });
+  answered(target, "aloud");
+  return sound.buffer;
+}
+
+/** What a model for speech can speak with. Nothing of a roleplay is sent for it. */
+export function voicesOf(target: Target, signal?: AbortSignal): Promise<Voices> {
+  return "own" in target ? voicesOwn(target.own, signal) : voicesGlobal(target.global, signal);
 }
 
 /** By their first byte. The Rust side has checked that it is one of these. */

@@ -4,10 +4,31 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { printOfText } from "../../engine/own";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
+import { asGroup, splitGroup } from "../../engine";
+import type { Roleplay } from "../../engine/types/Roleplay";
 import { AiError } from "../ai";
 import { changedHere } from "../chat/sources";
 import { playInn } from "../chat/testing";
 import { StoryMemory } from "./memory.svelte";
+
+/** Stands in for the model that compares meanings: only the ring and thieves have
+ * to do with each other. */
+class PretendModel {
+  static all: PretendModel[] = [];
+  read: string[] = [];
+  ended = false;
+  onmessage: ((event: { data: { vector: Float32Array } }) => void) | null = null;
+  constructor() {
+    PretendModel.all.push(this);
+  }
+  postMessage(text: string) {
+    this.read.push(text);
+    const vector = Float32Array.from(/ring|thieves/.test(text) ? [1, 0] : [0, 1]);
+    queueMicrotask(() => this.onmessage?.({ data: { vector } }));
+  }
+  terminate = () => void (this.ended = true);
+}
+vi.mock("../workers", () => ({ startWorker: () => new PretendModel() }));
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
@@ -65,9 +86,9 @@ const records = ({ store }: Inn) =>
   [...store.items.values()].filter(({ collection }) => collection === "memory");
 
 /** So much is said after it that the first messages no longer fit in a prompt. */
-async function long({ say, place, who }: Inn) {
+async function long({ say, place, who }: Inn, words = "Snow falls. ") {
   await place(who.Osric, "stage");
-  for (let count = 0; count < 7; count += 1) await say(`Marta, look. ${"Snow falls. ".repeat(400)}`);
+  for (let count = 0; count < 7; count += 1) await say(`Marta, look. ${words.repeat(400)}`);
 }
 /** Osric is away while Sam tells Marta of the ring. */
 async function secret() {
@@ -96,6 +117,36 @@ test("whoever was not there is never told what was remembered", async () => {
     await evening.memory.act({ type: "tell", memory: ring!.id, run: run!, who, knows: true }),
   ).toBe(true);
   expect(await evening.told(evening.who.Osric)).toContain(RING);
+});
+
+test("while the group is at two places, neither is told what the other did", async () => {
+  const evening = await secret();
+  const { story, playing } = evening;
+  const lena = crypto.randomUUID();
+  const inn = crypto.randomUUID();
+  // Lena is with Osric at the inn, and Sam and Marta go on without them.
+  const osric = evening.who.Osric.character;
+  const all: SavedRoleplay = {
+    ...story.saved!,
+    personas: [...story.saved!.personas, { id: lena, kind: "player" }],
+    cast: [
+      ...story.saved!.cast,
+      { ...story.saved!.cast.find(({ piece }) => piece === osric)!, piece: lena },
+    ],
+  };
+  const apart = splitGroup(all, [lena, osric], inn);
+  expect(apart.elsewhere).toHaveLength(1);
+  const whole = [...story.branch];
+  const told = (group: string | null) => {
+    const { roleplay, branch } = asGroup(apart, whole, group)!;
+    const moment = { ...story.moment(whole.at(-1)!.id)!, roleplay, branch, whole };
+    const scene = {} as Roleplay;
+    const window = { first_line: whole.length - 1, memories: 2000, passages: 2000, ledger: 500 };
+    playing.memory.fill(scene, "narrator", window, moment);
+    return JSON.stringify([scene.memories, scene.passages]);
+  };
+  expect(told(null)).toContain(RING);
+  expect(told(inn)).not.toMatch(/ring|third stair/);
 });
 
 test("what came from a hidden or deleted message is not told any more", async () => {
@@ -177,11 +228,13 @@ test("a failure waits for the next round, and what no model reads is passed by",
 
 test("it reads by itself after enough messages, and not when switched off", async () => {
   const evening = await inn();
+  // Short messages would wait until more has come together.
+  const long = "Marta, go on and tell me about the mill. ".repeat(12);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false, every: 10 } }));
-  for (let count = 0; count < 8; count += 1) await evening.say("Marta, go on.");
+  for (let count = 0; count < 8; count += 1) await evening.say(long);
   expect(evening.remembering).toEqual([]);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: true } }));
-  await evening.say("Marta, go on.");
+  await evening.say(long);
   expect(evening.remembering).toHaveLength(1);
 });
 
@@ -199,7 +252,7 @@ test("what came from a file is sent to nobody until the user says so", async () 
   expect(evening.remembering).toEqual([]);
   expect(memory.oldPart()).toMatchObject({ messages: old, requests: Math.ceil(old / 10) });
 
-  for (let count = 0; count < 7; count += 1) await evening.say("Marta, a new day.");
+  for (let count = 0; count < 7; count += 1) await evening.say(`Marta, a new day. ${"The mill turns slowly today. ".repeat(12)}`);
   expect(evening.remembering.length).toBeGreaterThan(0);
   expect(evening.remembering.join()).toContain("a new day");
   expect(evening.remembering.join()).not.toContain("the old tale");
@@ -315,6 +368,50 @@ test("what does not open any more goes to no AI in any way", async () => {
   const all = [marta, ...evening.read, ...evening.remembering.slice(before)].join("\n");
   expect(all).not.toMatch(/Greyfinger|salt merchant/);
   expect(marta).not.toContain(RING);
+});
+
+test("an old message is found by its meaning, but only for whoever heard it", async () => {
+  PretendModel.all = [];
+  const evening = await inn();
+  await evening.place(evening.who.Osric, "away");
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  expect(PretendModel.all).toEqual([]);
+  await long(evening, "The snow falls on this and that. ");
+  const [model] = PretendModel.all;
+  expect(model!.read.join()).toContain("silver ring");
+  /** What Marta is given for her answer. */
+  const ask = async () => {
+    await evening.say("What did I keep from the thieves?");
+    return evening.told(evening.who.Marta);
+  };
+  expect(await ask()).toContain("I hid the silver ring");
+  expect(await evening.told(evening.who.Osric)).not.toMatch(/ring|third stair/);
+
+  // Hidden, it is gone, although the model has read it.
+  const message = evening.story.branch.find(({ text }) => text.includes("I hid the silver ring"))!;
+  await evening.story.hide(message.id, true);
+  expect(await ask()).not.toContain("silver ring");
+  await evening.story.hide(message.id, false);
+  expect(await ask()).toContain("silver ring");
+
+  // The user can do without it.
+  const by_meaning = (now: boolean) =>
+    evening.change((saved) => ({ ...saved, memory: { ...saved.memory, by_meaning: now } }));
+  await by_meaning(false);
+  expect(await ask()).not.toContain("silver ring");
+  expect(model!.ended).toBe(true);
+  await by_meaning(true);
+  Object.assign(navigator, { connection: { saveData: true } });
+  await ask();
+  expect(PretendModel.all).toHaveLength(1);
+  Object.assign(navigator, { connection: undefined });
+  await ask();
+  expect(PretendModel.all).toHaveLength(2);
+
+  // Nothing it found out outlives the story on the screen, or is ever stored.
+  expect(JSON.stringify([...evening.store.items.values()])).not.toMatch(/vector|\[1,0\]/);
+  evening.store.close();
+  expect(PretendModel.all[1]!.ended).toBe(true);
 });
 
 test("in a shared story a player cannot put words into somebody's memories", async () => {

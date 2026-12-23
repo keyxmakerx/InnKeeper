@@ -1,6 +1,6 @@
 //! Writes the request that asks an AI what to remember.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -10,11 +10,12 @@ use ts_rs::TS;
 
 use super::book::{Kind, Knowers, MessageRef, Wording};
 use super::choose::{Moment, told_text};
+use super::question::{self, Question};
 use super::recall::terms;
 use super::text::{one_line, without_asides};
 use super::view::{Cue, View};
 use crate::players::{self, plain_line};
-use crate::private_debug;
+use crate::{estimate_tokens, private_debug};
 
 /// Tries for one round. Each asks about half as many messages as the one
 /// before. After the last, stop and tell the user: nothing is lost, and the
@@ -196,6 +197,7 @@ impl Message {
             present: &self.present,
             mark: self.mark,
             skipped: self.story().is_none(),
+            tokens: estimate_tokens(&self.text),
         }
     }
 }
@@ -224,6 +226,9 @@ pub struct Pending {
     /// Id for the run the answer becomes.
     pub(super) run: String,
     pub(super) messages: Vec<MessageRef>,
+    /// Those that belong to another group, by place. See [`super::Run::passed`].
+    #[serde(default)]
+    pub(super) passed: Vec<usize>,
     /// Who witnessed each message. `None` if it was not sent.
     pub(super) present: Vec<Option<Vec<String>>>,
     /// Who wrote each message. `None` for narration.
@@ -240,6 +245,9 @@ pub struct Pending {
     /// How many of those come before these messages.
     pub(super) earlier: usize,
     pub(super) condense: Option<Condense>,
+    /// The questions that rode along, q1 first.
+    #[serde(default)]
+    pub(super) asked: Vec<Question>,
     pub(super) last_try: bool,
 }
 
@@ -254,6 +262,19 @@ pub(super) struct Condense {
     pub fingerprints: Vec<String>,
     /// When and where the first part begins and the last one ends.
     pub stamps: Vec<Stamp>,
+}
+
+impl Pending {
+    /// Somebody was not there for these messages after all.
+    pub(super) fn unheard(&mut self, who: &str, messages: &HashSet<&str>) {
+        for (message, present) in self.messages.iter().zip(&mut self.present) {
+            if let Some(present) = present.as_mut()
+                && messages.contains(message.id.as_str())
+            {
+                present.retain(|id| id != who);
+            }
+        }
+    }
 }
 
 /// Changes when the text of a wording, or who knows it, changes.
@@ -277,6 +298,11 @@ impl Pending {
 
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
+    }
+
+    /// Whether this question went along.
+    pub fn has_asked(&self, question: &str) -> bool {
+        self.asked.iter().any(|asked| asked.id == question)
     }
 
     /// Whether [`MAX_TRIES`] is reached with this one.
@@ -347,6 +373,9 @@ impl View<'_> {
     /// Asks what to remember from `messages`, which must be the ones from
     /// [`View::due`]. `tries` is how many answers were unusable so far.
     ///
+    /// It goes past messages that nobody heard who was at the others, as while a group
+    /// is at several places. So a request never holds two of these places.
+    ///
     /// `None` if the messages are not on this branch or the tries are used up.
     pub fn ask(
         &self,
@@ -356,6 +385,22 @@ impl View<'_> {
         limits: Limits,
         tries: usize,
     ) -> Option<(Request, Pending)> {
+        self.ask_along(run, messages, pieces, limits, tries, &[])
+    }
+
+    /// The same with small questions that ride along. Those that do not fit, or that
+    /// somebody present may not hear, are left out: see [`Pending::has_asked`]. After an
+    /// unusable answer none are asked, in case they were the reason.
+    pub fn ask_along(
+        &self,
+        run: String,
+        messages: &[Message],
+        pieces: &[PieceRef],
+        limits: Limits,
+        tries: usize,
+        questions: &[Question],
+    ) -> Option<(Request, Pending)> {
+        let questions = if tries == 0 { questions } else { &[] };
         let refs: Vec<MessageRef> = messages.iter().map(|m| m.at.clone()).collect();
         if refs.is_empty() || !self.branch.holds(&refs) || tries >= MAX_TRIES {
             return None;
@@ -365,7 +410,9 @@ impl View<'_> {
         let count = limits.count;
         let room = limits.tokens.saturating_sub(count(TASK));
         let for_messages = room * 7 / 10;
-        let most = (messages.len() >> tries).max(1);
+        let own = self.of_one_group(messages);
+        let most = (own.iter().filter(|own| **own).count() >> tries).max(1);
+        let mut read = 0;
         let mut story = String::new();
         let mut used = 0;
         let mut taken = 0;
@@ -374,7 +421,16 @@ impl View<'_> {
         let mut witnessed = Vec::new();
         let mut stamps = Vec::new();
         let mut said = Vec::new();
-        for (at, message) in messages.iter().take(most).enumerate() {
+        for (at, message) in messages.iter().enumerate() {
+            if read == most {
+                break;
+            }
+            if !own[at] {
+                witnessed.push(None);
+                stamps.push(None);
+                said.push(BTreeSet::new());
+                continue;
+            }
             let stamp = message.stamp.as_ref().and_then(clean);
             let speaker = message.speaker.as_deref();
             let speaker = speaker.and_then(|id| pieces.iter().find(|piece| piece.id == id));
@@ -426,10 +482,14 @@ impl View<'_> {
                 let _ = writeln!(story, "{lines}{text}");
             }
             taken = at + 1;
+            read += 1;
             witnessed.push(is_sent.then(|| message.witnesses().collect::<Vec<_>>()));
             stamps.push(stamp);
             said.push(words);
         }
+        witnessed.truncate(taken);
+        stamps.truncate(taken);
+        said.truncate(taken);
         let mut present: Vec<String> = Vec::new();
         for id in witnessed.iter().flatten().flatten() {
             if !present.contains(id) {
@@ -462,6 +522,12 @@ impl View<'_> {
             history_from: None,
         };
         let mut left = room.saturating_sub(used + count(&people));
+        // Set apart, or a long list of memories would leave no room for any question.
+        let for_questions = match questions {
+            [] => 0,
+            _ => left / 10,
+        };
+        left -= for_questions;
         let mut known = String::new();
         let mut listed = Vec::new();
         let facts = self.rank(&moment, |memory| {
@@ -498,8 +564,10 @@ impl View<'_> {
             }
             left -= cost;
             let _ = writeln!(known, "{line}");
-            listed.push(memory.id.to_owned());
+            listed.push((memory.id.to_owned(), wording.known_by.clone()));
         }
+        let room = left + for_questions;
+        let (questions, asked) = question::block(questions, &listed, &present, room, count);
         if known.is_empty() {
             known.push_str("None yet.\n");
         }
@@ -507,7 +575,7 @@ impl View<'_> {
         let request = Request {
             system: TASK.to_owned(),
             user: format!(
-                "{people}\n\n# Known memories\n{known}\n# New messages\n{story}\n\
+                "{people}\n\n# Known memories\n{known}\n# New messages\n{story}\n{questions}\
                  Now answer with the JSON object."
             ),
             send: !story.is_empty(),
@@ -515,14 +583,16 @@ impl View<'_> {
         let pending = Pending {
             run,
             messages: refs[..taken].to_vec(),
+            passed: (0..taken).filter(|at| !own[*at]).collect(),
             present: witnessed,
             speakers: messages[..taken]
                 .iter()
-                .map(|m| m.speaker.clone())
+                .zip(&own)
+                .map(|(m, own)| m.speaker.clone().filter(|_| *own))
                 .collect(),
             stamps,
             said,
-            listed,
+            listed: listed.into_iter().map(|(id, _)| id).collect(),
             runs: self
                 .runs
                 .iter()
@@ -530,6 +600,7 @@ impl View<'_> {
                 .collect(),
             earlier: self.runs_before(&refs[0]),
             condense: None,
+            asked,
             last_try: tries + 1 == MAX_TRIES,
         };
         Some((request, pending))
@@ -598,6 +669,7 @@ impl View<'_> {
         let pending = Pending {
             run,
             messages: Vec::new(),
+            passed: Vec::new(),
             present: Vec::new(),
             speakers: Vec::new(),
             stamps: Vec::new(),
@@ -606,6 +678,7 @@ impl View<'_> {
             runs: Vec::new(),
             earlier: 0,
             condense: Some(condense),
+            asked: Vec::new(),
             last_try: false,
         };
         Some((request, pending))

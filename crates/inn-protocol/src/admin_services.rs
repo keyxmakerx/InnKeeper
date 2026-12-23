@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
+use crate::{AiJob, ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -69,6 +69,20 @@ pub struct ServiceInfo {
     /// oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
     /// Nothing while there are too few people for that.
     pub weeks: Option<Vec<u32>>,
+    /// The same for parts of messages that were read aloud, which `weeks` leaves out.
+    pub spoken: Option<Vec<u32>>,
+    /// Gone with the next request that works, and when the server restarts.
+    pub trouble: Option<ServiceTrouble>,
+}
+
+/// Why requests to a service fail until the admin does something about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ServiceTrouble {
+    /// Only `out_of_credit`, `bad_credentials` or `not_allowed`.
+    pub code: RelayErrorCode,
+    /// When it began, in days since 1970, UTC.
+    pub day: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -76,6 +90,8 @@ pub struct ServiceInfo {
 pub struct ServiceModel {
     pub id: Uuid,
     pub settings: ModelSettings,
+    /// See [`OfferedModel::starts_as`](crate::OfferedModel::starts_as).
+    pub starts_as: Vec<AiJob>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -247,6 +247,8 @@ fn only_a_clear_answer_changes_anything() {
     };
     let said = |text: &str| Some(PairAnswer::Said(text.to_owned().into()));
     assert!(changes(said("Yes.")) && changes(said("\"yes\", it fell")));
+    assert!(changes(said("<think>Is it? No, wait.</think>\nYes.")));
+    assert!(!changes(said("<think>Yes?</think> No.")));
     assert!(!changes(said("no")) && !changes(said("not sure, yes?")) && !changes(said("")));
     assert!(!changes(None));
     let likely = |all: &[f32]| Some(PairAnswer::Likely(all.into()));

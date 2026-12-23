@@ -2,18 +2,19 @@ import { RoleplayMemory } from "../../engine/memory";
 import { messagesHere } from "../../engine/own";
 import type { MemoryMessage } from "../../engine/types/MemoryMessage";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Held } from "../chat/sources";
 import type { Data } from "../data";
 
 /** What a story remembers while it is not open. A memory that does not open is left out. */
-export async function memoriesOf(data: Pick<Data, "list">, story: string): Promise<Held> {
-  const items = await data.list("memory", story);
+export async function memoriesOf(data: Pick<Data, "list">, story: SavedRoleplay): Promise<Held> {
+  const items = await data.list("memory", story.id);
   const records = items.flatMap((one) => (one.state === "open" ? [JSON.stringify(one.content)] : []));
   return (branch, same) => {
     const core = new RoleplayMemory();
     try {
       core.put(records);
-      core.setChat(0, messagesHere([...branch], [...same]).map(forMemory));
+      core.setChat(0, messagesHere([...branch], [...same]).map(forMemory), story.personas.map(({ id }) => id));
       return core.shown();
     } finally {
       core.close();

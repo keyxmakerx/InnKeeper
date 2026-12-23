@@ -1,0 +1,465 @@
+//! What the forms that an AI fills in change.
+
+use super::*;
+
+/// Adds one message for each text and reads the forms about them.
+fn fill(ledger: &mut Ledger, present: &[Uuid], texts: &[&str], forms: &Value) -> String {
+    let from = ledger.messages.len();
+    let messages = texts.iter().enumerate().map(|(at, text)| LedgerMessage {
+        text: (*text).to_owned(),
+        ..message((from + at) as u128, present)
+    });
+    ledger.set_chat(from, messages.collect());
+    let due = ledger.due(from, 1).unwrap();
+    let request = ledger.ask(due, &people(), PLENTY).unwrap();
+    ledger.answer(&forms.to_string()).unwrap();
+    request.user
+}
+
+fn mara(ledger: &Ledger) -> Vec<String> {
+    let mut lines = shown(ledger, MARA, NARRATOR);
+    lines.sort();
+    lines
+}
+
+fn dressed() -> Ledger {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Mara Venn": {
+        "doing": "waiting", "heading": "", "wears": ["a coat (torn)", "boots"],
+        "carries": ["lamp (in her hand)", "rope"], "hidden": ["knife (in the left boot)"],
+        "hurt": "", "more": {"Rank": "captain"},
+    }});
+    let texts = ["Mara waits in a torn coat and boots, with a lamp, a rope and a knife."];
+    fill(&mut ledger, &ALL, &texts, &forms);
+    ledger
+}
+
+const DRESSED: [&str; 6] = [
+    "Carries: lamp (in her hand), rope",
+    "Doing: waiting",
+    "Hidden: knife (in the left boot)",
+    "Rank: captain",
+    "boots: worn",
+    "coat: torn",
+];
+
+#[test]
+fn a_form_fills_a_page_and_the_next_one_changes_only_what_differs() {
+    let mut ledger = dressed();
+    assert_eq!(mara(&ledger), DRESSED);
+    // Only she and the narrator know what is hidden.
+    let teo = shown(&ledger, MARA, eyes(TEO));
+    assert!(!teo.iter().any(|line| line.contains("knife")), "{teo:?}");
+
+    // The same in other words is no change.
+    let same = json!({"Mara Venn": {
+        "doing": "Waiting.", "wears": ["torn coat", "the boots"], "carries": ["a rope", "lamp"],
+        "hidden": ["knife"], "hurt": "none", "more": {},
+    }});
+    let user = fill(&mut ledger, &ALL, &["\"Hm.\""], &same);
+    assert!(
+        user.contains(
+            "Mara Venn: doing: waiting; wears: boots, coat (torn); \
+         carries: lamp (in her hand), rope; more: Rank: captain\n"
+        ),
+        "{user}"
+    );
+    assert!(user.contains(
+        "fill in the form for Mara Venn, Robin, Teodor, as things stand after message 1, "
+    ));
+    assert_eq!(mara(&ledger), DRESSED);
+}
+
+#[test]
+fn what_a_form_forgets_stays_unless_the_messages_name_it() {
+    let mut ledger = dressed();
+    let short = json!({"Mara Venn": {"doing": "singing", "wears": ["coat"], "carries": []}});
+    fill(&mut ledger, &ALL, &["Mara sings."], &short);
+    let mut expected = DRESSED;
+    expected[1] = "Doing: singing";
+    assert_eq!(mara(&ledger), expected);
+
+    let texts = [
+        "Mara kicks off her boots.",
+        "She drops the rope.",
+        "She sings.",
+    ];
+    fill(&mut ledger, &ALL, &texts, &short);
+    let expected = [
+        "Carries: lamp (in her hand)",
+        "Doing: singing",
+        "Hidden: knife (in the left boot)",
+        "Rank: captain",
+        "boots: off",
+        "coat: torn",
+    ];
+    assert_eq!(mara(&ledger), expected);
+    // Each belongs to the message that names it.
+    let lines = |at: usize| ledger.messages[at].notes.changes.len();
+    assert_eq!([lines(2), lines(3), lines(4)], [1, 1, 0]);
+
+    // What is off is not told as worn, and can come back.
+    let on = json!({"Mara Venn": {"wears": ["coat", "boots"]}});
+    let user = fill(&mut ledger, &ALL, &["Mara pulls her boots on."], &on);
+    assert!(user.contains("wears: coat (torn); "));
+    assert!(mara(&ledger).contains(&"boots: worn".to_owned()));
+}
+
+#[test]
+fn nothing_on_at_all_is_no_oversight() {
+    let mut ledger = dressed();
+    let bare = json!({"Mara Venn": {"wears": []}});
+    fill(&mut ledger, &ALL, &["Mara strips and dives in."], &bare);
+    let lines = mara(&ledger);
+    assert!(lines.contains(&"coat: off".to_owned()) && lines.contains(&"boots: off".to_owned()));
+}
+
+#[test]
+fn what_somebody_gives_away_is_gone_from_their_page() {
+    let mut ledger = dressed();
+    let forms = json!({
+        "Mara Venn": {"wears": ["boots"], "carries": ["rope"]},
+        "Teodor": {"wears": ["coat (torn)"], "carries": ["lamp"], "hidden": []},
+    });
+    let texts = ["Mara hands Teodor her coat and the lamp."];
+    fill(&mut ledger, &ALL, &texts, &forms);
+    let lines = mara(&ledger);
+    assert!(
+        !lines.iter().any(|line| line.starts_with("coat")),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"Carries: rope".to_owned()));
+    let teo = shown(&ledger, TEO, NARRATOR);
+    assert_eq!(teo, ["coat: torn", "Carries: lamp"]);
+
+    // Out in the open, it is not hidden any more, although nobody was told of it.
+    let open = json!({"Mara Venn": {"carries": ["rope", "knife"], "hidden": []}});
+    fill(
+        &mut ledger,
+        &ALL,
+        &["Mara cuts the rope with a knife."],
+        &open,
+    );
+    let lines = mara(&ledger);
+    assert!(
+        lines.contains(&"Carries: rope, knife".to_owned()),
+        "{lines:?}"
+    );
+    assert!(!lines.iter().any(|line| line.starts_with("Hidden")));
+}
+
+#[test]
+fn who_comes_later_does_not_learn_what_somebody_carries() {
+    let mut ledger = Ledger::default();
+    let ring = json!({"Mara Venn": {"carries": ["silver ring"]}});
+    let texts = ["Robin gives Mara a silver ring."];
+    fill(&mut ledger, &[ROBIN, MARA], &texts, &ring);
+    let lamp = json!({"Mara Venn": {"carries": ["lamp"]}});
+    let user = fill(&mut ledger, &ALL, &["Mara takes the lamp."], &lamp);
+    assert!(!user.contains("ring"));
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Also carries: lamp"]);
+    let all = ["Also carries: lamp", "Carries: silver ring"];
+    assert_eq!(mara(&ledger), all);
+
+    // Alone with somebody who knows both, each thing stays on its line.
+    let both = json!({"Mara Venn": {"carries": ["silver ring", "lamp", "map"]}});
+    let user = fill(&mut ledger, &[ROBIN, MARA], &["Mara finds a map."], &both);
+    assert!(user.contains("silver ring") && user.contains("lamp"));
+    let all = ["Also carries: lamp", "Carries: silver ring, map"];
+    assert_eq!(mara(&ledger), all);
+    let teo = shown(&ledger, MARA, eyes(TEO));
+    assert_eq!(teo, ["Also carries: lamp (last seen)"]);
+}
+
+#[test]
+fn a_change_does_not_tell_a_newcomer_what_only_others_know() {
+    let mut ledger = Ledger::default();
+    let two = [ROBIN, MARA];
+    let forms = json!({"Mara Venn": {"wears": ["stolen guard cloak"], "carries": ["ring"]}});
+    let texts = ["Mara has a stolen guard cloak on, and a ring."];
+    fill(&mut ledger, &two, &texts, &forms);
+    let forms = json!({"Mara Venn": {"wears": ["cloak"], "carries": ["lamp"]}});
+    fill(
+        &mut ledger,
+        &[MARA, TEO],
+        &["Mara, in a cloak, lights a lamp."],
+        &forms,
+    );
+    // Teodor saw the lamp, and Robin did not.
+    let forms = json!({"Mara Venn": {"wears": ["cloak (wet)"], "carries": ["rope"]}});
+    fill(
+        &mut ledger,
+        &two,
+        &["Mara's cloak is wet, and she has a rope."],
+        &forms,
+    );
+    let robin = shown(&ledger, MARA, eyes(ROBIN)).join("; ");
+    assert!(robin.contains("rope") && !robin.contains("lamp"), "{robin}");
+    let forms = json!({"Mara Venn": {"wears": ["cloak"], "carries": ["map"], "hidden": ["key"]}});
+    fill(
+        &mut ledger,
+        &ALL,
+        &["Mara unfolds a map and hides a key in her cloak."],
+        &forms,
+    );
+    for (who, unknown) in [(TEO, ["stolen", "ring", "rope"]), (ROBIN, ["lamp"; 3])] {
+        let known = shown(&ledger, MARA, eyes(who)).join("; ");
+        assert!(known.contains("map") && !known.contains("key"), "{known}");
+        assert!(!unknown.iter().any(|one| known.contains(one)), "{known}");
+    }
+}
+
+#[test]
+fn wounds_heal_and_ways_end_only_with_a_word() {
+    let mut ledger = Ledger::default();
+    let hurt = json!({"Mara Venn": {"heading": "the mill", "hurt": "cut on the left arm"}});
+    let texts = ["Mara, her arm cut, sets out for the mill."];
+    fill(&mut ledger, &ALL, &texts, &hurt);
+    let both = ["Heading to: the mill", "Wound: cut on the left arm"];
+    assert_eq!(mara(&ledger), both);
+    let forgotten = json!({"Mara Venn": {"doing": "", "hurt": ""}});
+    fill(&mut ledger, &ALL, &["It rains."], &forgotten);
+    let unsure = json!({"Mara Venn": {"heading": "Not specified", "hurt": "unknown"}});
+    fill(&mut ledger, &ALL, &["Mara rubs her arm."], &unsure);
+    assert_eq!(mara(&ledger), both);
+    let healed = json!({"Mara Venn": {"heading": "", "hurt": ""}});
+    fill(
+        &mut ledger,
+        &ALL,
+        &["At the mill, her arm is whole again."],
+        &healed,
+    );
+    assert!(mara(&ledger).is_empty());
+}
+
+#[test]
+fn other_lines_and_numbers_come_with_more() {
+    for more in [
+        json!({"Curse": "turns to stone", "": 1, "Health": -10}),
+        json!(["Curse: turns to stone", "Rank", ": 1", "Health: -10"]),
+    ] {
+        let mut ledger = Ledger::default();
+        ledger.set_chat(0, vec![message(0, &ALL)]);
+        let health = LedgerValue::Number(LedgerNumber { now: 50, most: 50 });
+        let noted = ledger.write(MARA, &other("Health"), Some(health), None);
+        assert!(noted.is_ok());
+        let forms = json!({"Mara Venn": {"doing": "resting", "more": more}});
+        fill(&mut ledger, &ALL, &["Mara rests."], &forms);
+        let all = [
+            "Curse: turns to stone",
+            "Doing: resting",
+            "Health: 40 of 50",
+        ];
+        assert_eq!(mara(&ledger), all);
+    }
+}
+
+#[test]
+fn placeholders_and_a_form_that_breaks_off_change_nothing() {
+    let mut ledger = Ledger::default();
+    let copied = json!({"Mara Venn": {
+        "doing": "...", "heading": "...", "wears": ["...", "NAME", "(open)"],
+        "carries": ["none", "not specified"],
+        "hidden": ["..."], "hurt": "...", "more": {"...": "..."},
+    }});
+    fill(&mut ledger, &ALL, &["Mara waits."], &copied);
+    assert!(mara(&ledger).is_empty(), "{:?}", mara(&ledger));
+
+    let at = ledger.messages.len();
+    ledger.set_chat(at, vec![message(at as u128, &ALL)]);
+    let due = ledger.due(at, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap();
+    let broken = r#"{"Robin": {"doing": "reading"}, "Mara Venn": {"wears": ["coat"#;
+    ledger.answer(broken).unwrap();
+    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Doing: reading"]);
+    assert!(mara(&ledger).is_empty());
+}
+
+#[test]
+fn in_a_crowd_only_those_who_matter_are_asked_about() {
+    let cast: Vec<LedgerPerson> = (1..=8)
+        .map(|n| LedgerPerson {
+            id: Uuid::from_u128(n),
+            name: format!("Guest{n} Ash"),
+            ..people()[1].clone()
+        })
+        .collect();
+    let ids: Vec<Uuid> = cast.iter().map(|one| one.id).collect();
+    let mut ledger = Ledger::default();
+    let mut said = message(0, &ids);
+    said.text = "Guest3 nods to Guest5.".into();
+    ledger.set_chat(0, vec![said]);
+    let due = ledger.due(0, 1).unwrap();
+    let user = ledger.ask(due, &cast, PLENTY).unwrap().user;
+    assert!(
+        user.contains("for Guest3 Ash, Guest5 Ash, Guest8 Ash, as"),
+        "{user}"
+    );
+    assert!(!user.contains("Guest1"));
+}
+
+#[test]
+fn a_new_place_or_somebody_new_is_read_at_once() {
+    let at = |n: u128, present: &[Uuid], place: &str| LedgerMessage {
+        stamp: Some(Stamp {
+            time: format!("Hour {n}").into(),
+            place: place.to_owned().into(),
+        }),
+        ..message(n, present)
+    };
+    let mut ledger = Ledger::default();
+    ledger.set_chat(0, vec![at(0, &ALL, "The mill")]);
+    assert!(ledger.has_moved(0));
+    let read = |ledger: &mut Ledger, from| {
+        let due = ledger.due(from, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        ledger.answer(r#"{"changes": []}"#).unwrap();
+    };
+    read(&mut ledger, 0);
+    ledger.set_chat(1, vec![at(1, &ALL, "The mill"), at(2, &ALL, "")]);
+    assert!(!ledger.has_moved(0));
+    ledger.set_chat(3, vec![at(3, &ALL, "The pier")]);
+    assert!(ledger.has_moved(0));
+    read(&mut ledger, 0);
+    ledger.set_chat(4, vec![at(4, &ALL, "The pier")]);
+    assert!(!ledger.has_moved(0));
+    ledger.set_chat(5, vec![at(5, &[MARA], "The pier")]);
+    assert!(ledger.has_moved(0));
+}
+
+#[test]
+fn a_list_that_is_copied_to_the_next_person_does_not_count() {
+    let mut ledger = dressed();
+    let hers = ["coat (torn)", "boots"];
+    let copied = json!({
+        "Robin": {"doing": "reading", "wears": hers, "carries": ["lamp"]},
+        "Mara Venn": {"wears": hers, "carries": ["lamp", "rope"]},
+        "Teodor": {"wears": ["shoes (tied) (muddy)"], "carries": []},
+    });
+    let texts = ["Teodor ties his muddy shoes."];
+    fill(&mut ledger, &ALL, &texts, &copied);
+    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Doing: reading"]);
+    assert_eq!(shown(&ledger, TEO, NARRATOR), ["shoes: tied, muddy"]);
+}
+
+#[test]
+fn what_nobody_noticed_is_marked_as_secret() {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Mara Venn": {
+        "doing": "slipping out", "unnoticed": ["Slipping out"], "heading": "the chapel", "wears": ["cloak"],
+        "more": {"Oath": "sworn to the queen (secret)", "Rank": "captain (of the guard)"},
+    }});
+    fill(&mut ledger, &ALL, &["Mara slips out unseen."], &forms);
+    let all = [
+        "Doing: slipping out",
+        "Heading to: the chapel",
+        "Oath: sworn to the queen",
+        "Rank: captain (of the guard)",
+        "cloak: worn",
+    ];
+    assert_eq!(mara(&ledger), all);
+    let mut teo = shown(&ledger, MARA, eyes(TEO));
+    teo.sort();
+    assert_eq!(teo, ["Rank: captain (of the guard)", "cloak: worn"]);
+}
+
+#[test]
+fn another_line_ends_once_the_messages_say_so_and_the_form_leaves_it_out() {
+    let mut ledger = Ledger::default();
+    let more = |lines: &[&str]| json!({"Mara Venn": {"doing": "waiting", "more": lines}});
+    let both = ["Curse: turned to stone", "Rank: captain"];
+    let texts = ["Mara, the captain, is cursed and turns to stone."];
+    fill(&mut ledger, &ALL, &texts, &more(&both));
+    let oath = LedgerValue::Words("sworn to the queen".to_owned().into());
+    assert!(ledger.write(MARA, &other("Oath"), Some(oath), None).is_ok());
+    let all = [
+        "Curse: turned to stone",
+        "Doing: waiting",
+        "Oath: sworn to the queen",
+        "Rank: captain",
+    ];
+    // Forgotten, copied from the example or left empty.
+    let copied = ["TOPIC: ...", "Curse: none", "Feeling: empty"];
+    fill(&mut ledger, &ALL, &["It rains."], &more(&copied));
+    assert_eq!(mara(&ledger), all);
+    // What the user wrote stays.
+    let texts = ["The curse is broken, and Mara forgets the queen."];
+    fill(&mut ledger, &ALL, &texts, &more(&["Rank: captain"]));
+    let rest = [
+        "Doing: waiting",
+        "Oath: sworn to the queen",
+        "Rank: captain",
+    ];
+    assert_eq!(mara(&ledger), rest);
+}
+
+#[test]
+fn a_wound_heals_in_other_words_only_for_whom_they_are_about() {
+    let mut ledger = Ledger::default();
+    let hurt = json!({
+        "Mara Venn": {"hurt": "cut on the left arm"}, "Robin": {"hurt": "broken toe"},
+    });
+    let texts = ["Mara cut her left arm. Robin broke a toe."];
+    fill(&mut ledger, &ALL, &texts, &hurt);
+    let healed = json!({"Mara Venn": {"hurt": ""}, "Robin": {"hurt": ""}});
+    let texts = ["The healer closes Mara's wound without a trace."];
+    fill(&mut ledger, &ALL, &texts, &healed);
+    assert!(mara(&ledger).is_empty());
+    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Wound: broken toe"]);
+}
+
+#[test]
+fn a_new_wound_leaves_one_that_not_everybody_knows() {
+    let mut ledger = Ledger::default();
+    let hurt = |text: &str| json!({"Mara Venn": {"hurt": text}});
+    let texts = ["Mara hides that she is poisoned."];
+    fill(
+        &mut ledger,
+        &ALL,
+        &texts,
+        &hurt("poisoned by the queen (secret)"),
+    );
+    let user = fill(
+        &mut ledger,
+        &ALL,
+        &["Mara scrapes her knee."],
+        &hurt("scraped knee"),
+    );
+    assert!(!user.contains("poisoned by"));
+    let both = ["Injury: scraped knee", "Wound: poisoned by the queen"];
+    assert_eq!(mara(&ledger), both);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Injury: scraped knee"]);
+    // Alone she knows both, and the same again is no change.
+    let same = hurt("scraped knee, poisoned by the queen");
+    let user = fill(&mut ledger, &[MARA], &["Mara sits."], &same);
+    assert!(
+        user.contains("hurt: scraped knee, poisoned by the queen"),
+        "{user}"
+    );
+    assert_eq!(mara(&ledger), both);
+    fill(
+        &mut ledger,
+        &ALL,
+        &["The scrape on her knee is gone."],
+        &hurt(""),
+    );
+    assert_eq!(mara(&ledger), ["Wound: poisoned by the queen"]);
+}
+
+#[test]
+fn a_broken_curse_is_gone_and_a_broken_arm_is_not() {
+    let mut ledger = Ledger::default();
+    let form = |curse: &str| {
+        let more = [format!("Curse: {curse}"), "Left arm: broken".to_owned()];
+        json!({"Mara Venn": {"doing": "waiting", "more": more}})
+    };
+    let texts = ["Mara, her arm broken, must rhyme."];
+    fill(&mut ledger, &ALL, &texts, &form("must rhyme"));
+    fill(
+        &mut ledger,
+        &ALL,
+        &["The curse is broken."],
+        &form("Broken"),
+    );
+    assert_eq!(mara(&ledger), ["Doing: waiting", "Left arm: broken"]);
+}

@@ -160,7 +160,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     places: places.filter((one) => spots.has(one.id)).map((one) => ({ ...one, ...on(spots.get(one.id)!.floor) })),
     moved: Object.fromEntries(ground.spots.map((one) => [one.place, toSpot(one.at)])),
     ways: ground.ways.map(({ from, to, points }): Way => [from, to, points.map(toSpot)]),
-    people: people.map((one) => ({ ...one, place: marked(one.place), ...(one.heading ? { heading: { ...one.heading, to: marked(one.heading.to) } } : {}) })).filter((one) => one.somewhere || spots.has(one.place)),
+    people: people.map((one) => ({ ...one, place: marked(one.place), ...(one.heading ? { heading: { ...one.heading, to: marked(one.heading.to) } } : {}) })).filter((one) => one.somewhere || one.heading?.path || spots.has(one.place)),
     floors, rooms,
     stairs: ground.stairs.map(({ id, at, floors }) => ({ id, ...toSpot(at), floors })),
     scenery: [
@@ -183,8 +183,12 @@ const mostDoors = 60;
 /** The doors in the walls of this room. */
 function doorsOf(edges: readonly Spot[][], doors: readonly { at: Spot }[]): Spot[] {
   const found: Spot[] = [];
+  const all = edges.flat();
+  const [left, top] = [least(all.map(({ x }) => x)) - DOOR, least(all.map(({ y }) => y)) - DOOR];
+  const [right, bottom] = [DOOR - least(all.map(({ x }) => -x)), DOOR - least(all.map(({ y }) => -y))];
   for (const { at } of doors) {
     if (found.length === mostDoors) break;
+    if (at.x < left || at.x > right || at.y < top || at.y > bottom) continue;
     if (edges.some((edge) => edge.some((a, index) => passes(at, a, edge[(index + 1) % edge.length]!) < DOOR))) found.push(at);
   }
   return found;

@@ -12,7 +12,7 @@ use axum::{
 use inn_protocol::{
     AddModel, AddService, AvailableModel, AvailableModels, ChangeModel, ChangeService, ErrorCode,
     ModelSettings, PictureSetup, Private, ReadWorkflow, ServiceId, ServiceInfo, ServiceKeyChange,
-    ServiceMeter, ServiceModel, ServiceSettings, WorkflowParts,
+    ServiceMeter, ServiceModel, ServiceSettings, SetStartingModel, WorkflowParts,
 };
 use inn_providers::setup_fits;
 
@@ -37,6 +37,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/services/available", post(available))
         .route("/services/usage", post(ask_usage))
         .route("/services/workflow", post(read_workflow))
+        .route("/services/starting", post(set_starting))
         .route("/models", post(add_model))
         .route("/models/change", post(change_model))
         .route("/models/remove", post(remove_model))
@@ -48,15 +49,23 @@ async fn list(
 ) -> Result<Json<Vec<ServiceInfo>>, ApiError> {
     let mut models = services::list_models(&state.db).await?;
     let mut totals = usage::totals(&state.db).await?;
+    let starting = services::starting(&state.db).await?;
     let list = services::list(&state.db).await?.into_iter().map(|service| {
         let on_it = models.extract_if(.., |model| model.service_id == service.id);
+        let (weeks, spoken) = totals
+            .take(service.id)
+            .map(|weeks| (weeks.requests, weeks.spoken))
+            .unzip();
         ServiceInfo {
             id: service.id,
             has_key: service.has_key,
-            weeks: totals.take(service.id),
+            weeks,
+            spoken,
+            trouble: state.relay.troubles.of(service.id),
             models: on_it
                 .map(|model| ServiceModel {
                     id: model.id,
+                    starts_as: starting.of(model.id, model.settings.purpose.0),
                     settings: shown(model.settings),
                 })
                 .collect(),
@@ -98,6 +107,8 @@ async fn change(
     let mut db = admin.write(&state.db).await?;
     services::update(&mut db, &state.secret, input.id, settings, key).await?;
     db.commit().await?;
+    // Whether it works now is for the next request to find out.
+    state.relay.troubles.over(input.id);
     tracing::info!("AI service changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -110,6 +121,7 @@ async fn remove(
     let mut db = admin.write(&state.db).await?;
     services::remove(&mut db, input.id).await?;
     db.commit().await?;
+    state.relay.troubles.over(input.id);
     tracing::info!("AI service removed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -190,6 +202,19 @@ async fn remove_model(
     let mut db = admin.write(&state.db).await?;
     services::remove_model(&mut db, input.id).await?;
     db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// This leads people's text to a service, so it takes a proof as adding one does.
+async fn set_starting(
+    State(state): State<AppState>,
+    admin: ConfirmedAdmin,
+    Input(input): Input<SetStartingModel>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = admin.write(&state.db).await?;
+    services::set_starting(&mut db, input.job, input.model).await?;
+    db.commit().await?;
+    tracing::info!("starting model set");
     Ok(StatusCode::NO_CONTENT)
 }
 

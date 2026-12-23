@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import type { MemoryUse } from "../../protocol/MemoryUse";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
   import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName } from "../../ui/memory";
+  import Fold from "../../ui/Fold.svelte";
   import MemoryNews from "../../ui/MemoryNews.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Remembered from "../../ui/Remembered.svelte";
@@ -17,6 +18,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import WhoseEyes from "../../ui/WhoseEyes.svelte";
   import WriteMemory from "../../ui/WriteMemory.svelte";
+  import WrittenHistory from "../../ui/WrittenHistory.svelte";
   import type { Choice } from "../ai/mine.svelte";
   import { modelKey } from "../chat/models";
   import type { Story } from "../chat/story.svelte";
@@ -37,6 +39,8 @@
 
   /** The limits of the shared `RoleplayLimits`. */
   const [LEAST_READ, MOST_READ] = [10, 100];
+  /** So many at a time, or a long story would make the page slow. */
+  const AT_A_TIME = 100;
   const SAME = "";
   const kinds = (Object.keys(memoryKinds) as MemoryKindName[]).filter((kind) => kind !== "summary");
 
@@ -95,8 +99,20 @@
   const found = $derived(memoriesFor(withTyped(page.facts(who)), { words }));
   const chapters = $derived(memoriesFor(withTyped(page.story(who)), { words }));
   const undone = $derived(who ? [] : memoriesFor(page.undone(), { words }));
+  // Another person or search begins at the newest again.
+  let shown = $derived((void who, void words, AT_A_TIME));
+  const listed = $derived([...found, ...undone]);
+  const drawn = $derived(new Set(page.newest(listed, shown, ({ id }) => id in typed)));
+  let end = $state<HTMLElement>();
+  async function more() {
+    shown += AT_A_TIME;
+    await tick();
+    // The button is gone with the last ones, and the keyboard needs a place to stand.
+    end?.focus();
+  }
   const outliving = $derived(who ? [] : page.outliving());
   const news = $derived(who || words ? [] : page.news(saved.memory.seen));
+  const history = $derived(who ? [] : page.written());
   const skipped = $derived(who || words ? [] : memory.skipped());
   const open = $derived(chapters.find(({ id }) => id === chapter));
   const empty = $derived(!found.length && !chapters.length && !undone.length);
@@ -146,8 +162,8 @@
     } else toast(done);
   }
 
-  async function undo(id: string) {
-    if (await memory.act(undoNews(id))) toast("Taken back");
+  async function undo(id: string, undone = true) {
+    if (await memory.act(undoNews(id, undone))) toast(undone ? "Taken back" : "It counts again");
   }
 
   async function read() {
@@ -255,7 +271,7 @@
     </div>
   {/if}
   {#if news.length}
-    <div class="gap"><MemoryNews items={news} onundo={undo} ondone={looked} /></div>
+    <div class="gap"><MemoryNews items={news} onundo={(id) => undo(id)} ondone={looked} /></div>
   {/if}
   {#if old}
     <div class="gap">
@@ -324,9 +340,20 @@
     </section>
   {/if}
   {#each kinds as kind (kind)}
-    {@render group(memoryKinds[kind].group, found.filter((one) => one.kind === kind))}
+    {@render group(memoryKinds[kind].group, found.filter((one) => one.kind === kind && drawn.has(one)))}
   {/each}
-  {@render group("Taken back", undone)}
+  {@render group("Taken back", undone.filter((one) => drawn.has(one)))}
+  {#if drawn.size < listed.length}
+    <div class="gap" role="status">
+      <p class="none">
+        These are the newest, and all that you pinned or wrote: {drawn.size} of {listed.length}. A
+        search looks through all of them.
+      </p>
+      <Button onclick={more}>Show more</Button>
+    </div>
+  {:else if shown > AT_A_TIME}
+    <p class="none" bind:this={end} tabindex="-1">That is all of them.</p>
+  {/if}
 
   {#if nothing}
     <p class="none">
@@ -342,6 +369,20 @@
   {/if}
 
   <div class="gap"><Button icon="add" onclick={() => (writing = true)}>Write one yourself</Button></div>
+  {#if saved.elsewhere.length > 0}
+    <p class="none">
+      The group is at several places. What you write yourself counts at every one of them. What
+      happens at one is told only there until they meet.
+    </p>
+  {/if}
+
+  {#if history.length}
+    <section>
+      <Fold title="Everything the Scribe changed" level={2} count={history.length}>
+        <WrittenHistory items={history} onundo={undo} />
+      </Fold>
+    </section>
+  {/if}
 
   <section class="who">
     <h2>Who does the remembering</h2>
@@ -361,8 +402,13 @@
       min={LEAST_READ}
       max={MOST_READ}
       step={5}
-      hint="Each time is one more AI request, while InnKeeper is open."
+      hint="Each time is one more AI request, while InnKeeper is open. When messages are short, it waits for up to twice as many."
       bind:value={every}
+    />
+    <Switch
+      label="Also find old messages by their meaning"
+      hint="For stories in English. Each device downloads 20 MB for it once, and nothing of the story leaves it."
+      bind:checked={() => saved.memory.by_meaning, (by_meaning) => void set({ by_meaning })}
     />
     {#if !nothing}<Button busy={memory.reading} onclick={read}>Remember now</Button>{/if}
   </section>

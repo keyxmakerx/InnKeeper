@@ -1,7 +1,7 @@
 //! Automatic memory of one open roleplay. Values cross as JSON text, and
 //! `web/src/engine/memory.ts` gives them types.
 
-use inn_engine::memory::{Action, Keeper, Message, PieceRef, Record};
+use inn_engine::memory::{Action, Keeper, Likeness, Message, PieceRef, Record};
 use js_sys::Function;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsError, JsValue};
@@ -45,9 +45,9 @@ impl MemoryKeeper {
     }
 
     #[wasm_bindgen(js_name = setChat)]
-    pub fn set_chat(&mut self, from: usize, messages: &str) -> Result<(), String> {
+    pub fn set_chat(&mut self, from: usize, messages: &str, personas: &str) -> Result<(), String> {
         let messages: Vec<Message> = read(messages)?;
-        let fits = self.0.set_chat(from, messages);
+        let fits = self.0.set_chat(from, messages, read(personas)?);
         fits.then_some(()).ok_or_else(|| "\"bad_input\"".to_owned())
     }
 
@@ -69,16 +69,35 @@ impl MemoryKeeper {
         write(&self.0.ask(run, from..to, &pieces, tokens, tries))
     }
 
+    #[wasm_bindgen(js_name = setQuestions)]
+    pub fn set_questions(&mut self, questions: &str) -> Result<(), String> {
+        self.0.set_questions(read(questions)?);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = askToCondense)]
     pub fn ask_to_condense(
         &mut self,
         run: String,
         stage: &str,
+        apart: &str,
         memories: usize,
         tokens: usize,
     ) -> Answer {
         let stage: Vec<String> = read(stage)?;
-        write(&self.0.ask_to_condense(run, &stage, memories, tokens))
+        let apart: Vec<Vec<String>> = read(apart)?;
+        write(
+            &self
+                .0
+                .ask_to_condense(run, &stage, &apart, memories, tokens),
+        )
+    }
+
+    /// JavaScript counts time in floating point numbers.
+    #[wasm_bindgen(js_name = setTime)]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn set_time(&mut self, now: f64) {
+        self.0.set_time(now as u64);
     }
 
     pub fn answer(&mut self, run: &str, answer: &str, pieces: &str, new_id: &Function) -> Answer {
@@ -99,8 +118,18 @@ impl MemoryKeeper {
         write(&self.0.choose(&read(wanted)?, tokens))
     }
 
-    pub fn recall(&self, reader: &str, history_from: usize, tokens: usize) -> Answer {
-        write(&self.0.recall(&read(reader)?, history_from, tokens))
+    pub fn recall(&self, wanted: &str, alike: &str, tokens: usize) -> Answer {
+        let alike: Vec<Likeness> = read(alike)?;
+        write(&self.0.recall(&read(wanted)?, &alike, tokens))
+    }
+
+    pub fn asks(&self, reader: &str, left_out: &str) -> Answer {
+        let left_out: Vec<String> = read(left_out)?;
+        write(&self.0.asks(&read(reader)?, &left_out))
+    }
+
+    pub fn comparable(&self) -> Answer {
+        write(&self.0.comparable())
     }
 
     pub fn shown(&self) -> Answer {
@@ -127,8 +156,9 @@ mod tests {
         let mut keeper = MemoryKeeper::new();
         let bad = Err("\"bad_input\"".to_owned());
         assert_eq!(keeper.put(r#"{"MARKER":1}"#), bad);
-        assert_eq!(keeper.set_chat(0, "MARKER"), bad);
-        assert_eq!(keeper.set_chat(3, "[]"), bad);
+        assert_eq!(keeper.set_chat(0, "MARKER", "[]"), bad);
+        assert_eq!(keeper.set_questions(r#"[{"MARKER":1}]"#), bad);
+        assert_eq!(keeper.set_chat(3, "[]", "[]"), bad);
         assert_eq!(keeper.choose("MARKER", 10), Err("\"bad_input\"".into()));
     }
 
@@ -136,6 +166,9 @@ mod tests {
     fn an_empty_roleplay_has_nothing_due() {
         let mut keeper = MemoryKeeper::new();
         assert_eq!(keeper.due("{}", 0), Ok("null".into()));
+        let about = r#"{"other": {"text": "Is the bridge whole?", "known_by": "everyone"}}"#;
+        let question = format!(r#"[{{"id": "q", "about": {about}}}]"#);
+        assert_eq!(keeper.set_questions(&question), Ok(()));
         assert_eq!(
             keeper.ask("r".into(), 0, 5, "[]", 100, 0),
             Ok("null".into())
@@ -145,7 +178,7 @@ mod tests {
             Ok("null".into())
         );
         assert_eq!(
-            keeper.ask_to_condense("r".into(), "[]", 100, 100),
+            keeper.ask_to_condense("r".into(), "[]", "[]", 100, 100),
             Ok("null".into())
         );
         assert_eq!(keeper.shown(), Ok("[]".into()));

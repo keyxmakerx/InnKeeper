@@ -144,8 +144,11 @@ fn app_api(state: &AppState) -> Router<AppState> {
 /// that links into the app work. Missing asset files stay 404.
 fn pages<S: Clone + Send + Sync + 'static>(dir: &Path, base: &str) -> Router<S> {
     let page = ServeFile::new(dir.join("index.html"));
+    // The image has a compressed copy beside each file: the model that finds old
+    // messages by their meaning is 23 MB without. Nothing else is ever compressed.
+    let assets = ServeDir::new(dir.join("assets")).precompressed_gzip();
     let router = Router::new()
-        .nest_service(&format!("{base}/assets"), ServeDir::new(dir.join("assets")))
+        .nest_service(&format!("{base}/assets"), assets)
         .route_service(&format!("{base}/{{*path}}"), page.clone());
     if base.is_empty() {
         router.route_service("/", page)
