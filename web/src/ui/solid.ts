@@ -1,5 +1,5 @@
 import { type Camera, down, flat, measures, near, rise } from "./camera";
-import { cover, gaps, spaced } from "./land";
+import { cover, gaps, spaced, sparse } from "./land";
 import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
 import { type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
@@ -183,6 +183,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
         if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.045, 0.045, 6, paint.way);
       });
     }
+    if (!indoors) for (const { x, y } of every(sparse(scenery.filter((one) => one.sown)), 1500)) disc(x, y, 0.42, 7);
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
     // Where there is very much of it, every piece gets fewer and larger ones.
     const grounds = rooms.filter((one) => one.ground && one.ground !== "colour").map(cover);

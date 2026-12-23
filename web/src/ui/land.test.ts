@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Disc, gaps, spaced } from "./land";
+import { type Disc, gaps, spaced, sparse } from "./land";
 
 const along = (...line: [number, number][]): Disc[] => spaced(line.map(([x, y]) => ({ x, y })), 0.2).map((spot) => ({ ...spot, wide: 0.33 }));
 const isLand = (land: readonly Disc[], x: number, y: number) => land.some((one) => Math.hypot(one.x - x, one.y - y) <= one.wide);
@@ -30,4 +30,11 @@ test("a map of any size takes no time", () => {
   const from = performance.now();
   expect(gaps(large).length).toBeLessThan(4000);
   expect(performance.now() - from).toBeLessThan(500);
+});
+
+test("a wood brings land for all of its trees, with a few of them", () => {
+  const wood = Array.from({ length: 600 }, (_, i) => ({ x: (i * 0.618) % 3, y: (i * 0.271) % 2 }));
+  const few = sparse(wood);
+  expect(few.length).toBeLessThan(80);
+  for (const { x, y } of wood) expect(isLand(few.map((one) => ({ ...one, wide: 0.5 })), x, y)).toBe(true);
 });

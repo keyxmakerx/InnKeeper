@@ -7,7 +7,7 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Lift from "./Lift.svelte";
-  import { cover, type Disc, gaps, spaced } from "./land";
+  import { cover, type Disc, gaps, spaced, sparse } from "./land";
   import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
   import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
@@ -250,7 +250,7 @@
     if (solid || indoors || picture) return [];
     const discs: Disc[] = [
       ...[...spots.values()].map((spot) => ({ ...spot, wide: 0.56 })),
-      ...things.filter((one) => !one.sown && one.kind !== "exit").map(({ x, y }) => ({ x, y, wide: 0.42 })),
+      ...[...things.filter((one) => !one.sown && one.kind !== "exit"), ...sparse(things.filter((one) => one.sown))].map(({ x, y }) => ({ x, y, wide: 0.42 })),
       ...legs.flatMap(({ from, to, bend, line }) => (line ? spaced(line, 0.25) : Array.from({ length: 13 }, (_, index) => between(from, to, bend, index / 12))).map(({ x, y }) => ({ x, y, wide: 0.31 }))),
       ...here.filter((one) => one.ground && one.ground !== "colour").flatMap((one) => cover(one).map(([spot, wide]) => ({ ...spot, wide }))),
       ...painted.filter((one) => one.ground).flatMap((one) => spaced(one.line, 0.25).map(({ x, y }) => ({ x, y, wide: one.wide / 2 + 0.08 }))),

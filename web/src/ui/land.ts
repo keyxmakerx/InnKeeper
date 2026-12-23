@@ -13,6 +13,14 @@ export function spaced(line: readonly Spot[], apart: number): Spot[] {
   }
   return out;
 }
+/** One of several things that stand close together is enough to bring land for all of them. */
+export function sparse<T extends Spot>(things: readonly T[]): T[] {
+  const taken = new Set<string>();
+  return things.filter(({ x, y }) => {
+    const near = `${Math.round(x / 0.35)} ${Math.round(y / 0.35)}`;
+    return !taken.has(near) && taken.add(near);
+  });
+}
 /** Circles that leave no gap over some ground, about as many for a large piece as for a small one. */
 export function cover(room: Room): [Spot, number][] {
   if (room.line !== undefined) return outlines(room).flatMap((edge) => spaced(edge, 0.3).map((spot): [Spot, number] => [spot, room.line! / 2 + 0.16]));
