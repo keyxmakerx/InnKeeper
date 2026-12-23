@@ -13,18 +13,24 @@ import type { Data } from "../data";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
 import { MemoryPage, type Shown } from "../memory/view";
 import { type Field, NotApplied } from "./apply";
-import { type InStory, lineName } from "./instory";
+import { type At, eyesOf, type InStory, lineName, whereIs } from "./instory";
 
 /** Where a part of a draft goes that is no text of a thing: a line of a story's Ledger,
- * or something that the story remembers. `eyes` is whoever the person plays, if
- * something is covered for them. Then nothing here says that more is there. */
-export type Kept = { eyes: string | undefined } & (
+ * or something that the story remembers. `at` is where the story was when that was drafted. */
+export type Kept = { at: At } & (
   | { does: "note"; whose: string; line: LedgerLine; secret: boolean }
   | { does: "end"; whose: string; line: LedgerLine }
   | { does: "reword" | "forget"; memory: string; run: string | null }
   | { does: "tell"; memory: string; run: string | null; knows: readonly string[]; learns: readonly string[]; forgets: readonly string[] }
   | { does: "remember"; wording: Wording }
 );
+
+/** Where the story is by now, if it went on another branch or the group split up since. */
+function moved({ saved, branch }: Story, { at }: Kept): At | undefined {
+  const now = whereIs(saved!, branch);
+  const isHere = at.newest === undefined ? !branch.length : branch.some(({ id }) => id === at.newest);
+  return isHere && now.apart === at.apart ? undefined : now;
+}
 
 /** What it takes to undo it, beside the part itself. */
 export type Undo =
@@ -68,7 +74,7 @@ export const doIt = (data: Data, story: string, field: Field): Promise<Undo | un
   opened(data, story, (open) => {
     const kept = field.kept!;
     return "line" in kept
-      ? write(open, kept, field.before, kept.does === "end" ? "" : field.text)
+      ? write(open, kept, field.before, kept.does === "end" ? "" : field.text, moved(open, kept))
       : change(data, open, kept, field);
   });
 
@@ -95,15 +101,18 @@ async function opened<T>(data: Data, id: string, act: (story: Story) => Promise<
 
 async function write(
   story: Story,
-  { eyes, whose, line, ...how }: Extract<Kept, { line: LedgerLine }>,
+  kept: Extract<Kept, { line: LedgerLine }>,
   from: string,
   to: string,
+  at?: At,
 ): Promise<undefined> {
-  const reader: LedgerReader = eyes === undefined ? "narrator" : { character: eyes };
+  const { whose, line } = kept;
   // Worked out when it is this one's turn, because the Scribe may be writing too.
   await story.save(() => {
-    const { saved, told } = story;
+    const { saved, told, branch } = story;
     if (!saved) throw new NotApplied("gone");
+    const eyes = eyesOf(saved, branch);
+    const reader: LedgerReader = eyes === undefined ? "narrator" : { character: eyes };
     const held = saved.ledger.kept.find((one) => one.whose === whose && keyOf(one.line) === keyOf(line));
     if (held) throw new NotApplied(held.how === "locked" ? "locked" : "off_the_page");
     const core = new RoleplayLedger(saved.ledger);
@@ -111,11 +120,13 @@ async function write(
       core.setChat(0, told.map(forLedger));
       const old = core.page(whose, reader).lines.find((one) => keyOf(one.line) === keyOf(line));
       const now = old?.now ?? "";
-      if (!isStill(from, old)) throw new NotApplied("changed", { before: now });
+      if (at || !isStill(from, old)) {
+        throw new NotApplied("changed", { before: now, ...(at ? { kept: { ...kept, at } } : {}) });
+      }
       const value = to ? valueOf(to, old) : null;
       if (value === undefined) throw new NotApplied("line_is_a_number");
       // Nothing is said of secrets unless it is to be one, so none is ever opened.
-      const secret = "secret" in how && how.secret && to ? true : undefined;
+      const secret = "secret" in kept && kept.secret && to ? true : undefined;
       const noted = core.write(whose, line, value, secret);
       if (!noted.length) throw new NotApplied("no_message");
       return noted.flatMap(({ message, notes }): SavedMessage[] => {
@@ -148,8 +159,10 @@ class Pages {
     });
   }
 
-  find({ memory, run }: { memory: string; run: string | null }, eyes?: string): Shown {
+  /** As far as whoever the person plays knows it, once something is covered for them. */
+  find({ memory, run }: { memory: string; run: string | null }): Shown {
     const { page } = this;
+    const eyes = eyesOf(this.story.saved!, this.story.branch);
     const line = [...page.facts(eyes), ...page.story(eyes)].find((one) => one.memory === memory && one.run === run);
     if (!line || line.unreadable || line.withheld) throw new NotApplied("gone");
     return line;
@@ -159,9 +172,9 @@ class Pages {
     if (!action || !(await this.memory.act(action))) throw new Error("not saved");
   }
 
-  async tell(at: { memory: string; run: string | null }, names: readonly string[], knows: boolean, eyes?: string) {
+  async tell(at: { memory: string; run: string | null }, names: readonly string[], knows: boolean) {
     for (const who of names) {
-      const line = this.find(at, eyes);
+      const line = this.find(at);
       // Without that the engine says that nothing has changed.
       if (line.knows.includes(who) !== knows) await this.do(this.page.actionFor(line, { type: "tell", who, knows }));
     }
@@ -181,41 +194,43 @@ async function remembering<T>(data: Data, story: Story, act: (pages: Pages) => P
 const change = (data: Data, story: Story, kept: Remembering, { before, text }: Field): Promise<Undo | undefined> =>
   remembering(data, story, async (pages) => {
     const { memory } = pages;
+    const at = moved(story, kept);
+    const now = at ? { ...kept, at } : kept;
     if (kept.does === "remember") {
+      if (at) throw new NotApplied("changed", { kept: now });
       const there = new Set(memory.shown().map(({ id }) => id));
       const wording = { ...kept.wording, text };
       await pages.do({ type: "write", kind: "event", wording });
       return { made: memory.shown().find(({ id }) => !there.has(id))!.id };
     }
     if (kept.does === "reword" && !text.trim()) throw new NotApplied("does_not_fit");
-    const line = pages.find(kept, kept.eyes);
+    const line = pages.find(kept);
     if (kept.does === "tell") {
       // The person said yes to these and to nobody else.
-      if (line.knows.length !== kept.knows.length || !kept.knows.every((id) => line.knows.includes(id))) {
+      if (at || line.knows.length !== kept.knows.length || !kept.knows.every((id) => line.knows.includes(id))) {
         const { learns, forgets } = kept;
         const called = (id: string) => story.nameOf({ character: id });
         const isSeen = (id: string) => story.pieces.get(id)?.spoiler === false;
         throw new NotApplied("changed", {
           ...whoKnows(line.knows.filter(isSeen).map(called), learns.map(called), forgets.map(called)),
-          kept: { ...kept, knows: line.knows },
+          kept: { ...now, knows: line.knows } as Kept,
         });
       }
-      await pages.tell(kept, kept.learns, true, kept.eyes);
-      await pages.tell(kept, kept.forgets, false, kept.eyes);
+      await pages.tell(kept, kept.learns, true);
+      await pages.tell(kept, kept.forgets, false);
       return undefined;
     }
-    if (line.text !== before) throw new NotApplied("changed", { before: line.text });
+    if (at || line.text !== before) throw new NotApplied("changed", { before: line.text, kept: now });
     if (kept.does === "reword") {
       await pages.do({ type: "edit", memory: line.memory, run: line.run, wording: { ...line.wording, text } });
       return { reworded: line.mine ? "again" : "dropped" };
     }
     // The other wordings of a memory can be known to other people.
-    const { shared } = pages.find(kept);
     const { versions } = memory.shown().find(({ id }) => id === kept.memory)!;
-    const those = versions.filter(({ run, undone }) => !undone && (!shared || run === kept.run));
+    const those = versions.filter(({ run, undone }) => !undone && (!line.shared || run === kept.run));
     const runs = those.flatMap(({ run }) => run ?? []);
     if (runs.length < those.length) {
-      if (shared) throw new NotApplied("does_not_fit");
+      if (line.shared) throw new NotApplied("does_not_fit");
       // The person wrote it themselves, so it has no round to take back.
       await pages.do({ type: "delete", memory: kept.memory });
       return { gone: { kind: line.kind, wording: line.wording } };
@@ -228,8 +243,8 @@ const takeBack = (data: Data, story: Story, kept: Remembering, field: Field): Pr
   remembering(data, story, async (pages) => {
     const { undo, before, text } = field;
     if (kept.does === "tell") {
-      await pages.tell(kept, kept.learns, false, kept.eyes);
-      await pages.tell(kept, kept.forgets, true, kept.eyes);
+      await pages.tell(kept, kept.learns, false);
+      await pages.tell(kept, kept.forgets, true);
     } else if (undo && "made" in undo) {
       if (pages.find({ memory: undo.made, run: null }).text !== text) throw new NotApplied("changed");
       await pages.do({ type: "delete", memory: undo.made });
@@ -241,7 +256,7 @@ const takeBack = (data: Data, story: Story, kept: Remembering, field: Field): Pr
       // It is another record from now on, and deciding again has to find it.
       return { made: pages.memory.shown().find(({ id }) => !there.has(id))!.id };
     } else if (undo && "reworded" in undo && "memory" in kept) {
-      const { memory, run, wording, text: now } = pages.find(kept, kept.eyes);
+      const { memory, run, wording, text: now } = pages.find(kept);
       if (now !== text) throw new NotApplied("changed");
       const drop = undo.reworded === "dropped" && run !== null;
       await pages.do(drop ? { type: "drop_edit", memory, run } : { type: "edit", memory, run, wording: { ...wording, text: before } });
@@ -288,7 +303,7 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
   /** Where the person can do what is not for an AI. */
   let there: "map" | "play" | undefined;
   const problems: string[] = [];
-  const { eyes } = story;
+  const { at } = story;
   const people = story.people();
   const fold = (text: string) => text.trim().toLocaleLowerCase();
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -331,13 +346,13 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
     else if (now && valueOf(now, old) === undefined) problems.push(`“${title}” counts something, so it needs a number.`);
     else if (isStill(now, old)) continue;
     else {
-      const at = { eyes, whose: who.id, line: old?.line ?? line };
+      const of = { at, whose: who.id, line: old?.line ?? line };
       parts.push({
         what: "ledger",
         title,
         before: old?.now ?? "",
         text: now || "No longer holds",
-        kept: now ? { does: "note", ...at, secret: note.secret === true && !old } : { does: "end", ...at },
+        kept: now ? { does: "note", ...of, secret: note.secret === true && !old } : { does: "end", ...of },
         ...(note.secret === true && !old ? { known: `${who.name} and the narrator alone` } : {}),
       });
     }
@@ -368,7 +383,7 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
       const title = "New memory";
       // Two that say the same are one.
       if (parts.some((part) => part.kept?.does === "remember" && part.text === wanted)) continue;
-      parts.push({ what: "memory", title, before: "", text: wanted, known: knownTo(namesOf(only)), kept: { does: "remember", eyes, wording } });
+      parts.push({ what: "memory", title, before: "", text: wanted, known: knownTo(namesOf(only)), kept: { does: "remember", at, wording } });
       continue;
     }
     const ref = refs.get(String(one.ref));
@@ -378,13 +393,13 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
       continue;
     }
     const title = `Memory: ${of.title || of.text.split(/\s+/).slice(0, LONGEST_WHO).join(" ")}`;
-    const at = { eyes, memory: of.memory, run: of.run };
+    const which = { at, memory: of.memory, run: of.run };
     if (wanted === "") {
-      parts.push({ what: "memory", title, before: of.text, text: "No longer counts", kept: { does: "forget", ...at } });
+      parts.push({ what: "memory", title, before: of.text, text: "No longer counts", kept: { does: "forget", ...which } });
       continue;
     }
     if (wanted !== undefined && wanted !== of.text) {
-      parts.push({ what: "memory", title, before: of.text, text: wanted, known: knownTo(namesOf(of.knows)), kept: { does: "reword", ...at } });
+      parts.push({ what: "memory", title, before: of.text, text: wanted, known: knownTo(namesOf(of.knows)), kept: { does: "reword", ...which } });
     }
     // Whoever the person plays knows what the person knows.
     const come = learns.filter((id) => id !== playing && !of.knows.includes(id));
@@ -394,7 +409,7 @@ export function corrections(story: InStory, { notes, memories, remembered, refs 
         what: "memory",
         title: `${title}, who knows it`,
         ...whoKnows(namesOf(of.knows), namesOf(come), namesOf(go)),
-        kept: { does: "tell", ...at, knows: of.knows, learns: come, forgets: go },
+        kept: { does: "tell", ...which, knows: of.knows, learns: come, forgets: go },
       });
     }
   }

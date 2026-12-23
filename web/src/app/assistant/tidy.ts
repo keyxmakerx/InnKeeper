@@ -4,7 +4,7 @@
  */
 import { builtInKind } from "../../engine";
 import type { Reader } from "../../protocol/Reader";
-import type { Field } from "./apply";
+import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 
 type Titled = Wanted["sections"][number];
@@ -188,4 +188,62 @@ export function losesMost(before: string, text: string): boolean {
   const old = [...wordsOf(before)];
   const now = wordsOf(text);
   return old.length > 2 && old.filter((word) => now.has(word)).length < old.length / 2;
+}
+
+const LITTLE = new Set(
+  "the and for with was her his him she they them their you your but not are who has had from into that this than then when what which while where will would about after again also always been before being both each even every have here just like more most much never only other over some such there these those through too very were".split(" "),
+);
+const stemOf = (word: string) => word.slice(0, 5).replace(/s$/, "");
+/** Its words as they are written, by what they begin with. */
+const spelled = (text: string): Map<string, string> =>
+  new Map((text.toLocaleLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []).flatMap((word) => (LITTLE.has(word) ? [] : [[stemOf(word), word]])));
+
+export interface Left {
+  word: string;
+  /** Titles of the parts that still have it. */
+  parts: string[];
+  /** Whether each of them is locked. */
+  locked: boolean;
+}
+
+/**
+ * Words that a change takes out of one part while they stand in another, such as the
+ * old species of somebody. Only a hint, because it compares words and not what they mean.
+ */
+export function leftOver(draft: Draft, toAi = false): Left[] {
+  const { start } = draft;
+  if (draft.isNew) return [];
+  const fields = draft.fields.filter(({ state, kept }) => state !== "gone" && !kept);
+  const changed = fields.filter(({ before, own }) => before && !(toAi && own));
+  const now = spelled(fields.map(({ text }) => text).join("\n"));
+  const gone = new Map([...spelled(changed.map(({ before }) => before).join("\n"))].filter(([stem]) => !now.has(stem)));
+  if (!gone.size) return [];
+  const isHere = (what: Field["what"], target?: string) =>
+    !fields.some((one) => one.what === what && one.target === target);
+  const voice = pieceOf(start)?.voice;
+  const others = [
+    ...(isHere("name") ? [{ title: "the name", text: start.name, locked: false }] : []),
+    ...(isHere("line") && draft.collection !== "chat" ? [{ title: "the line", text: start.summary, locked: false }] : []),
+    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, reader, locked }) =>
+      reader !== "nobody" && isHere("section", id) ? [{ title: `“${title}”`, text, locked }] : [],
+    ),
+    ...(voice && isHere("examples") ? [{ title: "the example lines", text: voice.examples, locked: false }] : []),
+    // An AI is not shown them, so it could not write them again.
+    ...(toAi ? [] : openingsOf(start)).flatMap(({ id, title, text }) =>
+      isHere("opening", id) ? [{ title: title ? `the opening “${title}”` : "an opening", text, locked: false }] : [],
+    ),
+  ].map((one) => ({ ...one, words: spelled(one.text) }));
+  return [...gone].flatMap(([stem, word]) => {
+    const those = others.filter(({ words }) => words.has(stem));
+    return those.length ? [{ word, parts: those.map(({ title }) => title), locked: those.every(({ locked }) => locked) }] : [];
+  });
+}
+
+/** Of those the ones that the person should hear of: what they spoke of themselves, or
+ * what sums it up. Every rewritten text loses some words that say nothing. */
+export function worthSaying(draft: Draft, asked: string): Left[] {
+  const said = spelled(asked);
+  const lines = draft.fields.filter(({ what, state }) => what === "line" && state !== "gone").map(({ before }) => before);
+  const line = spelled([draft.start.name, "summary" in draft.start ? draft.start.summary : "", ...lines].join("\n"));
+  return leftOver(draft).filter(({ word }) => said.has(stemOf(word)) || line.has(stemOf(word)));
 }

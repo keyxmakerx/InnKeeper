@@ -1,5 +1,6 @@
 import type { Field } from "../assistant/apply";
 import { doIt, undoIt } from "../assistant/correct";
+import { whereIs } from "../assistant/instory";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -114,7 +115,7 @@ test("what Keeper takes back of an AI's memory can come back, and older words do
   const { run } = ring!.versions[0]!;
   const now = () => facts(memory)[0]!.versions.map(({ undone, wording }) => (undone ? "undone" : wording.text));
   const part = (does: "reword" | "forget", before: string, text: string): Field =>
-    ({ id: "part", what: "memory", title: "", before, text, kept: { does, eyes: undefined, memory: ring!.id, run } });
+    ({ id: "part", what: "memory", title: "", before, text, kept: { does, at: whereIs(story.saved!, story.branch), memory: ring!.id, run } });
   const reword = part("reword", RING, "The silver ring is gone.");
   const undo = await doIt(data, story.id, reword);
   expect(undo).toEqual({ reworded: "dropped" });

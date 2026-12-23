@@ -6,6 +6,7 @@ import type { Story } from "../chat/story.svelte";
 import { playInn } from "../chat/testing";
 import { uncovered } from "../chat/uncovered.svelte";
 import { loadVault } from "../data/testing";
+import { splitGroup } from "../../engine";
 import { StoryLedger } from "../chat/ledger.svelte";
 import { MemoryPage } from "../memory/view";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
@@ -165,6 +166,8 @@ test("anywhere else the original is read and changed", async () => {
   expect(ai.sent).not.toContain("Limps");
   const [draft] = talk.drafts.all;
   expect(draft!.only).toBeUndefined();
+  // The person hears that this story goes on as it is.
+  expect(draft!.apart).toEqual([story.saved!.name]);
   await talk.drafts.keep(draft!, draft!.fields[0]!.id);
   expect(original(store, marta)!.summary).toBe("Sells the inn.");
   expect(story.pieces.get(marta)!.summary).toBe("Limps since the storm.");
@@ -387,6 +390,38 @@ test("a line that changed while the draft waited is not written over", async () 
   await vi.waitFor(() => expect(lineOf(story, marta, "Apron")?.text).toBe("clean"));
 });
 
+test("on another branch, or once the group has split, the person decides again", async () => {
+  const { story, marta, osric, sam, facts } = await innRemembering();
+  const wanted = { ledger: [{ who: "Osric", line: "Debt", now: "paid" }], remembered: [{ text: "The debt is paid." }] };
+  ai.moves = [{ read: { ref: "story-1", part: "remembered" } }, "Nothing yet."];
+  await talk.send("What is remembered?");
+  const { draft } = await wantsOf(wanted, "ledger");
+  const [debt, memory] = draft!.fields.map(({ id }) => id);
+  const [first] = story.branch;
+  const other = { ...story.message({ from: "narrator", name: "", text: "It rains.", present: { known: [marta, osric, sam] } }), after: first!.id };
+  await story.save([other], (now) => ({ ...now, newest: other.id }));
+  for (const id of [debt!, memory!]) {
+    await talk.drafts.keep(draft!, id);
+    expect(draft!.problem).toContain("changed since");
+  }
+  expect(lineOf(story, osric, "Debt")).toBeUndefined();
+  expect(facts()).toEqual([]);
+  await talk.drafts.keep(draft!, debt!);
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(lineOf(story, osric, "Debt")?.text).toBe("paid"));
+
+  const group = crypto.randomUUID();
+  // Somebody else plays Osric now, and goes off with him.
+  await story.save([], (now) =>
+    splitGroup({ ...now, personas: [...now.personas, { id: osric, kind: "player" }] }, [osric], group),
+  );
+  await talk.drafts.keep(draft!, memory!);
+  expect(draft!.problem).toContain("changed since");
+  await talk.drafts.keep(draft!, memory!);
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(facts()).toHaveLength(1));
+});
+
 test("a line that counts stays a number, and what is locked or heading somewhere is left to the person", async () => {
   const { story, marta, osric } = await innRemembering();
   const newest = story.branch.at(-1)!;
@@ -506,7 +541,8 @@ test("what a text in the story asks for saves nothing", async () => {
 });
 
 test("the tool is there only while a story is open, and only a service that may read it is told", async () => {
-  const { story } = await inn(() => ({ name: "collection" }));
+  // Nor in a story that somebody else hosts.
+  const { story } = await inn(() => ({ name: "seat", place: crypto.randomUUID() }));
   const names = () => (ai.asked.at(-1)!.tools as { function?: { name: string }; name?: string }[]).map((one) => one.function?.name ?? one.name);
   ai.moves = ["Hello."];
   await talk.send("Hello");

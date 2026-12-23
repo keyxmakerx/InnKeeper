@@ -69,7 +69,7 @@ export class NotApplied extends Error {
   }
 }
 
-const pieceOf = (content: Content) => ("voice" in content && "kind" in content ? content : undefined);
+export const pieceOf = (content: Content) => ("voice" in content && "kind" in content ? content : undefined);
 export const wordsIn = (text: string) => [
   ...new Set(text.split(/[,\n]/).map((word) => word.trim()).filter(Boolean)),
 ];

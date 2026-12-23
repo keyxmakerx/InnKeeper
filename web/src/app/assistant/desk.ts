@@ -17,7 +17,7 @@ import { mapLines } from "../../engine/map";
 import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find } from "./search";
-import { givenAway, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
   kindForAi,
   lineForAi,
@@ -892,6 +892,16 @@ export class Desk {
         `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
       );
     }
+    const left = leftOver(draft, true).slice(0, 8);
+    const list = (those: typeof left) => those.map(({ word, parts }) => `“${word}” in ${parts.join(" and ")}`).join("; ");
+    const [loose, locked] = [left.filter((one) => !one.locked), left.filter((one) => one.locked)];
+    if (loose.length) {
+      problems.push(
+        `You took words out that still stand in other parts: ${list(loose)}. Where that is no longer true, draft those parts too with this ref.`,
+      );
+    }
+    if (locked.length) problems.push(`Still there, and locked, so that only the person can change it: ${list(locked)}.`);
+    if (!draft.isNew && !draft.only && known) draft.apart = await things.storiesApart(known);
     showDraft(draft);
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));

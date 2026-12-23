@@ -154,6 +154,10 @@ export class Talk {
   };
   /** How many stories use a lorebook, beside this one. */
   storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
+  /** What the person asked for in this conversation. */
+  get asked(): string {
+    return this.said.flatMap(({ from, text }) => (from === "person" ? [text] : [])).join("\n");
+  }
   /** The person's lorebooks, by name. */
   books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
 

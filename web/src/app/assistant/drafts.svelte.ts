@@ -91,6 +91,8 @@ export class Draft {
   joined = $state<string | null>(null);
   /** For a scene: names of people who are new. Each joins it once both are kept. */
   awaited = $state.raw<readonly string[]>([]);
+  /** Names of stories with a version of their own, which a change to the original does not reach. */
+  apart = $state.raw<readonly string[]>([]);
   /** Who is in the saved scene now, also if they came or went on its page. */
   cast = $state.raw<readonly string[]>([]);
   /** Those who did, so that nobody who was taken out comes back. */

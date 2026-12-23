@@ -17,6 +17,23 @@ import type { Data } from "../data";
 import { memoriesOf } from "../memory/stored";
 import { MemoryPage, type Shown } from "../memory/view";
 
+const coveredIn = (story: SavedRoleplay) => (uncovered.always ? () => false : isCovered(story));
+
+/** What the person plays knows, once something happened without them. */
+export const eyesOf = (story: SavedRoleplay, branch: readonly SavedMessage[]): string | undefined =>
+  branch.some(coveredIn(story)) ? story.playing : undefined;
+
+export interface At {
+  /** The last message then. On another branch it is gone. */
+  newest: string | undefined;
+  /** Whom the person played, and who had gone off on their own. */
+  apart: string;
+}
+export const whereIs = (story: SavedRoleplay, branch: readonly SavedMessage[]): At => ({
+  newest: branch.at(-1)?.id,
+  apart: [story.playing, ...story.elsewhere.map(({ id }) => id)].join(),
+});
+
 /**
  * One story as it stands on the branch that the person plays, for an AI that is
  * nobody in it. What is covered for the person is not told here either.
@@ -30,7 +47,7 @@ export class InStory {
     private readonly here: Here,
     private readonly own: Sources["own"],
   ) {
-    this.covered = uncovered.always ? () => false : isCovered(story);
+    this.covered = coveredIn(story);
   }
 
   get books(): Here["books"] {
@@ -78,7 +95,12 @@ export class InStory {
 
   /** What the person plays knows, once something happened without them. */
   get eyes(): string | undefined {
-    return this.hasCovered ? this.story.playing : undefined;
+    return eyesOf(this.story, this.branch);
+  }
+
+  /** Where the story is, for what is drafted now and kept later. */
+  get at(): At {
+    return whereIs(this.story, this.branch);
   }
 
   /** What is remembered, one line each: first what happened, then what is known. */

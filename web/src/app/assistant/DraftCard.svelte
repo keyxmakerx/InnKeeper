@@ -9,7 +9,7 @@
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost, tellSecrets } from "./tidy";
+  import { givenAway, losesMost, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -41,9 +41,13 @@
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
+  const left = $derived(worthSaying(draft, talk.asked));
+  const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
+  const loose = $derived(left.filter(({ locked }) => !locked));
+  const listed = new Intl.ListFormat("en", { type: "conjunction" });
   const note = $derived(
     [
-      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
+      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another, and the one in your stories stays as it is.",
       ...wider.map(
         ({ title, meant, reader }) =>
           `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
@@ -51,6 +55,7 @@
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
+      left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
       shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
@@ -105,6 +110,8 @@
   const goesInto = $derived(
     talk.drafts.scenesOf(draft).filter((one) => !draft.exists || !one.exists).map(({ title }) => title || "the scene"),
   );
+  /** A change of what is there already. People take the draft for the change. */
+  const waits = $derived(!draft.isNew && undecided.length > 0);
   const begin = $derived(draft.exists ? talk.beginPlace(draft) : undefined);
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
 </script>
@@ -117,7 +124,7 @@
   onchange={decide}
   single={draft.careful}
   {note}
-  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length ? foot : undefined}
+  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
 </Draft>
@@ -127,6 +134,13 @@
     {#if draft.only}
       <p class="only">Counts only in <Shown text={draft.only.name || "this story"} />. The original stays as it is.</p>
     {/if}
+    {#if draft.apart.length && !draft.only}
+      <p class="only">
+        Changes the original. <Shown text={listed.format(draft.apart)} /> {draft.apart.length > 1 ? "have versions" : "has a version"} of
+        {draft.apart.length > 1 ? "their" : "its"} own, which {draft.apart.length > 1 ? "stay as they are" : "stays as it is"}. Change it on the page of the story.
+      </p>
+    {/if}
+    {#if waits}<p class="only">Nothing changes until you keep it.</p>{/if}
     {#if coming.length}
       <p class="only">In it once you keep them: <Shown text={coming.join(", ")} />.</p>
     {/if}
@@ -148,6 +162,13 @@
       </div>
     {/if}
     {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
+    {#if loose.length}
+      <div class="ways">
+        <Button small disabled={talk.busy} onclick={() => talk.send(`${stands(loose)} Change it there too.`, draft.ref)}>
+          Change it there too
+        </Button>
+      </div>
+    {/if}
     {#if shorter.length}
       <div class="ways">
         {#each shorter as one (one.id)}
