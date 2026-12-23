@@ -321,6 +321,7 @@ test("a memory that is deleted takes its short form along", async () => {
       did: "shortened",
       because: [],
       original: null,
+      gone: [],
     },
   ]);
   expect(evening.story.own).toHaveLength(1);

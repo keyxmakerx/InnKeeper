@@ -468,6 +468,7 @@ const version = (now: OwnPiece["now"], piece: string, book: string): OwnPiece =>
   did: null,
   because: [],
   original: null,
+  gone: [],
 });
 
 test("a place with another name in this story has only that one on its map", async () => {
