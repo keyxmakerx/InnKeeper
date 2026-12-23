@@ -825,6 +825,54 @@ fn the_prompt_says_what_the_map_shows() {
     assert!(told(&secret, LedgerReader::Narrator).contains("nobody else knows"));
 }
 
+/// The line has only a word that brings the place to mind, and no name.
+fn off_to(words: &str) -> MapQuestion {
+    let mut question = question();
+    question.say("The inn, by the fire", &[TOM, MARA], "Evening.");
+    let last = question.say("", &[TOM, MARA], "She gets up.");
+    heads(last, MARA, Some(words), false);
+    question.say("", &[TOM, ILSE], "Where is Mara Venn?");
+    question
+}
+
+#[test]
+fn the_narrator_hears_that_a_place_is_a_secret() {
+    let question = off_to("the old mill");
+    let text = told(&question, LedgerReader::Narrator);
+    assert!(
+        text.contains("the old mill (")
+            && text.contains("The Grey Den")
+            && text.contains(", a secret so far)"),
+        "{text}"
+    );
+    let text = told(&question, LedgerReader::Character(TOM));
+    assert!(
+        text.contains("the old mill") && !text.contains("Den"),
+        "{text}"
+    );
+    let text = told(&off_to("the harbour"), LedgerReader::Narrator);
+    assert!(!text.contains("secret so far"), "{text}");
+}
+
+#[test]
+fn a_character_hears_no_name_of_a_place_that_the_line_does_not_say() {
+    let tom = LedgerReader::Character(TOM);
+    let mut question = off_to("the pier");
+    let text = told(&question, tom);
+    assert!(
+        text.contains("Heading to: the pier (there by now)"),
+        "{text}"
+    );
+    question.maps[0].distance = MapDistance::Far;
+    let text = told(&question, tom);
+    assert!(
+        text.contains("Heading to: the pier (on the way there)"),
+        "{text}"
+    );
+    let text = told(&question, LedgerReader::Narrator);
+    assert!(text.contains("the pier (on the way to Harbour)"), "{text}");
+}
+
 #[test]
 fn debug_shows_nothing() {
     let mut question = parting(false);
