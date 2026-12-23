@@ -348,7 +348,7 @@
           : (["place", "paint", "thing"] as const),
   );
   const isBlank = $derived.by(() => {
-    if (!maps.changing || drafting.draft || painting || view === "list") return false;
+    if (!maps.changing || drafting.draft || painting || isPicture || view === "list") return false;
     const { spots, shapes, things, sown, markers, stairs } = ground;
     return ![spots, shapes, things, sown, markers, stairs].some((all) => all.length);
   });

@@ -519,4 +519,16 @@ test("a picture lies under the map, painted from what is known or one's own", as
   await page.keyboard.press("Escape");
   await expect(under).toHaveCount(0);
   await expect(land).toHaveCount(1);
+
+  // What an empty map says first would only lie over a picture.
+  await mark(page, "The Lantern Inn").click();
+  await page.getByRole("button", { name: "Make a map of it" }).click();
+  const blank = page.getByText("Nothing is on this map yet.");
+  await expect(blank).toBeVisible();
+  await settings();
+  await page.getByRole("radio", { name: "Picture", exact: true }).check();
+  await button(page, "Choose a picture").click();
+  await page.locator('input[type="file"]').setInputFiles(file);
+  // Nobody has been in there yet.
+  await expect(blank).toBeVisible();
 });
