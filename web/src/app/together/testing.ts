@@ -95,7 +95,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
     if ((await whereAt(at.server, at.book)) !== "in") throw new Error(`${name} is not in`);
     return sitDown(name, at);
   };
-  return { ...inn, own, pictures, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
+  return { ...inn, items: inn.store.items, own, pictures, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
 }
 
 export type Inn = Awaited<ReturnType<typeof openInn>>;

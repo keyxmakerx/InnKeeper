@@ -4,6 +4,7 @@ import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } fr
 import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
 import type { Same } from "../../engine/types/Same";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -93,8 +94,8 @@ export class HostStore implements StoryStore {
   private loading: Promise<void> | undefined;
   /** Those who turned out to be another, as the others know it. */
   private same: readonly Same[] = [];
-  /** The same, as the story is now, also before anything has gone out. */
-  private sameNow: readonly Same[] = [];
+  /** The same, as the story is now. Undefined until that has been looked up. */
+  private sameNow: readonly Same[] | undefined;
   /** What the story was put together from, apart from its messages. */
   private parts: ReadonlySet<string> = new Set();
   /** What the host goes on without. */
@@ -319,7 +320,14 @@ export class HostStore implements StoryStore {
   /** Names of the host's own personas and characters that are part of the story and are
    * not stated to be 18 or older. In a story with sexual content nobody gets them. */
   async withoutAge(given?: Given): Promise<string[]> {
-    return (await this.ownPieces(given)).filter((piece) => !isOldEnough(piece)).map(({ name }) => name);
+    const story = await this.story();
+    if (!story) return [];
+    const now = given ?? (await this.asGiven(story));
+    const young = (await this.ownPieces(now)).filter((piece) => !isOldEnough(piece)).map(({ name }) => name);
+    // Nobody can say how old somebody is whose record does not open.
+    const closed = this.ownIds(now).filter((id) => !now.pieces.has(id));
+    const names = await Promise.all(closed.map((id) => this.nameOfClosed(id, story)));
+    return [...young, ...names.flatMap((name) => name ?? [])];
   }
 
   /** The host's own among those whom the others get, as they are in this story. Each of
@@ -327,10 +335,24 @@ export class HostStore implements StoryStore {
   private async ownPieces(given?: Given): Promise<Piece[]> {
     const story = await this.story();
     if (!story) return [];
-    const { roleplay, pieces, same } = given ?? (await this.asGiven(story));
+    const now = given ?? (await this.asGiven(story));
+    return this.ownIds(now).flatMap((id) => now.pieces.get(id) ?? []);
+  }
+
+  private ownIds({ roleplay, same }: Given): string[] {
     const ids = [...roleplay.personas.map(({ id }) => id), ...shownOf(this.book.now.known, same)];
-    const own = [...new Set(ids)].filter((id) => !this.personOf(id));
-    return own.flatMap((id) => pieces.get(id) ?? []);
+    return [...new Set(ids)].filter((id) => !this.personOf(id));
+  }
+
+  /** What to call somebody who does not open. Undefined if they have left the story and
+   * were deleted, because nothing can be written down for them any more. */
+  private async nameOfClosed(id: string, { id: story, cast, personas }: SavedRoleplay): Promise<string | undefined> {
+    const item = await this.get<Piece>(id);
+    const versions = await this.data.list<OwnPiece>("own", story);
+    const isThere = cast.some(({ piece }) => piece === id) || personas.some((one) => one.id === id);
+    const hasVersion = versions.some((one) => (one.state === "open" ? one.content : one.last)?.piece === id);
+    if (!item && !isThere && !hasVersion) return undefined;
+    return (item?.state === "open" ? item.content : item?.last)?.name || "somebody who does not open";
   }
 
   /** Everybody in the story as they are here, for a page about the others. */
@@ -703,7 +725,7 @@ export class HostStore implements StoryStore {
   /** Those of the cast whom the others know. A question of theirs is answered only from
    * these. */
   get known(): readonly string[] {
-    return shownOf(this.book.now.known, this.sameNow);
+    return this.sameNow ? shownOf(this.book.now.known, this.sameNow) : [];
   }
 
   /** "Not shown yet": keeps somebody out of everything that the others get, until they

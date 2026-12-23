@@ -7,7 +7,8 @@ import { initSync } from "../../wasm/inn_wasm";
 import { takeMarkOff } from "../characters/drafted";
 import { saveAge } from "../chat/change";
 import type { Story } from "../chat/story.svelte";
-import { sit } from "./testing";
+import { HostStore } from "./host";
+import { asIs, sit } from "./testing";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
@@ -87,7 +88,7 @@ test("one who turned out to be another is only that one for the others", async (
 });
 
 test("out of sight under one name is out of sight under both", async () => {
-  const { host, who, cast, store, settle } = await sit();
+  const { host, who, cast, store, settle, say, items } = await sit();
   const { Osric, Pim } = who;
   await store.reveal(Osric.character, false);
   await store.reveal(Pim.character, true);
@@ -98,6 +99,37 @@ test("out of sight under one name is out of sight under both", async () => {
   expect(store.behind).toBeUndefined();
   expect(store.known).not.toContain(Osric.character);
   expect(cast()).not.toContain(host.pieces.get(Osric.character)!.name);
+
+  // That record no longer opens, and what it said is still known here.
+  const [version] = host.own;
+  items.set(version!.id, { id: version!.id, collection: "own", parent: host.id, synced: true, state: "damaged", last: version });
+  await host.open();
+  expect(host.unsure).toBe(true);
+  await say("Who is behind the curtain?");
+  expect(store.behind).toBe("unsure");
+  expect(cast()).not.toContain("Osric Vane");
+});
+
+test("nobody is named before it is known who is who", async () => {
+  const { data, book, shared } = await sit();
+  const describe = () => ({ name: "Attic", local: true });
+  const fresh = new HostStore({ data, book, shared, describe, plays: () => false, draw: asIs });
+  expect(book.now.known.met).not.toEqual([]);
+  expect(fresh.known).toEqual([]);
+  await fresh.people();
+  expect(fresh.known).not.toEqual([]);
+  fresh.close();
+});
+
+test("whoever does not open has no age that counts", async () => {
+  const { host, who, store, data, items } = await sit();
+  const { Marta } = who;
+  await store.reveal(Marta.character, true);
+  await host.changeHere(Marta.character, (now) => ({ ...now, age: 16 }));
+  await saveAge(data, undefined, Marta.character, 40);
+  const [version] = host.own;
+  items.set(version!.id, { id: version!.id, collection: "own", parent: host.id, synced: true, state: "damaged", last: version });
+  expect(await store.withoutAge()).toContain("Marta Quill");
 });
 
 test("the youngest age counts, and is written down for the story as well", async () => {

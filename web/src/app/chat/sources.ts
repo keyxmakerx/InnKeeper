@@ -24,7 +24,7 @@ export interface Sources {
   /** Names of what does not open any more. No AI is told of it. */
   damaged: string[];
   /** Records of the story's own that do not open, and nobody here knows which piece
-   * they are about. The original may show what the person has hidden here, so no AI
+   * they are about, or they said that one is another. The original may show what the person has hidden here, so no AI
    * may be asked before they have said to go on. */
   unknown: string[];
   /** The ids of everything that was looked for, whether it is here yet or not. */
@@ -154,6 +154,8 @@ function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
     else if (!("short" in last.now)) {
       // One that waited may have been accepted on another device since.
       broken.add(last.piece);
+      // Without it both are there again, and one of them may be a secret.
+      if ("same_as" in last.now) unknown.push(item.id);
       damaged.push(pieceIn(last)?.name ?? "A change that was made in this story");
     }
     return [];
