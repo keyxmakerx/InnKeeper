@@ -182,11 +182,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       return options.map(({ name }) => (name.startsWith(said) ? 0.95 : 0.01));
     });
   };
-  /** Whether the story is open to others. */
-  const others = { isShared: false };
-  const playing = new Playing({
+  const options = {
     data,
-    isShared: () => others.isShared,
+    isShared: () => false,
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,
@@ -194,7 +192,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     deciders: () => [decider],
     stream: pretend,
     decide: pretendToDecide,
-  });
+  };
+  const playing = new Playing(options);
   await playing.open();
   const ids = [...cast.values()].map(({ id, name }) => [name.split(" ")[0]!, { character: id }] as const);
   const who = Object.fromEntries(ids) as Cast;
@@ -206,5 +205,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { others, model, params, tuning, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { options, model, params, tuning, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

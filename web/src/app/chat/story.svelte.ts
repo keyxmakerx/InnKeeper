@@ -322,9 +322,22 @@ export class Story {
       if (joining.length > 0) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
+      // In a story with others the store decides which AI services may read it.
+      if (after !== before) after = { ...after, readers: await this.readersNow(before.readers) };
+      if (this.isClosed()) return;
       this.saved = after;
       this.show();
     });
+  }
+
+  /** As stored a moment ago. What cannot be looked up counts as not allowed. */
+  private async readersNow(before: ServiceRef[]): Promise<ServiceRef[]> {
+    try {
+      const item = await this.data.get<SavedRoleplay>(this.id);
+      return item?.state === "open" ? openRoleplay(JSON.stringify(item.content)).readers : before;
+    } catch {
+      return before;
+    }
   }
 
   /** Saves, or says why not. */

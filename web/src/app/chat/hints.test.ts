@@ -149,7 +149,7 @@ test("in a story that is open to others nothing is given, shown or asked", async
   await say(inn, "What a night.", 20_000);
   const [given] = inn.story.branch.filter(({ hints }) => hints.length > 0);
   expect(given).toBeDefined();
-  inn.others.isShared = true;
+  inn.options.isShared = () => true;
   const [asked, directed] = [inn.asked.length, inn.directing.length];
   // The hint was given just before, so what became of it would be asked now.
   await say(inn, "And so cold.", 20_000);

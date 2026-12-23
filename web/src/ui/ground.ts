@@ -1,4 +1,5 @@
 import type { IconName } from "./icons";
+import { DOOR, passes } from "./map";
 import type { Kind, Made, MapPerson, MapPlace, Painted, Pin, Room, Scenery, Spot, Stairs, Way } from "./map";
 import { buildings, colourOf, type MapTheme, type OwnTheme, type Paint, paints, type ThemeId, themeOf, themes, trees } from "./map-themes";
 import { entryOf, type Solid, usualFor } from "./map-things";
@@ -109,7 +110,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     for (let deep = 0; !spots.has(at) && outer.has(at) && deep < 9; deep++) at = outer.get(at)!;
     return at;
   };
-  const doors = ground.things.filter((one) => one.thing === "door");
+  const doors = ground.things.filter((one) => one.thing === "door").map(({ at, floor }) => ({ at: toSpot(at), floor }));
   const indoors = ground.shapes.some((one) => one.ground === "room");
   const rooms = ground.shapes.map((one): Room => {
     const edges = one.edges.map((edge) => edge.map(toSpot));
@@ -118,7 +119,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     const room = one.ground === "room";
     return {
       id: one.id, x: left, y: top, wide: -least(xs.map((x) => -x)) - left, deep: -least(ys.map((y) => -y)) - top, edges, ...on(one.floor),
-      ...(room ? { doors: doors.filter((door) => door.floor === one.floor).map((door) => toSpot(door.at)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
+      ...(room ? { doors: doorsOf(edges, doors.filter(({ floor }) => floor === one.floor)) } : indoors && one.ground === "ground" && one.height && !one.line ? {} : { ground: one.ground === null ? "colour" : one.ground as Exclude<typeof one.ground, "room" | null> }),
       ...((room || one.ground === "building") && one.belongs && spots.has(one.belongs) ? { place: one.belongs } : {}),
       ...(one.line ? { line: one.width ? one.width / STEP : one.ground === "wall" ? 0.06 : 0.16 } : {}),
       ...(one.height && !room ? { high: one.height } : {}),
@@ -165,6 +166,17 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     ],
     pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
   };
+}
+/** As many doors as one room can have. Somebody else's map can hold hundreds in one wall. */
+const mostDoors = 60;
+/** The doors in the walls of this room. */
+function doorsOf(edges: readonly Spot[][], doors: readonly { at: Spot }[]): Spot[] {
+  const found: Spot[] = [];
+  for (const { at } of doors) {
+    if (found.length === mostDoors) break;
+    if (edges.some((edge) => edge.some((a, index) => passes(at, a, edge[(index + 1) % edge.length]!) < DOOR))) found.push(at);
+  }
+  return found;
 }
 const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
 

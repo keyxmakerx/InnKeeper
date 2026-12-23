@@ -298,7 +298,10 @@ not in an address, a log or the browser's storage. While somebody searches, up t
 15 million signs of unlocked text stay in memory, so that one more word is quick.
 
 A message that is covered for this person gives away only that there is something,
-and never its words, its speaker or its time.
+and never its words, its speaker or its time. The search over all stories does not
+even say that. In a story with several people whoever hosts it is asked before what
+they found takes everybody to another branch, and the others search only the branch
+that they see.
 
 ## 7. AI connections
 
@@ -1064,32 +1067,46 @@ of a place is a map of its own, with rooms and floors.
   messages, so rewinding undoes it. It is not built yet, and neither are the map
   in three dimensions and a picture under it.
 
-### Second version: several people in one chat
+### Several people in one story
 
-The owner asked for it on 2026-12-22. Each plays their own persona with the same
-cast.
+One person, the host, opens a story of theirs to up to five others. Each of them
+joins by a link that works once and plays a persona of their own.
 
-- **Keys.** A shared chat is a small vault of its own, with its own vault id and
-  random key. Each member keeps that key as a record in their own vault, so
-  neither the vault format nor the record format changes. The server gets tables
-  of its own for it, with who is a member and what was sent, never the key.
-- **Joining** is by a link that works once, like a private share. Someone who
-  leaves or is taken out cannot open what is written after that, because the
-  chat gets a new key. They may have kept what they read before.
-- **Whose AI answers.** One member, the host, runs the characters in their
-  browser with their AI service. Before joining, everyone sees which service will
-  read the chat and says yes, and again if it changes. When the host is away,
-  the characters wait, or another member takes over.
-- **Secrets.** The host's browser holds the narrator's secrets and every
-  character's private sections, because it writes the prompts. All members hold
-  the same key, so what some of them may not read is never locked with it, or
-  only the server would keep it from them. The host keeps it in their own vault,
-  or locks it for the one person it is meant for. Messages are signed by who
-  wrote them, because every member could otherwise write in another's name.
-- An admin sees that a shared chat exists, who is in it, and its size and times.
+- **Two sets of records.** The host plays from their own records, as in any other
+  story. `HostStore` copies to the shared story what may leave, built from a list
+  of fields and never by taking fields away, under new ids. Private sections,
+  memories, instructions, models and scenes that nobody else was in stay with the
+  host. A player's browser makes a story out of what it can open (`PlayerStore`),
+  so both use the same playing screen.
+- **Keys.** The shared story is a small vault of its own. Each player keeps its
+  key and a signing key, made for this story only, in a record of their own. The
+  server never gets either, not even the public halves. Whatever only one player
+  may read, such as a secret line of the Ledger, is locked for that player and the
+  host. `vault-format.md` has the formats, and what they do not protect against.
+- **Joining.** Both screens show the same short code, and the host lets nobody in
+  before they have compared it. Somebody new reads from then on, unless the host
+  picks "from the beginning".
+- **Leaving.** The server cuts off whoever leaves or is taken out at once. Before
+  anything new is written the host's browser makes a new key and signs how the old
+  one ended. They may have kept what they read before.
+- **Order.** Every message is signed by its author and names the one before it, so
+  the server can leave nothing out without everybody seeing "Something is missing
+  here".
+- **Whose AI.** The host's browser asks the host's AI for everything. A service
+  may read the story only once everybody in it has said yes to it. While the host
+  is away the others can write, and the characters wait.
+- **A player's message is a text, a persona, out of character or not, and a
+  picture.** Who was there, the time and place and the Ledger come from the host's
+  browser. What players write never counts as an instruction to an AI.
+- **Covered.** What happened without one's persona is covered until one opens it.
+  That is for suspense and is no lock, because everybody has the key.
+- **Reports.** A player can hand single messages to the admin, each with a key
+  that opens only this one. Browsers and the server read a message with the same
+  function, `read_message`, so nothing can show that a report would not.
+- **A new lock** ends the person's shared stories and takes them out of those of
+  others, because whoever had the old key could write there as them.
 
-So that neither needs old chats to be converted, the stored roleplay has a list
-of personas from the start, and each message by a person names its persona.
+An admin sees that a shared story exists, who is in it, its size and its times.
 
 ### Models and settings
 

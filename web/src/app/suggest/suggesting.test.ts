@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { AiError, type stream } from "../ai";
 import { playInn } from "../chat/testing";
@@ -21,12 +21,12 @@ async function inn(answer: string | Error = "Sam: I take off my hat.\nMarta Quil
     for (const word of answer.split(/(?<= )/)) yield { type: "delta", text: word };
     yield { type: "done", reason: "stop" };
   };
+  Object.assign(made.playing, { stream: pretend });
   const suggesting = new Suggesting({
     playing: made.playing,
     models: () => [made.model],
     fallback: () => made.model.ref,
     tuningOf: () => null,
-    stream: pretend,
   });
   const sent = (at = 0) => chats[at]!.messages.map(({ content }) => content).join("\n");
   return { ...made, suggesting, chats, sent };
@@ -79,6 +79,19 @@ test("nothing is sent to a service that may not read the story", async () => {
   await suggesting.allow();
   expect(chats).toHaveLength(1);
   expect(playing.draft).not.toBe("");
+});
+
+test("with others in the story it waits until all of them have said yes", async () => {
+  const { suggesting, story, chats, playing } = await inn();
+  await story.save([], (now) => ({ ...now, readers: [] }));
+  // The host's own yes is kept, and the service is still not among those that may read.
+  vi.spyOn(story, "allow").mockResolvedValue(true);
+  await suggesting.suggest();
+  await suggesting.allow();
+  expect(suggesting.asking).toBeUndefined();
+  expect(suggesting.problem).toContain("once they have said yes");
+  expect(chats).toHaveLength(0);
+  expect(playing.draft).toBe("");
 });
 
 test("words typed meanwhile stay", async () => {
