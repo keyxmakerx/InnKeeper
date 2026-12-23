@@ -5,8 +5,9 @@ import type { NewFact } from "../../engine/types/NewFact";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
 import type { ShortQuestion } from "../../engine/types/ShortQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import { storyOf } from "./scene";
-import { factsOf, type HeldFact, heldBy } from "./standing";
+import { asWaiting, factsOf, type HeldFact, heldBy } from "./standing";
 import type { Story } from "./story.svelte";
 
 /** What a model said to each of the pairs, in their order. */
@@ -35,10 +36,10 @@ const factsIn = (story: Story, memories: readonly ShownMemory[], run?: string) =
   heldBy(memories, (id) => story.find(id), run);
 
 /** What the engine says of each change that a memory has made to lore here. */
-function checked(story: Story, facts: readonly HeldFact[]) {
-  const isAny = story.own.some(({ did, state }) => did === "updated" && state !== "undone");
+function checked(story: Story, facts: readonly HeldFact[], own: readonly OwnPiece[] = story.own) {
+  const isAny = own.some(({ did, state }) => did === "updated" && state !== "undone");
   const now = isAny ? told(story) : undefined;
-  return now ? checkLore(now, [...story.own], factsOf(facts)) : [];
+  return now ? checkLore(now, [...own], factsOf(facts)) : [];
 }
 
 /** The changes to lore whose memory is here. Ask before the person does something to a
@@ -74,17 +75,17 @@ export async function keepLoreInStep(
   }
 }
 
-/** For the card of a suggestion: who does not know it yet, and would with a yes. */
+/** Who does not know yet what a suggested or undone change tells, and would with a yes. */
 export function whoWouldLearn(
   story: Story,
   change: string,
   memories: readonly ShownMemory[],
 ): string[] {
-  const checks = checked(story, factsIn(story, memories));
+  const checks = checked(story, factsIn(story, memories), asWaiting(story.own));
   return checks.find((one) => one.change === change)?.unaware ?? [];
 }
 
-/** What has to be done to the memories before the yes to a suggestion counts: everybody
+/** What has to be done to the memories before a change is accepted or brought back: everybody
  * reads the lore, so everybody knows them. Null if the memory is gone. */
 export function tellingAll(
   story: Story,
@@ -92,7 +93,7 @@ export function tellingAll(
   memories: readonly ShownMemory[],
 ): MemoryAction[] | null {
   const facts = factsIn(story, memories);
-  const check = checked(story, facts).find((one) => one.change === change);
+  const check = checked(story, facts, asWaiting(story.own)).find((one) => one.change === change);
   if (!check || check.is_gone) return null;
   return check.untold.flatMap((at) => {
     const { memory, run, known_by } = facts[at]!;

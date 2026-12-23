@@ -8,6 +8,7 @@ import type { Piece } from "../../../protocol/Piece";
 import type { IconName } from "../../../ui/icons";
 import type { Written } from "../../../ui/written";
 import type { Names } from "../../shell/clash/words";
+import { isAdded } from "../../chat/standing";
 import { shortened } from "../personas";
 import { differs } from "./differs";
 import type { StoryPage } from "./page.svelte";
@@ -68,8 +69,12 @@ function one(page: StoryPage, version: OwnPiece, names: Names): Written & { at: 
   const before = page.without(version);
   const shown = undone ? now.piece : page.piece(piece);
   const said = texts(before ?? now.piece, shown ?? now.piece, names);
-  const settled =
-    undone || page.holds(version) ? undefined : "It does not count here: you changed it since, or a message it came from is gone.";
+  let settled: string | undefined;
+  // Bringing it back would change nothing.
+  if (undone && isAdded(version) && !page.learnersOf(change)) settled = "What it came from is gone.";
+  if (!undone && !page.holds(version)) {
+    settled = "It does not count here: you changed it since, or what it came from is gone.";
+  }
   return { ...row, ...said, title: `${DID[did ?? "updated"]}: ${said.title}`, line, ...(settled && { settled }) };
 }
 
@@ -77,8 +82,17 @@ export interface Asked {
   id: string;
   ask: string;
   texts: { label: string; text: string }[];
-  yes: string;
+  /** Undefined if it can only be turned down. */
+  yes?: string;
   no: string;
+  note?: string;
+}
+
+/** Whom a yes would tell something new. */
+function news(learners: readonly string[], names: Names): string | undefined {
+  if (learners.length === 0) return undefined;
+  const all = new Intl.ListFormat("en").format(learners.map((id) => names(id) ?? "Somebody"));
+  return `${all} ${learners.length > 1 ? "do" : "does"} not know this yet, and will with your yes.`;
 }
 
 /** What waits for a yes, of the whole story. */
@@ -96,19 +110,28 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
       const texts = [here, other].map(({ name, summary }) => ({ label: name, text: summary || name }));
       return [{ id: change, ask: "Are these the same?", texts, yes: "Make them one", no: "They are two" }];
     }
+    const learners = isAdded(version) ? page.learnersOf(change) : [];
+    if (learners === undefined) return [];
     const together = page.versions.filter((one) => one.change === change && one.id !== id);
     const said = texts(here, now.piece, names);
+    const ask = `Should ${here.name || "this"} say this from now on, in this story?`;
+    const before = { label: "Now", text: said.before || "Nothing yet" };
+    if (learners === null) {
+      const note = "The Scribe would add something from a memory that is gone, so there is only a no.";
+      return [{ id: change, ask, texts: [before], no: "No", note }];
+    }
     return [
       {
         id: change,
-        ask: `Should ${here.name || "this"} say this from now on, in this story?`,
+        ask,
         texts: [
-          { label: "Now", text: said.before || "Nothing yet" },
+          before,
           { label: "The Scribe would write", text: said.text || "Nothing" },
           ...(together.length ? [{ label: "And", text: `${together.length} more that belong to it` }] : []),
         ],
         yes: "Take it",
         no: "No",
+        note: news(learners, names),
       },
     ];
   });

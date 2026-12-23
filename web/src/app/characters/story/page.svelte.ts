@@ -10,9 +10,12 @@ import type { Piece } from "../../../protocol/Piece";
 import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
-import { type Here, ownId, unplaced, versionsIn } from "../../chat/sources";
+import { type Here, type Held as Remembered, ownId, unplaced, versionsIn } from "../../chat/sources";
+import { isAdded, type Learners, learnersOf } from "../../chat/standing";
 import { Tree } from "../../chat/tree";
 import { ApiError, type Data, type Item } from "../../data";
+import { acceptLore } from "../../memory/accept";
+import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
 import { emptyBook } from "../records";
@@ -59,9 +62,11 @@ export class StoryPage extends Editing {
   /** What each version began as, for when it was begun elsewhere as well. */
   private readonly began = new Map<string, OwnPiece>();
 
-  private readonly branch = $derived.by(() =>
-    this.tree.branch(this.story?.newest ?? null).messages.map(stepOf),
-  );
+  /** What is remembered, read once a memory has added something to lore. */
+  private held = $state.raw<Remembered>(() => []);
+
+  private readonly messages = $derived.by(() => this.tree.branch(this.story?.newest ?? null).messages);
+  private readonly branch = $derived(this.messages.map(stepOf));
   private readonly ofOwn = $derived.by(() =>
     [...this.records.values()].flatMap(({ collection, content }) =>
       collection === "own" ? [content as OwnPiece] : [],
@@ -100,7 +105,8 @@ export class StoryPage extends Editing {
       if (collection === "lore" && !hidden.has(id)) books.get(parent!)?.pieces.push(content as Piece);
     }
     const own = this.ofOwn.filter((one) => !hidden.has(one.piece) && counts(one));
-    return whatIsHere({ saved: this.story, branch: this.branch, characters, books: [...books.values()], own });
+    const { story: saved, messages: branch, held } = this;
+    return whatIsHere({ saved, branch, characters, books: [...books.values()], own, held });
   }
   private readonly byId = $derived.by(() => {
     const lore = this.here?.books.flatMap(({ pieces }) => pieces) ?? [];
@@ -110,6 +116,12 @@ export class StoryPage extends Editing {
   private readonly holding = $derived.by(
     () => new Map(this.here?.holding.map(({ piece, version }) => [piece, version])),
   );
+
+  private readonly learners = $derived.by((): Learners => {
+    if (!this.here || this.unsure || !this.ofOwn.some(isAdded)) return new Map();
+    const { roleplay, same } = this.here;
+    return learnersOf(roleplay, this.messages, this.ofOwn, this.held(this.messages, same));
+  });
 
   /** In the order of the cast. */
   readonly cast = $derived(
@@ -205,6 +217,12 @@ export class StoryPage extends Editing {
     return from === null || this.branch.some(({ id }) => id === from);
   }
 
+  /** Who does not know yet what a memory adds to lore with this change, by id. With a yes
+   * they do. Null if that memory is gone, undefined if nobody can say. */
+  learnersOf(change: string): readonly string[] | null | undefined {
+    return this.learners.get(change);
+  }
+
   /** What a message says. */
   textOf(message: string): string | undefined {
     return this.tree.get(message)?.text;
@@ -297,7 +315,10 @@ export class StoryPage extends Editing {
     const { cast, personas, books } = this.story;
     const versions = await this.data.list<OwnPiece>("own", this.id);
     if (versions.some((one) => one.state === "open" && needsMessages(one.content))) await this.readMessages();
+    const isAny = versions.some((one) => one.state === "open" && isAdded(one.content));
+    const held = isAny ? await memoriesOf(this.data, this.story) : undefined;
     if (this.isClosed()) return;
+    if (held) this.held = held;
     this.closedOwn = versionsIn(versions, []);
     let unreadable = this.takeNew(versions);
     const own = this.ofOwn;
@@ -427,11 +448,16 @@ export class StoryPage extends Editing {
 
   /**
    * Takes what the Scribe suggested or did and was undone, or with `holds` off takes it
-   * back. Not a step of Undo, because it can be answered the other way at any time.
+   * back. Not a step of Undo, because it can be answered the other way at any time. What
+   * a memory added to lore is told to everybody in the story with the yes.
    */
   async answer(change: string, holds: boolean): Promise<void> {
     await this.flush();
     await this.inTurn(async () => {
+      if (holds && this.ofOwn.some((one) => one.change === change && isAdded(one))) {
+        if (!(await acceptLore(this.data, this.id, change))) throw new ApiError("closed");
+        return;
+      }
       const { save, remove } = settleChange(await this.ownBefore(), change, holds);
       const drafts = save.map((one) => ({ id: one.id, collection: "own" as const, parent: this.id, content: saveOwn(one) }));
       if (drafts.length > 0) await this.data.saveAll(drafts);

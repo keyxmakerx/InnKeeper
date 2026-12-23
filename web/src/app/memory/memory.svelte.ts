@@ -76,6 +76,15 @@ interface Options {
   writing?: () => boolean;
 }
 
+/** For a page that only shows and changes memories. */
+export const WITHOUT_AI = {
+  models: () => [],
+  fallback: () => null,
+  stream: () => {
+    throw new Error("no AI here");
+  },
+} satisfies Partial<Options>;
+
 /**
  * The automatic memory of the open story. Has an AI read what is new now and
  * then, keeps what it finds as records below the story, and gives each voice
@@ -495,7 +504,7 @@ export class StoryMemory {
     return whoWouldLearn(this.options.story, change, this.shown());
   }
 
-  /** The yes to a suggested change to lore. Everybody knows it from then on. False if
+  /** The yes to a suggested or undone change to lore. Everybody knows it from then on. False if
    * the memory behind it is gone or it could not be saved. */
   async acceptLore(change: string): Promise<boolean> {
     const { story } = this.options;

@@ -1,4 +1,4 @@
-import { loreThatStands } from "../../engine/own";
+import { checkLore, loreThatStands } from "../../engine/own";
 import type { NewFact } from "../../engine/types/NewFact";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { OwnPiece } from "../../protocol/OwnPiece";
@@ -54,8 +54,33 @@ export function standingOwn(
   own: OwnPiece[],
   memories: readonly ShownMemory[],
 ): OwnPiece[] {
+  const [story, facts] = asked(roleplay, branch, memories);
+  return loreThatStands(story, own, facts);
+}
+
+/** As if what was undone waited for a yes, because it can be brought back. */
+export const asWaiting = (own: readonly OwnPiece[]): OwnPiece[] =>
+  own.map((one) => (one.state === "undone" ? { ...one, state: "waits" } : one));
+
+/** Whom a yes would tell the memory behind a change to lore, by change and also for what was
+ * undone. Null if that memory is gone. */
+export type Learners = ReadonlyMap<string, readonly string[] | null>;
+
+export function learnersOf(
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  own: readonly OwnPiece[],
+  memories: readonly ShownMemory[],
+): Learners {
+  const [story, facts] = asked(roleplay, branch, memories);
+  const checks = checkLore(story, asWaiting(own), facts);
+  return new Map(checks.map(({ change, is_gone, unaware }) => [change, is_gone ? null : unaware]));
+}
+
+/** As much of the story as the engine needs for these questions. */
+function asked(roleplay: SavedRoleplay, branch: readonly SavedMessage[], memories: readonly ShownMemory[]) {
   const byId = new Map(branch.map((message) => [message.id, message]));
   const facts = factsOf(heldBy(memories, (id) => byId.get(id)));
   const story = { roleplay, branch: [...branch], characters: [], books: [], short: [], turn_seed: 0 };
-  return loreThatStands(story, own, facts);
+  return [story, facts] as const;
 }

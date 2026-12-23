@@ -1,6 +1,7 @@
 import { RoleplayMemory } from "../../engine/memory";
 import { messagesHere } from "../../engine/own";
 import type { MemoryMessage } from "../../engine/types/MemoryMessage";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Held } from "../chat/sources";
@@ -10,12 +11,17 @@ import type { Data } from "../data";
 export async function memoriesOf(data: Pick<Data, "list">, story: SavedRoleplay): Promise<Held> {
   const items = await data.list("memory", story.id);
   const records = items.flatMap((one) => (one.state === "open" ? [JSON.stringify(one.content)] : []));
+  // A page asks with each letter that is typed.
+  let last: { branch: readonly SavedMessage[]; same: string; shown: readonly ShownMemory[] } | undefined;
   return (branch, same) => {
+    const key = JSON.stringify(same);
+    if (last?.branch === branch && last.same === key) return last.shown;
     const core = new RoleplayMemory();
     try {
       core.put(records);
       core.setChat(0, messagesHere([...branch], [...same]).map(forMemory), story.personas.map(({ id }) => id));
-      return core.shown();
+      last = { branch, same: key, shown: core.shown() };
+      return last.shown;
     } finally {
       core.close();
     }
