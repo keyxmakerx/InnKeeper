@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::Ledger;
 use super::answer::{is_named, name_of};
 use super::page::{Key, Known, LedgerReader};
+use super::passing::{Told, gave_away};
 use super::request::{Pending, as_field, line_name};
 use crate::lenient::as_text;
 use crate::memory::recall::terms;
@@ -407,7 +408,7 @@ impl Ledger {
                     })
             });
         }
-        hand_over(forms, &had, pending, &read);
+        self.hand_over(forms, &had, pending, &read, first);
         let mut found = Vec::new();
         for (at, form) in forms.iter().enumerate() {
             let (views, _) = self.known(form.whose, &[LedgerReader::Narrator], first);
@@ -432,6 +433,82 @@ impl Ledger {
             self.end_others(form, &before, &read, &mut found);
         }
         found
+    }
+
+    /// Takes a thing from whoever gave it away, if somebody else has it now. Small
+    /// models note who has it and forget who had it.
+    fn hand_over(
+        &self,
+        forms: &mut [Form],
+        had: &[(Uuid, Vec<Thing>)],
+        pending: &Pending,
+        read: &Read,
+        first: usize,
+    ) {
+        let messages = read.texts.iter().map(|(_, speaker, text)| Told {
+            speaker: pending.people.iter().find(|one| Some(one.id) == *speaker),
+            text,
+        });
+        let messages: Vec<_> = messages.collect();
+        let has_had = |who: Uuid, thing: &Thing| {
+            let mut had = had.iter().filter(|(one, _)| *one == who);
+            had.any(|(_, had)| thing.is_among(had))
+        };
+        // Who has what by their forms, and whether they gave it away.
+        let mut all: Vec<(Uuid, Thing, Option<usize>)> = Vec::new();
+        for form in &*forms {
+            let Some(person) = pending.people.iter().find(|one| one.id == form.whose) else {
+                continue;
+            };
+            let worn = form.list("wears").unwrap_or_default();
+            let worn = worn.into_iter().filter(|thing| !thing.is_off());
+            let carried = form.list("carries").unwrap_or_default();
+            let things = worn.map(|thing| (thing, true));
+            for (thing, is_worn) in things.chain(carried.into_iter().map(|thing| (thing, false))) {
+                let gave = || gave_away(person, &thing.name, is_worn, &pending.people, &messages);
+                let gave = thing.is_single().then(gave).flatten();
+                all.push((form.whose, thing, gave));
+            }
+        }
+        for form in forms {
+            let whose = form.whose;
+            let (views, _) = self.known(whose, &[LedgerReader::Narrator], first);
+            // What the user wrote or locked stays where it is.
+            let users = views[0].iter().filter(|(key, _)| self.is_users(whose, key));
+            let users = users.flat_map(|(key, entry)| match key {
+                Key::Piece(name) => Thing::new(name).into_iter().collect(),
+                _ => things(&entry.now.to_string()),
+            });
+            let users: Vec<_> = users.collect();
+            let is_given = |thing: &Thing| {
+                let mut own = all
+                    .iter()
+                    .filter(|(who, one, _)| *who == whose && one.is(thing));
+                let Some(gave) = own.find_map(|(.., gave)| *gave) else {
+                    return false;
+                };
+                // Between two people it can go back and forth. Then the last one who gave
+                // it away is without it, unless it went to a third one.
+                let is_between = |other: Uuid| {
+                    let mut people = pending.people.iter();
+                    !people.any(|one| {
+                        ![whose, other].contains(&one.id) && is_named(one, messages[gave].text)
+                    })
+                };
+                let mut others = all.iter().filter(|(who, one, theirs)| {
+                    *who != whose
+                        && one.is_single()
+                        && one.is(thing)
+                        && theirs.is_none_or(|theirs| theirs < gave && is_between(*who))
+                });
+                !thing.is_among(&users)
+                    // If both had one before, there are two of them.
+                    && others.any(|(who, ..)| !(has_had(*who, thing) && has_had(whose, thing)))
+            };
+            for list in ["wears", "carries"] {
+                form.drop_from(list, &is_given);
+            }
+        }
     }
 
     /// Ends the lines under "more" that the form leaves out, if the messages name them.
@@ -469,55 +546,6 @@ impl Ledger {
                 };
                 found.push((at, change));
             }
-        }
-    }
-}
-
-/// A thing that somebody has got from another one is no longer with that one. Small
-/// models note who has it now and forget who had it.
-fn hand_over(forms: &mut [Form], had: &[(Uuid, Vec<Thing>)], pending: &Pending, read: &Read) {
-    let is_in = |whose: Uuid, speaker: Option<Uuid>, text: &str| {
-        let mut people = pending.people.iter();
-        speaker == Some(whose) || people.any(|person| person.id == whose && is_named(person, text))
-    };
-    let lists = |form: &Form| {
-        let wears = form.list("wears").unwrap_or_default();
-        (wears, form.list("carries").unwrap_or_default())
-    };
-    let now: Vec<_> = forms.iter().map(|form| (form.whose, lists(form))).collect();
-    for form in forms {
-        let whose = form.whose;
-        let Some((_, own)) = had.iter().find(|(who, _)| *who == whose) else {
-            continue;
-        };
-        let mut worn_by_them = lists(form).0;
-        worn_by_them.retain(|thing| !thing.is_off());
-        let is_given = |thing: &Thing| {
-            // Told of for the first time, it is with the one who wears it.
-            let is_new = !thing.is_among(own);
-            if !thing.is_single() || is_new && thing.is_among(&worn_by_them) {
-                return false;
-            }
-            let others = now.iter().filter(|(who, _)| *who != whose);
-            let mut others = others.filter(|(who, (worn, carried))| {
-                // Two people may wear the same kind of coat.
-                let is_worn = thing.is_among(&worn_by_them);
-                let worn = worn.iter().filter(|got| !is_worn && !got.is_off());
-                let got = worn.chain(carried.iter().filter(|_| !is_new));
-                let had = had.iter().find(|(one, _)| one == who);
-                let had = had.is_some_and(|(_, had)| thing.is_among(had));
-                !had && got.into_iter().any(|got| got.is_single() && got.is(thing))
-            });
-            others.any(|(who, _)| {
-                let messages = read.texts.iter().zip(&read.messages);
-                let mut naming = messages.filter(|(_, (_, all))| !all.is_disjoint(&thing.terms));
-                naming.any(|((_, speaker, text), _)| {
-                    is_in(whose, *speaker, text) && is_in(*who, *speaker, text)
-                })
-            })
-        };
-        for list in ["wears", "carries"] {
-            form.drop_from(list, &is_given);
         }
     }
 }
