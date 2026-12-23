@@ -54,6 +54,9 @@ ENV INNKEEPER_BIND=0.0.0.0:8080 \
     INNKEEPER_SECRET_FILE=/secret/server.secret \
     INNKEEPER_BACKUP_DIR=/backups \
     INNKEEPER_WEB_DIR=/srv/web
+# Large pieces of memory go back to the system as soon as they are free. Without
+# this, the server keeps what its busiest moment took, and takes twice as much.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=262144
 USER nonroot
 VOLUME /data /secret /backups
 EXPOSE 8080 8081

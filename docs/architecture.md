@@ -278,14 +278,27 @@ three minutes. `server/tests/uploads.rs` goes through every route and fails for 
 reads more than 64 KB without a place.
 
 **Large answers** hold a place too until the reader has them, through
-`server/src/answers.rs`: four for each user and 16 in all. A reader who takes nothing
-for a minute or two loses the rest.
+`server/src/answers.rs`: four for each user and 16 in all. Pages of records have two for
+each user and 12 in all, apart from those, so that nobody's story waits behind slow
+pictures. An answer of up to 64 KB gives its place back before it is sent. A reader who
+takes nothing for a minute or two loses the rest, and so does one who takes longer than
+five minutes.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
 
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
+
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time.
 
 ## 7. AI connections
 
@@ -727,8 +740,8 @@ stop.
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
 - It costs one small extra request for each reply, which the screen says.
-- The same model can answer "when it fits" and the watched events, which also
-  choose from a list, and mark what is worth remembering (section 12). What it
+- The same model answers the watched events, at most 3 at a time as
+  yes-or-no questions, and marks what is worth remembering (section 12). What it
   is asked about one moment goes into one request, because reading the text
   takes longer than answering. It does not write memories unless the user picks
   it for that.
@@ -802,10 +815,24 @@ model voices everyone it plays the narrator, so it reads all but the last. Text
 from another program starts as "this character and the narrator".
 
 **When a piece is used:** always, on trigger words, when it fits the scene, or
-when a linked piece is used. "When it fits" is a small extra AI request. It
-sends the one-line list and the latest messages, and may only choose from that
-list. It is off until the user turns it on, and its reader follows the rule
-below.
+when a linked piece is used.
+
+**When it fits the scene** is one switch for the whole story, on from the start:
+- The engine compares the words of the last four messages with those of each piece,
+  in the browser and without an AI. Words that are ordinary in this story, and the
+  names of who is in it, hardly count. At most two pieces come in this way.
+- The scene director, if the story has one, also picks at most two, from the eight
+  nearest. That is one small request of its own after a reply, once it has said
+  who is next. It gives way to every other question, no reply waits for it, and it
+  counts for the replies that follow.
+- All of it together is at most three pieces and 400 tokens a reply. What is called
+  for goes first.
+- Each voice's lore is found only by what it has heard and among what it may read,
+  so a secret neither comes in nor changes what does. The director's request serves
+  every voice, so it holds only messages that all who are there have heard and
+  sections that everyone may read. Without that, nothing is asked.
+- Pieces left to chance, with a second set of words, or imported without words stay
+  out.
 
 **Rules** are pieces that are always used and stand with the instructions.
 
@@ -1024,6 +1051,11 @@ of a place is a map of its own, with rooms and floors.
   left out before anything is drawn, and leaves no gap. That goes for rooms and
   things that belong to such a place too. "Show hidden places" is the user's own
   choice, and is off again when they leave the page.
+- **What a brush laid** is stored thing by thing (`sown`), not as a stroke to be
+  worked out again, so nobody's wood moves with a new version. The brush keeps
+  away from other things that show, but not from places, ways and rooms: the
+  drawing leaves out what lies under one of those once it shows. So a gap never
+  tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
@@ -1106,9 +1138,9 @@ Imported cards, lorebooks, library items and AI replies are untrusted:
 - They are shown as text with limited formatting, never as HTML. Remote pictures
   are never loaded. Links are shown as plain text with a copy button, because a
   link can carry private words out in its address.
-- Any model, service, address or setting in them is ignored. "When it fits", and
-  events that wait for a described point, stay off until the user turns them on,
-  because both cost extra AI requests. Numbers in them have upper limits. Only
+- Any model, service, address or setting in them is ignored. Events that wait for
+  a described point stay off until the user turns them on, because they cost
+  extra AI requests. Numbers in them have upper limits. Only
   the user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 

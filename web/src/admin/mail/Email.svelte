@@ -4,6 +4,7 @@
   import type { MailSetup } from "../../protocol/MailSetup";
   import type { MailTest } from "../../protocol/MailTest";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
@@ -115,6 +116,7 @@
 {:else if !setup}
   <p>Opening…</p>
 {:else}
+  <Panel title="Mail server" icon="mail">
   <form aria-label="Mail server" onsubmit={(event) => saving.run(event, save)}>
     {#if !setup.settings}
       <p>None is set up yet. Your email provider lists what to enter here under “SMTP”.</p>
@@ -180,10 +182,10 @@
     />
     <div><Button look="main" type="submit" busy={saving.busy}>Save</Button></div>
   </form>
+  </Panel>
 
   {#if setup.settings}
-    <section aria-labelledby="test">
-      <h2 id="test">Try it</h2>
+    <Panel title="Try it" icon="send">
       <p>This sends a message to your own address, with the settings you saved last.</p>
       {#if testing.problem}<Notice look="problem">{testing.problem}</Notice>{/if}
       <div role="status">
@@ -196,9 +198,8 @@
           >Send a test message</Button
         >
       </div>
-    </section>
-    <section aria-labelledby="stop">
-      <h2 id="stop">Stop sending email</h2>
+    </Panel>
+    <Panel title="Stop sending email" icon="stop">
       <p>People who forget their password can then get in only with a passkey.</p>
       {#if taking.problem}<Notice look="problem">{taking.problem}</Notice>{/if}
       <div>
@@ -206,7 +207,7 @@
           >Remove the mail server</Button
         >
       </div>
-    </section>
+    </Panel>
   {/if}
 {/if}
 
@@ -219,8 +220,7 @@
 </Dialog>
 
 <style>
-  form,
-  section {
+  form {
     display: grid;
     gap: 16px;
   }

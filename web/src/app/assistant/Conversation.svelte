@@ -113,7 +113,7 @@
     justify-self: end;
     max-width: 84%;
     padding: 9px 14px;
-    border-radius: 12px 12px 3px;
+    border-radius: 16px 16px 5px;
     background: var(--yours);
     color: var(--onyours);
   }
@@ -127,13 +127,15 @@
     gap: 12px;
     min-height: 50px;
     padding: 6px 14px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid transparent;
     border-radius: var(--r);
+    background: var(--knob);
+    box-shadow: var(--low);
     font-weight: 600;
     text-align: left;
   }
   .starts button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   .starts :global(svg) {
     flex: none;

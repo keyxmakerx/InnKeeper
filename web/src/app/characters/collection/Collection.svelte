@@ -443,11 +443,12 @@
     width: 100%;
     height: 68px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     text-align: left;
   }
   .lore:hover {
-    background: var(--soft);
+    background: linear-gradient(90deg, #0000, var(--soft) 12% 88%, #0000);
   }
   .name {
     font: 700 18px/1.2 var(--head);

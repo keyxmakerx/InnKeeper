@@ -3,15 +3,15 @@
   import Dialog from "../../ui/Dialog.svelte";
   import { kindOf, signOf } from "../../ui/ground";
   import Icon from "../../ui/Icon.svelte";
-  import { type MapTheme, styleOf } from "../../ui/map-themes";
-  import MapThing from "../../ui/MapThing.svelte";
+  import type { MapTheme } from "../../ui/map-themes";
   import SearchField from "../../ui/SearchField.svelte";
   import Segments from "../../ui/Segments.svelte";
-  import { found, groups, signOffers, type ThingOffer, things } from "./things";
+  import ThingPicture from "../../ui/ThingPicture.svelte";
+  import { found, groups, inTheme, signOffers, type ThingOffer, things } from "./things";
 
   type Props = {
     open: boolean;
-    ground: Ground;
+    ground: { things: readonly Pick<Ground["things"][number], "thing" | "form">[] };
     theme: MapTheme;
     onthing: (offer: ThingOffer) => void;
     onsign: (sign: string) => void;
@@ -22,14 +22,10 @@
 
   const isUsed = ({ thing, form }: ThingOffer) =>
     ground.things.some((one) => one.thing === thing && one.form === form);
-  /** The one that looks like this in the map's theme is there already, without a form. */
-  const isUsual = ({ thing, form }: ThingOffer) =>
-    (thing === "tall_plant" && form === theme.tree) || (thing === "dwelling" && form === theme.house);
   const shown = $derived.by(() => {
-    const without = (offers: readonly ThingOffer[]) => offers.filter((one) => !isUsual(one));
-    if (query.trim()) return [{ name: "Found", things: without(found(things, query)) }];
-    const all = groups.map(({ name, things }) => ({ name, things: without(things) }));
-    const used = things.filter(isUsed);
+    if (query.trim()) return [{ name: "Found", things: inTheme(found(things, query), theme) }];
+    const all = groups.map(({ name, things }) => ({ name, things: inTheme(things, theme) }));
+    const used = all.flatMap(({ things }) => things).filter(isUsed);
     return used.length ? [{ name: "Used on this map", things: used }, ...all] : all;
   });
   const marks = $derived(found(signOffers, query));
@@ -42,7 +38,7 @@
 </script>
 
 <Dialog title="What do you want to put there?" bind:open>
-  <div class="sheet" style={styleOf(theme)}>
+  <div class="sheet">
     <Segments
       label="What to choose from"
       options={[
@@ -58,15 +54,8 @@
           <h3>{group.name}</h3>
           <div class="grid">
             {#each group.things as offer (offer.label)}
-              <button type="button" onclick={() => done(() => onthing(offer))}>
-                <svg viewBox="-36 -30 72 56" aria-hidden="true">
-                  <MapThing
-                    kind={kindOf(offer.thing, offer.form)}
-                    form={offer.form}
-                    tree={theme.tree}
-                    house={theme.house}
-                  />
-                </svg>
+              <button type="button" class="thing" onclick={() => done(() => onthing(offer))}>
+                <ThingPicture kind={kindOf(offer.thing, offer.form)} form={offer.form} {theme} />
                 {offer.label}
               </button>
             {:else}
@@ -106,7 +95,7 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
     gap: 8px;
   }
   button {
@@ -124,8 +113,8 @@
   button:hover {
     background: color-mix(in srgb, var(--acc) 14%, var(--soft));
   }
-  svg {
-    width: 58px;
-    height: 45px;
+  .thing {
+    padding: 4px 4px 7px;
+    background: none;
   }
 </style>
