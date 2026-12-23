@@ -2,7 +2,6 @@ import { changeMaps, drawMaps, type Knowing, readMapSteps, tellMap } from "../..
 import type { Ground } from "../../engine/types/Ground";
 import type { LineProblem } from "../../engine/types/LineProblem";
 import type { MapStep } from "../../engine/types/MapStep";
-import type { NamedPlace } from "../../engine/types/NamedPlace";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { OpenMap, Proposed } from "../assistant/onmap.svelte";
 import type { MapPage } from "./page.svelte";
@@ -43,13 +42,10 @@ export class MapDrafting implements OpenMap {
   get unsure(): boolean {
     return this.page.story.unsure;
   }
-  private get names(): NamedPlace[] {
-    return this.page.knows.places.map(({ place }) => ({ place, name: this.page.nameOf(place) }));
-  }
 
   tell(): string {
     const { maps, knows, ground } = this.page;
-    return tellMap(maps.story, maps.settings?.seed ?? 0, maps.all, knows, ground.map, this.names);
+    return tellMap(maps.story, maps.settings?.seed ?? 0, maps.all, knows, ground.map, knows.names);
   }
 
   propose(text: string, asked: string, careful: boolean): Proposed {
@@ -57,7 +53,7 @@ export class MapDrafting implements OpenMap {
     const { settings } = maps;
     if (!settings || !this.canChange) return { shown: 0, problems: ["The map cannot be changed now."] };
     const at = { map: ground.map, floor };
-    const read = readMapSteps(maps.story, settings.seed, maps.all, knows, at, this.names, unknown, text);
+    const read = readMapSteps(maps.story, settings.seed, maps.all, knows, at, knows.names, unknown, text);
     const { refused } = changeMaps(maps.story, settings, maps.all, knows, ground.map, read.steps);
     const [problems, leftOut]: string[][] = [[], []];
     let hidden = 0;

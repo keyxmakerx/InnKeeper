@@ -5,9 +5,9 @@ use std::collections::HashSet;
 
 use inn_engine::map::{
     KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe, draw,
-    draw_to_change, read_steps,
+    draw_to_change, maps_here, read_steps,
 };
-use inn_protocol::{MapPlace, MapSettings, StoryMap, first_map};
+use inn_protocol::{MapHome, MapPlace, MapSettings, StoryMap, first_map};
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -27,6 +27,14 @@ pub fn story_map(question: &str) -> Answer {
 pub fn whereabouts(question: &str, sent: &str) -> Answer {
     let sent: MapSent = read(sent)?;
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
+}
+
+/// `maps` and the homes of the people, as a pair, and gives back the same.
+#[wasm_bindgen(js_name = mapsHere)]
+pub fn maps(maps: &str, same: &str) -> Answer {
+    let (mut maps, mut homes): (Vec<StoryMap>, Vec<MapHome>) = read(maps)?;
+    maps_here(&mut maps, &mut homes, &read::<Vec<_>>(same)?);
+    write(&(maps, homes))
 }
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.

@@ -1742,6 +1742,30 @@ async fn a_report_holds_so_many_messages_and_no_more() {
     }
 }
 
+#[tokio::test]
+async fn reports_count_by_the_room_they_take() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
+    let author = host.player;
+    // Not a message, so it is kept as it is, and each of these signs takes six there.
+    let odd = "\u{1}".repeat(1_000_000);
+    for number in 0..18 {
+        let message = table.say_exactly(&mut host, author, &odd).await;
+        let mut taken_back = table.record("message", 1);
+        taken_back["id"] = message["id"].clone();
+        let status = wren.post("report", message).await.0;
+        assert_eq!(status, if number < 17 { 204 } else { 429 });
+        // The story itself has less room than all of them need.
+        let taken_back = again(
+            &taken_back,
+            1,
+            true,
+            taken_back["blob"].as_str().unwrap().into(),
+        );
+        host.ok("write", table.batch([&taken_back])).await;
+    }
+}
+
 /// An open request for news.
 struct News(Body);
 

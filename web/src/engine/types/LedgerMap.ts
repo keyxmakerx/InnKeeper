@@ -2,6 +2,7 @@
 import type { MapSettings } from "../../protocol/MapSettings";
 import type { Piece } from "../../protocol/Piece";
 import type { StoryMap } from "../../protocol/StoryMap";
+import type { MapName } from "./MapName";
 
 /**
  * What the prompt needs so that a character knows of others on the way.
@@ -15,6 +16,10 @@ story: string, settings: MapSettings, maps: Array<StoryMap>,
  * All pieces of the story. Only places are used.
  */
 pieces: Array<Piece>, 
+/**
+ * As in [`MapQuestion::former_names`].
+ */
+former_names?: Array<MapName>, 
 /**
  * As in [`MapQuestion::shared_ids`].
  */

@@ -20,6 +20,8 @@ FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402c
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts
+COPY scripts/get-models.mjs ../scripts/
+RUN node ../scripts/get-models.mjs
 COPY web ./
 # Where the pages say that their source code is. Whoever changes InnKeeper sets it.
 ARG INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper
@@ -33,7 +35,8 @@ COPY compose.director.yaml ../
 RUN INNKEEPER_SOURCE="$INNKEEPER_SOURCE" npm run build \
  && node ../scripts/licences.mjs /licences/server.json /licences/wasm.json /licences/rust \
     > /licences/list.txt \
- && rm -r dist/*/.vite
+ && rm -r dist/*/.vite \
+ && find dist/*/assets -type f ! -name "*.webp" ! -name "*.woff2" -exec gzip -9kn {} +
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=rust /src/target/release/innkeeper /usr/local/bin/innkeeper
