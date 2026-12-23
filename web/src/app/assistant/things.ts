@@ -20,6 +20,7 @@ import type { Scene } from "../../protocol/Scene";
 import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
+import { inTurnFor } from "../chat/one-by-one";
 import { storyOf } from "../chat/scene";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
@@ -238,15 +239,17 @@ export class Things {
   async allow(story: string, service: ServiceRef): Promise<void> {
     await this.agreements.read();
     if (this.agreements.isShared(story)) return;
-    const item = await this.data.get(story);
-    if (item?.state !== "open") return;
-    const now = openRoleplay(JSON.stringify(item.content));
-    if (now.readers.some((one) => sameService(one, service))) return;
-    const content = JSON.parse(
-      saveRoleplay({ ...now, readers: [...now.readers, service] }),
-    ) as unknown;
-    await this.data.save({ id: story, collection: "chat", content });
-    this.stale = true;
+    await inTurnFor(this.data, story, async () => {
+      const item = await this.data.get(story);
+      if (item?.state !== "open") return;
+      const now = openRoleplay(JSON.stringify(item.content));
+      if (now.readers.some((one) => sameService(one, service))) return;
+      const content = JSON.parse(
+        saveRoleplay({ ...now, readers: [...now.readers, service] }),
+      ) as unknown;
+      await this.data.save({ id: story, collection: "chat", content });
+      this.stale = true;
+    });
   }
 
   /**

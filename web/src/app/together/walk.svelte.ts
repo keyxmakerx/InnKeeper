@@ -2,6 +2,7 @@ import type { MapQuestion } from "../../engine/types/MapQuestion";
 import type { Whereabouts } from "../../engine/types/Whereabouts";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { MapOthers } from "../map/page.svelte";
+import { shareTurns } from "../chat/one-by-one";
 import { isPerson } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { together } from "../vault";
@@ -53,8 +54,8 @@ export async function hostsMap(book: { now: HostBook }, me: together.Me): Promis
 }
 
 /** The host's own records with the personas of the others among them, which have none. */
-export const withPlayers = (data: Data, book: { now: HostBook }): Data =>
-  new Proxy(data, {
+export function withPlayers(data: Data, book: { now: HostBook }): Data {
+  const its = new Proxy(data, {
     get(target, key) {
       if (key === "get") {
         return async (id: string) => personaIn(book.now, id) ?? (await target.get(id));
@@ -63,6 +64,9 @@ export const withPlayers = (data: Data, book: { now: HostBook }): Data =>
       return typeof value === "function" ? (value.bind(target) as unknown) : value;
     },
   });
+  shareTurns(its, data);
+  return its;
+}
 
 /** For the map of somebody who plays in it. Usual places stay with the host, so nothing
  * here is drawn by lot. */

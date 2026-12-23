@@ -361,3 +361,57 @@ test("a place that turned out to be another is one place for the others, and not
   const lore = (await tom.store.list<Piece>("lorebook"))[0]!;
   expect(await tom.store.list<Piece>("lore", lore.id)).toHaveLength(1);
 });
+
+test("what comes in from somebody else and what the page of the map saves do not undo each other", async () => {
+  const { inn, tom, meet } = await openMapped();
+  const map = new Story(withPlayers(inn.data, inn.book), inn.own.id);
+  await map.open();
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const write = async (text: string) => {
+    const story = new Story(tom.store as unknown as Data, tom.store.id);
+    await story.open();
+    const message = story.message({ from: { persona: story.saved!.playing }, name: "Tom", text });
+    await story.save([message], (now) => ({ ...now, newest: message.id }));
+    story.close();
+  };
+  const now = async () => {
+    const item = await inn.data.get<SavedRoleplay>(inn.own.id);
+    if (item?.state !== "open") throw new Error("not open");
+    const { newest, map } = item.content;
+    const last = await inn.data.get<SavedMessage>(newest!);
+    return [last?.state === "open" && last.content.text, map.seed];
+  };
+
+  // The map is changed while Tom's message is being taken in.
+  const slow = inn.store as unknown as { takenAs: (shared: string) => Promise<string> };
+  const takenAs = slow.takenAs.bind(inn.store);
+  let saved: Promise<void> | undefined;
+  slow.takenAs = async (shared) => {
+    const id = await takenAs(shared);
+    saved ??= map.save([], (now) => ({ ...now, map: { ...now.map, seed: 71 } }));
+    await wait(30);
+    return id;
+  };
+  await write("Tom comes in.");
+  await meet();
+  await saved;
+  slow.takenAs = takenAs;
+  expect(await now()).toEqual(["Tom comes in.", 71]);
+
+  // Tom's message comes in while the change to the map is being saved.
+  await write("Tom sits down.");
+  const saveAll = inn.data.saveAll.bind(inn.data);
+  let met: Promise<void> | undefined;
+  inn.data.saveAll = async (drafts) => {
+    if (!met) {
+      met = meet();
+      await wait(60);
+    }
+    return saveAll(drafts);
+  };
+  await map.save([], (now) => ({ ...now, map: { ...now.map, seed: 72 } }));
+  await met;
+  inn.data.saveAll = saveAll;
+  expect(await now()).toEqual(["Tom sits down.", 72]);
+  map.close();
+});

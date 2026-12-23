@@ -15,7 +15,8 @@ import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
 import { type Marked, marked } from "../characters/drafted";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
-import { isDeleted, isPerson, reworded, speakerId, takeTurnsWith } from "../chat/story.svelte";
+import { inTurnFor, shareTurns } from "../chat/one-by-one";
+import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { ask, type Describe, missingFor } from "./agreed.svelte";
@@ -122,7 +123,8 @@ export class HostStore implements StoryStore {
   private parts: ReadonlySet<string> = new Set();
   /** What the host goes on without. */
   private passed: ReadonlySet<string> = new Set();
-  /** One change to the story after another. */
+  /** One change to all of this after another. Whatever changes the story from here has
+   * the story's own turn first, as the playing screen does, see `inTurnFor`. */
   private saving: Promise<unknown> = Promise.resolve();
   private working: Promise<void> | undefined;
   private again = false;
@@ -152,7 +154,7 @@ export class HostStore implements StoryStore {
   constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
     this.data = data;
     // The page of the map has the story open without this store.
-    takeTurnsWith(this as unknown as Data, data);
+    shareTurns(this, data);
     this.book = book;
     this.shared = shared;
     this.describe = describe;
@@ -576,11 +578,13 @@ export class HostStore implements StoryStore {
     if (!this.plays() && this.shared.state !== ("ended" satisfies TogetherState)) return;
     for (let round = 0; round < ROUNDS && !this.closed; round++) {
       await this.book.read();
-      await this.inTurn(async () => {
-        await this.takePeople();
-        await this.settle();
-        await this.takeMessages();
-      });
+      await inTurnFor(this.data, this.book.now.chat, () =>
+        this.inTurn(async () => {
+          await this.takePeople();
+          await this.settle();
+          await this.takeMessages();
+        }),
+      );
       if (this.shared.state !== ("open" satisfies TogetherState)) return;
       const writes = await this.inTurn(() => this.toWrite());
       if (writes.length === 0) {

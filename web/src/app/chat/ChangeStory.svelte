@@ -13,6 +13,7 @@
   import SaveAsText from "../files/SaveAsText.svelte";
   import { type Place, removeStory, savePlace } from "./shelf";
   import { saveProblem } from "./story.svelte";
+  import { inTurnFor } from "./one-by-one";
 
   type Props = {
     data: Data;
@@ -61,13 +62,14 @@
       }
     });
   const pick = ({ pinned, archived, folder }: Place) => ({ pinned, archived, folder });
-  async function rename(to: string) {
-    const item = await data.get<SavedRoleplay>(story.id);
-    if (item?.state !== "open") throw new Error("not there");
-    const now = openRoleplay(JSON.stringify(item.content));
-    const content = JSON.parse(saveRoleplay({ ...now, name: to })) as unknown;
-    await data.save({ id: story.id, collection: "chat", content });
-  }
+  const rename = (to: string) =>
+    inTurnFor(data, story.id, async () => {
+      const item = await data.get<SavedRoleplay>(story.id);
+      if (item?.state !== "open") throw new Error("not there");
+      const now = openRoleplay(JSON.stringify(item.content));
+      const content = JSON.parse(saveRoleplay({ ...now, name: to })) as unknown;
+      await data.save({ id: story.id, collection: "chat", content });
+    });
   const remove = () =>
     run(async () => {
       await removeStory(data, story.id);
