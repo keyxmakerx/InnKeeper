@@ -8,10 +8,9 @@ import type { SavedMessage } from "../../../protocol/SavedMessage";
 import { openPiece } from "../../../engine";
 import { openMessage } from "../../../engine/saved";
 import type { Wording } from "../../../engine/types/Wording";
-import { inStory } from "../../chat/change";
 import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
-import { StoryMemory, WITHOUT_AI } from "../../memory/memory.svelte";
+import { withMemories } from "../../memory/accept";
 import { lockAllTabs } from "../../vault/lock";
 import { examples } from "../examples";
 import { ThingPage } from "../thing.svelte";
@@ -521,18 +520,6 @@ test("what the Scribe asks changes nothing before the yes", async () => {
   page.close();
 });
 
-/** Changes what the story remembers, as another page would. */
-const inMemory = <T>(data: Data, id: string, act: (memory: StoryMemory) => Promise<T>) =>
-  inStory(data, id, async (story) => {
-    const memory = new StoryMemory({ data, story, ...WITHOUT_AI });
-    await memory.open();
-    try {
-      return await act(memory);
-    } finally {
-      memory.close();
-    }
-  });
-
 test("a yes to what a memory adds to lore tells everybody, and a gone memory leaves only a no", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);
@@ -546,7 +533,7 @@ test("a yes to what a memory adds to lore tells everybody, and a gone memory lea
   const version = byScribe(added, { what: "lore", book, state: "waits" });
   await write(data, id, version);
   const wording: Wording = { title: "The inn", text: known, about: [], pieces: [], keywords: [], known_by: { only: [marta.id] } };
-  await inMemory(data, id, (memory) => memory.act({ type: "write", kind: "item", wording }));
+  await withMemories(data, id, (memory) => memory.act({ type: "write", kind: "item", wording }));
   const asked = () => waitingIn(page, (one) => page.piece(one)?.name)[0];
   const text = () => page.piece(lore.id)!.sections[0]!.text;
   await vi.waitFor(() => expect(asked()?.yes).toBe("Take it"));
@@ -568,7 +555,7 @@ test("a yes to what a memory adds to lore tells everybody, and a gone memory lea
   expect(text()).toContain(known);
 
   // Nothing of it is left on the page once the memory is deleted, and it cannot come back.
-  await inMemory(data, id, (memory) => memory.act({ type: "delete", memory: memory.shown()[0]!.id }));
+  await withMemories(data, id, (memory) => memory.act({ type: "delete", memory: memory.shown()[0]!.id }));
   await vi.waitFor(() => expect(text()).toBe(first!.text));
   expect(page.piece(lore.id)!.summary).toBe("Mine");
   await vi.waitFor(() => expect(writtenOf(page, lore.id, () => undefined)[0]).toMatchObject({ undone: true, settled: expect.anything() }));
