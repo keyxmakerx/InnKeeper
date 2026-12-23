@@ -356,11 +356,13 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
     for (const service of services) {
       service.settings.base_url = "https://api.redpill.ai/v1";
       service.weeks = [640, 910, 720, 1180];
+      service.trouble = { code: "out_of_credit", day: 20809 };
     }
     await route.fulfill({ response, json: services });
   });
   await page.reload();
   await expect(list).toHaveCount(0);
+  await expect(region).toContainText("Since 22 December it wants to be paid first.");
   await region.getByRole("button", { name: `${name} 3,450 replies` }).click();
   // Nobody is asked before that.
   await region.getByRole("button", { name: "Check how much is left" }).click();
@@ -420,9 +422,9 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
     }
   };
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await part.getByRole("button", { name: "Copy the file" }).click();
-  const file = await page.evaluate(() => navigator.clipboard.readText());
-  expect(file).toContain("  scene-director-model:\n");
+  await part.getByRole("button", { name: "Copy the line" }).click();
+  const line = await page.evaluate(() => navigator.clipboard.readText());
+  expect(line).toBe("COMPOSE_PROFILES=director");
   await part.getByRole("button", { name: "Look for it" }).click();
   await expect(part.getByText("Nothing answers yet.")).toBeVisible();
   await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);

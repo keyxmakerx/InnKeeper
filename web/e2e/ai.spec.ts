@@ -144,6 +144,7 @@ const offered = {
   context_tokens: null,
   explicit_allowed: true,
   accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
+  starts_as: [],
 };
 
 async function openPage(page: Page, models: object[] = []) {

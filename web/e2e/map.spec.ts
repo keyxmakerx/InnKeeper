@@ -400,7 +400,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await page.keyboard.press("Escape");
 
     await change(page);
-    await expect(helper).toHaveCount(0);
+    // The bar has a button of its own, in place of the round one.
+    await expect(helper).toHaveCount(1);
+    await expect(helper.locator("..")).toContainText("Say what to change");
     await seen("change");
     await button(page, "Add").click();
     await seen("add");

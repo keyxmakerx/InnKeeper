@@ -11,6 +11,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
 import { partedRecords } from "./testing";
 
@@ -507,4 +508,31 @@ test("who walked to one of two places that are the same stands at the other", as
   await page.story.undoOwn(same.change);
   expect(isAt()).toBe(pass);
   expect(named("Greywether Pass").at).toEqual([900, 800]);
+});
+
+test("what shows beyond the persona's knowledge never gets to the assistant", async () => {
+  const { records, story, other } = await partedRecords(false, 1);
+  const last = records.at(-3)!;
+  last.content = {
+    ...(last.content as object),
+    present: { known: [other] },
+    stamp: { stamp: { time: "Day 2", place: "Crypt" }, by_hand: false },
+  };
+  const { data, store } = pretendData();
+  await store.saveAll(records);
+  const page = new MapPage(data, story);
+  await page.open();
+  const drafting = new MapDrafting(page);
+  const told = drafting.tell();
+  expect(told).toContain("Greywether Pass");
+  await page.showEveryone(true);
+  const placed = () => page.ground.spots.map(({ place }) => page.nameOf(place));
+  expect(placed()).toContain("Crypt");
+  expect(drafting.tell()).toBe(told);
+  page.showHidden = true;
+  expect(drafting.tell()).toBe(told);
+  expect(told).not.toMatch(/crypt/i);
+  expect(told).not.toContain(page.story.nameOf({ character: other }));
+  expect(JSON.stringify(page.knows)).not.toMatch(/crypt/i);
+  expect(page.unknown).toContain("loose:crypt");
 });
