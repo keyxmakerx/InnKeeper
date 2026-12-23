@@ -59,6 +59,7 @@ import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
 import type { TextChoice } from "./types/TextChoice";
+import type { StoryLimits } from "../protocol/StoryLimits";
 import type { Tuning } from "../protocol/Tuning";
 import type { Book } from "../protocol/Book";
 import type { BuiltInKind } from "../protocol/BuiltInKind";
@@ -803,6 +804,9 @@ export const askForWording = (about: AboutSection, section: string, wish: string
 
 /** The new text in what an AI answered, or undefined if there is none. */
 export const readWording = (reply: string, title: string) => core.readWording(reply, title);
+
+/** What a record of a story may hold, for the fields on a page. */
+export const storyLimits = () => answer<StoryLimits>(() => core.storyLimits());
 
 /**
  * What to send to have hints written for a secret wish. The only request that ever holds

@@ -54,7 +54,7 @@ interface Options {
   hinted?: (message: SavedMessage, notes: HintNote[]) => void;
   /** Whether the story is open to others, also before the first one is in it. Then
    * nothing about a hint is asked. */
-  isShared?: () => boolean;
+  isShared: () => boolean;
 }
 
 /** One question to the scene director that is on its way. */
@@ -145,7 +145,7 @@ export class StoryDirector {
     const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
     const isTooSoon = isDue && moment.branch.slice(-UNTIL_CALM).some(({ id }) => id === this.notCalm);
     // A watched event goes first. Neither may tell of the other.
-    const mayAsk = !watched && !this.options.isShared?.();
+    const mayAsk = !watched && !this.options.isShared();
     const hints = mayAsk ? askAboutHints(storyOf(moment, 0), isDue && !isTooSoon) : null;
     const state = question?.state ?? watched?.state ?? hints?.state;
     const isMoment = isTooSoon ? false : undefined;

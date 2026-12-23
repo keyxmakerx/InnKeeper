@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { storyLimits } from "../../../engine";
   import type { Firmness } from "../../../protocol/Firmness";
   import type { PlayerLimit } from "../../../protocol/PlayerLimit";
   import type { Wish } from "../../../protocol/Wish";
@@ -84,8 +85,8 @@
 
   // Limits
 
-  const MOST_LIMITS = 20;
-  const LONGEST = 200;
+  /** The page cannot take more than a record may hold. */
+  const most = storyLimits();
   const groups = [
     { how: "never", title: "Never", line: "Must not happen.", add: "Add to “Never”" },
     { how: "rather_not", title: "Rather not", line: "Seldom, and only in passing.", add: "Add to “Rather not”" },
@@ -104,7 +105,6 @@
 
   // Wishes
 
-  const MOST_HINTS = 6;
   const wishes = $derived(person?.wishes ?? []);
   const doneIn = (wish: Wish) => stories.find((one) => one.wish === wish.id && one.done);
   const now = $derived(wishes.find((one) => one.on && !doneIn(one))?.id);
@@ -190,7 +190,7 @@
                       class="control"
                       rows="1"
                       aria-label="{title}, {at + 1}"
-                      maxlength={LONGEST}
+                      maxlength={most.player_limit}
                       value={limit.text}
                       oninput={(event) => typeLimit(limit, event.currentTarget.value)}
                     ></textarea>
@@ -203,7 +203,7 @@
                 {/each}
               </ul>
             {/if}
-            {#if limits.length < MOST_LIMITS}
+            {#if limits.length < most.player_limits}
               <Button small icon="add" onclick={() => addLimit(how)}>{more}</Button>
             {/if}
           </section>
@@ -256,7 +256,7 @@
                               class="control"
                               rows="1"
                               aria-label="Hint {at + 1}"
-                              maxlength={LONGEST}
+                              maxlength={most.hint}
                               value={hint.text}
                               oninput={(event) => typeHint(wish, hint, event.currentTarget.value)}
                             ></textarea>
@@ -271,7 +271,7 @@
                       </ol>
                     {/if}
                     <div class="do">
-                      {#if wish.hints.length < MOST_HINTS}
+                      {#if wish.hints.length < most.hints}
                         <Button small icon="add" onclick={() => change(wish, { hints: [...wish.hints, hintOf("")] })}>
                           Add a hint
                         </Button>

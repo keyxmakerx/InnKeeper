@@ -22,11 +22,15 @@
   const choices = $derived(models.choices);
   const keyOf = (one: (typeof choices)[number]) => JSON.stringify(one.ref);
   let picked = $state<string>();
-  const choice = $derived(
-    choices.find((one) => keyOf(one) === picked) ??
-      (models.default ? models.find(models.default) : undefined),
-  );
+  // Never another one by itself: if it goes away, the user picks again.
+  const choice = $derived(choices.find((one) => keyOf(one) === picked));
   const named = $derived(limits.some(({ text }) => text.trim()));
+
+  $effect.pre(() => {
+    if (!open || picked !== undefined) return;
+    const usual = models.default && models.find(models.default);
+    if (usual) picked = keyOf(usual);
+  });
 
   let running = $state<AbortController>();
   let failed = $state("");
@@ -67,19 +71,24 @@
     failed = "";
   }}
 >
-  {#if choice}
+  {#if choices.length}
     <Select
       label="AI model"
       disabled={!!running}
-      options={choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` }))}
-      bind:value={() => keyOf(choice), (value) => (picked = value)}
+      options={[
+        ...(choice ? [] : [{ value: "", label: "Choose one" }]),
+        ...choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` })),
+      ]}
+      bind:value={() => (choice ? keyOf(choice) : ""), (value) => (picked = value)}
     />
+  {/if}
+  {#if choice}
     <p>
       <b>{choice.service}</b> gets this wish one time{named ? ", together with your limits," : ""} to
       write the hints. It gets nothing else about you or your stories. While you play, no AI is told
       the wish.
     </p>
-  {:else}
+  {:else if !choices.length}
     <p>You have no AI yet that could write them. You can add one, or write the hints yourself.</p>
   {/if}
   <p role="status" class={{ unseen: !running && !failed }}>
@@ -91,7 +100,7 @@
       <Button look="main" busy={!!running} onclick={ask}>
         {failed ? "Try again" : "Let it read the wish"}
       </Button>
-    {:else}
+    {:else if !choices.length}
       <Button look="main" href={address.services}>Add an AI service</Button>
     {/if}
   {/snippet}

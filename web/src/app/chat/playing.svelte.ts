@@ -74,7 +74,7 @@ export interface PlayingOptions {
   deciders?: () => readonly Choice[];
   /** Whether the story is open to others, also before the first one is in it. Then no
    * hint of a wish is given or asked about. */
-  isShared?: () => boolean;
+  isShared: () => boolean;
   stream?: typeof stream;
   decide?: typeof decide;
 }
@@ -785,7 +785,7 @@ export class Playing {
   private isHintDue(): boolean {
     const { model, asking } = this.director;
     // Each question hands the whole branch over, so it is not asked in vain.
-    if (!model || asking || this.options.isShared?.() || this.last?.out_of_character) return false;
+    if (!model || asking || this.options.isShared() || this.last?.out_of_character) return false;
     try {
       const moment = this.moment(this.newest);
       // The answer is the same for every voice that an AI writes.
@@ -802,7 +802,7 @@ export class Playing {
    */
   private hintFor(task: Task, moment: Moment, stretch?: Stretch): DueHint | null {
     const { speaker, aim, seed, again } = task;
-    if (this.options.isShared?.() || aim !== "reply" || speaker === "outside") return null;
+    if (this.options.isShared() || aim !== "reply" || speaker === "outside") return null;
     try {
       if (again) return again.hints.length ? hintAgain(storyOf(moment, seed), again.hints) : null;
       const last = moment.branch.at(-1);

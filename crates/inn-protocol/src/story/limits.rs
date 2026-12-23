@@ -91,7 +91,7 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     player_limits: 20,
     player_limit: 200,
     wishes: 50,
-    hints: 12,
+    hints: 6,
     hint: 300,
 
     record_bytes: 600_000,

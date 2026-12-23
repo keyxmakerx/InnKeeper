@@ -10,7 +10,9 @@ use super::WordingRequest;
 
 /// Five are asked for. An answer may bring more or fewer.
 const FEWEST_HINTS: usize = 3;
-const MOST_HINTS: usize = 6;
+const MOST_HINTS: usize = STORY_LIMITS.hints as usize;
+/// No more lines of an answer are read. A model that gets stuck can write thousands.
+const MOST_LINES: usize = 40;
 /// At the end, where small models keep to it best.
 const LANGUAGE: &str = "Write the five hints in the language of the wish.";
 
@@ -47,7 +49,7 @@ pub fn ask_for_hints(wish: &str, limits: &[PlayerLimit]) -> WordingRequest {
 pub fn read_hints(answer: &str) -> Option<Vec<String>> {
     let answer = only_what_shows(answer);
     let mut hints: Vec<String> = Vec::new();
-    for line in answer.lines() {
+    for line in answer.lines().take(MOST_LINES) {
         let hint = bare(line);
         let is_lead_in = hint.ends_with(':');
         let is_text = hint.chars().any(char::is_alphabetic);
@@ -150,6 +152,8 @@ mod tests {
         let hints = read_hints(&many.join("\n")).unwrap();
         assert_eq!(hints.len(), MOST_HINTS);
         assert_eq!((&*hints[4], &*hints[5]), ("Hint 5", "Hint 9"));
+        let stuck: Vec<String> = (1..=100_000).map(|n| format!("Hint {n}.")).collect();
+        assert_eq!(read_hints(&stuck.join("\n")).unwrap()[5], "Hint 40.");
         let long = "a".repeat(STORY_LIMITS.hint as usize + 1);
         assert_eq!(read_hints(&format!("One.\nTwo.\n{long}")), None);
     }

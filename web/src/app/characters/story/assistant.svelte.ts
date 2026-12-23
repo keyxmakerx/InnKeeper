@@ -138,6 +138,9 @@ export class Assistant {
   }
 }
 
+/** As long as a section can be. A model that gets stuck would write on and on. */
+const LONGEST_REPLY = 100_000;
+
 /** The whole answer. Throws `NotAdjusted` with words for the user if there is none. */
 export async function askOnce(
   { target }: Choice,
@@ -158,6 +161,7 @@ export async function askOnce(
   try {
     for await (const event of stream(target, chat, readers, signal)) {
       if (event.type === "delta") reply += event.text;
+      if (reply.length > LONGEST_REPLY) throw new NotAdjusted("The AI wrote far too much.");
       if (event.type === "done" && event.reason !== "stop") {
         throw new NotAdjusted("The AI stopped before it was done.");
       }

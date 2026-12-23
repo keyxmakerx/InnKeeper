@@ -70,6 +70,8 @@
         deciders: () => models.deciders,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
+        // Nobody can open a story to others yet.
+        isShared: () => false,
       }),
   );
   const { story, ledger, memory } = playing;

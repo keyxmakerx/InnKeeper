@@ -2,8 +2,8 @@
 
 use inn_engine::{Card, Lorebook, story};
 use inn_protocol::{
-    Book, BuiltInKind, Kind, KindRef, Piece, PlayerLimit, PublicStory, Reader, SavedMessage,
-    SavedRoleplay, Scene, Section, Share, text,
+    Book, BuiltInKind, Kind, KindRef, Piece, PlayerLimit, PublicStory, Reader, STORY_LIMITS,
+    SavedMessage, SavedRoleplay, Scene, Section, Share, text,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -288,6 +288,12 @@ pub fn ask_for_wording(about: &str, section: &str, wish: &str) -> Answer {
 #[wasm_bindgen(js_name = readWording)]
 pub fn read_wording(answer: &str, title: &str) -> Option<String> {
     story::read_wording(answer, title)
+}
+
+/// The numbers that the check of a record uses, for the fields on a page.
+#[wasm_bindgen(js_name = storyLimits)]
+pub fn story_limits() -> Answer {
+    write(&STORY_LIMITS)
 }
 
 /// What to send to have hints written for a secret wish. The only request that ever
