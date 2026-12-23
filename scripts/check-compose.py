@@ -29,7 +29,7 @@ CALLED = {
 }
 SETTINGS = [
     "INNKEEPER_LISTEN", "INNKEEPER_PORT", "INNKEEPER_ADMIN_PORT", "INNKEEPER_BACKUPS",
-    "INNKEEPER_NETWORK", "INNKEEPER_NETWORK_EXISTS",
+    "INNKEEPER_NETWORK", "INNKEEPER_NETWORK_EXISTS", "INNKEEPER_MEMORY",
     "INNKEEPER_HELPER_GATEWAY", "INNKEEPER_HELPER_RANGE",
 ]
 
@@ -72,6 +72,13 @@ def check_names(file):
             sys.exit(f"{name} at {known[name]} is outside the network {network}")
 
 
+def check_memory(file, megabytes):
+    """The same twice means no swap, so nothing on its way to an AI is written to a disk."""
+    one = file["services"]["innkeeper"]
+    right = str(megabytes * 1024 * 1024)
+    expect("memory and swap", (one.get("mem_limit"), one.get("memswap_limit")), (right, right))
+
+
 def ranges(file):
     return {name: network["ipam"]["config"][0]["subnet"]
             for name, network in file["networks"].items() if network.get("ipam")}
@@ -111,6 +118,7 @@ check_names(read(HELPERS, INNKEEPER_HELPER_RANGE="10.214"))
 for settings in [{}, dict.fromkeys(SETTINGS, "")]:
     file = read(**settings)
     expect("ports", ports(file), [("127.0.0.1", "8080", 8080), ("127.0.0.1", "", 8081)])
+    check_memory(file, 1536)
     default = file["networks"]["default"]
     expect("the network", (default["name"], default.get("external", False)), ("inn_default", False))
     expect("ranges", ranges(file), {
@@ -123,6 +131,8 @@ for settings in [{}, dict.fromkeys(SETTINGS, "")]:
         expect(f"{name} without a way out", closed["internal"], True)
         expect(f"{name} without this machine", closed["driver_opts"],
                {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"})
+
+check_memory(read(INNKEEPER_MEMORY="3g"), 3072)
 
 # Nobody chose a port for /admin, so it opens to this machine only.
 expect("ports without one for /admin", ports(read(INNKEEPER_LISTEN="192.168.1.20")),
