@@ -6,9 +6,20 @@ use std::collections::HashMap;
 use inn_protocol::{
     Again, EventChange, EventState, EventStep, Outcome, Piece, Plan, Start, Triggers,
 };
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
-use super::FitChoice;
+/// A described point that the story has come to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub enum Reached {
+    /// The one that starts this event.
+    Start { event: Uuid },
+    /// The end that a running event has come to.
+    Outcome { event: Uuid, outcome: Uuid },
+}
 
 /// How each event stands after the last of these messages. Give the changes
 /// stored with every message of the story on the branch, oldest first, also when
@@ -53,8 +64,8 @@ pub struct EventTurn<'a> {
     /// The changes stored with each message, as for [`event_states`]. What
     /// the user did by hand is already in the last one.
     pub branch: &'a [&'a [EventChange]],
-    /// What the small AI request found, if there was one.
-    pub found: &'a [FitChoice],
+    /// What the scene director noticed, if there is one.
+    pub found: &'a [Reached],
 }
 
 /// The changes to add to the newest message, after those it has. Calling it
@@ -83,7 +94,7 @@ pub fn advance_events(
             continue;
         };
         let reached = plan.outcomes.iter().find(|outcome| {
-            turn.found.contains(&FitChoice::Outcome {
+            turn.found.contains(&Reached::Outcome {
                 event: piece.id,
                 outcome: outcome.id,
             })
@@ -113,6 +124,8 @@ pub fn advance_events(
         })
         .collect();
 
+    // Otherwise all of them would begin at once in a story that is long already.
+    let mut one_by_count = false;
     for (piece, plan) in plans() {
         let state = states.get(&piece.id).copied().unwrap_or_default();
         if !piece.usage.enabled || !may_start(plan, state) {
@@ -122,14 +135,20 @@ pub fn advance_events(
             .iter()
             .any(|change| change.event == piece.id && change.change == EventStep::Missed);
         let sure = plan.starts.iter().any(|start| match start {
-            Start::AfterMessages { messages } => turn.branch.len() >= *messages as usize,
             Start::Words(words) => appears(words),
             Start::AfterEvent { event, outcome } => ended
                 .iter()
                 .any(|(which, how)| which == event && (outcome.is_none() || outcome == how)),
-            Start::Reached { .. } => turn.found.contains(&FitChoice::Start { event: piece.id }),
-            Start::Chance { .. } => false,
+            Start::Reached { .. } => turn.found.contains(&Reached::Start { event: piece.id }),
+            Start::Chance { .. } | Start::AfterMessages { .. } => false,
         });
+        let count = turn.branch.len();
+        let by_count = !sure
+            && !one_by_count
+            && plan.starts.iter().any(|start| {
+                matches!(start, Start::AfterMessages { messages } if count >= *messages as usize)
+            });
+        one_by_count |= by_count;
         let mut chances = plan
             .starts
             .iter()
@@ -138,7 +157,7 @@ pub fn advance_events(
                 _ => None,
             })
             .peekable();
-        let change = if sure {
+        let change = if sure || by_count {
             EventStep::Started
         } else if missed || chances.peek().is_none() {
             continue;
@@ -220,7 +239,7 @@ mod tests {
         branch: &mut Vec<Vec<EventChange>>,
         events: &[&Piece],
         by_hand: &[EventChange],
-        found: &[FitChoice],
+        found: &[Reached],
         rolled: f64,
     ) -> Vec<EventChange> {
         branch.push(by_hand.to_vec());
@@ -327,7 +346,7 @@ mod tests {
         let passes = EventStep::Ended {
             outcome: Some(id(PASSES)),
         };
-        let found = [FitChoice::Outcome {
+        let found = [Reached::Outcome {
             event: id(STORM),
             outcome: id(PASSES),
         }];
@@ -362,7 +381,7 @@ mod tests {
         };
         let mut storm = event(STORM, vec![words(&["thunder"])]);
         let started = [change(STORM, START)];
-        let add = |storm: &Piece, found: &[FitChoice]| {
+        let add = |storm: &Piece, found: &[Reached]| {
             super::tests::add(&mut Vec::new(), &[storm], &[], found, 0.0)
         };
         assert_eq!(add(&storm, &[]), started);
@@ -378,7 +397,7 @@ mod tests {
             }],
         );
         assert_eq!(add(&reached, &[]), []);
-        let found = [FitChoice::Start { event: id(STORM) }];
+        let found = [Reached::Start { event: id(STORM) }];
         assert_eq!(add(&reached, &found), started);
     }
 }

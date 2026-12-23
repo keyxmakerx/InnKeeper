@@ -67,7 +67,7 @@
     begin({ sections: start.sections.map((one, n) => (n === at ? { ...one, ...part } : one)) });
 
   async function addSection() {
-    begin({ sections: [...start.sections, { title: "", reader: "everyone" }] });
+    begin({ sections: [...start.sections, { title: "", reader: "everyone", shows: null }] });
     await tick();
     list?.querySelector<HTMLElement>("li:last-child input")?.focus();
   }
@@ -393,7 +393,8 @@
     li {
       grid-template-columns: minmax(0, 1fr) auto;
       padding-bottom: 8px;
-      border-bottom: 1px solid var(--edge);
+      border-bottom: 1px solid var(--line);
+      border-image: var(--rule) 1;
     }
     li > :global(.choice) {
       grid-area: 2 / 1;

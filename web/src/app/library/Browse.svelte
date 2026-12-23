@@ -10,6 +10,7 @@
   import { toast } from "../../ui/toasts.svelte.ts";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
+  import Back from "./Back.svelte";
   import { search } from "./catalogue";
   import type { Library } from "./library.svelte";
   import { tidy } from "./publish";
@@ -54,7 +55,7 @@
 </script>
 
 {#if by}
-  <div><Button small icon="back" href={address.library}>Library</Button></div>
+  <Back href={address.library}>Library</Back>
   <header class={["pen", voiceClass("gold")]}>
     {#if name}
       <span class="seal" aria-hidden="true">{[...name][0]}</span>
@@ -167,7 +168,7 @@
     width: 76px;
     height: 88px;
     border: 3px solid var(--voice);
-    border-radius: 60px 60px 4px 4px;
+    border-radius: 60px 60px 14px 14px;
     color: var(--voice);
     font: 700 44px/1 var(--head);
   }

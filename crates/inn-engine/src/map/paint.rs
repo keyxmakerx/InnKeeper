@@ -169,7 +169,7 @@ impl Cells {
         cells
     }
 
-    fn each(&mut self, covers: impl Fn(u16, u16, MapPoint) -> bool) {
+    pub fn each(&mut self, covers: impl Fn(u16, u16, MapPoint) -> bool) {
         let cell = (MAP_LIMITS.far as u16 + 1) / self.grid;
         for y in 0..self.grid {
             for x in 0..self.grid {
@@ -201,6 +201,38 @@ impl Cells {
                 }
             }
         }
+    }
+
+    /// How wide one cell is.
+    pub fn wide(&self) -> u16 {
+        (MAP_LIMITS.far as u16 + 1) / self.grid
+    }
+
+    /// The middle of every covered cell.
+    pub fn middles(&self) -> Vec<MapPoint> {
+        let (cell, grid) = (self.wide(), usize::from(self.grid));
+        let covered = self.covered.iter().enumerate();
+        covered
+            .filter(|(_, covered)| **covered)
+            .map(|(at, _)| {
+                let middle = |at: usize| at as u16 * cell + cell / 2;
+                MapPoint(middle(at % grid), middle(at / grid))
+            })
+            .collect()
+    }
+
+    pub fn holds(&self, MapPoint(x, y): MapPoint) -> bool {
+        let (cell, grid) = (self.wide(), usize::from(self.grid));
+        self.covered[usize::from(y / cell) * grid + usize::from(x / cell)]
+    }
+
+    /// With everything that is this close.
+    pub fn wider(&self, by: i32) -> Self {
+        let mut wider = Self::new();
+        for at in self.middles() {
+            wider.stroke(&[at], (by * 2) as u16);
+        }
+        wider
     }
 
     /// Around all that is covered.

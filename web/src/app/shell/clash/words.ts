@@ -35,6 +35,7 @@ const FIELDS: Record<string, string> = {
   importance: "How important",
   usage: "Comes in",
   place: "Where the AI reads it",
+  shows: "How strongly it shows",
   links: "Goes with",
   spoiler: "Hidden from you at first",
   voice: "How they speak",
@@ -45,6 +46,7 @@ const FIELDS: Record<string, string> = {
   wordiness: "How much they say",
   playable: "You can play them",
   books: "Lorebooks",
+  lore_fits: "Lore that fits the scene",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",
@@ -104,6 +106,7 @@ const FIELDS: Record<string, string> = {
   now: "What it is now",
   told: "Told all the same",
   forgotten: "Never told",
+  "playing+elsewhere": "Who you play now, and who is somewhere else",
   "now+secret": "What it is now, and whether it is a secret",
   "service+model": "AI model",
   "text+known_by": "What it says, and who knows it",
@@ -118,7 +121,7 @@ const fieldName = (name: string) =>
   FIELDS[name] ?? (name.startsWith("text+") ? FIELDS.text! : human(name));
 
 /** Fields that hold one word out of a few, which the program chose. */
-const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule"]);
+const CHOICES = new Set(["accent", "wordiness", "style", "order", "place", "stamps", "runs", "icon", "built_in", "length", "again", "reader", "also_rule", "shows"]);
 
 /** The name of another record, if it is here and opens. */
 export type Names = (id: string) => string | undefined;

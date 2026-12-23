@@ -15,12 +15,13 @@
   import Stage from "../../../src/ui/Stage.svelte";
   import Stamp from "../../../src/ui/Stamp.svelte";
   import StoryLog from "../../../src/ui/StoryLog.svelte";
+  import StoryNote from "../../../src/ui/StoryNote.svelte";
   import Switch from "../../../src/ui/Switch.svelte";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import { faces, lantern } from "./data";
   import { admin, personas, table } from "./players";
 
-  type Props = { now?: "here" | "covered" | "away" | "left" | "asks" | "host" };
+  type Props = { now?: "here" | "covered" | "away" | "left" | "asks" | "host" | "apart" };
   let { now = "here" }: Props = $props();
   const host = $derived(now === "host");
   const me = $derived(host ? personas.dario : personas.mara);
@@ -35,7 +36,12 @@
   const speaker = (id?: string): Speaker | undefined => (id === "tam" ? { ...personas.tam, player: "Juno" } : [...others, narrator].find((one) => one.id === id));
 
   type Line = { id: string; by?: string; text: string; covered?: boolean };
-  let lines = $state<Line[]>([
+  const parting: Line[] = [
+    { id: "b", by: "dario", text: "Dario shakes the snow from his hood and counts the exits. “Two doors, and one of them is painted on.”" },
+    { id: "w", by: "wren", text: "Wren puts the shutters to. “If anybody means to look at that boat, do it before the tide does.”" },
+    { id: "t", by: "tam", text: "Tam is down at the harbour before anybody has a coat on. “Come on,” he shouts against the wind. “All of you!”" },
+  ];
+  let lines = $state<Line[]>(untrack(() => now === "apart") ? parting : [
     { id: "a", by: "narrator", text: "The storm has been at the shutters since dusk. Four people sit where there were three." },
     { id: "b", by: "dario", text: "Dario shakes the snow from his hood and counts the exits. “Two doors, and one of them is painted on.”" },
     { id: "c", by: "ivo", covered: true, text: "In the cellar, Ivo holds the lamp close to Tam’s face. “You will tell Mara that the door was *open*. That is all you will tell her.”" },
@@ -43,6 +49,23 @@
     { id: "e", by: "tam", text: "Tam rubs at the sleeve, which makes it worse. “The cellar door was open,” he says, a little too quickly, and looks at Mara." },
   ]);
   let opened = $state<string[]>([]);
+  /** Juno took everybody along. Whoever would rather stay is in a group of their own from then on. */
+  let along = $state(untrack(() => now === "apart"));
+  let stayed = $state(false);
+  let always = $state(false);
+  let split = $state(true);
+  function stay() {
+    along = false;
+    stayed = true;
+    lines = lines.map((one) => (one.id === "t" ? { ...one, covered: true } : one));
+    where = "w";
+    timer = setTimeout(() => {
+      lines.push(
+        { id: "t2", by: "dario", covered: true, text: "Dario holds the lantern over the side. “This rope was cut,” he says." },
+        { id: "t3", by: "ivo", covered: true, text: "Ivo looks at the rope for a moment too long. “Then we had better not say so at the inn.”" },
+      );
+    }, 2500);
+  }
   let where = $state<string | undefined>(untrack(() => (now === "covered" ? "c" : undefined)));
   let reading = $state(false);
   let text = $state("");
@@ -58,9 +81,16 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(timer));
 
-  const at = $derived(Math.max(0, where ? lines.findIndex((one) => one.id === where) : lines.length - 1));
-  const beat = $derived(lines[at]!);
-  const hidden = (line: Line) => !host && !!line.covered;
+  const hidden = (line: Line) => !host && !always && !!line.covered;
+  /** Covered messages in a row are one step. */
+  const beats = $derived(lines.reduce<{ id: string; lines: Line[] }[]>((all, line) => {
+    const last = all.at(-1);
+    if (last && hidden(line) && hidden(last.lines[0]!)) return [...all.slice(0, -1), { ...last, lines: [...last.lines, line] }];
+    return [...all, { id: line.id, lines: [line] }];
+  }, []));
+  const at = $derived(Math.max(0, where ? beats.findIndex((one) => one.id === where) : beats.length - 1));
+  const beat = $derived(beats[at]!.lines[0]!);
+  const nearby = $derived(stayed ? others.filter((one) => one.id === "wren") : others);
   let players = $state<Player[]>(untrack(() => table.map((one) => ({
     ...one,
     self: host ? one.host : one.self,
@@ -71,6 +101,7 @@
     lines.push({ id: crypto.randomUUID(), text: text.trim() });
     text = "";
     where = undefined;
+    along = false;
     stage = "wait";
     clearTimeout(timer);
     if (now === "away") return;
@@ -82,7 +113,11 @@
   const cover = (id: string, open: boolean) => (opened = open ? [...opened, id] : opened.filter((one) => one !== id));
 </script>
 
-{#snippet place()}<Stamp time="Day 3, past midnight" place="The common room" onplace={() => (location.hash = "map-drawn")} />{/snippet}
+{#snippet place()}<Stamp time="Day 3, past midnight" place={now === "apart" && !stayed ? "The harbour" : "The common room"} onplace={() => (location.hash = "map-drawn")} />{/snippet}
+{#snippet quiet(line: Line)}
+  {#if along && line.id === "t"}<StoryNote text="You went along to the harbour." action={{ label: "Stay here", onclick: stay }} />
+  {:else if stayed && line.id === "w"}<StoryNote text="Tam leaves." />{/if}
+{/snippet}
 {#snippet more()}
   <IconButton icon="people" label="Who plays, {players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
 {/snippet}
@@ -119,28 +154,31 @@
 {/snippet}
 
 {#if reading}
-  <ReadBack title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={[...others, narrator]} lit={beat.by} oncall={() => {}} onbring={() => toast("The list of people opens here")} onscene={() => (reading = false)} {write}>
-    <StoryLog items={lines} key={(line) => line.id}>
-      {#snippet row(line)}
+  <ReadBack title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={[...nearby, narrator]} lit={beat.by} oncall={() => {}} onbring={() => toast("The list of people opens here")} onscene={() => (reading = false)} {write}>
+    <StoryLog items={beats} key={(one) => one.id}>
+      {#snippet row(one)}
+        {const line = $derived(one.lines[0]!)}
         {#if hidden(line)}
-          <Covered persona={me.name} bind:open={() => opened.includes(line.id), (open) => cover(line.id, open)}><Message who={speaker(line.by)} text={line.text} /></Covered>
-        {:else}<Message who={speaker(line.by)} name={me.name} text={line.text} />{/if}
+          <Covered persona={me.name} count={one.lines.length} bind:open={() => opened.includes(line.id), (open) => cover(line.id, open)}>{#each one.lines as each (each.id)}<Message who={speaker(each.by)} text={each.text} />{/each}</Covered>
+        {:else}<Message who={speaker(line.by)} name={me.name} text={line.text} />{@render quiet(line)}{/if}
       {/snippet}
     </StoryLog>
   </ReadBack>
 {:else}
-  <Stage title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={others} lit={hidden(beat) && !opened.includes(beat.id) ? undefined : beat.by} oncall={(id) => toast(speaker(id)?.player ? `${speaker(id)!.player} is asked to write for ${speaker(id)!.name}` : `${speaker(id)?.name} answers next`)} {write}>
+  <Stage title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={nearby} lit={hidden(beat) && !opened.includes(beat.id) ? undefined : beat.by} oncall={(id) => toast(speaker(id)?.player ? `${speaker(id)!.player} is asked to write for ${speaker(id)!.name}` : `${speaker(id)?.name} answers next`)} {write}>
     {#if hidden(beat)}
       <div class="cover">
-        <Covered persona={me.name} bind:open={() => opened.includes(beat.id), (open) => cover(beat.id, open)}><Message who={speaker(beat.by)} text={beat.text} /></Covered>
+        <Covered persona={me.name} count={beats[at]!.lines.length} bind:open={() => opened.includes(beat.id), (open) => cover(beat.id, open)}>{#each beats[at]!.lines as each (each.id)}<Message who={speaker(each.by)} text={each.text} />{/each}</Covered>
         <div class="steps">
-          <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = lines[at - 1]!.id)} />
-          <span>{at + 1} of {lines.length}</span>
-          <IconButton icon="next" label="Later" disabled={at === lines.length - 1} onclick={() => (where = lines[at + 1]!.id)} />
+          <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
+          <span>{at + 1} of {beats.length}</span>
+          <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 1]!.id)} />
         </div>
       </div>
     {:else}
-      <Said who={speaker(beat.by)} text={beat.text} at={at + 1} count={lines.length} onat={(to) => (where = lines[to - 1]!.id)} onread={() => (reading = true)} />
+      <Said who={speaker(beat.by)} text={beat.text} at={at + 1} count={beats.length} onat={(to) => (where = beats[to - 1]!.id)} onread={() => (reading = true)}>
+        {#snippet after()}{@render quiet(beat)}{/snippet}
+      </Said>
     {/if}
   </Stage>
 {/if}
@@ -153,12 +191,14 @@
     <div class="stack">
       <Button icon="add" href="#invite">Invite somebody</Button>
       <Switch label="Everyone writes once first" hint="The characters wait until each of you had a turn. Otherwise they answer 5 seconds after the last one stops writing." bind:checked={first} />
+      <Switch label="The group may split up" hint="Your AI then plays one place after the other. That costs more and takes longer." bind:checked={split} />
       <Notice>The story runs in this window. Keep it open while you play, or the characters wait.</Notice>
       <Button icon="stop" onclick={() => (leaving = true)}>End it for everyone</Button>
     </div>
   {:else}
     <div class="stack">
       <Notice title="Robin is the host">Harbour Large reads the story and answers for the characters. Robin keeps their secrets and memories.</Notice>
+      <Switch label="Always show what happens elsewhere" hint="Only for you. Mara still doesn’t know it." bind:checked={always} />
       <Button icon="banner" onclick={() => { who = false; reporting = true; }}>Report messages</Button>
       <Button icon="leave" onclick={() => (leaving = true)}>Leave the story</Button>
     </div>

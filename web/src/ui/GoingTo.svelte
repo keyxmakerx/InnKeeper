@@ -16,13 +16,14 @@
 
   let { place, people, onchange, onstay }: Props = $props();
   const names = $derived(people.filter((one) => one.comes).map((one) => one.name));
-  const list = $derived(names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+  const everyone = $derived(names.length > 1 && names.length === people.length);
+  const list = $derived(everyone ? "everyone" : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 </script>
 
 <!-- Over the message box: sending what is in it moves the scene. -->
 <div class="going">
   <Icon name="door" size={19} />
-  <p role="status"><b>Going to {place}</b> {list ? `with ${list}` : "alone"}</p>
+  <p role="status"><b>Going to {place}</b> {list ? `with ${list}` : "alone"}{#if names.length < people.length}<span>Whoever stays won’t read this.</span>{/if}</p>
   <div class="who" role="group" aria-label="Who comes along">
     {#each people as { id, name, src, accent, comes } (id)}
       <button type="button" aria-pressed={comes} aria-label="{name} comes along" title={comes ? `${name} comes along` : `${name} stays`} onclick={() => onchange(id, !comes)}>
@@ -65,6 +66,10 @@
   }
   p {
     flex: 1 1 150px;
+  }
+  p span {
+    display: block;
+    font-size: 14px;
   }
   .who {
     display: flex;

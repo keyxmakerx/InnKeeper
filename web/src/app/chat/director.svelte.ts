@@ -1,22 +1,49 @@
-import { askTheDirector, readTheDirector } from "../../engine";
+import {
+  asAForm,
+  askTheDirector,
+  askWhichLore,
+  readTheDirector,
+  readTheForm,
+  readTheWatched,
+  readWhichLore,
+  watchFor,
+} from "../../engine";
+import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { Direction } from "../../engine/types/Direction";
+import type { LoreQuestion } from "../../engine/types/LoreQuestion";
+import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
+import type { Question } from "../../protocol/Question";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, type decide, explain } from "../ai";
+import { AiError, type decide, explain, type stream } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead } from "./models";
-import { type Moment, sceneOf } from "./scene";
+import { type Moment, sceneOf, storyOf } from "./scene";
 import type { Story } from "./story.svelte";
 
 /** Its answer is still good for a mark long after the pause it was wanted in. */
 const LATEST_MS = 30_000;
+/** Lore that it chose counts while the message it was chosen for is among the last
+ * so many. */
+const LORE_LASTS = 3;
+/** What a model that thinks first may use for that. One that does not never uses it. */
+const TO_THINK = 500;
+/** What a model that only decides takes in one request. */
+const MOST_ASKED = 16;
+const NO_NUMBERS =
+  "It wrote something else than the numbers it was asked for. A small, quick model that does not think first suits this best.";
 
 interface Options {
   story: Story;
   /** The models that only pick from lists. */
   deciders: () => readonly Choice[];
   decide: typeof decide;
+  /** The models that write. Each can direct as well. */
+  writers: () => readonly Choice[];
+  stream: typeof stream;
+  /** Something that an event waited for has happened by the end of `message`. */
+  happened: (moment: Moment, message: SavedMessage, found: Reached[]) => void;
 }
 
 /** One question to the scene director that is on its way. */
@@ -24,6 +51,9 @@ export interface Look {
   /** Undefined until it is there, and null if it says nothing about the next turn. */
   readonly found: Direction | null | undefined;
 }
+
+/** The same for the same pieces, in any order. */
+const listOf = ({ pieces }: LoreQuestion) => [...pieces].sort().join();
 
 /**
  * The small AI that may watch over the open story. It picks who speaks next,
@@ -35,19 +65,34 @@ export class StoryDirector {
   problem = $state<string>();
   private closed = false;
   private looking: AbortController | undefined;
+  /** Ends when it has answered what it was asked last. */
+  private busy: Promise<unknown> = Promise.resolve();
+  private choosing: AbortController | undefined;
+  /** What it chose, from which list, and the last message for which that was right. */
+  private lore: { about: string; list: string; chosen: ChosenLore } | undefined;
 
   constructor(private readonly options: Options) {}
 
   close(): void {
     this.closed = true;
     this.looking?.abort();
+    this.choosing?.abort();
+    this.lore = undefined;
     this.problem = undefined;
   }
 
   /** The model chosen for this story, if it is still there. */
   get model(): Choice | undefined {
     const ref = this.options.story.saved?.director.model;
-    return ref ? this.options.deciders().find((one) => sameModel(one.ref, ref)) : undefined;
+    const { deciders, writers } = this.options;
+    const among = ref ? [...deciders(), ...writers()] : [];
+    return ref ? among.find((one) => sameModel(one.ref, ref)) : undefined;
+  }
+
+  /** Whether that is a model that writes, for which each request may cost money. */
+  get writes(): boolean {
+    const { model } = this;
+    return model !== undefined && !this.options.deciders().includes(model);
   }
 
   /** The chosen model, while its service has not been allowed to read the story. */
@@ -75,37 +120,117 @@ export class StoryDirector {
     if (this.closed || !model || this.asking || message.out_of_character) return undefined;
     const scene = sceneOf(moment, "narrator", seed);
     const question = askTheDirector(scene, turns, stretch, said, roleplay.director);
-    if (!question) return undefined;
+    const its = question?.questions ?? [];
+    // Room for the one about lore is kept.
+    const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
+    const state = question?.state ?? watched?.state;
+    if (state === undefined) return undefined;
 
     this.looking?.abort();
+    // Who speaks next matters more.
+    this.choosing?.abort();
     const looking = (this.looking = new AbortController());
     const signal = AbortSignal.any([looking.signal, AbortSignal.timeout(LATEST_MS)]);
     const look: { found: Look["found"] } = { found: undefined };
-    void this.ask(model, question, signal)
-      .then((direction) => {
+    // What an event waits for can be a secret, and the choice of lore could tell of it.
+    const lore = watched ? null : this.alsoLore(moment);
+    const watching = watched?.questions ?? [];
+    const questions = [...its, ...watching, ...(lore ? [lore.question] : [])];
+    this.busy = this.ask(model, state, questions, signal)
+      .then((answers) => {
         if (looking.signal.aborted) return;
+        // Not asked again for the same list if it said nothing.
+        if (lore) this.chose(lore, lore.joins ?? [], answers?.at(-1) ?? null);
+        const direction = question && answers ? readTheDirector(question, answers.slice(0, its.length)) : null;
         look.found = direction;
+        const seen = answers?.slice(its.length, its.length + watching.length);
+        const reached = watched && seen ? readTheWatched(watched, seen) : [];
+        if (reached.length > 0) this.options.happened(moment, message, reached);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
       .finally(() => (look.found ??= null));
-    return question.means.some((one) => !("mark" in one)) ? look : undefined;
+    return question?.means.some((one) => !("mark" in one)) ? look : undefined;
+  }
+
+  /**
+   * Lets it pick lore that fits, for the replies after this moment. Nothing waits for
+   * that, and it gives way to every other question. At most one request, and none if
+   * the list to pick from is the same as the last time, or if `look` asked it too.
+   */
+  async chooseLore(moment: Moment): Promise<void> {
+    this.choosing?.abort();
+    const { model } = this;
+    if (this.closed || !model || this.asking) return;
+    const choosing = (this.choosing = new AbortController());
+    await this.busy;
+    if (choosing.signal.aborted) return;
+    const question = askWhichLore(storyOf(moment, 0));
+    if (!question) return;
+    if (this.lore?.list === listOf(question)) {
+      // It was still made from the messages of back then.
+      this.lore.about = question.about;
+      return;
+    }
+    const signal = AbortSignal.any([choosing.signal, AbortSignal.timeout(LATEST_MS)]);
+    const answers = await this.ask(model, question.state, [question.question], signal, false);
+    if (!answers || choosing.signal.aborted) return;
+    this.chose(question, question.shows, answers[0] ?? null);
+  }
+
+  /** The question about lore, to go with the others. Only for a model that writes, which
+   * is paid for by the request. The small one answers sooner if it is asked less. */
+  private alsoLore(moment: Moment): LoreQuestion | null {
+    if (!this.writes) return null;
+    const question = askWhichLore(storyOf(moment, 0));
+    return question?.joins && this.lore?.list !== listOf(question) ? question : null;
+  }
+
+  /** `from` are the messages that the request held. */
+  private chose(question: LoreQuestion, from: string[], likely: number[] | null): void {
+    const chosen = { pieces: readWhichLore(question, likely), from };
+    this.lore = { about: question.about, list: listOf(question), chosen };
+  }
+
+  /** The lore that it chose, if that was only just before the end of this branch. */
+  loreFor({ branch }: Moment): ChosenLore | undefined {
+    const { lore } = this;
+    const isRecent = branch.slice(-LORE_LASTS).some(({ id }) => id === lore?.about);
+    return isRecent ? lore?.chosen : undefined;
   }
 
   private async ask(
     model: Choice,
-    question: NonNullable<ReturnType<typeof askTheDirector>>,
+    state: string,
+    questions: Question[],
     signal: AbortSignal,
-  ): Promise<Direction | null> {
+    tells = true,
+  ): Promise<(number[] | null)[] | null> {
     try {
       // Looked up now: the user can take the permission back at any time.
       const readers = this.options.story.saved?.readers ?? [];
-      const { state, questions } = question;
-      const answers = await this.options.decide(model.target, state, questions, readers, signal);
-      if (!this.closed) this.problem = undefined;
-      return readTheDirector(question, answers);
+      if (!this.writes) {
+        const answers = await this.options.decide(model.target, state, questions, readers, signal);
+        if (tells && !this.closed) this.problem = undefined;
+        return answers;
+      }
+      const form = asAForm(state, questions);
+      const messages = [
+        { role: "system" as const, content: form.instructions },
+        { role: "user" as const, content: form.question },
+      ];
+      const params = { max_tokens: form.answer + TO_THINK };
+      const chat = { messages, params, isBackground: true };
+      let written = "";
+      for await (const event of this.options.stream(model.target, chat, readers, signal)) {
+        if (event.type === "delta") written += event.text;
+      }
+      const answers = readTheForm(questions, written);
+      const isEmpty = answers.every((answer) => answer === null);
+      if (tells && !this.closed && !signal.aborted) this.problem = isEmpty ? NO_NUMBERS : undefined;
+      return isEmpty ? null : answers;
     } catch (error) {
       // Its own words are never shown or kept. They could quote the story.
-      if (error instanceof AiError && !signal.aborted && !this.closed) {
+      if (tells && error instanceof AiError && !signal.aborted && !this.closed) {
         this.problem = explain(error.problem);
       }
       return null;

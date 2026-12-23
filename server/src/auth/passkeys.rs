@@ -1,10 +1,15 @@
 //! Passkeys. The server checks that a passkey was used, and the person's
 //! finger, face or PIN with it. What the passkey unlocks stays in the browser.
 
-use axum::{Json, extract::State, http::StatusCode, response::Response};
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use inn_protocol::{
-    AddPasskey, ConfirmPasskey, ErrorCode, JoinWithPasskey, PasskeyAdded, PasskeyInfo,
+    AddPasskey, ConfirmPasskey, ErrorCode, JoinWithPasskey, NoticeKind, PasskeyAdded, PasskeyInfo,
     PasskeySignIn, PasskeyStart, Private, RemovePasskey, SetPasskeyKey, UnlockKeys, UnlockKind,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -22,7 +27,7 @@ use super::{
     caller::Caller,
     conflict_if_taken, email, invites,
     keys::{self, Proof},
-    now, password,
+    notices, now, password,
     sessions::{self, ConfirmedSession, CurrentSession},
     ticket::{Purpose, Ticket},
     token,
@@ -183,6 +188,7 @@ fn read_new(
 pub(super) async fn add_finish(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<AddPasskey>,
 ) -> Result<Json<PasskeyAdded>, ApiError> {
     let (credential_id, data) = new_one(&state, Side::App, session.id, input)?;
@@ -193,7 +199,9 @@ pub(super) async fn add_finish(
         .await?;
     require_room(count)?;
     let id = store(&mut db, session.user, credential_id, data, None).await?;
+    let news = notices::changed(&mut db, session.user, NoticeKind::PasskeyAdded, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("passkey added");
     Ok(Json(PasskeyAdded { id }))
 }
@@ -348,6 +356,7 @@ pub(super) async fn list(
 pub(super) async fn remove(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<RemovePasskey>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = session.write(&state.db).await?;
@@ -364,7 +373,10 @@ pub(super) async fn remove(
     keys::require_way_in(&mut db, session.user).await?;
     // It may be gone because the device was stolen.
     sessions::end_all_but(&mut db, session.user, session.id).await?;
+    let news =
+        notices::changed(&mut db, session.user, NoticeKind::PasskeyRemoved, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("passkey removed");
     Ok(StatusCode::NO_CONTENT)
 }

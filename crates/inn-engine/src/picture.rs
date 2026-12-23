@@ -72,6 +72,7 @@ pub fn picture_of_the_moment(
     story: &Story,
     intimate: bool,
 ) -> Result<PictureQuestion, PictureError> {
+    let story = &*crate::story::as_seen(story, crate::story::Audience::Narrator);
     let saved = &story.roleplay;
     let people: Vec<&Piece> = story
         .characters
@@ -154,6 +155,7 @@ pub fn picture_of_the_moment(
 
 /// Where the story is now, without anybody in it.
 pub fn picture_of_the_place(story: &Story) -> Result<PictureQuestion, PictureError> {
+    let story = &*crate::story::as_seen(story, crate::story::Audience::Narrator);
     let place = setting(story).ok_or(PictureError::NothingToShow)?;
     let mut parts = Unnamed::of(&story.characters).in_place_of_names(&[place]);
     parts.push("Describe a picture of the place, with nobody in it.".to_owned());
@@ -584,8 +586,9 @@ mod tests {
                 person(9, "Sam"),
             ],
             books: Vec::new(),
-            fits: Vec::new(),
+            chosen: None,
             met: Vec::new(),
+            user: None,
             turn_seed: 1,
         }
     }

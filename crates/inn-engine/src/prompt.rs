@@ -114,7 +114,7 @@ const NEXT_CUE: &str = "[First write the reply. Then end with one last line in e
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const NEXT_NARRATOR: &str =
-    "\n[Next: narrator] is right when something happens next that is up to none of them.";
+    "\n[Next: narrator] is right when something happens next that is up to none of them.]";
 const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -149,6 +149,30 @@ const THIS_LENGTH: &str = "This goes before anything else that is said about len
 const OWN_NUDGE_ROOM: usize = 90;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
+
+/// For the box in which the user writes main instructions of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MainInstructions {
+    /// What is sent while they have none of their own.
+    pub usual: String,
+    /// Sent whatever they write.
+    pub always: Vec<String>,
+}
+
+/// With a narrator beside the characters these are the characters'. That narrator
+/// keeps its own, and the user can only add to them.
+pub fn main_instructions(style: NarratorStyle) -> MainInstructions {
+    let usual = match style {
+        NarratorStyle::VoicesEveryone => NARRATOR,
+        NarratorStyle::BesideCast { .. } | NarratorStyle::None => CAST,
+    };
+    let always = [ADULTS, OUTSIDE, PLAYERS];
+    MainInstructions {
+        usual: usual.to_owned(),
+        always: always.map(|text| text.trim().to_owned()).into(),
+    }
+}
 
 #[derive(Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
@@ -304,7 +328,7 @@ pub fn build_prompt(
             return Err(PromptError::MadeForAnother);
         }
         // Whoever has left is not answered any more.
-        let is_here = |id| scene.players().any(|member| member.id == id);
+        let is_here = |id| scene.named_players().any(|(player, _)| player == id);
         if scene.asked_by.is_some_and(|id| !is_here(id)) {
             return Err(PromptError::NothingToAnswer);
         }
@@ -820,12 +844,11 @@ impl Build<'_> {
     /// Fills in a text that has another wording if several wait for the user.
     fn for_the_user(&self, one: &str, several: &str, and: &str) -> String {
         if self.scene.standing_by().next().is_none() {
-            return self.shared(one);
+            return self.ours(one);
         }
         // Not through macros, or a name could hold one.
         let names = self.scene.names_of_people(and);
-        self.shared(several)
-            .replace("{{users}}", &plain_name(&names))
+        self.ours(several).replace("{{users}}", &plain_name(&names))
     }
 
     fn on_stage(&self) -> impl Iterator<Item = &Member> {
@@ -853,6 +876,19 @@ impl Build<'_> {
         self.scene.macros(self.shared_name()).expand(text)
     }
 
+    /// Our own words about who is here.
+    fn ours(&self, text: &str) -> String {
+        self.scene.our_macros(self.shared_name()).expand(text)
+    }
+
+    fn ours_opening(&self, text: &str) -> String {
+        let macros = crate::Macros {
+            turn_seed: self.scene.chat_seed,
+            ..self.scene.our_macros(self.shared_name())
+        };
+        macros.expand(text)
+    }
+
     /// For text that opens every request of the roleplay.
     fn shared_opening(&self, text: &str) -> String {
         self.scene.opening_macros(self.shared_name()).expand(text)
@@ -864,9 +900,9 @@ impl Build<'_> {
         if self.voice == Audience::Outside {
             let beside = match self.scene.asked_by {
                 Some(id) => {
-                    let mut players = self.scene.players();
-                    let asker = players.find(|member| member.id == id);
-                    let asker = asker.map_or("Somebody", Member::name);
+                    let mut players = self.scene.named_players();
+                    let asker = players.find(|(player, _)| *player == id);
+                    let asker = asker.map_or("Somebody", |(_, name)| name);
                     BESIDE_PLAYERS.replace("{{asker}}", &plain_name(asker))
                 }
                 None => self.shared_opening(BESIDE),
@@ -880,9 +916,9 @@ impl Build<'_> {
         };
         let mut ours = if self.is_beside() {
             // The user's own were written for the characters.
-            self.shared_opening(BESIDE_CAST)
+            self.ours_opening(BESIDE_CAST)
         } else {
-            self.shared_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
+            self.ours_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
         };
         let more = filled(Some(self.scene.narrator.instructions.expose()));
         if let Some(more) = more.filter(|_| self.voice == Audience::Narrator) {
@@ -915,8 +951,9 @@ impl Build<'_> {
             OUTSIDE_SEVERAL.replace("{{users}}", &names)
         };
         let mut players = String::new();
-        if self.scene.players().next().is_some() {
-            let names = listed(self.scene.players().map(Member::name), "and");
+        let names: Vec<&str> = self.scene.named_players().map(|(_, name)| name).collect();
+        if !names.is_empty() {
+            let names = listed(names.into_iter(), "and");
             players = self.shared_opening(PLAYERS);
             players = players.replace("{{players}}", &plain_name(&names));
         }
@@ -991,6 +1028,8 @@ impl Build<'_> {
         let mut cue = waits(NEXT_CUE);
         let narrator = self.scene.beside() == Some(NarratorTurn::WhenNeeded);
         if narrator && self.speaker.is_some() {
+            // Inside of its bracket.
+            cue.pop();
             cue.push_str(NEXT_NARRATOR);
         }
         cue
@@ -1066,13 +1105,21 @@ impl Build<'_> {
         text
     }
 
+    /// What stands behind the name of the persona on the page about them.
+    fn who_plays(&self) -> &'static str {
+        match self.scene.user {
+            Some(_) => PLAYED_BY_ANOTHER,
+            None => " (the user)",
+        }
+    }
+
     fn persona(&self) -> String {
         let persona = &self.scene.persona;
-        let about = self.shared_opening(&persona.description);
+        let about = self.ours_opening(&persona.description);
         if about.trim().is_empty() {
             return String::new();
         }
-        format!("# {} (the user)\n{}", persona.name, about.trim())
+        format!("# {}{}\n{}", persona.name, self.who_plays(), about.trim())
     }
 
     /// What fits the moment of a persona with a long page.
@@ -1082,8 +1129,13 @@ impl Build<'_> {
         if more.trim().is_empty() {
             return String::new();
         }
-        let more = self.shared(more);
-        format!("# More about {} (the user)\n{}", persona.name, more.trim())
+        let more = self.ours(more);
+        format!(
+            "# More about {}{}\n{}",
+            persona.name,
+            self.who_plays(),
+            more.trim()
+        )
     }
 
     /// The same whatever fits.
@@ -2079,6 +2131,31 @@ mod tests {
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
         assert!(text(&prompt, 3).ends_with("Where is Osric?"));
+    }
+
+    #[test]
+    fn the_box_for_main_instructions_shows_what_is_sent() {
+        for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
+            let mut scene = scene(&["Ilse"]);
+            scene.narrator.style = style;
+            scene.branch = vec![line(Speaker::User, "Hello.")];
+            let speaker = match style {
+                NarratorStyle::VoicesEveryone => Speaker::Narrator,
+                _ => Speaker::Character(scene.cast[0].id),
+            };
+            let sent = |scene: &Roleplay| {
+                let prompt = build_prompt(scene, speaker, Aim::Reply, ROOMY).unwrap();
+                text(&prompt, 0).to_owned()
+            };
+            let shown = main_instructions(style);
+            let usual = sent(&scene);
+            assert!(usual.contains(ADULTS) && shown.always.contains(&ADULTS.to_owned()));
+            scene.instructions = Some(shown.usual);
+            assert_eq!(sent(&scene), usual);
+            scene.instructions = Some("Mine.".into());
+            assert!(sent(&scene).starts_with("Mine.\n\n"));
+            assert!(sent(&scene).contains(ADULTS));
+        }
     }
 
     #[test]
@@ -3207,7 +3284,8 @@ mod tests {
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(sent.contains("You play Wren") || sent.contains("STYLE"));
-        assert!(sent.contains("[Next: narrator]") && sent.contains(LONG));
+        assert!(sent.contains(NEXT_NARRATOR) && sent.contains(LONG));
+        assert!(!sent.contains("no end.]") && sent.contains("no end.\n[Next: narrator]"));
         assert!(!sent.contains("GOTHIC") && !sent.contains("Alone at last."));
         scene.narrator.style = beside(NarratorTurn::WhenAsked);
         assert!(!all(&build(&scene, 1, ROOMY)).contains("[Next: narrator]"));

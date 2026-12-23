@@ -108,6 +108,21 @@ pub struct Section {
     /// None means the piece's own.
     #[serde(default)]
     pub place: Option<PromptPlace>,
+    /// How strongly a trait shows in what they say and do. None sends the text as it
+    /// is. Counts only for a piece with a voice.
+    #[serde(default)]
+    pub shows: Option<Shows>,
+}
+
+/// So that a short temper does not become the whole character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Shows {
+    /// Now and then, when something brings it out.
+    Hint,
+    Noticeable,
+    Strong,
 }
 
 /// Which models may be sent a section.
@@ -170,8 +185,8 @@ pub struct Usage {
     pub enabled: bool,
     pub always: bool,
     pub words: Triggers,
-    /// When a small extra AI request says that it fits. Always off in anything
-    /// that came from outside until the user turns it on.
+    /// Not used any more: [`SavedRoleplay::lore_fits`](crate::SavedRoleplay::lore_fits)
+    /// decides for the whole story. Kept so that older pieces still open.
     pub when_it_fits: bool,
     /// When a piece that links to it is used.
     pub when_linked: bool,
@@ -355,8 +370,8 @@ pub enum Start<Id> {
     Chance { percent: u8 },
     /// When another event ends, with this outcome or, if none is named, any.
     AfterEvent { event: Id, outcome: Option<Id> },
-    /// When the story reaches this point. Judged by the same small AI request
-    /// as "when it fits".
+    /// When the story reaches this point. The scene director is asked about it
+    /// with its other questions, so without one only the user can start it.
     Reached {
         #[ts(as = "String")]
         point: Private<String>,
@@ -373,8 +388,8 @@ pub enum Start<Id> {
 #[ts(export)]
 pub struct Outcome<Id> {
     pub id: Id,
-    /// What happens in the story. The user picks it by hand, or the small AI
-    /// request notices it.
+    /// What happens in the story. The user picks it by hand, or the scene
+    /// director notices it.
     #[ts(as = "String")]
     pub point: Private<String>,
     /// As in [`Start::Reached`].
@@ -504,6 +519,9 @@ pub struct SectionStart {
     #[ts(as = "String")]
     pub title: Private<String>,
     pub reader: Reader,
+    /// Means nothing until somebody has written a text.
+    #[serde(default)]
+    pub shows: Option<Shows>,
 }
 
 /// Colours a user can choose from. The theme decides the exact shades, so that

@@ -395,7 +395,7 @@
     gap: 18px;
     margin-top: 18px;
     padding: 16px 20px;
-    border-radius: 8px;
+    border-radius: var(--r-big);
     background: var(--panel);
     font-size: 17px;
   }
@@ -405,7 +405,7 @@
     place-items: center;
     width: 64px;
     height: 76px;
-    border-radius: 40px 40px 4px 4px;
+    border-radius: 40px 40px 10px 10px;
     background: var(--brass);
     color: var(--onbrass);
   }
@@ -427,6 +427,7 @@
   .codes {
     padding: 14px 4px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .security :global(form) {
     display: grid;
