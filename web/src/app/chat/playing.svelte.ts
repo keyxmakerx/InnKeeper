@@ -977,7 +977,7 @@ export class Playing {
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
-    if (this.story.unsure) throw new Unwritten("unsure");
+    if (this.story.unsure) throw new Unwritten(this.story.arriving ? "arriving" : "unsure");
     return { ...moment, met: this.met };
   }
 
@@ -1254,5 +1254,6 @@ const UNWRITTEN = {
   empty: "No words came back. Try again, or use another model.",
   prompt: "This turn could not be put together. A character here may be too long for the model.",
   persona: "The persona you play here was deleted.",
+  arriving: "The rest of this story is still arriving. Try again in a moment.",
   unsure: "Something that you changed in this story does not open. Look at the note about it first.",
 };

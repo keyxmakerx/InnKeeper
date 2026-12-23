@@ -21,7 +21,7 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { storyOf } from "../chat/scene";
-import { sourcesOf, storyHere } from "../chat/sources";
+import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
 
@@ -261,6 +261,7 @@ export class Things {
         return message ? [[message.id, message] as const] : [];
       }),
     );
+    const all = new Set(messages.keys());
     const branch: SavedMessage[] = [];
     let next = story.newest;
     while (next !== null) {
@@ -275,6 +276,7 @@ export class Things {
     const sources = await sourcesOf(this.data, story);
     // What the person hid in this story may be in what does not open.
     if (sources.unknown.length > 0) return [];
+    if (unplaced(sources.own, next === null, (id) => all.has(id)).length > 0) return [];
     const { roleplay, pieces, books } = storyHere(story, branch, sources);
     const scene = sceneFor(storyOf({ roleplay, branch, pieces, books }, 0), "outside");
     return scene ? storyMessages(scene).map((at) => branch[at]!) : [];
