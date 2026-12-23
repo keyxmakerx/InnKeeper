@@ -531,4 +531,9 @@ test("a picture lies under the map, painted from what is known or one's own", as
   await page.locator('input[type="file"]').setInputFiles(file);
   // Nobody has been in there yet.
   await expect(blank).toBeVisible();
+  await settings();
+  await page.getByRole("switch", { name: "Show hidden places" }).check();
+  await page.keyboard.press("Escape");
+  await expect(under).toHaveAttribute("src", /^blob:/);
+  await expect(blank).toHaveCount(0);
 });
