@@ -16,7 +16,6 @@ export type Thing = PieceLine & {
   sections: SectionValue[];
   usage: UsageValue;
   links: string[];
-  stories: number;
   plan?: PlanValue;
 };
 export type Story = {
@@ -67,7 +66,6 @@ const wrens: Thing = {
   src: wren,
   model: "lantern",
   importance: "critical",
-  stories: 3,
   sections: [
     section("look", "Appearance", "Copper hair that has never once stayed pinned. Rolled sleeves, leather apron, a charm at the throat that glows when someone lies."),
     { ...section("manner", "How they talk", "Dry and gentle. Asks questions she knows the answers to.", "character"), locked: true },
@@ -90,7 +88,6 @@ const lore: Thing[] = [
   kind: kinds[kind as keyof typeof kinds],
   importance: "important",
   on: true,
-  stories: 2,
   sections: [section(`${id}-1`, "What it is", line!)],
   usage: usage({ words: [name!.split(" ").at(-1)!.toLowerCase()] }),
   links: ["wren"],
@@ -106,7 +103,6 @@ const events: Thing[] = [
     kind: kinds.event,
     importance: "standard",
     on: true,
-    stories: 1,
     sections: [
       section("what", "What happens", "The fourth step creaks, though nobody is on it. Every candle on the landing leans the same way.", "narrator"),
     ],
@@ -132,7 +128,6 @@ const events: Thing[] = [
     kind: kinds.event,
     importance: "minor",
     on: false,
-    stories: 1,
     sections: [],
     usage: usage(),
     links: [],
@@ -150,7 +145,6 @@ const rules: Thing[] = [
     kind: kinds.rule,
     importance: "important",
     on: true,
-    stories: 1,
     sections: [section("rule", "The rule", "Doors, clocks and keys always tell the truth.")],
     usage: usage({ always: true }),
     links: [],
@@ -167,7 +161,6 @@ const guests: Thing[] = Array.from({ length: 146 }, (_, index) => ({
   src: undefined,
   model: models[index % models.length]!.id,
   importance: index % 3 ? "standard" : "minor",
-  stories: 1,
   group: groups[index % groups.length]!,
   usage: usage(),
   links: [],
@@ -178,7 +171,6 @@ const papers: Thing[] = Array.from({ length: 297 }, (_, index) => ({
   name: `Old paper ${index + 1}`,
   line: "Found under the floor. The ink is still wet.",
   importance: "minor",
-  stories: 1,
   group: ["Places", "Things", "Groups"][index % 3]!,
   links: [],
 }));
@@ -192,9 +184,9 @@ export const start: Story = {
   ],
   things: [
     wrens,
-    { ...wrens, id: "ivo", name: "Ivo Marsh", line: "Guest of the upper floor. Never seen eating.", accent: "purple", src: ivo, model: "quill", importance: "important", stories: 1, links: [] },
-    { ...wrens, id: "ottoline", name: "Ottoline Feverfew-Brackwater", line: "Collects debts, and buttons, and occasionally the people who owe them.", accent: "teal", src: undefined, model: "harbour", importance: "standard", stories: 1, links: [] },
-    { ...wrens, id: "tam", name: "Tam", line: "Carries bags. Hears everything.", accent: "blue", src: undefined, importance: "supporting", stories: 1, links: [] },
+    { ...wrens, id: "ivo", name: "Ivo Marsh", line: "Guest of the upper floor. Never seen eating.", accent: "purple", src: ivo, model: "quill", importance: "important", links: [] },
+    { ...wrens, id: "ottoline", name: "Ottoline Feverfew-Brackwater", line: "Collects debts, and buttons, and occasionally the people who owe them.", accent: "teal", src: undefined, model: "harbour", importance: "standard", links: [] },
+    { ...wrens, id: "tam", name: "Tam", line: "Carries bags. Hears everything.", accent: "blue", src: undefined, importance: "supporting", links: [] },
     ...guests,
     ...lore,
     ...papers,
