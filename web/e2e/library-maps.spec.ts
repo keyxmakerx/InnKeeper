@@ -110,7 +110,14 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await ada.page.getByRole("radio", { name: "Ground" }).check();
   await button(ada.page, "Water").click();
   const ground = (await ada.page.locator(".hold").boundingBox())!;
-  const [x, y] = [ground.x + ground.width / 2, ground.y + 120];
+  // Chance lays out the places, so she paints where none of them is.
+  const tops = await ada.page.locator("[data-mark]").evaluateAll((all) =>
+    all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => [top - 40, bottom + 40] as const),
+  );
+  const x = ground.x + ground.width / 2;
+  let y = ground.y + 60;
+  while (tops.some(([top, bottom]) => y > top && y < bottom)) y += 5;
+  expect(y).toBeLessThan(ground.y + ground.height - 60);
   await ada.page.mouse.move(x - 150, y);
   await ada.page.mouse.down();
   await ada.page.mouse.move(x + 150, y + 10, { steps: 12 });

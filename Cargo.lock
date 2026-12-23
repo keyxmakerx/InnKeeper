@@ -1554,6 +1554,8 @@ dependencies = [
  "http-body",
  "http-body-util",
  "httpdate",
+ "hyper",
+ "hyper-util",
  "inn-picture",
  "inn-protocol",
  "inn-providers",

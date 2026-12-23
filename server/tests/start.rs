@@ -240,3 +240,37 @@ fn a_new_server_is_set_up_and_goes_on_without_a_command() {
     let (status, _) = send(port, "POST", path, "", &sign_in.to_string()).unwrap();
     assert_eq!(status, 401);
 }
+
+/// Docker lets a program have 1024 files and connections open, unless it asks.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_takes_room_for_many_connections() {
+    let open_files = |soft: u64, hard: u64| {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "ulimit -Sn {soft} && ulimit -Hn {hard} && exec \"$0\""
+            ))
+            .arg(env!("CARGO_BIN_EXE_innkeeper"))
+            .env("INNKEEPER_BIND", "127.0.0.1:0")
+            .env("INNKEEPER_DATA_DIR", dir.path().join("data"))
+            .env("INNKEEPER_SECRET_FILE", dir.path().join("secret"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut log = BufReader::new(child.stdout.take().unwrap()).lines();
+        let running = Running(child);
+        assert!(log.any(|line| line.unwrap().contains("listening")));
+        let limits = fs::read_to_string(format!("/proc/{}/limits", running.0.id())).unwrap();
+        let line = limits
+            .lines()
+            .find(|line| line.starts_with("Max open files"));
+        let mut numbers = line.unwrap().split_whitespace().skip(3);
+        let mut next = || numbers.next().unwrap().parse::<u64>().unwrap();
+        (next(), next())
+    };
+    // As far as the system lets it, and never less than it had.
+    assert_eq!(open_files(300, 900), (900, 900));
+    assert_eq!(open_files(700, 700), (700, 700));
+}
