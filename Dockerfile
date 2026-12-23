@@ -30,8 +30,6 @@ COPY --from=rust /licences /licences
 COPY --from=rust /usr/local/cargo/registry/src /usr/local/cargo/registry/src
 COPY scripts/licences.mjs ../scripts/
 COPY scripts/licences ../scripts/licences
-# The admin pages show it.
-COPY compose.director.yaml ../
 RUN INNKEEPER_SOURCE="$INNKEEPER_SOURCE" npm run build \
  && node ../scripts/licences.mjs /licences/server.json /licences/wasm.json /licences/rust \
     > /licences/list.txt \

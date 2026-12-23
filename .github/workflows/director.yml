@@ -7,7 +7,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: &paths
       - .github/workflows/director.yml
-      - compose.director.yaml
       - compose.yaml
       - scripts/check-compose.py
       - scripts/smoke-director.py

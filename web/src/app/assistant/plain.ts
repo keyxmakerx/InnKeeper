@@ -21,6 +21,23 @@ const KINDS = NEW_KINDS.join("|");
 /** Nothing but a kind or a ref, or that a draft is there. The card shows that. */
 const CODE = new RegExp(`^\\W*((${KINDS})(-\\d+)?|(draft \\w+ (as )?)?draft-\\d+)\\W*$`, "i");
 
+const CHANGES = /^\W*MAP\W*$/;
+
+/** The changes to a map in an answer, and what was said beside them. */
+export function readChanges(answer: string): { said: string; changes?: string } {
+  const lines = answer.split("\n");
+  const from = lines.findIndex((line) => CHANGES.test(line));
+  if (from < 0) {
+    // Small models forget the first line, and not the last.
+    const end = lines.findIndex((line) => END.test(line));
+    return end > 0 ? { said: "", changes: lines.slice(0, end).join("\n") } : { said: answer.trim() };
+  }
+  const length = lines.slice(from + 1).findIndex((line) => END.test(line));
+  const to = length < 0 ? lines.length : from + 1 + length;
+  const said = [...lines.slice(0, from), ...lines.slice(to + 1)].filter((line) => !/^\s*```\w*\s*$/.test(line));
+  return { said: said.join("\n").trim(), changes: lines.slice(from + 1, to).join("\n") };
+}
+
 /** Some models repeat what a tool gave back in place of an answer. */
 export function isToolAnswer(text: string): boolean {
   if (!/^\s*\{\s*"(draft|problem|done|ref)"/.test(text)) return false;

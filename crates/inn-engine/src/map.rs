@@ -45,6 +45,7 @@ mod paint;
 mod room;
 mod same;
 mod steps;
+mod wording;
 mod words;
 
 pub use ground::{
@@ -55,6 +56,8 @@ pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
 };
+pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
+
 use words::{bare, goes_to, main_part};
 
 /// How many messages somebody stays where they went: this many, and up to

@@ -19,6 +19,8 @@ export const TOPICS = {
     "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines, and add their own, also one that counts a number such as health. “Outfits” keeps what somebody wears under a name, to put on again later.",
   memory:
     "While a story is played, an AI writes down by itself what matters later. “What is remembered” on the page where it is played shows that, and who knows it: a character is told only what happened while they were there. This is not a promise, and a small AI may miss that something is secret. The person can write, change, pin and delete memories, or switch it off.",
+  map:
+    "The map of a story draws itself from the places that the persona knows. “Map” on the page of a story opens it, and the pencil there changes it: move, add and join places, make rooms and floors, paint, and choose the look. While it is being changed, the person can write under “Say what to change” what they want, such as a river or a second floor. The AI is then told the names of the places that the persona knows, never of hidden ones or of the person's own marks. The change shows on the map as a draft, and nothing is saved before the person presses “Keep”.",
   collection:
     "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it outside of any story. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
   sharing:

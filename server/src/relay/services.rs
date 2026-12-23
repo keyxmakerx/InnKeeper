@@ -472,7 +472,7 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
 /// what it reads aloud counts towards no limit.
 pub(super) const VOICES_ADDRESS: &str = "http://voice-helper:8080/v1";
 
-/// Where the scene director's container answers. See `compose.director.yaml`.
+/// Where the scene director's container answers. See `compose.yaml`.
 pub const DIRECTOR_ADDRESS: &str = "http://scene-director:8080/v1";
 /// The container has this one model and looks at no name.
 pub const DIRECTOR_MODEL: &str = "d1-2B";

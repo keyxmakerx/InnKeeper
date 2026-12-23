@@ -1,5 +1,4 @@
 <script lang="ts">
-  import file from "../../../../compose.director.yaml?raw";
   import type { DirectorTime } from "../../protocol/DirectorTime";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import Button from "../../ui/Button.svelte";
@@ -10,7 +9,7 @@
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
-  import { CONTAINER, onTime, TROUBLE } from "./kinds";
+  import { CONTAINER, DIRECTOR_GUIDE, onTime, TROUBLE } from "./kinds";
 
   let { services, changed }: { services: ServiceInfo[]; changed: () => void } = $props();
 
@@ -26,6 +25,9 @@
     services.find(({ settings }) => settings.base_url === CONTAINER)?.settings.name,
   );
   const added = $derived(containerName !== undefined);
+
+  /** Switches its container on, see compose.yaml. */
+  const SWITCH = "COMPOSE_PROFILES=director";
 
   /** What was timed last. Without a model, it was the container. */
   let timed = $state.raw<{ model?: string; name: string; time: DirectorTime }>();
@@ -77,30 +79,24 @@
   {:else}
     <h3>Run one on this server</h3>
     <p>
-      It needs Docker 28 or newer, 3 GB of free memory and 1 GB of disk. You switch it on where you
-      started InnKeeper, for example in Portainer or Dockge.
+      It needs 3 GB of free memory and 1 GB of disk. You switch it on where you started InnKeeper, for
+      example in Arcane or Portainer.
+      <a href={DIRECTOR_GUIDE} target="_blank" rel="noreferrer">The guide shows how</a>
     </p>
     <ol>
       <li>
         <p>
-          Copy this file. It is InnKeeper with the scene director beside it. To use a graphics chip,
-          follow the note about Vulkan in it.
+          Add this line to InnKeeper’s settings there. If <code>COMPOSE_PROFILES</code> is there
+          already, add the word after a comma.
         </p>
-        <CopyButton text={file}>Copy the file</CopyButton>
-        <details>
-          <summary>Show the file</summary>
-          <pre>{file}</pre>
-        </details>
-      </li>
-      <li>
-        <p>
-          Put it in the place of InnKeeper’s own compose file. Your data stays. If you changed
-          lines in the old file, change them here too, above all the address for /admin: without it,
-          these pages answer at the app’s own address again.
+        <pre>{SWITCH}</pre>
+        <CopyButton text={SWITCH}>Copy the line</CopyButton>
+        <p class="quiet">
+          For a graphics chip, write <code>director-vulkan</code> in place of <code>director</code>.
         </p>
       </li>
       <li>
-        <p>Start it again. The first time, this downloads the model, about 1 GB.</p>
+        <p>Start InnKeeper again. The first time, this downloads the model, about 1 GB.</p>
       </li>
       <li>
         <p>Then see whether it answers.</p>
