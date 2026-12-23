@@ -544,6 +544,19 @@ test("the name of a hidden place does not say that it is the same as an open one
   expect(placed()).toEqual(["Greywether Pass", "Silver Mine", "The Lantern Inn"]);
 });
 
+test("what somebody puts in a house stays there for a character who is in it", async () => {
+  const things = async (place: string) => {
+    const { page, placeOf } = await open("Nothing much.", { place });
+    page.makeMap(placeOf("The Lantern Inn")!);
+    page.addThing("container", "");
+    expect(page.ground.things).toHaveLength(1);
+    page.finish();
+    return page.ground.things.length;
+  };
+  expect(await things("The Lantern Inn")).toBe(1);
+  expect(await things("Greywether Pass")).toBe(0);
+});
+
 test("what shows beyond the persona's knowledge never gets to the assistant", async () => {
   const { records, story, other } = await partedRecords(false, 1);
   const last = records.at(-3)!;
