@@ -58,5 +58,5 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await button(page, "Turns and settings").click();
   await expect(
     page.getByRole("combobox", { name: "Scene director" }).locator("option:checked"),
-  ).toHaveText("small-lantern, run by Ollama");
+  ).toHaveText("small-lantern, run by Ollama, made for this");
 });
