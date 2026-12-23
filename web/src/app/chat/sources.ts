@@ -1,5 +1,6 @@
-import { openOwn, piecesHere, stepOf } from "../../engine/own";
+import { openOwn, piecesHere } from "../../engine/own";
 import { openMessage } from "../../engine/saved";
+import type { BranchStep } from "../../engine/types/BranchStep";
 import type { Holding } from "../../engine/types/Holding";
 import type { Same } from "../../engine/types/Same";
 import type { StoryBook } from "../../engine/types/StoryBook";
@@ -60,7 +61,7 @@ export interface Here {
  */
 export function storyHere(
   saved: SavedRoleplay,
-  branch: readonly SavedMessage[],
+  branch: readonly BranchStep[],
   { characters, books, own }: Pick<Sources, "characters" | "books" | "own">,
   giving = false,
 ): Here {
@@ -75,7 +76,8 @@ export function storyHere(
       holding: [],
     };
   }
-  const steps = branch.map(stepOf);
+  // Messages come here whole.
+  const steps = branch.map(({ id, revision, hidden }) => ({ id, revision, hidden }));
   const here = piecesHere({ roleplay: saved, branch: steps, characters, books, own, giving });
   const pieces = new Map(here.characters.map((piece) => [piece.id, piece]));
   for (const { piece, is } of here.same) {
@@ -99,10 +101,20 @@ export function unplaced(
   if (whole) return [];
   return own.flatMap(({ id, now, state, from, because }) => {
     if (state !== "holds" || "short" in now) return [];
+    // What only says who may read rests on no message that could come.
+    if (from === id) return [];
     const rests = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
     return rests.every(isHere) ? [] : [id];
   });
 }
+
+/**
+ * The id of the version that a person's first change to a piece makes, on top of the
+ * version that holds, if there is one. Two devices that begin it at the same time make
+ * the same record, so that the person is asked, as with everything else.
+ */
+export const ownId = (data: Pick<Data, "idFor">, story: string, piece: string, on = "") =>
+  data.idFor(`own ${story} ${piece} ${on}`);
 
 /** Loads them from the store. */
 export async function sourcesOf(
@@ -170,7 +182,7 @@ function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T
 }
 
 /** The versions that open, and the pieces of those that do not. */
-function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
+export function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
   const broken = new Set<string>();
   const unknown: string[] = [];
   const own = items.flatMap((item) => {

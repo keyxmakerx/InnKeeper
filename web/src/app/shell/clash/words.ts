@@ -125,7 +125,7 @@ const human = (name: string) => {
   const words = name.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
-const fieldName = (name: string) =>
+export const fieldName = (name: string) =>
   FIELDS[name] ?? (name.startsWith("text+") ? FIELDS.text! : human(name));
 
 /** Fields that hold one word out of a few, which the program chose. */
