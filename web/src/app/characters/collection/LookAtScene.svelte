@@ -73,8 +73,8 @@
     {:else}
       <Button icon="remove" onclick={() => (deleting = true)}>Delete</Button>
       {#if screens.change}<Button icon="edit" href={address.change(scene.id)}>Change</Button>{/if}
-      {#if screens.begin}<Button look="main" href={address.begin(scene.id)}>Begin a story</Button>{/if}
       <Button look={screens.begin ? "plain" : "main"} onclick={() => (open = false)}>Done</Button>
+      {#if screens.begin}<Button look="main" href={address.begin(scene.id)}>Begin a story</Button>{/if}
     {/if}
   {/snippet}
 </Dialog>
