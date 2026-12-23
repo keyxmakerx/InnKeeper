@@ -7,6 +7,11 @@ import type { ShownVersion } from "./ShownVersion";
  */
 export type ShownMemory = { id: string, pinned: boolean, locked: boolean, 
 /**
+ * What the user did to it cannot be read. So no character is told it, it is in no
+ * lore, and it can only be deleted.
+ */
+unreadable: boolean, 
+/**
  * A condensed summary stands in for it.
  */
 condensed: boolean, 

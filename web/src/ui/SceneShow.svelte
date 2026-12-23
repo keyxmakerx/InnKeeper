@@ -117,12 +117,19 @@
     height: 100%;
     background: linear-gradient(#160b10b3, #160b1000 22%, #160b1000 44%, #160b10d9 74%, #160b10eb);
   }
+  /* Above a fade that the page may lay over the picture. */
+  .top,
+  .words {
+    position: relative;
+    z-index: 1;
+  }
   .top {
     padding: 30px 40px;
   }
+  /* A page whose picture reaches under something else says how far. */
   .words {
     margin-top: auto;
-    padding: 0 40px 32px;
+    padding: 0 calc(40px + var(--beside, 0px)) calc(32px + var(--below, 0px)) 40px;
     text-shadow: 0 1px 8px #000;
   }
   .pick {
@@ -177,7 +184,7 @@
       padding: 14px 16px;
     }
     .words {
-      padding: 0 16px 16px;
+      padding: 0 calc(16px + var(--beside, 0px)) calc(16px + var(--below, 0px)) 16px;
     }
     .pick {
       gap: 9px;

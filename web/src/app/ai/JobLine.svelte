@@ -60,6 +60,7 @@
   }
   li + :global(li) {
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   h3 {
     font: 600 16px/1.4 var(--ui);

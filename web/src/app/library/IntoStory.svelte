@@ -233,15 +233,16 @@
     width: 100%;
     min-height: 48px;
     padding: 8px 14px;
-    border: 1.5px solid var(--line);
+    border: 1.5px solid #0000;
     border-radius: var(--r);
+    background: var(--knob);
     color: inherit;
     font: inherit;
     text-align: left;
     overflow-wrap: anywhere;
   }
   button:hover {
-    border-color: var(--edge);
+    background: var(--knob-over);
   }
   button[aria-pressed="true"] {
     border-color: var(--mark);

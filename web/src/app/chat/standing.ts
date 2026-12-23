@@ -25,7 +25,9 @@ export function heldBy(
   find: (id: string) => SavedMessage | undefined,
   run?: string,
 ): HeldFact[] {
-  return memories.flatMap(({ id: memory, versions }) => {
+  return memories.flatMap(({ id: memory, versions, unreadable }) => {
+    // Nobody can say who knows it, until its record can be read again.
+    if (unreadable) return [];
     const standing = versions.filter(({ undone, withheld }) => !undone && !withheld);
     const now = standing.at(-1);
     const wanted = run === undefined ? standing : now?.run === run && !now.doubtful ? [now] : [];

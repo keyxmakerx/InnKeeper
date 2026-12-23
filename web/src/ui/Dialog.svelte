@@ -166,7 +166,8 @@
     scrollbar-width: thin;
   }
   .body:focus-visible {
-    outline-offset: -2px;
+    border-radius: var(--r-big);
+    outline-offset: -3px;
   }
   .actions {
     display: flex;

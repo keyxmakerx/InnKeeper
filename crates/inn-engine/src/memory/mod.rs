@@ -40,7 +40,8 @@
 //!   leaves the messages waiting. If no model will read them, the app can go
 //!   past them with [`Keeper::skip`], and they stay marked as not read.
 //! - **The user's word wins.** Editing locks a memory. Changes to a locked one
-//!   are held back for the user to accept, not applied.
+//!   are held back for the user to accept, not applied. While their word cannot be
+//!   read, no character is told the memory: see [`Book::set_unreadable`].
 
 mod answer;
 mod book;

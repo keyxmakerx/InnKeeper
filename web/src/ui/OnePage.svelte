@@ -211,11 +211,19 @@
     .side {
       gap: 4px;
       padding: 0 0 2px;
+      position: relative;
+      z-index: 1;
       overflow: visible;
       border-right: 0;
-      border-bottom: 1px solid var(--line);
-      border-image: var(--rule) 1;
       background: var(--drawer);
+    }
+    .side::after {
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 16px;
+      background: linear-gradient(var(--drawer), #0000);
+      content: "";
+      pointer-events: none;
     }
     header {
       display: flex;

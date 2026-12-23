@@ -255,6 +255,7 @@
     padding-left: 14px;
     overflow: auto;
     border-left: 2px solid var(--line);
+    border-image: var(--rule-down) 1;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }

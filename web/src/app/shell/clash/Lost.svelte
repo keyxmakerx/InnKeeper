@@ -66,6 +66,7 @@
     margin-top: 14px;
     padding: 12px 16px;
     border-left: 3px solid var(--line);
+    border-image: var(--rule-down) 1;
     overflow: auto;
     overflow-wrap: anywhere;
     white-space: pre-line;

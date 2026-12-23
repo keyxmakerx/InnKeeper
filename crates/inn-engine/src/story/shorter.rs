@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::Audience;
 use super::own::print_of_text;
 use super::scene::{Story, called, usage_in, words_of};
+use crate::macros::without_notes;
 use crate::private_debug;
 use crate::text::{estimate_tokens, find_word};
 
@@ -58,6 +59,8 @@ pub struct ShortQuestion {
     pub piece: Uuid,
     pub section: Uuid,
     pub what: OwnKind,
+    /// [`print_of_text`] of the whole text, with the notes that `text` leaves out.
+    pub of: String,
 }
 
 private_debug!(ShortQuestion);
@@ -101,10 +104,10 @@ pub fn ask_for_short(story: &Story, own: &[OwnPiece]) -> Option<ShortQuestion> {
         let sections = piece.sections.iter();
         sections.map(move |section| (what, piece, section))
     });
-    let (_, what, piece, section) = sections
+    let (tokens, what, piece, section) = sections
         .filter(|(what, _, section)| may_be_short(*what, section))
         .filter_map(|(what, piece, section)| {
-            let tokens = estimate_tokens(section.text.expose());
+            let tokens = estimate_tokens(&without_notes(section.text.expose()));
             (tokens >= LONG).then_some((tokens, what, piece, section))
         })
         .filter(|(_, _, piece, section)| {
@@ -117,14 +120,16 @@ pub fn ask_for_short(story: &Story, own: &[OwnPiece]) -> Option<ShortQuestion> {
             })
         })
         .max_by_key(|(tokens, _, _, section)| (*tokens, section.id))?;
-    let most = estimate_tokens(section.text.expose()) as f64 * MOST;
+    let most = tokens as f64 * MOST;
+    let whole = section.text.expose();
     Some(ShortQuestion {
         instructions: INSTRUCTIONS.to_owned(),
-        text: section.text.clone(),
+        text: without_notes(whole).into_owned().into(),
         most_tokens: most as u32,
         piece: piece.id,
         section: section.id,
         what,
+        of: print_of_text(whole),
     })
 }
 
@@ -164,7 +169,7 @@ pub fn read_short(
         now: OwnContent::Short(ShortForm {
             section: Some(asked.section),
             text: answer.to_owned().into(),
-            of: print_of_text(whole),
+            of: asked.of.clone(),
             off: false,
         }),
         own_picture: false,

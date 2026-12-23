@@ -3,10 +3,11 @@ name: Release
 # Publishes the ready images, InnKeeper's and the voice helper's. Runs only when
 # somebody who may write to this repository pushes a version tag such as `v0.1.0`,
 # so code from outside never gets here before it was merged. Before the first tag:
-# `docs/releasing.md`.
+# `docs/releasing.md`. A tag such as `v0.1.0-beta.1` publishes a version to try, which
+# never becomes `latest`.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"]
 
 permissions: {}
 
@@ -33,9 +34,10 @@ jobs:
       - id: version
         run: |
           version=${GITHUB_REF_NAME#v}
-          grep -qxF "version = \"$version\"" Cargo.toml || {
+          final=${version%-beta.*}
+          grep -qxF "version = \"$final\"" Cargo.toml || {
             echo "Cargo.toml has another version than the tag" >&2; exit 1; }
-          test -f "server/tests/databases/$version.sql" || {
+          test -f "server/tests/databases/$final.sql" || {
             echo "keep this version's database first, see docs/releasing.md" >&2; exit 1; }
           git merge-base --is-ancestor HEAD origin/main || {
             echo "the tag is not on main" >&2; exit 1; }
@@ -150,6 +152,7 @@ jobs:
           subject-digest: ${{ steps.join.outputs.digest }}
           push-to-registry: true
       # Last, so that `latest` never names an image that is not signed.
-      - env:
+      - if: ${{ !contains(github.ref_name, '-beta.') }}
+        env:
           DIGEST: ${{ steps.join.outputs.digest }}
         run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"

@@ -43,13 +43,15 @@
   button {
     min-height: 34px;
     padding: 0 14px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid #0000;
     border-radius: var(--r);
+    background: var(--knob);
+    box-shadow: var(--low);
     font-size: 15px;
     font-weight: 600;
   }
   button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   @media (max-width: 640px) {
     button {

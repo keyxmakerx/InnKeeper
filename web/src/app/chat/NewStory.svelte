@@ -184,6 +184,7 @@
     min-height: 56px;
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li > span {
     flex: 1;

@@ -33,7 +33,8 @@ import {
 } from "../chat/scribe";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
-import { forMemory } from "./stored";
+import type { Unreadable } from "./keeping";
+import { forMemory, takeIn } from "./stored";
 import { startWorker } from "../workers";
 import { Meaning } from "./meaning/meaning";
 
@@ -95,6 +96,13 @@ export class StoryMemory {
   reading = $state(false);
   /** Why something was not remembered or not saved. Never quotes the story. */
   problem = $state<string>();
+
+  /** Stored records that cannot be read, and whether each is damaged for good. */
+  private unread = $state.raw<ReadonlyMap<string, boolean>>(new Map());
+  get unreadable(): Unreadable {
+    const damaged = [...this.unread.values()].filter(Boolean).length;
+    return { damaged, others: this.unread.size - damaged };
+  }
 
   /** Why nothing is read until somebody does something about it. */
   get waits(): string | undefined {
@@ -160,6 +168,7 @@ export class StoryMemory {
     this.core?.close();
     this.core = undefined;
     this.known = [];
+    this.unread = new Map();
     this.wanted = this.problem = this.stuck = undefined;
     this.reading = false;
     this.fresh = [];
@@ -207,23 +216,44 @@ export class StoryMemory {
       const item = await this.options.data.get(id);
       if (this.isClosed) return;
       if (item) this.put([item]);
-      else this.core?.takeOut([id]);
+      else {
+        this.core?.takeOut([id]);
+        this.unread = new Map([...this.unread].filter(([one]) => one !== id));
+      }
     }
     if (this.core) this.meaning?.learn(this.core.comparable());
     this.changed();
   }
 
   private put(items: readonly Item[]): void {
-    const records = items.flatMap((item) => {
-      // Nothing that was altered may reach an AI, not even what it last said.
-      if (item.state === "open") return [JSON.stringify(item.content)];
-      this.core?.takeOut([item.id]);
-      return [];
+    if (!this.core) return;
+    const unread = new Map(this.unread);
+    for (const { id } of items) unread.delete(id);
+    // Nothing that was altered may reach an AI, not even what it last said.
+    for (const { id, state } of takeIn(this.core, items)) unread.set(id, state === "damaged");
+    this.unread = unread;
+  }
+
+  /** Deletes the damaged records for good. What is only from a newer InnKeeper, or
+   * locked, can be read again one day and stays. */
+  async dropDamaged(): Promise<boolean> {
+    return this.inTurn(async () => {
+      const { data } = this.options;
+      const ids = [...this.unread].flatMap(([id, isDamaged]) => (isDamaged ? [id] : []));
+      let all = true;
+      try {
+        for (const id of ids) {
+          // It can have been stored anew by another device.
+          if ((await data.get(id))?.state === "damaged" && !this.isClosed) await data.remove(id);
+        }
+        this.problem = undefined;
+      } catch {
+        all = false;
+        if (!this.isClosed) this.problem = "Not everything could be deleted. Try again in a moment.";
+      }
+      if (!this.isClosed) await this.reload(ids);
+      return all && !this.isClosed;
     });
-    const unreadable = this.core?.put(records).length ?? 0;
-    if (unreadable > 0 || records.length < items.length) {
-      this.problem = "Some of what was remembered cannot be read. It was left as it is.";
-    }
   }
 
   /** The engine's memory, brought up to the story as it stands. */

@@ -24,7 +24,7 @@ function memory(story: Story, text: string, only?: string[], run = RUN): ShownMe
     run, written: null, kind: "event" as const, wording, messages: [story.saved!.newest!], stamps: [], claimed: [],
     edited: false, undone: false, adds: false, doubtful: false, withheld: false,
   };
-  return { id: crypto.randomUUID(), pinned: false, locked: false, condensed: false, side: false, untold: [], versions: [version], held: [] };
+  return { id: crypto.randomUUID(), pinned: false, locked: false, unreadable: false, condensed: false, side: false, untold: [], versions: [version], held: [] };
 }
 
 const says = (likely: number[], isMeasured = true) => (pairs: LorePair[]): Promise<Compared> =>

@@ -206,6 +206,21 @@ fn a_secret_neither_comes_in_nor_changes_what_does() {
 }
 
 #[test]
+fn notes_of_ones_own_are_neither_sent_nor_change_what_fits() {
+    let clean = story();
+    let mut noted = clean.clone();
+    for n in 21..=25 {
+        let piece = lore_of(&mut noted, n);
+        let note = "{{// NOTEMARK rows over the river after sunset}}";
+        piece.summary = format!("{}{note}", piece.summary.expose()).into();
+        let text = &mut piece.sections[0].text;
+        *text = format!("{}{note}", text.expose()).into();
+    }
+    assert!(ask_which_lore(&clean) == ask_which_lore(&noted));
+    assert_eq!(sent(&clean, WREN), sent(&noted, WREN));
+}
+
+#[test]
 fn what_one_did_not_hear_calls_nothing() {
     let mut story = story();
     story.branch[0].present = Present::Known(vec![id(SAM), id(WREN)]);

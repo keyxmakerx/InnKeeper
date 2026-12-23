@@ -230,7 +230,7 @@
 
 <style>
   .cover { width: min(820px, 100% - 44px); max-height: 46dvh; margin: 0 auto; overflow-y: auto; }
-  .steps { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; margin: 6px auto 0; padding: 0 6px; border-radius: 6px; background: var(--glass); font-size: 14px; }
+  .steps { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; margin: 6px auto 0; padding: 0 6px; border-radius: 22px; background: var(--glass); font-size: 14px; }
   .stack { display: grid; gap: 14px; margin-top: 18px; justify-items: start; }
   .gap { margin-top: 12px; }
   .picks { display: grid; gap: 8px; margin: 14px 0; }

@@ -99,6 +99,11 @@ def check(files):
     [[status, size, _, _]] = ask(say(voice="af_heart+bm_george"))
     expect("it mixes two voices", status == 200 and lasts(size) > 2)
 
+    # Our own regex.py takes words apart for misaki.
+    split = "from misaki.en import subtokenize as s; print(s(\"don't\"), s('iPhone14'), s('-3.5'))"
+    parts = docker("exec", "--workdir", "/app", box, PYTHON, "-c", split).stdout.strip()
+    expect("words come apart as they should", parts == """["don't"] ['i', 'Phone', '14'] ['-3.5']""", parts)
+
     for listeners in 1, 2, 4:
         answers = ask(*[say()] * listeners)
         slowest = max(seconds for _, _, seconds, _ in answers)

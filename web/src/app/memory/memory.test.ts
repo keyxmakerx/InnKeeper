@@ -10,6 +10,7 @@ import { AiError } from "../ai";
 import { changedHere } from "../chat/sources";
 import { playInn } from "../chat/testing";
 import { StoryMemory } from "./memory.svelte";
+import { memoriesOf } from "./stored";
 
 /** Stands in for the model that compares meanings: only the ring and thieves have
  * to do with each other. */
@@ -392,6 +393,114 @@ test("what does not open any more goes to no AI in any way", async () => {
   expect(marta).not.toContain(RING);
 });
 
+/** Osric is told of the ring, and then the user takes Marta off it. */
+async function takenOff() {
+  const evening = await secret();
+  const { memory, store, who } = evening;
+  const { id, versions } = facts(memory)[0]!;
+  const run = versions[0]!.run!;
+  const [marta, osric] = [who.Marta.character, who.Osric.character];
+  await memory.act({ type: "tell", memory: id, run, who: osric, knows: true });
+  await memory.act({ type: "set_knows", memory: id, run, who: marta, knows: false });
+  expect(await evening.told(who.Osric)).toContain(RING);
+  expect(await evening.told(who.Marta)).not.toContain(RING);
+  /** Another tab or device stores this in place of a record. */
+  const put = async (item: Stored) => {
+    store.items.set(item.id, item);
+    store.tell([item]);
+    await later(10);
+  };
+  const stored = (id: string) => {
+    const item = store.items.get(id)!;
+    if (item.state !== "open") throw new Error("does not open");
+    return item;
+  };
+  const damaged = ({ id, collection, parent }: Stored): Stored => ({ id, collection, parent, synced: true, state: "damaged" });
+  return { ...evening, ring: id, run, put, stored, damaged };
+}
+type Stored = NonNullable<ReturnType<Inn["store"]["items"]["get"]>>;
+
+test.each([
+  ["a word", (note: object) => ({ ...note, links: [{ memory: "a", other: "b", is: "a_later_word", by: "user", state: "waits" }] })],
+  ["a field", (note: object) => ({ ...note, from_later: 1 })],
+  ["damaged", undefined],
+])("a note that cannot be read hides its memory and is left alone: %s", async (_, change) => {
+  const evening = await takenOff();
+  const { memory, who, ring, run, put, stored, damaged } = evening;
+  const before = stored(ring);
+  await put(change ? { ...before, content: change(before.content as object) } : damaged(before));
+  const left = evening.store.items.get(ring);
+  const hidden = async (memory: StoryMemory) => {
+    expect(memory.unreadable.damaged + memory.unreadable.others).toBe(1);
+    expect(memory.shown().find(({ id }) => id === ring)).toMatchObject({ unreadable: true });
+    const marta = who.Marta.character;
+    await memory.act({ type: "pin", memory: ring, pinned: true });
+    await memory.act({ type: "set_knows", memory: ring, run, who: marta, knows: true });
+    expect(evening.store.items.get(ring)).toBe(left);
+  };
+  await hidden(memory);
+  expect(await evening.told(who.Marta)).not.toContain(RING);
+  expect(await evening.told(who.Osric)).not.toContain(RING);
+  expect(await evening.told("narrator")).toContain(RING);
+  // The same when the story is opened with it, and for a story that is not open.
+  const again = new StoryMemory(memory["options"]);
+  await again.open();
+  await hidden(again);
+  again.close();
+  const { data, story } = evening;
+  const held = await memoriesOf(data, story.saved!);
+  expect(held(story.branch, []).find(({ id }) => id === ring)).toMatchObject({
+    unreadable: true,
+    versions: [{ wording: { known_by: { only: [] } } }],
+  });
+
+  await put(before);
+  expect(await evening.told(who.Osric)).toContain(RING);
+  expect(await evening.told(who.Marta)).not.toContain(RING);
+});
+
+test("a round that cannot be read is read again, but not for whoever was taken off", async () => {
+  const evening = await takenOff();
+  const { memory, finds, who, run, put, stored, damaged } = evening;
+  await put(damaged(stored(run)));
+  expect(facts(memory)).toEqual([]);
+  finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  expect(facts(memory)).toHaveLength(1);
+  expect(await evening.told("narrator")).toContain(RING);
+  expect(await evening.told(who.Marta)).not.toContain(RING);
+});
+
+test("deleting what is damaged lets everybody be told new things again", async () => {
+  const evening = await takenOff();
+  const { memory, finds, store, who, ring, run, put, stored, damaged } = evening;
+  await put(damaged(stored(run)));
+  // From a newer InnKeeper, so it can be read one day.
+  const newer: Stored = { id: crypto.randomUUID(), collection: "memory", parent: evening.story.id, synced: true, state: "newer" };
+  finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  const learn = async (words: string, text: string) => {
+    await evening.say(`Marta, ${words}`);
+    const [one] = about(evening, words, text).memories;
+    finds.push({ scenes: [{ text: "They talked." }], memories: [{ ...one, title: words }] });
+    await memory.remember();
+  };
+  await learn("the blue kettle leaks", "The blue kettle leaks at the spout.");
+  expect(await evening.told(who.Marta)).not.toContain("leaks at the spout");
+  await put(newer);
+  expect(memory.unreadable).toEqual({ damaged: 1, others: 1 });
+  expect(await memory.dropDamaged()).toBe(true);
+  expect(memory.unreadable).toEqual({ damaged: 0, others: 1 });
+  expect(store.items.has(run)).toBe(false);
+  expect(store.items.has(ring) && store.items.has(newer.id)).toBe(true);
+  store.items.delete(newer.id);
+  store.tell([newer]);
+  await later(10);
+  expect(memory.unreadable).toEqual({ damaged: 0, others: 0 });
+  await learn("the green door sticks", "The green door sticks in the rain.");
+  expect(await evening.told(who.Marta)).toContain("sticks in the rain");
+});
+
 test("an old message is found by its meaning, but only for whoever heard it", async () => {
   PretendModel.all = [];
   const evening = await inn();
@@ -489,6 +598,31 @@ test("lore follows what memory writes down, and forgets it with the memory", asy
   expect(now()).toBe(was);
   expect(await told(who.Marta)).not.toContain("Since then");
   expect(story.own.map(({ state }) => state)).toEqual(["undone"]);
+});
+
+test("a memory whose note cannot be read leaves the lore until it can", async () => {
+  const { memory, story, data, store, now, text, was, who, told } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  expect(now()).toContain(text);
+  const { id } = facts(memory)[0]!;
+  await memory.act({ type: "pin", memory: id, pinned: true });
+  const before = store.items.get(id)!;
+  const put = async (item: Stored) => {
+    store.items.set(id, item);
+    store.tell([item]);
+    await later(10);
+  };
+  const own = story.own.map(({ id, state }) => [id, state]);
+  await put({ id, collection: "memory", parent: story.id, synced: true, state: "damaged" });
+  expect(now()).toBe(was);
+  expect(await told(who.Marta)).not.toContain("Since then");
+  expect(JSON.stringify((await changedHere(data, story.saved!, true))!.books)).not.toContain(text);
+  // Something else changes meanwhile, and nothing is written down for good.
+  await memory.act({ type: "write", kind: "item", wording: { title: "Tea", text: "It is cold.", about: [], pieces: [], keywords: [], known_by: "everyone" } });
+  expect(story.own.map(({ id, state }) => [id, state])).toEqual(own);
+  await put(before);
+  expect(now()).toContain(text);
 });
 
 test("a share and a page of a story that is not open leave the line out as well", async () => {

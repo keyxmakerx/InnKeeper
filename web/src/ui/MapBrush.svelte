@@ -377,8 +377,6 @@
   input {
     width: 52px;
     height: 40px;
-    padding: 0;
-    border: 0;
     background: none;
   }
   @media (max-width: 640px) {

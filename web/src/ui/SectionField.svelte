@@ -298,7 +298,7 @@
   }
   .title:focus-visible {
     border-color: var(--acc);
-    border-radius: 2px;
+    border-radius: var(--r-tag);
   }
   .adjust,
   .lock {
@@ -338,22 +338,27 @@
     width: 100%;
     max-height: 60vh;
     padding: 2px 6px 2px 13px;
+    --side: var(--edge);
     border: 0;
-    border-left: 2px solid var(--edge);
+    border-left: 2px solid var(--side);
+    border-image: linear-gradient(#0000, var(--side) 12% 88%, #0000) 1;
     background: none;
     line-height: 1.5;
     resize: none;
   }
   .text:not(:read-only):hover {
-    border-left-color: var(--ink);
+    --side: var(--ink);
   }
   .text:focus-visible {
-    border-left-color: var(--acc);
+    --side: var(--acc);
+    border-image: none;
+    border-radius: var(--r);
     outline-offset: 0;
     background: var(--field);
   }
   .locked .text {
     border-left-style: dashed;
+    border-image: none;
     color: var(--mut);
   }
   /* Where text boxes cannot grow by themselves, leave room and let them be pulled. */

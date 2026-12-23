@@ -4,7 +4,7 @@
 
 <!-- The licence asks that everyone who uses InnKeeper can get its source code. -->
 <p>
-  InnKeeper is free software.
+  InnKeeper is free software under the AGPL.
   <a href={source} target="_blank" rel="noopener noreferrer">Source code</a>
 </p>
 

@@ -146,18 +146,6 @@
   input[type="color"] {
     width: 44px;
     height: 36px;
-    padding: 0;
-    overflow: hidden;
-    border: 1.5px solid var(--edge);
-    border-radius: 10px;
-    background: none;
-    cursor: pointer;
-  }
-  input[type="color"]::-webkit-color-swatch-wrapper {
-    padding: 0;
-  }
-  input[type="color"]::-webkit-color-swatch {
-    border: 0;
   }
   .forms {
     display: grid;

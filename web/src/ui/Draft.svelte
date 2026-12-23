@@ -116,7 +116,7 @@
     border-image: var(--rule) 1;
   }
   .kept {
-    background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+    background: linear-gradient(100deg, color-mix(in srgb, var(--ok) 13%, var(--panel)), var(--panel) 90%);
   }
   .gone {
     padding-bottom: 6px;

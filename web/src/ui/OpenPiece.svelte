@@ -124,7 +124,7 @@
   }
   input:focus-visible {
     border-color: var(--acc);
-    border-radius: 2px;
+    border-radius: var(--r-tag);
   }
   .name {
     font: 700 31px/1.15 var(--head);

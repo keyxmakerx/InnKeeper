@@ -16,4 +16,8 @@ text: string, most_tokens: number,
 /**
  * Not sent.
  */
-piece: string, section: string, what: OwnKind, };
+piece: string, section: string, what: OwnKind, 
+/**
+ * [`print_of_text`] of the whole text, with the notes that `text` leaves out.
+ */
+of: string, };
