@@ -13,6 +13,9 @@ vi.mock("../characters/collection/files", async (original) => ({
 }));
 
 beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
   initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
 });
 
@@ -27,13 +30,12 @@ test("what happened without one's own is covered in the file too", async () => {
   await say("The key lies under the third step.", [Marta.character]);
   await say("Supper is ready.", [Marta.character, playing]);
 
-  const props = { data, story: story.id };
+  const props = { data, story: story.id, onclose: () => {} };
   const page = mount(SaveAsText, { target: document.body, props });
   const press = (name: string) => {
     const found = [...document.querySelectorAll("button")].find((one) => one.textContent?.includes(name));
     flushSync(() => found!.click());
   };
-  if (!document.body.textContent?.includes("Save the file")) press("Save as text");
   press("Save the file");
   await vi.waitFor(() => expect(saved.files).toHaveLength(1));
   const text = await saved.files[0]!.file.text();

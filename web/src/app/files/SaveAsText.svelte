@@ -4,8 +4,8 @@
   import type { SavedMessage } from "../../protocol/SavedMessage";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import Row from "../../ui/Row.svelte";
   import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { download, fileName } from "../characters/collection/files";
@@ -17,10 +17,10 @@
   type Props = {
     data: Pick<Data, "problem" | "get" | "list" | "sync" | "fetchPage">;
     story: string;
+    onclose: () => void;
   };
-  let { data, story }: Props = $props();
+  let { data, story, onclose }: Props = $props();
 
-  let open = $state(false);
   let format = $state<"txt" | "md">("txt");
   let outOfCharacter = $state(false);
   let hidden = $state(false);
@@ -79,7 +79,7 @@
   }
 </script>
 
-<Row icon="scroll" title="Save as text" line="The story to read anywhere" bind:open>
+<Dialog title="Save as text" bind:open={() => true, (open) => open || onclose()}>
   <div class="in">
     <Segments
       label="Kind of file"
@@ -91,22 +91,24 @@
     />
     <Switch look="box" label="With what was said out of character" bind:checked={outOfCharacter} />
     <Switch look="box" label="With messages hidden from the AI" bind:checked={hidden} />
-    <p>The file is not locked. Whoever gets it can read the story.</p>
+    <p>Any program can open the file. It is not locked, so whoever gets it can read the story.</p>
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     {#if missing}
       <Notice look="warning">
         The file is saved, but older messages could not be opened, so it begins later than the story.
       </Notice>
     {/if}
-    <div><Button {busy} onclick={save}>Save the file</Button></div>
   </div>
-</Row>
+  {#snippet actions()}
+    <Button onclick={onclose}>Back</Button>
+    <Button look="main" {busy} onclick={save}>Save the file</Button>
+  {/snippet}
+</Dialog>
 
 <style>
   .in {
     display: grid;
     gap: 14px;
-    padding: 6px 4px 18px;
   }
   p {
     margin: 0;

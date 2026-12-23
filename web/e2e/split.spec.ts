@@ -210,6 +210,16 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   // Both play, and neither counts as one of the cast.
   await page.goto("/#/");
   await expect(page.getByRole("link", { name: /Snowed In.*cast of 3/ })).toBeVisible();
+  await button(page, "Change Snowed In at the Lantern").click();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/change-story.png` });
+  await button(page, "Save as text").click();
+  const text = page.getByRole("dialog", { name: "Save as text" });
+  await expect(text.getByRole("button", { name: "Save the file" })).toBeInViewport();
+  await expect(button(page, "Save")).toHaveCount(0);
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/save-as-text.png` });
+  await text.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("dialog", { name: "Change this story" })).toBeVisible();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {
