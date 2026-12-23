@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountName from "../ui/AccountName.svelte";
   import Button from "../ui/Button.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Notice from "../ui/Notice.svelte";
@@ -69,9 +70,11 @@
       <p>This change needs your password and a new code.</p>
     {/if}
     {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
+    {#if desk.place.at === "desk"}<AccountName email={desk.place.account.email} />{/if}
     <TextField
       label="Password"
       type="password"
+      name="password"
       autocomplete="current-password"
       required
       bind:value={password}

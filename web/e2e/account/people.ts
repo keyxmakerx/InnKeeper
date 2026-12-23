@@ -102,6 +102,47 @@ export async function pretendDevice(page: Page, { opens = true } = {}) {
   return { throwAway: () => browser.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId }) };
 }
 
+/**
+ * Passkeys come from a password manager in the browser, not from the browser. Like
+ * 1Password's, its answers are objects on which the browser's own `toJSON` fails.
+ */
+export const pretendManager = (page: Page) =>
+  page.addInitScript(() => {
+    const { credentials } = navigator;
+    const get = credentials.get.bind(credentials);
+    const create = credentials.create.bind(credentials);
+    const copied = (from: Credential | null) => {
+      const passkey = from as PublicKeyCredential;
+      const answer = passkey.response as AuthenticatorAttestationResponse &
+        AuthenticatorAssertionResponse;
+      const response = answer.attestationObject
+        ? {
+            clientDataJSON: answer.clientDataJSON,
+            attestationObject: answer.attestationObject,
+            getAuthenticatorData: () => answer.getAuthenticatorData(),
+            getTransports: () => ["internal", "hybrid"],
+          }
+        : {
+            clientDataJSON: answer.clientDataJSON,
+            authenticatorData: answer.authenticatorData,
+            signature: answer.signature,
+            userHandle: answer.userHandle,
+          };
+      const own = {
+        id: passkey.id,
+        rawId: passkey.rawId,
+        type: passkey.type,
+        authenticatorAttachment: "platform",
+        response,
+        getClientExtensionResults: () => passkey.getClientExtensionResults(),
+      };
+      const fields = Object.getOwnPropertyDescriptors(own);
+      return Object.create(PublicKeyCredential.prototype, fields) as PublicKeyCredential;
+    };
+    credentials.get = async (options) => copied(await get(options));
+    credentials.create = async (options) => copied(await create(options));
+  });
+
 export async function openSecurity(page: Page) {
   await settings(page).click();
   // A notice above the page can have the same link.

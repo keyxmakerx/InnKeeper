@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ServiceInfo } from "../src/protocol/ServiceInfo";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
+import { pretendManager } from "./account/people";
 import { sealShare, shareFinder } from "../src/app/vault/share";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -205,43 +206,46 @@ async function pretendDevice(page: Page) {
     browser.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: verified });
 }
 
-test("an admin adds a passkey, signs in and confirms with it, and removes it", async ({ page }) => {
-  await setUp(page);
-  const setVerified = await pretendDevice(page);
-  await page.getByRole("link", { name: "Admins" }).click();
-  await page.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(page.getByText("Passkey added.")).toBeVisible();
-  const list = page.getByRole("list", { name: "Your passkeys" });
-  await expect(list.getByText("Not used yet")).toBeVisible();
-  await page.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(page.getByText("This device already has a passkey for you.")).toBeVisible();
+for (const from of ["the browser", "a manager"]) {
+  test(`an admin adds a passkey, signs in and confirms with it, and removes it: ${from}`, async ({ page }) => {
+    if (from === "a manager") await pretendManager(page);
+    await setUp(page);
+    const setVerified = await pretendDevice(page);
+    await page.getByRole("link", { name: "Admins" }).click();
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await expect(page.getByText("Passkey added.")).toBeVisible();
+    const list = page.getByRole("list", { name: "Your passkeys" });
+    await expect(list.getByText("Not used yet")).toBeVisible();
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await expect(page.getByText("This device already has a passkey for you.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out" }).click();
-  // Without the finger, face or PIN it does nothing.
-  await setVerified(false);
-  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page.getByText("No passkey was used.")).toBeVisible();
-  await setVerified(true);
-  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(heading(page, "Admins")).toBeVisible();
-  await expect(list.getByText("Last used")).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    // Without the finger, face or PIN it does nothing.
+    await setVerified(false);
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(page.getByText("No passkey was used.")).toBeVisible();
+    await setVerified(true);
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(heading(page, "Admins")).toBeVisible();
+    await expect(list.getByText("Last used")).toBeVisible();
 
-  let asked = false;
-  await page.route("**/admin/api/auth/passkeys/remove", (route) => {
-    if (asked) return route.continue();
-    asked = true;
-    return route.fulfill({ status: 403, json: { code: "confirm_needed" } });
+    let asked = false;
+    await page.route("**/admin/api/auth/passkeys/remove", (route) => {
+      if (asked) return route.continue();
+      asked = true;
+      return route.fulfill({ status: 403, json: { code: "confirm_needed" } });
+    });
+    await list.getByRole("button").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    const dialog = page.getByRole("dialog", { name: "Is it you?" });
+    await dialog.getByRole("button", { name: "Use a passkey" }).click();
+    await expect(page.getByText("Passkey removed.")).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(page.getByText("This passkey does not open these pages.")).toBeVisible();
   });
-  await list.getByRole("button").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
-  const dialog = page.getByRole("dialog", { name: "Is it you?" });
-  await dialog.getByRole("button", { name: "Use a passkey" }).click();
-  await expect(page.getByText("Passkey removed.")).toBeVisible();
-  await expect(list).toHaveCount(0);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page.getByText("This passkey does not open these pages.")).toBeVisible();
-});
+}
 
 /** A program on this computer that lists two models and wants a key. */
 async function pretendService() {

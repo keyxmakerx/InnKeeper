@@ -166,6 +166,7 @@
           hint={keeps
             ? "One is stored. Leave this empty to keep it."
             : "Many providers want an app password here. It is stored encrypted and never shown again."}
+          notLogin
           autocomplete="new-password"
           required={!keeps}
           bind:value={password}

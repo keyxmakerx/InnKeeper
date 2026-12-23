@@ -75,10 +75,11 @@
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     {#if account.password}
       <!-- Shown so that a password manager offers the right password. -->
-      <TextField label="Email" type="email" autocomplete="username" readonly value={account.email} />
+      <TextField label="Email" type="email" name="email" autocomplete="username" readonly value={account.email} />
       <TextField
         label="Password"
         type="password"
+        name="password"
         autocomplete="current-password"
         required
         bind:value={password}

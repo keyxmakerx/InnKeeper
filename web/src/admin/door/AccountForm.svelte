@@ -58,10 +58,11 @@
       read anyone's stories, and it does not play. To play, send yourself an invite afterwards.
     </p>
     <form onsubmit={on}>
-      <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
+      <TextField label="Email" type="email" name="email" autocomplete="username" required bind:value={email} />
       <TextField
         label="Password"
         type="password"
+        name="new-password"
         autocomplete="new-password"
         hint="At least 14 characters. Four or five unrelated words work well."
         minlength={14}
