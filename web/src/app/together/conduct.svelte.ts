@@ -1,3 +1,4 @@
+import { addEvents, eventsOf } from "../chat/happens";
 import { nudges } from "../chat/nudges";
 import type { Playing } from "../chat/playing.svelte";
 import { isPerson, speakerId } from "../chat/story.svelte";
@@ -19,6 +20,8 @@ export class Conductor {
   private wentOn = $state.raw<string>();
   /** Goes up when the book changes, which nothing watches by itself. */
   private count = $state(0);
+  /** What somebody else's message sets off is being saved with it. */
+  private following = $state(false);
   private readonly stop: (() => void)[];
 
   constructor(
@@ -28,7 +31,10 @@ export class Conductor {
     const { store, table } = room;
     this.stop = [
       store.onchange(() => void this.count++),
-      table.onwish((wish, persona) => this.hear(wish, persona)),
+      table.onwish(async (given, persona) => {
+        const wish = await this.inOwnIds(given);
+        if (wish) this.hear(wish, persona);
+      }),
     ];
 
     $effect(() => {
@@ -39,6 +45,10 @@ export class Conductor {
     $effect(() => {
       // Somebody cuts in on characters who talk among themselves.
       if (!table.quiet && playing.stretch && (playing.stretch.talk ?? 1) > 1) void playing.stop();
+    });
+    $effect(() => {
+      void this.count;
+      if (!this.following && playing.story.branch.length > 0) void this.follow();
     });
     $effect(() => {
       if (this.isDue) this.answer();
@@ -54,6 +64,28 @@ export class Conductor {
   get waits(): boolean {
     const { table } = this.room;
     return !table.quiet || this.first.length > 0 || !table.plays;
+  }
+
+  /** What came in from the others, in the order of the story: which events begin or end
+   * with it. Nobody answers before that, or the reply would not know of them. */
+  private async follow(): Promise<void> {
+    const { store } = this.room;
+    const { story } = this.playing;
+    const [next] = store.arrived;
+    if (next === undefined) return;
+    const message = story.find(next);
+    if (!message) {
+      if (await store.forget(next)) this.count++;
+      return;
+    }
+    this.following = true;
+    try {
+      const before = story.moment(message.after);
+      if (before) await addEvents(this.playing, message, eventsOf(before, message));
+    } finally {
+      store.followed();
+      this.following = false;
+    }
   }
 
   private get newest() {
@@ -86,11 +118,13 @@ export class Conductor {
 
   /** Whether somebody else has written and it is time to answer. */
   private get isDue(): boolean {
-    const { playing } = this;
+    void this.count;
+    const { playing, room } = this;
     const last = playing.story.branch.findLast(({ hidden }) => !hidden);
     // What a player asks out of character waits for the host's tap.
     if (!last || last.id === this.done || last.out_of_character || !isPerson(last.from)) return false;
     if (last.from.persona === playing.story.saved?.playing) return false;
+    if (this.following || room.store.arrived.length > 0) return false;
     return !this.waits && !playing.stretch && !playing.asking && !playing.modelless && !playing.failure && !playing.paused;
   }
 
@@ -101,6 +135,13 @@ export class Conductor {
     const by = room.table.people.find(({ persona }) => isPerson(last.from) && persona === last.from.persona);
     if (by && !room.table.mayStart(by.player)) return;
     playing.answer();
+  }
+
+  /** They name a character as the shared story does. */
+  private async inOwnIds(wish: Wish): Promise<Wish | undefined> {
+    if (typeof wish !== "object" || !("reply" in wish) || wish.reply === null || typeof wish.reply !== "object") return wish;
+    const character = await this.room.store.castOf(wish.reply.character);
+    return character === undefined ? undefined : { reply: { character } };
   }
 
   private hear(wish: Wish, _persona: string): void {
