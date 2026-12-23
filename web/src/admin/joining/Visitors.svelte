@@ -55,7 +55,7 @@
   <Switch
     look="box"
     label="They may publish in the library"
-    hint="Off, they can only read what others publish."
+    hint="Off, they can only read what others publish. On, each can also fill up to 512 MB there, beside the space below."
     bind:checked={publish}
   />
   <div class="pair">
