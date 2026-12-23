@@ -214,11 +214,11 @@ export class StoryLedger {
    * replaced, or a name that somebody only has since. */
   tell(voice: Audience, tokens: number, moment: Told & Pick<Moment, "roleplay">): string[] {
     const { roleplay, whole } = moment;
+    const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
     const core = this.current(moment);
     if (!core) return [];
-    const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
-    core.setMap(this.map(moment));
     const gone = leftOut(roleplay, [...whole], voice);
+    core.setMap(this.map(moment));
     return core.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens);
   }
 

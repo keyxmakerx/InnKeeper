@@ -781,11 +781,14 @@ stop.
   takes longer than answering. It does not write memories unless the user picks
   it for that.
 
-**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` is
-`compose.yaml` with a second container, for those who want it. It is a file of its
-own, to be put in the place of the other, because its network needs Docker 28. It runs one small model on the server's
-own processor or graphics chip, and shows up as a service that the admin can
-offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
+**Shipped with InnKeeper, switched on by the admin.** It is a container of its own in
+`compose.yaml`, behind a profile like the other helpers, so one setting switches it
+on. Docker keeps InnKeeper on the helpers' networks also while they are off: each on
+one of its own, without a way out and without an address on the machine. That needs
+Docker 28, and `INNKEEPER_HELPER_GATEWAY` gives it up for an older one.
+
+It runs one small model on the server's own processor or graphics chip, and shows up
+as a service that the admin can offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
 lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up
 scenes, against 56 for picking whoever was named last. The admin's page names its
 licence and does not call it open source. If the licence is a problem,
