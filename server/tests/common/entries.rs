@@ -25,7 +25,7 @@ const SHAPES: [&str; 14] = [
     // From before anybody can use the server: its settings and its files.
     "stopped error=<text>",
     "listening address=<address>",
-    // The one secret that may be logged.
+    // The two secrets that may be logged.
     "this server is new. Open its address in a browser and enter this setup code: <setup code>",
     "works once, for a day: <link>",
 ];
