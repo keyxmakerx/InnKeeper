@@ -1111,6 +1111,10 @@ original and every other story as they were.
   to be the same are one for them, and out of sight if either of them is.
 - **Deleting an original** gives every story that uses it a copy first, with its
   picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits and secret wishes of a persona** stand only on the original, so they are
+  the same in every story and a change to them is no change of the original. A
+  version is saved without any. Only the copy of a persona that is deleted keeps
+  the limits, because they are there for the player's sake, and never the wishes.
 - **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
   person wrote and never one that holds at some end of the story.
 
