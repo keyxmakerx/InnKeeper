@@ -121,7 +121,7 @@ test("a reply that goes elsewhere says so, and somebody who sets out is gone", a
   await expect(newest(page)).toContainText("Marta looks up.");
   await write(page, "Up we go.");
   await expect(page.getByText(/^You are at Greywether Pass now, with/)).toBeVisible();
-  await button(page, "Leave somebody behind").click();
+  await button(page, "Stay here").click();
   const who = page.getByRole("dialog", { name: "Who stays behind?" });
   // Whoever spoke there is not in the list, and Osric is needed below.
   await who.getByRole("switch", { name: /Marta|Pim/ }).first().check();

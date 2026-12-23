@@ -96,13 +96,13 @@ test("they wait while somebody writes, and what is asked out of character waits 
 
 test("a wish presses the host's own buttons, and does nothing while they pause", async () => {
   const { inn, toms, says, pause, playing } = await sit(["“Yes?” [Next: Sam]"]);
-  playing.paused = true;
+  playing.hold();
   await says("Marta?");
   await toms.wish({ reply: inn.who.Marta });
   await pause();
   expect(inn.asked).toHaveLength(0);
   expect(playing.chosen).toBeUndefined();
-  playing.paused = false;
+  playing.hold();
   flushSync();
   await vi.waitFor(() => expect(inn.asked).toHaveLength(1), { timeout: 4000 });
   await pause();

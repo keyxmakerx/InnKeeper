@@ -11,6 +11,7 @@
   import { download, fileName } from "../characters/collection/files";
   import { isCovered } from "../chat/groups";
   import { Tree } from "../chat/tree";
+  import { uncovered } from "../chat/uncovered.svelte";
   import type { Data } from "../data";
 
   type Props = {
@@ -60,7 +61,7 @@
     try {
       const { roleplay, messages, whole } = await readWhole();
       // What is covered on the screen is not in the file either.
-      const covered = messages.filter(isCovered(roleplay)).map(({ id }) => id);
+      const covered = uncovered.always ? [] : messages.filter(isCovered(roleplay)).map(({ id }) => id);
       const text = storyAsText(roleplay, messages, covered, {
         markdown: format === "md",
         out_of_character: outOfCharacter,

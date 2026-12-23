@@ -68,7 +68,7 @@ export function pretendData() {
 }
 
 /** What the pretend AI does with one request. */
-export type Answer = string | Error | "never" | { begins: string } | ((asked: string) => string);
+export type Answer = string | Error | "never" | { begins: string } | ((asked: string) => string) | { waits: Promise<string> };
 
 type Cast = Record<"Marta" | "Osric" | "Pim", { character: string }>;
 
@@ -140,7 +140,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     const isQuestion = chat.params?.max_tokens === MOST_PICKED;
     (isQuestion ? questions : asked).push(text);
     if (!isQuestion) params.push(chat.params ?? {});
-    const answer = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
+    const given = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
+    const answer = typeof given === "object" && "waits" in given ? await given.waits : given;
     const begins = typeof answer === "object" && "begins" in answer;
     if (begins) yield { type: "delta", text: answer.begins } as ReplyEvent;
     if (begins || answer === "never") {

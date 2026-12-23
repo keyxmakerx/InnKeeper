@@ -143,9 +143,9 @@ export class Suggesting {
   private async ask(model: Choice, draft: string, signal: AbortSignal): Promise<string> {
     const { playing, tuningOf } = this.options;
     const { story, ledger, memory } = playing;
-    const found = story.moment(story.branch.at(-1)?.id ?? null);
-    if (!found) return "";
-    const moment = { ...found, met: playing.met };
+    // Whoever the user plays may be somewhere else than others in the story.
+    const moment = playing.momentHere;
+    if (!moment) return "";
     const speaker = { character: moment.roleplay.playing };
     const own = tuningOf(model.ref);
     const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);

@@ -12,6 +12,7 @@
   import type { Playing } from "./playing.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
+  import { uncovered } from "./uncovered.svelte";
 
   type Props = {
     playing: Playing;
@@ -76,6 +77,19 @@
   bind:checked={() => saved.stamps === "shown",
   (shown) =>
     void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
+/>
+{#if saved.map.on || saved.elsewhere.length > 0}
+  <Switch
+    label="The group may split up"
+    hint="Your AI then plays one place after the other. That costs more and takes longer."
+    bind:checked={() => saved.may_split,
+    (may_split) => void story.trySave([], (now) => ({ ...now, may_split }))}
+  />
+{/if}
+<Switch
+  label="Always show what happens elsewhere"
+  hint="Only for you, on this device and in every story. {story.persona?.name ?? 'Whoever you play'} still doesn’t know it."
+  bind:checked={uncovered.always}
 />
 <Events {playing} />
 <DirectorSettings {playing} {deciders} {writers} />

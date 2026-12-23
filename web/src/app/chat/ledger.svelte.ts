@@ -392,6 +392,9 @@ export class StoryLedger {
   private tellNews(noted: readonly Noted[]): void {
     const { story } = this.options;
     const changes = noted.flatMap(({ message, notes }) => {
+      // What happened without whom the user plays is covered, and news would tell it.
+      const present = story.find(message)?.present ?? "unknown";
+      if (present !== "unknown" && !present.known.includes(story.saved?.playing ?? "")) return [];
       const before = new Set(story.find(message)?.ledger.changes.map((one) => JSON.stringify(one)));
       return notes.changes.filter((one) => !one.by_hand && !before.has(JSON.stringify(one)));
     });
