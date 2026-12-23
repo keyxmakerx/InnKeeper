@@ -1,3 +1,4 @@
+import { asGroup, groupsAt, stampOf } from "../../engine";
 import {
   emptyMessage,
   openMessage,
@@ -19,6 +20,7 @@ import type { Holding } from "../../engine/types/Holding";
 import type { MapName } from "../../engine/types/MapName";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
+import type { ShortHere } from "../../engine/types/ShortHere";
 import type { Same } from "../../engine/types/Same";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { StoryBook } from "../../engine/types/StoryBook";
@@ -36,6 +38,7 @@ import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
+import { groupThatHeard, isCovered, peopleIn } from "./groups";
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
@@ -86,6 +89,13 @@ function queuesOf(data: Data): Map<string, Promise<unknown>> {
   changes.set(data, known);
   return known;
 }
+/** Changes a stored story once every change before this one is done. */
+export function inTurnFor<T>(data: Data, story: string, task: () => Promise<T>): Promise<T> {
+  const queues = queuesOf(data);
+  const result = (queues.get(story) ?? Promise.resolve()).then(task);
+  queues.set(story, result.catch(() => undefined));
+  return result;
+}
 /** For a store that stands before these data: whatever opens a story by either waits
  * for the other. */
 export function takeTurnsWith(store: Data, data: Data): void {
@@ -118,6 +128,8 @@ export class Story {
   same = $state.raw<readonly Same[]>([]);
   /** Which of the story's own versions each piece comes from. */
   holding = $state.raw<readonly Holding[]>([]);
+  /** What an AI is sent in place of a long text. */
+  short = $state.raw<readonly ShortHere[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
   /** Whether one of the user's own personas is among those, so that no AI can be told
@@ -275,7 +287,7 @@ export class Story {
     this.pieces = new Map();
     this.books = [];
     this.roleplay = undefined;
-    this.same = this.holding = [];
+    this.same = this.holding = this.short = [];
     this.damaged = [];
     this.limitsUnknown = false;
     this.unknown = this.unplaced = [];
@@ -365,7 +377,7 @@ export class Story {
     const missing = newest !== null && !tree.get(newest);
     if (missing) newest = tree.latest();
     const { messages, whole } = tree.branch(newest);
-    const { roleplay, pieces, books, same, holding } = storyHere(this.saved, messages, this.sources);
+    const { roleplay, pieces, books, same, holding, short } = storyHere(this.saved, messages, this.sources);
     this.branch = messages;
     this.whole = whole && !missing;
     const { shut } = this;
@@ -376,16 +388,14 @@ export class Story {
     this.books = books;
     this.same = same;
     this.holding = holding;
+    this.short = short;
   }
 
   // Saving
 
   /** One change after another, so that none is made from old content. */
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
-    const queues = queuesOf(this.data);
-    const result = (queues.get(this.id) ?? Promise.resolve()).then(task);
-    queues.set(this.id, result.catch(() => undefined));
-    return result;
+    return inTurnFor(this.data, this.id, task);
   }
 
   /**
@@ -646,15 +656,26 @@ export class Story {
 
   /** Who is on stage beside whoever the user plays, in the order of the cast. */
   get stage(): string[] {
-    return (this.roleplay?.cast ?? [])
-      .filter(({ piece, place }) => place === "stage" && piece !== this.saved?.playing)
-      .map(({ piece }) => piece);
+    return this.roleplay ? peopleIn(this.roleplay, null).slice(1) : [];
   }
 
   /** Who hears what is said now. */
   get present(): Present {
-    return { known: [this.saved!.playing, ...this.stage] };
+    return this.presentIn(null);
   }
+
+  /** Who hears what is said now in a group. Null is the one on stage. */
+  presentIn(group: string | null): Present {
+    return { known: peopleIn(this.saved!, group) };
+  }
+
+  /** The branch as those on stage have heard it. What only another group has heard
+   * keeps its place and is empty. Without other groups it is the branch itself. */
+  readonly heardHere: readonly SavedMessage[] = $derived.by(() => {
+    const { saved, branch } = this;
+    if (!saved?.elsewhere.length) return branch;
+    return asGroup(saved, branch, null)?.branch ?? [];
+  });
 
   get persona(): Piece | undefined {
     return this.saved && this.pieces.get(this.saved.playing);
@@ -667,7 +688,29 @@ export class Story {
 
   /** The time and place that hold now. */
   get stamp(): Stamp | undefined {
-    return this.branch.findLast(({ stamp }) => stamp)?.stamp?.stamp;
+    const { saved } = this;
+    if (!saved) return undefined;
+    if (saved.elsewhere.length) return this.stampAmong(this.heardHere, this.branch, null);
+    return this.branch.findLast(isStampHere(saved))?.stamp?.stamp;
+  }
+
+  /** The time and place that hold in a group after the message `newest`. */
+  stampIn(group: string | null, newest = this.branch.at(-1)?.id ?? null): Stamp | undefined {
+    const moment = this.moment(newest, undefined, group);
+    return moment && this.stampAmong(moment.branch, moment.whole, group);
+  }
+
+  /** Of what a group heard. A persona who has just come in has heard nothing yet, and
+   * is where those are who are with them. */
+  private stampAmong(
+    heard: readonly SavedMessage[],
+    whole: readonly SavedMessage[],
+    group: string | null,
+  ): Stamp | undefined {
+    const here = this.saved ? peopleIn(this.saved, group) : [];
+    const byOthers = () =>
+      whole.filter(({ present }) => present !== "unknown" && present.known.some((one) => here.includes(one)));
+    return stampOf([...heard]) ?? stampOf(byOthers()) ?? undefined;
   }
 
   /** Brings someone into the scene. They know nothing of what was said before. */
@@ -697,12 +740,6 @@ export class Story {
     if (last) await this.goTo(this.tree.end(last.id));
   }
 
-  /** Who was there when this message was written. Undefined if nobody knows. */
-  presentAt(newest: string | null): Present | undefined {
-    const { messages } = this.tree.branch(newest);
-    return messages.findLast((message) => !isDeleted(message))?.present;
-  }
-
   /** Makes `newest` the last message, with whoever was there on stage. What
    * came after it stays. */
   async goTo(newest: string): Promise<boolean> {
@@ -710,8 +747,8 @@ export class Story {
     const target = this.tree.get(newest);
     // Between versions of the last message nobody comes or goes.
     const beside = target !== undefined && target.after === ahead;
-    const present = beside ? undefined : this.presentAt(newest);
-    return this.trySave([], (now) => ({ ...onStage(now, present), newest }));
+    const { messages } = this.tree.branch(newest);
+    return this.trySave([], (now) => ({ ...(beside ? now : asOf(now, messages)), newest }));
   }
 
   versions(message: Pick<SavedMessage, "after">): readonly SavedMessage[] {
@@ -723,8 +760,13 @@ export class Story {
   /** The user's own correction, which no AI changes. It holds from the newest
    * message on. */
   async correctStamp(stamp: Stamp): Promise<void> {
-    const last = this.branch.findLast((message) => !message.out_of_character);
+    const last = this.heardHere.findLast((one) => !one.out_of_character && !this.isUnheard(one));
     if (last) await this.alter(last.id, (now) => ({ ...now, stamp: { stamp, by_hand: true } }));
+  }
+
+  /** Whether a message of `heardHere` is one that only another group has heard. */
+  isUnheard(message: SavedMessage): boolean {
+    return isDeleted(message) && !isDeleted(this.tree.get(message.id) ?? message);
   }
 
   // Changing the past
@@ -921,15 +963,45 @@ export class Story {
     }));
   }
 
-  /** Everything the engine needs, as of the message `newest`, with those on
-   * stage who were `present`, or who are there now. */
-  moment(newest: string | null, present?: Present): Moment | undefined {
-    const { saved } = this;
-    if (!saved) return undefined;
+  /**
+   * Everything the engine needs, as of the message `newest`. `then` gives how the
+   * people stood, if that was not as they do now. With a `group` it is what that
+   * one knows, and undefined if there is no such group. Null is the one on stage.
+   */
+  moment(
+    newest: string | null,
+    then?: SavedRoleplay,
+    group: string | null = null,
+  ): Moment | undefined {
+    const now = then ?? this.saved;
+    if (!now) return undefined;
     const { messages } = this.tree.branch(newest);
-    const { roleplay, pieces, books, same, short } = storyHere(onStage(saved, present), messages, this.sources);
-    const branch = this.asHere(messages, same);
-    return { roleplay, branch, whole: branch, pieces, books, same, short };
+    const { roleplay, pieces, books, same, short } = storyHere(now, messages, this.sources);
+    const whole = this.asHere(messages, same);
+    const shared = { whole, group, pieces, books, same, short };
+    if (group === null && roleplay.elsewhere.length === 0) {
+      return { roleplay, branch: stampedHere(roleplay, whole), ...shared };
+    }
+    const view = asGroup(roleplay, whole, group);
+    return view ? { ...view, ...shared } : undefined;
+  }
+
+  /** The roleplay as people stood when this message was written, for another
+   * version of it. */
+  before(message: SavedMessage): (now: SavedRoleplay) => SavedRoleplay {
+    const { messages } = this.tree.branch(message.after);
+    return (now) => asOf(now, [...messages, message]);
+  }
+
+  /** The moment as it is now for those on stage. */
+  get momentNow(): Moment | undefined {
+    return this.moment(this.branch.at(-1)?.id ?? null);
+  }
+
+  /** The moment of a message that is there, as those who heard it know it. */
+  momentOf(message: SavedMessage): Moment | undefined {
+    const then = this.saved && this.before(message)(this.saved);
+    return then && this.moment(message.id, then, groupThatHeard(then, message));
   }
 
   /** Makes `newest` the last message on screen. What came after it is kept as
@@ -968,6 +1040,30 @@ export function onStage(saved: SavedRoleplay, present: Present | undefined): Sav
     return one.place === "stage" ? { ...one, place: "away" } : one;
   });
   return { ...saved, cast };
+}
+
+/** The roleplay with everybody where they were after the last of these messages. */
+function asOf(now: SavedRoleplay, messages: SavedMessage[]): SavedRoleplay {
+  // Only a persona can be somewhere else than the others.
+  if (now.may_split && now.personas.length > 1) return groupsAt(now, messages);
+  return onStage(now, messages.findLast((message) => !isDeleted(message))?.present);
+}
+
+/** Whether it says where those are whom the user plays. A message can have gone
+ * somewhere without them. */
+function isStampHere(saved: SavedRoleplay): (message: SavedMessage) => boolean {
+  const covered = isCovered(saved);
+  return (message) => message.stamp !== null && !covered(message);
+}
+
+/** The branch without where others have gone since. An AI would think that this is
+ * where the story is now. */
+function stampedHere(saved: SavedRoleplay, branch: SavedMessage[]): SavedMessage[] {
+  const at = branch.findLastIndex(isStampHere(saved));
+  const isPast = (message: SavedMessage, index: number) => index <= at || message.stamp === null;
+  return branch.every(isPast)
+    ? branch
+    : branch.map((message, index) => (isPast(message, index) ? message : { ...message, stamp: null }));
 }
 
 /** A message with other words. The mark was for the old ones. */

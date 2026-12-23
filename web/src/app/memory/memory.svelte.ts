@@ -24,6 +24,7 @@ import {
   type Compare,
   type Compared,
   keepLoreInStep,
+  mayCompare,
   type NotShorter,
   shortenOne,
   standing,
@@ -469,7 +470,7 @@ export class StoryMemory {
     const { story } = this.options;
     if (story.saved?.tidying === "off" || story.unsure || !(await this.isWhole())) return;
     await keepLoreInStep(story, this.shown());
-    while (this.fresh.length > 0) {
+    while (this.fresh.length > 0 && mayCompare(story)) {
       if (this.isClosed || this.options.busy?.()) return;
       const run = this.fresh.shift()!;
       await bringLoreUpToDate(story, run, () => this.shown(), (...asked) => this.stillRight(...asked));

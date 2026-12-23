@@ -119,22 +119,26 @@ test("whoever was not there is never told what was remembered", async () => {
   expect(await evening.told(evening.who.Osric)).toContain(RING);
 });
 
+/** Lena, whom somebody else plays, is with `one` at another place. The others go on. */
+function withLena(all: SavedRoleplay, one: string, at: string): SavedRoleplay {
+  const lena = crypto.randomUUID();
+  const { cast, personas } = all;
+  return splitGroup(
+    {
+      ...all,
+      personas: [...personas, { id: lena, kind: "player" }],
+      cast: [...cast, { ...cast.find(({ piece }) => piece === one)!, piece: lena }],
+    },
+    [lena, one],
+    at,
+  );
+}
+
 test("while the group is at two places, neither is told what the other did", async () => {
   const evening = await secret();
   const { story, playing } = evening;
-  const lena = crypto.randomUUID();
   const inn = crypto.randomUUID();
-  // Lena is with Osric at the inn, and Sam and Marta go on without them.
-  const osric = evening.who.Osric.character;
-  const all: SavedRoleplay = {
-    ...story.saved!,
-    personas: [...story.saved!.personas, { id: lena, kind: "player" }],
-    cast: [
-      ...story.saved!.cast,
-      { ...story.saved!.cast.find(({ piece }) => piece === osric)!, piece: lena },
-    ],
-  };
-  const apart = splitGroup(all, [lena, osric], inn);
+  const apart = withLena(story.saved!, evening.who.Osric.character, inn);
   expect(apart.elsewhere).toHaveLength(1);
   const whole = [...story.branch];
   const told = (group: string | null) => {
@@ -528,6 +532,34 @@ test("nothing is asked for lore if that is switched off or the story is unsure",
   await memory.remember();
   expect(directing).toHaveLength(0);
   expect(asked.length).toBe(before);
+});
+
+test("while the group is at two places nothing is asked about lore, and what stands stays", async () => {
+  const { memory, story, directing, change, now, text, who } = await overtaken("d1-2B-Q4_0.gguf");
+  await change((all) => withLena(all, who.Osric.character, crypto.randomUUID()));
+  expect(story.saved!.elsewhere).toHaveLength(1);
+  await memory.remember();
+  expect(facts(memory)).toHaveLength(1);
+  expect(directing).toHaveLength(0);
+  const met = ({ cast, ...all }: SavedRoleplay): SavedRoleplay => ({
+    ...all,
+    elsewhere: [],
+    cast: cast.map((one) => ({ ...one, place: "stage" })),
+  });
+  await change(met);
+  await memory.remember();
+  expect(directing).toHaveLength(1);
+  const [{ change: made }] = story.own as [(typeof story.own)[number]];
+  await memory.acceptLore(made);
+  expect(now()).toContain(text);
+  // What it came from is out of sight for one of the groups, but it has not gone away.
+  const lena = story.saved!.personas.at(-1)!.id;
+  await change((all) => splitGroup(all, [lena, who.Osric.character], crypto.randomUUID()));
+  expect(story.saved!.elsewhere).toHaveLength(1);
+  await memory.remember();
+  expect(memory.wouldLearn(made)).toEqual([]);
+  expect(story.own.map(({ state }) => state)).toEqual(["holds"]);
+  expect(now()).toContain(text);
 });
 
 test("a line from a memory also leaves what the person has written around it", async () => {

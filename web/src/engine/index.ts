@@ -841,11 +841,17 @@ export const leftOut = (
   roleplay: SavedRoleplay,
   branch: readonly SavedMessage[],
   voice: Audience,
-) => answer<string[]>(() => core.leftOut(json(roleplay), json(branch), json(voice)));
+) =>
+  // A long branch takes a while to hand over, and nothing is left out of a whole story.
+  roleplay.elsewhere.length === 0
+    ? []
+    : answer<string[]>(() => core.leftOut(json(roleplay), json(branch), json(voice)));
 
 /** The same for each group, for joining old summaries. Empty for a story that is whole. */
 export const leftOutOfEach = (roleplay: SavedRoleplay, branch: readonly SavedMessage[]) =>
-  answer<string[][]>(() => core.leftOutOfEach(json(roleplay), json(branch)));
+  roleplay.elsewhere.length === 0
+    ? []
+    : answer<string[][]>(() => core.leftOutOfEach(json(roleplay), json(branch)));
 
 /**
  * "Stay here": this person was not there for the message after all. Save what comes back

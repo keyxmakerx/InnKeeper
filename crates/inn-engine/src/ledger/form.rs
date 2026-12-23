@@ -85,7 +85,7 @@ pub(super) fn without_secret(text: &str) -> (String, bool) {
 
 /// "coat (torn)", or a thing in a line such as "a letter (in the boot), two torches".
 #[derive(Clone)]
-struct Thing {
+pub(super) struct Thing {
     name: String,
     state: Option<String>,
     terms: BTreeSet<String>,
@@ -120,7 +120,7 @@ impl Thing {
     }
 
     /// "cloak" and "wet cloak" are one, "red scarf" and "red dress" are two.
-    fn is(&self, other: &Self) -> bool {
+    pub(super) fn is(&self, other: &Self) -> bool {
         words(&self.name) == words(&other.name)
             || !self.terms.is_empty()
                 && !other.terms.is_empty()
@@ -151,7 +151,30 @@ impl Thing {
         !is_many && !name.split(' ').any(is_count)
     }
 
-    fn written(&self) -> String {
+    /// Whether these words name all of it.
+    pub(super) fn is_in(&self, text: &str) -> bool {
+        !self.terms.is_empty() && self.terms.is_subset(&terms([text]))
+    }
+
+    pub(super) fn without_state(&self) -> Self {
+        Self {
+            state: None,
+            ..self.clone()
+        }
+    }
+
+    /// The terms of its name and of its state, such as where it is. All its words in
+    /// one, if it has none.
+    pub(super) fn all_terms(&self) -> BTreeSet<String> {
+        let written = self.written();
+        let all = terms([written.as_str()]);
+        if all.is_empty() {
+            return BTreeSet::from([words(&written)]);
+        }
+        all
+    }
+
+    pub(super) fn written(&self) -> String {
         match &self.state {
             Some(state) => format!("{} ({state})", self.name),
             None => self.name.clone(),
@@ -187,7 +210,7 @@ fn without_healed(hurt: &str) -> String {
 }
 
 /// The things of a line, without splitting what stands in brackets.
-fn things(text: &str) -> Vec<Thing> {
+pub(super) fn things(text: &str) -> Vec<Thing> {
     let mut depth = 0_i32;
     let parts = text.split(|c| {
         depth += i32::from(c == '(') - i32::from(c == ')');

@@ -332,6 +332,8 @@ struct Book<'a> {
     hidden: HashSet<&'a MapPlace>,
     /// The name of one of them that the line would have used.
     met: RefCell<Option<String>>,
+    /// What each hidden place is called instead, so that no two are the same.
+    others: RefCell<HashMap<MapPlace, String>>,
     /// All lines, as [`key`] has them.
     text: String,
     /// Where something new goes if the line does not say.
@@ -365,6 +367,7 @@ impl<'a> Book<'a> {
             places: HashMap::new(),
             hidden: on_maps.filter(|place| !told.contains(place)).collect(),
             met: RefCell::default(),
+            others: RefCell::default(),
             text: String::new(),
             now,
             before: Vec::new(),
@@ -843,6 +846,11 @@ impl<'a> Book<'a> {
         if !is_hidden(name) {
             return name.to_owned();
         }
+        let mut given = self.others.borrow_mut();
+        if let Some(other) = given.get(&MapPlace::loose(name)) {
+            return other.clone();
+        }
+        let is_given = |name: &str| given.values().any(|one| key(one) == key(name));
         let words: Vec<char> = line(name).chars().collect();
         let mut others = (1..).map(|number: u32| {
             let number = number.to_string();
@@ -853,9 +861,12 @@ impl<'a> Book<'a> {
                 .chain(number.chars())
                 .collect()
         });
-        let free =
-            |one: &String| !is_hidden(one) && !self.uses(one) && !self.text.contains(&key(one));
-        others.find(free).unwrap_or_default()
+        let taken = |one: &str| is_hidden(one) || is_given(one) || self.uses(one);
+        let other: String = others
+            .find(|one: &String| !taken(one) && !self.text.contains(&key(one)))
+            .unwrap_or_default();
+        given.insert(MapPlace::loose(name), other.clone());
+        other
     }
 
     fn copy(&mut self, rest: &str) -> Read<Vec<MapStep>> {

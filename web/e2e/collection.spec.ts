@@ -50,6 +50,8 @@ test("a card is brought in, looked at, saved as a file and brought in again", as
   await expect(dialog(page)).toContainText("characters that nobody can see");
   await button(page, "Done").click();
 
+  // Nobody chose a colour for Wren, and the stage would show none either.
+  await expect(list(page, "Characters").locator(".voice-gray")).toHaveText("W");
   await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
   // Never as HTML, and with what nobody can see.
   await expect(dialog(page)).toContainText("Keeps the lamps.[U+E0041] <b>Loud</b> <img src=x");

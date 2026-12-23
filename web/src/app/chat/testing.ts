@@ -74,7 +74,7 @@ export function pretendData() {
 }
 
 /** What the pretend AI does with one request. */
-export type Answer = string | Error | "never" | { begins: string } | ((asked: string) => string);
+export type Answer = string | Error | "never" | { begins: string } | ((asked: string) => string) | { waits: Promise<string> };
 
 type Cast = Record<"Marta" | "Osric" | "Pim", { character: string }>;
 
@@ -106,9 +106,10 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** The settings of each reply that was asked for, and what the user has set. */
   const params: ChatParams[] = [];
   const tuning: { own: Tuning | null } = { own: null };
-  /** What the Ledger asks goes by itself, and is answered from `changes`. */
+  /** What the Ledger asks goes by itself, and is answered from `changes`. A function
+   * gives the forms for what it is asked. */
   const read: string[] = [];
-  const changes: (object[] | Error)[] = [];
+  const changes: (object[] | Error | ((asked: string) => object))[] = [];
   /** What memory asks goes by itself, and is answered from `finds`. */
   const remembering: string[] = [];
   const finds: (object | string | Error)[] = [];
@@ -125,7 +126,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       read.push(text);
       const found = changes.shift() ?? [];
       if (found instanceof Error) throw found;
-      yield { type: "delta", text: JSON.stringify({ changes: found }) } as ReplyEvent;
+      yield { type: "delta", text: JSON.stringify(typeof found === "function" ? found(text) : { changes: found }) } as ReplyEvent;
       return;
     }
     if (chat.params?.max_tokens === MOST_REMEMBERED) {
@@ -146,7 +147,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     const isQuestion = chat.params?.max_tokens === MOST_PICKED;
     (isQuestion ? questions : asked).push(text);
     if (!isQuestion) params.push(chat.params ?? {});
-    const answer = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
+    const given = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
+    const answer = typeof given === "object" && "waits" in given ? await given.waits : given;
     const begins = typeof answer === "object" && "begins" in answer;
     if (begins) yield { type: "delta", text: answer.begins } as ReplyEvent;
     if (begins || answer === "never") {

@@ -26,10 +26,13 @@ export type Compare = (
 
 const same = (one: NewFact, other: NewFact) => JSON.stringify(one) === JSON.stringify(other);
 
-/** The story as the engine takes it, or undefined while no AI may be told of it. */
+/** The story as the engine takes it, or undefined while no AI may be told of it. It is the
+ * whole one, as for memory, also while the group is at several places: a message that only
+ * the others heard has not gone away. */
 function told(story: Story) {
-  const moment = story.unsure ? undefined : story.moment(story.saved?.newest ?? null);
-  return moment && storyOf(moment, 0);
+  const { roleplay, told, pieces, books, short } = story;
+  if (story.unsure || !roleplay) return undefined;
+  return storyOf({ roleplay, branch: [...told], pieces, books, short }, 0);
 }
 
 const factsIn = (story: Story, memories: readonly ShownMemory[], run?: string) =>
@@ -101,6 +104,12 @@ export function tellingAll(
     return learn.map((who): MemoryAction => ({ type: "set_knows", memory, run, who, knows: true }));
   });
 }
+
+/**
+ * While the group is at several places, what is written down is known to one of them only,
+ * and everybody reads lore. So nothing is asked before they have met.
+ */
+export const mayCompare = ({ roleplay }: Story): boolean => roleplay?.elsewhere.length === 0;
 
 /**
  * Looks whether what memory wrote down in the round `run` has overtaken some lore of this

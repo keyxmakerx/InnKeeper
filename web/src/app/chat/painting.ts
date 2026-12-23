@@ -30,7 +30,7 @@ export async function describeMoment(
   let answer = "";
   try {
     const message = story.find(id);
-    const moment = message && story.moment(id, message.present);
+    const moment = message && story.momentOf(message);
     if (!moment) throw new NotAdjusted("This message is not here any more.");
     if (story.unsure) {
       throw new NotAdjusted(
