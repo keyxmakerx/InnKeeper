@@ -464,6 +464,12 @@ export class HostStore implements StoryStore {
     return { roleplay, pieces: new Map([...pieces, ...theirs]), books, same, unknown };
   }
 
+  /** Whether something that the host has changed here does not open, and they have not
+   * said to go on without it. */
+  private isUnsure({ unknown }: Given): boolean {
+    return unknown.some((id) => !this.passed.has(id));
+  }
+
   /** The host has seen that changes in the story do not open, and goes on without these. */
   goOnWithout(records: readonly string[]): void {
     this.passed = new Set(records);
@@ -700,11 +706,29 @@ export class HostStore implements StoryStore {
     this.timers.add(timer);
   }
 
+  /** All that is new, or nothing: what could not be saved is taken in again. */
   private async takeMessages(): Promise<void> {
+    const before = this.arrived;
+    let taken: string | null;
+    try {
+      taken = await this.takeNew();
+    } catch (error) {
+      // What came in is in the tree and nowhere else, and would count as saved.
+      this.loaded = false;
+      const known = new Set(before);
+      this.arrived = this.arrived.filter((one) => known.has(one));
+      throw error;
+    }
+    if (taken !== this.book.now.taken) await this.book.change((now) => ({ ...now, taken }));
+  }
+
+  /** The newest from somebody else that has been looked at. */
+  private async takeNew(): Promise<string | null> {
     const { book, shared, data } = this;
     const { chat } = book.now;
     const before = await this.story();
-    if (!before) return;
+    let { taken } = book.now;
+    if (!before) return taken;
     /** How the story stands, with who has gone where. */
     let story = before;
     await this.load();
@@ -715,7 +739,6 @@ export class HostStore implements StoryStore {
       changed.set(message.id, message);
     };
     let { newest } = story;
-    let { taken } = book.now;
     const fresh: Arrival[] = [];
     const entries = shared.messages();
     const places = new Map(entries.map(({ id }, at) => [id, at]));
@@ -753,23 +776,25 @@ export class HostStore implements StoryStore {
       const persona = person.persona.id;
       const group = groupOf(story, persona);
       const words = wordsOf(entry.content);
+      let message: SavedMessage;
       try {
-        const message = takeMessage(words, persona, person.persona.name, arrived, { known: peopleIn(story, group) });
-        const earlier = tree.branch(arrived.after).messages;
-        const trip = message.out_of_character ? undefined : await this.goes(goingIn(words), person, story, earlier);
-        if (trip) {
-          const { stamp, people } = trip;
-          const isWithout = group === null && !people.includes(story.playing);
-          fresh.push({ id, left: isWithout ? people : [] });
-          story = splitGroup(story, people, id);
-          put({ ...message, present: { known: people }, stamp });
-        } else {
-          fresh.push({ id, left: [] });
-          put({ ...message, stamp: message.out_of_character ? null : stampFor(story, earlier, group) });
-        }
+        message = takeMessage(words, persona, person.persona.name, arrived, { known: peopleIn(story, group) });
       } catch (error) {
         if (!isAboutContent(error)) throw error;
         continue;
+      }
+      // What goes wrong from here on is not about their words, so they are not passed over.
+      const earlier = tree.branch(arrived.after).messages;
+      const trip = message.out_of_character ? undefined : await this.goes(goingIn(words), person, story, earlier);
+      if (trip) {
+        const { stamp, people } = trip;
+        const isWithout = group === null && !people.includes(story.playing);
+        fresh.push({ id, left: isWithout ? people : [] });
+        story = splitGroup(story, people, id);
+        put({ ...message, present: { known: people }, stamp });
+      } else {
+        fresh.push({ id, left: [] });
+        put({ ...message, stamp: message.out_of_character ? null : stampFor(story, earlier, group) });
       }
       if (next) for (const one of moved) put({ ...one, after: id });
       else newest = id;
@@ -787,7 +812,7 @@ export class HostStore implements StoryStore {
     // First, or the screen shows it and has it answered before it is followed.
     this.arrived = [...this.arrived, ...fresh];
     if (drafts.length > 0) await data.saveAll(drafts);
-    if (taken !== book.now.taken) await book.change((now) => ({ ...now, taken }));
+    return taken;
   }
 
   /**
@@ -805,6 +830,8 @@ export class HostStore implements StoryStore {
     if (!going || !persona || !story.map.on) return undefined;
     const { shared, book } = this;
     const given = await this.asGiven(story);
+    // The name would be that of the original, and it may be another one here on purpose.
+    if (this.isUnsure(given) && this.shared.state === ("open" satisfies TogetherState)) throw new NotYet("unsure");
     const with_key = await this.mapsFor(given, messages, messagesHere([...messages], [...given.same]));
     // Only what they have been sent can be on their map.
     const key = shared.ageOf(shared.ageOf(since) < 0 ? shared.vault : since);
@@ -1004,7 +1031,7 @@ export class HostStore implements StoryStore {
     if (!whole) return [];
     const given = await this.asGiven(story);
     // The originals may show what the host has hidden here.
-    if (given.unknown.some((id) => !this.passed.has(id))) throw new NotYet("unsure");
+    if (this.isUnsure(given)) throw new NotYet("unsure");
     if (!isSame(given.same, this.same)) {
       this.same = given.same;
       this.compared.clear();

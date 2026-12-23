@@ -238,3 +238,55 @@ test("an arrival that is deleted before anybody follows it holds nobody up", asy
   await isRead("“Evening.”");
   expect(store.arrived).toEqual([]);
 }, 20_000);
+
+test("what could not be saved comes in once it can, and is followed once", async () => {
+  const inn = await gathered();
+  const { story, playing, tom, toms, to, people, pause, isRead, inn: { data, store } } = inn;
+  const follow = vi.spyOn(playing.places, "follow");
+  const saveAll = data.saveAll.bind(data);
+  let failed = 0;
+  const saving = vi.spyOn(data, "saveAll").mockImplementation(async (drafts) => {
+    if (!JSON.stringify(drafts).includes("I go.")) return saveAll(drafts);
+    failed++;
+    throw new Error("the disk is full");
+  });
+  await tom.says("I go.", false, await to("The harbour"));
+  await vi.waitFor(() => expect(failed).toBeGreaterThan(0));
+  await pause();
+  expect(store.behind).toBe("failed");
+  expect(store.arrived).toEqual([]);
+  expect(story.saved!.elsewhere).toEqual([]);
+
+  saving.mockRestore();
+  await tom.says("The gulls cry.");
+  await isRead("The gulls cry.");
+  await vi.waitFor(() => expect(store.arrived).toEqual([]));
+  await vi.waitFor(() => expect(store.behind).toBeUndefined());
+  const words = story.branch.filter(({ name }) => name === "Tom").map(({ text }) => text);
+  expect(words).toEqual(["I go.", "The gulls cry."]);
+  expect(people(toms)).toEqual(new Set([toms]));
+  const followed = follow.mock.calls.filter(([{ name }]) => name === "Tom");
+  expect(followed.map(([{ text }]) => text)).toEqual(["I go.", "The gulls cry."]);
+}, 20_000);
+
+test("nobody goes to a place while its name in this story does not open", async () => {
+  const inn = await gathered();
+  const { story, playing, tom, mill, line, settled, isRead, inn: { store, items, shared } } = inn;
+  playing.hold();
+  await story.changeHere(mill.id, (now) => ({ ...now, name: "Grey Mill" }));
+  const said = story.message({ from: "narrator", name: "", text: "The Grey Mill grinds." });
+  await story.save([said], (now) => ({ ...now, newest: said.id }));
+  await settled();
+  const [version] = [...items.values()].filter(({ collection }) => collection === "own");
+  items.set(version!.id, { ...version!, state: "damaged" } as never);
+
+  await tom.says("I go.", false, { to: { place: await shared.idOf(`place/${mill.id}`) }, with: [] });
+  await vi.waitFor(() => expect(store.behind).toBe("unsure"));
+  expect(story.branch.at(-1)!.text).toBe("The Grey Mill grinds.");
+  expect(JSON.stringify([...items.values()])).not.toContain("I go.");
+
+  items.set(version!.id, version!);
+  await store.meet();
+  await isRead("I go.");
+  expect(line("I go.").stamp?.stamp.place).toBe("Grey Mill");
+}, 20_000);
