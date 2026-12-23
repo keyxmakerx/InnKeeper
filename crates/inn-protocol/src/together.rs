@@ -530,14 +530,14 @@ pub struct ReportedContent {
 
 /// What a message of a shared story says to everybody, apart from what the engine
 /// needs. Browsers and the server read it with [`read_message`] alone.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageText {
     pub text: Private<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<Private<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written_by: Option<TogetherAuthor>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<ShownPicture>,
     #[serde(default)]
     pub going: Option<Going>,
@@ -554,7 +554,7 @@ impl MessageText {
 }
 
 /// A picture as a message names it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShownPicture {
     pub id: Uuid,
     /// Of the locked picture: SHA-256 in base64.

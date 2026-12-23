@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import NewStory from "../chat/NewStory.svelte";
   import SearchStories from "../search/SearchStories.svelte";
   import type { SavedService } from "../ai/mine.svelte";
   import { listGlobalModels } from "../ai/global";
@@ -11,6 +12,7 @@
   let inside: Inside = $props();
   /** After a fresh start, until it is opened again. */
   let locked = $state(false);
+  let writing = $state(false);
   let searching = $state(false);
   /** Names of the AI services for replies. Missing until they are known. */
   let offered = $state.raw<string[]>();
@@ -54,7 +56,7 @@
   const listed = (names: readonly string[]) =>
     new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
 
-  const { stories: Stories, services } = screens;
+  const { stories: Stories, joinedStories: JoinedStories, services } = screens;
   // An example leads to its beginning.
   const Examples = screens.begin && screens.examples;
 </script>
@@ -73,11 +75,23 @@
     </Notice>
   {/if}
 
-  {#if Stories}<SearchStories data={inside.data} bind:searching><Stories {...inside} /></SearchStories>{/if}
+  {#if Stories}
+    <SearchStories data={inside.data} bind:searching>
+      <Stories {...inside} />
+      {#if JoinedStories}<JoinedStories {...inside} />{/if}
+    </SearchStories>
+  {/if}
 
   <!-- Beside what was found, the rest would look like more of it. -->
-  {#if screens.bring && !searching}
-    <div><Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button></div>
+  {#if (screens.write || screens.bring) && !searching}
+    <div class="more">
+      {#if screens.write}
+        <Button icon="edit" onclick={() => (writing = true)}>Write a story of your own</Button>
+      {/if}
+      {#if screens.bring}
+        <Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button>
+      {/if}
+    </div>
   {/if}
 
   {#if Examples && !searching}
@@ -111,6 +125,7 @@
     <p>There is nothing to play yet. Stories arrive with the next update.</p>
   {/if}
 </div>
+{#if writing}<NewStory data={inside.data} onclose={() => (writing = false)} />{/if}
 
 <style>
   .start {
@@ -120,6 +135,11 @@
   }
   section {
     display: grid;
+    gap: 10px;
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   p {

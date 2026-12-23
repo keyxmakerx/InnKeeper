@@ -17,6 +17,10 @@ people: Array<SharedPerson>,
  */
 places: Array<SharedPlace>, 
 /**
+ * See [`SavedRoleplay::lore_fits`](crate::SavedRoleplay::lore_fits).
+ */
+lore_fits: boolean, 
+/**
  * The branch on screen, oldest first.
  */
 messages: Array<SharedMessage>, note: AuthorNote | null, instructions: string, closing: string, };

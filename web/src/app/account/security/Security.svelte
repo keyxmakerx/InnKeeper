@@ -339,7 +339,7 @@
       line="If somebody may know your password or recovery code"
       bind:open={() => open === "lock", unfold("lock")}
     >
-      <ChangeLock {...form} {data} {keys} {which} />
+      <ChangeLock {...form} {data} {vault} {keys} {which} />
     </Row>
     {#if before.size > 0}
       <Row
@@ -434,10 +434,10 @@
     gap: 14px;
     max-width: 460px;
   }
-  .security :global(form + form),
   .codes :global(.notice) {
     margin-top: 14px;
   }
+  .security :global(form + form),
   .codes :global(form) {
     margin-top: 18px;
   }

@@ -181,6 +181,21 @@ test("a service that may not read the story gets nothing before a press", async 
   expect(drafting.lines).toHaveLength(1);
 });
 
+test("the map of a shared story goes out only after everybody in it agreed", async () => {
+  const { store, story, drafting, talk } = await open();
+  // The host's own yes to this service is in the story, and one player has not agreed.
+  const people = [{ player: "p1", gone: false, agreed: { services: [] } }];
+  const book = { id: "shared", role: "host", chat: story, described: [], wanted: [], people };
+  await store.saveAll([{ id: "shared", collection: "together", content: book }]);
+  const sending = talk.askMap("A river");
+  await asks(talk);
+  talk.reply(true);
+  await sending;
+  expect(ai.asked).toHaveLength(0);
+  expect(talk.problem).toContain("has to agree first");
+  expect(drafting.draft).toBeUndefined();
+});
+
 test("in a conversation it reads the map before it changes it, with a tool", async () => {
   const { drafting, talk } = await open();
   ai.moves = [

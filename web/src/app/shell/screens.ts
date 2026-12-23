@@ -2,7 +2,7 @@ import type { Component } from "svelte";
 import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
 import Begin from "../chat/Begin.svelte";
-import Play from "../chat/Play.svelte";
+import Play from "../together/PlayOwn.svelte";
 import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
@@ -14,6 +14,11 @@ import Library from "../library/Library.svelte";
 import Followed from "../share/Followed.svelte";
 import Send from "../share/Send.svelte";
 import type { LibraryPage, Shareable } from "./address";
+import Invite from "../together/Invite.svelte";
+import Invited from "../together/Invited.svelte";
+import Joined from "../together/Joined.svelte";
+import JoinedStories from "../together/JoinedStories.svelte";
+import Seat from "../together/Seat.svelte";
 import Write from "../characters/story/Write.svelte";
 import Examples from "./Examples.svelte";
 
@@ -52,6 +57,16 @@ interface Screens {
   share?: Component<Inside & { what: Shareable; id: string }>;
   /** In place of any screen, while `isFollowed` says that a private link was opened. */
   followed?: Component<Inside>;
+  /** Plays a story of the person's own with others. */
+  together?: Component<Inside & { story: string }>;
+  /** In place of any screen, after a link to join was opened. */
+  invited?: Component<Inside>;
+  /** A story of somebody else's: waiting to be let in, and what is left at the end. */
+  joined?: Component<Inside & { place: string }>;
+  /** Playing one of those. Fills the window. */
+  seat?: Component<Inside & { place: string }>;
+  /** Those stories, on the start page. Shows nothing while there are none. */
+  joinedStories?: Component<Inside>;
   /** What people on this server publish for each other. */
   library?: Component<Inside & { page: LibraryPage }>;
   /** The person's own AI services. */
@@ -72,4 +87,9 @@ export const screens: Screens = {
   map: Map,
   services: Services,
   share: Send,
+  together: Invite,
+  invited: Invited,
+  joined: Joined,
+  seat: Seat,
+  joinedStories: JoinedStories,
 };

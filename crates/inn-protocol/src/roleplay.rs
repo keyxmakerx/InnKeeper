@@ -104,6 +104,9 @@ pub struct SavedRoleplay {
     /// Lets members share settings, such as a model.
     #[serde(default)]
     pub groups: Vec<RoleplayGroup>,
+    /// Lore also comes in when it fits the scene, although nothing calls for it.
+    #[serde(default = "yes")]
+    pub lore_fits: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.
@@ -278,6 +281,10 @@ pub enum PersonaKind {
     /// for them. They stay in the list after they have left, so that it is known
     /// for good whose words their messages are.
     Player,
+    /// Another person played them, in a story that is the user's alone by now. They
+    /// may be played by the user, who makes them a `Character` by it, or by an AI.
+    /// Until then, what happened without the user's own stays covered.
+    Left,
 }
 
 /// What can be set for one voice. None means the next setting that applies: the

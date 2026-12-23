@@ -30,6 +30,9 @@ export interface Question {
   newReader: boolean;
   /** The conversation holds text that somebody else may have written. */
   fromOutside: boolean;
+  /** These are shared stories. The others in them are asked, and until all have agreed the
+   * service reads nothing of them. */
+  asksOthers?: boolean;
 }
 
 /** What a search found, for the screen. */
@@ -227,6 +230,8 @@ export class Desk {
   private readonly wrote: { thing: string; service: ServiceRef }[] = [];
   /** What the person said no to since they last wrote. */
   private readonly refused = new Set<string>();
+  /** Something waits for the others in a shared story, since the person last wrote. */
+  waits = false;
   /** What the AI has read a page of. */
   private readonly seen = new Set<string>();
   /** It holds text that somebody else may have written. Never false again. */
@@ -247,6 +252,7 @@ export class Desk {
   begin(): void {
     this.refused.clear();
     this.toldOf.clear();
+    this.waits = false;
     this.options.published.expire();
   }
 
@@ -283,11 +289,16 @@ export class Desk {
     return this.askFor(missing, service, false);
   }
 
-  /** The person hands a thing over, so nothing asks again. Returns its ref. */
-  async handOver(id: string, service: ServiceRef): Promise<string | undefined> {
+  /** The person hands a thing over, so nothing asks again. Returns its ref,
+   * or "waits" if others have to agree first. */
+  async handOver(id: string, service: ServiceRef): Promise<string | "waits" | undefined> {
     await this.options.things.ready();
     const thing = this.options.things.get(id);
     if (!thing || this.options.things.isSpoiler(thing)) return undefined;
+    if (this.options.things.isShared(thing) && !this.mayGoTo(thing, service)) {
+      await this.options.things.askOthers(thing, service);
+      return "waits";
+    }
     await this.allow([thing], service);
     this.opened.add(id);
     // The message that says so names it, whether or not the AI then reads it.
@@ -719,6 +730,8 @@ export class Desk {
   // Asking
 
   private mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    // Nobody can say yes for the others.
+    if (this.options.things.isShared(thing)) return this.options.things.mayGoTo(thing, service);
     const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
       list.some((one) => one.thing === thing.id && sameService(one.service, service));
     return (
@@ -733,6 +746,16 @@ export class Desk {
   ): Promise<boolean> {
     // Or a trick could go on asking until somebody presses the wrong button.
     if (things.some(({ id }) => this.refused.has(id))) return false;
+    const shared = things.filter((one) => this.options.things.isShared(one) && !this.mayGoTo(one, service));
+    if (shared.length) {
+      const fresh = shared.filter((one) => !this.options.things.isAsked(one, service));
+      const question = { things: fresh, onlyNames, newReader: true, fromOutside: this.outside, asksOthers: true };
+      this.waits = !fresh.length || (await this.options.ask(question));
+      if (this.waits) for (const one of fresh) await this.options.things.askOthers(one, service);
+      // Asked once. The answers of the others come much later.
+      for (const { id } of shared) this.refused.add(id);
+      return false;
+    }
     const newReader = things.some((thing) => !this.mayGoTo(thing, service));
     const question = { things, onlyNames, newReader, fromOutside: this.outside };
     if (!(await this.options.ask(question))) {
@@ -746,6 +769,8 @@ export class Desk {
   private async allow(things: readonly Thing[], service: ServiceRef): Promise<void> {
     for (const thing of things) {
       if (this.mayGoTo(thing, service)) continue;
+      // One that was shared a moment ago.
+      if (this.options.things.isShared(thing)) continue;
       // A story remembers who may read it. Taking that back must work here too.
       const isKept = thing.collection === "chat" && this.options.things.get(thing.id);
       if (isKept) await this.options.things.allow(thing.id, service);

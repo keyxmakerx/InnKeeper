@@ -33,7 +33,7 @@ const MOST_DESCRIBED: usize = 5;
 const LONGEST_NAME: usize = 40;
 const LONGEST_ABOUT: usize = 100;
 
-const NARRATOR: &str = "Narrator";
+pub(crate) const NARRATOR: &str = "Narrator";
 const NOBODY: &str = "nobody";
 const NOBODY_IN_PARTICULAR: &str = "nobody in particular";
 const PLAYED: &str = "played by the user";
@@ -520,7 +520,7 @@ fn people<'a>(choice: &Choice<'a>, last: &Line) -> Vec<Person<'a>> {
 }
 
 /// Names must differ, or an answer could mean two people.
-fn own_name(name: &str, taken: &mut Vec<String>) -> String {
+pub(crate) fn own_name(name: &str, taken: &mut Vec<String>) -> String {
     let name = start_of(&one_line(name), LONGEST_NAME);
     let name = if name.is_empty() { "Someone" } else { &name };
     let free = (1..)
@@ -576,7 +576,7 @@ fn newest_messages(scene: &Roleplay, people: &[Person<'_>], room: usize) -> Vec<
 }
 
 /// The end of a long message says more about what comes next.
-fn end_of(text: String, tokens: usize) -> String {
+pub(crate) fn end_of(text: String, tokens: usize) -> String {
     let mut text = text;
     loop {
         let cost = estimate_tokens(&text);
