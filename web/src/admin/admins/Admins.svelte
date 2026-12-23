@@ -8,11 +8,11 @@
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
-  import Command from "../Command.svelte";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
+  import NewLink from "../NewLink.svelte";
   import Rows from "../Rows.svelte";
-  import { ADMIN_CODE, day } from "../words";
+  import { day } from "../words";
   import Passkeys from "./Passkeys.svelte";
 
   let admins = $state.raw<AdminInfo[]>();
@@ -78,8 +78,8 @@
   {/if}
   <details>
     <summary>Add another admin</summary>
-    <p>Run this on the machine that InnKeeper runs on, and open the link it prints.</p>
-    <Command text={ADMIN_CODE} />
+    <p>It takes a link that only whoever runs this server can get.</p>
+    <NewLink />
   </details>
 </Panel>
 

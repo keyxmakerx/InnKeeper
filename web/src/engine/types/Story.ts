@@ -15,7 +15,8 @@ export type Story = { roleplay: SavedRoleplay,
  */
 branch: Array<SavedMessage>, 
 /**
- * The cast, and whom the user plays, whichever kind of record they are.
+ * The cast, and all of the user's personas in the story, whichever kind of record
+ * they are. What a missing one does not want is not told to the AI.
  */
 characters: Array<Piece>, 
 /**

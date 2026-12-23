@@ -82,11 +82,81 @@ pub struct Piece {
     /// Present on events.
     #[serde(default)]
     pub plan: Option<Plan<Uuid>>,
+    /// Of a persona: what their player does not want. Every AI that writes in a story
+    /// of theirs is told. Never part of a share, a publication or an exported file.
+    #[serde(default)]
+    pub limits: Vec<PlayerLimit>,
+    /// Of a persona: what their player would like to happen, in the order in which it
+    /// may. See [`Wish`] for who may read it.
+    #[serde(default)]
+    pub wishes: Vec<Wish>,
     /// What an imported file held that has no field here, for exporting it
     /// again. Never sent to an AI and never published.
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
     pub kept: Private<Map<String, Value>>,
+}
+
+/// Something that a player would like to happen without having asked for it.
+///
+/// No AI that writes, remembers or directs gets it, and nothing says that there is
+/// one. Only the request that drafts hints from it holds it, after the user has said
+/// yes to that. It is never part of a share, a publication, an exported file or a
+/// story with several players.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Wish {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// Off means that it waits, and the next one has its turn.
+    #[serde(default = "yes")]
+    pub on: bool,
+    /// The hints stay covered on the screen until the user looks, because an AI
+    /// drafted them.
+    #[serde(default)]
+    pub covered: bool,
+    /// From faint to plain. The last one is the offer itself. Each is given once in a
+    /// story.
+    #[serde(default)]
+    pub hints: Vec<WishHint>,
+}
+
+/// One small thing that can happen. One voice gets it, for one reply, and not why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WishHint {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Something that a player does not want in a story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PlayerLimit {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// Never left out of the data, so that a firm limit cannot turn into a wish.
+    pub firmness: Firmness,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Firmness {
+    /// It must not happen.
+    Never,
+    /// They would rather not have it.
+    RatherNot,
 }
 
 /// One titled part of a piece. Changing one never touches another.

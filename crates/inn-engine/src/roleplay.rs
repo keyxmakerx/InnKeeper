@@ -1,6 +1,8 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
-use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Nudge, Stamp, Wordiness};
+use inn_protocol::{
+    Importance, Narrator, NarratorStyle, NarratorTurn, Nudge, PlayerLimit, Stamp, Wordiness,
+};
 pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -8,7 +10,7 @@ use uuid::Uuid;
 
 use crate::prompt::Sent;
 use crate::stamp::is_valid;
-use crate::story::Audience;
+use crate::story::{Audience, DueHint};
 use crate::turns::name_words;
 use crate::{Card, DepthNote, Left, LorePiece, Lorebook, Macros, private_debug};
 
@@ -84,6 +86,9 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub passages: Vec<Passage>,
+    /// What the people who play do not want, for every AI that writes. [`crate::scene_for`]
+    /// takes it from the user's own personas.
+    pub limits: Vec<PlayerLimit>,
     /// The user's own main instructions, in place of the built-in ones.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -141,6 +146,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub own_nudge: Option<String>,
+    /// For this turn: from [`crate::story::hint_due`] or [`crate::story::hint_again`].
+    /// Only a reply is given it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub hint: Option<DueHint>,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]

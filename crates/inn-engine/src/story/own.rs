@@ -223,6 +223,7 @@ impl<'a> Ranked<'a> {
             Some(version) => version.picture,
             None => original.and_then(|original| original.picture),
         };
+        keep_with(&mut piece, original);
         Some(piece)
     }
 
@@ -240,6 +241,13 @@ impl<'a> Ranked<'a> {
             .filter_map(|one| one.age);
         ages.filter(|age| *age < 18).min()
     }
+}
+
+/// The limits and the secret wishes of whom the user plays stand only on the original,
+/// so that they are the same in every story. A version has none of its own.
+fn keep_with(piece: &mut Piece, original: Option<&Piece>) {
+    piece.limits = original.map_or_else(Vec::new, |one| one.limits.clone());
+    piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
 }
 
 /// The pieces of this story at the end of this branch.
@@ -571,6 +579,9 @@ fn fit(before: &OwnBefore, new: Vec<OwnPiece>, below: bool) -> Result<OwnWrites,
     let tree = Tree::new(&before.messages);
     let mut save = new;
     for at in 0..save.len() {
+        if let OwnContent::Piece(piece) = &mut save[at].now {
+            keep_with(piece, None);
+        }
         let version = &save[at];
         version.check()?;
         if version.from.is_some_and(|from| !tree.has(from)) {
@@ -1013,8 +1024,10 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either.
+/// either, nor do limits and wishes, because no version holds them.
 pub fn print_of(piece: &Piece) -> String {
+    let mut piece = piece.clone();
+    keep_with(&mut piece, None);
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

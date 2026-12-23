@@ -30,9 +30,9 @@ const SURE: f32 = 0.4;
 /// More would crowd out who speaks next.
 const MOST_WATCHED: usize = 3;
 /// The messages that go with them when nothing else is asked.
-const NEWEST: usize = 3;
+pub(super) const NEWEST: usize = 3;
 const EACH_MESSAGE: usize = 1200;
-const LONGEST_POINT: usize = 200;
+pub(super) const LONGEST_POINT: usize = 200;
 
 /// The points that the user wants watched for, as questions for the scene director
 /// to go with its others. They hold what only the narrator knows, so nothing of them
@@ -174,7 +174,7 @@ pub fn read_the_watched(watched: &Watched, answers: &[Option<Vec<f32>>]) -> Vec<
 }
 
 /// One message, or the end of a long one, where the newest things happen.
-fn shown(message: &SavedMessage) -> Value {
+pub(super) fn shown(message: &SavedMessage) -> Value {
     let name = one_line(message.name.expose(), LONGEST_POINT);
     let text: Vec<&str> = message.text.expose().split_whitespace().collect();
     let text = text.join(" ");
@@ -187,7 +187,7 @@ fn shown(message: &SavedMessage) -> Value {
 }
 
 /// The branch without what was said out of character.
-fn told(story: &Story) -> Vec<&SavedMessage> {
+pub(super) fn told(story: &Story) -> Vec<&SavedMessage> {
     let branch = story.branch.iter();
     branch
         .filter(|message| message.out_of_character.is_none())

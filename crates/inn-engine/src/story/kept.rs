@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use inn_protocol::{BuiltInKind, KindRef, LedgerStart, Piece, PromptPlace, Reader, Section, Start};
+use inn_protocol::{
+    BuiltInKind, KindRef, LedgerStart, Piece, PromptPlace, Reader, Section, Start, Voice,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -212,21 +214,66 @@ pub fn switch_off_requests(piece: &mut Piece) {
 }
 
 /// Without what only means something in the user's own records. A kind the user
-/// made is a record too, and its id would be the same in all their files.
+/// made is a record too, and its id would be the same in all their files. Taken apart
+/// without `..`, so that a new field does not compile until somebody decides whether
+/// files hold it.
 fn bare(piece: &Piece) -> Piece {
-    let mut piece = piece.clone();
-    piece.kept = Default::default();
-    piece.picture = None;
-    piece.drafted_from_private = false;
-    if let KindRef::Own(_) = piece.kind {
-        piece.kind = KindRef::BuiltIn(BuiltInKind::Other);
+    let Piece {
+        id,
+        kind,
+        name,
+        summary,
+        picture: _,
+        accent,
+        tags,
+        creator,
+        age,
+        sections,
+        importance,
+        usage,
+        place,
+        links,
+        spoiler,
+        voice,
+        drafted_from_private: _,
+        plan,
+        // What a player wishes and does not want is nobody else's, and no file brings
+        // any in.
+        limits: _,
+        wishes: _,
+        kept: _,
+    } = piece;
+    Piece {
+        id: *id,
+        kind: match kind {
+            KindRef::Own(_) => KindRef::BuiltIn(BuiltInKind::Other),
+            built_in => *built_in,
+        },
+        name: name.clone(),
+        summary: summary.clone(),
+        picture: None,
+        accent: *accent,
+        tags: tags.clone(),
+        creator: creator.clone(),
+        age: *age,
+        sections: sections.clone(),
+        importance: *importance,
+        usage: usage.clone(),
+        place: *place,
+        links: links.clone(),
+        spoiler: *spoiler,
+        voice: voice.clone().map(|voice| Voice {
+            books: Vec::new(),
+            // The export dialog does not show it, and some of it can be secret.
+            ledger: LedgerStart::default(),
+            ..voice
+        }),
+        drafted_from_private: false,
+        plan: plan.clone(),
+        limits: Vec::new(),
+        wishes: Vec::new(),
+        kept: Default::default(),
     }
-    if let Some(voice) = &mut piece.voice {
-        voice.books.clear();
-        // The export dialog does not show it, and some of it can be secret.
-        voice.ledger = LedgerStart::default();
-    }
-    piece
 }
 
 /// Whether two pieces say the same, whatever their ids.

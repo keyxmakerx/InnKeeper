@@ -10,6 +10,7 @@ use std::{
 };
 
 use axum::Router;
+use inn_protocol::Private;
 use innkeeper_server::{
     AppState,
     auth::{
@@ -98,6 +99,9 @@ async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>
     backup::clear_unfinished(&config.data_dir)?;
     let state = open(&mut config).await?;
     let pool = state.db.clone();
+    if let Some(word) = &config.admin_code {
+        show_admin_link(&state, word, &config.admin_origin).await?;
+    }
     let restart = state.restart.clone();
     let rooms = state.rooms.clone();
 
@@ -205,6 +209,28 @@ async fn open(config: &mut Config) -> Result<AppState, Box<dyn Error>> {
         rooms: Rooms::default(),
         restart: Restart::default(),
     })
+}
+
+/// For an admin who is locked out and has no terminal on the machine. Whoever can
+/// write the settings and read the log runs the server.
+async fn show_admin_link(
+    state: &AppState,
+    word: &Private<String>,
+    origin: &str,
+) -> Result<(), Box<dyn Error>> {
+    if let Some(link) = admin::setup_link_for(state, word, origin)
+        .await
+        .map_err(failed)?
+    {
+        tracing::warn!("works once, for a day: {}", link.expose());
+        tracing::warn!("take INNKEEPER_ADMIN_CODE out of the settings again");
+    } else {
+        tracing::warn!(
+            "INNKEEPER_ADMIN_CODE makes no link: this word was here before, or the server was \
+             not set up yet. Take it out, or write another word for a new link"
+        );
+    }
+    Ok(())
 }
 
 /// Makes a code for adding an admin while the server keeps running. For an

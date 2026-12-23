@@ -463,3 +463,129 @@ fn a_broken_curse_is_gone_and_a_broken_arm_is_not() {
     );
     assert_eq!(mara(&ledger), ["Doing: waiting", "Left arm: broken"]);
 }
+
+#[test]
+fn a_thing_that_changed_hands_is_with_one_person_although_both_forms_have_it() {
+    let has = |text: &str, forms: Value| {
+        let mut ledger = dressed();
+        fill(&mut ledger, &ALL, &[text], &forms);
+        let teo = shown(&ledger, TEO, NARRATOR);
+        assert!(!teo.is_empty());
+        let things = |line: &String| line.starts_with("Carries") || line.starts_with("coat");
+        let lines = mara(&ledger).into_iter().filter(things);
+        lines.collect::<Vec<_>>()
+    };
+    let lamp = json!({
+        "Mara Venn": {"wears": ["coat (torn)", "boots"], "carries": ["lamp (in her hand)", "rope"]},
+        "Teodor": {"carries": ["lamp"]},
+    });
+    let given = ["Carries: rope", "coat: torn"];
+    let kept = ["Carries: lamp (in her hand), rope", "coat: torn"];
+    assert_eq!(has("Mara hands Teodor the lamp.", lamp.clone()), given);
+    // He has one of his own.
+    assert_eq!(has("Teodor lights a lamp.", lamp), kept);
+    // A part of many things may be given away.
+    let two = json!({
+        "Mara Venn": {"carries": ["lamp (in her hand)", "rope"]},
+        "Teodor": {"carries": ["two lamps"]},
+    });
+    assert_eq!(has("Mara sees Teodor with two lamps.", two), kept);
+    // Two people can wear the same kind of coat.
+    let coats = json!({
+        "Mara Venn": {"wears": ["coat (torn)", "boots"], "carries": ["lamp", "rope"]},
+        "Teodor": {"wears": ["coat"]},
+    });
+    assert_eq!(has("Teodor puts on a coat and joins Mara.", coats), kept);
+}
+
+#[test]
+fn words_of_the_example_and_things_on_two_lists_are_put_right() {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Teodor": {
+        "wears": ["cap (STATE)", "Teodor (open)", "knife", "NAME (STATE)"],
+        "carries": ["knife (folded)"],
+        "more": ["TOPIC: watchful", "Rank: mate"],
+    }});
+    let texts = ["Teodor, the mate, has a cap and a knife."];
+    fill(&mut ledger, &ALL, &texts, &forms);
+    let teo = shown(&ledger, TEO, NARRATOR);
+    assert_eq!(teo, ["cap: worn", "Carries: knife (folded)", "Rank: mate"]);
+}
+
+#[test]
+fn a_wound_that_has_healed_in_brackets_is_gone() {
+    let wound = |hurt: &str| {
+        let mut ledger = Ledger::default();
+        let cut = json!({"Teodor": {"hurt": "cut on the arm, sprained ankle"}});
+        fill(
+            &mut ledger,
+            &ALL,
+            &["Teodor has a cut and a sprained ankle."],
+            &cut,
+        );
+        let now = json!({"Teodor": {"hurt": hurt}});
+        fill(
+            &mut ledger,
+            &ALL,
+            &["The cut and the ankle of Teodor."],
+            &now,
+        );
+        shown(&ledger, TEO, NARRATOR)
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(
+        wound("cut on the arm (healed), sprained ankle (healed)"),
+        none
+    );
+    assert_eq!(
+        wound("cut on the arm (healed), sprained ankle"),
+        ["Wound: sprained ankle"]
+    );
+    assert_eq!(
+        wound("cut on the arm (half healed)"),
+        ["Wound: cut on the arm (half healed)"]
+    );
+}
+
+#[test]
+fn only_one_who_gave_a_thing_away_loses_it() {
+    let after = |start: Value, text: &str, forms: Value| {
+        let mut ledger = Ledger::default();
+        let begin = ["Teodor, Mara and Robin are here with a black coat, a lamp and a ring."];
+        fill(&mut ledger, &ALL, &begin, &start);
+        fill(&mut ledger, &ALL, &[text], &forms);
+        [MARA, TEO].map(|who| shown(&ledger, who, NARRATOR))
+    };
+    // Both have worn the same kind of coat from the beginning.
+    let coats = json!({
+        "Mara Venn": {"wears": ["black coat"]}, "Teodor": {"wears": ["black coat"]},
+    });
+    for text in [
+        "Teodor gives the black coat back to Mara and shivers.",
+        "Teodor takes off his black coat and gives it to Mara.",
+        "Mara buttons her black coat. Teodor does the same.",
+    ] {
+        let now = after(coats.clone(), text, coats.clone());
+        assert_eq!(now, [["black coat: worn"], ["black coat: worn"]], "{text}");
+    }
+    // Lent, and back again.
+    let one = json!({"Teodor": {"wears": ["black coat"]}});
+    let text = "Teodor takes off his black coat and puts it on Mara.";
+    assert_eq!(after(one, text, coats).concat(), ["black coat: worn"]);
+    // Back and forth in one round: the last one who gave it away is without it.
+    let mut ledger = Ledger::default();
+    let texts = [
+        "Mara gives the grey coat back to Teodor.",
+        "Teodor puts on the grey coat, takes it off again and gives it back to her.",
+    ];
+    let both = json!({
+        "Mara Venn": {"wears": ["grey coat"]}, "Teodor": {"wears": ["grey coat"]},
+    });
+    fill(&mut ledger, &ALL, &texts, &both);
+    assert_eq!(shown(&ledger, MARA, NARRATOR), ["grey coat: worn"]);
+    assert_eq!(shown(&ledger, TEO, NARRATOR), [""; 0]);
+    // Nobody else has it by the forms, so it may have been given to a stranger or not.
+    let ring = json!({"Mara Venn": {"carries": ["ring"]}, "Teodor": {"carries": []}});
+    let now = after(ring.clone(), "Mara gives the ring to Teodor.", ring);
+    assert_eq!(now.concat(), ["Carries: ring"]);
+}

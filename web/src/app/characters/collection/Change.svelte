@@ -60,7 +60,7 @@
   onDestroy(() => {
     assistant.close();
     models.close();
-    void page.leave();
+    void page.leave(location.hash === address.likes(id));
     shelf.close();
     pictures.close();
   });

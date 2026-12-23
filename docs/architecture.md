@@ -500,17 +500,20 @@ device itself.
 - A new server is set up in the browser, and does nothing else until then: every
   page leads to the setup, and other routes answer 404. It asks for the setup
   code from `INNKEEPER_SETUP_CODE`, or for one that the server makes at each
-  start and logs, which is the only secret ever logged. Guesses at a code from
-  the settings are counted together; one that the server made is too long to
-  guess. A right code gives a token for an hour, which the page sends in a
-  header and never as a cookie, and which works only at the address where the
-  code was entered.
+  start and logs. That code and the link of `INNKEEPER_ADMIN_CODE` below are the
+  only secrets ever logged. Guesses at a code from the settings are counted
+  together; one that the server made is too long to guess. A right code gives a
+  token for an hour, which the page sends in a header and never as a cookie, and
+  which works only at the address where the code was entered.
 - Making the first admin ends the setup for good, with a mark of its own in the
   same transaction. That address, always https or localhost, becomes the
   server's own unless `INNKEEPER_ORIGIN` names one. The service then starts anew
   within the same program (`restart.rs`).
 - `innkeeper admin-code`, run on the machine itself, makes a link for an admin
-  who is locked out. It works only on a server that is set up.
+  who is locked out. It works only on a server that is set up. The setting
+  `INNKEEPER_ADMIN_CODE` does the same without a terminal: the first start with a
+  new word logs one link. The words are kept as keyed hashes, so none works twice,
+  and one that a new server was started with never does.
 - Users see a notice for each admin action on their account. They also see one,
   and get an email if their address is confirmed, when a passkey is added or
   removed, the password changes or goes, codes are switched off or moved to
@@ -1338,6 +1341,10 @@ background work, and the screen says which one.
   choose what they are shown. A character is only shown
   messages they were present for, and nobody is shown hidden or out of character
   ones. A narrator is also told who heard each of them.
+- Messages leave the prompt in whole blocks, so a part of it is mostly empty. If
+  the user's last message asks something, old messages get that part too, up to a
+  quarter of the prompt together. Then more of a whole talk comes back, and
+  neither the limit nor what a service has read already changes.
 - In stories in English, half of that room goes to messages that are close in
   meaning though their words differ. A small model in the browser finds them, in a
   worker beside the page. A service for it would have to read the whole chat. The

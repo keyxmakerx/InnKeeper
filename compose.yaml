@@ -24,6 +24,9 @@ services:
       # The first page asks for a setup code. Write your own here, at least 12
       # characters. If it is empty, InnKeeper makes one and shows it in its log.
       INNKEEPER_SETUP_CODE: ${INNKEEPER_SETUP_CODE:-}
+      # If an admin cannot get in any more: a new word of your own here has the next
+      # start show one link in the log, which makes a new admin. Take it out afterwards.
+      INNKEEPER_ADMIN_CODE: ${INNKEEPER_ADMIN_CODE:-}
       # Only allow /admin at this address, such as https://inn-admin.example. It
       # is safer: a flaw in the app then cannot reach your admin session. Then
       # /admin answers only at port 8081 of the container, see INNKEEPER_ADMIN_PORT

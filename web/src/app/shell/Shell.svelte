@@ -75,6 +75,7 @@
     write: Write,
     collection: Collection,
     change: Change,
+    likes: Likes,
     followed: Followed,
     library: Library,
     map: StoryMap,
@@ -122,6 +123,7 @@
     changed: "Changed in two places",
     collection: "Your collection",
     change: "Your collection",
+    likes: "Your collection",
     share: "Share with one person",
     library: "Library",
     services: "AI services",
@@ -140,7 +142,7 @@
   const full = $derived(playing || writing || mapping);
   const current = $derived.by(() => {
     if (arrived) return "";
-    if (screen.name === "change") return "collection";
+    if (screen.name === "change" || screen.name === "likes") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
@@ -216,6 +218,8 @@
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "change" && Change}
     {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
+  {:else if screen.name === "likes" && Likes}
+    {#key screen.persona}<Likes {...inside} persona={screen.persona} />{/key}
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}

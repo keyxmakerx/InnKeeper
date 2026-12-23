@@ -59,6 +59,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         memories: Vec::new(),
         ledger: None,
         passages: Vec::new(),
+        limits: Vec::new(),
         instructions: None,
         closing: None,
         note: None,
@@ -72,6 +73,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         rewrite: None,
         nudge: None,
         own_nudge: None,
+        hint: None,
         left: None,
         draft: None,
     }

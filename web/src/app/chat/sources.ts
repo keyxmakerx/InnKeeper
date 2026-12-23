@@ -27,6 +27,9 @@ export interface Sources {
    * they are about, or they said that one is another. The original may show what the person has hidden here, so no AI
    * may be asked before they have said to go on. */
   unknown: string[];
+  /** Whether one of the user's own personas is among the damaged, so that no AI can
+   * be told what they do not want. */
+  limitsUnknown: boolean;
   /** The ids of everything that was looked for, whether it is here yet or not. */
   named: ReadonlySet<string>;
 }
@@ -92,8 +95,11 @@ export async function sourcesOf(
   const { own, broken, unknown } = versionsIn(await data.list<OwnPiece>("own", saved.id), damaged);
   const others = own.flatMap(({ now }) => ("same_as" in now ? [now.same_as] : []));
   const people = new Set([...peopleOf(saved), ...others]);
+  const mine = saved.personas.flatMap(({ id, kind }) => (kind === "player" ? [] : [id]));
+  let limitsUnknown = mine.some((id) => broken.has(id));
   const read = async <T extends { name: string }>(id: string) => {
     const item = await data.get<T>(id);
+    if (item && item.state !== "open" && mine.includes(id)) limitsUnknown = true;
     return item && opened(item, damaged);
   };
   const found = await Promise.all([...people].map((id) => read<Piece>(id)));
@@ -112,7 +118,7 @@ export async function sourcesOf(
     }),
   );
   const named = new Set([...people, ...shelf]);
-  return { characters, books: books.flat(), own, damaged, unknown, named };
+  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, named };
 }
 
 /**

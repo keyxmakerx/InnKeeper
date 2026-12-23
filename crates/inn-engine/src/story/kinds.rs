@@ -135,6 +135,8 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         spoiler: false,
         voice: voice.then(Voice::default),
         plan: plan.then(Plan::default),
+        limits: Vec::new(),
+        wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
     }

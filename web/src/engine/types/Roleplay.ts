@@ -2,9 +2,11 @@
 import type { Audience } from "../../protocol/Audience";
 import type { Narrator } from "../../protocol/Narrator";
 import type { Nudge } from "../../protocol/Nudge";
+import type { PlayerLimit } from "../../protocol/PlayerLimit";
 import type { ReplyLength } from "../../protocol/ReplyLength";
 import type { Stamps } from "../../protocol/Stamps";
 import type { DepthNote } from "./DepthNote";
+import type { DueHint } from "./DueHint";
 import type { Left } from "./Left";
 import type { Line } from "./Line";
 import type { LorePiece } from "./LorePiece";
@@ -91,6 +93,11 @@ ledger?: Array<string> | null,
  */
 passages?: Array<Passage>, 
 /**
+ * What the people who play do not want, for every AI that writes. [`crate::scene_for`]
+ * takes it from the user's own personas.
+ */
+limits: Array<PlayerLimit>, 
+/**
  * The user's own main instructions, in place of the built-in ones.
  */
 instructions?: string | null, 
@@ -145,6 +152,11 @@ nudge?: Nudge | null,
  * anything that an AI wrote.
  */
 own_nudge?: string | null, 
+/**
+ * For this turn: from [`crate::story::hint_due`] or [`crate::story::hint_again`].
+ * Only a reply is given it.
+ */
+hint?: DueHint | null, 
 /**
  * For this turn: how close "Let them talk" is to its limit. Near the end,
  * the model is asked to bring the scene to a close.
