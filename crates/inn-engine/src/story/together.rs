@@ -286,6 +286,22 @@ fn macros_for(roleplay: &SavedRoleplay, names: &Names, user: Uuid, char: String)
     }
 }
 
+/// What stands for `{{char}}` in a text that is about no single character: the only one
+/// that the others have met, or all of them.
+fn characters(roleplay: &SavedRoleplay, ids: &Ids, names: &Names) -> String {
+    let is_person = |id: &Uuid| roleplay.personas.iter().any(|one| one.id == *id);
+    let cast = roleplay.cast.iter().map(|one| one.piece);
+    let mut met = cast.filter(|id| ids.of(*id).is_some() && !is_person(id));
+    let only = match (met.next(), met.next()) {
+        (Some(only), None) => names.get(&only),
+        _ => None,
+    };
+    only.map_or_else(
+        || "the characters".to_owned(),
+        |name| seen(name).expose().clone(),
+    )
+}
+
 /// Names by the host's ids, of the cast and the personas.
 type Names = HashMap<Uuid, Private<String>>;
 
@@ -395,16 +411,7 @@ pub fn shared_story(
         stage.extend(id);
     }
     let is_person = |id: &&Uuid| roleplay.personas.iter().any(|one| one.id == **id);
-    // Nobody whom the others have not met.
-    let mut characters = cast.iter().map(|one| one.piece).filter(|id| {
-        let is_met = ids.of(*id).is_some();
-        is_met && !is_person(&id)
-    });
-    let char = match (characters.next(), characters.next()) {
-        (Some(only), None) => names.get(&only).map(|name| seen(name).expose().clone()),
-        _ => None,
-    };
-    let char = char.unwrap_or_else(|| "the characters".to_owned());
+    let char = characters(roleplay, ids, names);
     let macros = macros_for(roleplay, names, *playing, char);
     let elsewhere = elsewhere.iter().filter_map(|group| {
         let met: Vec<&Uuid> = group
@@ -467,8 +474,11 @@ pub fn cast_of(
         kept: _,
     } = piece;
     let person = roleplay.personas.iter().any(|one| one.id == *id);
-    let user = if person { *id } else { roleplay.playing };
-    let macros = macros_for(roleplay, names, user, seen(name).expose().clone());
+    let (user, char) = match person {
+        true => (*id, characters(roleplay, ids, names)),
+        false => (roleplay.playing, seen(name).expose().clone()),
+    };
+    let macros = macros_for(roleplay, names, user, char);
     Ok(TogetherCast {
         id: ids.of(*id).ok_or(TogetherError::NoId)?,
         person,

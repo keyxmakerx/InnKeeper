@@ -830,7 +830,7 @@ fn names_are_filled_in_and_notes_stay_with_whoever_wrote_them() {
         cast.summary
     };
     assert_eq!(of(WREN, "Wren"), private("Wren, whom Sam knows"));
-    assert_eq!(of(TOM, "Tom"), private("Tom, whom Tom knows"));
+    assert_eq!(of(TOM, "Tom"), private("Wren, whom Tom knows"));
 
     let mut tom = person(TOM, "Tom");
     tom.sections = vec![section(

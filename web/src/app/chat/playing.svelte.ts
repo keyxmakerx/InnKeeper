@@ -650,7 +650,7 @@ export class Playing {
    * before anything is asked for, so nothing that happens later can lose it.
    */
   async send(aside: MessageReader | undefined): Promise<void> {
-    if (!this.draft.trim() || !this.story.saved) return;
+    if (this.isSending || !this.draft.trim() || !this.story.saved) return;
     this.isSending = true;
     const sent = await this.saveDraft(aside).finally(() => (this.isSending = false));
     if (!sent) return;

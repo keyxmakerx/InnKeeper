@@ -313,3 +313,10 @@ test("the chat and the page of its map do not save over each other", async () =>
   const { content } = (await inn.data.get<SavedRoleplay>(map.id)) as { content: SavedRoleplay };
   expect([content.talk.limit, content.map.seed]).toEqual([15, 105]);
 });
+
+test("pressing send twice says it once", async () => {
+  const { playing } = await sit(["“Welcome.” [Next: Sam]"]);
+  playing.draft = "Sam nods.";
+  await Promise.all([playing.send(undefined), playing.send(undefined)]);
+  expect(playing.story.branch.filter(({ text }) => text === "Sam nods.")).toHaveLength(1);
+}, 20_000);
