@@ -94,6 +94,7 @@ const FIELDS: Record<string, string> = {
   within: "Places inside of others",
   left_off: "Taken off the map",
   thought_of: "Places that you thought of",
+  suggested: "Places that Keeper thought of",
   ways: "Ways",
   shapes: "Rooms and painted ground",
   things: "Things",

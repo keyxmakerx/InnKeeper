@@ -12,6 +12,8 @@ import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
 import type { MapStep } from "./types/MapStep";
+import type { NamedPlace } from "./types/NamedPlace";
+import type { ReadSteps } from "./types/ReadSteps";
 
 const json = JSON.stringify;
 
@@ -58,3 +60,60 @@ export const changeMaps = (
   answer(() =>
     core.changeMaps(json(story), json(settings), json(maps), pair(knowing), json(map), json(steps)),
   );
+
+/** Which map and which of its floors is on the screen. */
+export interface LookingAt {
+  map: string;
+  floor: string;
+}
+
+/** For an AI: how it writes changes, one on each line. */
+export const mapLines = (): string => core.mapLines();
+
+/**
+ * For an AI: what the user sees of a map, in words. A place that `names` does not
+ * list is left out, with all that belongs to it.
+ */
+export const tellMap = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  map: string,
+  names: NamedPlace[],
+): string =>
+  answer(() => core.tellMap(json(story), seed, json(maps), pair(knowing), json(map), json(names)));
+
+/** How many new things the lines of one draft can hold. */
+const NEW = 240;
+
+/**
+ * Turns the lines of an AI into steps for `changeMaps`. What a line's problem
+ * `hidden` says is for the user alone and must never go back to the AI. `hidden` are
+ * places that nothing new may be mixed up with.
+ */
+export const readMapSteps = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  at: LookingAt,
+  names: NamedPlace[],
+  hidden: MapPlace[],
+  text: string,
+): ReadSteps => {
+  const ids = Array.from({ length: NEW }, () => crypto.randomUUID());
+  return answer(() =>
+    core.readMapSteps(
+      json(story),
+      seed,
+      json(maps),
+      pair(knowing),
+      json([at.map, at.floor]),
+      json(names),
+      json(hidden),
+      text,
+      json(ids),
+    ),
+  );
+};

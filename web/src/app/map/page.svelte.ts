@@ -1,5 +1,5 @@
 import { newPiece } from "../../engine";
-import { FIRST_FLOOR } from "../../engine/map";
+import { FIRST_FLOOR, type Knowing } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
@@ -114,9 +114,18 @@ export class MapPage {
     return own ?? this.told.names.get(place) ?? first.toUpperCase() + rest.join("");
   }
 
-  /** Also while hidden places show. */
+  /** What the persona knows, also while hidden places show. The assistant gets no more. */
+  get knows(): Knowing {
+    return withOwn(this.told.known, this.maps.all);
+  }
+  /** The others, also by what they are called. */
+  get unknown(): MapPlace[] {
+    const known = new Set(this.knows.places.map(({ place }) => place));
+    const others = this.told.all.places.filter(({ place }) => !known.has(place));
+    return others.flatMap(({ place }) => [place, loose(this.nameOf(place))]).filter((one) => !known.has(one));
+  }
   private isKnown(place: MapPlace): boolean {
-    return withOwn(this.told.known, this.maps.all).places.some((one) => one.place === place);
+    return this.knows.places.some((one) => one.place === place);
   }
 
   /** A hidden place that the persona has only heard of. */

@@ -11,13 +11,14 @@ import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "../library/api";
 import { explain as explainLibrary } from "../library/words";
 import type { Screen } from "../shell/address";
-import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
+import { Desk, type Found, type Link, type Question } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
 import { shorten, sizeOf, spoken } from "./history";
-import { instructions } from "./instructions";
+import { instructions, mapInstructions, mapRequest } from "./instructions";
 import { placeOf } from "./links";
 import { NAME } from "./name";
-import { isToolAnswer, readDrafts, withoutCodes } from "./plain";
+import { onMap } from "./onmap.svelte";
+import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
@@ -184,6 +185,8 @@ export class Talk {
         this.update((one) => ({ drafts: [...one.drafts, draft] }));
       },
       showAnswers: (answers) => isNow() && this.update(() => ({ answers })),
+      map: () => (isNow() ? onMap.map : undefined),
+      asked: () => this.said.findLast(({ from }) => from === "person")?.text ?? "",
     });
     return desk;
   }
@@ -256,7 +259,57 @@ export class Talk {
   }
 
   /** `ref` is something that the text is about. */
-  async send(text: string, ref?: string, pressed = false): Promise<void> {
+  send(text: string, ref?: string, pressed = false): Promise<void> {
+    return this.exchange(text, pressed, async (words, choice, desk, signal) => {
+      const where = await desk.where(this.options.screen());
+      const about = ref ? `, the message is about ref ${ref}` : "";
+      // Its rules are long, so an AI without tools gets them only from the map.
+      const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
+      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}` };
+      return this.answerTo([...this.messages, asked], choice, desk, signal);
+    });
+  }
+
+  /**
+   * The person said on the open map what to change. One short request without the
+   * conversation or tools, so that it costs little. The answer becomes a draft there.
+   */
+  askMap(text: string): Promise<void> {
+    return this.exchange(text, false, async (words, choice, desk, signal) => {
+      const service = readerOf(choice.target);
+      const map = await desk.mapInWords(service);
+      signal.throwIfAborted();
+      if (map === undefined) throw new NotAnswered(`${choice.service} may not read this map.`);
+      const reply = Math.min(MOST_REPLY, Math.floor((choice.context_tokens ?? SMALL_CONTEXT) / 4));
+      const messages: ChatMessage[] = [
+        { role: "system", content: mapInstructions() },
+        { role: "user", content: mapRequest(map, words) },
+      ];
+      const asked: ChatMessage = { role: "user", content: words };
+      for (let isLast = false; ; isLast = true) {
+        const { text, reason } = await this.oneReply(choice, { messages, params: { max_tokens: reply } }, signal);
+        if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        const { said, changes } = readChanges(text);
+        const { shown, problems } = desk.proposeOnMap(changes ?? text);
+        const isQuestion = changes === undefined && !shown;
+        if (shown || isQuestion) {
+          const answer = shown ? [said, "Look at the map."].filter(Boolean).join("\n\n") : text;
+          this.update(() => ({ text: answer }));
+          if (reason === "length") this.problem = "The AI stopped before it was done.";
+          return [...this.messages, asked, { role: "assistant", content: answer }];
+        }
+        if (isLast) throw new NotAnswered(NOT_READ);
+        this.update(() => ({ text: "" }));
+        messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} Write all changes again, between MAP and END.` });
+      }
+    });
+  }
+
+  private async exchange(
+    text: string,
+    pressed: boolean,
+    answer: (words: string, choice: Choice, desk: Desk, signal: AbortSignal) => Promise<readonly ChatMessage[]>,
+  ): Promise<void> {
     const { choice } = this;
     const words = text.trim();
     if (!words || !choice || this.busy || this.closed) return;
@@ -270,16 +323,13 @@ export class Talk {
     const { desk } = this;
     if (!pressed) desk.begin();
     try {
-      const where = await desk.where(this.options.screen());
-      const about = ref ? `, the message is about ref ${ref}` : "";
-      const asked: ChatMessage = { role: "user", content: `[${where}${about}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}` };
-      const messages = await this.answerTo([...this.messages, asked], choice, desk, stopper.signal);
+      const messages = await answer(words, choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();
       this.messages = messages;
     } catch (error) {
       if (this.stopper !== stopper) return;
       // The next request must not begin with half an exchange.
-      if (stopper.signal.aborted) this.problem = "Stopped.";
+      if (stopper.signal.aborted) this.problem = STOPPED;
       else if (error instanceof NotAnswered) this.problem = error.message;
       else if (error instanceof AiError) {
         this.problem = explain(error.problem);
@@ -336,7 +386,7 @@ export class Talk {
         const goesOn = await this.askToGoOn(before);
         signal.throwIfAborted();
         if (!goesOn) {
-          if (!this.hasShown()) throw new NotAnswered("Stopped.");
+          if (!this.hasShown()) throw new NotAnswered(STOPPED);
           return [...now, { role: "assistant", content: ON_SCREEN }];
         }
         [spent, steps] = [0, 0];
@@ -419,7 +469,7 @@ export class Talk {
     const context = context_tokens ?? SMALL_CONTEXT;
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
     const system: ChatMessage = { role: "system", content: instructions(this.plain) };
-    const tools = this.plain ? [] : [...TOOLS];
+    const tools = this.plain ? [] : [...this.desk.tools];
     const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
     const said = this.plain ? spoken(messages) : messages;
@@ -487,6 +537,9 @@ interface Reply {
   reason: FinishReason;
 }
 
+/** The person did that, so nobody has to be told. */
+export const STOPPED = "Stopped.";
+const NOT_READ = "The AI did not answer in a way that can be drawn. Say it differently, or pick another AI.";
 const TOO_LONG = `${NAME} stopped, because this took too many steps. Ask for a smaller part of it.`;
 
 /** Ends an answer. The message is for the screen. */

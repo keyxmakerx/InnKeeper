@@ -272,6 +272,9 @@ pub enum MapStep {
     TakeOffFloor {
         floor: Uuid,
     },
+    /// Of the places that the steps before added or named: an AI thought of them, not
+    /// the user. A name from the user takes that off again.
+    Suggested(Vec<MapPlace>),
     /// Of the map itself.
     Map {
         name: Option<String>,
@@ -695,6 +698,7 @@ impl Desk {
             }
             MapStep::CopyFloor { floor, id } => self.copy_floor(*floor, *id),
             MapStep::TakeOffFloor { floor } => self.take_off_floor(*floor),
+            MapStep::Suggested(places) => self.suggest(places),
             MapStep::Map {
                 name,
                 distance,
@@ -905,6 +909,18 @@ impl Desk {
         checked(map)
     }
 
+    fn suggest(&mut self, places: &[MapPlace]) -> Done {
+        let Some(map) = self.maps.get_mut(&self.first) else {
+            return Ok(());
+        };
+        for place in places {
+            if map.thought_of.contains(place) && !map.suggested.contains(place) {
+                map.suggested.push(place.clone());
+            }
+        }
+        checked(map)
+    }
+
     /// The map on which a place lies, or the outer one of the places that it is in.
     fn map_with(&self, place: &MapPlace) -> Option<Uuid> {
         let mut place = place;
@@ -978,6 +994,8 @@ impl Desk {
                 }
                 _ => map.thought_of.retain(|one| one != place),
             }
+            // Under another name it counts by who thought of that one.
+            map.suggested.retain(|one| one != place);
             for one in &mut map.within {
                 swap(&mut one.place);
                 swap(&mut one.inside);
@@ -1518,7 +1536,9 @@ impl Desk {
         }
         self.become_one(place, &now)?;
         let blank = || blank(first, "");
-        let called = &mut self.maps.entry(first).or_insert_with(blank).called;
+        let map = self.maps.entry(first).or_insert_with(blank);
+        map.suggested.retain(|one| *one != now);
+        let called = &mut map.called;
         called.retain(|one| one.place != now);
         called.push(MapCalled {
             place: now,

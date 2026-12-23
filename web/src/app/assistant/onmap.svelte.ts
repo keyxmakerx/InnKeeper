@@ -1,0 +1,32 @@
+import type { Talk } from "./talk.svelte";
+
+/** What became of the lines that an AI wrote. */
+export interface Proposed {
+  /** How many changes the person now sees as a draft. */
+  shown: number;
+  /** What could not be read or done, in words for the AI. Nothing hidden is ever named. */
+  problems: string[];
+}
+
+/**
+ * The map that is open. It holds only what the persona knows, also while the person
+ * looks at hidden places, and it has no way to save: only the person's press does that.
+ */
+export interface OpenMap {
+  readonly story: string;
+  readonly canChange: boolean;
+  /** The map in words. */
+  tell(): string;
+  /** Draws a draft in place of the last one. `careful`: the AI read text by others, so
+   * the person ticks each change instead of keeping all. */
+  propose(lines: string, asked: string, careful: boolean): Proposed;
+}
+
+/** Where the page of a map and the assistant meet. */
+class OnMap {
+  map = $state.raw<OpenMap>();
+  /** The person can write to the assistant on the map, so it must be there. */
+  asking = $state(false);
+  talk = $state.raw<Talk>();
+}
+export const onMap = new OnMap();
