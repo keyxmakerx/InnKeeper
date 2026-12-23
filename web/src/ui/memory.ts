@@ -31,8 +31,10 @@ export type MemoryView = {
   when?: string;
   /** Ids of those who know it. */
   knows: readonly string[];
-  /** Ids of those the AI says know it, although they were not there. */
+  /** Ids of those who are asked about: mostly the AI says that they know it, although they were not there. */
   claimed?: readonly string[];
+  /** Those of `claimed` who were there, but may have been taken off it. */
+  there?: readonly string[];
   pinned?: boolean;
   locked?: boolean;
   /** The words that count now are the person's own. */
@@ -41,6 +43,8 @@ export type MemoryView = {
   doubtful?: boolean;
   /** A message behind it is hidden or deleted now, so nobody is told it until it is read again. */
   withheld?: boolean;
+  /** What the person changed about it cannot be read. So no character is told it, and it can only be deleted. */
+  unreadable?: boolean;
   /** Words from the messages it came from. */
   sources?: readonly { message: string; words: string }[];
   /** How many messages it came from, when they are too many to show. `sources` is then empty. */
@@ -72,7 +76,7 @@ export function memoryLine(memory: MemoryView): string {
     memory.mine && "in your words",
     memory.held?.length && "a change waits for you",
     memory.claimed?.length && "somebody may know it too",
-    memory.withheld ? "told to nobody for now" : memory.doubtful && "may be out of date",
+    memory.withheld ? "told to nobody for now" : memory.unreadable ? "told to no character for now" : memory.doubtful && "may be out of date",
   ]
     .filter(Boolean)
     .join(", ")

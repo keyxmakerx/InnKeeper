@@ -144,7 +144,7 @@ export class MemoryPage {
   news(seen: string | null): { id: string; text: string; before?: string }[] {
     const from = seen === null ? undefined : this.#places.get(seen);
     if (from === undefined) return [];
-    return this.known.memories.flatMap(({ id, versions }) =>
+    return this.known.memories.filter(({ unreadable }) => !unreadable).flatMap(({ id, versions }) =>
       counted(versions).flatMap((version) => {
         const { run, kind, edited, withheld, adds, wording, messages } = version;
         if (run === null || kind === "summary" || edited || withheld) return [];
@@ -159,7 +159,7 @@ export class MemoryPage {
 
   /** Everything that an AI wrote down on this branch, with the date, if that was noted. */
   written(): WrittenThen[] {
-    return this.known.memories.flatMap(({ id, versions }) =>
+    return this.known.memories.flatMap(({ id, versions, unreadable }) =>
       versions.flatMap(({ run, written, kind, wording, adds, edited, undone, withheld }, at) => {
         if (run === null || written === null) return [];
         const older = versions.slice(0, at).findLast((one) => !one.undone);
@@ -174,6 +174,9 @@ export class MemoryPage {
           text: wording.text,
           undone,
         };
+        if (unreadable) {
+          return [{ ...item, settled: "No character is told this now, because what you changed about it cannot be read." }];
+        }
         if (edited) return [{ ...item, settled: "These are your words now." }];
         const change = older && !adds ? { ...item, before: older.wording.text } : item;
         // To take it back would change nothing.
@@ -202,6 +205,11 @@ export class MemoryPage {
     return messages.flatMap((id) => this.#places.get(id) ?? []).sort((a, b) => a - b);
   }
 
+  #heard(message: string, who: string): boolean {
+    const present = this.#messages.get(message)?.present;
+    return typeof present === "object" && present.known.includes(who);
+  }
+
   #placesOf({ memory, run }: Shown): number[] {
     const { versions } = this.known.memories.find(({ id }) => id === memory)!;
     return this.#inOrder(versions.find((one) => one.run === run)!.messages);
@@ -228,10 +236,10 @@ export class MemoryPage {
           const line = this.#line(memory, version, versions);
           // A change that waits is not known to anyone yet.
           const held = who === undefined ? line.held : [];
-          return { ...line, held, shared: told.length > 1 };
+          return { ...line, held, shared: told.length > 1 && !memory.unreadable };
         }
         const line = this.#line(memory, version, []);
-        return { ...line, id: JSON.stringify([memory.id, version.run]), held: [], shared: true };
+        return { ...line, id: JSON.stringify([memory.id, version.run]), held: [], shared: !memory.unreadable };
       });
     });
   }
@@ -257,11 +265,13 @@ export class MemoryPage {
       text: wording.text,
       knows: cast.filter((id) => includes(wording.known_by, id)),
       claimed: claimed.filter((id) => cast.includes(id)),
+      there: claimed.filter((id) => version.messages.every((one) => this.#heard(one, id))),
       pinned: memory.pinned,
       locked: memory.locked,
       mine: isMine(version),
       doubtful,
       withheld,
+      unreadable: memory.unreadable,
       sources: many ? [] : messages.map(({ id, text }) => ({ message: id, words: quote(text) })),
       versions: versions.map((one) => ({
         id: one.run ?? WRITTEN,

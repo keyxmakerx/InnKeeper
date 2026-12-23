@@ -3,6 +3,12 @@ import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Choice } from "../ai/mine.svelte";
 
+/** How many stored records cannot be read. The others may be read again one day. */
+export interface Unreadable {
+  damaged: number;
+  others: number;
+}
+
 /** What the page needs from the memory of the open story. What it gives is
  * watched, so the page follows. */
 export interface Keeping {
@@ -22,4 +28,7 @@ export interface Keeping {
   /** Why nothing is read until somebody does something about it. */
   readonly waits: string | undefined;
   readonly problem: string | undefined;
+  readonly unreadable: Unreadable;
+  /** Deletes the damaged ones. False if that did not work for all. */
+  dropDamaged(): Promise<boolean>;
 }

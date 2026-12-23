@@ -111,7 +111,8 @@ pub struct Version<'a> {
     /// read again settles that.
     pub doubtful: bool,
     /// It was made from an older wording that came from a message which is hidden
-    /// or deleted now. So nobody is told it and no AI is shown it, until its run
+    /// or deleted now. Or its messages were changed, and the user's note on it cannot be
+    /// read. So nobody is told it and no AI is shown it, until its run
     /// is read again. The screen should say so.
     pub withheld: bool,
     replaces: Option<&'a str>,
@@ -134,6 +135,8 @@ pub struct Remembered<'a> {
     pub id: &'a str,
     pub pinned: bool,
     pub locked: bool,
+    /// The user's note on it cannot be read, so only the narrator is told it.
+    pub unreadable: bool,
     /// Oldest first, undone ones included.
     pub versions: Vec<Version<'a>>,
 }
@@ -297,6 +300,7 @@ impl Book {
                 id: &note.memory,
                 pinned: note.pinned,
                 locked: note.locked,
+                unreadable: false,
                 versions: vec![Version {
                     kind: *kind,
                     wording: note.known(wording),
@@ -329,9 +333,12 @@ impl Book {
         {
             for change in &run.changes {
                 let note = notes.get(change.memory.as_str());
+                let unreadable = self.is_unread(&change.memory);
                 let edit = note.and_then(|n| n.edits.iter().find(|edit| edit.run == run.id));
                 let kept = match state {
                     State::Whole => true,
+                    // On the screen only, where the user can delete it.
+                    _ if unreadable => true,
                     State::Stale => note.is_some_and(|note| note.keeps(&run.id)),
                     State::Undone => edit.is_some(),
                 };
@@ -343,15 +350,14 @@ impl Book {
                         id: &change.memory,
                         pinned: note.is_some_and(|n| n.pinned),
                         locked: note.is_some_and(|n| n.locked),
+                        unreadable,
                         versions: Vec::new(),
                     });
                     memories.len() - 1
                 });
                 memories[index].versions.push(Version {
                     kind: change.kind,
-                    wording: note.map_or(Cow::Borrowed(&change.wording), |note| {
-                        note.wording(&run.id, &change.wording)
-                    }),
+                    wording: self.wording(&run.id, change),
                     run: Some(&run.id),
                     written: run.written,
                     messages: &run.messages,
@@ -364,7 +370,7 @@ impl Book {
                     replaces: change.replaces.as_deref(),
                     whole: *state == State::Whole,
                     stamps: &change.stamps,
-                    claimed: &change.claimed,
+                    claimed: if unreadable { &[] } else { &change.claimed },
                     forgotten: note.map_or(&[], |note| &note.forgotten),
                     level: run.level,
                     start: start + change.sources.first().copied().unwrap_or(0),
@@ -375,6 +381,10 @@ impl Book {
         for memory in &mut memories {
             let note = notes.get(memory.id);
             for version in &mut memory.versions {
+                if memory.unreadable && !version.whole {
+                    version.withheld = true;
+                    continue;
+                }
                 let Some(run) = version.run.filter(|_| !version.apart) else {
                     continue;
                 };
@@ -948,7 +958,8 @@ impl<'a> View<'a> {
                 continue;
             };
             // A summary the user wrote or holds on to is theirs to keep.
-            let theirs = memory.pinned || memory.locked || version.run.is_none();
+            let theirs =
+                memory.pinned || memory.locked || memory.unreadable || version.run.is_none();
             let is_told = !hidden.contains(memory.id) && viewer.knows(version);
             if version.kind == Kind::Summary && !theirs && is_told {
                 let class = self.classes.get(memory.id).map_or(&[][..], Vec::as_slice);

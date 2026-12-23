@@ -92,6 +92,43 @@ test("somebody taken off a memory is not told it, and it stays as it was", async
   expect(text()).not.toContain("Marta counts the cups.");
 });
 
+test("a memory whose note cannot be read says so, and can only be deleted", async () => {
+  const { memory } = await show();
+  const tea = memory.core.shown().find(({ versions }) => versions[0]!.wording.title === "Tea")!;
+  memory.core.setUnreadable(tea.id, true);
+  await memory.act({ type: "pin", memory: tea.id, pinned: true });
+  await settle();
+  expect(text()).toContain("Told to no character for now");
+  await press("Marta counts the cups.");
+  expect(text()).toContain("What you changed about it cannot be read");
+  expect(document.querySelector("textarea, .inside fieldset, .inside [role=switch]")).toBeNull();
+  expect(find("Where it happened")).toBeDefined();
+  await press("Delete");
+  await press("Only the memory");
+  expect(memory.core.shown().some(({ id }) => id === tea.id)).toBe(false);
+});
+
+test("what is damaged is deleted only after a question, and what is newer is not offered", async () => {
+  const { memory } = await show();
+  memory.unreadable = { damaged: 0, others: 1 };
+  await settle();
+  expect(text()).toContain("some characters may not be told new things");
+  expect(text()).toContain("loading this page again may help");
+  expect(find("Delete what cannot be read")).toBeUndefined();
+  memory.unreadable = { damaged: 1, others: 0 };
+  await settle();
+  expect(text()).not.toContain("loading this page again may help");
+  const drop = vi.spyOn(memory, "dropDamaged");
+  await press("Delete what cannot be read");
+  expect(text()).toContain("they may be told it again");
+  await press("Cancel");
+  expect(drop).not.toHaveBeenCalled();
+  await press("Delete what cannot be read");
+  await press("Delete for good");
+  expect(drop).toHaveBeenCalledOnce();
+  expect(text()).not.toContain("some characters may not be told new things");
+});
+
 test("typing is saved once they pause, and an empty field is left alone", async () => {
   const { memory } = await show();
   await press("Marta counts the cups.");

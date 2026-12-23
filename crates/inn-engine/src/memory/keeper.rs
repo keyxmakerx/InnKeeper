@@ -173,6 +173,9 @@ pub struct ShownMemory {
     pub id: String,
     pub pinned: bool,
     pub locked: bool,
+    /// What the user did to it cannot be read. So no character is told it, it is in no
+    /// lore, and it can only be deleted.
+    pub unreadable: bool,
     /// A condensed summary stands in for it.
     pub condensed: bool,
     /// A short version for characters who missed part of the story. The narrator
@@ -278,6 +281,11 @@ impl Keeper {
     /// Takes in a record that another device or tab stored.
     pub fn put(&mut self, record: Record) {
         self.book.put(record);
+    }
+
+    /// See [`Book::set_unreadable`].
+    pub fn set_unreadable(&mut self, id: String, is_note: bool) {
+        self.book.set_unreadable(id, is_note);
     }
 
     /// Takes out a record that another device or tab deleted.
@@ -516,6 +524,7 @@ impl Keeper {
                     id: memory.id.to_owned(),
                     pinned: memory.pinned,
                     locked: memory.locked,
+                    unreadable: memory.unreadable,
                     condensed: condensed.contains(memory.id) && !view.is_side(memory.id),
                     side: view.is_side(memory.id),
                     untold: untold(memory.id),

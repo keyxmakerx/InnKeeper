@@ -35,6 +35,11 @@ impl MemoryKeeper {
         Ok(())
     }
 
+    #[wasm_bindgen(js_name = setUnreadable)]
+    pub fn set_unreadable(&mut self, id: String, is_note: bool) {
+        self.0.set_unreadable(id, is_note);
+    }
+
     #[wasm_bindgen(js_name = takeOut)]
     pub fn take_out(&mut self, id: &str) {
         self.0.take_out(id);
