@@ -7,6 +7,7 @@ import type { MemoryPiece } from "../../engine/types/MemoryPiece";
 import type { MemoryReader } from "../../engine/types/MemoryReader";
 import type { MemoryTouched } from "../../engine/types/MemoryTouched";
 import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Same } from "../../engine/types/Same";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Window } from "../../engine/types/Window";
@@ -17,7 +18,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
-import { type Moment, thereIn } from "../chat/scene";
+import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
 
@@ -166,10 +167,10 @@ export class StoryMemory {
   }
 
   /** The engine's memory, brought up to the story as it stands. */
-  private current(branch = this.options.story.branch): RoleplayMemory | undefined {
-    const { saved } = this.options.story;
-    if (!this.core || !saved) return undefined;
-    const ids = saved.personas.map(({ id }) => id);
+  private current(branch: readonly SavedMessage[] = this.options.story.told): RoleplayMemory | undefined {
+    const { roleplay } = this.options.story;
+    if (!this.core || !roleplay) return undefined;
+    const ids = roleplay.personas.map(({ id }) => id);
     const isNew = this.personas !== ids.join();
     if (this.known !== branch || isNew) {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
@@ -185,17 +186,16 @@ export class StoryMemory {
 
   /** The people and the lore of the story. What is a spoiler by its very name is
    * left out, because names count as known to everyone. */
-  private pieces(): MemoryPiece[] {
-    const { story } = this.options;
-    const { saved, pieces, books } = story;
+  private pieces(from: Partial<Pick<Moment, "roleplay">> & Pick<Moment, "pieces" | "books"> = this.options.story): MemoryPiece[] {
+    const { roleplay: saved, pieces, books } = from;
     if (!saved) return [];
     const importanceOf = (id: string) => saved.adjusted.find((one) => one.piece === id)?.importance;
     const lore = books.flatMap((book) => book.pieces);
-    return [...pieces.values(), ...lore]
+    return [...peopleIn(from), ...lore]
       .filter(({ spoiler }) => !spoiler)
       .map((piece) => {
         const { id } = piece;
-        const name = pieces.has(id) ? story.nameOf({ character: id }) : piece.name;
+        const name = calledIn(pieces, id) ?? piece.name;
         const other_names = piece.name === name ? [] : [piece.name];
         const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
         const importance = importanceOf(id) ?? piece.importance;
@@ -205,8 +205,8 @@ export class StoryMemory {
 
   /** Everybody who takes part now, wherever they are. */
   private get here(): string[] {
-    const { saved } = this.options.story;
-    return saved ? [...thereIn(saved), ...saved.elsewhere.flatMap(({ people }) => people)] : [];
+    const { roleplay } = this.options.story;
+    return roleplay ? [...hereIn(roleplay), ...roleplay.elsewhere.flatMap(({ people }) => people)] : [];
   }
 
   // For a reply
@@ -220,12 +220,12 @@ export class StoryMemory {
     const { roleplay, whole } = moment;
     const core = this.current(whole);
     if (!core) return;
-    const reader: MemoryReader = typeof voice === "object" ? voice : "narrator";
+    const reader = readerFor(voice, moment.same);
     const history_from = window.first_line ?? 0;
     if (typeof voice === "object") this.room = window.memories;
     const left_out = leftOut(roleplay, whole, voice);
-    const stage = thereIn(roleplay);
-    const wanted = { reader, pieces: this.pieces(), stage, history_from, left_out };
+    const stage = hereIn(roleplay);
+    const wanted = { reader, pieces: this.pieces(moment), stage, history_from, left_out };
     scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
     scene.passages =
       window.passages > 0 ? core.recall(wanted, window.passages) : [];
@@ -268,7 +268,7 @@ export class StoryMemory {
     const { story, models, fallback } = this.options;
     const { saved } = story;
     const model = saved && backgroundModel(saved, models(), fallback());
-    return model !== undefined && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
+    return model !== undefined && !story.unsure && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
   }
 
   /** What the engine needs to say which messages are next. */
@@ -369,9 +369,9 @@ export class StoryMemory {
   /** Joins the oldest summaries once there are many. */
   private async join(): Promise<void> {
     const { room } = this;
-    const { saved, branch } = this.options.story;
-    if (room === undefined || !saved?.memory.on) return;
-    const apart = leftOutOfEach(saved, branch);
+    const { roleplay, told } = this.options.story;
+    if (room === undefined || !roleplay?.memory.on) return;
+    const apart = leftOutOfEach(roleplay, told);
     for (let count = 0; count < MOST_JOINED; count += 1) {
       const run = crypto.randomUUID();
       const answered = await this.ask((core, tokens) =>
@@ -402,7 +402,7 @@ export class StoryMemory {
     const { story, models, fallback } = this.options;
     const core = this.current();
     const { saved } = story;
-    if (!core || !saved || (!ahead && this.options.busy?.())) return "stop";
+    if (!core || !saved || story.unsure || (!ahead && this.options.busy?.())) return "stop";
     const model = backgroundModel(saved, models(), fallback());
     if (!model) return "stop";
     const context = model.context_tokens ?? SMALL_CONTEXT;
@@ -469,8 +469,13 @@ export class StoryMemory {
   }
 
   /** Does what the user asks. True once it is saved, false if nothing changed. */
-  act(action: MemoryAction): Promise<boolean> {
-    return this.change((core) => core.act(action));
+  async act(action: MemoryAction): Promise<boolean> {
+    const isDone = await this.change((core) => core.act(action));
+    if (isDone && action.type === "delete") {
+      // A short form says the same.
+      await this.options.story.dropOwn(({ now, piece }) => "short" in now && piece === action.memory);
+    }
+    return isDone;
   }
 
   private change(change: (core: RoleplayMemory) => MemoryTouched): Promise<boolean> {
@@ -512,6 +517,13 @@ export class StoryMemory {
       this.version += 1;
     }
   }
+}
+
+/** Whoever turned out to be the same as others knows what each of them knew. */
+function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
+  if (typeof voice !== "object") return "narrator";
+  const others = same.flatMap(({ piece, is }) => (is === voice.character ? [piece] : []));
+  return others.length > 0 ? { joined: [voice.character, ...others] } : voice;
 }
 
 /** What memory needs of a stored message. */

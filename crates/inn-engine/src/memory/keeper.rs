@@ -26,6 +26,9 @@ use crate::{Passage, estimate_tokens, private_debug};
 pub enum MemoryReader {
     /// By id. Told only what they know.
     Character(String),
+    /// The same for a character who turned out to be the same as others in this
+    /// story, by all ids: their own first.
+    Joined(Vec<String>),
     /// Told everything.
     Narrator,
 }
@@ -34,6 +37,7 @@ impl MemoryReader {
     fn viewer(&self) -> Viewer<'_> {
         match self {
             Self::Character(id) => Viewer::Character(id),
+            Self::Joined(ids) => Viewer::Joined(ids),
             Self::Narrator => Viewer::Narrator,
         }
     }

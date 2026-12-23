@@ -130,6 +130,7 @@ fn roleplay() -> SavedRoleplay {
                 how: Kept::Locked,
             }],
         },
+        tidying: Tidying::AskFirst,
         memory: MemoryUse {
             on: false,
             every: 20,

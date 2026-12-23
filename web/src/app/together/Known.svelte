@@ -1,7 +1,5 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import type { Piece } from "../../protocol/Piece";
-  import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import type { HostRoom } from "./room.svelte";
@@ -22,15 +20,17 @@
   let gone = false;
   async function look() {
     const { store, book } = room;
-    const item = await store.get<SavedRoleplay>(book.now.chat);
-    if (item?.state !== "open") return;
-    const { personas } = item.content;
-    const ids = item.content.cast.map(({ piece }) => piece).filter((id) => !personas.some((one) => one.id === id));
-    const found = await Promise.all(ids.map((id) => store.get<Piece>(id)));
-    if (gone) return;
+    const here = await store.people();
+    if (!here || gone) return;
+    const { personas, cast: all } = here.roleplay;
+    const ids = all.map(({ piece }) => piece).filter((id) => !personas.some((one) => one.id === id));
+    const { known } = store;
     const { met, unseen } = book.now.known;
-    const stateOf = (id: string): State => (unseen.includes(id) ? "out of sight" : met.includes(id) ? "known" : "not met");
-    cast = found.flatMap((one) => (one?.state === "open" ? [{ id: one.id, name: one.content.name, now: stateOf(one.id) }] : []));
+    const stateOf = (id: string): State => (known.includes(id) ? "known" : met.includes(id) || unseen.includes(id) ? "out of sight" : "not met");
+    cast = ids.flatMap((id) => {
+      const piece = here.pieces.get(id);
+      return piece ? [{ id, name: piece.name, now: stateOf(id) }] : [];
+    });
   }
   const stop = untrack(() => room.store.onchange(() => void look()));
   void look();

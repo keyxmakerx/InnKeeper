@@ -153,6 +153,10 @@ impl<'a> Version<'a> {
         !self.undone && !self.withheld
     }
 
+    pub(super) fn is_forgotten_by(&self, who: &str) -> bool {
+        self.forgotten.iter().any(|id| id == who)
+    }
+
     /// Ids of those the AI says know this, although they were not there. The
     /// user can agree or not with [`Book::tell`]. The AI only gives names, so
     /// one may belong to a place or a thing. Offer only characters.

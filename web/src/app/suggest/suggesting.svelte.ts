@@ -108,6 +108,10 @@ export class Suggesting {
     const { story } = playing;
     const { saved } = story;
     if (!saved) return;
+    if (story.unsure) {
+      this.problem = "Something that you changed in this story does not open. Look at the note about it first.";
+      return;
+    }
     const found = modelFor(saved, { character: saved.playing }, models(), fallback());
     if (!found) {
       this.problem = "Choose a model for this story first.";
