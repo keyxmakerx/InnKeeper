@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { RoleplayLedger } from "../../engine/ledger";
 import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
 import { AiError, askAgain } from "../ai";
@@ -83,6 +84,19 @@ test("a failure stops nothing, and switched off it asks nothing", async () => {
   await say(inn, "Anyone?");
   expect(inn.read).toHaveLength(before);
   expect(inn.playing.ledger.on).toBe(false);
+});
+
+test("the same messages are not paid for twice, also if an answer counted for nothing", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  await say(inn, "Hello.");
+  const before = inn.read.length;
+  // Never more than ten times, or a fault would hang this test.
+  let left = 10;
+  const always = vi.spyOn(RoleplayLedger.prototype, "due");
+  always.mockImplementation(() => ((left -= 1) > 0 ? { from: 0, to: 2 } : null));
+  await inn.playing.ledger.read(true);
+  always.mockRestore();
+  expect(inn.read).toHaveLength(before + 1);
 });
 
 test("a model that wants money is left alone until somebody writes", async () => {

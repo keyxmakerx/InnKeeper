@@ -18,6 +18,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import { askAgain, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "../chat/models";
+import { printOfRound } from "../chat/rounds";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import {
   bringLoreUpToDate,
@@ -138,6 +139,9 @@ export class StoryMemory {
   private unsubscribe: (() => void) | undefined;
   /** Rounds whose memories were not compared with the lore yet. */
   private fresh: string[] = [];
+  /** Old summaries that were joined, as they were sent. Never asked about again, or
+   * joining that counts for nothing would be paid for with every reply. */
+  private readonly joined = new Set<string>();
   private readonly notShorter: NotShorter = new Set();
   /** Compares messages by their meaning, once the story no longer fits its prompt. */
   private meaning: Meaning | undefined;
@@ -173,6 +177,7 @@ export class StoryMemory {
     this.reading = false;
     this.fresh = [];
     this.notShorter.clear();
+    this.joined.clear();
     this.version += 1;
   }
 
@@ -462,12 +467,15 @@ export class StoryMemory {
     const { story } = this.options;
     let tries = 0;
     let last: string | undefined;
+    const done = new Set<string>();
     for (;;) {
       const use = story.saved?.memory;
       if (!use) return;
       const { on, leftOut } = how();
       const due = this.current()?.due(this.settings(use, on), leftOut);
       if (!due) break;
+      const round = printOfRound(this.known, ...due);
+      if (done.has(round)) break;
       if (!(await this.isWhole())) return;
       const run = crypto.randomUUID();
       const answered = await this.ask((core, tokens) =>
@@ -479,12 +487,14 @@ export class StoryMemory {
         if (last === undefined) return;
         const skipped = last;
         if (!(await this.change((core) => core.skip(skipped)))) return;
+        done.add(round);
         tries = 0;
         last = undefined;
         continue;
       }
       const came = await this.take(run, answered);
       if (came === "stop") return;
+      if (came === "taken") done.add(round);
       tries = came === "taken" ? 0 : tries + 1;
       last = came === "taken" ? undefined : run;
     }
@@ -556,11 +566,15 @@ export class StoryMemory {
     const apart = leftOutOfEach(roleplay, told);
     for (let count = 0; count < MOST_JOINED; count += 1) {
       const run = crypto.randomUUID();
-      const answered = await this.ask((core, tokens) =>
-        core.askToCondense(run, this.here, apart, room, tokens),
-      );
+      let parts = "";
+      const answered = await this.ask((core, tokens) => {
+        const asked = core.askToCondense(run, this.here, apart, room, tokens);
+        parts = asked?.request.user ?? "";
+        return this.joined.has(parts) ? null : asked;
+      });
       if (answered === "stop" || answered === "nothing") return;
       if ((await this.take(run, answered)) !== "taken") return;
+      this.joined.add(parts);
     }
   }
 
@@ -684,6 +698,8 @@ export class StoryMemory {
     const { story } = this.options;
     const before = standing(story, this.shown());
     const isDone = await this.change((core) => core.act(action));
+    // What the user changed may be joined anew.
+    if (isDone) this.joined.clear();
     if (isDone && action.type === "delete") {
       // A short form says the same.
       await story.dropOwn(({ now, piece }) => "short" in now && piece === action.memory);
