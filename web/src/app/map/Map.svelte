@@ -21,6 +21,7 @@
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
+  import { drawnAs } from "./detail.svelte";
   import ItemLook from "./ItemLook.svelte";
   import MapSettings from "./MapSettings.svelte";
   import { again, freshName, type Making, toStore } from "./own/making";
@@ -161,7 +162,9 @@
         ...(src ? { src } : {}),
         ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place) ? { map: { inside: inside.get(place) ?? 0 } } : {}),
+        ...(page.mapIn(place)
+          ? { map: { inside: inside.get(place) ?? 0 }, building: "house" as const }
+          : {}),
       };
     }),
   );
@@ -402,6 +405,7 @@
         {#key ground.map}
           <GroundMap
             ground={{ ...ground, floors }}
+            {...drawnAs(page)}
             {places}
             {people}
             own={maps.atlas.own}

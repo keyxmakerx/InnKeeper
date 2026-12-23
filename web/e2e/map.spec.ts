@@ -232,6 +232,14 @@ test("whoever left is seen on the way, and the list says so", async ({ page }) =
   expect(between(inn!.x, pass!.x, she!.x) && between(inn!.y, pass!.y, she!.y)).toBe(true);
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking.png` });
+  // In 3D as well.
+  await button(page, "Settings of the map").click();
+  await page.getByRole("radio", { name: "3D", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".hold canvas")).toBeVisible();
+  const [from, to, now] = await Promise.all([mark(page, "The Lantern Inn"), mark(page, "Greywether Pass"), walker].map(middle));
+  expect(between(from!.x, to!.x, now!.x) && between(from!.y, to!.y, now!.y)).toBe(true);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking-3d.png` });
   await lookAt(page, "List");
   const place = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Greywether Pass" }) });
   await expect(place).toContainText("Marta");
@@ -269,6 +277,92 @@ test("the list paints without a finger", async ({ page }) => {
   await lookAt(page, "Map");
   await expect.poll(() => page.locator(".thing").count()).toBeGreaterThan(5);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/around.png` });
+});
+
+test("a map in 3D stays so for the map, and more detail for the device", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  const renderer = () => asked.filter((url) => /\/solid-[^/]*\.js$/.test(url)).length;
+  await openMap(page);
+  await expect(page.locator(".hold canvas")).toHaveCount(0);
+  expect(renderer()).toBe(0);
+  await button(page, "Settings of the map").click();
+  await expect(page.getByRole("switch", { name: "More detail" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "3D", exact: true }).check();
+  await page.getByRole("switch", { name: "More detail" }).check();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".hold canvas")).toBeVisible();
+  await expect.poll(renderer).toBe(1);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/raised.png` });
+
+  // What stands on it is still found by a finger.
+  await mark(page, "The Lantern Inn").click();
+  await expect(page.getByRole("button", { name: "Make a map of it" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await saved(page);
+  await page.reload();
+  await expect(page.locator(".hold canvas")).toBeVisible();
+  await button(page, "Settings of the map").click();
+  await expect(page.getByRole("switch", { name: "More detail" })).toBeChecked();
+  await page.getByRole("radio", { name: "Drawn", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".hold canvas")).toHaveCount(0);
+});
+
+test("a browser without 3D shows the map flat and says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    const usual = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind.startsWith("webgl") ? null : Reflect.apply(usual, this, [kind, ...rest]);
+    } as typeof usual;
+  });
+  await openMap(page);
+  await button(page, "Settings of the map").click();
+  await page.getByRole("radio", { name: "3D", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("This browser cannot show the map in 3D, so it is drawn flat.")).toBeVisible();
+  await expect(page.locator(".hold canvas")).toHaveCount(0);
+  await expect(mark(page, "The Lantern Inn")).toBeVisible();
+});
+
+test("a slow device gets fewer details and is told so, once", async ({ page }) => {
+  // Every picture takes long to draw.
+  await page.addInitScript(() => {
+    const usual = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) =>
+      usual((now) => {
+        then(now);
+        while (performance.now() < now + 75);
+      });
+  });
+  await openMap(page);
+  await button(page, "Settings of the map").click();
+  await page.getByRole("radio", { name: "3D", exact: true }).check();
+  await page.getByRole("switch", { name: "More detail" }).check();
+  await page.keyboard.press("Escape");
+  const map = (await page.locator(".hold").boundingBox())!;
+  const told = page.getByText("The map was slow, so it shows less detail now.");
+  const move = async (enough: () => Promise<boolean>) => {
+    await page.mouse.move(map.x + 60, map.y + 80);
+    await page.mouse.down();
+    for (let step = 0; step < 60 && !(await enough()); step++) {
+      await page.mouse.move(map.x + 60 + (step % 30) * 4, map.y + 80);
+      await page.waitForTimeout(30);
+    }
+    await page.mouse.up();
+  };
+  await move(() => told.isVisible());
+  await expect(told).toBeVisible();
+  await button(page, "Settings of the map").click();
+  const detail = page.getByRole("switch", { name: "More detail" });
+  await expect(detail).not.toBeChecked();
+  // Whoever wants it all the same gets it.
+  await detail.check();
+  await page.keyboard.press("Escape");
+  await move(async () => false);
+  await button(page, "Settings of the map").click();
+  await expect(detail).toBeChecked();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {
