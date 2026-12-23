@@ -429,7 +429,10 @@ impl Desk {
             desk.shown.extend(ground.stairs.iter().map(|one| one.id));
             desk.shown.extend(ground.markers.iter().map(|one| one.id));
             desk.shown.extend(ground.sown.iter().map(|one| one.id));
-            desk.shown.extend(ground.floors.iter().map(|one| one.id));
+            // The ground floor can have the same id on two maps.
+            if ground.map == map {
+                desk.shown.extend(ground.floors.iter().map(|one| one.id));
+            }
             let rooms = ground
                 .shapes
                 .iter()
