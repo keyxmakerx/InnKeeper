@@ -15,12 +15,12 @@ import type { StoryPage } from "./page.svelte";
 const DID = { joined: "Joined", updated: "Brought up to date", shortened: "Made simpler" } as const;
 
 /** What changes, as one text each. */
-function texts(before: Piece, now: Piece, names: Names): { title: string; before: string; text: string } {
+function texts(before: Piece, now: Piece, names: Names): { title: string; before: string; text: string; many?: true } {
   const all = differs(before, now, names);
   const [first] = all;
   if (all.length === 1) return { title: first!.name, before: first!.before, text: first!.now };
   const join = (side: "before" | "now") => all.map((one) => `${one.name}: ${one[side]}`).join("\n\n");
-  return { title: "Several parts", before: join("before"), text: join("now") };
+  return { many: true, title: "Several parts", before: join("before"), text: join("now") };
 }
 
 const nameOf = (page: StoryPage, id: string) => page.original(id)?.name ?? page.piece(id)?.name ?? "Somebody";
@@ -64,7 +64,7 @@ function one(page: StoryPage, version: OwnPiece, names: Names): Written & { at: 
     };
   }
   const since = from === null ? undefined : page.textOf(from);
-  const line = since ? `From here on: “${shortened(since, 80)}”` : "From the beginning.";
+  const line = since ? `From here on: “${shortened(since, 80)}”` : "Counts from the beginning of the story.";
   const before = page.without(version);
   const shown = undone ? now.piece : page.piece(piece);
   const said = texts(before ?? now.piece, shown ?? now.piece, names);
@@ -98,10 +98,11 @@ export function waitingIn(page: StoryPage, names: Names): Asked[] {
     }
     const together = page.versions.filter((one) => one.change === change && one.id !== id);
     const said = texts(here, now.piece, names);
+    const what = here.name || "this";
     return [
       {
         id: change,
-        ask: `Should ${here.name || "this"} say this from now on, in this story?`,
+        ask: said.many ? `Change several parts of ${what} in this story?` : `Change “${said.title}” of ${what} in this story?`,
         texts: [
           { label: "Now", text: said.before || "Nothing yet" },
           { label: "The Scribe would write", text: said.text || "Nothing" },

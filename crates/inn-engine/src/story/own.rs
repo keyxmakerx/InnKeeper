@@ -252,12 +252,10 @@ fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
         .filter(|one| holds(one) && one.by == OwnBy::Person);
     let mut last: HashMap<Uuid, (&OwnPiece, &Piece)> = HashMap::new();
     for version in by_person {
-        // A copy of the original from before it was deleted says nothing of its own.
-        let is_copy = version.turn == 0;
         let Some(now) = version.piece_now() else {
             continue;
         };
-        if is_copy && version.original.as_ref() == Some(&print_of(now)) {
+        if is_copy(version, now) {
             continue;
         }
         let known = last.entry(version.piece).or_insert((version, now));
@@ -268,7 +266,22 @@ fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
     last.into_iter().map(|(id, (_, now))| (id, now)).collect()
 }
 
-/// Lets nobody read more of a piece than the person said last.
+/// A copy of the original from before it was deleted says nothing of its own.
+fn is_copy(version: &OwnPiece, now: &Piece) -> bool {
+    version.turn == 0 && version.original.as_ref() == Some(&print_of(now))
+}
+
+/// The copies that stand in for originals that were deleted.
+fn copies(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
+    let by_person = own
+        .iter()
+        .filter(|one| holds(one) && one.by == OwnBy::Person);
+    let copies = by_person.filter_map(|one| Some((one, one.piece_now()?)));
+    let copies = copies.filter(|(one, now)| is_copy(one, now));
+    copies.map(|(one, now)| (one.piece, now)).collect()
+}
+
+/// Lets nobody read more of a piece than was said last.
 fn keep_hidden(piece: &mut Piece, said: &Piece) {
     piece.spoiler |= said.spoiler;
     for section in &mut piece.sections {
@@ -300,10 +313,14 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let is = |id: Uuid| same.get(&id).copied().unwrap_or(id);
     let mut roleplay = joined(&story.roleplay, &is);
     let said = last_said(&story.own);
+    let copies = copies(&story.own);
     let mut holding = Vec::new();
     let mut here = |id: Uuid, original: Option<&Piece>| {
         let mut piece = ranked.piece(id, original)?;
-        if let Some(said) = said.get(&id) {
+        // Where the person has said nothing in this story, the original counts. So
+        // nothing that an AI writes shows more than that.
+        let said = said.get(&id).copied().or(original);
+        if let Some(said) = said.or_else(|| copies.get(&id).copied()) {
             keep_hidden(&mut piece, said);
         }
         if story.giving {

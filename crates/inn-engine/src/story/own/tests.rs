@@ -451,6 +451,40 @@ fn a_copy_of_a_deleted_original_sets_no_limit_until_the_person_changes_it() {
 }
 
 #[test]
+fn an_ai_shows_no_more_than_the_original_does() {
+    let mut story = hidden();
+    let of_marta = |story: &WithOwn| {
+        let here = pieces_here(story);
+        let marta = here.characters.iter().find(|one| one.id == id(MARTA));
+        marta.unwrap().sections[0].reader
+    };
+    // The person hid it, and then changed the original too. Their version is gone, and
+    // the AI's still holds on this branch.
+    let mine = story.own.remove(1);
+    let original = marta(Reader::Nobody);
+    story.characters[1] = original.clone();
+    assert_eq!(pieces_here(&story).holding[0].version, id(20));
+    assert_eq!(of_marta(&story), Reader::Nobody);
+    story.characters[1].sections[0].reader = Reader::Everyone;
+    assert_eq!(of_marta(&story), Reader::Everyone);
+    // The same when the original is deleted and only its copy is left.
+    let mut copy = own(40, original.clone(), OwnKind::Character, None);
+    copy.turn = 0;
+    copy.original = Some(print_of(&original));
+    story.characters.remove(1);
+    story.own.push(copy);
+    assert_eq!(pieces_here(&story).holding[0].version, id(20));
+    assert_eq!(of_marta(&story), Reader::Nobody);
+    // What the person opens up in this story is open.
+    let mut open = mine;
+    open.now = OwnContent::Piece(Box::new(marta(Reader::Everyone)));
+    story.own.push(open);
+    assert_eq!(of_marta(&story), Reader::Everyone);
+    story.characters.insert(1, original);
+    assert_eq!(of_marta(&story), Reader::Everyone);
+}
+
+#[test]
 fn whoever_is_the_same_as_somebody_young_leaves_as_young() {
     for (marta, osric) in [(15, 30), (30, 15)] {
         let mut story = story();

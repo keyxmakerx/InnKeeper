@@ -327,6 +327,8 @@ export class StoryPage extends Editing {
     for (const one of this.ofOwn) {
       const others = this.versionsAt(one.piece).filter(({ id }) => id !== one.id);
       if (one.written > old || isNeeded(others) || !isOriginal(one, this.original(one.piece))) continue;
+      // If it says something of its own, the original only came to say the same later.
+      if ("piece" in one.now && one.original !== printOf(one.now.piece)) continue;
       await this.data.remove(one.id);
       this.forget(one.id);
     }
@@ -412,8 +414,12 @@ export class StoryPage extends Editing {
   override async flush(): Promise<void> {
     await super.flush();
     for (const [version, { picture, bytes }] of [...this.kept]) {
-      if (this.isClosed() || !this.records.has(version)) continue;
+      const back = this.records.get(version);
+      if (this.isClosed() || !back) continue;
       this.kept.delete(version);
+      // Typing can begin the same version again, without the picture.
+      const { now } = back.content as OwnPiece;
+      if (!("piece" in now) || now.piece.picture !== picture) continue;
       try {
         await this.data.sync();
         if (!(await isThere(this.data, picture))) await this.data.savePicture(version, bytes, picture);

@@ -42,7 +42,7 @@ async function looksRight(page: Page, name: string, open?: string) {
         await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}-${colorScheme}.png` });
       }
     }
-    if (open) await page.keyboard.press("Escape");
+    if (open) await button(page, "Leave it").click();
   }
   await page.setViewportSize(before);
 }
@@ -147,7 +147,7 @@ test("what the Scribe changed is marked and taken back, and what it asks waits",
   await page.goto("/#/");
   await button(page, "Let the Scribe write").click();
   await page.getByRole("button", { name: /The Scribe wasn’t sure/ }).click();
-  await expect(page.getByText("Should Osric Vane say this from now on, in this story?")).toBeVisible();
+  await expect(page.getByText("Change “Profile” of Osric Vane in this story?")).toBeVisible();
   await looksRight(page, "own-asks");
   await button(page, "Take it").click();
   await expect(page.getByText("Nothing is open with the Scribe any more.")).toBeVisible();

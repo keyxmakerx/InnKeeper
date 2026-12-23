@@ -547,6 +547,15 @@ test("the original can get what the story says, and Undo gives both back", async
   expect(await stored(data, marta.id)).toMatchObject({ name: "Marta there", summary: marta.summary });
   expect(page.piece(marta.id)).toMatchObject({ name: "Marta Quill", summary: "Here", picture });
   expect(await data.loadPicture(picture)).toEqual(new Uint8Array([1, 2, 3]));
+
+  // Typing begins the version anew, and the picture stays away.
+  await page.backToOriginal(marta.id);
+  await data.sync();
+  const saved = vi.spyOn(data, "savePicture");
+  page.editPiece(marta.id, "c", { name: "Marta anew" }, true);
+  await page.flush();
+  expect(page.isOwn(marta.id)).toBe(true);
+  expect(saved).not.toHaveBeenCalled();
   page.close();
 });
 
@@ -686,7 +695,16 @@ test("no version of a persona holds a secret wish, and an empty one goes again",
   expect(again.isOwn(persona.id)).toBe(false);
   expect(await versions(data, id)).toEqual([]);
   expect(again.piece(persona.id)!.wishes).toHaveLength(1);
+  // One with a change stays, also when the original comes to say the same.
+  const other = again.cast[0]!.piece;
+  again.editPiece(other.id, "a", { name: "Their name here" }, true);
+  await again.flush();
+  await data.save({ id: other.id, collection: "character", content: { ...other, name: "Their name here" } });
   again.close();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+  const later = await openPage(data, id);
+  expect(later.isOwn(other.id)).toBe(true);
+  later.close();
 
   // One that was saved with them, by an older page. Undo saves what it said before.
   const old = byScribe({ ...wished, name: "Robin then" }, { what: "persona", by: "person", did: null });
