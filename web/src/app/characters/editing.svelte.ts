@@ -1,5 +1,5 @@
 import { SvelteSet } from "svelte/reactivity";
-import { checkBook, checkPiece, EngineError, openBook, openPiece } from "../../engine";
+import { checkBook, checkPiece, checkScene, EngineError, openBook, openPiece, openScene } from "../../engine";
 import { openOwn, saveOwn } from "../../engine/own";
 import { openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
@@ -8,6 +8,7 @@ import type { Kind } from "../../protocol/Kind";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
@@ -17,7 +18,7 @@ import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
 import { merge, same } from "./story/merge";
 
-export type Content = SavedRoleplay | Piece | Book | OwnPiece;
+export type Content = SavedRoleplay | Scene | Piece | Book | OwnPiece;
 export type Held = { collection: Collection; parent: string | null; content: Content };
 type Records = ReadonlyMap<string, Held>;
 /** What each record was before a change. Undefined if it is new. */
@@ -38,7 +39,7 @@ type State =
   | "damaged";
 
 /** What others point to is saved first. */
-const ORDER: readonly Collection[] = ["lorebook", "lore", "character", "persona", "chat", "own"];
+const ORDER: readonly Collection[] = ["lorebook", "lore", "character", "persona", "scene", "chat", "own"];
 /** Typing is saved after a short rest, and anything else at once. */
 const REST_MS = 500;
 /** How many records are read again before a change made here may be saved. */
@@ -48,6 +49,7 @@ const AT_ONCE = 20;
 function opened(collection: Collection, content: unknown): Content {
   if (collection === "chat") return openRoleplay(JSON.stringify(content));
   if (collection === "own") return openOwn(content);
+  if (collection === "scene") return openScene(content);
   return collection === "lorebook" ? openBook(content) : openPiece(content);
 }
 
@@ -58,6 +60,7 @@ function checked(held: Held): Held | string {
     // Takes out what no version may hold, such as secret wishes.
     if (collection === "own") return { ...held, content: saveOwn(content as OwnPiece) as OwnPiece };
     if (collection === "chat") saveRoleplay(content as SavedRoleplay);
+    else if (collection === "scene") checkScene(content as Scene);
     else if (collection === "lorebook") checkBook(content as Book);
     else checkPiece(content as Piece);
     return held;
@@ -68,8 +71,8 @@ function checked(held: Held): Held | string {
 }
 
 /**
- * One thing with everything in it, while its page is open: a story, a character
- * or a lorebook. Every change shows at once, is saved by itself and can be undone.
+ * One thing with everything in it, while its page is open: a story, a scene, a
+ * character or a lorebook. Every change shows at once, is saved by itself and can be undone.
  */
 export abstract class Editing {
   state = $state<State>("opening");
@@ -102,6 +105,9 @@ export abstract class Editing {
   private uses = $state.raw<ReadonlyMap<string, number>>(new Map());
   /** In how many of them a piece has a version of its own. */
   private apart: ReadonlyMap<string, number> = new Map();
+
+  /** Made here, and never opened since. */
+  protected readonly unnamed = new Set<string>();
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
@@ -168,7 +174,7 @@ export abstract class Editing {
 
   piece(id: string): Piece | undefined {
     const held = this.records.get(id);
-    return held && held.collection !== "chat" && held.collection !== "lorebook"
+    return held && !["chat", "scene", "lorebook"].includes(held.collection)
       ? (held.content as Piece)
       : undefined;
   }
@@ -197,6 +203,11 @@ export abstract class Editing {
   /** How many stories show a change to a piece. Those with a version of their own do not. */
   storiesWith(id: string): number {
     return Math.max(0, this.usesOf(id) - (this.apart.get(id) ?? 0));
+  }
+
+  /** Whether it was just made here and still has the name that everything new has. True once. */
+  isUnnamed(id: string): boolean {
+    return this.unnamed.delete(id);
   }
 
   // Opening and closing
@@ -319,7 +330,7 @@ export abstract class Editing {
       const used = new Set([...people, ...own, ...people.flatMap((id) => books.get(id) ?? [])]);
       for (const id of used) uses.set(id, (uses.get(id) ?? 0) + 1);
       // On the page of a story, nobody asks.
-      if (this.story || ![this.id, this.records.get(this.id)?.parent].some((id) => id && used.has(id))) continue;
+      if (this.story || ![...this.records.keys()].some((id) => used.has(id))) continue;
       const saved = attempt((content) => openRoleplay(JSON.stringify(content)), chat.content);
       const here = saved && (await changedHere(this.data, saved));
       if (this.isClosed()) return;
@@ -497,7 +508,7 @@ export abstract class Editing {
   async savePicture(id: string, bytes: Uint8Array): Promise<void> {
     await this.flush();
     const picture = await this.data.savePicture(id, bytes);
-    const front = this.story !== undefined && id === this.id;
+    const front = ["chat", "scene"].includes(this.records.get(id)?.collection ?? "");
     this.change(front ? "front" : `${id}/picture`, this.with(id, { picture }));
   }
 

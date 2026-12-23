@@ -270,3 +270,32 @@ for (const size of ["computer", "phone"] as const) {
       lookAt(browser, size, colorScheme));
   }
 }
+
+test("two with the same name say where they came from, and a scene is not cut", async ({ page }) => {
+  await collection(page, true);
+  await bringIn(page, text("marta.json", { ...wren, name: "Marta Quill" }) as never);
+  await button(page, "Done").click();
+  await page.getByRole("searchbox").fill("marta quill");
+  const both = list(page, "Characters").getByRole("button", { name: /^Marta Quill/ });
+  await expect(both).toHaveCount(2);
+  await expect(both.filter({ hasText: "From a file" })).toHaveCount(1);
+  const other = both.filter({ hasText: "In “Snowed In at the Lantern”" });
+  await other.click();
+  await expect(dialog(page)).toContainText("In “Snowed In at the Lantern”");
+  await button(page, "Done").click();
+
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  const card = list(page, "Scenes").getByRole("button", { name: /Snowed In/ });
+  await expect(card).toContainText("Cast of 3. A mountain inn");
+  for (const width of [390, 411, 640, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    const hidden = () =>
+      card.evaluate((one) => {
+        const row = one.closest("li")!.getBoundingClientRect();
+        return one.getBoundingClientRect().bottom - row.bottom;
+      });
+    await expect.poll(hidden, `${width} wide`).toBeLessThanOrEqual(0);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/scenes-${width}.png` });
+  }
+});

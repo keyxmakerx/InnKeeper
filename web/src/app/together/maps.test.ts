@@ -71,7 +71,8 @@ async function openMapped() {
     await inn.own.save([], change);
     await meet();
   };
-  await settle((now) => ({ ...now, books: [...now.books, book.id], stamps: "shown", map: { ...now.map, on: true, seed: 5 }, ledger: { ...now.ledger, runs: "on_request" } }));
+  // Only these places. The example's own inn would be known from the first message.
+  await settle((now) => ({ ...now, books: [book.id], stamps: "shown", map: { ...now.map, on: true, seed: 5 }, ledger: { ...now.ledger, runs: "on_request" } }));
   return { inn, tom, tell, meet, settle, marta, toms, lantern, pass, mine };
 }
 

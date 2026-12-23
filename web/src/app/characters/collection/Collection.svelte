@@ -20,6 +20,7 @@
   import { Kinds } from "../kinds/kinds.svelte";
   import { Pictures } from "../pictures.svelte";
   import { lookOf } from "../story/values";
+  import { originsOf } from "../origin";
   import { personaLine } from "../personas";
   import { newPlayed, newThing } from "../thing.svelte";
   import { bringIn, type Result } from "./import";
@@ -104,6 +105,29 @@
   const rowHeight = $derived.by(() => {
     const column = width / Math.max(1, Math.floor(width / NARROWEST));
     return Math.round((column - 14) * 1.09) + 98;
+  });
+
+  // A picture as wide as its column, then two lines for the name and three below it.
+  const SCENE = 250;
+  const sceneHeight = $derived.by(() => {
+    const column = width / Math.max(1, Math.floor(width / SCENE));
+    return Math.round(((column - 14) * 9.5) / 16) + 146;
+  });
+  /** The number stands first, where a long description does not hide it. */
+  const sceneLine = ({ summary, cast }: Scene) =>
+    [cast.length && `Cast of ${cast.length}.`, summary].filter(Boolean).join(" ");
+
+  /** For characters with the same name, who often have the same line too. */
+  let origins = $state.raw<ReadonlyMap<string, string>>(new Map());
+  $effect(() => {
+    const [all] = [shelf.characters, shelf.scenes];
+    let late = false;
+    originsOf(data, all).then(
+      (found) => !late && (origins = found),
+      // The list is of use without them.
+      () => undefined,
+    );
+    return () => (late = true);
   });
 
   // One thing
@@ -309,7 +333,7 @@
         <div class="card" {@attach () => pictures.want(piece.picture)}>
           <CharacterCard
             name={piece.name}
-            line={part === "you" ? personaLine(piece) : piece.summary}
+            line={part === "you" ? personaLine(piece) : (origins.get(piece.id) ?? piece.summary)}
             src={pictures.get(piece.picture)}
             accent={piece.accent ?? undefined}
             onclick={() => (opened = piece.id)}
@@ -343,12 +367,13 @@
       {/snippet}
     </LongList>
   {:else}
-    <LongList label="Scenes" items={scenes} key={(one) => one.id} rowHeight={260} columnWidth={250}>
+    <LongList label="Scenes" items={scenes} key={(one) => one.id} rowHeight={sceneHeight} columnWidth={SCENE}>
       {#snippet row(scene)}
-        <div class="card" {@attach () => pictures.want(scene.picture)}>
+        <div class="card scene" {@attach () => pictures.want(scene.picture)}>
           <SceneCard
             title={scene.name}
-            line={scene.summary}
+            line={sceneLine(scene)}
+            whole={false}
             src={pictures.get(scene.picture)}
             cast={castOf(scene)}
             onclick={() => (place = scene.id)}
@@ -365,6 +390,7 @@
     <Look
       {data}
       {...looked}
+      origin={origins.get(id)}
       src={pictures.get(looked.piece?.picture ?? null)}
       uses={() => shelf.uses(id)}
       onclose={() => (opened = undefined)}
@@ -441,6 +467,18 @@
     height: 100%;
     padding: 0 14px 14px 0;
     overflow: hidden;
+  }
+  /* What does not fit ends in dots, and never in the middle of a line. */
+  .scene :global(:is(.title, .line)) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .scene :global(.title) {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .lore {
     display: grid;

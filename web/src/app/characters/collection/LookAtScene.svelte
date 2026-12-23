@@ -9,6 +9,7 @@
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
   import Shown from "../Shown.svelte";
+  import StoryText from "../StoryText.svelte";
 
   type Props = {
     data: Data;
@@ -56,7 +57,10 @@
           <li><Portrait {...one} accent={one.accent ?? "gray"} size="small" /><Shown text={one.name} /></li>
         {/each}
       </ul>
+    {:else}
+      <p class="note">Nobody is in it yet.</p>
     {/if}
+    <StoryText story={scene} />
   {/if}
   {#snippet actions()}
     {#if deleting}
@@ -64,6 +68,7 @@
       <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
     {:else}
       <Button icon="remove" onclick={() => (deleting = true)}>Delete</Button>
+      {#if screens.change}<Button icon="edit" href={address.change(scene.id)}>Change</Button>{/if}
       {#if screens.begin}<Button href={address.begin(scene.id)}>Begin a story</Button>{/if}
       <Button look="main" onclick={() => (open = false)}>Done</Button>
     {/if}

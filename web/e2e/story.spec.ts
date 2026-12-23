@@ -103,8 +103,9 @@ test("the browser asks before a word just typed is lost", async ({ page }) => {
 
 test("someone new, a place and an event are added and changed", async ({ page }) => {
   await write(page);
-  await button(page, "New person").click();
-  await nameField(page).fill("Tobias Fenn");
+  await button(page, "New character").click();
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.type("Tobias Fenn");
   await page.getByRole("radio", { name: "Nearby" }).check();
   // They move to another list, and stay open there.
   await expect(nameField(page)).toHaveValue("Tobias Fenn");

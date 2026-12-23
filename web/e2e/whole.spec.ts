@@ -222,7 +222,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
       ["Mirelle Dask", "She never sleeps on water."],
       ["Tobias Fenn", "Wears patched sailcloth and says little."],
     ] as const) {
-      await button(ada, "New person").click();
+      await button(ada, "New character").click();
       await nameField(ada).fill(name);
       const section = ada.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ });
       await section.first().fill(about);

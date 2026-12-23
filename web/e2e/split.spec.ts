@@ -248,7 +248,7 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   await expect(where("The common room")).toHaveCount(0);
   for (let turns = 0; turns < 2; turns++) await button(page, "Later").click();
   service.answers = [say("Snow falls off the coat.", YOURS)];
-  await goAlone("Greywether Pass", /^The common room/);
+  await goAlone("Greywether Pass", /^The Lantern Inn/);
   await expect(newest(page)).toContainText("Snow falls off the coat.");
   await expect(page.getByText(/Lena.* (is|are) here\./)).toBeVisible();
   await button(page, "You play Sam. Change").click();

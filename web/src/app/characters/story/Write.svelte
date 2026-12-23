@@ -1,54 +1,43 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { newPiece, textLengths } from "../../../engine";
-  import type { Kind } from "../../../protocol/Kind";
   import type { KindRef } from "../../../protocol/KindRef";
-  import type { NarratorTurn } from "../../../protocol/NarratorTurn";
   import type { Piece } from "../../../protocol/Piece";
-  import type { SceneOpening } from "../../../protocol/SceneOpening";
   import Button from "../../../ui/Button.svelte";
   import Empty from "../../../ui/Empty.svelte";
   import Fold from "../../../ui/Fold.svelte";
   import Notice from "../../../ui/Notice.svelte";
   import NotSure from "../../../ui/NotSure.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
-  import OptionCards from "../../../ui/OptionCards.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
   import PieceList, { type PieceLine } from "../../../ui/PieceList.svelte";
   import SavedNote from "../../../ui/SavedNote.svelte";
-  import SectionEditor from "../../../ui/SectionEditor.svelte";
-  import Segments from "../../../ui/Segments.svelte";
-  import Select from "../../../ui/Select.svelte";
   import SettingsForm from "../../../ui/SettingsForm.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
   import TextArea from "../../../ui/TextArea.svelte";
-  import TextField from "../../../ui/TextField.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
-  import WaysIn from "../../../ui/WaysIn.svelte";
   import { SCRIBE } from "../../ai/jobs";
   import { Models } from "../../ai/mine.svelte";
   import { describe } from "../../together/services";
   import { address } from "../../shell/address";
   import { opener } from "../../assistant/opener.svelte";
   import type { Inside } from "../../shell/screens";
-  import KindChooser from "../kinds/KindChooser.svelte";
-  import KindForm from "../kinds/KindForm.svelte";
-  import { sortOf } from "../kinds/values";
-  import { personaLine, shortened } from "../personas";
+  import { personaLine } from "../personas";
   import AskAi from "./AskAi.svelte";
   import { Assistant } from "./assistant.svelte";
   import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
-  import HowLong from "../HowLong.svelte";
-  import { lengthOf } from "../lengths";
+  import LoreParts from "./LoreParts.svelte";
   import MainText from "./MainText.svelte";
+  import NarratorPart from "./NarratorPart.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
   import PageNotices from "../PageNotices.svelte";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { waitingIn } from "./scribe";
+  import SituationPart from "./SituationPart.svelte";
+  import WaysPart from "./WaysPart.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
@@ -59,7 +48,6 @@
     peopleIn,
     placeOf,
     rowOf,
-    toSections,
     usageIn,
   } from "./values";
 
@@ -106,7 +94,6 @@
     opener.entry = open;
     return () => (opener.entry = undefined);
   });
-  let way = $state<string>();
   let unfolded = $state<Record<string, boolean>>({});
 
   $effect(() => pictures.want(story?.picture ?? null));
@@ -190,18 +177,7 @@
     location.hash = address.share("story", id);
   }
 
-  /** What is looked for in the collection. */
-  let bringing = $state<"character" | "lorebook">();
-
-  let choosing = $state(false);
-  let making = $state(false);
-
-  function addOwn({ id, name, starts_with }: Kind) {
-    const [kind, title] = [{ own: id }, `New ${name}`];
-    const sort = sortOf(starts_with);
-    if (sort === "speaks") open = page.addPerson(title, kind);
-    else add(sort === "happens" ? "events" : "world", kind, title);
-  }
+  let bringing = $state(false);
 
   function use(id: string, enabled: boolean) {
     const piece = page.piece(id);
@@ -258,54 +234,10 @@
     pictures.want((of === id ? page.story : page.piece(of))?.picture ?? null);
   }
 
-  // Ways in
-
-  const ways = $derived(
-    (story?.openings ?? []).map(({ id, title, text }) => ({
-      id,
-      name: title,
-      line: shortened(text, 90),
-    })),
-  );
-
-  function setWay(id: string, part: Partial<SceneOpening>, typing = false) {
-    const openings = story!.openings.map((one) => (one.id === id ? { ...one, ...part } : one));
-    page.edit("ways", { openings }, typing);
-  }
-
-  function addWay() {
-    const opening: SceneOpening = {
-      id: crypto.randomUUID(),
-      title: "",
-      text: "",
-      speaker: null,
-      stage: story!.cast.flatMap(({ piece, place }) => (place === "stage" ? [piece] : [])),
-      stamp: null,
-    };
-    page.edit("ways", { openings: [...story!.openings, opening] });
-    way = opening.id;
-  }
-
   // Narrator
 
   const style = $derived(story?.narrator.style);
   const styleName = $derived(typeof style === "object" ? "beside_cast" : (style ?? "none"));
-  const speaks = $derived(typeof style === "object" ? style.beside_cast.speaks : "when_needed");
-
-  /** The ways into a story are as long as those of a character. */
-  const wayLengths = $derived.by(() => {
-    const piece = newPiece({ built_in: "person" }, []);
-    const openings = (story?.openings ?? []).map(({ id, title, text, stamp }) => {
-      return { id, title, text, stamp, group: false };
-    });
-    const voice = { ...piece.voice!, openings };
-    return textLengths({ ...piece, voice });
-  });
-
-  function setStyle(name: "none" | "beside_cast" | "voices_everyone", speaks: NarratorTurn) {
-    const style = name === "beside_cast" ? { beside_cast: { speaks } } : name;
-    page.edit("narrator", { narrator: { ...story!.narrator, style } });
-  }
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -381,45 +313,15 @@
       </Button>
       <Button icon="share" onclick={share}>Share privately</Button>
     </StoryFront>
-    <WaysIn {ways} bind:open={way} onadd={addWay}>
-      {#snippet opened(line)}
-        {const one = $derived(story.openings.find((opening) => opening.id === line.id))}
-        {#if one}
-          <div class="way">
-            <TextField
-              label="Name"
-              bind:value={() => one.title, (title) => setWay(one.id, { title }, true)}
-            />
-            <Select
-              label="Who says it"
-              options={[
-                { value: "", label: "The narrator" },
-                ...page.cast.map(({ piece }) => ({ value: piece.id, label: piece.name })),
-              ]}
-              bind:value={
-                () => one.speaker ?? "", (speaker) => setWay(one.id, { speaker: speaker || null })
-              }
-            />
-            <TextArea
-              label="How it begins"
-              bind:value={() => one.text, (text) => setWay(one.id, { text }, true)}
-            />
-            <HowLong length={lengthOf(wayLengths, one.id)} />
-            <div class="row">
-              <Button look="main" onclick={() => (way = undefined)}>Done</Button>
-              <Button
-                onclick={() => {
-                  way = undefined;
-                  page.edit("ways", { openings: story.openings.filter(({ id }) => id !== one.id) });
-                }}>Remove</Button
-              >
-              {@render back("ways", "this way in")}
-            </div>
-          </div>
-        {/if}
-      {/snippet}
-    </WaysIn>
-    {#if !way}{@render back("ways", "the ways in")}{/if}
+    <WaysPart
+      openings={story.openings}
+      cast={page.cast.map(({ piece }) => piece)}
+      persona={page.personas.find(({ id }) => id === story.playing)}
+      seed={story.seed}
+      stage={() => story.cast.flatMap(({ piece, place }) => (place === "stage" ? [piece] : []))}
+      onchange={(openings, typing) => page.edit("ways", { openings }, typing)}
+      {back}
+    />
 
     <PagePart id="you" title="You" count={you.length}>
       {@render list("You", you)}
@@ -428,9 +330,9 @@
       {#snippet action()}
         {@render back("people", "the people")}
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>
-          New person
+          New character
         </Button>
-        <Button small onclick={() => (bringing = "character")}>From your collection</Button>
+        <Button small onclick={() => (bringing = true)}>From your collection</Button>
       {/snippet}
       {#if people.length === 0}
         <Empty
@@ -456,131 +358,44 @@
       {/each}
     </PagePart>
     <PagePart id="situation" title="Situation">
-      <p class="mut first">What is going on when the story begins.</p>
-      <SectionEditor
+      <SituationPart
         sections={story.sections}
-        adjust={assistant.adjust(
-          () => page.story && { name: page.story.name, line: null, spoiler: false, sections: page.story.sections },
-        )}
-        readers={["everyone", "narrator", "nobody"]}
-        start="everyone"
-        onchange={(sections, at, typing) =>
-          page.edit(`situation/${at}`, { sections: toSections(sections, story.sections) }, typing)}
-      >
-        {#snippet asks()}<GoesTo {assistant} />{/snippet}
-        {#snippet undo(at, name)}{@render back(`situation/${at}`, name)}{/snippet}
-      </SectionEditor>
+        {assistant}
+        now={() => page.story}
+        onchange={(sections, at, typing) => page.edit(at, { sections }, typing)}
+        {back}
+      />
     </PagePart>
-    <PagePart id="world" title="World" count={world.length}>
-      {#snippet action()}
-        {@render back("world", "the world")}
-        <Button small icon="place" href={address.map(id, "write")}>Map</Button>
-        <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
-          New place
-        </Button>
-        <Button small icon="add" onclick={() => (choosing = true)}>
-          Something else
-        </Button>
-        <Button small icon="book" onclick={() => (bringing = "lorebook")}>Add a lorebook</Button>
-      {/snippet}
-      {@render list("World", world)}
-      {#if page.books.length}
-        <h3 class="now" id="{id}-books">Lorebooks in this story</h3>
-        <ul class="books" aria-labelledby="{id}-books">
-          {#each page.books as { book, pieces, own, by } (book.id)}
-            <li>
-              <span>
-                <b>{book.name || "No name"}</b>
-                <span class="mut">
-                  {pieces === 1 ? "1 entry of lore" : `${pieces} entries of lore`}{by ? `, comes with ${by.name}` : ""}
-                </span>
-              </span>
-              {#if own}
-                <Button
-                  small
-                  aria-label="Take out: {book.name || 'the lorebook'}"
-                  onclick={() => page.takeBookOut(book.id)}>Take out</Button
-                >
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </PagePart>
-    <PagePart id="events" title="Events" count={events.length}>
-      {#snippet action()}
-        {@render back("events", "the events")}
-        <Button small icon="add" onclick={() => add("events", { built_in: "event" }, "New event")}>
-          New event
-        </Button>
-      {/snippet}
-      {@render list("Events", events)}
-    </PagePart>
-    <PagePart id="rules" title="Rules" count={rules.length}>
-      {#snippet action()}
-        {@render back("rules", "the rules")}
-        <Button small icon="add" onclick={() => add("rules", { built_in: "rule" }, "New rule")}>
-          New rule
-        </Button>
-      {/snippet}
-      {@render list("Rules", rules)}
-    </PagePart>
+    <LoreParts
+      {data}
+      {page}
+      what="story"
+      {world}
+      {events}
+      {rules}
+      {list}
+      {back}
+      onadd={add}
+      onperson={(name, kind) => (open = page.addPerson(name, kind))}
+    >
+      {#snippet first()}<Button small icon="place" href={address.map(id, "write")}>Map</Button>{/snippet}
+    </LoreParts>
     <PagePart id="narrator" title="Narrator">
       {#snippet action()}{@render back("narrator", "the narrator")}{/snippet}
-      <OptionCards
-        label="Who tells the story"
-        options={[
-          {
-            value: "beside_cast",
-            label: "A narrator beside the cast",
-            about: "Describes the world. Each character speaks for themselves.",
-          },
-          {
-            value: "voices_everyone",
-            label: "The narrator plays everyone",
-            about: "One model writes the whole scene. Cheaper with a large cast.",
-          },
-          { value: "none", label: "No narrator", about: "Only the characters speak." },
-        ]}
-        bind:value={() => styleName, (name) => setStyle(name, speaks)}
-      />
-      {#if styleName === "beside_cast"}
-        <div class="row steps">
-          <h3>Speaks</h3>
-          <Segments
-            label="When the narrator speaks"
-            options={[
-              { value: "when_needed", label: "When needed" },
-              { value: "first_each_round", label: "First" },
-              { value: "last_each_round", label: "Last" },
-              { value: "when_asked", label: "When asked" },
-            ]}
-            bind:value={() => speaks, (speaks) => setStyle("beside_cast", speaks)}
-          />
-        </div>
-      {/if}
-      {#if styleName !== "none"}
-        <div class="steps">
-          <ModelField
-            {page}
-            {models}
-            label="The narrator writes with"
-            voice="narrator"
-            value={story.narrator_voice.model}
-            onchange={(model) =>
-              page.edit("narrator", { narrator_voice: { ...story.narrator_voice, model } })}
-          />
-          <TextArea
-            label="How the narrator tells it"
-            hint="Added to InnKeeper's own instructions. Only the narrator reads it."
-            bind:value={
-              () => story.narrator.instructions,
-              (instructions) =>
-                page.edit("narrator", { narrator: { ...story.narrator, instructions } }, true)
-            }
-          />
-        </div>
-      {/if}
+      <NarratorPart
+        narrator={story.narrator}
+        onchange={(narrator, typing) => page.edit("narrator", { narrator }, typing)}
+      >
+        <ModelField
+          {page}
+          {models}
+          label="The narrator writes with"
+          voice="narrator"
+          value={story.narrator_voice.model}
+          onchange={(model) =>
+            page.edit("narrator", { narrator_voice: { ...story.narrator_voice, model } })}
+        />
+      </NarratorPart>
     </PagePart>
     <PagePart id="writes" title="How it writes">
       {#snippet action()}{@render back("writes", "how it writes")}{/snippet}
@@ -654,26 +469,13 @@
   {/if}
   <AskAi {assistant} {page} />
   {#if bringing}
-    {const what = $derived(bringing)}
     <FromCollection
       {data}
-      {what}
-      have={what === "character" ? story.cast.map(({ piece }) => piece) : story.books}
-      onclose={() => (bringing = undefined)}
-      onpick={(ids) => page.bringIn(what, ids)}
+      what="character"
+      have={story.cast.map(({ piece }) => piece)}
+      onclose={() => (bringing = false)}
+      onpick={(ids) => page.bringIn("character", ids)}
     />
-  {/if}
-  {#if choosing}
-    <KindChooser
-      kinds={page.kinds}
-      onclose={() => (choosing = false)}
-      onpick={(kind, name) => add("world", { built_in: kind }, name)}
-      onown={addOwn}
-      onnew={() => (making = true)}
-    />
-  {/if}
-  {#if making}
-    <KindForm kinds={page.own} onclose={() => (making = false)} onmade={addOwn} />
   {/if}
 {:else if page.state !== "closed"}
   <div class="nothing">
@@ -713,27 +515,11 @@
     margin-top: 14px;
     color: var(--mut);
   }
-  .first {
-    margin: 0 0 12px;
-  }
-  .way {
-    display: grid;
-    gap: 16px;
-    max-width: 620px;
-  }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 16px;
-  }
-  .steps:not(.row) {
-    display: grid;
-    gap: 18px;
-  }
-  .steps {
-    margin-top: 18px;
-    max-width: 620px;
   }
   .writes {
     display: grid;
@@ -745,25 +531,5 @@
     gap: 16px;
     max-width: 620px;
     padding: 34px;
-  }
-  .books {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .books li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-    border-image: var(--rule) 1;
-    overflow-wrap: anywhere;
-  }
-  .books li > span {
-    display: grid;
-    min-width: 0;
   }
 </style>
