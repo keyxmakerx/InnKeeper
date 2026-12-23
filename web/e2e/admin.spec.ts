@@ -268,8 +268,9 @@ async function addService(page: Page, name: string, address: string, key: string
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Address").fill(address);
   const secret = dialog.getByLabel("Key", { exact: true });
-  // With anything else a browser may fill in the password of these pages.
-  await expect(secret).toHaveAttribute("autocomplete", "new-password");
+  // As a password field, managers and browsers would offer the password of these pages.
+  await expect(secret).toHaveAttribute("type", "text");
+  await expect(secret).toHaveAttribute("autocomplete", "off");
   await secret.fill(key);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
 }
