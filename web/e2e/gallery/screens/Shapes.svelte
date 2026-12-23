@@ -1,90 +1,77 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import MapThing from "../../../src/ui/MapThing.svelte";
-  import { flat, recipes } from "../../../src/ui/map-things";
-  import { styleOf, themes } from "../../../src/ui/map-themes";
+  import { catalogue, type Entry } from "../../../src/ui/map-things";
+  import { themes } from "../../../src/ui/map-themes";
+  import Segments from "../../../src/ui/Segments.svelte";
   import { type Solid, solidOn } from "../../../src/ui/solid";
+  import ThingPicture from "../../../src/ui/ThingPicture.svelte";
 
-  /** The same three things in every look, side by side. */
-  const theme = themes.country;
-  const things = [{ id: "a", kind: "trees", x: -1.1, y: 0 }, { id: "h", kind: "house", x: 0, y: 0 }, { id: "l", kind: "lamp", x: 1.1, y: 0 }] as const;
-  let solids = $state<HTMLCanvasElement[]>([]);
+  /** Every thing in every look. Each is made once, out of a few solid shapes. */
+  let look = $state<"country" | "city">(location.hash.includes("city") ? "city" : "country");
+  let kind = $state<"flat" | "plain" | "rich">(location.hash.includes("rich") ? "rich" : location.hash.includes("plain") ? "plain" : "flat");
+  const theme = $derived(themes[look]);
+  const shown = $derived(catalogue.filter((one) => one.in.includes(look)));
+  const rows = $derived(Array.from({ length: Math.ceil(shown.length / 3) }, (_, row) => shown.slice(row * 3, row * 3 + 3)));
+  /** One canvas draws a row of three, because a browser gives a page only a few. */
+  let canvas = $state<HTMLCanvasElement>();
+  let model: Solid | undefined;
   let broken = $state(false);
-  onMount(() => {
-    const made: Solid[] = [];
-    const show = () => made.forEach((one, rich) => {
-      const { width, height } = solids[rich]!.getBoundingClientRect();
-      one.build({ places: [], ways: [], scenery: things, rich: !!rich, theme }, matchMedia("(prefers-color-scheme: dark)").matches);
-      one.draw({ middle: { x: 0, y: 0 }, scale: width / 3.5, turn: 0, width, height });
-    });
-    for (const canvas of solids) {
-      const one = solidOn(canvas, show);
-      if (one) made.push(one);
-      else broken = true;
-    }
+  const things = (row: Entry[], at: number) => row.map((one, index) => ({ id: one.id, kind: one.thing === "tall_plant" ? ("trees" as const) : ("other" as const), form: one.id, turn: -0.35, x: (index - 1) * 1.15, y: at * 1.6 }));
+  function show() {
+    if (!canvas || !model) return;
+    const { width, height } = canvas.getBoundingClientRect();
+    model.build({ places: [], ways: [], scenery: rows.flatMap(things), rich: kind === "rich", theme }, matchMedia("(prefers-color-scheme: dark)").matches);
+    model.draw({ middle: { x: 0, y: ((rows.length - 1) * 1.6) / 2 + 0.35 }, scale: width / 3.8, turn: 0, width, height });
+  }
+  onMount(() => () => model?.free());
+  $effect(() => {
+    void [kind, rows, theme];
+    if (!canvas) return;
+    model ??= solidOn(canvas, show);
+    broken = !model;
     show();
-    return () => made.forEach((one) => one.free());
   });
 </script>
 
-<main style={styleOf(theme)}>
-  <h1>One thing, every look</h1>
-  <p>Each is made once, out of a few solid shapes. The map draws it flat, plain or detailed from that.</p>
-  <h2>2D, from its shapes</h2>
-  <div class="row">
-    {#each [["Tree", recipes.leafy], ["House", recipes.house], ["Street lamp", recipes.lamp]] as const as [name, recipe] (name)}
-      <figure><svg viewBox="-80 -160 160 180" aria-hidden="true">{#each flat(recipe) as { d, colour }, index (index)}<path {d} style:fill="var(--m-{colour})" />{/each}</svg><figcaption>{name}</figcaption></figure>
-    {/each}
-  </div>
-  <h2>2D, drawn by hand</h2>
-  <div class="row">
-    {#each ["trees", "house"] as const as kind (kind)}<figure><svg viewBox="-32 -32 64 56" aria-hidden="true"><MapThing {kind} /></svg></figure>{/each}
-  </div>
-  <h2>Plain 3D</h2>
-  <canvas bind:this={solids[0]}></canvas>
-  <h2>Detailed 3D</h2>
-  <canvas bind:this={solids[1]}></canvas>
-  {#if broken}<p>This browser can’t show it in 3D.</p>{/if}
-</main>
+<div class="all">
+  <h1>Things for a map</h1>
+  <Segments label="Theme" options={[{ value: "country", label: "Countryside" }, { value: "city", label: "Modern city" }]} bind:value={look} />
+  <Segments label="How they are drawn" options={[{ value: "flat", label: "Drawn" }, { value: "plain", label: "3D" }, { value: "rich", label: "Detailed 3D" }]} bind:value={kind} />
+  {#if kind === "flat"}
+    <ul class="things">
+      {#each shown as one (one.id)}
+        <li><ThingPicture form={one.id} {theme} />{one.name}</li>
+      {/each}
+    </ul>
+  {:else}
+    <canvas bind:this={canvas} style:height="{rows.length * 125 + 60}px" aria-hidden="true"></canvas>
+    <p class="names">{shown.map((one) => one.name).join(", ")}</p>
+    {#if broken}<p>This browser can’t show it in 3D.</p>{/if}
+  {/if}
+</div>
 
 <style>
-  main {
+  .all {
     display: grid;
-    gap: 10px;
+    gap: 12px;
     max-width: 640px;
     padding: 20px 16px 40px;
     margin: 0 auto;
   }
-  h2 {
-    margin-top: 10px;
-    font-size: 18px;
-  }
-  .row {
+  .things {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    padding: 12px;
-    background: var(--m-land);
-    border-radius: 12px;
-  }
-  figure {
-    margin: 0;
+    gap: 14px 10px;
+    font-size: 14px;
+    list-style: none;
     text-align: center;
   }
-  figcaption {
-    font-size: 14px;
-  }
-  svg {
-    width: 100%;
-  }
-  figure > svg > path {
-    stroke: light-dark(#fffc, #0009);
-    stroke-width: 4px;
-    stroke-linejoin: round;
-    paint-order: stroke;
+  li {
+    display: grid;
+    gap: 5px;
   }
   canvas {
     width: 100%;
-    height: 170px;
-    border-radius: 12px;
+    border-radius: 14px;
   }
 </style>

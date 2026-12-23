@@ -75,7 +75,7 @@
   ]);
   let picked = $state<Item>();
   let told = $state("Nothing yet");
-  const brush: Brush = { hold: "ground", mix: [], apart: 0.4, ground: "water", colour: "leaf", wide: 0.4, wipe: false };
+  const brush: Brush = { hold: "ground", mix: [], apart: "usual", alike: false, ground: "water", colour: "leaf", wide: 0.4, wipe: false };
 </script>
 
 <div class="all">

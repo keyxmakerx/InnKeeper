@@ -1034,6 +1034,11 @@ of a place is a map of its own, with rooms and floors.
   left out before anything is drawn, and leaves no gap. That goes for rooms and
   things that belong to such a place too. "Show hidden places" is the user's own
   choice, and is off again when they leave the page.
+- **What a brush laid** is stored thing by thing (`sown`), not as a stroke to be
+  worked out again, so nobody's wood moves with a new version. The brush keeps
+  away from other things that show, but not from places, ways and rooms: the
+  drawing leaves out what lies under one of those once it shows. So a gap never
+  tells of a hidden hut.
 - **Signs** that the user puts on a map are for themselves. No AI is told.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
