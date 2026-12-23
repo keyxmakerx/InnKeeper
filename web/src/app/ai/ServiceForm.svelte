@@ -184,10 +184,9 @@
     />
   {/if}
   {#if speaks !== "comfyui"}
-    <!-- With "off", browsers fill in the password saved for this site. -->
     <TextField
       label="Key"
-      type="password"
+      type="key"
       bind:value={key}
       error={missing.key}
       hint={keeps
@@ -195,8 +194,6 @@
         : local && !through
           ? "Leave this empty unless you set one in the program."
           : "From your account there. Saved so only you can open it."}
-      autocomplete="new-password"
-      spellcheck={false}
     />
   {/if}
   {#if local && URL.parse(url)?.port === "11434" && !through}

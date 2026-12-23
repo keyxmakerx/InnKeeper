@@ -12,4 +12,12 @@ model: string, name: string,
 /**
  * As far as the service says. Most do not.
  */
-purpose: ModelPurpose, context_tokens: number | null, };
+purpose: ModelPurpose, context_tokens: number | null, 
+/**
+ * Whether it can call tools, if the service says.
+ */
+tools: boolean | null, 
+/**
+ * It only copies the text out of pictures, as far as its name shows.
+ */
+reads_scans: boolean, };

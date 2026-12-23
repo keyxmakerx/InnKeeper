@@ -7,6 +7,7 @@
   import type { MapPlace } from "../../ui/map";
   import Segments from "../../ui/Segments.svelte";
   import { piecesOf } from "./lines";
+  import { readable } from "./reading";
 
   type Props = {
     /** An item about maps. Drawn from nothing else, so whoever publishes it sees what everybody will. */
@@ -41,7 +42,7 @@
     return new Map(
       shown?.names.map(({ place }, at) => {
         const open = seen[at]?.sections.find(({ reader, text }) => reader === "everyone" && text);
-        return [place, seen[at]?.summary || open?.text || ""];
+        return [place, readable(seen[at]?.summary || open?.text || "")];
       }),
     );
   });

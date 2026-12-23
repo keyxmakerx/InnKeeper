@@ -2,7 +2,9 @@ import type { WholeMaps } from "../../engine/map";
 import { openMap } from "../../engine/saved";
 import type { MapOffer } from "../../engine/types/MapOffer";
 import type { MapPick } from "../../engine/types/MapPick";
+import type { OfferedName } from "../../engine/types/OfferedName";
 import type { MapPlace } from "../../protocol/MapPlace";
+import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
 import type { Data } from "../data";
@@ -123,12 +125,15 @@ export function usualPick(
     ways: offer.ways
       .filter(({ drawn, between: [from, to] }) => drawn && has.has(from) && has.has(to))
       .map(({ between }) => between),
+    // Names have ticks of their own, and start without one in the library.
+    names: forOwn ? offer.names.map(nameKey) : [],
     pictures: forOwn ? offer.maps.flatMap(({ pictures }) => pictures.map(({ id }) => id)) : [],
   };
 }
 
 /** The same pick without what is not there any more. Nothing new is added. */
 export function stillThere(pick: MapPick, offer: MapOffer): MapPick {
+  const names = new Set(offer.names.map((one) => nameKey(one).join()));
   const places = new Set(offer.places.map(({ place }) => place));
   const maps = new Set(offer.maps.map(({ map }) => map));
   const pictures = new Set(offer.maps.flatMap(({ pictures }) => pictures.map(({ id }) => id)));
@@ -139,9 +144,35 @@ export function stillThere(pick: MapPick, offer: MapOffer): MapPick {
     places: pick.places.filter((one) => places.has(one)),
     texts: pick.texts.filter((one) => places.has(one)),
     ways: pick.ways.filter((one) => ways.has(wayKey(one))),
+    names: pick.names.filter((one) => names.has(one.join())),
     pictures: pick.pictures.filter((one) => pictures.has(one)),
   };
 }
+
+/** The pick as it is remembered. */
+export function withoutNames({ names: _, ...pick }: MapPick): Omit<MapPick, "names"> {
+  return pick;
+}
+
+/** The pick of an update. Names that the item shows already stay in it. */
+export function pickAgain(
+  last: Omit<MapPick, "names">,
+  offer: MapOffer,
+  before: PublicStory | undefined,
+): MapPick {
+  const body = before?.body;
+  const maps = body && body !== "lorebook" && "map" in body ? body.map.maps : [];
+  const known = {
+    map: new Set(maps.slice(1).map(({ name }) => name)),
+    floor: new Set(maps.flatMap(({ floors }) => floors.map(({ name }) => name))),
+    ground: new Set(maps.flatMap(({ shapes }) => shapes.map(({ name }) => name))),
+  };
+  const names = offer.names.filter(({ on, name }) => known[on].has(name)).map(nameKey);
+  // A picture under the map stays, whatever an older pick says.
+  return { ...stillThere({ ...last, names }, offer), pictures: [] };
+}
+
+export const nameKey = ({ map, id }: OfferedName): [string, string] => [map, id];
 
 export const wayKey = (between: readonly [MapPlace, MapPlace]): string => [...between].sort().join("\n");
 

@@ -46,7 +46,7 @@
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
-  import { inSteps, isCovered } from "./groups";
+  import { groupThatHeard, inSteps, isCovered } from "./groups";
   import HereSheet from "./HereSheet.svelte";
   import { journey } from "./journey.svelte";
   import LeaveBehind from "./LeaveBehind.svelte";
@@ -66,7 +66,7 @@
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
-  import { headings } from "./stamps";
+  import { headings, heldIn, saidElsewhere } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
@@ -342,6 +342,21 @@
   });
   const step = $derived(beats[at]);
   const beat = $derived(step && !step.covered ? step.lines[0] : undefined);
+  // The top names the place of whom the user plays. A message can be from another one.
+  const held = $derived(reading || !saved ? undefined : heldIn(saved, story.branch));
+  // An id and not the reply itself, which changes with every word that arrives.
+  const writtenIn = $derived.by(() => {
+    const now = playing.writing ?? playing.unkept?.writing;
+    return now && saved && beat?.id === now.id ? groupThatHeard(saved, now) : null;
+  });
+  const writtenAt = $derived(
+    writtenIn !== null && saved?.stamps === "shown" ? story.stampIn(writtenIn) : undefined,
+  );
+  const saidAt = $derived(
+    beat && !beat.out_of_character
+      ? saidElsewhere(held?.get(beat.id) ?? writtenAt, story.stamp)
+      : undefined,
+  );
   const lit = $derived.by(() => {
     const last = reading ? steps(lines.slice(-1))[0] : step;
     const from = last?.covered ? undefined : last?.lines[0].from;
@@ -920,6 +935,7 @@
           {const who = $derived(writer(beat))}
           <Said
             {who}
+            where={saidAt}
             text={textOf(beat)}
             aside={beat.out_of_character ? reads(beat.out_of_character.reader) : undefined}
             writing={beat.id === playing.writing?.id}

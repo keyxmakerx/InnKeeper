@@ -17,9 +17,11 @@ import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { Taken } from "./notes";
 import type { Piece } from "../../protocol/Piece";
 import { inTurnFor } from "../chat/one-by-one";
-import { draft, makersOfMaps, type OwnMap, unreadIn } from "./publish";
+import { draft, makersOfMaps, othersIn, type OwnMap, unreadIn } from "./publish";
+import { MADE_BY } from "../characters/examples";
+import { fullMap } from "./testing";
 import { placeMap } from "./into";
-import { OwnMaps, stillThere, usualPick } from "./own-map.svelte";
+import { OwnMaps, pickAgain, stillThere, usualPick, withoutNames } from "./own-map.svelte";
 
 beforeAll(() => {
   initSync({ module: readFileSync(resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm")) });
@@ -42,10 +44,14 @@ const offer: MapOffer = {
     { between: [inn, rumour], drawn: true },
     { between: [den, inn], drawn: false },
   ],
+  names: [
+    { map: "outer", id: "wood", name: "Old pines", on: "ground", belongs: null },
+    { map: "inner", id: "inner", name: "Cellars", on: "map", belongs: null },
+  ],
 } as unknown as MapOffer;
 
 test("before anything is picked, only places of one's own go to the library", () => {
-  expect(usualPick(offer, "outer")).toEqual({ map: "outer", inner: [], places: [inn], texts: [], ways: [], pictures: [] });
+  expect(usualPick(offer, "outer")).toEqual({ map: "outer", inner: [], places: [inn], texts: [], ways: [], names: [], pictures: [] });
 });
 
 test("a story of one's own gets everything but what only the story shows", () => {
@@ -55,6 +61,7 @@ test("a story of one's own gets everything but what only the story shows", () =>
     places: [inn, den],
     texts: [inn, den],
     ways: [[inn, den]],
+    names: [["outer", "wood"], ["inner", "inner"]],
     pictures: ["drawn"],
   });
 });
@@ -67,8 +74,8 @@ test("a text that an AI wrote on goes to another story only once it is picked", 
 
 test("what is gone leaves the pick, and what is new does not join it", () => {
   const pick = { ...usualPick(offer, "outer", true), places: [inn, "loose:burnt" as const] };
-  const later = { ...offer, maps: offer.maps.slice(0, 1), ways: [] };
-  expect(stillThere(pick, later)).toEqual({ ...pick, inner: [], places: [inn], ways: [] });
+  const later = { ...offer, maps: offer.maps.slice(0, 1), ways: [], names: offer.names.slice(1) };
+  expect(stillThere(pick, later)).toEqual({ ...pick, inner: [], places: [inn], ways: [], names: [["inner", "inner"]] });
 });
 
 /** A marsh with a cellar under its inn. The lamp has a picture. */
@@ -382,4 +389,45 @@ test.each([["with a space at its end", "The Marsh "], ["long", "m".repeat(150)],
   maps.close();
   const placed = await placeMap(data, made.story, "", { fresh: fresh() }, none, made.beside);
   expect(store.items.has(placed.map)).toBe(true);
+});
+
+const shapeOf = ({ body }: PublicStory) => {
+  if (body === "lorebook" || !("map" in body)) throw new Error("no map");
+  return body.map.maps[0]!.shapes[0]!;
+};
+
+test("an update keeps the names that the item shows, and brings no other along", () => {
+  const last = withoutNames({ ...usualPick(offer, "outer", true) });
+  expect(last).not.toHaveProperty("names");
+  const before = marsh();
+  expect(pickAgain(last, offer, before).names).toEqual([]);
+  if (before.body === "lorebook" || !("map" in before.body)) throw new Error("no map");
+  const shape = shapeOf(fullMap());
+  before.body.map.maps[0]!.shapes.push({ ...shape, name: "Old pines" });
+  expect(pickAgain(last, offer, before)).toMatchObject({ names: [["outer", "wood"]], pictures: [], places: [inn, den] });
+  expect(pickAgain(last, offer, undefined).names).toEqual([]);
+});
+
+test("a name on the ground goes along only if it is picked, and always to a story of one's own", async () => {
+  const { maps, store, id } = await hosted();
+  const wood = { id: crypto.randomUUID(), ground: "growth", points: [[10, 10], [900, 10], [900, 900]], name: "Tom's hiding place" };
+  const map = { id: maps.first, name: "Where Tom hid", shapes: [wood] };
+  await store.saveAll([{ id: maps.first, collection: "map", parent: id, content: map }]);
+  await vi.waitFor(() => expect(maps.maps.find((one) => one.id === maps.first)?.name).toBe("Where Tom hid"));
+  const { offer, own, made } = going(maps);
+  expect(offer.names).toMatchObject([{ name: "Tom's hiding place", on: "ground" }]);
+  const item = made.story;
+  if (item.body === "lorebook" || !("map" in item.body)) throw new Error("no map");
+  expect(item.body.map.maps[0]).toMatchObject({ name: "Pass", shapes: [{ ground: "growth", name: "" }] });
+  // The name of the map itself is the item's, also where nobody looks.
+  expect(JSON.stringify(item)).not.toContain("Tom");
+
+  const all = { characters: [], scenes: [], stories: [], kinds: [], books: [] };
+  const content = { ...own.content, pick: usualPick(offer, maps.first, true) };
+  expect(JSON.stringify(draft({ kind: "map", content }, all, [], { name: "Pass" }).story)).toContain("Tom's hiding place");
+  maps.close();
+});
+
+test("nobody has to agree to what comes from InnKeeper itself or from oneself", () => {
+  expect(othersIn([MADE_BY, "Ada Fen", "Tolly", "Tolly"], [{ name: "Ada Fen" }])).toEqual(["Tolly"]);
 });

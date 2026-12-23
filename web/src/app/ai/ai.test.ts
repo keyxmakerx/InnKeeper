@@ -743,7 +743,7 @@ test("lists the models of a service", async () => {
     response.end(request.url === "/v1/models" ? '{"data":[{"id":"small"}]}' : "<html>");
   });
   expect(await listOwnModels(own(`${address}/v1`))).toEqual([
-    { id: "small", name: "small", purpose: "chat", context_tokens: null },
+    { id: "small", name: "small", purpose: "chat", context_tokens: null, tools: null, reads_scans: false },
   ]);
   expect(await problem(listOwnModels(own(address)))).toEqual(["service_failed", null]);
 });

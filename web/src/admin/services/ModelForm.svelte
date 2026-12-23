@@ -6,7 +6,6 @@
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import SearchField from "../../ui/SearchField.svelte";
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
@@ -14,9 +13,13 @@
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import PictureSetup from "../../app/ai/PictureSetup.svelte";
+  import { NAME } from "../../app/assistant/name";
   import { decidesPictures, purposesAt } from "../../app/ai/service";
-  import Rows from "../Rows.svelte";
+  import ExplicitBox from "./ExplicitBox.svelte";
+  import ForSeveral from "./ForSeveral.svelte";
   import { type Found, isMapleHelper, isVoiceHelper, MAPLE_GUIDE, PURPOSES, TROUBLE, VOICES_GUIDE } from "./kinds";
+  import ModelList from "./ModelList.svelte";
+  import { type ForAll, offerAll, REFUSED, type Refusal, shortName } from "./offer";
 
   type Props = {
     service: ServiceInfo;
@@ -25,9 +28,6 @@
     onclose: () => void;
     saved: () => void;
   };
-
-  /** OpenRouter has hundreds. */
-  const SHOWN = 40;
 
   let { service, model, onclose, saved }: Props = $props();
   const id = $props.id();
@@ -42,16 +42,32 @@
     decidesPictures(service.settings.kind, service.settings.base_url),
   );
   let open = $state(true);
-  let choosing = $state(!before);
+  /** The list, the settings of one model, or a few settings for several. */
+  let step = $state<"list" | "one" | "several">(before ? "one" : "list");
   let found = $state.raw<readonly Found[]>();
   let trouble = $state<string>();
   /** Nothing answers where one of our own helpers should be: its name, and how to switch it on. */
   let helperOff = $state.raw<{ name: string; guide: string }>();
+  const title = $derived.by(() => {
+    if (step === "list") return `Models on ${service.settings.name}`;
+    if (step === "several") return `Offer ${counted(several.length)}`;
+    return model ? "Change this model" : "Offer this model";
+  });
+  const counted = (many: number) => (many === 1 ? "1 model" : `${many} models`);
   const helper = (address: string) => {
     if (isMapleHelper(address)) return { name: "Maple's helper", guide: MAPLE_GUIDE };
     return isVoiceHelper(address) ? { name: "The voice helper", guide: VOICES_GUIDE } : undefined;
   };
-  let search = $state("");
+  /** By their names at the service. */
+  let ticked = $state.raw<readonly string[]>([]);
+  let forAll = $state<ForAll>({ explicit: false, tools: false, enabled: true });
+  let refused = $state.raw<readonly Refusal[]>([]);
+  /** How many went in with the last press. */
+  let done = $state(0);
+  // svelte-ignore state_referenced_locally
+  let taken = $state.raw<readonly string[]>(service.models.map(({ settings }) => settings.model));
+  const left = $derived((found ?? []).filter((one) => !taken.includes(one.model)));
+  const several = $derived(left.filter((one) => ticked.includes(one.model)));
 
   let theirs = $state(before?.model ?? "");
   let name = $state(before?.name ?? "");
@@ -61,21 +77,11 @@
   let explicit = $state(before?.explicit_allowed ?? false);
   let tools = $state(before?.tools ?? false);
   let enabled = $state(before?.enabled ?? true);
+  /** What the list says about tools. Null: nothing. */
+  let said = $state<boolean | null>();
 
   const asking = new Sending();
-  const sending = new Sending({
-    conflict: "This service already has that model here.",
-    bad_request:
-      "The server cannot use this. A NanoGPT or OpenRouter model whose name contains :memory or :online keeps the text or passes it on, and so does any Lebrel model whose name does not begin with lebrel/. They cannot be offered.",
-  });
-  const matching = $derived.by(() => {
-    const words = search.trim().toLowerCase().split(/\s+/);
-    const taken = new Set(service.models.map(({ settings }) => settings.model));
-    return (found ?? [])
-      .filter((one) => !taken.has(one.model))
-      .filter((one) => words.every((w) => `${one.name} ${one.model}`.toLowerCase().includes(w)))
-      .map((one) => ({ id: one.model, ...one }));
-  });
+  const sending = new Sending(REFUSED);
 
   const ask = () =>
     asking.run(undefined, async () => {
@@ -89,16 +95,43 @@
       }
     });
   onMount(() => {
-    if (choosing) void ask();
+    if (step === "list") void ask();
   });
 
   function choose(one?: Found) {
     theirs = one?.model ?? "";
-    // Longer names are cut, because the server takes 60 characters.
-    name = one?.name.slice(0, 60) ?? "";
+    name = shortName(one?.name ?? "");
     purpose = one?.purpose ?? purposes[0]!.value;
     context = String(one?.context_tokens ?? "");
-    choosing = false;
+    said = one?.tools;
+    tools = one?.tools ?? false;
+    show("one");
+  }
+
+  function show(next: typeof step) {
+    sending.problem = undefined;
+    refused = [];
+    step = next;
+  }
+
+  async function offerSeveral() {
+    done = 0;
+    refused = [];
+    try {
+      refused = await offerAll(
+        several,
+        forAll,
+        (settings) => desk.call(() => api.addModel({ service: service.id, settings })),
+        ({ model }) => {
+          done += 1;
+          taken = [...taken, model];
+          ticked = ticked.filter((one) => one !== model);
+        },
+      );
+    } finally {
+      if (done) saved();
+    }
+    if (!several.length) open = false;
   }
 
   /** Without a workflow, ComfyUI could make nothing. */
@@ -124,16 +157,16 @@
     });
     if (!worked) return;
     saved();
-    open = false;
+    taken = [...taken, theirs];
+    ticked = ticked.filter((one) => one !== theirs);
+    // What is ticked still waits in the list.
+    if (ticked.length) show("list");
+    else open = false;
   }
 </script>
 
-<Dialog
-  title={choosing ? `Models on ${service.settings.name}` : model ? "Change this model" : "Offer this model"}
-  bind:open
-  {onclose}
->
-  {#if choosing}
+<Dialog {title} bind:open {onclose}>
+  {#if step === "list"}
     <div class="inside">
       {#if asking.busy}
         <p role="status">Asking {service.settings.name} what it has…</p>
@@ -148,22 +181,26 @@
         </Notice>
         <p><Button icon="retry" onclick={ask}>Ask again</Button></p>
       {:else if found}
-        <SearchField label="Search models" bind:value={search} />
-        <Rows label="Models" items={matching.slice(0, SHOWN)}>
-          {#snippet row(one)}
-            <span class="name">
-              {one.name}{#if one.name !== one.model}<small>{one.model}</small>{/if}
-            </span>
-            <Button small aria-label="Choose {one.name}" onclick={() => choose(one)}>Choose</Button>
-          {/snippet}
-        </Rows>
-        {#if !matching.length}
-          <p>{found.length ? "No other model fits that." : "It has no models yet."}</p>
-        {:else if matching.length > SHOWN}
-          <p>And {matching.length - SHOWN} more. Search to find them.</p>
-        {/if}
+        <ModelList
+          models={left}
+          {ticked}
+          single={service.settings.kind === "comfyui"}
+          ontick={(next) => (ticked = next)}
+          onchoose={choose}
+        />
       {/if}
     </div>
+  {:else if step === "several"}
+    <form {id} class="inside" onsubmit={(event) => sending.run(event, offerSeveral)}>
+      {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
+      <ForSeveral
+        models={several}
+        service={service.settings.name}
+        bind:all={forAll}
+        {done}
+        {refused}
+      />
+    </form>
   {:else}
     <form {id} class="inside" onsubmit={(event) => sending.run(event, save)}>
       {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
@@ -213,17 +250,14 @@
         />
       {/if}
       <div>
-        <Switch
-          look="box"
-          label="Explicit stories are allowed"
-          hint="Check the service’s own rules. A program you run yourself has none."
-          bind:checked={explicit}
-        />
+        <ExplicitBox bind:checked={explicit} />
         {#if purpose === "chat"}
           <Switch
             look="box"
             label="It can use tools"
-            hint="The assistant needs this. The service’s page about the model says so."
+            hint="{NAME}, the assistant, needs this to find and open things. {said === null
+              ? 'The service’s list does not say whether it can. Its page about the model may.'
+              : 'The service’s page about the model says so.'}"
             bind:checked={tools}
           />
         {/if}
@@ -232,12 +266,19 @@
     </form>
   {/if}
   {#snippet actions()}
-    <Button onclick={() => (open = false)}>Cancel</Button>
-    {#if choosing}
+    {#if step === "several" || (step === "one" && ticked.length > 0)}
+      <Button onclick={() => show("list")}>Back</Button>
+    {:else}
+      <Button onclick={() => (open = false)}>Cancel</Button>
+    {/if}
+    {#if step === "list"}
       <Button onclick={() => choose()}>Type a name instead</Button>
+      {#if several.length > 0}
+        <Button look="main" onclick={() => show("several")}>Offer {counted(several.length)}</Button>
+      {/if}
     {:else}
       <Button look="main" type="submit" form={id} busy={sending.busy}>
-        {model ? "Save" : "Offer it"}
+        {model ? "Save" : step === "one" ? "Offer it" : "Offer them"}
       </Button>
     {/if}
   {/snippet}
@@ -248,13 +289,5 @@
     display: grid;
     gap: 16px;
     align-content: start;
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-  }
-  small {
-    display: block;
-    color: var(--mut);
   }
 </style>

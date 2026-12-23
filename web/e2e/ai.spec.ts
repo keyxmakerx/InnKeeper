@@ -460,7 +460,7 @@ test("a key stays with the address it was entered for", async ({ page }) => {
 test("the page says what to do when a service does not answer", async ({ page }) => {
   await openPage(page, [offered]);
   await expect(page.getByRole("combobox", { name: "Writes the story" }).locator("option:checked")).toHaveText(
-    "House model, Home server",
+    "House model, Home server, explicit stories allowed",
   );
   welcome = "http://somewhere-else.example";
   await add(page);

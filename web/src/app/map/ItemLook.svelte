@@ -19,11 +19,17 @@
     page: MapPage;
     item: MapItem;
     theme: MapTheme;
+    /** The picture of a place, where it has one. */
+    src?: string;
+    /** Where the place is written, and its picture chosen. */
+    written?: string;
+    /** Makes a place of the story out of one that only the map knows. */
+    onkeep: () => void;
     /** Opens the sheet for something of one's own. */
     onmake: (making: Making) => void;
     onclose: () => void;
   };
-  let { page, item, theme, onmake, onclose }: Props = $props();
+  let { page, item, theme, src, written, onkeep, onmake, onclose }: Props = $props();
 
   // Everything that is changed while this is open and in one field is one step of Undo.
   const opened = crypto.randomUUID();
@@ -210,6 +216,18 @@
     {/if}
 
     {#if place}
+      {#if !shape}
+        <div class="sign">
+          {#if src}<img {src} alt="" />{/if}
+          {#if written}
+            <p>{src ? "The drawn map shows this picture." : "The drawn map shows a picture of it, if it has one."}</p>
+            <Button icon="picture" href={written}>{src ? "Change the picture" : "Give it a picture"}</Button>
+          {:else}
+            <p>As a place of this story it can have a picture and a text.</p>
+            <Button icon="add" onclick={onkeep}>Make it a place of this story</Button>
+          {/if}
+        </div>
+      {/if}
       {#if elsewhere.length > 1}
         <Select
           label="On which map"
@@ -244,5 +262,16 @@
   .all {
     display: grid;
     gap: 20px;
+  }
+  .sign {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+  }
+  .sign img {
+    width: 100%;
+    max-height: 200px;
+    border-radius: 14px;
+    object-fit: cover;
   }
 </style>

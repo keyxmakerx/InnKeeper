@@ -130,6 +130,76 @@ test("a single place is in the middle, wherever it was put", async ({ page }) =>
   await opensInTheMiddle("single-solid");
 });
 
+test("a place gets its name and its picture from what stands beside it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const seen = async (name: string) => {
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
+  };
+  await openMap(page);
+  // What is typed takes the place of the name that it had.
+  await change(page);
+  await add(page, "Place");
+  await beside(page, "New place").getByRole("button", { name: "Name" }).click();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+  await page.keyboard.type("Old Mill");
+  await page.keyboard.press("Enter");
+
+  // Only a place of the story can have a picture.
+  await beside(page, "Old Mill").getByRole("button", { name: "Look" }).click();
+  const sheet = page.getByRole("dialog", { name: "Old Mill" });
+  await seen("look-loose");
+  await sheet.getByRole("button", { name: "Make it a place of this story" }).click();
+  await expect(sheet.getByRole("link", { name: "Give it a picture" })).toBeVisible();
+  await seen("look-place");
+  await sheet.getByRole("link", { name: "Give it a picture" }).click();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Old Mill");
+  await button(page, "Choose a picture").click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "mill.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(page.locator('[data-part="world"] img[src^="blob:"]').first()).toBeVisible();
+  await saved(page);
+
+  // The map shows it without a tap.
+  await page.goBack();
+  await expect(mark(page, "Old Mill").locator("img")).toHaveAttribute("src", /^blob:/);
+  await change(page);
+  await mark(page, "Old Mill").click();
+  await beside(page, "Old Mill").getByRole("button", { name: "Look" }).click();
+  await expect(sheet.getByRole("link", { name: "Change the picture" })).toBeVisible();
+  await seen("look-picture");
+});
+
+test("a long title ends before the buttons beside it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Write a story").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).not.toHaveValue("");
+  const name = "A long winter with Mirabel Ashdown and her friends";
+  await title.fill(name);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  const [text, pencil] = [heading(page, name), button(page, "Change the map")];
+  // The page of the story has the same title, and goes a moment later.
+  await expect(pencil).toBeVisible();
+  await expect(text).toBeVisible();
+  // Also what runs out of its box counts, unless it is cut off there.
+  const right = await text.evaluate((one) => {
+    const range = document.createRange();
+    range.selectNodeContents(one);
+    const box = one.getBoundingClientRect();
+    return getComputedStyle(one).overflowX === "visible" ? range.getBoundingClientRect().right : box.right;
+  });
+  expect(right).toBeLessThanOrEqual((await pencil.boundingBox())!.x);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/title.png` });
+});
+
 test("the way back leads to where one came from", async ({ page }) => {
   await openMap(page);
   await page.reload();

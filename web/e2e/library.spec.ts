@@ -108,6 +108,7 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   }
   await expect(button(ada.page, "Publish")).toBeDisabled();
   await describe(ada.page, name);
+  await ada.page.getByLabel("In a few words").fill("Keeps a chair free for {{user}}.");
   const sent: Request[] = [];
   ada.page.on("request", (request) => {
     if (request.url().includes("/api/library/publish")) sent.push(request);
@@ -124,8 +125,13 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   const asked: string[] = [];
   sam.page.on("request", (request) => asked.push(`${request.url()} ${request.postData() ?? ""}`));
   await search(sam.page, "People", name);
+  const about = sam.page.getByText("Keeps a chair free for [your name].");
+  await expect(about).toBeVisible();
   await link(sam.page, name).click();
   await expect(h1(sam.page, name)).toBeVisible();
+  await expect(about).toBeVisible();
+  await expect(sam.page.getByText("{{user}}")).toHaveCount(0);
+  if (process.env.PICTURES) await sam.page.screenshot({ path: `${process.env.PICTURES}/filled-in.png`, fullPage: true });
   await expect(link(sam.page, maker)).toBeVisible();
   expect(asked.filter((one) => one.toLowerCase().includes(name.split(" ")[1]!))).toEqual([]);
   await button(sam.page, "Make it mine").click();
@@ -149,7 +155,7 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   await sam.page.getByRole("listitem").filter({ hasText: "newer version" }).getByRole("link").first().click();
   await button(sam.page, "See what is new").click();
   await expect(dialog(sam.page)).toContainText("A shorter line about her.");
-  await expect(dialog(sam.page).locator("ins").first()).toHaveText("Keeps");
+  await expect(dialog(sam.page).locator("ins").first()).toContainText("lamps lit");
   await button(sam.page, "Take the new version").click();
   await expect(sam.page.getByText("The new version stands beside your older copy")).toBeVisible();
   await link(sam.page, "Open your collection").click();
