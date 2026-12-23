@@ -1,8 +1,10 @@
 /target
 /data
+/web/data
 node_modules
 /web/dist
 /web/src/wasm
+/web/src/models
 .env
 *.db
 *.db-shm
@@ -12,3 +14,4 @@ node_modules
 /backups
 *.secret
 compose.override.yaml
+__pycache__

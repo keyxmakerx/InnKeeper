@@ -76,6 +76,7 @@ impl Purpose {
             ModelPurpose::Chat => "chat",
             ModelPurpose::Decisions => "decisions",
             ModelPurpose::Pictures => "pictures",
+            ModelPurpose::Speech => "speech",
         }
     }
 }
@@ -88,6 +89,7 @@ impl TryFrom<String> for Purpose {
             "chat" => Ok(Self(ModelPurpose::Chat)),
             "decisions" => Ok(Self(ModelPurpose::Decisions)),
             "pictures" => Ok(Self(ModelPurpose::Pictures)),
+            "speech" => Ok(Self(ModelPurpose::Speech)),
             _ => Err(ApiError(ErrorCode::Internal)),
         }
     }
@@ -398,6 +400,10 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
     let (bytes, _) = key.split_first_chunk().expect("32 bytes hold 16");
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }
+
+/// Where the voice helper of `compose.yaml` answers. It costs nobody anything, so
+/// what it reads aloud counts towards no limit.
+pub(super) const VOICES_ADDRESS: &str = "http://voice-helper:8080/v1";
 
 /// Where the scene director's container answers. See `compose.director.yaml`.
 pub const DIRECTOR_ADDRESS: &str = "http://scene-director:8080/v1";

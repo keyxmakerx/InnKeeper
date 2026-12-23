@@ -59,7 +59,7 @@ pub use steps::{
 };
 pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
 
-use words::{bare, goes_to, main_part};
+use words::{bare, main_part, ways};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
@@ -1024,6 +1024,24 @@ impl<'a> Chart<'a> {
             .filter(|(_, message)| message.is_story())
             .map(|(at, message)| (message.id.to_string(), at))
             .collect();
+        // What each of those whom the reader has seen is called in a memory.
+        let seen = sources.people.iter().filter_map(|person| {
+            let at = seen.get(&person.id)?.at;
+            let is_other = |other: &&MapName| other.id != person.id;
+            let others = sources.people.iter().filter(is_other);
+            let others: Vec<String> = others.map(|other| other.name.to_lowercase()).collect();
+            // Two people with the same name cannot be told apart.
+            let is_own = |name: &&str| {
+                let small = name.to_lowercase();
+                !others
+                    .iter()
+                    .any(|other| find_word(other, &small).is_some())
+            };
+            let name = std::iter::once(person.name.as_str());
+            let names = name.chain(name_words(&person.name)).filter(is_own);
+            Some((person.id, at, names.collect::<Vec<_>>()))
+        });
+        let seen: Vec<_> = seen.collect();
         for memory in sources.memories {
             // One that no message carries has no time, so nobody knows whether it is
             // newer than what the reader saw.
@@ -1031,23 +1049,15 @@ impl<'a> Chart<'a> {
             let Some(since) = from.filter_map(|id| positions.get(id)).max() else {
                 continue;
             };
-            for person in sources.people {
-                if !seen.get(&person.id).is_some_and(|seen| seen.at <= *since) {
+            for (who, at, names) in &seen {
+                if at > since {
                     continue;
                 }
-                let is_other = |other: &&MapName| other.id != person.id;
-                let others = || sources.people.iter().filter(is_other);
-                // Two people with the same name cannot be told apart.
-                let is_own = |name: &&str| {
-                    let small = name.to_lowercase();
-                    !others().any(|other| find_word(&other.name.to_lowercase(), &small).is_some())
-                };
-                let name = std::iter::once(person.name.as_str());
-                let mut names = name.chain(name_words(&person.name)).filter(is_own);
+                let mut names = names.iter();
                 let Some(to) = names.find_map(|name| self.goal(&memory.text, name)) else {
                     continue;
                 };
-                let leaves = leaves.entry(person.id).or_default();
+                let leaves = leaves.entry(*who).or_default();
                 // Before a line of the same message, which is the plainer of the two.
                 let at = leaves.partition_point(|leaves| leaves.since < *since);
                 leaves.insert(
@@ -1066,9 +1076,13 @@ impl<'a> Chart<'a> {
     /// The known place that this memory says somebody went to.
     fn goal(&self, text: &str, who: &str) -> Option<usize> {
         let found = self.places.found.iter().enumerate();
+        let ways = ways(text, who);
+        if ways.is_empty() {
+            return None;
+        }
         let goals = found.filter(|(_, found)| {
             let mut names = std::iter::once(&found.name).chain(self.places.former_of(found));
-            names.any(|name| goes_to(text, name, who))
+            names.any(|name| ways.iter().any(|way| way.leads_to(name)))
         });
         let goal = goals.max_by_key(|(at, found)| (found.name.chars().count(), Reverse(*at)));
         goal.map(|(at, _)| at)

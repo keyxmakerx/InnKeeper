@@ -98,6 +98,16 @@ fn wanted(reader: MemoryReader, stage: &[&str], left_out: Vec<String>) -> Rememb
     }
 }
 
+/// How close each text of the whole story is, from its place and its key.
+fn alike(keeper: &Keeper, close: impl Fn(usize, &str) -> f64) -> Vec<Likeness> {
+    let texts = keeper.comparable().into_iter().enumerate();
+    let alike = texts.map(|(at, text)| Likeness {
+        close: vec![vec![close(at, &text.key); text.pieces.len()]],
+        key: text.key,
+    });
+    alike.collect()
+}
+
 /// All that a prompt gets from memory. The messages from `from` on are in it anyway.
 fn told_by(keeper: &Keeper, from: usize, wanted: &Remembering) -> String {
     let chosen = keeper.choose(wanted, 12_000).into_iter();
@@ -106,7 +116,12 @@ fn told_by(keeper: &Keeper, from: usize, wanted: &Remembering) -> String {
         history_from: from,
         ..wanted.clone()
     };
-    let old = keeper.recall(&old, 12_000);
+    // As if a model found all of it close, some more and some less.
+    let old = keeper.recall(
+        &old,
+        &alike(keeper, |at, _| (at * 7 % 10) as f64 / 10.0),
+        12_000,
+    );
     told.extend(old.into_iter().map(|passage| passage.text));
     told.join("\n")
 }
@@ -194,6 +209,55 @@ fn the_narrator_at_one_place_is_told_nothing_of_the_other() {
         &wanted(MemoryReader::Narrator, &ALL, Vec::new()),
     );
     assert!(told.contains(" h") && told.contains(" i"), "{told}");
+}
+
+#[test]
+fn what_is_close_in_meaning_at_one_place_leads_nobody_at_the_other() {
+    let mut chat = split(20, 40);
+    let last = chat.len() - 1;
+    chat[last - 1].text = "Who sank the boat at the harbour?".into();
+    chat[last].text = "Who drank the wine at the inn?".into();
+    let mut keeper = keeper(&chat);
+    let mut runs = Vec::new();
+    while let Some((_, sent)) = round(&mut keeper, &format!("r{}-", runs.len()), &every(10)) {
+        runs.push((format!("r{}-", runs.len()), sent[0].clone()));
+    }
+    for (other, stage, own) in [('h', INN, "wine"), ('i', HARBOUR, "boat")] {
+        // Messages of the other place, and the summaries of what happened there.
+        let theirs = runs.iter().filter(|(_, first)| first.starts_with(other));
+        let theirs: Vec<&str> = theirs.map(|(run, _)| run.as_str()).collect();
+        assert!(!theirs.is_empty());
+        let is_theirs =
+            |key: &str| key.starts_with(other) || theirs.iter().any(|run| key.starts_with(run));
+        let close = |at: usize, key: &str| match is_theirs(key) {
+            true => 0.9,
+            false => (at * 7 % 10) as f64 / 20.0,
+        };
+        let alike = alike(&keeper, close);
+        let without: Vec<Likeness> = alike
+            .iter()
+            .filter(|one| !is_theirs(&one.key))
+            .cloned()
+            .collect();
+        assert!(without.len() < alike.len());
+        let out = ids(&chat, other);
+        for reader in [
+            MemoryReader::Narrator,
+            MemoryReader::Character(stage[1].into()),
+        ] {
+            let asks = keeper.asks(&reader, &out);
+            assert!(asks.len() == 1 && asks[0].contains(own), "{asks:?}");
+            let wanted = Remembering {
+                history_from: last - 1,
+                ..wanted(reader, &stage, out.clone())
+            };
+            let given = keeper.recall(&wanted, &alike, 800);
+            assert!(!given.is_empty() && given.len() < 20);
+            assert!(given.iter().all(|passage| !passage.id.starts_with(other)));
+            // It does not even change what else is found.
+            assert!(given == keeper.recall(&wanted, &without, 800));
+        }
+    }
 }
 
 /// A round over the messages from `from` on that notes one thing.

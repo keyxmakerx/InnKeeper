@@ -13,7 +13,7 @@ use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
 use super::question::Question;
-use super::recall::newest;
+use super::recall::{Comparable, Likeness, newest};
 use super::request::{Limits, Message, Pending, PieceRef, Request, told_apart};
 use super::view::{Branch, Settings, Version, View};
 use crate::map::MapMemory;
@@ -450,12 +450,28 @@ impl Keeper {
     }
 
     /// See [`View::recall`].
-    pub fn recall(&self, wanted: &Remembering, tokens: usize) -> Vec<Passage> {
+    pub fn recall(&self, wanted: &Remembering, alike: &[Likeness], tokens: usize) -> Vec<Passage> {
         let left_out: Vec<&str> = wanted.left_out.iter().map(String::as_str).collect();
         let branch = Branch::new(&self.refs);
         let view = self.book.view_of_group(&branch, &left_out);
         let viewer = wanted.reader.viewer();
-        view.recall(&self.chat, viewer, wanted.history_from, room(tokens))
+        let limits = room(tokens);
+        view.recall(&self.chat, viewer, wanted.history_from, alike, limits)
+    }
+
+    /// What [`Self::recall`] looks for, for a search by meaning. `left_out` as in
+    /// [`Remembering`].
+    pub fn asks(&self, reader: &MemoryReader, left_out: &[String]) -> Vec<String> {
+        let left_out: Vec<&str> = left_out.iter().map(String::as_str).collect();
+        let branch = Branch::new(&self.refs);
+        let view = self.book.view_of_group(&branch, &left_out);
+        view.asks(&self.chat, reader.viewer())
+    }
+
+    /// Every message and summary that can be compared by meaning, of every group.
+    /// Not for a prompt: it says nothing about who may read them.
+    pub fn comparable(&self) -> Vec<Comparable> {
+        self.look(|view| view.comparable(&self.chat))
     }
 
     /// Everything remembered on this branch, for the screen.

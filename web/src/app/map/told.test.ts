@@ -35,9 +35,9 @@ async function open({ after = 1, secret = false } = {}) {
     const name = playing.story.nameOf({ character: other });
     const moment = playing.story.moment(playing.story.saved!.newest)!;
     // Somebody away is only told of when they were just spoken of.
-    const last = moment.branch.at(-1)!;
-    const branch = [...moment.branch.slice(0, -1), { ...last, text: `Where is ${name}?` }];
-    return playing.ledger.tell({ character: self }, 900, { ...moment, whole: branch }).join("\n");
+    const last = moment.whole.at(-1)!;
+    const whole = [...moment.whole.slice(0, -1), { ...last, text: `Where is ${name}?` }];
+    return playing.ledger.tell({ character: self }, 900, { ...moment, whole }).join("\n");
   };
   const shown = () => page.crowd.people.find((one) => one.id === other);
   return { page, told, shown, change, story };

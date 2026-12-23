@@ -63,8 +63,8 @@ test("a round goes from the messages to a stored record and back", () => {
 
   again.setChat(10, [{ id: "b", speaker: "mara", text: "Which key?", present: ["mara"] }], []);
   const passage = { at: 1, id: "a1", revision: 0, text: "The blue key is lost." };
-  expect(again.recall(wanted, 500)).toEqual([passage]);
-  expect(again.recall({ ...wanted, reader: { character: "ilse" } }, 500)).toEqual([]);
+  expect(again.recall(wanted, [], 500)).toEqual([passage]);
+  expect(again.recall({ ...wanted, reader: { character: "ilse" } }, [], 500)).toEqual([]);
 
   const written = again.act({
     type: "write",

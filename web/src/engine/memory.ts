@@ -9,6 +9,8 @@
 import { MemoryKeeper } from "../wasm/inn_wasm";
 import { EngineError, answer, run } from "./call";
 import type { ChosenMemory } from "./types/ChosenMemory";
+import type { Comparable } from "./types/Comparable";
+import type { Likeness } from "./types/Likeness";
 import type { MapMemory } from "./types/MapMemory";
 import type { MemoryAction } from "./types/MemoryAction";
 import type { MemoryAsked } from "./types/MemoryAsked";
@@ -16,6 +18,7 @@ import type { MemoryMessage } from "./types/MemoryMessage";
 import type { MemoryOutcome } from "./types/MemoryOutcome";
 import type { MemoryPiece } from "./types/MemoryPiece";
 import type { MemoryQuestion } from "./types/MemoryQuestion";
+import type { MemoryReader } from "./types/MemoryReader";
 import type { MemorySettings } from "./types/MemorySettings";
 import type { MemoryTouched } from "./types/MemoryTouched";
 import type { Passage } from "./types/Passage";
@@ -150,9 +153,26 @@ export class RoleplayMemory {
     return answer(() => this.#core.choose(json(wanted), tokens));
   }
 
-  /** Old messages that fit the moment, word for word, oldest first. */
-  recall(wanted: Remembering, tokens: number): Passage[] {
-    return answer(() => this.#core.recall(json(wanted), tokens));
+  /**
+   * Old messages that fit the moment, word for word, oldest first. `alike` says
+   * how close `comparable` texts are to what `asks` gives. It may be empty, and
+   * may name what this reader must not see: the engine leaves that out.
+   */
+  recall(wanted: Remembering, alike: Likeness[], tokens: number): Passage[] {
+    return answer(() => this.#core.recall(json(wanted), json(alike), tokens));
+  }
+
+  /** What `recall` would look for now. `leftOut` as in `Remembering`. */
+  asks(reader: MemoryReader, leftOut: string[]): string[] {
+    return answer(() => this.#core.asks(json(reader), json(leftOut)));
+  }
+
+  /**
+   * What can be compared by meaning, newest last, from every group. Never put this
+   * into a prompt.
+   */
+  comparable(): Comparable[] {
+    return answer(() => this.#core.comparable());
   }
 
   /** Everything remembered on this branch, for the screen. */

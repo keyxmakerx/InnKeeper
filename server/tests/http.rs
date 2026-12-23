@@ -109,6 +109,25 @@ async fn every_answer_carries_the_security_headers() {
 }
 
 #[tokio::test]
+async fn a_compressed_copy_goes_to_browsers_that_take_it() {
+    let inn = inn(false).await;
+    for (takes, expected) in [("gzip, br", "smaller"), ("identity", "app")] {
+        let request = Request::get("/assets/main-1a2b.js")
+            .header(header::ACCEPT_ENCODING, takes)
+            .body(Body::empty())
+            .unwrap();
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        let encoding = response.headers().get(header::CONTENT_ENCODING);
+        assert_eq!(encoding.is_some(), takes != "identity");
+        // Or a proxy that keeps copies would hand the small one to everybody.
+        let vary = response.headers().get(header::VARY).unwrap();
+        assert_eq!(vary, "accept-encoding");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/javascript");
+        assert_eq!(text(response).await, expected);
+    }
+}
+
+#[tokio::test]
 async fn other_websites_cannot_change_anything() {
     let inn = inn(false).await;
     let post = async |path: &str, origin: Option<&str>| {

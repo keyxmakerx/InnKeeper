@@ -212,13 +212,13 @@ export class StoryLedger {
   /** The lines for a prompt about this moment, with only what this voice knows and its
    * own group was there for. The screen can show more, such as a try that is being
    * replaced, or a name that somebody only has since. */
-  tell(voice: Audience, tokens: number, moment: Pick<Moment, "roleplay" | "pieces" | "books" | "same" | "whole">): string[] {
+  tell(voice: Audience, tokens: number, moment: Told & Pick<Moment, "roleplay">): string[] {
     const { roleplay, whole } = moment;
     const core = this.current(moment);
     if (!core) return [];
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
     core.setMap(this.map(moment));
-    const gone = leftOut(roleplay, whole, voice);
+    const gone = leftOut(roleplay, [...whole], voice);
     return core.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens);
   }
 
