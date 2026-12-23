@@ -192,6 +192,11 @@ fn ids(all: impl IntoIterator<Item = u128>) -> Ids {
     Ids(all.into_iter().map(|n| (id(n), id(n + NEW))).collect())
 }
 
+fn names() -> HashMap<Uuid, Private<String>> {
+    let all = [(WREN, "Wren"), (GUEST, "Ilse"), (HOST, "Sam"), (TOM, "Tom")];
+    all.map(|(n, name)| (id(n), private(name))).into()
+}
+
 /// Everything but the guest, whom nobody has met.
 fn known() -> Ids {
     ids([WREN, HOST, TOM, 50].into_iter().chain(60..80))
@@ -220,20 +225,28 @@ fn leaves(sent: &impl Serialize) -> String {
 #[test]
 fn nothing_of_the_hosts_leaves_with_the_story() {
     let story = story();
-    let shared = shared_story(&story, &messages(), &opened(), &nothing_behind(), &known()).unwrap();
+    let shared = shared_story(
+        &story,
+        &messages(),
+        &opened(),
+        &nothing_behind(),
+        &known(),
+        &names(),
+    )
+    .unwrap();
     shared.check().unwrap();
     let text = leaves(&shared);
     assert!(text.contains("It rains.") && text.contains("They met.\""));
     assert_eq!(shared.stage, [WREN, TOM, HOST].map(|n| id(n + NEW)));
 
     for (n, name, is_person) in [(WREN, "Wren", false), (TOM, "Tom", true)] {
-        let cast = cast_of(&person(n, name), &story, &known()).unwrap();
+        let cast = cast_of(&person(n, name), &story, &known(), &names()).unwrap();
         cast.check(true).unwrap();
         assert!(leaves(&cast).contains("is tall."));
         assert_eq!(cast.person, is_person);
         assert_eq!(cast.sections.len(), 1);
     }
-    let guest = cast_of(&person(GUEST, "Ilse"), &story, &known());
+    let guest = cast_of(&person(GUEST, "Ilse"), &story, &known(), &names());
     assert_eq!(guest, Err(TogetherError::NoId));
 }
 
@@ -301,9 +314,16 @@ fn an_id_of_the_hosts_never_stands_for_itself() {
     for ids in [same(1, 9), same(2, 9), same(9, 9)] {
         let shared = shared_messages(&story(), &messages(), &nothing_behind(), &[], &ids);
         assert_eq!(shared.map(|_| ()), bad);
-        let shared = shared_story(&story(), &messages(), &opened(), &nothing_behind(), &ids);
+        let shared = shared_story(
+            &story(),
+            &messages(),
+            &opened(),
+            &nothing_behind(),
+            &ids,
+            &names(),
+        );
         assert_eq!(shared.map(|_| ()), bad);
-        let shared = cast_of(&person(WREN, "Wren"), &story(), &ids);
+        let shared = cast_of(&person(WREN, "Wren"), &story(), &ids, &names());
         assert_eq!(shared.map(|_| ()), bad);
     }
 }
@@ -411,9 +431,17 @@ fn a_player_plays_from_what_they_got() {
     let (story, known) = (story(), known());
     let views = Views {
         id: id(9_000),
-        story: shared_story(&story, &messages(), &opened(), &nothing_behind(), &known).unwrap(),
+        story: shared_story(
+            &story,
+            &messages(),
+            &opened(),
+            &nothing_behind(),
+            &known,
+            &names(),
+        )
+        .unwrap(),
         cast: [(WREN, "Wren"), (HOST, "Sam"), (TOM, "Tom")]
-            .map(|(n, name)| cast_of(&person(n, name), &story, &known).unwrap())
+            .map(|(n, name)| cast_of(&person(n, name), &story, &known, &names()).unwrap())
             .into(),
         playing: new(TOM),
         persona: persona_to_send(&person(TOM, "Tom"), None),
@@ -501,7 +529,7 @@ fn only_open_ledger_lines_leave_and_ones_own_secrets() {
         after: Some(id(61)),
         ..nothing_behind()
     };
-    let shared = shared_story(&story, &messages, &opened(), &behind, &known()).unwrap();
+    let shared = shared_story(&story, &messages, &opened(), &behind, &known(), &names()).unwrap();
     let text = leaves(&shared);
     assert!(text.contains("the pier") && !text.to_lowercase().contains("ring\""));
 }
@@ -579,7 +607,7 @@ fn whoever_is_not_shown_yet_is_nowhere() {
     let mut all = known();
     all.0.insert(id(GUEST), id(GUEST + NEW));
     let new = |n: u128| id(n + NEW);
-    let story_now = shared_story(&story, &messages, &opened(), &unseen, &all).unwrap();
+    let story_now = shared_story(&story, &messages, &opened(), &unseen, &all, &names()).unwrap();
     assert!(!story_now.stage.contains(&new(GUEST)));
     let send =
         |messages: &[SavedMessage]| shared_messages(&story, messages, &unseen, &[], &all).unwrap();
@@ -716,6 +744,7 @@ fn a_shared_story_tells_only_of_groups_that_were_met() {
             &opened(),
             &nothing_behind(),
             ids,
+            &names(),
         );
         let shared = shared.unwrap();
         leaves(&shared);
@@ -738,7 +767,7 @@ fn a_shared_story_tells_only_of_groups_that_were_met() {
         id: id(9_000),
         story: shared,
         cast: [(WREN, "Wren"), (HOST, "Sam"), (TOM, "Tom")]
-            .map(|(n, name)| cast_of(&person(n, name), &story, &known()).unwrap())
+            .map(|(n, name)| cast_of(&person(n, name), &story, &known(), &names()).unwrap())
             .into(),
         playing: new(TOM),
         persona: persona_to_send(&person(TOM, "Tom"), None),
@@ -749,4 +778,137 @@ fn a_shared_story_tells_only_of_groups_that_were_met() {
     assert_eq!(seen.elsewhere[0].people, [new(HOST)]);
     let wren = seen.cast.iter().find(|one| one.piece == new(WREN));
     assert_eq!(wren.unwrap().place, Presence::Stage);
+}
+
+#[test]
+fn names_are_filled_in_and_notes_stay_with_whoever_wrote_them() {
+    let mut story = story();
+    let text = "{{user}} came in, says {{char}}.{{// SECRET}} {{random::snow::rain::hail}}";
+    story.summary = private("{{user}} at sea{{// SECRET}}");
+    story.sections[0] = section(51, "{{user}}, now", text, Reader::Everyone);
+    let note = section(55, "SECRET", "{{// SECRET}}", Reader::Everyone);
+    story.sections.push(note.clone());
+    let opened = Opened {
+        so_far: private("{{user}} sat down.{{//SECRET}}"),
+        ..opened()
+    };
+    let share = |story: &SavedRoleplay, ids: &Ids| {
+        let behind = nothing_behind();
+        let shared = shared_story(story, &messages(), &opened, &behind, ids, &names()).unwrap();
+        shared.check().unwrap();
+        leaves(&shared);
+        shared
+    };
+    let shared = share(&story, &known());
+    assert_eq!(shared.summary, private("Sam at sea"));
+    assert_eq!(shared.so_far, private("Sam sat down."));
+    assert_eq!(shared.sections.len(), 1);
+    assert_eq!(shared.sections[0].title, private("Sam, now"));
+    let words = shared.sections[0].text.expose();
+    assert!(words.starts_with("Sam came in, says Wren. "), "{words}");
+    // Whatever is asked for in between, chance does not fall anew.
+    assert!((0..20).all(|_| share(&story, &known()).sections[0].text.expose() == words));
+    // Once a second one is known, it is about them all. Nobody unmet is counted.
+    let shared = share(
+        &story,
+        &ids([WREN, GUEST, HOST, TOM, 50].into_iter().chain(60..80)),
+    );
+    assert!(
+        shared.sections[0]
+            .text
+            .expose()
+            .contains("says the characters.")
+    );
+
+    let of = |n, name| {
+        let mut piece = person(n, name);
+        piece.summary = private("{{char}}, whom {{user}} knows{{// SECRET}}");
+        piece.sections.push(note.clone());
+        let cast = cast_of(&piece, &story, &known(), &names()).unwrap();
+        leaves(&cast);
+        assert_eq!(cast.sections.len(), 1);
+        cast.summary
+    };
+    assert_eq!(of(WREN, "Wren"), private("Wren, whom Sam knows"));
+    assert_eq!(of(TOM, "Tom"), private("Wren, whom Tom knows"));
+
+    let mut tom = person(TOM, "Tom");
+    tom.sections = vec![section(
+        1,
+        "",
+        "{{user}} fears {{char}}.{{// SECRET}}",
+        Reader::Narrator,
+    )];
+    let sent = persona_to_send(&tom, None);
+    assert_eq!(sent.sections[0].text, private("Tom fears {{char}}."));
+
+    // A long name in a short text does not hold up everything.
+    let long = HashMap::from([(id(HOST), private(&"S".repeat(200)))]);
+    let behind = nothing_behind();
+    let shared = shared_story(&story, &messages(), &opened, &behind, &known(), &long).unwrap();
+    shared.check().unwrap();
+}
+
+#[test]
+fn whoever_hears_a_message_knows_when_and_where_it_is() {
+    let story = story();
+    let said = |n, there: &[u128], stamp: Option<(&str, &str)>| SavedMessage {
+        present: Present::Known(there.iter().map(|n| id(*n)).collect()),
+        stamp: stamp.map(|(time, place)| MessageStamp {
+            stamp: Stamp {
+                time: private(time),
+                place: private(place),
+            },
+            by_hand: false,
+        }),
+        ..message(n, Speaker::Narrator, "Rain.")
+    };
+    let hear = |messages: &[SavedMessage]| {
+        let mut all: Vec<_> = stamps_to_hear(&story, messages).into_iter().collect();
+        all.sort_unstable_by_key(|(id, _)| *id);
+        let all = all
+            .into_iter()
+            .map(|(at, Stamp { time, place })| (at, time.expose().clone(), place.expose().clone()));
+        all.collect::<Vec<_>>()
+    };
+    let of = |n, time: &str, place: &str| (id(n), time.to_owned(), place.to_owned());
+    let before = [
+        said(60, &[HOST, WREN], Some(("Dusk", "SECRET"))),
+        said(61, &[HOST, WREN], Some(("", "The quay"))),
+        said(62, &[HOST, WREN], None),
+    ];
+    assert_eq!(hear(&before), []);
+    let with = |more: &[SavedMessage]| hear(&[&before, more].concat());
+    // Tom has come. It is said once, and whole.
+    let first = said(63, &[HOST, WREN, TOM], None);
+    let next = said(64, &[HOST, WREN, TOM], None);
+    assert_eq!(
+        with(&[first.clone(), next.clone()]),
+        [of(63, "Dusk", "The quay")]
+    );
+    let half = said(63, &[HOST, TOM], Some(("Night", "")));
+    assert_eq!(with(&[half, next.clone()]), [of(63, "Night", "The quay")]);
+    let whole = said(63, &[HOST, TOM], Some(("Night", "The inn")));
+    assert_eq!(with(&[whole, next.clone()]), []);
+    // Hidden or out of character it tells nobody anything.
+    let hidden = SavedMessage {
+        hidden: true,
+        ..first.clone()
+    };
+    let aside = SavedMessage {
+        out_of_character: aside(ALONE),
+        ..first.clone()
+    };
+    for nothing in [hidden, aside] {
+        assert_eq!(with(&[nothing, next.clone()]), [of(64, "Dusk", "The quay")]);
+    }
+    // While Tom is away the others move on, and he hears of it when he is back.
+    let moved = said(65, &[HOST, WREN], Some(("Dawn", "The mill")));
+    let elsewhere = said(66, &[TOM], None);
+    let back = said(67, &[HOST, TOM], None);
+    let told = with(&[first, moved, elsewhere, back]);
+    assert_eq!(
+        told,
+        [of(63, "Dusk", "The quay"), of(67, "Dawn", "The mill")]
+    );
 }

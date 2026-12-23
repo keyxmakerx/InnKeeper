@@ -602,9 +602,14 @@ test("each sees the host's map as their persona knows it, and the host can show 
   await letIn(host, "Una", await knock(una, await linkFrom(host, "Una"), "Una", "Ilse"));
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
   await Promise.all([sit(tom), sit(una)]);
+  await expect(main(una)).toContainText("Nothing has been said yet.");
+  await expect(main(una)).not.toContainText("{{");
+  await expectAccessible(una);
+  await picture(una, "first-look-phone");
   service.answers = [say("[Now: First evening | The common room]\n“Another one?” says Marta.\n[Next: Sam]")];
   await write(tom, "Tam stamps the snow from his boots.");
   await expect(newest(tom)).toContainText("“Another one?”", { timeout: 25_000 });
+  await picture(una, "first-words-phone");
 
   // They know only where they have been, though the story has more places.
   const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });

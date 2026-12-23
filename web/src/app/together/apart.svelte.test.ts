@@ -93,6 +93,45 @@ test("the id of a hidden place or of somebody elsewhere does nothing, and no nam
   expect(await placed(una, "I swim.")).toEqual(["Some lake", { known: [await shared(unas)] }]);
 }, 20_000);
 
+test("the words of a player open no hidden place, and a message of the host's side there does", async () => {
+  // Nobody answers them until the host tries again.
+  const inn = await gathered([new AiError("unreachable"), "Dark and wet. [Next: Tom]"]);
+  const { story, tom, una, unas, mine, mill, isRead, settled, to, playing } = inn;
+  const parent = story.saved!.books.at(-1)!;
+  const inside = (text: string) => [{ id: crypto.randomUUID(), title: "Inside", text, reader: "everyone" as const, locked: false, place: null, shows: null }];
+  const shaft: Piece = { ...mill, id: crypto.randomUUID(), name: "Deep Shaft", summary: "It goes down.", sections: inside("Silver.") };
+  const picture = await inn.inn.data.savePicture("", new Uint8Array(200));
+  const plan = crypto.randomUUID();
+  const floor = "00000000-0000-0000-0000-000000000000";
+  await inn.inn.data.saveAll([
+    { id: mine.id, collection: "lore", parent, content: { ...mine, sections: inside("Gold."), picture } },
+    { id: shaft.id, collection: "lore", parent, content: shaft },
+    { id: plan, collection: "map", parent: story.id, content: { id: plan, name: "Below", inside: `piece:${mine.id}`, spots: [{ place: `piece:${shaft.id}`, at: [500, 500], floor }] } as never },
+  ]);
+  await settled();
+  const held = () => JSON.stringify([tom, una].map((one) => (["story", "cast", "ledger"] as const).map((kind) => one.shared.all(kind).map(({ content }) => content))));
+  const says = async (words: string, named?: string) => {
+    await tom.says(words, false, named ? await to(named, unas) : null);
+    await isRead(words);
+    await vi.waitFor(() => expect(playing.stuck?.failure).toBeDefined(), { timeout: 4000 });
+    await settled();
+    expect(held()).not.toMatch(/Quill Mine|Deep Shaft|Gold|Silver|goes down|Below/);
+    expect(held()).not.toContain(await inn.inn.shared.idOf(`place/${mine.id}`));
+    expect(held()).not.toContain(await inn.inn.shared.idOf(`place/${shaft.id}`));
+  };
+  await says("I try the shaft.", "deep shaft");
+  await says("I try the mine.", "quill mine");
+  await says("Hello?");
+  expect((await una.look()).stamp?.place).toBe("quill mine");
+
+  playing.retry(playing.stuck);
+  await isRead("Dark and wet.");
+  await settled();
+  expect(held()).toMatch(/Quill Mine/);
+  expect(held()).toMatch(/Gold/);
+  expect(held()).not.toMatch(/Silver/);
+}, 20_000);
+
 test("whoever is taken along can stay, and then knows nothing of the way", async () => {
   const inn = await gathered(["The waves are WHITEHAIRED. [Next: Una]"]);
   const { story, tom, una, sam, toms, unas, marta, isRead, people, known, settled, to, playing, open } = inn;

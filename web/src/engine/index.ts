@@ -688,21 +688,36 @@ export const metIn = (
   behind: Behind,
 ) => answer<string[]>(() => core.metIn(json(roleplay), json(messages), json(behind)));
 
-/** The story without its cast. `messages` are the whole branch, the oldest first. */
+/** The time and place that messages carry for the others, by message, where somebody
+ * would miss some of it otherwise. `messages` are the whole branch. */
+export const stampsToHear = (roleplay: SavedRoleplay, messages: readonly SavedMessage[]) =>
+  answer<Record<string, Stamp>>(() => core.stampsToHear(json(roleplay), json(messages)));
+
+/** The story without its cast. `messages` are the whole branch, the oldest first, and
+ * `names` those of the cast and the personas, for `{{user}}` and the like. */
 export const sharedStory = (
   roleplay: SavedRoleplay,
   messages: readonly SavedMessage[],
   opened: Opened,
   behind: Behind,
   ids: Ids,
+  names: Readonly<Record<string, string>>,
 ) =>
   answer<TogetherStory>(() =>
-    core.sharedStory(json(roleplay), json(messages), json(opened), json(behind), json(ids)),
+    core.sharedStory(json(roleplay), json(messages), json(opened), json(behind), json(ids), json(names)),
   );
 
 /** One of the cast or a persona, only once met or shown by the host. */
-export const castOf = (piece: Piece, roleplay: SavedRoleplay, explicit: boolean, ids: Ids) =>
-  answer<TogetherCast>(() => core.castOf(json(piece), json(roleplay), explicit, json(ids)));
+export const castOf = (
+  piece: Piece,
+  roleplay: SavedRoleplay,
+  explicit: boolean,
+  ids: Ids,
+  names: Readonly<Record<string, string>>,
+) =>
+  answer<TogetherCast>(() =>
+    core.castOf(json(piece), json(roleplay), explicit, json(ids), json(names)),
+  );
 
 /**
  * What the players get of the messages. `messages` are the whole branch, the oldest
