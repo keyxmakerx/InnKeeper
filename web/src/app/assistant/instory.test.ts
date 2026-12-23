@@ -391,6 +391,33 @@ test("the card says who reads a line of the Ledger: everybody who plays along, u
   expect(await knownOf()).toEqual(["everybody who plays in this story", alone, undefined]);
 });
 
+test("what somebody does while they are away stays between them and the narrator", async () => {
+  const { story, marta, osric, sam } = await innRemembering();
+  const rain = story.message({ from: "narrator", name: "", text: "Osric has left. It rains.", present: { known: [marta, sam] } });
+  await story.save([rain], (now) => ({ ...now, newest: rain.id }));
+  const { draft } = await wantsOf(
+    {
+      ledger: [
+        { who: "Osric", line: "doing", now: "digs up the lantern" },
+        { who: "Osric", line: "Wound", now: "bleeding" },
+        { who: "Marta Quill", line: "doing", now: "wipes the table" },
+      ],
+    },
+    "ledger",
+  );
+  const [doing, wound, table] = draft!.fields;
+  for (const one of [doing, wound]) expect(one!.known).toMatch(/^Osric.* and the narrator alone$/);
+  expect(table!.known).toBeUndefined();
+  for (const { id } of draft!.fields) await talk.drafts.keep(draft!, id);
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(lineOf(story, marta, "Doing")).toMatchObject({ text: "wipes the table", secret: false }));
+  expect(lineOf(story, osric, "Doing")).toMatchObject({ text: "digs up the lantern", secret: true });
+  expect(lineOf(story, osric, "Wound")).toMatchObject({ text: "bleeding", secret: true });
+  for (const { id } of draft!.fields) await talk.drafts.undo(draft!, id);
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(lineOf(story, osric, "Wound")).toBeUndefined());
+});
+
 test("a line that changed while the draft waited is not written over", async () => {
   const { story, marta } = await innRemembering();
   const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "wears apron", now: "clean" }] }, "ledger");

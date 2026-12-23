@@ -746,12 +746,16 @@ export class StoryLedger {
 
   /** Whether they are in the newest message of the story. */
   private newestKnows(whose: string): boolean {
-    const newest = this.options.story.told.findLast(
-      ({ hidden, out_of_character }) => !hidden && !out_of_character,
-    );
-    const present = newest?.present;
-    return typeof present === "object" && "known" in present && present.known.includes(whose);
+    return isThere(this.options.story.told, whose);
   }
+}
+
+/** Whether somebody was at the newest message. News about whoever was not stays
+ * between them and the narrator. */
+export function isThere(told: readonly SavedMessage[], whose: string): boolean {
+  const newest = told.findLast(({ hidden, out_of_character }) => !hidden && !out_of_character);
+  const present = newest?.present;
+  return typeof present === "object" && "known" in present && present.known.includes(whose);
 }
 
 function newsOf({ line, now: said }: LedgerChange, name: string, sum: string): string {

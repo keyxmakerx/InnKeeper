@@ -98,6 +98,11 @@ export class InStory {
     return eyesOf(this.story, this.branch);
   }
 
+  /** The messages as they were told, covered ones too. */
+  get told(): SavedMessage[] {
+    return messagesHere([...this.branch], [...this.here.same]);
+  }
+
   /** Where the story is, for what is drafted now and kept later. */
   get at(): At {
     return whereIs(this.story, this.branch);
@@ -139,12 +144,12 @@ export class InStory {
 
   /** The Ledger's page of each person. */
   pages(): { id: string; name: string; page: LedgerPage }[] | undefined {
-    const { roleplay, same } = this.here;
+    const { roleplay } = this.here;
     if (roleplay.ledger.runs === "off") return undefined;
     const reader: LedgerReader = this.eyes === undefined ? "narrator" : { character: this.eyes };
     const core = new RoleplayLedger(roleplay.ledger);
     try {
-      core.setChat(0, messagesHere([...this.branch], [...same]).map(forLedger));
+      core.setChat(0, this.told.map(forLedger));
       return this.people().map(({ id, name }) => ({ id, name, page: core.page(id, reader) }));
     } finally {
       core.close();

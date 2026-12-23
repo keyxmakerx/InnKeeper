@@ -7,7 +7,7 @@ import type { MemoryKind } from "../../engine/types/MemoryKind";
 import type { LedgerLine } from "../../protocol/LedgerLine";
 import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import { keyOf, named } from "../chat/ledger.svelte";
+import { isThere, keyOf, named } from "../chat/ledger.svelte";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
@@ -59,6 +59,10 @@ export function valueOf(text: string, old: PageLine | undefined): LedgerValue | 
   if (most === undefined && !old?.number) return text.trim();
   return { now: Number(now), most: most === undefined ? old!.number!.most : Number(most) };
 }
+
+/** Whether nobody saw what is noted, because its person was away. As when a hand writes it. */
+const isUnseen = (told: readonly SavedMessage[], whose: string, line: LedgerLine, old: PageLine | undefined): boolean =>
+  (!old || line === "doing") && !isThere(told, whose);
 
 /** Whether a line says this. “20” is what the page shows as “20 of 50”. */
 function isStill(text: string, line: PageLine | undefined): boolean {
@@ -126,7 +130,8 @@ async function write(
       const value = to ? valueOf(to, old) : null;
       if (value === undefined) throw new NotApplied("line_is_a_number");
       // Nothing is said of secrets unless it is to be one, so none is ever opened.
-      const secret = "secret" in kept && kept.secret && to ? true : undefined;
+      const isNews = isUnseen(told, whose, line, old);
+      const secret = to && (("secret" in kept && kept.secret) || isNews) ? true : undefined;
       const noted = core.write(whose, line, value, secret);
       if (!noted.length) throw new NotApplied("no_message");
       return noted.flatMap(({ message, notes }): SavedMessage[] => {
@@ -349,14 +354,15 @@ export function corrections(story: InStory, { notes, memories, remembered, isSha
     else if (isStill(now, old)) continue;
     else {
       const of = { at, whose: who.id, line: old?.line ?? line };
-      const isSecret = old ? old.secret : note.secret === true;
+      const secret = (note.secret === true && !old) || isUnseen(story.told, who.id, of.line, old);
+      const isSecret = old?.secret || (now !== "" && secret);
       const known = isSecret ? `${who.name} and the narrator alone` : isShared && now ? "everybody who plays in this story" : undefined;
       parts.push({
         what: "ledger",
         title,
         before: old?.now ?? "",
         text: now || "No longer holds",
-        kept: now ? { does: "note", ...of, secret: note.secret === true && !old } : { does: "end", ...of },
+        kept: now ? { does: "note", ...of, secret } : { does: "end", ...of },
         ...(known ? { known } : {}),
       });
     }
