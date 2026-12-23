@@ -237,10 +237,12 @@
     min-width: 0;
     padding: 4px;
     background: var(--panel);
-    border-radius: 16px;
+    border-radius: var(--r-big);
+    box-shadow: var(--low);
   }
   .list > :global(* + *) {
-    border-top: 1px solid color-mix(in srgb, var(--line) 60%, #0000);
+    border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .more {
     display: flex;

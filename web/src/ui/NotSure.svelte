@@ -91,6 +91,7 @@
   .texts p {
     padding-left: 12px;
     border-left: 3px solid var(--line);
+    border-image: var(--rule-down) 1;
     line-height: 1.45;
   }
   small {

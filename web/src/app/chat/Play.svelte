@@ -1157,7 +1157,7 @@
   /* Over the picture, like the words of any other moment. */
   .below {
     padding: 6px 14px;
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--glass);
   }
   .steps {

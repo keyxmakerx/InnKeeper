@@ -107,6 +107,7 @@
     gap: 6px 10px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .name {
     flex: 1 1 100%;

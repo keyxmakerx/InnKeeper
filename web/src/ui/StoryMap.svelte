@@ -1637,13 +1637,15 @@
     gap: 5px;
     min-height: 36px;
     padding: 0 11px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid #0000;
     border-radius: var(--r);
+    background: var(--knob);
+    box-shadow: var(--low);
     font-weight: 600;
     text-align: left;
   }
   .on button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   .list {
     display: grid;
