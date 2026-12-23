@@ -17,9 +17,11 @@
     /** A passkey signed them in just now, but did not open their stories. */
     unopened?: boolean;
     signOutFailed?: boolean;
+    /** The server stopped answering right after they signed in. */
+    brokenOff?: boolean;
   };
 
-  let { account, unopened = false, signOutFailed = false }: Props = $props();
+  let { account, unopened = false, signOutFailed = false, brokenOff = false }: Props = $props();
   let forgot = $state(false);
   let password = $state("");
   let code = $state("");
@@ -70,6 +72,9 @@
   </p>
   {#if signOutFailed}
     <SignOutFailed />
+  {/if}
+  {#if brokenOff && !problem}
+    <Notice>You are signed in, but the server stopped answering before your stories were open. Try once more.</Notice>
   {/if}
   <form onsubmit={(event) => sending.run(event, withPassword)}>
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
