@@ -419,7 +419,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     // She is told what counts in this story, not what stands in the collection.
     expect(all()).toContain("She steers by a tin compass.");
     expect(all()).not.toContain("She never sleeps on water.");
-    await button(ada, "Stay here").click();
+    await button(ada, "Stay at Kelder Jetty").click();
     const who = dialog(ada, "Who stays behind?");
     for (const name of ["Quillon", "Odile Marrow"]) await who.getByRole("switch", { name }).check();
     await who.getByRole("button", { name: "Leave them" }).click();

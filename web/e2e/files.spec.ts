@@ -99,8 +99,8 @@ test("a chat comes in, goes on here, and goes out as a text", async ({ page }) =
     return { name: download.suggestedFilename(), text: await readFile(await download.path(), "utf8") };
   };
   const plain = await save();
-  // Either of them may have answered.
-  expect({ ...plain, text: plain.text.replace(/Narrator(?=:\n“Two)/, "Ilse") }).toEqual({
+  // She answered herself, and not a narrator for her.
+  expect(plain).toEqual({
     name: "The tape measure.txt",
     text:
       "The tape measure\n\nWith Ilse, Sam\n\nIlse:\n\"Hold this end of the tape.\"\n\nSam:\nHello, both.\n\n" +

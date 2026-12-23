@@ -58,6 +58,8 @@ test("a group chat becomes a story with every version, and what was hidden stays
     readers: [],
     note: { text: "It is late.", below: 3 },
     memory: { on: true, skips_imported: true },
+    // Whoever is spoken to answers, as in a story that begins here.
+    narrator: { style: { beside_cast: { speaks: "when_needed" } } },
   });
   // Nobody knows who was there, and the Ledger has nothing to read in it.
   for (const { present, ledger, model } of messages) {

@@ -227,9 +227,14 @@ test("the story to read says to each player where it goes on, and nothing of whe
   expect(await read(tom)).toEqual([[evening, "They"], ...toms, [evening, "“Brr.”"]]);
 }, 30_000);
 
-test.each(["the reply first", "the way back first", "by the player", "hidden"])(
-  "whoever came back stays there once the messages that say so are gone: %s",
-  async (how) => {
+test.each(
+  ["the reply first", "the way back first", "by the player", "hidden"].flatMap((how) => [
+    { how, when: "earlier" },
+    { how, when: "after it" },
+  ]),
+)(
+  "whoever came back stays there once the messages that say so are gone: $how, and Una speaks $when",
+  async ({ how, when }) => {
     const inn = await gathered(["“Salt.” [Now: Midnight | The harbour] [Next: Tom]", "“Pah.” [Next: Una]", "“Brr.” [Next: Tom]", "“Ach.” [Next: Tom]"]);
     const { story, tom, una, isRead, settled, to, line } = inn;
     await story.save([], (now) => ({ ...now, narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_needed" } } } }));
@@ -242,9 +247,13 @@ test.each(["the reply first", "the way back first", "by the player", "hidden"])(
     await isRead("“Brr.”");
     await vi.waitFor(() => expect(story.saved!.elsewhere).toEqual([]), { timeout: 4000 });
     await settled();
-    await una.says("HELLO, says Una.");
-    await isRead("HELLO");
-    await settled();
+    // What she says is said there too, before they are gone or after it.
+    const says = async () => {
+      await una.says("HELLO, says Una.");
+      await isRead("HELLO");
+      await settled();
+    };
+    if (when === "earlier") await says();
     const [back, reply] = [line("BACKAGAIN"), line("“Brr.”")];
     if (how === "hidden") for (const { id } of [reply, back]) await story.hide(id, true);
     else if (how === "by the player") {
@@ -255,6 +264,8 @@ test.each(["the reply first", "the way back first", "by the player", "hidden"])(
       await story.delete(line("“Brr.”"));
     } else for (const { id } of how === "the reply first" ? [reply, back] : [back, reply]) await story.delete(story.find(id)!);
     await settled();
+    expect(story.stamp?.place).toBe("The common room");
+    if (when === "after it") await says();
     for (const who of [tom, una]) {
       const { saved, branch, stamp } = await who.look();
       expect(stamp?.place).toBe("The common room");

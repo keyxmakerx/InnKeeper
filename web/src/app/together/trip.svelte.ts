@@ -3,7 +3,7 @@ import type { Going } from "../../protocol/Going";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { isCovered, isPlayers, peopleIn } from "../chat/groups";
-import { isSameName, withoutWay, withWay } from "../chat/places.svelte";
+import { isSaidCloser, withoutWay, withWay } from "../chat/places.svelte";
 import { speakerId, type Story } from "../chat/story.svelte";
 
 /** Somebody who was here and is somewhere else, or the other way round. */
@@ -106,7 +106,7 @@ export class Trip {
       const place = line.stamp?.stamp.place;
       const isMine = speakerId(line.from) === saved.playing;
       if (isMine || comesBack) found = undefined;
-      else if (place && before && !isSameName(place, before) && isHeard) {
+      else if (place && before && !isSaidCloser(place, before) && isHeard) {
         found = { message: line.id, place, before };
       }
       if (place) before = place;

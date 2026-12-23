@@ -9,7 +9,7 @@ import { wholeText } from "./sent";
 import { newPersona } from "../characters/personas";
 import { groupOf, inSteps, isCovered, peopleIn } from "./groups";
 import { describeMoment } from "./painting";
-import { headings, heldIn, saidElsewhere } from "./stamps";
+import { emptiedIn, headings, heldIn, saidElsewhere, stampedNext, stampFor, stampIn } from "./stamps";
 import { StoryPlaces } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
 import { Suggesting } from "../suggest/suggesting.svelte";
@@ -574,3 +574,65 @@ test("a list in the Ledger that is written anew takes nothing along to the other
   // Several things on one line, or no list was ever written anew.
   expect(kept.some(({ now }) => (String(now).match(/pebble/g) ?? []).length > 2)).toBe(true);
 }, 60_000);
+
+test("once a message is gone, the next one says what held there and not where one of them came from", async () => {
+  const { story, sam, lena } = await withLena();
+  const base = story.branch.at(-1)!;
+  const ids = Object.fromEntries([..."abcdef"].map((name) => [name, crypto.randomUUID()]));
+  const nameOf = (id: string) => Object.keys(ids).find((name) => ids[name] === id);
+  const line = (name: string, known: string[], place?: string): SavedMessage => ({
+    ...base,
+    id: ids[name]!,
+    present: { known },
+    stamp: place ? { stamp: { time: "", place }, by_hand: false } : null,
+  });
+  // Sam goes to the mill, and then to Lena, who is at the harbour.
+  const branch = [
+    line("a", [sam], "The mill"),
+    line("b", [lena], "The harbour"),
+    line("c", [sam, lena]),
+    line("d", [sam], "The barn"),
+    line("e", [lena]),
+    line("f", [sam]),
+  ];
+  const saved = { ...story.saved!, may_split: true };
+  const next = (gone: string) => {
+    const one = stampedNext(saved, branch, [ids[gone]!]);
+    return one && [nameOf(one.id), one.stamp!.stamp.place];
+  };
+  expect(next("a")).toEqual(["c", "The harbour"]);
+  expect(next("b")).toEqual(["c", "The harbour"]);
+  expect(next("c")).toBeUndefined();
+  expect(next("d")).toEqual(["f", "The barn"]);
+});
+
+test("a story that has split stays where it has gone, and one that never did goes back", async () => {
+  const { story, sam, lena } = await withLena();
+  const base = story.branch.at(-1)!;
+  const [mill, harbour, met] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const line = (id: string, known: string[], place: string): SavedMessage => ({
+    ...base,
+    id,
+    present: { known },
+    stamp: { stamp: { time: "", place }, by_hand: false },
+  });
+  const saved = { ...story.saved!, elsewhere: [], may_split: true };
+  const after = (branch: SavedMessage[], gone: string, now = saved) => {
+    const left = branch.map((one) => (one.id === gone ? emptiedIn(now, branch, one) : one));
+    expect(left.find(({ id }) => id === gone)).toMatchObject({ text: "", name: "", hidden: true });
+    return [stampIn(now, left, null)?.place, stampFor(now, left, null)?.stamp.place];
+  };
+  // They were in two places, and met in a third.
+  const split = [line(mill, [sam], "The mill"), line(harbour, [lena], "The harbour"), line(met, [sam, lena], "The barn")];
+  expect(after(split, met)).toEqual(["The barn", "The barn"]);
+  // Both were together all the time.
+  const whole = split.map((one) => ({ ...one, present: { known: [sam, lena] } }));
+  expect(after(whole, met)[0]).toBe("The harbour");
+  expect(after(whole, met, { ...saved, may_split: false })[0]).toBe("The harbour");
+  // One goes off, and says no more about it.
+  const off = [line(mill, [sam, lena], "The mill"), line(harbour, [lena], "The harbour")];
+  const apart = { ...saved, playing: sam, elsewhere: [{ id: crypto.randomUUID(), people: [lena] }] };
+  const left = off.map((one) => (one.id === harbour ? emptiedIn(apart, off, one) : one));
+  expect(stampIn(apart, left, apart.elsewhere[0]!.id)?.place).toBe("The harbour");
+  expect(stampIn(apart, left, null)?.place).toBe("The mill");
+});

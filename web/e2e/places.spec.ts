@@ -116,19 +116,29 @@ test("no window of the chat stays open over the map", async ({ page }) => {
 
 test("a reply that goes elsewhere says so, and somebody who sets out is gone", async ({ page }) => {
   await play(page);
-  service.answers = [at("The common room", "Marta looks up."), at("Greywether Pass", "They climb.")];
+  service.answers = [
+    at("The common room", "Marta looks up."),
+    at("The old common room", "The fire cracks."),
+    at("Greywether Pass", "They climb."),
+  ];
   await write(page, "Good evening.");
   await button(page, "Allow for this story").click();
   await expect(newest(page)).toContainText("Marta looks up.");
+  // The same place in other words, so nobody is asked anything.
+  await write(page, "Any news?");
+  await expect(newest(page)).toContainText("The fire cracks.");
+  await expect(button(page, "Stop")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Place: The old common room" })).toBeVisible();
+  await expect(page.getByText(/^You are at/)).toHaveCount(0);
   await write(page, "Up we go.");
   await expect(page.getByText(/^You are at Greywether Pass now, with/)).toBeVisible();
-  await button(page, "Stay here").click();
+  await button(page, "Stay at the old common room").click();
   const who = page.getByRole("dialog", { name: "Who stays behind?" });
   // Whoever spoke there is not in the list, and Osric is needed below.
   await who.getByRole("switch", { name: /Marta|Pim/ }).first().check();
   await who.getByRole("button", { name: "Leave them" }).click();
   await button(page, "That’s wrong").click();
-  await expect(page.getByRole("button", { name: "Place: The common room" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Place: The old common room" })).toBeVisible();
 
   // All of it has been read by now, in one round or two, so the next is about what comes here.
   await expect.poll(() => JSON.stringify(service.read.at(-1))).toContain("They climb.");

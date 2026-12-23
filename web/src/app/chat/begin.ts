@@ -1,6 +1,7 @@
 import { fillPlaceholders, tidyReply } from "../../engine";
 import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Narrator } from "../../protocol/Narrator";
 import type { Opening } from "../../protocol/Opening";
 import type { Piece } from "../../protocol/Piece";
 import type { Present } from "../../protocol/Present";
@@ -16,6 +17,13 @@ import { withStarts } from "./starts";
 const USUAL_STAGE = 4;
 /** `STORY_LIMITS.openings` in inn-protocol. */
 const MOST_OPENINGS = 200;
+
+/** How a story starts that no scene says anything about. Whoever is spoken to answers
+ * themselves, and the narrator tells the rest. */
+export const besideCast = (): Narrator => ({
+  style: { beside_cast: { speaks: "when_needed" } },
+  instructions: "",
+});
 
 const nobodySet = () => ({ model: null, length: null, settings: {} });
 
@@ -80,7 +88,7 @@ export function beginFrom(
 }
 
 /** For `openingText`, while nobody has been picked to play. */
-const YOUR_NAME = "[your name]";
+export const YOUR_NAME = "[your name]";
 
 /**
  * What an opening says once the names are in it, and who says it. Whoever picks one
@@ -161,7 +169,7 @@ export function beginOwn(
     })),
     personas: [{ id: persona.id, kind: "persona" }],
     playing: persona.id,
-    narrator: { style: { beside_cast: { speaks: "when_needed" } }, instructions: "" },
+    narrator: besideCast(),
     seed: newSeed(),
     drafted_from_private: cast.some((one) => one.drafted_from_private),
   };

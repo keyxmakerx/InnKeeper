@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { isSaidCloser } from "./places.svelte";
 import { type Answer, playInn } from "./testing";
 
 beforeAll(() => {
@@ -129,6 +130,72 @@ test("the scene can be put back where it was", async () => {
   await places.notMoved(moved);
   expect(story.stamp?.place).toBe("The common room");
   expect(places.news).toEqual([]);
+});
+
+test("the same place in other words is no other place", async () => {
+  const other = ["The common room of the inn", "The mill"];
+  const inn = await inTheInn(other.map((place) => at(place, "The fire cracks.")));
+  const { places, story } = inn;
+  const said = async () => {
+    await say(inn, "Hm.");
+    return places.news;
+  };
+  expect(await said()).toEqual([]);
+  expect(story.stamp?.place).toBe("The common room of the inn");
+  expect(await said()).toMatchObject([{ what: "moved" }]);
+});
+
+test("a room and the house that it is in are one place, and two of its rooms are not", async () => {
+  const inn = await inTheInn(
+    ["The granary", "The mill", "The granary", "The mill", "The loft"].map((place) => at(place, "It creaks.")),
+  );
+  const { places } = inn;
+  const said = async () => {
+    await say(inn, "Hm.");
+    return places.news.map((one) => one.what === "moved" && one.place);
+  };
+  expect(await said()).toEqual(["The granary"]);
+  expect(await said()).toEqual(["The mill"]);
+  const mill = "loose:mill";
+  places.map.begin();
+  expect(places.map.take([{ inside: { place: "loose:granary", inside: mill } }])).toBe(true);
+  expect(places.map.maps.atlas.maps).toHaveLength(1);
+  expect(await said()).toEqual([]);
+  // The same when the mill has a map of its own.
+  expect(places.map.take([{ map_of: { place: mill, id: crypto.randomUUID(), name: "" } }])).toBe(true);
+  expect(places.map.maps.atlas.maps).toHaveLength(2);
+  expect(await said()).toEqual([]);
+  expect(await said()).toEqual(["The loft"]);
+});
+
+test("names that say one place more closely, and names that do not", () => {
+  const same = [
+    ["The common room", "common room"],
+    ["The common room", "The common room of the inn"],
+    ["The common room", "The inn's common room"],
+    ["Harbour", "At the old harbour"],
+    ["The inn", "The inn, by the fire"],
+    ["The inn", "Inside the inn"],
+    ["The inn", "The cellar of the inn"],
+  ] as const;
+  const others = [
+    ["The common room", "The kitchen"],
+    ["The harbour", "The harbour tower"],
+    ["The inn", "The road to Pinninn"],
+    ["The mill", "The path near the mill bridge"],
+    ["The inn", ""],
+    ["The mill", "The road to the mill"],
+    ["The inn", "The yard behind the inn"],
+    ["The inn", "Outside the inn"],
+    ["The hall", "The roof above the hall"],
+    ["The gate", "In front of the gate"],
+    ["The gate", "Next to the gate"],
+    ["The gate", "Across from the gate"],
+  ] as const;
+  for (const [one, two] of [...same, ...others]) {
+    const is = same.some((pair) => pair[0] === one && pair[1] === two);
+    expect([one, two, isSaidCloser(one, two), isSaidCloser(two, one)]).toEqual([one, two, is, is]);
+  }
 });
 
 const heading = { message: 2, who: "Osric", line: "Heading to", now: "the harbour" };
