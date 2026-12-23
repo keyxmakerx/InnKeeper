@@ -218,8 +218,11 @@ export type Found = Extract<AvailableModels, { type: "found" }>["models"][number
 export const isVoiceHelper = (address: string) => URL.parse(address)?.hostname === "voice-helper";
 export const VOICES_GUIDE = "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#voices";
 
-/** Where the container of `compose.director.yaml` answers. */
+/** Where the scene director of `compose.yaml` answers. */
 export const CONTAINER = "http://scene-director:8080/v1";
+export const DIRECTOR_GUIDE =
+  "https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md#the-scene-director";
+
 /** How long characters who talk among themselves wait, unless someone changes it. */
 const PAUSE = 3;
 
