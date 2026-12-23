@@ -1,6 +1,9 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
+import type { Piece } from "../src/protocol/Piece";
+import type { SavedMessage } from "../src/protocol/SavedMessage";
+import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible } from "./gallery/checks";
@@ -577,3 +580,55 @@ test("a new lock takes a player out with their words, and ends what a host has o
   await button(host, "Read back").click();
   await expect(host.getByText("“Another one?”")).toBeVisible();
 });
+
+const TUNE = "somebody hums a dance tune";
+
+/** Sam wishes for something, and enough has been said for its first hint. */
+async function wish(page: Page) {
+  await page.evaluate(async (text) => {
+    const { data } = window as unknown as { data: Data };
+    const open = async <T>(collection: "chat" | "persona" | "message", parent: string | null = null) =>
+      (await data.list<T>(collection, parent)).flatMap((one) => (one.state === "open" ? [{ ...one, content: one.content }] : []));
+    const [sam] = await open<Piece>("persona");
+    const hints = [text, "somebody asks for a dance"].map((of) => ({ id: crypto.randomUUID(), text: of }));
+    const wishes = [{ id: crypto.randomUUID(), text: "To be asked to dance", on: true, covered: true, hints }];
+    await data.save({ id: sam!.id, collection: "persona", parent: null, content: { ...sam!.content, wishes } });
+    const [story] = await open<SavedRoleplay>("chat");
+    const said = await open<SavedMessage>("message", story!.id);
+    let newest = story!.content.newest;
+    const last = said.find(({ id }) => id === newest)!.content;
+    for (let at = 0; at < 12; at++) {
+      const id = crypto.randomUUID();
+      const content = { ...last, id, after: newest, text: `“Still snowing,” says Marta, ${at}.` };
+      await data.save({ id, collection: "message", parent: story!.id, content });
+      newest = id;
+    }
+    await data.save({ id: story!.id, collection: "chat", parent: null, content: { ...story!.content, newest } });
+  }, TUNE);
+  await page.reload();
+  await expect(newest(page)).toContainText("Still snowing");
+}
+
+for (const isOpened of [false, true]) {
+  test(`a hint of a secret wish is ${isOpened ? "kept back once the story is opened, before anybody is in it" : "given in a story of one's own"}`, async ({ browser }) => {
+    const host = await person(browser);
+    await begin(host);
+    await wish(host);
+    if (isOpened) {
+      await toInvites(host);
+      await host.getByLabel("What the others call you").fill("Robin");
+      await host.getByRole("radio", { name: "No", exact: true }).check();
+      await linkFrom(host, "Tom");
+      await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
+      await expect(host.getByRole("button", { name: "Who plays, 1" })).toBeVisible({ timeout: 15_000 });
+    }
+    const before = service.asked.length;
+    service.answers = [say("“Then stay,” says Marta.\n[Next: Sam]")];
+    await write(host, "Sam looks out of the window.");
+    await expect(newest(host)).toContainText("Then stay", { timeout: 15_000 });
+    const sent = JSON.stringify(service.asked.slice(before));
+    expect(sent).toContain("Sam looks out of the window.");
+    expect(sent.includes(TUNE)).toBe(!isOpened);
+    expect(sent).not.toContain("To be asked to dance");
+  });
+}

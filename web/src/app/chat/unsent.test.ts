@@ -15,7 +15,7 @@ type Inn = Awaited<ReturnType<typeof playInn>>;
 
 /** Opens the story anew, as coming back from another screen does. */
 async function comeBack({ data, story }: Inn, id = story.id) {
-  const playing = new Playing({ data, id, models: () => [], fallback: () => null, tuningOf: () => null });
+  const playing = new Playing({ data, id, models: () => [], fallback: () => null, tuningOf: () => null, isShared: false });
   await playing.open();
   return playing;
 }

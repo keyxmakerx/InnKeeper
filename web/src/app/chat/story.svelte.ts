@@ -113,6 +113,9 @@ export class Story {
   holding = $state.raw<readonly Holding[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
+  /** Whether one of the user's own personas is among those, so that no AI can be told
+   * what they do not want. */
+  limitsUnknown = $state(false);
   /** Records of the story's own that do not open, without knowing what they change. */
   private unknown = $state.raw<readonly string[]>([]);
   private passed = $state.raw<ReadonlySet<string>>(new Set());
@@ -202,6 +205,7 @@ export class Story {
     this.sources = sources;
     this.damaged = sources.damaged;
     this.unknown = sources.unknown;
+    this.limitsUnknown = sources.limitsUnknown;
   }
 
   /** The person has seen that something of this story does not open, and that the
@@ -244,6 +248,7 @@ export class Story {
     this.roleplay = undefined;
     this.same = this.holding = [];
     this.damaged = [];
+    this.limitsUnknown = false;
     this.unknown = [];
     this.unsaved = undefined;
   }
@@ -885,7 +890,15 @@ export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
   mark: null,
 });
 
-const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], unknown: [], named: new Set() };
+const NOTHING: Sources = {
+  characters: [],
+  books: [],
+  own: [],
+  damaged: [],
+  unknown: [],
+  limitsUnknown: false,
+  named: new Set(),
+};
 
 /** A message that does not open any more shows what it last said. It counts as
  * hidden, so no AI is sent it until the user saves it again. */

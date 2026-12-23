@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
-import type { Draft } from "../data";
+import type { Draft, Item } from "../data";
 import { Story } from "./story.svelte";
 import { playInn, pretendData } from "./testing";
 
@@ -79,4 +79,23 @@ test("two pages with the same story open do not save over each other", async () 
   ]);
   const { content } = store.items.get(story.id) as unknown as { content: typeof story.saved };
   expect(content).toMatchObject({ stamps: "background", map: { on: true }, talk: { limit: 9 } });
+});
+
+test("it says so if the limits of one's own persona cannot be read", async () => {
+  const { id, records, here, data, who } = await newDevice();
+  await here.saveAll(records);
+  const story = new Story(data, id);
+  const breaks = async (piece: string) => {
+    const { content, ...rest } = here.items.get(piece) as Draft & { content: { name: string } };
+    const item = { ...rest, state: "damaged", last: { name: content.name } } as unknown;
+    here.items.set(piece, item as Item);
+    await story.open();
+    return story.damaged;
+  };
+  await story.open();
+  expect(story.limitsUnknown).toBe(false);
+  expect(await breaks(who.Marta.character)).toEqual(["Marta Quill"]);
+  expect(story.limitsUnknown).toBe(false);
+  expect(await breaks(story.saved!.playing)).toHaveLength(2);
+  expect(story.limitsUnknown).toBe(true);
 });

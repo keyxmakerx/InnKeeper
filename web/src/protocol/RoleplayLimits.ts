@@ -29,6 +29,10 @@ readers: number,
  */
 events: number, 
 /**
+ * Notes about hints at one message, and wishes dropped in one roleplay.
+ */
+hints: number, dropped: number, 
+/**
  * The user's own nudges, and the letters in one.
  */
 nudges: number, nudge: number, 

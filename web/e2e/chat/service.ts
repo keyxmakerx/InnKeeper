@@ -31,6 +31,17 @@ export const say =
     response.end("data: [DONE]\n\n");
   };
 
+/** Uses one of the tools that it was offered. */
+export const call =
+  (name: string, wanted: object): Answer =>
+  (response) => {
+    const tool = { index: 0, id: `call-${name}`, type: "function", function: { name, arguments: JSON.stringify(wanted) } };
+    for (const choice of [{ delta: { tool_calls: [tool] } }, { delta: {}, finish_reason: "tool_calls" }]) {
+      response.write(`data: ${JSON.stringify({ choices: [{ index: 0, ...choice }] })}\n\n`);
+    }
+    response.end("data: [DONE]\n\n");
+  };
+
 /** Begins, and then says no more until the page hangs up. */
 export const begin =
   (words: string): Answer =>

@@ -14,6 +14,7 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.map(story))).toEqual({ name: "map", story });
   expect(screenAt(address.collection)).toEqual({ name: "collection" });
   expect(screenAt(address.change(story))).toEqual({ name: "change", thing: story });
+  expect(screenAt(address.likes(story))).toEqual({ name: "likes", persona: story });
   expect(screenAt(address.share("story", story))).toEqual({ name: "share", what: "story", id: story });
   const at = (hash: string) => screenAt(hash);
   expect(at(address.library)).toEqual({ name: "library", page: { at: "browse" } });

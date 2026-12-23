@@ -4,11 +4,11 @@
   import TextField from "../../ui/TextField.svelte";
   import * as api from "../api";
   import CodeField from "../CodeField.svelte";
-  import Command from "../Command.svelte";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import { passkeysWork } from "../passkey";
-  import { ADMIN_CODE, NO_MATCH, WRONG_PASSKEY } from "../words";
+  import { NO_MATCH, WRONG_PASSKEY } from "../words";
+  import NewLink from "../NewLink.svelte";
   import Doorway from "./Doorway.svelte";
 
   let { ended }: { ended: boolean } = $props();
@@ -68,10 +68,10 @@
   <details>
     <summary>Lost your password or your phone?</summary>
     <p>
-      Run this on the machine that InnKeeper runs on. It prints a link that makes a new admin
-      account, and with that you can remove the old one.
+      Whoever runs this server can get a link that makes a new admin account. With that you can
+      remove the old one.
     </p>
-    <Command text={ADMIN_CODE} />
+    <NewLink />
   </details>
 </Doorway>
 

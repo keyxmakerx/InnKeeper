@@ -51,6 +51,8 @@ export function newPersona(name: string, about: string): Piece {
     voice: null,
     plan: null,
     kept: {},
+    limits: [],
+    wishes: [],
     drafted_from_private: false,
   };
 }

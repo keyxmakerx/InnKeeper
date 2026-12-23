@@ -56,6 +56,8 @@ pub enum PartKind {
     /// The user's last word and the app's: who writes now, how long, the time and
     /// place, and who is next.
     LastWords,
+    /// From the user's hidden wishes. The screen covers it until they want to look.
+    Hint,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

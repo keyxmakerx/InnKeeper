@@ -86,6 +86,21 @@ fn piece() -> Piece {
         }),
         kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
         drafted_from_private: false,
+        limits: vec![PlayerLimit {
+            id: id(5),
+            text: text("No spiders. MARKER"),
+            firmness: Firmness::Never,
+        }],
+        wishes: vec![Wish {
+            id: id(6),
+            text: text("Would like to be asked to dance. MARKER"),
+            on: true,
+            covered: true,
+            hints: vec![WishHint {
+                id: id(8),
+                text: text("There is music from somewhere near. MARKER"),
+            }],
+        }],
     }
 }
 
