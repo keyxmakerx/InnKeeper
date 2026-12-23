@@ -89,6 +89,15 @@ async function chooseModel(page: Page, name: string) {
   await button(page, `${speaker} answers next`).click();
 }
 
+/** Searches the story on screen. The host has it in the settings. */
+async function searchFor(page: Page, words: string): Promise<Locator> {
+  if (!(await button(page, "Search this story").isVisible())) await button(page, "Turns and settings").click();
+  await button(page, "Search this story").click();
+  const search = page.getByRole("dialog", { name: "Search this story" });
+  await search.getByRole("searchbox").fill(words);
+  return search;
+}
+
 /** From the playing screen to the page for inviting. */
 async function toInvites(host: Page) {
   await button(host, "Turns and settings").click();
@@ -210,6 +219,42 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(una);
   expect(service.asked.at(-1)!.messages.map(({ content }) => content).join("\n")).toContain("Tam stamps");
 
+  // Each searches the story as they have it, and a hit leads there.
+  service.answers = [say("“Shut the door!” says Marta.\n[Next: Sam]")];
+  await write(una, "Ilse hangs up her lute.");
+  for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Shut the door", { timeout: 25_000 });
+  const search = await searchFor(una, "“another one”");
+  await expect(search.getByRole("listitem")).toHaveCount(1);
+  await picture(una, "search-phone");
+  await expectAccessible(una);
+  await search.getByRole("button", { name: /Another one/ }).click();
+  await expect(search).toHaveCount(0);
+  await expect(newest(una)).toContainText("“Another one?”");
+  await una.reload();
+  await expect(box(una)).toBeVisible({ timeout: 15_000 });
+
+  // What the host finds on another branch takes everybody there, so they are asked.
+  service.answers = [say("“Close it!” says Marta.\n[Next: Sam]")];
+  await button(host, "Write again").click();
+  await button(host, "Again").click();
+  for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Close it", { timeout: 25_000 });
+  const found = await searchFor(host, "shut the door");
+  await found.getByRole("button", { name: /Another version/ }).click();
+  const question = host.getByRole("dialog", { name: "Go there with everybody?" });
+  await picture(host, "search-asks");
+  await expectAccessible(host);
+  await question.getByRole("button", { name: "Stay here" }).click();
+  await expect(found.getByRole("button", { name: /Another version/ })).toBeVisible();
+  await expect(newest(tom)).toContainText("Close it");
+  await found.getByRole("button", { name: /Another version/ }).click();
+  await question.getByRole("button", { name: "Go there" }).click();
+  await expect(question).toHaveCount(0);
+  for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Shut the door", { timeout: 15_000 });
+  // The others have one version of it, and nothing to go to.
+  await searchFor(tom, "close it");
+  await expect(tom.getByText("Nothing found.")).toBeVisible();
+  await button(tom, "Close").click();
+
   await box(una).pressSequentially("Ilse", { delay: 50 });
   await expect(tom.getByText("Una is writing")).toBeVisible({ timeout: 10_000 });
   await box(una).fill("");
@@ -221,7 +266,7 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(tom);
   await button(tom, "Leave").click();
   await tom.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
-  await expect(newest(tom)).toContainText("“Another one?”");
+  await expect(newest(tom)).toContainText("“Shut the door!”");
 
   // The host's browser changes the lock, and the two of them go on.
   service.answers = [say("“Sit,” says Osric.\n[Next: Sam]")];
@@ -289,6 +334,13 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await expect(tom.getByText("Boots off")).toHaveCount(0);
   await expectAccessible(tom);
   await picture(tom, "covered");
+  const search = await searchFor(tom, "boots");
+  await expect(search.getByText("Something that is covered for you has this too.")).toBeVisible();
+  await expect(search).not.toContainText(/Boots off|Marta|Found/);
+  await expect(search.getByRole("listitem")).toHaveCount(0);
+  await picture(tom, "search-covered");
+  await expectAccessible(tom);
+  await button(tom, "Close").click();
   await button(tom, "Read it anyway").click();
   await expect(tom.getByText("Boots off")).toBeVisible();
   await button(tom, "Read back").click();

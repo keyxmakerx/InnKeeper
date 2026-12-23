@@ -25,6 +25,7 @@
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
   import type { Data } from "../data";
   import { typedOutOfCharacter } from "../../engine";
+  import SearchStory from "../search/SearchStory.svelte";
   import { address } from "../shell/address";
   import { Company } from "./company.svelte";
   import LedgerSeen from "./LedgerSeen.svelte";
@@ -60,6 +61,9 @@
   let who = $state(false);
   let keeping = $state(false);
   let nudging = $state(false);
+  let searching = $state(false);
+  /** What `StoryLog` goes to, once for each time it is set. */
+  let spot = $state.raw<{ key: string }>();
   let everybody = $state(false);
   let deleting = $state.raw<SavedMessage>();
   let sending = $state(false);
@@ -100,6 +104,15 @@
     if (open) next.add(id);
     else next.delete(id);
     uncovered = next;
+  }
+
+  /** Goes to a message. On stage, unless it is not part of what is played. */
+  function show({ id, out_of_character }: SavedMessage) {
+    active = id;
+    // At the newest it stays there while the story goes on.
+    where = id === beats.at(-1)?.id ? undefined : id;
+    reading ||= out_of_character !== null;
+    spot = reading ? { key: id } : undefined;
   }
 
   const cast = $derived(story.stage.map((piece) => shown({ character: piece })));
@@ -187,6 +200,7 @@
 {#snippet stamp()}<Stamp {...story.stamp!} />{/snippet}
 {#snippet menu()}
   <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
+  <IconButton icon="search" label="Search this story" aria-haspopup="dialog" onclick={() => (searching = true)} />
   {#if saved && saved.ledger.runs !== "off"}
     <IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => (keeping = true)} />
   {/if}
@@ -271,7 +285,7 @@
       onscene={() => (reading = false)}
       {write}
     >
-      <StoryLog items={lines} key={(line) => line.id}>
+      <StoryLog items={lines} key={(line) => line.id} at={spot}>
         {#snippet top()}
           {#if saved.sections.length}
             {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
@@ -313,7 +327,7 @@
           <div class="steps">
             <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
             <span>{at + 1} of {beats.length}</span>
-            <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 1]!.id)} />
+            <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 2] && beats[at + 1]!.id)} />
           </div>
         </div>
       {:else if beat}
@@ -359,6 +373,7 @@
 {/snippet}
 
 <WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isCovered(line) && !uncovered.has(id))} bind:open={who} />
+<SearchStory data={records} {story} bind:open={searching} onshow={show} covered={(line) => isCovered(line) && !uncovered.has(line.id)} />
 <Dialog title="Ledger" bind:open={keeping}>
   {#if keeping}<LedgerSeen {story} face={(id) => (id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id }))} />{/if}
 </Dialog>

@@ -6,6 +6,7 @@ import { openMessage, openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Kind } from "../../protocol/Kind";
+import type { PersonaKind } from "../../protocol/PersonaKind";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -136,15 +137,15 @@ function personasIn({ what, messages }: Gathered, chosen: Chosen): Set<string> {
 }
 
 /** Whose words in the messages somebody else may have written: `others` play in the
- * story now, and `played` may have been the user or, before the story ended, another. */
+ * story now or did, and `played` may have been the user or another before them. */
 export function writtenAs({ what, messages }: Gathered): { others: string[]; played: string[] } {
   if (typeof what !== "object" || !("story" in what)) return { others: [], played: [] };
   const names = new Map<string, string>();
   for (const { hidden, out_of_character, from, name } of messages) {
     if (!hidden && !out_of_character && typeof from === "object" && "persona" in from) names.set(from.persona, name);
   }
-  const of = (is: string) => what.story.personas.flatMap(({ id, kind }) => (kind === is && names.has(id) ? [names.get(id)!] : []));
-  return { others: of("player"), played: of("character") };
+  const of = (...are: PersonaKind[]) => what.story.personas.flatMap(({ id, kind }) => (are.includes(kind) && names.has(id) ? [names.get(id)!] : []));
+  return { others: of("player", "left"), played: of("character") };
 }
 
 /** Whether somebody in the messages has no record any more, so that nobody can say their age. */

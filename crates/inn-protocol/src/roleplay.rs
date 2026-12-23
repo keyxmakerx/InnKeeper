@@ -278,6 +278,10 @@ pub enum PersonaKind {
     /// for them. They stay in the list after they have left, so that it is known
     /// for good whose words their messages are.
     Player,
+    /// Another person played them, in a story that is the user's alone by now. They
+    /// may be played by the user, who makes them a `Character` by it, or by an AI.
+    /// Until then, what happened without the user's own stays covered.
+    Left,
 }
 
 /// What can be set for one voice. None means the next setting that applies: the
