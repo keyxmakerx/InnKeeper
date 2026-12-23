@@ -1,6 +1,6 @@
 use inn_protocol::*;
 
-use super::super::testing::{id, piece, section};
+use super::super::testing::{id, piece, section, with_wishes};
 use super::*;
 
 const STORY: u128 = 1;
@@ -809,4 +809,65 @@ fn a_suggestion_changes_nothing_until_a_yes() {
     let mut theirs = own(22, piece(OSRIC, "Osric"), OwnKind::Character, None);
     theirs.state = OwnState::Undone;
     assert!(theirs.check().is_err(), "only an AI's");
+}
+
+#[test]
+fn limits_and_wishes_stand_only_on_the_original() {
+    let mut story = story();
+    let print = print_of(&story.characters[0]);
+    with_wishes(&mut story.characters[0], "a letter");
+    let original = story.characters[0].clone();
+    // A change to them says nothing about the story's own version.
+    assert_eq!(print_of(&original), print);
+
+    let mut here = original.clone();
+    here.name = "Captain Sam".to_owned().into();
+    with_wishes(&mut here, "something else");
+    let edit = OwnEdit {
+        piece: here.clone(),
+        what: OwnKind::Persona,
+        book: None,
+        own_picture: false,
+        original: Some(original.clone()),
+        id: id(40),
+        change: id(41),
+        now: 5,
+    };
+    let edited = edit_own(&story.branch, &[], edit).unwrap();
+    let saved = add_own(&before(Vec::new()), vec![edited]).unwrap().save;
+    let bare = |version: &OwnPiece| {
+        let piece = version.piece_now().unwrap();
+        piece.limits.is_empty() && piece.wishes.is_empty()
+    };
+    assert!(bare(&saved[0]));
+
+    let persona = |story: &WithOwn| {
+        let here = pieces_here(story).characters;
+        here.into_iter().find(|one| one.id == id(PERSONA)).unwrap()
+    };
+    // Also if a version holds some, whoever wrote it.
+    for now in [saved[0].clone(), own(20, here, OwnKind::Persona, None)] {
+        story.own = vec![now];
+        let sam = persona(&story);
+        assert_eq!(sam.name.expose(), "Captain Sam");
+        assert!(!sam.limits.is_empty() && !sam.wishes.is_empty());
+        assert_eq!(
+            (&sam.limits, &sam.wishes),
+            (&original.limits, &original.wishes)
+        );
+    }
+
+    // Without an original there are none.
+    let leaving = Leaving {
+        piece: original,
+        what: OwnKind::Persona,
+        book: None,
+        look_back: None,
+        id: id(42),
+    };
+    let kept = keep_originals(&before(Vec::new()), vec![leaving], 6).unwrap();
+    assert!(bare(&kept.save[0]));
+    story.characters.remove(0);
+    let sam = persona(&story);
+    assert!(sam.limits.is_empty() && sam.wishes.is_empty());
 }

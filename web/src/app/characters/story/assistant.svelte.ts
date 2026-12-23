@@ -10,6 +10,7 @@ import {
 import type { PictureQuestion } from "../../../engine/types/PictureQuestion";
 import type { ModelRef } from "../../../protocol/ModelRef";
 import type { Piece } from "../../../protocol/Piece";
+import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
 import { AiError, type Chat, explain, stream } from "../../ai";
@@ -117,36 +118,15 @@ export class Assistant {
   }
 
   private async send(
-    { instructions, question }: { instructions: string; question: string },
+    asked: { instructions: string; question: string },
     signal: AbortSignal,
     isBackground = false,
   ): Promise<string> {
     const { choice, page } = this;
     if (!choice) throw new NotAdjusted("");
-    const chat: Chat = {
-      messages: [
-        { role: "system", content: instructions },
-        { role: "user", content: question },
-      ],
-      params: {},
-      isBackground,
-    };
-    let reply = "";
     // Somebody may have come into the story since.
     await page.lookAgain();
-    try {
-      for await (const event of stream(choice.target, chat, page.readers, signal)) {
-        if (event.type === "delta") reply += event.text;
-        if (event.type === "done" && event.reason !== "stop") {
-          throw new NotAdjusted("The AI stopped before it was done.");
-        }
-      }
-    } catch (error) {
-      if (!(error instanceof AiError)) throw error;
-      if (error.problem === "signed_out") void sessionEnded();
-      throw new NotAdjusted(explain(error));
-    }
-    return reply;
+    return askOnce(choice, asked, page.readers, signal, isBackground);
   }
 
   /** Whether the user agrees. Stopping the request counts as no. */
@@ -161,4 +141,40 @@ export class Assistant {
       });
     });
   }
+}
+
+/** As long as a section can be. A model that gets stuck would write on and on. */
+const LONGEST_REPLY = 100_000;
+
+/** The whole answer. Throws `NotAdjusted` with words for the user if there is none. */
+export async function askOnce(
+  { target }: Choice,
+  { instructions, question }: { instructions: string; question: string },
+  readers: readonly ServiceRef[],
+  signal: AbortSignal,
+  isBackground = false,
+): Promise<string> {
+  const chat: Chat = {
+    messages: [
+      { role: "system", content: instructions },
+      { role: "user", content: question },
+    ],
+    params: {},
+    isBackground,
+  };
+  let reply = "";
+  try {
+    for await (const event of stream(target, chat, readers, signal)) {
+      if (event.type === "delta") reply += event.text;
+      if (reply.length > LONGEST_REPLY) throw new NotAdjusted("The AI wrote far too much.");
+      if (event.type === "done" && event.reason !== "stop") {
+        throw new NotAdjusted("The AI stopped before it was done.");
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    if (error.problem === "signed_out") void sessionEnded();
+    throw new NotAdjusted(explain(error));
+  }
+  return reply;
 }

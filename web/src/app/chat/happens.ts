@@ -1,6 +1,7 @@
 import { arrivalsIn, whatEventsDo } from "../../engine";
 import type { Reached } from "../../engine/types/Reached";
 import type { EventChange } from "../../protocol/EventChange";
+import type { HintNote } from "../../protocol/HintNote";
 import type { Outcome } from "../../protocol/Outcome";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -67,6 +68,17 @@ export async function addEvents(
   });
   if (saved) await rememberEnds(playing, asked.id, still);
   return saved && still.length > 0;
+}
+
+/** Notes with the user's message what they made of a hint. Not if it was changed or
+ * deleted meanwhile. */
+export async function addHints(story: Story, asked: SavedMessage, notes: readonly HintNote[]): Promise<void> {
+  const now = story.find(asked.id);
+  if (!now || now.hidden || now.text !== asked.text) return;
+  await story.alter(asked.id, (message) => {
+    const known = new Set(message.hints.map(({ hint }) => hint));
+    return { ...message, hints: [...message.hints, ...notes.filter(({ hint }) => !known.has(hint))] };
+  });
 }
 
 /** What began or ended with this message, for the user. Not that a surprise did. */

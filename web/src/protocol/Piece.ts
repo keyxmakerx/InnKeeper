@@ -3,10 +3,12 @@ import type { Accent } from "./Accent";
 import type { Importance } from "./Importance";
 import type { KindRef } from "./KindRef";
 import type { Plan } from "./Plan";
+import type { PlayerLimit } from "./PlayerLimit";
 import type { PromptPlace } from "./PromptPlace";
 import type { Section } from "./Section";
 import type { Usage } from "./Usage";
 import type { Voice } from "./Voice";
+import type { Wish } from "./Wish";
 
 /**
  * A character, or anything else a story can refer to.
@@ -65,6 +67,16 @@ drafted_from_private: boolean,
  * Present on events.
  */
 plan: Plan<string> | null, 
+/**
+ * Of a persona: what their player does not want. Every AI that writes in a story
+ * of theirs is told. Never part of a share, a publication or an exported file.
+ */
+limits: Array<PlayerLimit>, 
+/**
+ * Of a persona: what their player would like to happen, in the order in which it
+ * may. See [`Wish`] for who may read it.
+ */
+wishes: Array<Wish>, 
 /**
  * What an imported file held that has no field here, for exporting it
  * again. Never sent to an AI and never published.

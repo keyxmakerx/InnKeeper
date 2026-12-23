@@ -48,7 +48,7 @@ const piece = (): Piece => ({
       outfits: [{ id: "outfit", name: next(), pieces: [{ name: next(), state: next() }] }],
     },
   },
-  drafted_from_private: true,
+  limits: [], wishes: [], drafted_from_private: true,
   plan: {
     starts: [{ words: triggers() }, { reached: { point: next(), watched: true } }],
     lasts: null,

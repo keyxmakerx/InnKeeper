@@ -95,6 +95,8 @@
         deciders: () => models.deciders,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
+        // From when it was opened to others, also before the first one is in it.
+        isShared: () => others !== undefined,
         waits: () => others?.waits() ?? false,
         ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
@@ -540,6 +542,9 @@
   {#if story.damaged.length > 0}
     <Notice look="warning" title="Something does not open any more">
       {story.damaged.join(", ")}. No AI is told about it.
+      {#if story.limitsUnknown}
+        One of them is a persona of yours, so the AI does not know the limits you set there.
+      {/if}
     </Notice>
   {/if}
   {#if story.unsure}

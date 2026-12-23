@@ -23,6 +23,7 @@ const NAMES: Record<PartKind, string> = {
   messages: "Messages",
   notes: "Notes between the messages",
   last_words: "Last words before the reply",
+  hint: "A hint from your secret wishes",
 };
 /** Those of which there can be many, one and more. */
 const COUNTED: Partial<Record<PartKind, [string, string]>> = {
@@ -60,7 +61,8 @@ const wasSent = ({ sent }: Part) => !(sent in WHY);
 /**
  * The next request in words for the user: what is sent, and what stays out and
  * why. It can name what the AI must not know, so it goes nowhere but the screen.
- * What was marked as a spoiler has no name and no words unless `spoilers` is on.
+ * What was marked as a spoiler, and a hint, has no name and no words unless `spoilers`
+ * is on.
  */
 export function explainRequest(
   { moment, prompt }: Pick<Preview, "moment" | "prompt">,
@@ -77,7 +79,9 @@ export function explainRequest(
   const parts: SentPart[] = [];
   const left: LeftPart[] = [];
   prompt.parts.forEach((part, at) => {
-    const isVeiled = veiled(part.id);
+    const isHint = part.what === "hint";
+    spoils ||= isHint;
+    const isVeiled = isHint ? !spoilers : veiled(part.id);
     const name = isVeiled ? SPOILER : (part.title ?? NAMES[part.what]);
     const id = String(at);
     if (!wasSent(part)) {
