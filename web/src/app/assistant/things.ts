@@ -212,14 +212,18 @@ export class Things {
    * goes for the lorebooks of nobody but such a character too. */
   isSpoiler(thing: Thing): boolean {
     if (thing.collection === "lorebook") {
-      const people = [...this.of("character"), ...this.of("persona")].map(({ content }) => content);
-      const owners = people.filter(({ voice }) => voice?.books.includes(thing.id));
-      return owners.length > 0 && owners.every(({ spoiler }) => spoiler);
+      const owners = this.ownersOf(thing.id);
+      return owners.length > 0 && owners.every(({ content }) => content.spoiler);
     }
     if (thing.collection === "chat" || thing.collection === "scene") return false;
     if (thing.content.spoiler) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
     return book !== undefined && this.isSpoiler(book);
+  }
+
+  /** Whom a lorebook comes along with. */
+  ownersOf(book: string) {
+    return [...this.of("character"), ...this.of("persona")].filter(({ content }) => content.voice?.books.includes(book));
   }
 
   /** Whether others are in this story too, so that they have to agree as well. */

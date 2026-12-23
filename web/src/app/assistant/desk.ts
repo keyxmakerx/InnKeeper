@@ -75,6 +75,8 @@ const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
 /** Drafts that wait for the person at the same time. */
 const MOST_DRAFTS = 10;
+/** Whom one draft of a scene may bring along. */
+const MOST_NEW_PEOPLE = 4;
 /** Short answers to choose from. */
 const MOST_ANSWERS = 4;
 const LONGEST_ANSWER = 60;
@@ -202,7 +204,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       words: { type: "array", items: TEXT, description: "For lore: words in the chat that bring it up." },
       examples: { type: "string", description: "For a character: a few lines that show how they talk." },
       opening: { ...titled(), description: "For a character or scene: a first message that begins the story." },
-      cast: { type: "array", items: TEXT, description: "For a scene: refs or names of the characters in it. Search for them first." },
+      cast: { type: "array", items: TEXT, description: "For a scene: refs of the characters in it, and names of new ones, whom you draft as well." },
       book: { type: "string", description: "For new lore: the ref of the lorebook it goes into." },
     },
     [],
@@ -292,9 +294,10 @@ export class Desk {
     if (!id) return `Open page: ${screen.name}`;
     const { things } = this.options;
     await things.ready();
+    const isHidden = await this.hiddenHere();
     const refOf = (id: string) => {
       const thing = things.get(id);
-      return thing && !things.isSpoiler(thing) ? this.refOf(thing) : undefined;
+      return thing && !isHidden(thing) ? this.refOf(thing) : undefined;
     };
     const ref = refOf(id);
     const { entry } = opener;
@@ -436,9 +439,8 @@ export class Desk {
     const words = typeof wanted.words === "string" ? wanted.words.slice(0, 200) : "";
     const kind = typeof wanted.kind === "string" && Object.hasOwn(KINDS, wanted.kind) ? wanted.kind : "any";
     await things.ready();
-    const among = things
-      .list()
-      .filter((one) => KINDS[kind]!.includes(one.collection) && !things.isSpoiler(one));
+    const isHidden = await this.hiddenHere();
+    const among = things.list().filter((one) => KINDS[kind]!.includes(one.collection) && !isHidden(one));
     const all = find(among, (one) => things.kindOf(one), words);
     const free = all.filter((one) => this.mayGoTo(one, service));
     const told = free.slice(0, MOST_FOUND);
@@ -588,6 +590,25 @@ export class Desk {
     return this.home !== undefined && things.isUsedIn(thing, this.home) ? things.get(this.home) : undefined;
   }
 
+  /** Who is hidden from whoever plays, in the open story too. Whatever does not open there may be. */
+  private async hiddenHere(): Promise<(thing: Thing) => boolean> {
+    const { things } = this.options;
+    const home = this.home === undefined ? undefined : things.get(this.home);
+    if (home?.collection !== "chat") return (thing) => things.isSpoiler(thing);
+    const story = await things.inStory(home.content);
+    const isHidden = (thing: Thing): boolean => {
+      if (things.isSpoiler(thing)) return true;
+      if (thing.collection === "lorebook") {
+        const owners = things.ownersOf(thing.id);
+        return owners.length > 0 && owners.every(isHidden);
+      }
+      if (!things.isUsedIn(thing, home.id)) return false;
+      const book = thing.collection === "lore" ? things.get(thing.book) : undefined;
+      return story?.piece(thing.id)?.spoiler !== false || (book !== undefined && isHidden(book));
+    };
+    return isHidden;
+  }
+
   /** Something as it is in a story. Undefined if that does not open. */
   private async asIn(home: string, thing: Thing): Promise<{ thing: Thing; own: { byAi: boolean } | undefined } | undefined> {
     const story = this.options.things.get(home);
@@ -641,7 +662,7 @@ export class Desk {
       if (!name) return notDrafted("Something new needs a name, even one for now.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       draft = drafts.named(kind, name);
-      thing = draft ? undefined : this.namesake(kind, name, service);
+      thing = draft ? undefined : await this.namesake(kind, name, service);
     }
     if (draft) return this.fill(draft, wanted, service);
     if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
@@ -654,6 +675,7 @@ export class Desk {
     if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
       const now = await this.read({ ref: this.refOf(thing) }, service);
       if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
+      if (!id) this.nameInScenes(thing);
       return {
         ...notDrafted(
           `${id ? "" : "The person already has one of that name. "}This is what stands there now. To change it, draft again with this ref, and give each section that changes under its own title, with all of its old text and the change in it.${id ? "" : " If the person wants somebody else, use another name."}`,
@@ -661,8 +683,25 @@ export class Desk {
         ...now,
       };
     }
+    if (!id) this.nameInScenes(thing);
     const began = await this.beginFor(thing, home);
     return began ? this.fill(began, wanted, service) : notDrafted(NOT_OPEN);
+  }
+
+  /** Somebody whom a scene awaits as new is there already, and the AI knows it now. So they
+   * are a part of the scene's draft, which the person keeps or not. */
+  private nameInScenes(thing: Thing): void {
+    const { things, drafts } = this.options;
+    if (thing.collection !== "character") return;
+    for (const scene of drafts.takeAwaited(thing.name)) {
+      const now = scene.exists ? things.get(scene.id)?.content : scene.start;
+      if (!now) continue;
+      // What is filled in takes the place of a list that is not decided yet.
+      const open = scene.fields.find(({ what, state }) => what === "cast" && !state);
+      const people = [...(open?.people ?? []).filter((id) => id !== thing.id), thing.id];
+      const cast = people.map((id) => ({ id, name: things.get(id)?.name ?? "" }));
+      drafts.fill(scene, now, { sections: [], cast });
+    }
   }
 
   /** A draft of a change, for the open story alone if this is something in it. */
@@ -673,13 +712,14 @@ export class Desk {
   }
 
   /** What the person has under that name, if the AI could find it without a question. */
-  private namesake(kind: NewKind, name: string, service: ServiceRef): Thing | undefined {
+  private async namesake(kind: NewKind, name: string, service: ServiceRef): Promise<Thing | undefined> {
     const { things } = this.options;
+    const isHidden = await this.hiddenHere();
     return things.list().find(
       (one) =>
         one.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
         one.collection === collectionOf(kind) &&
-        !things.isSpoiler(one) &&
+        !isHidden(one) &&
         this.mayGoTo(one, service) &&
         (!this.outside || this.sources.has(one.id)),
     );
@@ -697,7 +737,7 @@ export class Desk {
     const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
     if (!name) return "draft" in await this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
-    const known = this.namesake(kind, name, service);
+    const known = await this.namesake(kind, name, service);
     const draft =
       drafts.named(kind, name) ??
       // A model with tools may have read it.
@@ -712,7 +752,7 @@ export class Desk {
     const inStory = known && draft.only && (await this.asIn(draft.only.id, known))?.thing;
     const now = !draft.exists ? { content: draft.start } : draft.only ? inStory : known;
     if (!now) return notDrafted("It is not there any more.");
-    const { cast, unknown } = this.castOf(wanted.cast);
+    const { cast, unknown, fresh } = this.castOf(wanted.cast, draft.collection === "scene");
     const book = typeof wanted.book === "string" ? things.get(this.refs.get(wanted.book) ?? "") : undefined;
     if (book?.collection === "lorebook" && !draft.exists) draft.suggestBook(book.id);
     // Told of anything but the thing itself, a draft may hold some of that. A
@@ -722,8 +762,9 @@ export class Desk {
     draft.borrowed ||= this.published;
     draft.careful ||= this.outside;
     this.wrote.push({ thing: draft.id, service });
+    drafts.expect(draft, fresh);
     const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast })];
-    if (!draft.fields.length) {
+    if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
     }
@@ -740,6 +781,13 @@ export class Desk {
       );
     }
     showDraft(draft);
+    // The same whether or not the person has somebody of that name.
+    const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
+    if (missing.length) {
+      problems.push(
+        `Not written yet: ${missing.join(", ")}. Draft each of them now as a character of that name. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
+      );
+    }
     return {
       draft: draft.ref,
       note: `The person sees it and decides about each part. Nothing is saved yet.${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
@@ -747,23 +795,36 @@ export class Desk {
     };
   }
 
-  private castOf(refs: unknown): { cast: { id: string; name: string }[]; unknown: string[] } {
+  /** `fresh` are the names of people for a scene who are not there yet. */
+  private castOf(
+    refs: unknown,
+    isScene: boolean,
+  ): { cast: { id: string; name: string }[]; unknown: string[]; fresh: string[] } {
     const cast = new Map<string, { id: string; name: string }>();
-    // Small models give names. Only what they were told of counts.
+    // Small models give names. Only what they were told of counts, and not what has a ref
+    // because it is open.
     const called = (name: string) =>
-      [...this.refs.values()].find(
+      [...this.sources.keys()].find(
         (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
       );
     const unknown: string[] = [];
+    const fresh: string[] = [];
     for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
       const { things, drafts } = this.options;
       const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
       if (thing?.collection === "character" && !things.isSpoiler(thing)) {
         cast.set(thing.id, { id: thing.id, name: thing.name });
-      } else unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
+        continue;
+      }
+      const drafted = typeof ref === "string" ? drafts.byRef(ref) : undefined;
+      const name = drafted?.kind === "character" ? [...drafted.names][0] : nameIn(ref);
+      if (!isScene || !name || (drafted && drafted.kind !== "character")) {
+        unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
+      } else if (fresh.length < MOST_NEW_PEOPLE) fresh.push(name);
+      else unknown.push(`${name} is one too many at once. Ask the person first whether they want more people.`);
     }
-    return { cast: [...cast.values()], unknown };
+    return { cast: [...cast.values()], unknown, fresh };
   }
 
   // What goes out
@@ -906,6 +967,12 @@ const sayingOf = ({ name, text }: Pick<SavedMessage, "name" | "text">) => `${nam
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
 
+/** Somebody's name, and nothing that is meant as a ref or an id. */
+function nameIn(value: unknown): string | undefined {
+  const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  return name && [...name].length <= 80 && !/^[a-z]+-\d+$|^[\da-f]{8}-/.test(name) ? name : undefined;
+}
+
 /** Small models name a scene only in the title of its first section. */
 const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
   first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
@@ -972,7 +1039,7 @@ function linkTo(
       if (kind !== "scene") return undefined;
       return { screen: page, label: `Begin ${called("the scene")}`, href: address.begin(thing!.id) };
     case "change":
-      if (!thing || kind === "chat" || kind === "scene") return undefined;
+      if (!thing || kind === "chat") return undefined;
       return { screen: page, label: `Open ${called("it")}`, href: address.change(thing.id) };
     case "likes":
       if (kind !== "persona") return undefined;

@@ -190,6 +190,39 @@ test("what was hidden in this story is not told on its page", async () => {
   expect(text).not.toContain('"name":"Marta Quill"');
 });
 
+test("a search on the page of a story does not find who is hidden there", async () => {
+  const { story, marta } = await innOpenAt();
+  const search = async () => {
+    ai.moves = [{ search: { words: "Marta Quill", kind: "character" } }, "Done."];
+    const sent = talk.send("Look for Marta");
+    if (await Promise.race([sent.then(() => false), vi.waitFor(() => expect(talk.question).not.toBeNull()).then(() => true)])) talk.reply(true);
+    await sent;
+    return { told: JSON.stringify(ai.results), shown: talk.said.at(-1)!.found.map(({ thing }) => thing.id) };
+  };
+  await story.changeHere(marta, (now) => ({ ...now, summary: "Limps." }));
+  expect((await search()).shown).toContain(marta);
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  const { told, shown } = await search();
+  expect(shown).not.toContain(marta);
+  expect(told).not.toContain("Marta");
+});
+
+test("the AI cannot tell from a cast who is open on the page", async () => {
+  const { story, marta } = await innOpenAt();
+  const ask = async (name: string) => {
+    ai.moves = [{ draft: { kind: "scene", name: `Harbour of ${name}`, cast: [name] } }, "Here."];
+    await talk.send("A scene");
+    return JSON.stringify(ai.results[0]).replaceAll(name, "X").replace(/draft-\d+/, "draft");
+  };
+  expect(await ask("Marta Quill")).toBe(await ask("Nobody Known"));
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  expect(await ask("Marta Quill")).toBe(await ask("Somebody Else"));
+  // Nor is there a ref for somebody who is hidden there.
+  const asked = JSON.stringify(ai.asked.at(-1)!.messages.filter(({ role }) => role === "user").at(-1));
+  expect(asked).toContain("Open page: write");
+  expect(asked).not.toContain("open on it");
+});
+
 test("nothing of a story is read while something of it does not open", async () => {
   const { story, store, marta } = await inn();
   await story.changeHere(marta, (now) => ({ ...now, summary: "Limps." }));
@@ -217,12 +250,12 @@ test("the original does not stand in for somebody whose version here does not op
 });
 
 test("a memory of somebody who is hidden from the person is not told", async () => {
-  const { story, data, marta, osric } = await inn();
+  const { story, data, marta, osric, sam } = await inn();
   uncovered.always = true;
   await story.changeHere(osric, (now) => ({ ...now, spoiler: true }));
   const memory = new StoryMemory({ ...WITHOUT_AI, data, story });
   await memory.open();
-  for (const [text, only] of [["ONLY HIS", [osric]], ["Both know the cellar.", [marta, osric]]] as const) {
+  for (const [text, only] of [["ONLY HIS", [osric]], ["Both know the cellar.", [marta, osric]], ["Sam knows too.", [osric, sam]]] as const) {
     const wording = { title: "", text, about: [], pieces: [], keywords: [], known_by: { only: [...only] } };
     expect(await memory.act({ type: "write", kind: "event", wording })).toBe(true);
   }
@@ -233,6 +266,15 @@ test("a memory of somebody who is hidden from the person is not told", async () 
   expect(remembered!.text).toContain("Both know the cellar. (known to Marta Quill)");
   expect(remembered!.text).not.toMatch(/ONLY HIS|Osric/);
   expect(ledger!.text).not.toContain("Letter");
+
+  // Whoever left the story still counts, and so does whoever plays.
+  await story.save([], (now) => ({ ...now, cast: now.cast.filter(({ piece }) => piece !== osric) }));
+  ai.moves = [{ read: { ref: "story-1", part: "remembered" } }, "Done."];
+  await talk.send("And now?");
+  const [{ text: later }] = ai.results as [{ text: string }];
+  expect(later).toContain("Both know the cellar.");
+  expect(later).toContain("Sam knows too.");
+  expect(later).not.toContain("ONLY HIS");
 });
 
 test("a service that may not read the story is not told how somebody is in it", async () => {

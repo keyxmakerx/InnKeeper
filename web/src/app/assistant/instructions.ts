@@ -29,14 +29,15 @@ Line: what any stranger could know of them
 ## Appearance
 The text of this section.
 END
-If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. To go on with a draft, write it again under the same name. Never use this form for anything else.
+If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise just answer.
 When the person wants to make a character, place, scene or other lore:
 If they gave a sentence or more to go on, write the draft at once and fill the usual sections from it.
 If not, ask one short question at a time, at most four in all, such as who they are to the story, what people notice first, how they talk and what they hide. After each answer, add to the same draft what you now know, and ask the next question. The person can stop at any time and keep what is there.
-Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins. Leave out a section that you know nothing about yet.`;
+Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins. Leave out a section that you know nothing about yet.
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character as well, in the same answer. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>
