@@ -30,6 +30,16 @@ test("a story keeps the scene's summary and openings, and skips who has left", a
   expect(without.first?.present).toMatchObject({ known: expect.not.arrayContaining([marta]) });
 });
 
+test("the usual scene director comes along, and may not read anything yet", async () => {
+  const { scene, persona, pieces, decider } = await playInn();
+  const { roleplay } = beginFrom(scene, persona, undefined, pieces, decider.ref);
+  expect(roleplay.director.model).toEqual(decider.ref);
+  expect(roleplay.readers).toEqual([]);
+  expect(beginFrom(scene, persona, undefined, pieces).roleplay.director.model).toBeNull();
+  const own = beginOwn("Two", persona, [], decider.ref);
+  expect([own.director.model, own.readers]).toEqual([decider.ref, []]);
+});
+
 test("a story takes a copy of its scene's picture, unless it has one by then", async () => {
   const { scene, persona, pieces } = await playInn();
   const made = beginFrom(scene, persona, scene.openings[0]!, pieces).roleplay;

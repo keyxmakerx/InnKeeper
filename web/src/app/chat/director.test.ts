@@ -80,6 +80,22 @@ test("the story goes on without it when it fails, and its page says so", async (
   await stop(inn);
 });
 
+test("it says that it waits only if somebody has to do something about it", async () => {
+  const inn = await open();
+  await inn.direct();
+  const { director } = inn.playing;
+  inn.directions.push(new AiError("unreachable"));
+  inn.playing.talk();
+  await later(2000);
+  expect(director.waits).toBeUndefined();
+  inn.directions.push(new AiError("out_of_credit", null, "tiny"));
+  await later(4000);
+  expect(director.waits).toContain("“tiny”");
+  await stop(inn);
+  await inn.direct({ model: { service: { own: crypto.randomUUID() }, model: "gone" } });
+  expect(director.waits).toContain("not there");
+});
+
 test("it is asked nothing before the user allows it, or after they take that back", async () => {
   const inn = await open();
   await inn.direct();
@@ -248,4 +264,87 @@ test("closing the story ends what it was asked", async () => {
   await later(0);
   expect(ended).toBe(true);
   expect(inn.playing.director.problem).toBeUndefined();
+});
+
+/** Sam wishes for something, and the newest reply was given the hint. */
+async function withHint(inn: Inn) {
+  const HINT = crypto.randomUUID();
+  const sam = inn.persona;
+  const hints = [{ id: HINT, text: "somebody hums a dance tune" }];
+  const wish = { id: crypto.randomUUID(), text: "To be asked to dance", on: true, covered: false, hints };
+  const { collection, parent } = inn.store.items.get(sam.id)!;
+  await inn.store.saveAll([{ id: sam.id, collection, parent, content: { ...sam, wishes: [wish] } }]);
+  await vi.waitFor(() => expect(JSON.stringify(inn.story.persona)).toContain("asked to dance"));
+  const given = inn.story.branch.at(-1)!;
+  await inn.story.alter(given.id, (now) => ({ ...now, hints: [{ hint: HINT, what: "given" }] }));
+  const noted: unknown[] = [];
+  inn.playing.director["options"].hinted = (message, notes) => noted.push(message.text, ...notes);
+  return { HINT, noted };
+}
+const CALM = "Is the scene calm";
+const DOES = "What does Sam do in the last message about this";
+
+test("it says what became of a hint, and whether this is the moment for the next", async () => {
+  const inn = await open();
+  await inn.direct({ marks: false });
+  const { HINT, noted } = await withHint(inn);
+  const { director } = inn.playing;
+  const look = director.look.bind(director);
+  const asks: unknown[] = [];
+  director.look = (...given) => {
+    const found = look(given[0], given[1], given[2], given[3], given[4], given[5], true);
+    asks.push(found);
+    return found;
+  };
+  inn.directions.push({ [DOES]: "goes along", [CALM]: true });
+  inn.playing.draft = "I know that tune!";
+  const sent = inn.playing.send(undefined);
+  await later(4000);
+  await stop(inn);
+  await sent;
+  expect(inn.directing[0]!.asks.slice(-2)).toEqual([
+    `${DOES}: somebody hums a dance tune?`,
+    `${CALM} at the end of the last message?`,
+  ]);
+  expect(noted).toEqual(["I know that tune!", { hint: HINT, what: "taken_up" }]);
+  expect(asks[0]).toMatchObject({ isMoment: true });
+  // The wish itself goes nowhere, and no voice reads what the hint is.
+  expect(JSON.stringify([inn.directing, inn.asked])).not.toContain("asked to dance");
+  expect(JSON.stringify(inn.asked)).not.toContain("dance tune");
+});
+
+test("it is not asked about hints together with lore, or when none is there", async () => {
+  const inn = await open();
+  await directByWriter(inn);
+  await withHint(inn);
+  inn.playing.draft = "Is the hare back?";
+  const sent = inn.playing.send(undefined);
+  await later(4000);
+  await stop(inn);
+  await sent;
+  const about = inn.forms.filter((form) => form.includes(DOES));
+  expect(about).toHaveLength(1);
+  expect(about[0]).not.toContain(LORE);
+  expect(inn.forms.filter((form) => form.includes(CALM))).toHaveLength(0);
+});
+
+test("while the scene is not calm, it is asked about that at every third message", async () => {
+  const inn = await open(1);
+  await inn.direct({ marks: false });
+  const { director } = inn.playing;
+  const look = director.look.bind(director);
+  const moments: (boolean | undefined)[] = [];
+  director.look = (...given) => {
+    const found = look(given[0], given[1], given[2], given[3], given[4], given[5], true);
+    void later(0).then(() => moments.push(found?.isMoment));
+    return found;
+  };
+  inn.directions.push(...Array.from({ length: 8 }, () => ({ [NEXT]: "Pim", [CALM]: false })));
+  inn.playing.talk();
+  await later(12_000);
+  await stop(inn);
+  const asked = inn.directing.map(({ asks }) => asks.some((ask) => ask.startsWith(CALM)));
+  expect(asked.slice(0, 4)).toEqual([true, false, false, true]);
+  // It keeps saying no in between.
+  expect(moments.slice(0, 4)).toEqual([false, false, false, false]);
 });

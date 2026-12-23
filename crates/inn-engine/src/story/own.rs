@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
     Audience, Book, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece, OwnState,
-    Piece, Presence, Present, Private, SavedMessage, SavedRoleplay, ShortForm, Speaker, Start,
-    StoryPart, StoryProblem,
+    Piece, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay, ShortForm, Speaker,
+    Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -225,6 +225,7 @@ impl<'a> Ranked<'a> {
             Some(version) => version.picture,
             None => original.and_then(|original| original.picture),
         };
+        keep_with(&mut piece, original);
         Some(piece)
     }
 
@@ -244,6 +245,55 @@ impl<'a> Ranked<'a> {
     }
 }
 
+/// What a person said last about who may read a piece, on any branch. It counts for the
+/// whole story, also where the version itself does not hold: whoever goes back, or
+/// deletes the message it began at, has not shown anything again.
+fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
+    let by_person = own
+        .iter()
+        .filter(|one| holds(one) && one.by == OwnBy::Person);
+    let mut last: HashMap<Uuid, (&OwnPiece, &Piece)> = HashMap::new();
+    for version in by_person {
+        // A copy of the original from before it was deleted says nothing of its own.
+        let is_copy = version.turn == 0;
+        let Some(now) = version.piece_now() else {
+            continue;
+        };
+        if is_copy && version.original.as_ref() == Some(&print_of(now)) {
+            continue;
+        }
+        let known = last.entry(version.piece).or_insert((version, now));
+        if (known.0.written, known.0.id) < (version.written, version.id) {
+            *known = (version, now);
+        }
+    }
+    last.into_iter().map(|(id, (_, now))| (id, now)).collect()
+}
+
+/// Lets nobody read more of a piece than the person said last.
+fn keep_hidden(piece: &mut Piece, said: &Piece) {
+    piece.spoiler |= said.spoiler;
+    for section in &mut piece.sections {
+        let limit = said.sections.iter().find(|one| one.id == section.id);
+        if let Some(limit) = limit {
+            section.reader = narrower(section.reader, limit.reader);
+        }
+    }
+}
+
+fn narrower(one: Reader, other: Reader) -> Reader {
+    let readers = [Reader::Nobody, Reader::Narrator, Reader::Character];
+    let first = readers.into_iter().find(|all| [one, other].contains(all));
+    first.unwrap_or(Reader::Everyone)
+}
+
+/// The limits and the secret wishes of whom the user plays stand only on the original,
+/// so that they are the same in every story. A version has none of its own.
+fn keep_with(piece: &mut Piece, original: Option<&Piece>) {
+    piece.limits = original.map_or_else(Vec::new, |one| one.limits.clone());
+    piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
+}
+
 /// The pieces of this story at the end of this branch.
 pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let mut ranked = Ranked::on(&story.own, &story.branch);
@@ -251,9 +301,13 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let same = ranked.same();
     let is = |id: Uuid| same.get(&id).copied().unwrap_or(id);
     let mut roleplay = joined(&story.roleplay, &is);
+    let said = last_said(&story.own);
     let mut holding = Vec::new();
     let mut here = |id: Uuid, original: Option<&Piece>| {
         let mut piece = ranked.piece(id, original)?;
+        if let Some(said) = said.get(&id) {
+            keep_hidden(&mut piece, said);
+        }
         if story.giving {
             // Somebody can also stand in a lorebook.
             let lore = story.books.iter().flat_map(|book| &book.pieces);
@@ -573,6 +627,9 @@ fn fit(before: &OwnBefore, new: Vec<OwnPiece>, below: bool) -> Result<OwnWrites,
     let tree = Tree::new(&before.messages);
     let mut save = new;
     for at in 0..save.len() {
+        if let OwnContent::Piece(piece) = &mut save[at].now {
+            keep_with(piece, None);
+        }
         let version = &save[at];
         version.check()?;
         if version.from.is_some_and(|from| !tree.has(from)) {
@@ -1036,8 +1093,10 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either.
+/// either, nor do limits and wishes, because no version holds them.
 pub fn print_of(piece: &Piece) -> String {
+    let mut piece = piece.clone();
+    keep_with(&mut piece, None);
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

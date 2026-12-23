@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "vitest";
 import { checkSettings, initSync } from "../../wasm/inn_wasm";
 import { accepts, settingsTable } from "./index";
 import type { OwnService } from "./service";
-import { doubts, rowsFor, toTuning, toValues, usualFor } from "./tuning";
+import { doubts, fitting, rowsFor, toTuning, toValues, usualFor } from "./tuning";
 
 beforeAll(() => {
   const wasm = new URL("../../wasm/inn_wasm_bg.wasm", import.meta.url);
@@ -13,6 +13,12 @@ beforeAll(() => {
 
 const at = (base_url: string, model: string): { own: OwnService } => ({
   own: { id: "a", kind: "openai_compatible", base_url, key: null, model, no_retention: true },
+});
+
+test("settings of another model are brought within what this one reaches", async () => {
+  const rows = rowsFor(await settingsTable(), await accepts(at("http://localhost:1/v1", "small")), 4096);
+  const kept = { temperature: 0.7, context_tokens: 100_000, max_tokens: null, stop: ["Sam:"] };
+  expect(fitting(rows, kept)).toEqual({ temperature: 0.7, context_tokens: 4096, stop: ["Sam:"] });
 });
 
 test("every setting can be drawn, and all that a slider reaches can be saved", async () => {

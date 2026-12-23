@@ -34,6 +34,9 @@ export interface Sources {
    * they are about, or they said that one is another. The original may show what the person has hidden here, so no AI
    * may be asked before they have said to go on. */
   unknown: string[];
+  /** Whether one of the user's own personas is among the damaged, so that no AI can
+   * be told what they do not want. */
+  limitsUnknown: boolean;
   /** The ids of everything that was looked for, whether it is here yet or not. */
   named: ReadonlySet<string>;
   /** Only looked at if a memory has added something to lore. */
@@ -103,6 +106,24 @@ export function storyHere(
   return { roleplay, pieces, books: here.books, same, short, holding };
 }
 
+/**
+ * Versions that may hold on this branch, and nobody here can say so, because a message
+ * that they rest on is not here and the branch has a gap. They count like `unknown`:
+ * the original may show what was hidden. `isHere` is about messages that open.
+ */
+export function unplaced(
+  own: readonly OwnPiece[],
+  whole: boolean,
+  isHere: (message: string) => boolean,
+): string[] {
+  if (whole) return [];
+  return own.flatMap(({ id, now, state, from, because }) => {
+    if (state !== "holds" || "short" in now) return [];
+    const rests = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
+    return rests.every(isHere) ? [] : [id];
+  });
+}
+
 /** Loads them from the store. Give `held` if the memories are open already. */
 export async function sourcesOf(
   data: Pick<Data, "get" | "list">,
@@ -113,8 +134,11 @@ export async function sourcesOf(
   const { own, broken, unknown } = versionsIn(await data.list<OwnPiece>("own", saved.id), damaged);
   const others = own.flatMap(({ now }) => ("same_as" in now ? [now.same_as] : []));
   const people = new Set([...peopleOf(saved), ...others]);
+  const mine = saved.personas.flatMap(({ id, kind }) => (kind === "player" ? [] : [id]));
+  let limitsUnknown = mine.some((id) => broken.has(id));
   const read = async <T extends { name: string }>(id: string) => {
     const item = await data.get<T>(id);
+    if (item && item.state !== "open" && mine.includes(id)) limitsUnknown = true;
     return item && opened(item, damaged);
   };
   const found = await Promise.all([...people].map((id) => read<Piece>(id)));
@@ -134,12 +158,13 @@ export async function sourcesOf(
   );
   const named = new Set([...people, ...shelf]);
   held ??= own.some(isAdded) ? await memoriesOf(data, saved) : () => [];
-  return { characters, books: books.flat(), own, damaged, unknown, named, held };
+  return { characters, books: books.flat(), own, damaged, unknown, limitsUnknown, named, held };
 }
 
 /**
  * The same for a story that is not open, on the branch on screen. Undefined if it
- * has nothing of its own, which takes only one look. See `Sources` for `unknown`.
+ * has nothing of its own, which takes only one look. See `Sources` for `unknown`,
+ * which here also has those that are `unplaced`.
  */
 export async function changedHere(
   data: Pick<Data, "get" | "list">,
@@ -151,9 +176,11 @@ export async function changedHere(
   const messages = items.flatMap((one) =>
     one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
   );
-  const { messages: branch } = new Tree(messages).branch(saved.newest);
+  const tree = new Tree(messages);
+  const { messages: branch, whole } = tree.branch(saved.newest);
   const sources = await sourcesOf(data, saved);
-  return { ...storyHere(saved, branch, sources, giving), unknown: sources.unknown };
+  const unknown = [...sources.unknown, ...unplaced(sources.own, whole, (id) => !!tree.get(id))];
+  return { ...storyHere(saved, branch, sources, giving), unknown };
 }
 
 /** What a record holds. If it was altered or does not open, its name goes into

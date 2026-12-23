@@ -11,7 +11,9 @@ use std::{
 };
 
 use common::{ADMIN_PASSWORD, totp};
+use innkeeper_server::auth::admin;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 #[allow(dead_code)]
 mod common;
@@ -54,6 +56,63 @@ fn an_admin_code_needs_a_database() {
     assert!(!data.exists() && !secret.exists());
 }
 
+async fn server_is_set_up(inn: &common::Inn) {
+    sqlx::query("INSERT INTO server_setup (only_one, done_at) VALUES (1, 1)")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+}
+
+/// Without a terminal: a word in the settings has the start log one link, and the
+/// same word never makes a second one.
+#[tokio::test]
+async fn a_word_in_the_settings_makes_one_link() {
+    let inn = common::inn(true).await;
+    let mut first = common::Browser::admin(&inn);
+    common::set_up_admin(&inn, &mut first, "keeper@desk.example").await;
+    server_is_set_up(&inn).await;
+    let link = async |word: &str| {
+        let word = word.to_owned().into();
+        let link = admin::setup_link_for(&inn.state, &word, "https://desk.example").await;
+        link.unwrap().map(inn_protocol::Private::into_inner)
+    };
+    let shown = link("seven kettles").await.unwrap();
+    let code = shown
+        .strip_prefix("https://desk.example/admin#setup=")
+        .unwrap();
+    assert_eq!(link("seven kettles").await, None);
+    assert_eq!(link(" seven kettles\n").await, None);
+
+    // It changes no account, and every admin hears of it.
+    let start = "/admin/api/auth/setup/start";
+    let session = first.get("/admin/api/auth/session").await.1;
+    assert_eq!(session["notices"][0]["kind"], "setup_link_made");
+    assert_eq!(first.post(start, json!({ "code": code })).await.0, 200);
+
+    // Another word makes another link, which ends the first.
+    assert!(link("eight kettles").await.is_some());
+    assert_eq!(first.post(start, json!({ "code": code })).await.0, 404);
+    let kept: Vec<Vec<u8>> = sqlx::query_scalar("SELECT hash FROM admin_words")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(!kept.contains(&Sha256::digest("seven kettles").to_vec()));
+}
+
+/// A word that was there from the first start on must not make a link as soon as
+/// the server is set up.
+#[tokio::test]
+async fn a_word_on_a_new_server_only_is_remembered() {
+    let inn = common::new_inn(false, |_| {}).await;
+    let word = "seven kettles".to_owned().into();
+    let link = admin::setup_link_for(&inn.state, &word, "https://inn.example").await;
+    assert!(link.unwrap().is_none());
+    server_is_set_up(&inn).await;
+    let link = admin::setup_link_for(&inn.state, &word, "https://inn.example").await;
+    assert!(link.unwrap().is_none());
+}
+
 /// Stops the program also when a test fails.
 struct Running(Child);
 
@@ -93,29 +152,32 @@ fn a_new_server_is_set_up_and_goes_on_without_a_command() {
     let free = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = free.local_addr().unwrap().port();
     drop(free);
-    let start = || {
+    let start = |word: &str| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_innkeeper"))
             .env("INNKEEPER_BIND", format!("127.0.0.1:{port}"))
             .env("INNKEEPER_DATA_DIR", dir.path().join("data"))
             .env("INNKEEPER_SECRET_FILE", dir.path().join("secret"))
+            .env("INNKEEPER_ADMIN_CODE", word)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
         let mut log = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut code = None;
+        let (mut code, mut links) = (None, 0);
         for line in log.by_ref() {
             let line = line.unwrap();
             if let Some((_, shown)) = line.split_once("setup code: ") {
                 code = Some(shown.to_owned());
             }
+            links += line.matches("https://inn.example/admin#setup=").count();
+            assert!(!line.contains("kettles"), "{line}");
             if line.contains("listening") {
                 break;
             }
         }
         // Kept, so that the program can go on writing.
-        (Running(child), code, log)
+        (Running(child), code, log, links)
     };
-    let (running, code, mut log) = start();
+    let (running, code, mut log, _) = start("");
     let (status, page) = send(port, "GET", "/", "", "").unwrap();
     assert_eq!(status, 307, "{page}");
 
@@ -162,7 +224,12 @@ fn a_new_server_is_set_up_and_goes_on_without_a_command() {
     assert_eq!(send(port, "POST", out, &cookie, "").unwrap().0, 204);
 
     drop(running);
-    let (_running, code, _log) = start();
+    // For an admin who is locked out, once.
+    let (running, _, _log, links) = start("seven kettles");
+    assert_eq!(links, 1);
+    drop(running);
+    let (_running, code, _log, links) = start("seven kettles");
+    assert_eq!(links, 0);
     assert_eq!(code, None, "a server that is set up asks for no code");
     let (status, answer) = send(port, "GET", "/admin/api/setup", "", "").unwrap();
     assert_eq!(status, 200);

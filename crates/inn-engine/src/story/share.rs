@@ -267,6 +267,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         tidying: _,
         stamps: _,
         nudges: _,
+        wishes: _,
         // It can show places that the receiver does not get.
         map: _,
         // Only if they are ticked, apart from the scene.
@@ -342,6 +343,7 @@ impl Sharer<'_> {
             out_of_character,
             // They name records of the user, or say what the user thought.
             events: _,
+            hints: _,
             ledger: _,
             mark: _,
             model: _,
@@ -620,6 +622,7 @@ fn copy_play(
                 }),
                 out_of_character: None,
                 events: Vec::new(),
+                hints: Vec::new(),
                 ledger: LedgerNotes::default(),
                 mark: None,
                 model: None,
@@ -683,6 +686,7 @@ fn copy_play(
         readers: Vec::new(),
         turns: scene.turns,
         talk: Talk::default(),
+        wishes: WishUse::default(),
         ledger: LedgerSettings::default(),
         stamps: Stamps::default(),
         instructions: words(instructions),
@@ -712,7 +716,7 @@ fn copy_play(
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{counter, id, piece, section};
+    use super::super::testing::{counter, id, piece, section, with_wishes};
     use super::*;
 
     const WREN: u128 = 1;
@@ -734,6 +738,7 @@ mod tests {
             section(number + 100, "Looks", "Tall.", Reader::Everyone),
             section(number + 200, "SECRET", "SECRET", Reader::Nobody),
         ];
+        with_wishes(&mut person, "SECRET");
         person
     }
 
@@ -781,6 +786,10 @@ mod tests {
             present: Present::Known(vec![id(ROBIN), id(WREN), id(GONE)]),
             stamp: None,
             out_of_character: None,
+            hints: vec![HintNote {
+                hint: id(903),
+                what: HintStep::Given,
+            }],
             events: Vec::new(),
             ledger: LedgerNotes::default(),
             mark: Some(MemoryMark::Hurt),
@@ -934,6 +943,10 @@ mod tests {
             director: SceneDirector {
                 model: model(),
                 ..SceneDirector::default()
+            },
+            wishes: WishUse {
+                on: false,
+                dropped: vec![id(904)],
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),

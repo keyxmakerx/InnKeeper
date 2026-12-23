@@ -13,7 +13,7 @@ import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
 import { type Marked, marked } from "../characters/drafted";
-import { sourcesOf, storyHere } from "../chat/sources";
+import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
@@ -122,6 +122,8 @@ export class HostStore implements StoryStore {
    * of, or an answer to the host alone. They can still be shared, because nothing that
    * the others have comes after them. */
   alone: readonly SavedMessage[] = [];
+  /** What came in from the others, until the playing screen has looked at what it sets off. */
+  arrived: readonly string[] = [];
   private readonly listeners = new Set<() => void>();
 
   constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
@@ -202,6 +204,21 @@ export class HostStore implements StoryStore {
   async remove(id: string): Promise<void> {
     await this.inTurn(() => this.data.remove(id));
     this.kick();
+  }
+
+  /** The playing screen is done with what came in first. */
+  followed(): void {
+    this.arrived = this.arrived.slice(1);
+  }
+
+  /** Nobody can follow what was deleted before its turn came. What is still being saved
+   * stays. True if it is gone. */
+  forget(id: string): Promise<boolean> {
+    return this.inTurn(async () => {
+      if (await this.data.get(id)) return false;
+      this.arrived = this.arrived.filter((one) => one !== id);
+      return true;
+    });
   }
 
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -379,7 +396,8 @@ export class HostStore implements StoryStore {
       return { roleplay: story, pieces: new Map([...found, ...theirs]), same: [], unknown: [] };
     }
     await this.load();
-    const { messages } = this.tree.branch(story.newest);
+    const { tree } = this;
+    const { messages, whole: isWhole } = tree.branch(story.newest);
     // Whoever has left the cast has versions too.
     const away = left.map((piece) => ({ piece, place: "away" as const, muted: true, group: null, voice: NO_VOICE }));
     const whole = { ...story, cast: [...story.cast, ...away] };
@@ -389,7 +407,8 @@ export class HostStore implements StoryStore {
     const { roleplay } = storyHere(story, messages, sources, true);
     this.sameNow = same;
     // Nobody but themselves says who somebody else's persona is.
-    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown: sources.unknown };
+    const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, (id) => !!tree.get(id))];
+    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown };
   }
 
   /** The host has seen that changes in the story do not open, and goes on without these. */
@@ -613,6 +632,7 @@ export class HostStore implements StoryStore {
     };
     let { newest } = story;
     let { taken } = book.now;
+    const fresh: string[] = [];
 
     const entries = shared.messages();
     const places = new Map(entries.map(({ id }, at) => [id, at]));
@@ -656,6 +676,7 @@ export class HostStore implements StoryStore {
       }
       if (next) for (const one of moved) put({ ...one, after: id });
       else newest = id;
+      fresh.push(id);
     }
 
     const drafts: Draft[] = [...changed.values()].map((message) => ({
@@ -667,6 +688,8 @@ export class HostStore implements StoryStore {
     if (newest !== story.newest) {
       drafts.push({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...story, newest })) });
     }
+    // First, or the screen shows it and has it answered before it is followed.
+    this.arrived = [...this.arrived, ...fresh];
     if (drafts.length > 0) await data.saveAll(drafts);
     if (taken !== book.now.taken) await book.change((now) => ({ ...now, taken }));
   }
@@ -718,6 +741,12 @@ export class HostStore implements StoryStore {
     const name = await this.shared.idOf(own);
     this.names.set(own, name);
     return name;
+  }
+
+  /** The host's own id of somebody in the cast, by the one that the others know. */
+  async castOf(shared: string): Promise<string | undefined> {
+    for (const own of this.known) if ((await this.nameFor(`cast/${own}`)) === shared) return own;
+    return undefined;
   }
 
   // Passing on

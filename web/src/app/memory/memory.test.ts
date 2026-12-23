@@ -226,6 +226,23 @@ test("a failure waits for the next round, and what no model reads is passed by",
   expect(evening.memory.skipped()).toEqual([]);
 });
 
+test("it waits for the one that was picked, and says why, and no other reads instead", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  evening.usual.background = { service: { own: crypto.randomUUID() }, model: "gone" };
+  await evening.memory.remember();
+  expect(evening.remembering).toHaveLength(0);
+  expect(evening.memory.waits).toContain("is not there");
+  // The story's own choice goes first.
+  await evening.story.save([], (now) => ({ ...now, background_model: evening.model.ref }));
+  evening.finds.push(new AiError("out_of_credit", null, "small"));
+  await evening.memory.remember();
+  expect(evening.memory.waits).toContain("wants to be paid");
+  await evening.memory.remember();
+  expect(evening.memory.waits).toBeUndefined();
+  expect(evening.memory.shown().length).toBeGreaterThan(0);
+});
+
 test("it reads by itself after enough messages, and not when switched off", async () => {
   const evening = await inn();
   // Short messages would wait until more has come together.
@@ -522,4 +539,17 @@ test("a line from a memory also leaves what the person has written around it", a
   expect(await told(who.Marta)).not.toContain("Since then");
   expect(now()).toBe(was);
   expect(story.pieceHere(lore.id)!.summary).toBe("Where it all begins.");
+});
+
+test("while nobody can say what the story holds, nothing is written down as taken back", async () => {
+  const { memory, story, store } = await overtaken("d1-2B-Q4_0.gguf");
+  await memory.remember();
+  await memory.acceptLore(story.own[0]!.change);
+  const id = crypto.randomUUID();
+  store.items.set(id, { id, collection: "own", parent: story.id, synced: true, state: "damaged" });
+  await story.changeHere(story.saved!.playing, (now) => now);
+  expect(story.unsure).toBe(true);
+  await memory.act({ type: "delete", memory: facts(memory)[0]!.id });
+  const states = () => story.own.filter(({ by }) => by === "ai").map(({ state }) => state);
+  expect(states()).toEqual(["holds"]);
 });

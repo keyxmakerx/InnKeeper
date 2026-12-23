@@ -6,7 +6,7 @@ use inn_engine::story::{
     lore_that_stands, messages_here, pieces_here, print_of, print_of_text, read_short,
     settle_change, short_form,
 };
-use inn_protocol::{OwnPiece, SavedMessage};
+use inn_protocol::{OwnContent, OwnPiece, SavedMessage};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::engine::{Answer, failed, read, write};
@@ -19,7 +19,11 @@ pub fn open_own(saved: &str) -> Answer {
 
 #[wasm_bindgen(js_name = saveOwn)]
 pub fn save_own(own: &str) -> Answer {
-    let own: OwnPiece = read(own)?;
+    let mut own: OwnPiece = read(own)?;
+    // Secret wishes stand only with the persona, and go with it.
+    if let OwnContent::Piece(piece) = &mut own.now {
+        piece.wishes.clear();
+    }
     own.check().map_err(failed)?;
     write(&own)
 }

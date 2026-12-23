@@ -145,6 +145,32 @@ test("notes for no AI and spoilers are neither told nor found by their words", a
   expect(ai.sent).not.toMatch(/PRIVATE|To do|Heir|The twist/);
 });
 
+test("what a persona wishes and does not want is not told, nor that there is any", async () => {
+  const about = { summary: "A ferry pilot.", sections: [section("Looks", "Tall.")] };
+  const hint = { id: crypto.randomUUID(), text: "MARKED hint" };
+  const secret = {
+    limits: [{ id: crypto.randomUUID(), text: "MARKED limit", firmness: "never" as const }],
+    wishes: [{ id: crypto.randomUUID(), text: "MARKED wish", on: true, covered: true, hints: [hint] }],
+  };
+  const sentAbout = async (piece: ReturnType<typeof person>) => {
+    store.put("persona", piece);
+    const talk = begin();
+    ai.moves = [
+      { search: { words: "marked" }, "search#2": { words: "ferry" } },
+      { read: { ref: "persona-1" } },
+      "Wren pilots a ferry.",
+    ];
+    const before = ai.asked.length;
+    await talk.send("Who is Wren?");
+    return JSON.stringify(ai.asked.slice(before).map(({ messages }) => messages.map(({ content }) => content)));
+  };
+  const wren = person("Wren", about);
+  const plain = await sentAbout(wren);
+  expect(plain).toContain("Tall.");
+  // Word for word the same with them.
+  expect(await sentAbout({ ...wren, ...secret })).toBe(plain);
+});
+
 test("a story goes only to a service that may read it, and what is kept back is not hinted at", async () => {
   const { saved, marta } = story("The Lantern", [{ own: AWAY }]);
   const talk = begin();
@@ -677,6 +703,17 @@ test("a model without tools can still talk", async () => {
   expect(ai.asked[0]!.tools).toHaveLength(TOOLS.length);
   expect(ai.asked[1]!.tools).toBeUndefined();
   expect(ai.asked[1]!.messages[0]!.content).toContain(TOPICS.privacy);
+});
+
+test("a question is given back if the AI wants to be paid first", async () => {
+  const talk = begin();
+  ai.moves = [{ status: 402, body: "{}" }, "Hello."];
+  expect(await talk.send("  Who is Wren? ")).toBe("Who is Wren?");
+  expect(talk.problem).toContain("wants to be paid");
+  expect(talk.said).toEqual([]);
+  expect(await talk.send("Who is Wren?")).toBeUndefined();
+  expect(talk.said).toHaveLength(2);
+  expect(ai.asked[1]!.messages.filter(({ role }) => role === "user")).toHaveLength(1);
 });
 
 test("stopping, starting over and locking leave nothing behind", async () => {

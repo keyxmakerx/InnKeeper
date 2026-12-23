@@ -382,3 +382,46 @@ fn a_line_goes_out_of_a_persons_own_version_too() {
     );
     assert!(ask_about_lore(&after, &own, &[next]).is_empty());
 }
+
+#[test]
+fn what_the_person_hid_is_not_asked_about_after_going_back() {
+    let mut story = story();
+    let bridge = &mut story.books[0].pieces[0];
+    bridge.usage.always = true;
+    let long = "The bridge at Hask is the only way over the gorge. ".repeat(40);
+    bridge.sections[0].text = long.into();
+    let ais = written(&story, fallen(), &writing());
+    assert_eq!(ais[0].from, Some(id(102)));
+    let mut theirs = ais[0].clone();
+    (theirs.id, theirs.change, theirs.turn, theirs.written) = (id(300), id(301), 2, 9);
+    (theirs.by, theirs.did) = (OwnBy::Person, None);
+    let OwnContent::Piece(piece) = &mut theirs.now else {
+        panic!();
+    };
+    piece.sections[0].reader = Reader::Nobody;
+
+    // Before the message that the change began at.
+    story.branch.truncate(1);
+    let back = |own: Vec<OwnPiece>| {
+        let here = pieces_here(&WithOwn {
+            roleplay: story.roleplay.clone(),
+            branch: vec![BranchStep {
+                id: id(101),
+                revision: 0,
+                hidden: false,
+            }],
+            characters: story.characters.clone(),
+            books: story.books.clone(),
+            own: own.clone(),
+            giving: false,
+        });
+        let mut now = story.clone();
+        now.books = here.books;
+        let fact = fact("The bridge at Hask is built anew over the gorge.", &[101]);
+        let is_asked = !ask_about_lore(&now, &own, &[fact]).is_empty();
+        let short = super::super::ask_for_short(&now, &own);
+        (is_asked, short.is_some())
+    };
+    assert_eq!(back(ais.clone()), (true, true));
+    assert_eq!(back(vec![ais[0].clone(), theirs]), (false, false));
+}

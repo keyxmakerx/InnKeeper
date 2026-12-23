@@ -162,6 +162,7 @@ async fn state_in(dir: &TempDir, separate_admin: bool) -> (AppState, Config) {
         origin: ORIGIN.into(),
         origin_set: true,
         setup_code: None,
+        admin_code: None,
         admin_origin: ADMIN_ORIGIN.into(),
         extra_ai_origins: vec!["https://llm.example".into()],
         trusted_proxy: vec![Network::parse("172.16.0.0/12").unwrap()],

@@ -13,6 +13,7 @@ mod edit;
 mod events;
 mod happens;
 mod headings;
+mod hints;
 mod ids;
 mod kept;
 mod kinds;
@@ -28,6 +29,8 @@ mod shorter;
 mod since;
 mod together;
 mod which;
+mod wishes;
+mod wondering;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -45,6 +48,7 @@ pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
 pub use happens::{Watched, read_the_watched, watch_for, what_events_do, where_events_stand};
+pub use hints::{ask_for_hints, read_hints};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
 pub use lengths::{TextLength, WhichText, text_lengths};
@@ -73,6 +77,9 @@ pub use together::{
     take_message, take_persona, view_message, view_story, with_notes,
 };
 pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
+pub use wishes::{DueHint, WishState, hint_again, hint_due, where_wishes_stand};
+pub(crate) use wishes::{limits_as_lines, limits_in};
+pub use wondering::{AboutHint, AboutHints, HintsSeen, ask_about_hints, read_about_hints};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]
@@ -112,9 +119,32 @@ pub(crate) mod testing {
             spoiler: false,
             voice: None,
             plan: None,
+            limits: Vec::new(),
+            wishes: Vec::new(),
             kept: Private::default(),
             drafted_from_private: false,
         }
+    }
+
+    /// What the player of a persona wishes and does not want, with a mark in every text.
+    pub fn with_wishes(piece: &mut Piece, mark: &str) {
+        let text = || Private::from(mark.to_owned());
+        let number = piece.id.as_u128() * 1_000;
+        piece.limits = vec![PlayerLimit {
+            id: id(number + 700),
+            text: text(),
+            firmness: Firmness::Never,
+        }];
+        piece.wishes = vec![Wish {
+            id: id(number + 701),
+            text: text(),
+            on: true,
+            covered: false,
+            hints: vec![WishHint {
+                id: id(number + 702),
+                text: text(),
+            }],
+        }];
     }
 
     pub fn section(number: u128, title: &str, text: &str, reader: Reader) -> Section {

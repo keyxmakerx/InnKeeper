@@ -100,3 +100,17 @@ test("a spoiler is neither named nor shown until the user asks for it", async ()
   const open = shown(look(inn, inn.who.Osric, true).parts);
   expect(open.every(({ name, text }) => name === osric.name && text)).toBe(true);
 });
+
+test("a hint is covered until the user wants to see it", async () => {
+  const inn = await playInn();
+  const preview = inn.playing.preview(inn.who.Osric);
+  if (preview === "no_model") throw new Error(preview);
+  const text = "Music from near.";
+  const hint = { what: "hint", id: null, title: null, count: 1, tokens: 5, sent: "all", text } as const;
+  const parts = [...preview.prompt.parts, hint];
+  const with_hint = { ...preview, prompt: { ...preview.prompt, parts } };
+  const covered = explainRequest(with_hint, inn.who.Osric);
+  expect(covered.spoils).toBe(true);
+  expect(JSON.stringify(covered)).not.toMatch(/Music|hint|wish/i);
+  expect(explainRequest(with_hint, inn.who.Osric, true).parts.at(-1)).toMatchObject({ text });
+});

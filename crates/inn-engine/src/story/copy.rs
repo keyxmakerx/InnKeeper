@@ -243,6 +243,8 @@ impl Copier<'_> {
             spoiler: *spoiler,
             voice: voice.as_ref().map(|voice| self.voice(voice)),
             plan: plan.as_ref().map(|plan| self.plan(plan, *number)),
+            limits: Vec::new(),
+            wishes: Vec::new(),
             kept: Private::default(),
             drafted_from_private: false,
         };

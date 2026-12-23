@@ -1,13 +1,14 @@
 //! The roleplay engine. Values cross as JSON text, and `web/src/engine` gives
 //! them types. A failure throws the error as JSON text.
 
-use inn_engine::story::Audience;
+use inn_engine::story::{self as hints, Audience};
 use inn_engine::{
     Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Reached, Roleplay,
     Room, Speaker, Story, Stretch, Turns,
 };
 use inn_protocol::{
-    ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
+    HintNote, ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef,
+    Tuning,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -259,10 +260,45 @@ pub fn watch_for(story: &str, most: usize) -> Answer {
     write(&inn_engine::watch_for(&read::<Story>(story)?, most))
 }
 
+/// Null if no hint is due for the reply of `voice`.
+#[wasm_bindgen(js_name = hintDue)]
+pub fn hint_due(story: &str, voice: &str) -> Answer {
+    let voice: Audience = read(voice)?;
+    write(&hints::hint_due(&read::<Story>(story)?, voice))
+}
+
+/// `notes` are the `hints` of the reply that is written again.
+#[wasm_bindgen(js_name = hintAgain)]
+pub fn hint_again(story: &str, notes: &str) -> Answer {
+    let notes: Vec<HintNote> = read(notes)?;
+    write(&hints::hint_again(&read::<Story>(story)?, &notes))
+}
+
+/// Pairs of the id of a wish and how it stands.
+#[wasm_bindgen(js_name = whereWishesStand)]
+pub fn where_wishes_stand(persona: &str, roleplay: &str, branch: &str) -> Answer {
+    let persona: Piece = read(persona)?;
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&hints::where_wishes_stand(&persona, &roleplay, &branch))
+}
+
 #[wasm_bindgen(js_name = readTheWatched)]
 pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
     let answers: Vec<Option<Vec<f32>>> = read(answers)?;
     write(&inn_engine::read_the_watched(&read(watched)?, &answers))
+}
+
+/// Null if there is nothing to ask about the hints of a secret wish now.
+#[wasm_bindgen(js_name = askAboutHints)]
+pub fn ask_about_hints(story: &str, is_due: bool) -> Answer {
+    write(&inn_engine::ask_about_hints(&read::<Story>(story)?, is_due))
+}
+
+#[wasm_bindgen(js_name = readAboutHints)]
+pub fn read_about_hints(asked: &str, answers: &str) -> Answer {
+    let answers: Vec<Option<Vec<f32>>> = read(answers)?;
+    write(&inn_engine::read_about_hints(&read(asked)?, &answers))
 }
 
 /// Advice on how long each text of a piece should be.
@@ -428,7 +464,7 @@ mod tests {
     fn a_minimal_scene_from_the_page_is_enough() {
         let id = "00000000-0000-0000-0000-000000000001";
         let scene = format!(
-            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
+            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"limits":[],"chat_seed":1,"turn_seed":2,
                 "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
                 "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
                     {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#

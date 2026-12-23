@@ -18,6 +18,7 @@ use super::near::{Now, OLDER, that_fit};
 use super::own::ShortHere;
 use super::shorter::in_short;
 use super::together::open_messages;
+use super::wishes::limits_in;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
@@ -53,7 +54,8 @@ pub struct Story {
     pub roleplay: SavedRoleplay,
     /// The messages of the current branch, the oldest first, hidden ones too.
     pub branch: Vec<SavedMessage>,
-    /// The cast, and whom the user plays, whichever kind of record they are.
+    /// The cast, and all of the user's personas in the story, whichever kind of record
+    /// they are. What a missing one does not want is not told to the AI.
     pub characters: Vec<Piece>,
     /// The lorebooks of the roleplay and those of the characters.
     #[serde(default)]
@@ -190,6 +192,11 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         memories: Vec::new(),
         ledger: (saved.ledger.runs != LedgerRuns::Off).then(Vec::new),
         passages: Vec::new(),
+        // They would tell a player about the host.
+        limits: match asked_by {
+            Some(_) => Vec::new(),
+            None => limits_in(story),
+        },
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
         note: saved.note.as_ref().map(|note| DepthNote {
@@ -209,6 +216,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         rewrite: None,
         nudge: None,
         own_nudge: None,
+        hint: None,
         left: None,
         draft: None,
     };
@@ -513,6 +521,72 @@ pub(super) struct Telling<'a> {
     older: Vec<&'a str>,
     /// Another person has asked, and everybody reads the answer.
     for_a_player: bool,
+}
+
+fn is_place(piece: &Piece) -> bool {
+    piece.kind == KindRef::BuiltIn(BuiltInKind::Place)
+}
+
+/// All places of a scene and the links between them, looked up once. A story can hold a
+/// thousand places with two hundred links each.
+struct Places<'a> {
+    /// The name of each. None if this voice must not be told of it, or it is switched
+    /// off.
+    all: Vec<(&'a Piece, Option<String>)>,
+    by_id: HashMap<Uuid, usize>,
+    /// Which places link to one, in the order of the books.
+    back: HashMap<Uuid, Vec<usize>>,
+    #[cfg(test)]
+    looks: std::cell::Cell<usize>,
+}
+
+impl<'a> Places<'a> {
+    fn new(telling: &Telling, books: &[(&'a StoryBook, Option<Uuid>)]) -> Self {
+        let pieces = books.iter().flat_map(|(from, owner)| {
+            let pieces = from.pieces.iter();
+            pieces.map(|piece| (piece, *owner))
+        });
+        let name = |place: &Piece, owner| {
+            let is_told = telling.usage(place).enabled && telling.knows_of(place, owner);
+            let secret = if place.spoiler { SECRET_SO_FAR } else { "" };
+            is_told.then(|| format!("{}{secret}", one_line(called(place))))
+        };
+        let mut by_id = HashMap::new();
+        let mut back: HashMap<Uuid, Vec<usize>> = HashMap::new();
+        let mut all = Vec::new();
+        for (piece, owner) in pieces {
+            let at = all.len();
+            // Of two with one id, the first counts, whatever it is.
+            by_id.entry(piece.id).or_insert(at);
+            all.push((piece, is_place(piece).then(|| name(piece, owner)).flatten()));
+            if all[at].1.is_some() {
+                for link in &piece.links {
+                    back.entry(*link).or_default().push(at);
+                }
+            }
+        }
+        Self {
+            all,
+            by_id,
+            back,
+            #[cfg(test)]
+            looks: Default::default(),
+        }
+    }
+
+    /// The names of those that a place links to, then of those that link to it. One can
+    /// come more than once.
+    fn around(&self, place: &Piece) -> impl Iterator<Item = &str> {
+        let id = place.id;
+        let from_here = place.links.iter().filter_map(|id| self.by_id.get(id));
+        let to_here = self.back.get(&id).into_iter().flatten();
+        from_here.chain(to_here).filter_map(move |at| {
+            #[cfg(test)]
+            self.looks.set(self.looks.get() + 1);
+            let (other, name) = &self.all[*at];
+            name.as_deref().filter(|_| other.id != id)
+        })
+    }
 }
 
 /// A message that everybody who is there has heard.
@@ -954,9 +1028,11 @@ impl<'a> Telling<'a> {
         if self.for_a_player {
             return lore;
         }
-        for (from, owner) in self.books_here() {
+        let books = self.books_here();
+        let places = Places::new(self, &books);
+        for (from, owner) in books {
             for piece in &from.pieces {
-                lore.extend(self.lore_piece(piece, &from.book, owner, states));
+                lore.extend(self.lore_piece(piece, &from.book, owner, states, &places));
             }
         }
         if self.story.roleplay.lore_fits {
@@ -1096,34 +1172,15 @@ impl<'a> Telling<'a> {
 
     /// Where one can go from a place, told while the scene is there, so that nobody
     /// invents a cellar beside the one that there is.
-    fn spot(&self, piece: &Piece, book_of: Option<Uuid>) -> Option<Spot> {
-        let is_place = |piece: &Piece| piece.kind == KindRef::BuiltIn(BuiltInKind::Place);
+    fn spot(&self, piece: &Piece, book_of: Option<Uuid>, places: &Places) -> Option<Spot> {
         if !is_place(piece) {
             return None;
         }
-        let books = self.books_here();
-        let all = books.iter().flat_map(|(from, owner)| {
-            let pieces = from.pieces.iter();
-            pieces.map(|piece| (piece, *owner))
-        });
-        let all: Vec<(&Piece, Option<Uuid>)> = all.collect();
-        let is_on = |other: &Piece| {
-            let own = self.adjusted(other).and_then(|a| a.usage.as_ref());
-            own.unwrap_or(&other.usage).enabled
-        };
-        let from_here = piece.links.iter();
-        let from_here = from_here.filter_map(|id| all.iter().find(|(other, _)| other.id == *id));
-        let to_here = all
-            .iter()
-            .filter(|(other, _)| other.links.contains(&piece.id));
-        let mut names: Vec<String> = Vec::new();
-        for (other, owner) in from_here.chain(to_here) {
-            let is_way = other.id != piece.id && is_place(other) && is_on(other);
-            if !is_way || !self.knows_of(other, *owner) {
-                continue;
+        let mut names: Vec<&str> = Vec::new();
+        for name in places.around(piece) {
+            if names.len() == MOST_WAYS {
+                break;
             }
-            let secret = if other.spoiler { SECRET_SO_FAR } else { "" };
-            let name = format!("{}{secret}", one_line(called(other)));
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -1132,8 +1189,7 @@ impl<'a> Telling<'a> {
             true => one_line(called(piece)),
             false => "here".to_owned(),
         };
-        let line = |names: &[String]| format!("From {from} one can go to: {}.", names.join(", "));
-        names.truncate(MOST_WAYS);
+        let line = |names: &[&str]| format!("From {from} one can go to: {}.", names.join(", "));
         while !names.is_empty() && estimate_tokens(&line(&names)) > WAYS_TOKENS {
             names.pop();
         }
@@ -1152,6 +1208,7 @@ impl<'a> Telling<'a> {
         book: &Book,
         owner: Option<Uuid>,
         states: &HashMap<Uuid, EventState>,
+        places: &Places,
     ) -> Option<LorePiece> {
         let (mut usage, now) = self.use_of(piece, states).ok()?;
         usage.words = words_of(piece, &usage);
@@ -1221,7 +1278,7 @@ impl<'a> Telling<'a> {
             importance: self.importance(piece),
             links: piece.links.clone(),
             char,
-            spot: self.spot(piece, owner),
+            spot: self.spot(piece, owner, places),
             now,
             fits: None,
         })

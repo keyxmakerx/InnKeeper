@@ -196,6 +196,9 @@ test("something new goes again if nothing was written in it, and only then", asy
   const played = { id: persona.id, collection: "persona" as const, parent: null, content: persona };
   for (const record of [newThing("character"), newThing("lorebook"), played]) {
     await data.save(record);
+    // Not on the way to another page of theirs.
+    await (await openPage(data, record.id)).leave(true);
+    expect(await data.get(record.id)).toBeDefined();
     await (await openPage(data, record.id)).leave();
     expect(await stored(data, record.id), record.collection).toBeUndefined();
 

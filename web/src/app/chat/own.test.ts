@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
-import { printOf, printOfText } from "../../engine/own";
+import { printOf, printOfText, saveOwn } from "../../engine/own";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
+import { Things } from "../assistant/things";
 import { gather } from "../share/gather";
 import { find, storiesIn } from "../library/publish";
 import { sceneOf } from "./scene";
 import { searchAll } from "../search/look";
+import { changedHere } from "./sources";
 import { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
@@ -68,6 +70,33 @@ test("a change in one story leaves the original and the other stories alone", as
 
   await story.undoOwn(own!.change);
   expect(story.pieces.get(id)?.name).toBe("Marta Quill");
+});
+
+test("a persona changed in a story keeps its limits and its wishes", async () => {
+  const { story, store, data } = await playInn();
+  const id = story.saved!.playing;
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  const hints = [{ id: crypto.randomUUID(), text: "A lantern is lit." }];
+  const wish = { id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints };
+  const change = (more: Partial<Piece>) =>
+    data.save({
+      id,
+      collection: "persona",
+      parent: null,
+      content: { ...original(store.items, id)!, ...more },
+    });
+  await story.changeHere(id, (now) => ({ ...now, name: "Captain Sam" }));
+  await change({ limits, wishes: [wish] });
+  await vi.waitFor(() => expect(story.persona).toMatchObject({ limits, wishes: [wish] }));
+  expect(story.persona!.name).toBe("Captain Sam");
+  // The original has not changed as far as the story's own version goes.
+  expect(printOf(original(store.items, id)!)).toBe(story.own[0]!.original);
+
+  await story.changeHere(id, (now) => ({ ...now, name: "Old Sam" }));
+  expect(story.persona).toMatchObject({ name: "Old Sam", limits, wishes: [wish] });
+  expect(story.own.map(({ now }) => now)).toMatchObject([{ piece: { limits: [], wishes: [] } }]);
+  await change({ limits: [], wishes: [] });
+  await vi.waitFor(() => expect(story.persona).toMatchObject({ limits: [], wishes: [] }));
 });
 
 test("lore that an AI changed holds from its message on, and goes with it", async () => {
@@ -135,6 +164,15 @@ test("two who turn out to be the same are one from then on", async () => {
   expect(story.nameOf(who.Pim)).toBe("Marta Quill");
 });
 
+test("no version is ever saved with a secret wish", async () => {
+  const { story, who } = await playInn();
+  const hints = [{ id: crypto.randomUUID(), text: "The lamps are low." }];
+  const wish = { id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints };
+  const piece = { ...story.pieces.get(who.Marta.character)!, picture: null, wishes: [wish] };
+  const own = version(story, { piece }, piece.id, "character");
+  expect(saveOwn({ ...own, by: "person", did: null, because: [] }).now).toMatchObject({ piece: { wishes: [] } });
+});
+
 /** Puts a version of the story there as one that does not open on this device. */
 function shut({ story, store }: Awaited<ReturnType<typeof playInn>>, last?: Partial<OwnPiece>) {
   const item = store.items.get(story.own[0]!.id)!;
@@ -159,6 +197,17 @@ test.each([
   expect(again.pieces.has(id)).toBe(false);
 });
 
+test("it says so if a version of one's own persona, with their limits, cannot be read", async () => {
+  const inn = await playInn();
+  const id = inn.story.saved!.playing;
+  await inn.story.changeHere(id, (now) => ({ ...now, name: "Captain Sam" }));
+  shut(inn, {});
+  const again = new Story(inn.data, inn.story.id);
+  await again.open();
+  expect(again.damaged).toEqual(["Captain Sam"]);
+  expect(again.limitsUnknown).toBe(true);
+});
+
 test("no AI is asked while nobody knows what a version changes, until the person says so", async () => {
   const inn = await playInn(["Come in.\n[Next: Sam]"]);
   const { story, playing, store, data, who } = inn;
@@ -180,6 +229,124 @@ test("no AI is asked while nobody knows what a version changes, until the person
   story.goOnWithout();
   playing.retry();
   await vi.waitFor(() => expect(inn.asked.length).toBeGreaterThan(0));
+});
+
+/** An AI changed Marta at the newest message, and then the person hid her sections. */
+async function hidden(answers: string[] = []) {
+  const inn = await playInn(["Come in.", ...answers]);
+  const { story, playing, who } = inn;
+  playing.draft = "Good evening.";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(playing.ended).toBeTruthy());
+  const { character: id } = who.Marta;
+  const marta = story.pieces.get(id)!;
+  const now = { piece: { ...marta, picture: null, name: "Marta the Bold", drafted_from_private: true } };
+  await story.writeOwn([version(story, now, id, "character")]);
+  const hide = (piece: Piece): Piece => ({
+    ...piece,
+    sections: piece.sections.map((one) => ({ ...one, reader: "nobody" })),
+  });
+  await story.changeHere(id, hide);
+  const readers = () => new Set(story.pieces.get(id)!.sections.map(({ reader }) => reader));
+  expect(readers()).toEqual(new Set(["nobody"]));
+  return { ...inn, id, marta, readers };
+}
+
+test("what the person hid stays hidden when they go back, and when the message is deleted", async () => {
+  const { story, playing, store, data, id, marta, readers } = await hidden();
+  // As if she were somebody whom the user plays, who has wishes.
+  const hints = [{ id: crypto.randomUUID(), text: "The lamps are low." }];
+  const wishes = [{ id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints }];
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  const item = store.items.get(id)!;
+  if (item.state !== "open") throw new Error("not open");
+  await store.saveAll([{ ...item, content: { ...(item.content as Piece), limits, wishes } }]);
+  await vi.waitFor(() => expect(story.pieces.get(id)).toMatchObject({ limits, wishes }));
+  const { newest } = story.saved!;
+  const last = story.branch.at(-1)!;
+  await story.rewind(last.after);
+  expect(story.pieces.get(id)!.name).toBe(marta.name);
+  expect(readers()).toEqual(new Set(["nobody"]));
+  await story.goTo(newest!);
+  expect(await story.delete(last)).toBe(true);
+  expect(readers()).toEqual(new Set(["nobody"]));
+
+  // The other way that the story went is deleted for good, and the message with it.
+  await story.rewind(story.branch.at(-2)!.after);
+  playing.draft = "Is there soup?";
+  await playing.send(undefined);
+  const soup = () => story.branch.find(({ text }) => text === "Is there soup?");
+  await vi.waitFor(() => expect(soup()).toBeDefined());
+  playing.stop();
+  expect(await story.delete(soup()!)).toBe(true);
+  expect(store.items.has(last.id)).toBe(false);
+  expect(story.whole).toBe(true);
+  expect(readers()).toEqual(new Set(["nobody"]));
+  // The limit is left, without a word of the version.
+  const left = [...store.items.values()].filter(({ collection }) => collection === "own");
+  expect(left).toHaveLength(1);
+  expect(JSON.stringify(left)).not.toMatch(/the Bold|night walk|lamps are low|spiders/);
+  expect(story.pieces.get(id)).toMatchObject({ limits, wishes });
+  expect(JSON.stringify(left)).not.toContain(marta.sections.find(({ text }) => text)!.text);
+  expect(story.unsure).toBe(false);
+  // The same for whatever leaves the story.
+  const { cast } = await gather(data, "story", story.id);
+  const given = cast.find(({ piece }) => piece.id === id)!.piece;
+  expect(given.sections.every(({ reader }) => reader === "nobody")).toBe(true);
+});
+
+test.each(["is missing", "does not open"])("no AI is asked while a message that a change rests on %s", async (how) => {
+  const inn = await hidden(["Sit down."]);
+  const { story, playing, store, data } = inn;
+  const gone = story.branch.at(-1)!;
+  // The newest is another one, so that the gap is in the middle.
+  playing.draft = "Is there soup?";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(story.branch.length).toBeGreaterThan(3));
+  await vi.waitFor(() => expect(playing.ended).toBeTruthy());
+  expect(story.unsure).toBe(false);
+  const item = store.items.get(gone.id)!;
+  if (item.state !== "open") throw new Error("not open");
+  const { content, ...rest } = item;
+  if (how === "is missing") store.items.delete(gone.id);
+  else store.items.set(gone.id, { ...rest, state: "damaged", last: content });
+  store.tell([item]);
+  await vi.waitFor(() => expect(story.unsure).toBe(true));
+  expect(story.arriving).toBe(false);
+  const { length } = inn.asked;
+  playing.draft = "Hello?";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(playing.failure?.problem).toBe("unsure"));
+  expect(inn.asked).toHaveLength(length);
+  expect(await storiesIn(data)).toEqual([]);
+  expect((await changedHere(data, story.saved!))!.unknown).toHaveLength(2);
+  expect(await new Things(data, () => undefined).messagesOf(story.saved!)).toEqual([]);
+  // It clears by itself when the message is there again.
+  store.items.set(item.id, item);
+  store.tell([item]);
+  await vi.waitFor(() => expect(story.unsure).toBe(false));
+});
+
+test("while the rest of a story is being fetched there is nothing to decide", async () => {
+  const { story, store, data } = await hidden();
+  const item = store.items.get(story.branch.at(-1)!.after!)!;
+  const newest = store.items.get(story.branch.at(-1)!.id)!;
+  let answer = (_: null) => {};
+  store.fetchPage = () => new Promise<null>((done) => (answer = done));
+  for (const one of [item, newest]) store.items.delete(one.id);
+  const fresh = new Story(data, story.id);
+  await fresh.open();
+  expect([fresh.unsure, fresh.arriving]).toEqual([true, true]);
+  // One arrives, and the other never does.
+  store.items.set(item.id, item);
+  store.tell([item]);
+  await vi.waitFor(() => expect(fresh.find(item.id)).toBeDefined());
+  expect([fresh.unsure, fresh.arriving]).toEqual([true, true]);
+  answer(null);
+  await vi.waitFor(() => expect(fresh.arriving).toBe(false));
+  expect(fresh.unsure).toBe(true);
+  expect(fresh.goOnWithout()).toHaveLength(2);
+  expect(fresh.unsure).toBe(false);
 });
 
 test("search finds and shows somebody by the name they have in this story", async () => {

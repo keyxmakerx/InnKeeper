@@ -38,7 +38,7 @@
     ],
     things: [
       thing("t1", "tall_plant", 1050, 1400), thing("t2", "tall_plant", 1500, 1500, "round"), thing("t3", "low_plant", 1300, 1600), thing("t4", "light", 2100, 1900), thing("t5", "dwelling", 1550, 2250, "", "#4a6fa5"),
-      thing("t6", "rock", 2150, 2390), thing("t7", "vehicle", 2300, 2300, "boat"), thing("t8", "seat", 2650, 1850), thing("t9", "way_out", 700, 2000), thing("t10", { own: "gate" }, 2300, 1500), thing("t11", { own: "flag" }, 3050, 1330),
+      thing("t6", "rock", 2150, 2390), thing("t7", "vehicle", 2300, 2300, "boat"), thing("t8", "seat", 2650, 1850), thing("t9", "way_out", 700, 2000), thing("t10", { own: "gate" }, 2300, 1500), thing("t11", { own: "flag" }, 3050, 1330), thing("t12", { own: "banner" }, 1300, 2700, "", "", 150),
     ],
     sown: [{ id: "s", mix: [{ thing: "tall_plant", form: "", colour: "" }, { thing: "low_plant", form: "", colour: "" }], laid: Array.from({ length: 26 }, (_, i): [number, number, number, number, number] => [980 + (i % 7) * 110 + (i % 3) * 20, 2850 + Math.floor(i / 7) * 95, i % 4 ? 0 : 1, 60 + (i % 5) * 8, i * 40]), floor: zero }],
     markers: [{ id: "m1", sign: "danger", colour: "", note: "Don’t go at night", at: [3000, 1200], floor: zero }, { id: "m2", sign: "an unknown one", colour: "#3a7d5a", note: "", at: [1500, 2700], floor: zero }],
@@ -64,7 +64,9 @@
       { solid: "roof", at: [0, 108, 0], size: [140, 34, 40], turn: [0, 0, 0], colour: "#7d4fa0", main: true }, { solid: "block", at: [-30, 6, 0], size: [8, 80, 6], turn: [0, 0, -38], colour: "trunk", main: false },
     ] } },
     { id: "flag", name: "Flag", made: { outline: { points: [[1000, 3000], [1000, 500], [2600, 1100], [1200, 1700], [1200, 3000]], colour: "#c94f4f", upright: true, thick: 6 } } },
+    { id: "banner", name: "Our banner", made: { picture: "arms" } },
   ];
+  const arms = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><path d="M4 0h72v96L40 118 4 96z" fill="#34557a"/><path d="M40 22l24 34-24 34-24-34z" fill="#e0b04f"/></svg>')}`;
   const ground = $derived(inn ? house : town);
   const places = $derived([
     { id: "piece:inn", name: inn ? "Common room" : "The Lantern", been: "Day 3", building: "house" as const, ...(inn ? {} : { map: { inside: 1 } }) }, { id: "piece:harbour", name: inn ? "Kitchen" : "The harbour", icon: "water" as const, been: "Day 1" },
@@ -79,7 +81,7 @@
 </script>
 
 <div class="all">
-  <GroundMap {ground} {places} {people} {own} {look} rich {editing} brush={painting ? brush : undefined} bind:picked
+  <GroundMap {ground} {places} {people} {own} pictures={{ arms }} {look} rich {editing} brush={painting ? brush : undefined} bind:picked
     onmove={(item, to) => (told = `moved ${JSON.stringify(item)} to ${to}`)} onsize={(id, wide, high) => (told = `size of ${id}: ${wide} ${high}`)} onpaint={(points, width) => (told = `${points.length} points, ${width} wide`)}>
     {#snippet beside()}<b>{JSON.stringify(picked)}</b>{/snippet}
   </GroundMap>

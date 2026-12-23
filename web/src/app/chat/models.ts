@@ -32,19 +32,42 @@ export function modelFor(
   return model ? { model, passedOver: choice.passed_over } : undefined;
 }
 
-/** What does the work that is nobody's voice. */
+/** What the user said for the work that is nobody's voice, first for this story. `usual` is
+ * their choice for all stories. Null: the story's own model does it. */
+export const wantedInBackground = (roleplay: SavedRoleplay, usual: ModelRef | null | undefined) =>
+  roleplay.background_model ?? usual ?? null;
+
+/**
+ * What does the work that is nobody's voice. Undefined if there is nothing, or if the
+ * one that was picked is gone: its work never goes to another by itself.
+ */
 export function backgroundModel(
   roleplay: SavedRoleplay,
   models: readonly Choice[],
   fallback: ModelRef | null,
+  usual?: ModelRef | null,
 ): Choice | undefined {
-  const wanted = [roleplay.background_model, roleplay.voice.model, fallback];
+  const own = wantedInBackground(roleplay, usual);
+  const wanted = own ? [own] : [roleplay.voice.model, fallback];
   for (const ref of wanted) {
     const model = ref && models.find((one) => sameModel(one.ref, ref));
     if (model) return model;
   }
   return undefined;
 }
+
+/** Why the one that was picked for that cannot work. */
+export const NOT_THERE = "The AI that you picked for it is not there.";
+
+/** A model that cannot work until somebody does something about it, and why. */
+export interface Stuck {
+  ref: ModelRef;
+  why: string;
+}
+
+/** Why it waits, unless another model has been picked since. */
+export const stillStuck = (stuck: Stuck | undefined, now: ModelRef | null | undefined) =>
+  stuck && now && sameModel(stuck.ref, now) ? stuck.why : undefined;
 
 /** Whether the user has allowed this model's service to read the roleplay. */
 export const mayRead = (roleplay: SavedRoleplay, model: ModelRef) =>

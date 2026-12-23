@@ -300,6 +300,8 @@ fn read_entry(
         spoiler: false,
         voice: None,
         plan: None,
+        limits: Vec::new(),
+        wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
     };
