@@ -137,8 +137,11 @@ function decodeMessage(bytes: Bytes): object | null | undefined {
   const content = parse(bytes) as object | null;
   // Its author keeps it from the others.
   if (content === null) return null;
-  const said = readMessage(bytes);
-  return said === undefined ? undefined : { ...content, ...(JSON.parse(said) as object) };
+  const read = readMessage(bytes);
+  if (read === undefined) return undefined;
+  // Nothing is added that is not in it.
+  const said = Object.entries(JSON.parse(read) as object).filter(([part]) => Object.hasOwn(content, part));
+  return { ...content, ...Object.fromEntries(said) };
 }
 
 /**

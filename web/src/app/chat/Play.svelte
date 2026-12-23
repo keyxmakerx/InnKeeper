@@ -33,6 +33,7 @@
   import { NAME } from "../assistant/name";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
+  import SearchStory from "../search/SearchStory.svelte";
   import type { Asks } from "../together/gate";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
@@ -41,6 +42,7 @@
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
   import MemoryScreen from "../memory/MemoryScreen.svelte";
+  import { isCovered } from "./groups";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
   import MessageTools from "./MessageTools.svelte";
@@ -138,6 +140,9 @@
   let casting = $state(false);
   let looking = $state(false);
   let remembering = $state(false);
+  let searching = $state(false);
+  /** What `StoryLog` goes to, once for each time it is set. */
+  let spot = $state.raw<{ key: string }>();
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
   /** The message whose picture is shown or made. */
@@ -155,6 +160,7 @@
       casting ||
       looking ||
       remembering ||
+      searching ||
       nudging ||
       aloud.open ||
       picturing !== undefined ||
@@ -164,7 +170,7 @@
   $effect(() => {
     if (story.state !== "open" || playing.writing) return;
     const last = story.branch.at(-1);
-    untrack(() => aloud.came(last));
+    untrack(() => aloud.came(last, saved ? isCovered(saved) : () => false));
   });
   let toldOverflow = $state(false);
 
@@ -335,6 +341,15 @@
     const src = picture && pictures.show(picture.picture);
     if (!src) return undefined;
     return { src, alt: picture.description || "no description", onopen: () => (pictured = id) };
+  }
+
+  /** Goes to a message of the branch. On stage, unless it is not part of what is played. */
+  function show({ id, hidden, out_of_character }: SavedMessage) {
+    active = id;
+    // At the newest it stays there while the story goes on.
+    where = id === beats.at(-1)?.id ? undefined : id;
+    reading ||= hidden || out_of_character !== null;
+    spot = reading ? { key: id } : undefined;
   }
 
   function send() {
@@ -574,10 +589,13 @@
       oncall={call}
       onmodel={(id) => (choosing = voiceOf(id))}
       onbring={() => (bringing = true)}
-      onscene={() => (reading = false)}
+      onscene={() => {
+        reading = false;
+        spot = undefined;
+      }}
       {write}
     >
-      <StoryLog items={lines} key={(line) => line.id}>
+      <StoryLog items={lines} key={(line) => line.id} at={spot}>
         {#snippet top()}
           {#if !story.whole}<StoryNote text="Something before this has not arrived or cannot be read." />{/if}
         {/snippet}
@@ -701,6 +719,15 @@
 <DeleteMessage {playing} bind:message={deleting} />
 <Dialog title="Turns and settings" side bind:open={settings}>
   {#if saved}
+    <div>
+      <Button
+        icon="search"
+        onclick={() => {
+          settings = false;
+          searching = true;
+        }}>Search this story</Button
+      >
+    </div>
     <StorySettings
       {playing}
       {saved}
@@ -736,6 +763,15 @@
     </div>
   {/if}
 </Dialog>
+<SearchStory
+  {data}
+  {story}
+  bind:open={searching}
+  onshow={show}
+  onflip={(message, at) => playing.flip(message, at)}
+  covered={saved && isCovered(saved)}
+  shared={others !== undefined}
+/>
 <Dialog title="What will be sent" wide bind:open={looking}>
   {#if looking}<NextRequest {playing} voices={voices()} />{/if}
 </Dialog>

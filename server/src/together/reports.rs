@@ -40,6 +40,7 @@ struct Kept {
     text: Private<String>,
     name: Option<Private<String>>,
     written_by: Option<TogetherAuthor>,
+    going_to: Option<Private<String>>,
     unreadable: bool,
     names_another: bool,
 }
@@ -48,6 +49,7 @@ impl Kept {
     fn new(content: &[u8], message: Option<MessageText>, names_another: bool) -> Self {
         match message {
             Some(message) => Self {
+                going_to: message.going_to().cloned(),
                 text: message.text,
                 name: message.name,
                 written_by: message.written_by,
@@ -59,6 +61,7 @@ impl Kept {
                 text: String::from_utf8_lossy(content).into_owned().into(),
                 name: None,
                 written_by: None,
+                going_to: None,
                 unreadable: true,
                 names_another,
             },
@@ -280,6 +283,7 @@ pub async fn read(state: &AppState, report: Uuid) -> Result<Vec<ReportedContent>
             text: kept.text,
             name: kept.name,
             written_by: kept.written_by,
+            going_to: kept.going_to,
             unreadable: kept.unreadable,
             names_another: kept.names_another,
         })

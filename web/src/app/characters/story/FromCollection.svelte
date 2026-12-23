@@ -135,10 +135,11 @@
     min-height: 56px;
     padding: 6px 4px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     cursor: pointer;
   }
   label:hover {
-    background: var(--soft);
+    background: linear-gradient(90deg, #0000, var(--soft) 12% 88%, #0000);
   }
   input {
     flex: none;

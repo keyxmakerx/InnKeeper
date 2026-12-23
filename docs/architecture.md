@@ -288,6 +288,19 @@ inside the ciphertext. Lists therefore load and decrypt in the browser.
 Messages form a tree: each carries its parent message inside the ciphertext, so
 regenerating, swiping between replies, editing and branching share one model.
 
+### Searching stories
+
+Search runs in the browser over what it has unlocked (`web/src/app/search`). There
+is no index, and the server learns nothing of it. What was typed is kept nowhere:
+not in an address, a log or the browser's storage. While somebody searches, up to
+15 million signs of unlocked text stay in memory, so that one more word is quick.
+
+A message that is covered for this person gives away only that there is something,
+and never its words, its speaker or its time. The search over all stories does not
+even say that. In a story with several people whoever hosts it is asked before what
+they found takes everybody to another branch, and the others search only the branch
+that they see.
+
 ## 7. AI connections
 
 | Whose service | Path | Who sees the text |

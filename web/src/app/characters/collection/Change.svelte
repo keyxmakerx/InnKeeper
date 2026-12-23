@@ -425,10 +425,9 @@
   }
   /* As one that is unfolded in a list. */
   .sheet {
-    border-top: 4px solid var(--voice);
-    border-radius: var(--r);
-    background: var(--panel);
-    box-shadow: 0 2px 14px #0003;
+    border-radius: var(--r-big);
+    background: linear-gradient(color-mix(in srgb, var(--voice) 17%, var(--panel)), var(--panel) 170px);
+    box-shadow: var(--low);
   }
   @media (max-width: 640px) {
     .sheet {
@@ -459,6 +458,7 @@
     gap: 10px;
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     overflow-wrap: anywhere;
   }
 </style>

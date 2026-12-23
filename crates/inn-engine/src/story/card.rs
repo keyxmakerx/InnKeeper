@@ -384,7 +384,7 @@ fn to_u32(number: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use inn_protocol::{Accent, Plan, Stamp};
+    use inn_protocol::{Accent, Plan, Shows, Stamp};
 
     use super::super::testing::{counter, id, piece, section};
     use super::*;
@@ -661,6 +661,25 @@ mod tests {
         assert_eq!((piece.age, piece.accent), (Some(34), Some(Accent::Teal)));
         assert!(!piece.usage.when_it_fits);
         assert_eq!(piece.voice.unwrap().wordiness, Wordiness::Talkative);
+    }
+
+    #[test]
+    fn how_strongly_a_trait_shows_comes_back_until_another_program_changes_it() {
+        let mut before = made_here();
+        for (at, shows) in [(0, Shows::Strong), (2, Shows::Hint)] {
+            before.piece.sections[at].shows = Some(shows);
+        }
+        let shows = |card: &Card| {
+            let sections = import(card).piece.sections;
+            sections.iter().map(|one| one.shows).collect::<Vec<_>>()
+        };
+        let card = export(&before).card;
+        let mut back = shows(&read(&card.to_json()));
+        back.sort_by_key(|one| one.map(|shows| shows as u8));
+        assert_eq!(back, [None, Some(Shows::Hint), Some(Shows::Strong)]);
+        let mut changed = card;
+        changed.description = "Short, these days.".into();
+        assert_eq!(shows(&changed), [None, None]);
     }
 
     #[test]

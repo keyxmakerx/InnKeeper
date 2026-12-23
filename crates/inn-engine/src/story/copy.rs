@@ -180,6 +180,7 @@ impl Copier<'_> {
                 text,
                 reader,
                 place,
+                shows,
             } = section;
             Section {
                 id: (self.new_id)(),
@@ -192,6 +193,7 @@ impl Copier<'_> {
                 },
                 locked: false,
                 place: *place,
+                shows: *shows,
             }
         };
         sections.iter().map(&mut private).collect()

@@ -10,6 +10,10 @@ export type ReportedContent = { id: string, text: string,
  */
 name: string | null, written_by: TogetherAuthor | null, 
 /**
+ * The place that a player typed in to go to. Others read it.
+ */
+going_to: string | null, 
+/**
  * No browser of ours shows a message like this. `text` is then all that stood
  * in it, as it was sent.
  */

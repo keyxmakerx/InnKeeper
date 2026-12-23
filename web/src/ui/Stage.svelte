@@ -82,7 +82,7 @@
     <StoryTop {title} {back} {stamp} {menu} />
     <ul aria-label="In the scene">
       {#each shown as who (who.id)}
-        <li class={["framed", voiceClass(who.accent ?? "gray"), { called: who.id === called,  lit: who.id === lit, soon: who.id === soon }]}>
+        <li class={["framed", voiceClass(who.accent ?? "gray"), { called: who.id === called, lit: who.id === lit, soon: who.id === soon }]}>
           <button
             type="button"
             data-turn={order ? order.indexOf(who.id) + 1 || undefined : undefined}

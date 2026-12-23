@@ -106,7 +106,7 @@
     gap: 6px;
     padding: 4px;
     border: 1.5px solid var(--edge);
-    border-radius: 9px;
+    border-radius: var(--r);
     background: var(--panel);
   }
   .box:has(textarea:focus) {

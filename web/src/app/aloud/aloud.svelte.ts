@@ -173,13 +173,15 @@ export class Aloud {
   /** When the newest message was written that has been seen here. */
   private latest: number | undefined;
   /** Tells what is newest in the story. Whoever switched that on hears new replies by
-   * themselves. What was there before is only read on a tap. */
-  came(message: SavedMessage | undefined): void {
+   * themselves. What was there before is only read on a tap, and so is what their own
+   * character was not there for. */
+  came(message: SavedMessage | undefined, isCovered: (message: SavedMessage) => boolean): void {
     const { written = 0 } = message ?? {};
     const isNew = this.latest !== undefined && written > this.latest;
     this.latest = Math.max(this.latest ?? 0, written);
     if (!isNew || !message || isPerson(message.from)) return;
-    if (message.hidden || message.out_of_character || !this.voices.readsNew(this.tale.id)) return;
+    if (message.hidden || message.out_of_character || isCovered(message)) return;
+    if (!this.voices.readsNew(this.tale.id)) return;
     this.follow(lineOf(message));
   }
 
