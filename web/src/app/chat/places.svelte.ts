@@ -1,5 +1,4 @@
 import { storyMap } from "../../engine/map";
-import type { LedgerMap } from "../../engine/types/LedgerMap";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -77,7 +76,6 @@ export class StoryPlaces {
   private readonly story: Story;
   /** The newest one, for the next message. A long story takes a while to go through. */
   private known: { message: string | undefined; scene: Scene } | undefined;
-  private told: { from: readonly unknown[]; map: LedgerMap } | undefined;
 
   constructor(private readonly options: Options) {
     const { data, id, story, memory } = options;
@@ -93,25 +91,11 @@ export class StoryPlaces {
     this.map.close();
     this.going = undefined;
     this.news = [];
-    this.told = this.known = undefined;
+    this.known = undefined;
   }
 
   get on(): boolean {
     return this.story.saved?.map.on ?? false;
-  }
-
-  /** What the Ledger needs to tell an AI how far somebody is on their way. The
-   * same one as long as nothing of it has changed. */
-  get forLedger(): LedgerMap | null {
-    const { saved, books, id } = this.story;
-    if (!saved?.map.on) return null;
-    const { all } = this.map.maps;
-    const from = [all, books, JSON.stringify(saved.map)];
-    if (!this.told || from.some((one, at) => one !== this.told!.from[at])) {
-      const pieces = books.flatMap((one) => one.pieces);
-      this.told = { from, map: { story: id, settings: saved.map, maps: all, pieces } };
-    }
-    return this.told.map;
   }
 
   // Going somewhere

@@ -175,7 +175,6 @@ test("without a map nobody comes or goes", async () => {
   await say(inn, "Good evening.");
   await say(inn, "Let us go.");
   expect(inn.playing.places.news).toEqual([]);
-  expect(inn.playing.places.forLedger).toBeNull();
 });
 
 test("closing takes everything off the page", async () => {

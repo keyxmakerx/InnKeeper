@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
-import { FIRST_FLOOR, knowingOf, storyMap } from "../../engine/map";
+import { FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
@@ -11,6 +11,7 @@ import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
 import type { MapView } from "../../engine/types/MapView";
 import type { MapWhere } from "../../engine/types/MapWhere";
+import type { NamedPlace } from "../../engine/types/NamedPlace";
 import type { ShownPerson } from "../../engine/types/ShownPerson";
 import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
@@ -142,7 +143,7 @@ export class MapPage {
       hidden,
       people: peopleIn(story).map(({ id }) => ({ id, name: story.nameOf({ character: id }) })),
       pieces: this.pieces,
-      former_names: story.formerNames,
+      former_names: story.formerNames(),
       messages: [...story.told],
       ledger: roleplay.ledger,
       memories: memory.knownTo(roleplay.playing),
@@ -210,8 +211,12 @@ export class MapPage {
   }
 
   nameOf(place: MapPlace): string {
+    return this.called(place, this.places.get(place)?.name);
+  }
+  /** By the user's own name for it, or else the one that the engine gives. */
+  private called(place: MapPlace, given: string | undefined): string {
     const own = this.maps.atlas.called.find((one) => one.place === place)?.name;
-    const name = own ?? this.places.get(place)?.name;
+    const name = own ?? given;
     if (place.startsWith("piece:")) return name || "A place without a name";
     const small = place.slice("loose:".length);
     if (name && name !== small) return name;
@@ -220,9 +225,31 @@ export class MapPage {
     return first.toUpperCase() + rest.join("");
   }
 
-  /** The persona knows it, also while more than that shows. */
+  /** What the persona knows, also while more than that shows. The assistant gets no
+   * more, and no name from anywhere else. */
+  readonly knows = $derived.by((): Knowing & { names: NamedPlace[] } => {
+    const { known } = this;
+    if (!known) return { places: [], ways: [], names: [] };
+    const names = known.places.filter((one) => one.known !== "shown");
+    const ids = new Set(names.map(({ id }) => id));
+    const { places, ways } = knowingOf(known);
+    return {
+      places: places
+        .filter(({ place }) => ids.has(place))
+        .map((one) => (one.near && !ids.has(one.near) ? { ...one, near: null } : one)),
+      ways: ways.filter((way) => way.every((place) => ids.has(place))),
+      names: names.map(({ id, name }) => ({ place: id, name: this.called(id, name) })),
+    };
+  });
+  /** The others, also by what they are called. */
+  readonly unknown = $derived.by((): MapPlace[] => {
+    const known = new Set(this.knows.places.map(({ place }) => place));
+    const others = this.everything?.places.filter(({ id }) => !known.has(id)) ?? [];
+    const both = others.flatMap(({ id, name }) => [id, loose(this.called(id, name))]);
+    return both.filter((one) => !known.has(one));
+  });
   private isKnown(place: MapPlace): boolean {
-    return !!this.known?.places.some(({ id, known }) => id === place && known !== "shown");
+    return this.knows.places.some((one) => one.place === place);
   }
 
   pictureOf(place: MapPlace): string | null {

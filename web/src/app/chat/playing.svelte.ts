@@ -40,6 +40,7 @@ import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, eventsOf, rememberEnds } from "./happens";
+import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { StoryPlaces } from "./places.svelte";
@@ -211,6 +212,7 @@ export interface Ended {
 export class Playing {
   readonly story: Story;
   readonly ledger: StoryLedger;
+  private readonly maps: StoredMaps;
   readonly memory: StoryMemory;
   readonly director: StoryDirector;
   readonly places: StoryPlaces;
@@ -270,9 +272,10 @@ export class Playing {
     const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
+    this.maps = new StoredMaps(options.data, options.id);
     this.ledger = new StoryLedger({
       ...background,
-      map: () => this.places.forLedger,
+      maps: () => this.maps.all,
       onsetout: (headings) => this.places.setOut(headings),
     });
     this.memory = new StoryMemory({ ...background, data: options.data });
@@ -294,7 +297,7 @@ export class Playing {
   async open(): Promise<void> {
     await this.story.open();
     this.takeUp();
-    await Promise.all([this.memory.open(), this.places.open()]);
+    await Promise.all([this.memory.open(), this.maps.open(), this.places.open()]);
   }
 
   close(): void {
@@ -328,6 +331,7 @@ export class Playing {
     this.stretch = undefined;
     clearTimeout(this.later);
     this.ledger.close();
+    this.maps.close();
     this.memory.close();
     this.director.close();
     this.places.close();

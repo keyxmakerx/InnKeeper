@@ -247,6 +247,10 @@ pub struct StoryMap {
     /// back. Only on the first map too.
     #[serde(default)]
     pub thought_of: Vec<MapPlace>,
+    /// Those of them that an AI named and the user only kept. Its names can come out of
+    /// the story, so they are not published like the user's own.
+    #[serde(default)]
+    pub suggested: Vec<MapPlace>,
 }
 
 /// How far apart things are, which decides how long a walk takes.
@@ -1005,6 +1009,7 @@ impl StoryMap {
             brushes: Vec::new(),
             called: Vec::new(),
             thought_of: Vec::new(),
+            suggested: Vec::new(),
         }
     }
 
@@ -1197,6 +1202,7 @@ impl StoryMap {
             left_off: kept(&self.left_off, &known),
             called: kept(&self.called, |one| known(&one.place)),
             thought_of: kept(&self.thought_of, &known),
+            suggested: kept(&self.suggested, &known),
             ..Self::new(self.id, Private::default())
         }
     }
@@ -1330,6 +1336,15 @@ impl StoryMap {
                 return RANGE;
             }
         }
+        count(PART, self.suggested.len(), limits.within)?;
+        unique(PART, self.suggested.iter())?;
+        if !self
+            .suggested
+            .iter()
+            .all(|one| self.thought_of.contains(one))
+        {
+            return RANGE;
+        }
         fits(self)
     }
 }
@@ -1379,6 +1394,7 @@ mod tests {
             "within": [{ "place": "loose:hushed nook", "inside": INN }],
             "left_off": ["loose:hushed field"],
             "thought_of": ["loose:hushed field"],
+            "suggested": ["loose:hushed field"],
             "ways": [{ "from": INN, "to": CAVE, "bends": [[1, 2]], "gone": false }],
             "shapes": [
                 { "id": id(1), "ground": "water", "points": [[0, 0], [9, 9]], "line": true, "height": -4 },
@@ -1582,6 +1598,7 @@ mod tests {
             (json!({ "left_off": [CAVE, CAVE] }), twice),
             (json!({ "thought_of": ["loose:a", "loose:a"] }), twice),
             (json!({ "thought_of": [format!("piece:{}", id(1))] }), range),
+            (json!({ "suggested": ["loose:a"] }), range),
             (json!({ "within": [nook, nook] }), twice),
             (json!({ "ways": [way(INN, INN)] }), range),
             (json!({ "ways": [way(INN, CAVE), way(CAVE, INN)] }), twice),

@@ -11,6 +11,7 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
+import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
 import { partedRecords } from "./testing";
 
@@ -465,6 +466,15 @@ test("a place with another name in this story has only that one on its map", asy
   expect(placed()).toEqual(["Broken Pass", "The Lantern Inn"]);
   expect(page.here).toBe(place);
   expect(store.items.get(id)).toMatchObject({ content: { name: "Greywether Pass" } });
+  // A name that only waits for a yes is none yet.
+  const now = page.story.pieceHere(id)!;
+  const book = page.story.books.find(({ pieces }) => pieces.includes(now))!.book.id;
+  const ghost = { ...now, name: "Ghost Pass", picture: null, drafted_from_private: true };
+  const waits = version({ piece: ghost }, id, book);
+  const { id: message, revision } = page.story.branch.at(-1)!;
+  const why = { from: message, because: [{ message, revision }] };
+  await page.story.writeOwn([{ ...waits, ...why, by: "ai", did: "updated", state: "waits" }]);
+  expect(page.story.formerNames()).toEqual([{ id, name: "Greywether Pass" }]);
   // A new name from the map is for every story, and for this one.
   await page.rename(place, "High Pass");
   expect(placed()).toEqual(["High Pass", "The Lantern Inn"]);
@@ -507,4 +517,42 @@ test("who walked to one of two places that are the same stands at the other", as
   await page.story.undoOwn(same.change);
   expect(isAt()).toBe(pass);
   expect(named("Greywether Pass").at).toEqual([900, 800]);
+});
+
+test("the name of a hidden place does not say that it is the same as an open one", async () => {
+  const { page, mine, placeOf, placed } = await open("Fog.", { place: "Silver Mine" });
+  const pass = placeOf("Greywether Pass")!.slice("piece:".length);
+  expect(page.here).toBe(`piece:${mine.id}`);
+  const { book } = page.story.books.find(({ pieces }) => pieces.some(({ id }) => id === mine.id))!;
+  await page.story.writeOwn([version({ same_as: pass }, mine.id, book.id)]);
+  expect(page.story.formerNames()).toEqual([]);
+  expect(page.here).toBe("loose:silver mine");
+  expect(placed()).toEqual(["Greywether Pass", "Silver Mine", "The Lantern Inn"]);
+});
+
+test("what shows beyond the persona's knowledge never gets to the assistant", async () => {
+  const { records, story, other } = await partedRecords(false, 1);
+  const last = records.at(-3)!;
+  last.content = {
+    ...(last.content as object),
+    present: { known: [other] },
+    stamp: { stamp: { time: "Day 2", place: "Crypt" }, by_hand: false },
+  };
+  const { data, store } = pretendData();
+  await store.saveAll(records);
+  const page = new MapPage(data, story);
+  await page.open();
+  const drafting = new MapDrafting(page);
+  const told = drafting.tell();
+  expect(told).toContain("Greywether Pass");
+  await page.showEveryone(true);
+  const placed = () => page.ground.spots.map(({ place }) => page.nameOf(place));
+  expect(placed()).toContain("Crypt");
+  expect(drafting.tell()).toBe(told);
+  page.showHidden = true;
+  expect(drafting.tell()).toBe(told);
+  expect(told).not.toMatch(/crypt/i);
+  expect(told).not.toContain(page.story.nameOf({ character: other }));
+  expect(JSON.stringify(page.knows)).not.toMatch(/crypt/i);
+  expect(page.unknown).toContain("loose:crypt");
 });

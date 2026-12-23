@@ -21,6 +21,7 @@
 //!   memory such as "Mara left for the harbour". They set out when the two part.
 //!   Time is counted in messages of the story.
 
+use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -35,7 +36,7 @@ use uuid::Uuid;
 use crate::ledger::{Ledger, LedgerMessage, LedgerPerson, LedgerReader};
 use crate::lore::calls;
 use crate::random::Random;
-use crate::text::find_word;
+use crate::text::{Names, find_word};
 use crate::turns::name_words;
 use crate::work::Work;
 use crate::{Macros, private_debug, stamp};
@@ -45,6 +46,7 @@ mod paint;
 mod room;
 mod same;
 mod steps;
+mod wording;
 mod words;
 
 pub use ground::{
@@ -55,6 +57,8 @@ pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
 };
+pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
+
 use words::{bare, goes_to, main_part};
 
 /// How many messages somebody stays where they went: this many, and up to
@@ -347,9 +351,13 @@ struct Gazetteer<'a> {
     pieces: Vec<&'a Piece>,
     /// Their names, without articles.
     names: Vec<String>,
+    /// The same, to look for all at once.
+    called: Names,
     /// What they were called before, without articles.
     former: Vec<Vec<String>>,
     found: Vec<Found<'a>>,
+    /// Where each of these is in `found`.
+    positions: HashMap<MapPlace, usize>,
     /// Which piece a place in words belongs to. The same stamp comes back often.
     /// Of two places with the same name, the one nearer to the scene counts.
     fits: HashMap<(String, Uuid), Option<usize>>,
@@ -375,6 +383,7 @@ impl<'a> Gazetteer<'a> {
         pieces.sort_unstable_by_key(|piece| piece.id);
         pieces.dedup_by_key(|piece| piece.id);
         let names = pieces.iter().map(|piece| bare(piece.name.expose()));
+        let names: Vec<String> = names.collect();
         let former = pieces.iter().map(|piece| {
             let theirs = sources.former_names.iter().filter(|one| one.id == piece.id);
             let theirs = theirs.map(|one| bare(&one.name));
@@ -382,8 +391,10 @@ impl<'a> Gazetteer<'a> {
         });
         let mut places = Self {
             former: former.collect(),
-            names: names.collect(),
+            called: Names::new(names.iter().map(String::as_str)),
+            names,
             found: Vec::new(),
+            positions: HashMap::new(),
             fits: HashMap::new(),
             maps: Nested::new(sources.story, sources.maps),
             own: thought_of(sources.maps)
@@ -427,7 +438,7 @@ impl<'a> Gazetteer<'a> {
     }
 
     fn position(&self, id: &MapPlace) -> Option<usize> {
-        self.found.iter().position(|found| found.id == *id)
+        self.positions.get(id).copied()
     }
 
     fn add(&mut self, place: Found<'a>) -> usize {
@@ -436,10 +447,15 @@ impl<'a> Gazetteer<'a> {
             found.known = found.known.max(place.known);
             return at;
         }
-        self.found.push(Found {
+        self.push(Found {
             near: self.scene.clone(),
             ..place
-        });
+        })
+    }
+
+    fn push(&mut self, place: Found<'a>) -> usize {
+        self.positions.insert(place.id.clone(), self.found.len());
+        self.found.push(place);
         self.found.len() - 1
     }
 
@@ -473,8 +489,10 @@ impl<'a> Gazetteer<'a> {
             return *fit;
         }
         let small = place.to_lowercase();
-        let named = (0..self.pieces.len())
-            .filter(|&at| find_word(&small, &self.names[at]).is_some())
+        let named = self
+            .called
+            .find(&small)
+            .into_iter()
             .max_by_key(|&at| (self.names[at].chars().count(), Reverse((self.far(at), at))));
         let fit = named.or_else(|| {
             let plain = (0..self.pieces.len()).filter(|&at| self.is_plain(at));
@@ -508,7 +526,7 @@ impl<'a> Gazetteer<'a> {
     fn add_own(&mut self, maps: &'a [StoryMap]) {
         for (id, name) in thought_of(maps) {
             if self.position(id).is_none() {
-                self.found.push(Found {
+                self.push(Found {
                     id: id.clone(),
                     name: name.to_owned(),
                     piece: None,
@@ -557,13 +575,9 @@ impl<'a> Gazetteer<'a> {
     /// The reader reads or hears this. Of two places with the same name, it speaks
     /// of the nearer one.
     fn hear(&mut self, text: &str) {
-        let small = text.to_lowercase();
         let mut named: HashMap<&str, usize> = HashMap::new();
-        for (at, name) in self.names.iter().enumerate() {
-            if find_word(&small, name).is_none() {
-                continue;
-            }
-            let nearest = named.entry(name).or_insert(at);
+        for at in self.called.find(&text.to_lowercase()) {
+            let nearest = named.entry(&self.names[at]).or_insert(at);
             if self.far(at) < self.far(*nearest) {
                 *nearest = at;
             }
@@ -866,15 +880,13 @@ impl<'a> Chart<'a> {
         let user = sources.people.iter().find(|person| Some(person.id) == own);
         let user = user.map_or("", |person| person.name.as_str());
         let mut places = Gazetteer::new(sources, user, own.is_none());
-        let names: Vec<(Uuid, Vec<String>)> = sources
-            .people
-            .iter()
-            .map(|person| {
-                let words = name_words(&person.name).map(str::to_lowercase);
-                let whole = std::iter::once(person.name.to_lowercase());
-                (person.id, whole.chain(words).collect())
-            })
-            .collect();
+        let names = sources.people.iter().flat_map(|person| {
+            let words = name_words(&person.name).map(str::to_lowercase);
+            let whole = std::iter::once(person.name.to_lowercase());
+            whole.chain(words).map(|name| (person.id, name))
+        });
+        let (ids, names): (Vec<Uuid>, Vec<String>) = names.unzip();
+        let names = Names::new(names.iter().map(String::as_str));
 
         let mut ways = BTreeSet::new();
         let mut seen: HashMap<Uuid, Seen> = HashMap::new();
@@ -908,11 +920,8 @@ impl<'a> Chart<'a> {
             if own.is_some() {
                 places.hear(&text);
                 places.hear(&place);
-                let small = text.to_lowercase();
-                let named = names.iter().filter(|(_, names)| {
-                    names.iter().any(|name| find_word(&small, name).is_some())
-                });
-                heard.extend(named.map(|(id, _)| *id));
+                let named = names.find(&text.to_lowercase());
+                heard.extend(named.into_iter().map(|at| ids[at]));
             }
             places.scene = last.map(|at| places.found[at].id.clone());
             // Whoever comes in sees where they are, also if the story went there
@@ -1197,11 +1206,11 @@ impl MapQuestion {
         let sources = self.sources();
         let mut chart = Chart::new(&ledger, &sources, LedgerReader::Character(self.persona));
         chart.places.add_own(&self.maps);
+        let truth = LazyCell::new(|| Chart::new(&ledger, &sources, LedgerReader::Narrator));
         let real = match &self.told {
             _ if !self.settings.everyone => Vec::new(),
             Some(told) => read_told(&chart, told, ledger.messages()),
             None => {
-                let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
                 let mut real = Vec::new();
                 for person in &self.people {
                     // Somebody whom the persona has not heard of is still a secret.
@@ -1245,10 +1254,7 @@ impl MapQuestion {
             for at in 0..chart.places.pieces.len() {
                 chart.places.add_piece(at, MapKnown::Shown);
             }
-            for found in &Chart::new(&ledger, &sources, LedgerReader::Narrator)
-                .places
-                .found
-            {
+            for found in &truth.places.found {
                 chart.places.true_place(found);
             }
             chart.places.knows_all = true;
