@@ -19,7 +19,10 @@
 {#if question}
   <div data-asking role="group" aria-labelledby="{id}-ask"><Notice look="warning"><div class="asking">
     <p id="{id}-ask" role="alert">
-      {#if question.onlyNames}
+      {#if question.asksOthers}
+        {service} may not read {question.things.length > 1 ? "these stories" : "this story"} yet. The others in
+        {question.things.length > 1 ? "them" : "it"} have to agree first:
+      {:else if question.onlyNames}
         {NAME} wants to tell {service} the names and lines of these:
       {:else}
         {NAME} wants to read this{holdsOthers ? ", and the names of what is in it," : ""} and send it
@@ -32,7 +35,10 @@
       {/each}
     </ul>
     <p class="why">
-      {#if question.newReader && stories.length}
+      {#if question.asksOthers}
+        They are asked while you have the story open. Until everybody has said yes, {NAME} reads nothing of it
+        with {service}.
+      {:else if question.newReader && stories.length}
         {service} was never allowed to read {stories.length > 1 ? "these stories" : "this story"}. If
         you let it, it may read {stories.length > 1 ? "them and their chats" : "the story and its chat"}
         from now on, also to play.
@@ -47,7 +53,7 @@
     <div class="buttons">
       <Button small onclick={() => talk.reply(false)}>Not now</Button>
       <Button small onclick={() => talk.reply(true)}>
-        {question.onlyNames ? "Tell it" : "Let it read"}
+        {question.asksOthers ? "Ask them" : question.onlyNames ? "Tell it" : "Let it read"}
       </Button>
     </div>
   </div></Notice></div>

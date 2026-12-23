@@ -44,7 +44,8 @@ export class Assistant {
   use(choice: Choice): void {
     this.picked = choice.ref;
     this.page.allow(choice.ref.service);
-    this.close(true);
+    // The others in a shared story have to agree first.
+    this.close(!this.page.isShared || this.page.allows(choice.ref.service));
   }
 
   close(goOn = false): void {
@@ -109,6 +110,7 @@ export class Assistant {
   /** Throws unless an AI is chosen and the user lets it read. */
   private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
     if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
+    await this.page.lookAgain();
     if (this.page.allows(this.choice.ref.service)) return;
     this.gets = gets;
     if (!(await this.ask(signal))) throw new NotAdjusted("");
@@ -130,6 +132,8 @@ export class Assistant {
       isBackground,
     };
     let reply = "";
+    // Somebody may have come into the story since.
+    await page.lookAgain();
     try {
       for await (const event of stream(choice.target, chat, page.readers, signal)) {
         if (event.type === "delta") reply += event.text;

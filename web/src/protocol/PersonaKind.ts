@@ -3,4 +3,4 @@
 /**
  * Which kind of record a persona is.
  */
-export type PersonaKind = "persona" | "character" | "player";
+export type PersonaKind = "persona" | "character" | "player" | "left";
