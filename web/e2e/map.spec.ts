@@ -86,14 +86,29 @@ test("what is changed stays after a reload, and Undo takes it back", async ({ pa
   await expect(mark(page, "Old Mill")).toBeVisible();
 });
 
+test("the way back leads to where one came from", async ({ page }) => {
+  await openMap(page);
+  await page.reload();
+  await page.getByRole("link", { name: "Back to the story’s page" }).click();
+  await expect(page).toHaveURL(/\/write$/);
+  const playing = page.url().replace(/\/write$/, "");
+  await page.goto(`${playing}/map`);
+  await page.getByRole("link", { name: "Back to the story", exact: true }).click();
+  await expect(page).toHaveURL(playing);
+});
+
 test("a building has rooms, floors and stairs", async ({ page }) => {
   await openMap(page);
   await mark(page, "The Lantern Inn").click();
   await page.getByRole("button", { name: "Make a map of it" }).click();
-  await expect(heading(page, "Change the map")).toBeVisible();
+  await expect(heading(page, "The Lantern Inn")).toBeVisible();
+  await expect(page.getByText("You are changing this map.")).toBeVisible();
+  const blank = page.getByText("Nothing is on this map yet.");
+  await expect(blank).toBeVisible();
   await button(page, "Add").click();
   await button(page, "Room").click();
   await button(page, "3 rooms").click();
+  await expect(blank).toHaveCount(0);
   await expect(page.getByText("Room 3", { exact: true })).toBeVisible();
   await page.getByText("Room 2", { exact: true }).click();
   await add(page, "Platform");

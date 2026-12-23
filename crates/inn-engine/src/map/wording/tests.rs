@@ -281,6 +281,7 @@ fn an_ai_never_hears_of_what_it_was_not_told_of() {
     let map = &mut page.maps[0];
     map.things[0].belongs = Some(secret.clone());
     map.shapes.last_mut().unwrap().belongs = Some(secret.clone());
+    map.sown[0].belongs = Some(secret.clone());
     map.shapes[0].belongs = Some(secret.clone());
     map.markers.push(MapMarker {
         id: Uuid::from_u128(5),
@@ -456,6 +457,51 @@ paint red ground around Harbour",
         .map(|one| one.laid.len())
         .sum::<usize>();
     assert!(after < before, "{after} of {before}");
+}
+
+#[test]
+fn a_house_is_a_thing_until_it_has_a_name() {
+    let mut page = Page::new(&["Mill"]);
+    page.does("add 2 houses, north of Mill\nadd house: Smithy, east of Mill");
+    assert_eq!(page.map().things.len(), 2);
+    assert_eq!(page.map().shapes.len(), 1);
+    page.does("remove the houses");
+    assert_eq!(page.map().things.len(), 0);
+    assert_eq!(page.map().shapes.len(), 1);
+    page.does("add bench, beside the house");
+}
+
+#[test]
+fn a_wood_has_trees_that_go_where_it_goes() {
+    let mut page = Page::new(&["Mill"]);
+    let trees = |page: &Page| -> Vec<MapPoint> {
+        let map = page.map();
+        map.sown
+            .iter()
+            .flat_map(|one| one.laid.iter().map(|one| one.at()))
+            .collect()
+    };
+    page.does("add wood: Fox Wood, east of Mill");
+    let before = trees(&page);
+    assert!(before.len() > 3, "{}", before.len());
+    page.does("move Fox Wood west of Mill");
+    let after = trees(&page);
+    assert_eq!(before.len(), after.len());
+    let mill = page.map().spots[0].at;
+    let middle =
+        |all: &[MapPoint]| all.iter().map(|at| usize::from(at.0)).sum::<usize>() / all.len();
+    assert!(middle(&before) > usize::from(mill.0));
+    assert!(middle(&after) < usize::from(mill.0));
+    page.does("copy Fox Wood");
+    assert_eq!(trees(&page).len(), 2 * before.len());
+    assert!(after.iter().all(|at| trees(&page).contains(at)));
+    page.does("remove Fox Wood 2");
+    page.does("scatter pines around Mill\nremove Fox Wood");
+    let left = trees(&page);
+    assert!(!left.is_empty() && after.iter().all(|at| !left.contains(at)));
+    // Green ground from a brush is a meadow.
+    page.does("clear trees around Mill\npaint forest in the south");
+    assert!(trees(&page).iter().all(|at| !after.contains(at)));
 }
 
 #[test]

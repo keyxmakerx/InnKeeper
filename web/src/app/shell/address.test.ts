@@ -12,6 +12,7 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.write(story, story))).toEqual({ name: "write", story, piece: story });
   expect(screenAt(`${address.write(story)}/Greywether`)).toEqual({ name: "missing" });
   expect(screenAt(address.map(story))).toEqual({ name: "map", story });
+  expect(screenAt(address.map(story, "write"))).toEqual({ name: "map", story, from: "write" });
   expect(screenAt(address.collection)).toEqual({ name: "collection" });
   expect(screenAt(address.change(story))).toEqual({ name: "change", thing: story });
   expect(screenAt(address.likes(story))).toEqual({ name: "likes", persona: story });
@@ -43,6 +44,8 @@ test("anything else leads nowhere, names included", () => {
     `#/story/${story}/`,
     `#/story/${story}/read`,
     `#/story/${story}/write/more`,
+    `#/story/${story}/map/more`,
+    `#/story/${story}/map/write/more`,
     `#x/story/${story}`,
     "#/collection/marta/change",
     `#/collection/${story}/change/more`,

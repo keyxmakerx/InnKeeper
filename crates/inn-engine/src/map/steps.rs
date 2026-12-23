@@ -8,6 +8,7 @@
 //! is not in the way of anything new either, because a gap would tell of it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::mem::take;
 
 use inn_protocol::{
     MAP_LIMITS, MapBrush, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapMix,
@@ -663,6 +664,10 @@ impl Desk {
             MapStep::Belongs { item, place } => {
                 place.iter().try_for_each(|place| self.knows(place))?;
                 self.sees(item)?;
+                let trees = match item {
+                    MapItem::Shape(id) => self.trees_of(*id, true)?,
+                    _ => Vec::new(),
+                };
                 let map = self.here()?;
                 let belongs = match item {
                     MapItem::Place(_) => return Err(MapRefusal::Impossible),
@@ -680,6 +685,8 @@ impl Desk {
                     }
                 };
                 *belongs? = place.clone();
+                let trees = map.sown.iter_mut().filter(|one| trees.contains(&one.id));
+                trees.for_each(|one| one.belongs = place.clone());
                 Ok(())
             }
             MapStep::Join { from, to, bends } => self.join(from, to, bends.clone(), false),
@@ -1347,6 +1354,7 @@ impl Desk {
         shift: impl Fn(MapPoint) -> MapPoint,
         back: impl Fn(MapPoint) -> Option<MapPoint>,
     ) -> Done {
+        let trees = self.trees_of(walls.id, false)?;
         let map = self.here()?;
         let floor = map.floor(walls.floor);
         let floors: Vec<Uuid> = map.floors.iter().map(|floor| floor.id).collect();
@@ -1378,7 +1386,7 @@ impl Desk {
             }
         }
         for sown in map.sown.iter_mut().filter(|one| on(one.floor)) {
-            if sown.laid.iter().all(|one| inside(one.at())) {
+            if trees.contains(&sown.id) || sown.laid.iter().all(|one| inside(one.at())) {
                 for one in &mut sown.laid {
                     let MapPoint(x, y) = shift(one.at());
                     (one.0, one.1) = (x, y);
@@ -1459,9 +1467,16 @@ impl Desk {
             let (from, to) = (from.clone(), to.clone());
             return self.join(&from, &to, Vec::new(), true);
         }
+        let trees = match item {
+            MapItem::Shape(id) => self.trees_of(*id, false)?,
+            _ => Vec::new(),
+        };
         let here = self.here()?;
         match item {
-            MapItem::Shape(id) => return gone(&mut here.shapes, |one| one.id == *id),
+            MapItem::Shape(id) => {
+                here.sown.retain(|one| !trees.contains(&one.id));
+                return gone(&mut here.shapes, |one| one.id == *id);
+            }
             MapItem::Thing(id) => return gone(&mut here.things, |one| one.id == *id),
             MapItem::Stairs(id) => return gone(&mut here.stairs, |one| one.id == *id),
             MapItem::Marker(id) => return gone(&mut here.markers, |one| one.id == *id),
@@ -1496,6 +1511,10 @@ impl Desk {
         self.sees(item)?;
         let (area, floor) = self.area(&self.visible()?, item)?;
         let beside = MapWhere::Beside(item.clone());
+        let trees = match item {
+            MapItem::Shape(id) => self.trees_of(*id, false)?,
+            _ => Vec::new(),
+        };
         let map = self.here()?;
         match item {
             MapItem::Place(_) => return Err(MapRefusal::Impossible),
@@ -1506,9 +1525,31 @@ impl Desk {
                 if built(shape.ground) {
                     shape.belongs = None;
                 }
+                // Put aside, so that only the copy moves.
+                let (trees, rest) = take(&mut map.sown)
+                    .into_iter()
+                    .partition::<Vec<_>, _>(|one| trees.contains(&one.id));
+                map.sown = rest;
                 self.shown.insert(id);
                 self.lay(shape, Some(area.middle()))?;
-                return self.move_to(&MapItem::Shape(id), &beside);
+                self.move_to(&MapItem::Shape(id), &beside)?;
+                if trees.is_empty() {
+                    return Ok(());
+                }
+                let there = self.area(&self.visible()?, &MapItem::Shape(id))?.0;
+                let by = (there.left - area.left, there.top - area.top);
+                for mut one in trees.clone() {
+                    one.id = Uuid::from_u128(one.id.as_u128() ^ id.as_u128());
+                    for laid in &mut one.laid {
+                        let at = laid.at();
+                        let at = point(i32::from(at.0) + by.0, i32::from(at.1) + by.1);
+                        (laid.0, laid.1) = (at.0, at.1);
+                    }
+                    self.shown.insert(one.id);
+                    self.here()?.sown.push(one);
+                }
+                self.here()?.sown.extend(trees);
+                return Ok(());
             }
             MapItem::Thing(one) => {
                 let mut thing = found(&mut map.things, |thing| thing.id == *one)?.clone();
