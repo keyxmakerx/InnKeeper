@@ -1,11 +1,13 @@
-import { newPiece } from "../../engine";
+import { newPiece, openBook, openPiece } from "../../engine";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { KindRef } from "../../protocol/KindRef";
 import type { Piece } from "../../protocol/Piece";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { Editing } from "./editing.svelte";
+import { newPersona } from "./personas";
 import { emptyBook, type NewRecord } from "./records";
+import { same } from "./story/merge";
 
 const FITS: readonly Collection[] = ["character", "persona", "lorebook", "lore"];
 
@@ -59,6 +61,40 @@ export class ThingPage extends Editing {
     this.listed = true;
   }
 
+  /**
+   * Closes the page for good. Something new in which nothing was written goes
+   * with it, or the collection would fill up with empty ones.
+   */
+  async leave(): Promise<void> {
+    const empty = this.isUntouched();
+    const isBook = this.collection === "lorebook";
+    const saved = this.flush();
+    this.close();
+    await saved;
+    if (!empty) return;
+    const remove = async () => {
+      const characters = isBook ? await this.data.list<Piece>("character") : [];
+      const isUsed = characters.some(
+        (one) => one.state !== "open" || one.content.voice?.books.includes(this.id),
+      );
+      if (!isUsed) await this.data.remove(this.id);
+    };
+    // An empty one that stays does no harm.
+    await this.inTurn(remove).catch(() => undefined);
+  }
+
+  private isUntouched(): boolean {
+    const { collection } = this;
+    if (this.state !== "open" || collection === "lore" || this.conflicts.length) return false;
+    if (this.storiesWith(this.id) || this.lore.length || this.unreadable) return false;
+    const now = this.person ?? this.book;
+    // Opened too, so that both have their fields in the same order.
+    const fresh = this.book
+      ? openBook(newThing("lorebook").content)
+      : openPiece(collection === "persona" ? newPlayed() : newThing("character").content);
+    return !!now && same(withoutIds(now), withoutIds(fresh));
+  }
+
   editBook(at: string, part: Partial<Book>, typing = false): void {
     if (this.book) this.change(at, this.with(this.book.id, part), typing);
   }
@@ -69,6 +105,16 @@ export class ThingPage extends Editing {
     return content.id;
   }
 }
+
+/** Whom the user plays, before anything is known of them. */
+export const newPlayed = () => newPersona("New person", "");
+
+/** The same for everything made anew, whatever its ids. */
+const withoutIds = (content: Piece | Book) => ({
+  ...content,
+  id: "",
+  ...("sections" in content ? { sections: content.sections.map((one) => ({ ...one, id: "" })) } : {}),
+});
 
 /** Somebody new for the collection, or a new lorebook. */
 export function newThing(what: "character" | "lorebook"): NewRecord {

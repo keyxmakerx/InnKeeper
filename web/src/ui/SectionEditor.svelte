@@ -10,6 +10,12 @@
     adjust?: Adjust;
     /** One line above the wishes: which AI will read the section, and a way to pick another. */
     asks?: Snippet<[section: SectionValue]>;
+    /** What an empty section asks for. */
+    hint?: (section: SectionValue) => string | undefined;
+    /** A line below the text, for the sections that `has` gives one: in plain
+     * sight, or folded behind a button. */
+    more?: Snippet<[section: SectionValue]>;
+    has?: (section: SectionValue) => "shown" | "folded" | undefined;
     /** Who can be chosen to read a section. "character" fits only where there is one. */
     readers?: readonly Reader[];
     /** Who reads a new section. By default the narrowest: the user decides what everyone may know. */
@@ -26,6 +32,9 @@
     sections = $bindable(),
     adjust,
     asks,
+    hint,
+    more,
+    has,
     readers = everyReader,
     start = "character",
     limit = Infinity,
@@ -89,6 +98,9 @@
           {section}
           {adjust}
           {asks}
+          hint={hint?.(section)}
+          {more}
+          has={has?.(section)}
           {readers}
           first={index === 0}
           last={index === sections.length - 1}
