@@ -49,7 +49,7 @@
     gap: 6px;
   }
   strong {
-    font-weight: 500;
+    font-weight: 600;
   }
   p {
     margin: 0;
