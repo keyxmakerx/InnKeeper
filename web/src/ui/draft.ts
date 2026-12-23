@@ -7,6 +7,8 @@ export type DraftField = {
   before?: string;
   /** Who may read this section once it is kept, such as "Everyone in the scene". It decides which AI is told of it. */
   reader?: string;
+  /** Who will know of it, by name, for something that a story remembers. */
+  known?: string;
   /** Not decided yet while it is undefined. */
   state?: "kept" | "gone";
 };

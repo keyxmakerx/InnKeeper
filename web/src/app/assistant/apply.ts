@@ -13,6 +13,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Kept, Undo } from "./correct";
 import type { ThingKind } from "./things";
 
 export type Content = Piece | Book | Scene | SavedRoleplay;
@@ -20,7 +21,7 @@ export type Content = Piece | Book | Scene | SavedRoleplay;
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast";
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "ledger" | "memory";
   /** Of a section or an opening. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -32,6 +33,12 @@ export interface Field {
   /** What stands there now. */
   before: string;
   text: string;
+  /** Where it goes, if it is something that a story keeps beside its texts. */
+  kept?: Kept;
+  /** What it takes to undo that. */
+  undo?: Undo;
+  /** Who will know a new memory, by name. */
+  known?: string;
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
   state?: "kept" | "gone";
@@ -45,7 +52,19 @@ export interface Field {
 
 /** Why a part of a draft was not saved. */
 export class NotApplied extends Error {
-  constructor(readonly reason: "changed" | "gone" | "not_a_number" | "does_not_fit") {
+  constructor(
+    readonly reason:
+      | "changed"
+      | "gone"
+      | "not_a_number"
+      | "does_not_fit"
+      | "locked"
+      | "off_the_page"
+      | "line_is_a_number"
+      | "no_message",
+    /** The part as it has to be now. */
+    readonly now?: Partial<Field>,
+  ) {
     super(reason);
   }
 }
@@ -84,6 +103,9 @@ export function standing(content: Content, { what, target }: Field): string | un
       return openingsOf(content).find(({ id }) => id === target)?.text;
     case "cast":
       return "";
+    case "ledger":
+    case "memory":
+      return undefined;
   }
 }
 
@@ -154,6 +176,9 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       if (!("cast" in content) || "personas" in content) throw new NotApplied("does_not_fit");
       return withPeople(content as Scene, people);
     }
+    case "ledger":
+    case "memory":
+      throw new NotApplied("does_not_fit");
   }
 }
 

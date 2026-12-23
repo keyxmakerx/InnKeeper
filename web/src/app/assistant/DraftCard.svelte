@@ -19,13 +19,14 @@
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, before, text, state } = one;
+      const { id, reader, known, before, text, state } = one;
       return {
         id,
         name: labelOf(one),
         text,
         ...(before ? { before } : {}),
         ...(reader ? { reader: readerNames[reader] } : {}),
+        ...(known ? { known } : {}),
         ...(state ? { state } : {}),
       };
     }),
@@ -77,6 +78,8 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  /** Other stories that find new lore too. */
+  const others = $derived(books && draft.home && draft.book ? talk.storiesWith(draft.book, draft.home.id) : 0);
   const story = $derived.by(() => {
     if (!draft.exists || !draft.isNew || draft.collection !== "character") return undefined;
     const open = talk.openStory();
@@ -160,6 +163,9 @@
         options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
         bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
       />
+      {#if others}
+        <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
+      {/if}
     {/if}
     {#if link}
       <div class="ways">

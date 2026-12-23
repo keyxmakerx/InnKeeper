@@ -226,6 +226,10 @@ export class Things {
     return [...this.of("character"), ...this.of("persona")].filter(({ content }) => content.voice?.books.includes(book));
   }
 
+  storiesWith(book: string): readonly SavedRoleplay[] {
+    return this.users.get(book) ?? [];
+  }
+
   /** Whether others are in this story too, so that they have to agree as well. */
   isShared({ id }: Pick<Thing, "id">): boolean {
     return this.agreements.isShared(id);

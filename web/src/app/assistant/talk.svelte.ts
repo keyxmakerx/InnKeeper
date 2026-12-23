@@ -152,6 +152,8 @@ export class Talk {
         )
     );
   };
+  /** How many stories use a lorebook, beside this one. */
+  storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
   /** The person's lorebooks, by name. */
   books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
 

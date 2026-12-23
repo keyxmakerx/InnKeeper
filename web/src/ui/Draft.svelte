@@ -70,6 +70,7 @@
       </div>
       {#if field.state !== "gone"}
         {#if field.reader}<p class="reader">Read by: {field.reader}</p>{/if}
+        {#if field.known}<p class="reader">Known to: {@render words(field.known)}</p>{/if}
         {#if field.before && !field.state}<p class="before"><span class="unseen">Now: </span><del>{@render words(field.before)}</del></p>{/if}
         {#if editing === field.id}
           <textarea autocomplete="off" class="control" rows="3" aria-label="{field.name}, draft" value={field.text} oninput={(event) => onchange({ ...field, text: event.currentTarget.value })}></textarea>
