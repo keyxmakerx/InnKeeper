@@ -4,8 +4,6 @@ A self-hosted, multi-user roleplay app for your own characters and your own AI
 services, designed so that the person running the server cannot read what its
 users write.
 
-**The first version, 0.1.0, is not out yet.** Until then an update can lose stories.
-
 - **Several characters in one story**, each with a voice, a model and secrets of their
   own, and a narrator. They answer each other, remember, and know only what they heard.
 - **The Ledger** keeps where everybody is, what they do and what they wear.

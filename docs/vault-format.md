@@ -139,7 +139,8 @@ that open them:
 
 - `crates/inn-engine/tests/stored/0.1.0.json`, also with private shares, published items
   and what is in the records of a shared story,
-- `web/src/app/data/stored/0.1.0.json`, for what the page alone knows.
+- `web/src/app/data/stored/0.1.0.json`, for what the page alone knows,
+- `web/src/app/backup/stored/0.1.0.json`, a person's own copy in a file.
 
 **Never edit them either.** What comes later follows these rules:
 
@@ -149,7 +150,8 @@ that open them:
 - **A new field can be missing.** What it means then is what the app did before. If a
   wrong guess could show somebody a secret, it means the fewest readers.
 - **Limits only go up**, and checks before saving only become looser. Otherwise somebody
-  could open a story and not save it.
+  could open a story and not save it. If safety needs a tighter check, what is stored
+  still opens, and the person is told what has to change before saving.
 - **An older page must not save what it does not understand.** Rust types refuse unknown
   fields and words, and the page asks to be loaded again. Three kinds do not do that, and
   a page that was open during an update would save them without what is new:
@@ -157,6 +159,9 @@ that open them:
     its own, which older pages leave alone.
   - `settings`. Something new gets a record with an `about` of its own.
   - Services and `together`. These keep what they do not know, but take no notice of it.
+- **Something new that lets somebody read less never goes only into one of these three.**
+  An older page would overlook it and go on telling. It also changes something that an
+  older page obeys or refuses, such as a field in the story's own record.
 - What is new gets into a copy of the example files under the new version's name, and
   the older files stay in the tests.
 

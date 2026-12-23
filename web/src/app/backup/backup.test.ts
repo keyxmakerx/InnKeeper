@@ -2,10 +2,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Data, Item } from "../data";
 import { Device, type Person, TestServer } from "../data/testing";
-import { takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
+import { fromBase64, recoveryUnlocker, takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
 import { CopyReader, CopyWriter, type Entry, NotACopy } from "./file";
 import { OpenCopy } from "./restore";
 import { makeCopy } from "./save";
+import stored from "./stored/0.1.0.json";
 
 // Saving everything to a file and bringing it back, against the real server.
 
@@ -450,4 +451,27 @@ test("a service that was deleted here stays deleted", async () => {
   const all = { services: [provider], over: true, deleted: true };
   expect(await copy.bringBack(phone.data, all, nobody, signal)).toMatchObject({ saved: 0, deleted: 1 });
   expect(await contents(phone.data, "provider")).toEqual([]);
+});
+
+// Made by 0.1.0 for an account that never was. Never edit it: such files lie in people's
+// drawers, and every later version has to open them.
+test("a file from 0.1.0 still opens, and all of it comes back", async () => {
+  const file = new Blob([fromBase64(stored.file)]);
+  const reader = await CopyReader.open(file);
+  const unlocker = await recoveryUnlocker(stored.recoveryCode);
+  const copy = reader.head.copies.find(({ kind }) => kind === "recovery")!;
+  const other = await server.signUp();
+  const laptop = await device(other);
+  const opened = await open(file, { copy, unlocker }, other);
+  const seen = await opened.look(laptop.data);
+  expect(seen.counts).toEqual({ chat: 1, message: 1, provider: 1, settings: 1 });
+  expect(seen.end).toMatchObject({ records: 5, pictures: 1 });
+  const [service] = seen.services;
+  expect(service?.name).toBe("Kitchen");
+  const done = await opened.bringBack(laptop.data, { ...HERE, services: [service!.id] }, nobody, signal);
+  expect(done).toMatchObject({ saved: 4, pictures: 1 });
+  const [chat] = await laptop.data.list("chat");
+  expect(content(chat)).toEqual({ name: "The ferry" });
+  expect(await contents(laptop.data, "message", chat!.id)).toEqual(["Good evening"]);
+  expect([...(await laptop.data.loadPicture(stored.picture))]).toEqual([1, 2, 3]);
 });
