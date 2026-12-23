@@ -189,6 +189,11 @@ pub fn picture_body(model: &OfferedModel, text: &str) -> String {
     json!({ "model": model.id, "reader": model.reader, "picture": picture }).to_string()
 }
 
+pub fn speak_body(model: &OfferedModel, text: &str) -> String {
+    let utterance = json!({ "text": text, "voice": text, "speed": 1 });
+    json!({ "model": model.id, "reader": model.reader, "utterance": utterance }).to_string()
+}
+
 pub fn request(user: &User, body: String) -> Request<Body> {
     request_to("/api/relay/chat", user, body)
 }

@@ -264,7 +264,8 @@ export class Playing {
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
     this.ledger = new StoryLedger(background);
-    this.memory = new StoryMemory({ ...background, data: options.data });
+    const writing = () => this.writing !== undefined;
+    this.memory = new StoryMemory({ ...background, data: options.data, writing });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({
       story: this.story,
@@ -311,7 +312,7 @@ export class Playing {
 
   /** How many replies may follow the user's message. */
   get usual(): number {
-    const saved = this.story.saved;
+    const saved = this.story.roleplay;
     if (!saved) return 1;
     if (saved.turns.order !== "list") return saved.turns.most;
     const able = saved.cast.filter(
@@ -365,7 +366,8 @@ export class Playing {
       out_of_character: reader === undefined ? null : { reader, standing: false },
     });
     const before = story.moment(this.newest);
-    if (before) message.events = eventsOf(before, message);
+    // An event that was changed here could begin by its old words.
+    if (before && !story.unsure) message.events = eventsOf(before, message);
     this.clear();
     const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
     if (!saved) return;
@@ -714,7 +716,7 @@ export class Playing {
 
   /** Everything the user can change while they wait. */
   private choices(): string {
-    const { turns, cast } = this.story.saved ?? {};
+    const { turns, cast } = this.story.roleplay ?? {};
     return JSON.stringify([this.chosen, turns, cast]);
   }
 
@@ -878,6 +880,7 @@ export class Playing {
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
+    if (this.story.unsure) throw new Unwritten("unsure");
     return { ...moment, met: this.met };
   }
 
@@ -897,14 +900,15 @@ export class Playing {
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params };
   }
 
   /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
   preview(speaker: Audience): Preview | "no_model" {
-    const moment = this.moment(this.newest);
+    const moment = this.story.moment(this.newest);
+    if (!moment) throw new Unwritten("prompt");
     const { models, fallback } = this.options;
     const found = modelFor(moment.roleplay, speaker, models(), fallback());
     if (!found) return "no_model";
@@ -924,6 +928,10 @@ export class Playing {
     // an earlier reply for those who were there.
     const isLast = again?.id === this.newest;
     const then = again && !isLast ? again.present : undefined;
+    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
+    await this.memory.prepare(speaker, this.moment(after, then));
+    if (signal.aborted || this.story.state !== "open") return "stop";
+    // Only now: something may have been hidden during that wait.
     const moment = this.moment(after, then);
     const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
     if (!found) {
@@ -938,8 +946,6 @@ export class Playing {
       return "stop";
     }
     this.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
-    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
-
     const { scene, turn, params } = this.ready(task, moment, model);
     // Whoever comes in while it is being written has not heard how it began.
     const present = then ?? this.story.present;
@@ -953,7 +959,12 @@ export class Playing {
       const { talk } = stretch;
       const mayRepeat = talk !== null && talk > 1 && !got.problem && !signal.aborted;
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
-        got = (await this.again(stretch, ask)) ?? got;
+        // What was hidden while the first one was written is not sent again.
+        const anew = () => {
+          const moment = this.moment(after, then);
+          return { ...ask, moment, ...this.ready(task, moment, model) };
+        };
+        got = (await this.again(stretch, signal, anew)) ?? got;
       }
       if (this.story.state !== "open") return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
@@ -1032,10 +1043,15 @@ export class Playing {
    * again. Undefined if no words come of it, and then the first one stands: it
    * was good enough to show.
    */
-  private async again(stretch: Stretch, ask: Ask): Promise<Got | undefined> {
+  private async again(
+    stretch: Stretch,
+    signal: AbortSignal,
+    anew: () => Ask,
+  ): Promise<Got | undefined> {
     try {
-      await this.until(stretch, 0, () => ask.signal.aborted);
-      if (ask.signal.aborted) return undefined;
+      await this.until(stretch, 0, () => signal.aborted);
+      if (signal.aborted) return undefined;
+      const ask = anew();
       const got = await this.attempt({ ...ask, scene: { ...ask.scene, again: true } });
       const refused = got.problem instanceof AiError && got.problem.problem === "refused";
       return !refused && hasWords(got.text) ? got : undefined;
@@ -1133,4 +1149,5 @@ const UNWRITTEN = {
   empty: "No words came back. Try again, or use another model.",
   prompt: "This turn could not be put together. A character here may be too long for the model.",
   persona: "The persona you play here was deleted.",
+  unsure: "Something that you changed in this story does not open. Look at the note about it first.",
 };

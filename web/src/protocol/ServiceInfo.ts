@@ -8,4 +8,8 @@ export type ServiceInfo = { id: string, settings: ServiceSettings, has_key: bool
  * oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
  * Nothing while there are too few people for that.
  */
-weeks: Array<number> | null, };
+weeks: Array<number> | null, 
+/**
+ * The same for parts of messages that were read aloud, which `weeks` leaves out.
+ */
+spoken: Array<number> | null, };

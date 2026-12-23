@@ -1,8 +1,9 @@
 import { webcrypto } from "node:crypto";
+import { expect, vi } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { newPersona } from "../characters/personas";
-import type { Story } from "../chat/story.svelte";
+import { Story } from "../chat/story.svelte";
 import { playInn, pretendData } from "../chat/testing";
 import { ApiError, type Data } from "../data";
 import { OpenVault } from "../vault/vault";
@@ -94,7 +95,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
     if ((await whereAt(at.server, at.book)) !== "in") throw new Error(`${name} is not in`);
     return sitDown(name, at);
   };
-  return { ...inn, own, pictures, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
+  return { ...inn, items: inn.store.items, own, pictures, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
 }
 
 export type Inn = Awaited<ReturnType<typeof openInn>>;
@@ -134,4 +135,39 @@ export async function playPlain() {
     await desk.mend();
   };
   return { server, host, desk, letIn, rekey, record };
+}
+
+/** What leaves the host's browser, with Tom at the table. */
+export async function sit(before?: Parameters<typeof openInn>[1]) {
+  const inn = await openInn([], before);
+  const tom = await inn.join("Tom");
+  const host = new Story(inn.store as unknown as Data, inn.own.id);
+  await host.open();
+  const settle = async (guest: Guest = tom) => {
+    for (let round = 0; round < 3; round++) {
+      await inn.shared.pull();
+      await inn.store.meet();
+      await guest.shared.pull();
+    }
+    await vi.waitFor(() => expect(host.state).toBe("open"));
+    await new Promise((done) => setTimeout(done));
+  };
+  await settle();
+  const say = async (text: string, more: Partial<SavedMessage> = {}) => {
+    const message = host.message({ from: { persona: host.saved!.playing }, name: host.persona!.name, text, ...more });
+    await host.save([message], (now) => ({ ...now, newest: message.id }));
+    await settle();
+    return message;
+  };
+  const texts = async (guest: Guest = tom) => {
+    const story = new Story(guest.store as unknown as Data, guest.store.id);
+    await story.open();
+    return story.branch.map(({ text }) => text);
+  };
+  const cast = (guest: Guest = tom) => guest.store.cast.map((one) => one.cast.name);
+  /** All that Tom's browser could open. */
+  const opened = (guest: Guest = tom) => JSON.stringify((["story", "cast", "message", "notes", "ledger"] as const).map((kind) => guest.shared.all(kind)));
+  const sent = () => inn.server.sent.filter(({ account, call }) => account === "host" && call === "write").length;
+  await say("Evening.");
+  return { ...inn, inn, tom, host, settle, say, texts, cast, opened, sent };
 }

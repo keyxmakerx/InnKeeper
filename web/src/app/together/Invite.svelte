@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { openRoleplay } from "../../engine/saved";
   import type { Piece } from "../../protocol/Piece";
   import type { SavedMessage } from "../../protocol/SavedMessage";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -18,6 +19,7 @@
   import { marked } from "../characters/drafted";
   import Shown from "../characters/Shown.svelte";
   import { Pictures } from "../chat/pictures.svelte";
+  import { changedHere } from "../chat/sources";
   import { Tree } from "../chat/tree";
   import { ApiError } from "../data";
   import { address } from "../shell/address";
@@ -57,18 +59,24 @@
   async function read() {
     const item = await data.get<SavedRoleplay>(id);
     if (item?.state !== "open") throw new ApiError("not_found");
-    const { cast, personas, newest } = item.content;
+    const { newest } = item.content;
+    if (newest) await data.fetchPage("message", id).catch(() => null);
+    // As they are in this story, because that is what the others get.
+    const here = await changedHere(data, openRoleplay(JSON.stringify(item.content)), true);
+    const { cast, personas } = here?.roleplay ?? item.content;
     // Those whom somebody else brought have said their own age.
     const own = personas.filter(({ kind }) => kind !== "player").map((one) => one.id);
     const others = cast.map(({ piece }) => piece).filter((one) => !personas.some((persona) => persona.id === one));
     const found = await Promise.all(
-      [...own, ...others].map(async (one) => ({ item: await data.get<Piece>(one), isOwn: own.includes(one) })),
+      [...own, ...others].map(async (one) => {
+        const item = here ? undefined : await data.get<Piece>(one);
+        return { piece: here?.pieces.get(one) ?? (item?.state === "open" ? item.content : undefined), isOwn: own.includes(one) };
+      }),
     );
-    if (newest) await data.fetchPage("message", id).catch(() => null);
     const all = (await data.list<SavedMessage>("message", id)).flatMap((one) => (one.state === "open" ? [one.content] : []));
     if (gone) return;
-    people = found.flatMap(({ item, isOwn }) =>
-      item?.state === "open" ? [{ collection: isOwn ? ("persona" as const) : ("character" as const), piece: item.content }] : [],
+    people = found.flatMap(({ piece, isOwn }) =>
+      piece ? [{ collection: isOwn ? ("persona" as const) : ("character" as const), piece }] : [],
     );
     messages = new Tree(all).branch(newest).messages.filter((one) => !one.hidden && !one.out_of_character);
     story = item.content;
@@ -118,7 +126,7 @@
   const unread = $derived(
     marked([
       ...(story ? [{ collection: "chat" as const, parent: null, content: story }] : []),
-      ...people.map(({ collection, piece }) => ({ collection, parent: null, content: piece })),
+      ...people.map(({ collection, piece }) => ({ collection, parent: null, content: piece, story: id })),
     ]),
   );
   const isReady = $derived((called.trim() !== "" && adults?.isReady()) || room !== undefined);
@@ -242,7 +250,7 @@
                 bind:value={called}
               />
             </div>
-            <div><Adults bind:this={adults} {data} {people} bind:sexual /></div>
+            <div><Adults bind:this={adults} {data} story={id} {people} bind:sexual /></div>
             <div>
               <h3>What do they see of the past?</h3>
               <OptionCards

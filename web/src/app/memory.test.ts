@@ -13,8 +13,8 @@ beforeAll(() => {
 });
 
 const pieces = [
-  { id: "mara", name: "Mara" },
-  { id: "ilse", name: "Ilse" },
+  { id: "mara", name: "Mara", by_player: false },
+  { id: "ilse", name: "Ilse", by_player: false },
 ];
 const settings = { on: true, every: 10, leave: 0, begin: 0 };
 const chat: MemoryMessage[] = Array.from({ length: 10 }, (_, n) => ({
@@ -62,8 +62,8 @@ test("a round goes from the messages to a stored record and back", () => {
 
   again.setChat(10, [{ id: "b", speaker: "mara", text: "Which key?", present: ["mara"] }]);
   const passage = { at: 1, id: "a1", revision: 0, text: "The blue key is lost." };
-  expect(again.recall(reader, 10, 500)).toEqual([passage]);
-  expect(again.recall({ character: "ilse" }, 10, 500)).toEqual([]);
+  expect(again.recall(reader, 10, [], 500)).toEqual([passage]);
+  expect(again.recall({ character: "ilse" }, 10, [], 500)).toEqual([]);
 
   const written = again.act({
     type: "write",

@@ -64,6 +64,23 @@ test("an AI that may read the story describes the moment, or says why not", asyn
   expect(asked).toHaveLength(3);
 });
 
+test("no description is asked for while nobody knows what a change of the person's own says", async () => {
+  const { story, first, model, store } = await easel();
+  const id = crypto.randomUUID();
+  store.items.set(id, { id, collection: "own", parent: story.id, synced: true, state: "damaged" });
+  await story.open();
+  expect(story.unsure).toBe(true);
+  const ask = vi.fn(async function* () {
+    yield { type: "delta" as const, text: "Description: Snow." };
+  });
+  const describe = () =>
+    describeMoment(story, first.id, model, ask, new AbortController().signal);
+  await expect(describe()).rejects.toThrow("does not open");
+  expect(ask).not.toHaveBeenCalled();
+  story.goOnWithout();
+  expect(await describe()).toBe("Snow.");
+});
+
 test("a picture takes the place of the one before", async () => {
   const { keep, story, first, kept, removed } = await easel();
   await keep(" A door ");

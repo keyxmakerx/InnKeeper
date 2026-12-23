@@ -10,16 +10,16 @@
   import HowItWrites from "./HowItWrites.svelte";
   import type { Models, MyService } from "./mine.svelte";
   import { limitsUsed } from "./index";
-  import { clockAt, limitsHere, unitOf } from "./meter";
+  import { clockAt, limitsHere, PARTS, partsOf, unitOf } from "./meter";
   import type { ModelInfo } from "./own";
   import { explain } from "./problem";
   import ServiceForm from "./ServiceForm.svelte";
   import ServiceRow from "./ServiceRow.svelte";
-  import { offeredKey, ownKey, type Uses } from "./uses.svelte";
+  import { aloudKey, offeredKey, ownKey, type Uses } from "./uses.svelte";
 
   let { models, uses }: { models: Models; uses: Uses } = $props();
 
-  const DOES = { chat: "", decisions: ", only directs scenes", pictures: ", makes pictures" };
+  const DOES = { chat: "", decisions: ", only directs scenes", pictures: ", makes pictures", speech: ", reads aloud" };
 
   let adding = $state(false);
   /** The offered model whose settings are open. */
@@ -126,6 +126,7 @@
           <ServiceRow
             {service}
             counts={uses.of(ownKey(service.id))}
+            aloud={uses.of(aloudKey(ownKey(service.id)))}
             seen={added?.id === service.id ? added.seen : undefined}
             onchange={(next) => {
               if (next.id === service.id) return models.put(next);
@@ -189,13 +190,15 @@
       <ul class="list">
         {#each models.offered as model (model.id)}
           {const ref = $derived({ service: { global: model.reader }, model: model.id })}
-          {const counts = $derived(uses.of(offeredKey(model.id)))}
+          {const speaks = $derived(model.purpose === "speech")}
+          {const key = $derived(offeredKey(model.id))}
+          {const counts = $derived(uses.of(speaks ? aloudKey(key) : key))}
           <li aria-label={model.name}>
             <Usage
               name={model.name}
               {counts}
-              unit={unitOf(counts, model.purpose === "pictures")}
-              note="This is your own use. InnKeeper shows it to nobody else."
+              unit={speaks ? partsOf(counts) : unitOf(counts, model.purpose === "pictures")}
+              note="{speaks ? `${PARTS} ` : ''}This is your own use. InnKeeper shows it to nobody else."
               bind:open={() => shown === model.id, (open) => (shown = open ? model.id : undefined)}
             />
             {#if shown === model.id}

@@ -23,9 +23,12 @@
   import SyncNotice from "../shell/SyncNotice.svelte";
   import ItemLook from "./ItemLook.svelte";
   import MapSettings from "./MapSettings.svelte";
+  import { again, freshName, type Making, toStore } from "./own/making";
+  import Own from "./own/Own.svelte";
   import PaintWhere from "./PaintWhere.svelte";
   import { MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
+  import UsualPlace from "./UsualPlace.svelte";
 
   let { data, story: id }: Inside & { story: string } = $props();
 
@@ -73,6 +76,8 @@
   let looking = $state(false);
   let naming = $state.raw<Place>();
   let name = $state("");
+  /** Whose usual place is being chosen. */
+  let settling = $state.raw<MapPerson>();
   let painting = $state(false);
   let moving = $state(false);
   let brush = $state.raw<Brush>({
@@ -85,6 +90,42 @@
     wide: 0.6,
     wipe: false,
   });
+
+  // Things of one's own
+
+  $effect(() => page.loadPictures());
+  let owning = $state(false);
+  /** What somebody makes for the map. It stays when its sheet closes. */
+  let making = $state.raw<Making>();
+  let direct = $state(false);
+  function make(what?: Making) {
+    if (what) making = what;
+    else if (making?.isKept) making = undefined;
+    direct = !!what;
+    owning = true;
+  }
+  /** Says why it was not kept. */
+  async function keepOwn(made: Making): Promise<string | undefined> {
+    const { work, isKept, where } = made;
+    let picture = "picture" in work ? work.picture.id : undefined;
+    if ("picture" in work && !picture) {
+      try {
+        picture = await maps.savePicture(maps.first, work.picture.bytes!);
+      } catch {
+        return "The picture could not be saved. Look whether you are connected, and try again.";
+      }
+      // It is not sent again if something else goes wrong.
+      if (making?.id === made.id) making = { ...made, work: { picture: { ...work.picture, id: picture } } };
+    }
+    if (page.keepOwn(toStore(made, picture), isKept ? undefined : where)) return undefined;
+    const { problem } = page;
+    page.problem = undefined;
+    return problem ?? "That could not be kept.";
+  }
+  function forgetOwn(id: string) {
+    page.forgetOwn(id);
+    if (!page.problem) toast("It is gone. Those on your maps are plain marks now.", () => page.undo());
+  }
 
   /** The brush holds the first mix of the theme until somebody chooses. */
   function paint() {
@@ -103,6 +144,7 @@
   // What is known about each place
 
   const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
+  const inside = $derived(page.crowd.inside);
   const places = $derived(
     ground.spots.map(({ place }): MapPlace => {
       const piece = page.piece(place);
@@ -119,7 +161,7 @@
         ...(src ? { src } : {}),
         ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place) ? { map: { inside: 0 } } : {}),
+        ...(page.mapIn(place) ? { map: { inside: inside.get(place) ?? 0 } } : {}),
       };
     }),
   );
@@ -127,15 +169,24 @@
     const shown = places.filter((one) => view === "list" || one.id === open);
     for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
   });
-  const people = $derived.by((): MapPerson[] => {
-    const { persona } = story;
-    if (!persona || !page.here) return [];
-    const src = pictures.get(persona.picture);
-    const { id, name, accent } = persona;
-    const look = { ...(accent ? { accent } : {}), ...(src ? { src } : {}) };
-    return [{ id, name, ...look, place: page.here, self: true }];
+  const people = $derived(
+    page.crowd.people.map((one): MapPerson => {
+      const src = pictures.get(story.pieces.get(one.id)?.picture ?? null);
+      return src ? { ...one, src } : one;
+    }),
+  );
+  $effect(() => {
+    for (const { id } of page.crowd.people) pictures.want(story.pieces.get(id)?.picture ?? null);
   });
-  $effect(() => pictures.want(story.persona?.picture ?? null));
+
+  // A place that the persona does not know by now is not named.
+  const homes = $derived(
+    Object.fromEntries(
+      [...page.homes].flatMap(([who, place]) =>
+        page.haunts.includes(place) ? [[who, page.nameOf(place)]] : [],
+      ),
+    ),
+  );
 
   function visit(map: string) {
     open = undefined;
@@ -353,6 +404,8 @@
             ground={{ ...ground, floors }}
             {places}
             {people}
+            own={maps.atlas.own}
+            pictures={page.addresses}
             list={view === "list"}
             editing={maps.changing}
             brush={painting && !moving ? brush : undefined}
@@ -372,6 +425,8 @@
                 }
               : undefined}
             onkeep={maps.canChange ? makePiece : undefined}
+            {homes}
+            onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}
@@ -421,7 +476,10 @@
           <MapBar
             {offers}
             onpaint={paint}
-            onthing={() => (choosing = true)}
+            onthing={() => {
+              choosing = true;
+              void page.lookElsewhere();
+            }}
             onadd={add}
             onundo={maps.canUndo ? () => page.undo() : undefined}
             ondone={finish}
@@ -451,11 +509,38 @@
     {theme}
     onthing={({ thing, form }) => page.addThing(thing, form)}
     onsign={(sign) => page.addMarker(sign)}
+    made={page.made}
+    pictures={page.addresses}
+    onownsign={(own) => page.addOwnMarker(own)}
+    elsewhere={page.elsewhere}
+    onshow={(theirs) => page.showElsewhere(theirs)}
+    oncopy={(theirs, as) => page.copyFrom(theirs, as)}
+    onmake={(as) =>
+      make(
+        as === "sign"
+          ? { id: crypto.randomUUID(), name: freshName("My picture", page.made), work: { picture: {} }, isKept: false, where: as }
+          : undefined,
+      )}
+    onchange={(own) => make(again(own, "picture" in own.made ? page.addresses[own.made.picture] : undefined))}
   />
+  {#if owning}
+    <Own
+      bind:making
+      {direct}
+      {theme}
+      own={page.made}
+      onkeep={keepOwn}
+      onforget={forgetOwn}
+      onclose={() => (owning = false)}
+    />
+  {/if}
   {#if looking && page.picked && !("laid" in page.picked)}
     {#key idOf(page.picked)}
-      <ItemLook {page} item={page.picked} {theme} onclose={() => (looking = false)} />
+      <ItemLook {page} item={page.picked} {theme} onmake={make} onclose={() => (looking = false)} />
     {/key}
+  {/if}
+  {#if settling}
+    <UsualPlace {page} person={settling} onclose={() => (settling = undefined)} />
   {/if}
   <Dialog
     title="What is it called?"

@@ -26,6 +26,10 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
+  import { Aloud, lineOf } from "../aloud/aloud.svelte";
+  import AloudNote from "../aloud/AloudNote.svelte";
+  import ReadAloud from "../aloud/ReadAloud.svelte";
+  import VoicesPage from "../aloud/VoicesPage.svelte";
   import { NAME } from "../assistant/name";
   import { calledFor, whatHappened } from "./happens";
   import { opener } from "../assistant/opener.svelte";
@@ -70,6 +74,8 @@
     waits: () => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
+    /** The host goes on without what does not open, see `Story.goOnWithout`. */
+    goOnWithout: (records: readonly string[]) => void;
     /** What asks an AI, once everybody has agreed to it. */
     asks: Asks;
     /** Called while the screen is being made, with what plays the story. */
@@ -94,6 +100,20 @@
       }),
   );
   const { story, ledger, memory } = playing;
+  const aloud = untrack(
+    () =>
+      new Aloud({
+        records: data,
+        models: () => models,
+        ...(others && { ask: others.asks.speak }),
+        tale: () => {
+          const { cast = [], personas = [], readers = [] } = story.saved ?? {};
+          const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
+          const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
+          return { id, readers, people, unsure: story.unsure };
+        },
+      }),
+  );
   untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
@@ -103,6 +123,7 @@
   });
   onDestroy(() => {
     forget();
+    aloud.close();
     models.close();
     playing.close();
     pictures.close();
@@ -149,9 +170,15 @@
       remembering ||
       searching ||
       nudging ||
+      aloud.open ||
       picturing !== undefined ||
       choosing !== undefined ||
       deleting !== undefined;
+  });
+  $effect(() => {
+    if (story.state !== "open" || playing.writing) return;
+    const last = story.branch.at(-1);
+    untrack(() => aloud.came(last, saved ? isCovered(saved) : () => false));
   });
   let toldOverflow = $state(false);
 
@@ -216,7 +243,7 @@
     keeping = true;
   }
   const offStage = $derived(
-    (saved?.cast ?? [])
+    (story.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
@@ -228,7 +255,7 @@
     offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
   $effect(() => {
-    const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const ids = bringing || everybody ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
     pictures.want([saved?.picture, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
 
@@ -344,6 +371,11 @@
     where = undefined;
     void playing.send(aside ? readerOf(picked ?? usual) : undefined);
   }
+  function goOnWithout() {
+    others?.goOnWithout(story.goOnWithout());
+    if (playing.failure?.problem === "unsure") playing.retry();
+  }
+
   function talk() {
     where = undefined;
     playing.talk();
@@ -407,6 +439,7 @@
 {/snippet}
 
 {#snippet after()}
+  <AloudNote {aloud} />
   {#if playing.push}
     <StoryNote
       text="For the next reply: {labelOf(playing.push)}."
@@ -507,6 +540,15 @@
       {story.damaged.join(", ")}. No AI is told about it.
     </Notice>
   {/if}
+  {#if story.unsure}
+    <Notice look="warning" title="A change of yours does not open">
+      <p>
+        Something is different in this story, and this device cannot read what. An AI could be told
+        what you have hidden here, so none is asked for now. Another device may still open it.
+      </p>
+      <Button small onclick={goOnWithout}>Go on without the change</Button>
+    </Notice>
+  {/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
 
@@ -517,6 +559,7 @@
   {#if at === beats.length - 1}{@render nudge()}{/if}
   {#if beat && beat.id !== playing.writing?.id}
     {const { id } = $derived(beat)}
+    <ReadAloud {aloud} line={lineOf(beat)} />
     <IconButton
       icon="picture"
       label={beat.picture ? "See the picture" : "Picture of this moment"}
@@ -615,6 +658,7 @@
             {#snippet tools()}
               <MessageTools
                 {playing}
+                {aloud}
                 message={line}
                 newest={line.id === story.branch.at(-1)?.id}
                 onpicture={() => (pictured = line.id)}
@@ -732,6 +776,13 @@
       writers={models.choices}
     />
     <div class="look">
+      <Button
+        icon="sound"
+        onclick={() => {
+          settings = false;
+          aloud.open = true;
+        }}>Voices</Button
+      >
       <!-- Only once there is such a page. -->
       {#if screens.write}
         <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
@@ -783,6 +834,7 @@
   />
 {/if}
 <Nudges {playing} bind:open={nudging} />
+<VoicesPage {aloud} onallow={(service) => story.allow(service)} shared={others && "host"} />
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}
     {#if ledger.asking}
@@ -814,7 +866,7 @@
       {memory}
       {story}
       {saved}
-      people={saved.cast.map(({ piece }) => shown({ character: piece }))}
+      people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
       models={models.choices}
       onopen={(message) => {
         remembering = false;

@@ -66,6 +66,18 @@
       <Notice look="warning">This can give away what the story still keeps from you.</Notice>
     {/if}
 
+    <Switch
+      label="Show everyone"
+      hint="Also where people really are when your character cannot know it. This can give away where somebody is hiding."
+      bind:checked={() => maps.settings?.everyone ?? false, (on) => void page.showEveryone(on)}
+    />
+    {#if page.isStill}
+      <p>
+        People mostly stand still on this map, because this story keeps no Ledger. You can turn it on in the
+        settings of the story. It costs one more short AI request after each round.
+      </p>
+    {/if}
+
     {#if page.leftOff.length && maps.canChange}
       <section>
         <h3>Taken off this map</h3>

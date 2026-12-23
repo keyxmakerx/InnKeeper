@@ -4,8 +4,11 @@ data
 web/node_modules
 web/dist
 web/src/wasm
+web/src/models
 .env
 backups
 *.secret
 *.db
 compose.override.yaml
+**/__pycache__
+voice

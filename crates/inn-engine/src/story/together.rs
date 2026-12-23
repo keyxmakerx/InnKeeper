@@ -68,7 +68,7 @@ impl Ids {
             line,
             now,
             secret,
-            by_hand: _,
+            by_hand,
         } = change;
         let text = |text: Private<String>| seen(&text);
         Some(LedgerChange {
@@ -76,21 +76,30 @@ impl Ids {
             line: match line {
                 LedgerLine::Piece(name) => LedgerLine::Piece(text(name)),
                 LedgerLine::Other(name) => LedgerLine::Other(text(name)),
-                LedgerLine::Doing | LedgerLine::Feeling | LedgerLine::Clothing => line,
+                LedgerLine::Doing
+                | LedgerLine::Heading
+                | LedgerLine::Feeling
+                | LedgerLine::Clothing => line,
             },
             now: now.map(|now| match now {
                 LedgerValue::Words(words) => LedgerValue::Words(text(words)),
                 LedgerValue::Number(_) | LedgerValue::Step(_) => now,
             }),
             secret,
-            by_hand: false,
+            by_hand,
         })
     }
 
     /// Without secrets, whatever the Ledger has handed over.
     fn open_changes(&self, changes: Vec<LedgerChange>) -> Vec<LedgerChange> {
         let open = changes.into_iter().filter(|change| !change.is_secret());
-        open.filter_map(|change| self.change(change)).collect()
+        open.filter_map(|change| self.change(change))
+            .map(|change| LedgerChange {
+                // Nobody else needs to know what the host wrote themselves.
+                by_hand: false,
+                ..change
+            })
+            .collect()
     }
 }
 
@@ -322,6 +331,7 @@ pub fn shared_story(
         nudges: _,
         ledger,
         memory: _,
+        tidying: _,
         stamps,
         instructions: _,
         closing: _,
@@ -1039,6 +1049,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
             ..LedgerSettings::default()
         },
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
         stamps: match stamps {
             true => Stamps::Shown,
             false => Stamps::Off,

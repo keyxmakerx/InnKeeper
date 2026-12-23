@@ -37,9 +37,14 @@ export class Company {
     const item = await room.store.get<SavedRoleplay>(chat);
     if (item?.state !== "open") return;
     const { personas, playing } = item.content;
-    const found = await Promise.all(personas.map(({ id }) => room.store.get<Piece>(id)));
+    const here = room.role === "host" ? (await room.store.people())?.pieces : undefined;
+    const found = await Promise.all(personas.map(async ({ id }) => {
+      if (here) return here.get(id);
+      const one = await room.store.get<Piece>(id);
+      return one?.state === "open" ? one.content : undefined;
+    }));
     if (this.closed) return;
-    this.pieces = new Map(found.flatMap((one) => (one?.state === "open" ? [[one.id, one.content] as const] : [])));
+    this.pieces = new Map(found.flatMap((one) => (one ? [[one.id, one] as const] : [])));
     this.own = this.pieces.get(playing);
     this.pictures.want([...this.pieces.values()].map(({ picture }) => picture));
   }

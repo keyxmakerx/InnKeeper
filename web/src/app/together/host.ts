@@ -1,7 +1,10 @@
 import { castOf, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
+import { messagesHere } from "../../engine/own";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
+import type { Same } from "../../engine/types/Same";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -10,6 +13,7 @@ import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
 import { type Marked, marked } from "../characters/drafted";
+import { sourcesOf, storyHere } from "../chat/sources";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
@@ -46,7 +50,7 @@ export interface HostOptions {
 
 /** What has to be done before the others get anything new. */
 class NotYet extends Error {
-  constructor(readonly reason: /** Somebody has no stated age of 18 or over. */ "age" | /** See `unread`. */ "private") {
+  constructor(readonly reason: /** Somebody has no stated age of 18 or over. */ "age" | /** See `unread`. */ "private" | /** See `goOnWithout`. */ "unsure") {
     super(reason);
   }
 }
@@ -54,7 +58,16 @@ class NotYet extends Error {
 /** Somebody who comes in would get what still waits here for the others. */
 export class StillWaits extends Error {}
 
-type Opened<T> = Extract<Item<T>, { state: "open" }>;
+/** The story as the others get it: with its own versions of everybody in it. */
+interface Given {
+  /** With one entry for those who are the same. */
+  roleplay: SavedRoleplay;
+  /** The host's own, and whoever was met and has left the cast. */
+  pieces: ReadonlyMap<string, Piece>;
+  same: readonly Same[];
+  /** Changes in this story that do not open, and nobody knows what they are about. */
+  unknown: readonly string[];
+}
 
 /**
  * The host plays from their own records, as always. This stands between the
@@ -78,6 +91,15 @@ export class HostStore implements StoryStore {
   private tree = new Tree();
   private stale = new Set<string>();
   private loaded = false;
+  private loading: Promise<void> | undefined;
+  /** Those who turned out to be another, as the others know it. */
+  private same: readonly Same[] = [];
+  /** The same, as the story is now. Undefined until that has been looked up. */
+  private sameNow: readonly Same[] | undefined;
+  /** What the story was put together from, apart from its messages. */
+  private parts: ReadonlySet<string> = new Set();
+  /** What the host goes on without. */
+  private passed: ReadonlySet<string> = new Set();
   /** One change to the story after another. */
   private saving: Promise<unknown> = Promise.resolve();
   private working: Promise<void> | undefined;
@@ -314,27 +336,98 @@ export class HostStore implements StoryStore {
 
   /** Names of the host's own personas and characters that are part of the story and are
    * not stated to be 18 or older. In a story with sexual content nobody gets them. */
-  async withoutAge(): Promise<string[]> {
-    const pieces = (await this.ownPieces()).map(({ content }) => content);
-    return pieces.filter((piece) => !isOldEnough(piece)).map(({ name }) => name);
+  async withoutAge(given?: Given): Promise<string[]> {
+    const story = await this.story();
+    if (!story) return [];
+    const now = given ?? (await this.asGiven(story));
+    const young = (await this.ownPieces(now)).filter((piece) => !isOldEnough(piece)).map(({ name }) => name);
+    // Nobody can say how old somebody is whose record does not open.
+    const closed = this.ownIds(now).filter((id) => !now.pieces.has(id));
+    const names = await Promise.all(closed.map((id) => this.nameOfClosed(id, story)));
+    return [...young, ...names.flatMap((name) => name ?? [])];
   }
 
-  /** The host's own among those whom the others get. Each of the others answers for whom
-   * they brought. */
-  private async ownPieces(): Promise<(Opened<Piece>)[]> {
+  /** The host's own among those whom the others get, as they are in this story. Each of
+   * the others answers for whom they brought. */
+  private async ownPieces(given?: Given): Promise<Piece[]> {
     const story = await this.story();
-    const ids = [...(story?.personas.map(({ id }) => id) ?? []), ...this.known];
-    const own = [...new Set(ids)].filter((id) => !this.personOf(id));
-    const items = await Promise.all(own.map((id) => this.get<Piece>(id)));
-    return items.flatMap((item) => (item?.state === "open" ? [item] : []));
+    if (!story) return [];
+    const now = given ?? (await this.asGiven(story));
+    return this.ownIds(now).flatMap((id) => now.pieces.get(id) ?? []);
+  }
+
+  private ownIds({ roleplay, same }: Given): string[] {
+    const ids = [...roleplay.personas.map(({ id }) => id), ...shownOf(this.book.now.known, same)];
+    return [...new Set(ids)].filter((id) => !this.personOf(id));
+  }
+
+  /** What to call somebody who does not open. Undefined if they have left the story and
+   * were deleted, because nothing can be written down for them any more. */
+  private async nameOfClosed(id: string, { id: story, cast, personas }: SavedRoleplay): Promise<string | undefined> {
+    const item = await this.get<Piece>(id);
+    const versions = await this.data.list<OwnPiece>("own", story);
+    const isThere = cast.some(({ piece }) => piece === id) || personas.some((one) => one.id === id);
+    const hasVersion = versions.some((one) => (one.state === "open" ? one.content : one.last)?.piece === id);
+    if (!item && !isThere && !hasVersion) return undefined;
+    return (item?.state === "open" ? item.content : item?.last)?.name || "somebody who does not open";
+  }
+
+  /** Everybody in the story as they are here, for a page about the others. */
+  async people(): Promise<{ roleplay: SavedRoleplay; pieces: ReadonlyMap<string, Piece> } | undefined> {
+    const story = await this.story();
+    return story && this.asGiven(story);
+  }
+
+  /**
+   * What the others get of the pieces comes from here and never from the originals,
+   * which are other people in other stories.
+   */
+  private async asGiven(story: SavedRoleplay): Promise<Given> {
+    const { people, known } = this.book.now;
+    const inCast = new Set([...story.cast.map(({ piece }) => piece), ...story.personas.map(({ id }) => id)]);
+    const left = known.met.filter((id) => !inCast.has(id));
+    const all = [...inCast, ...left];
+    const theirs = people.flatMap(({ persona }) => (persona ? [[persona.id, persona] as const] : []));
+    if ((await this.data.list("own", story.id)).length === 0) {
+      this.parts = new Set(all);
+      const items = await Promise.all(all.map((id) => this.get<Piece>(id)));
+      const found = items.flatMap((item) => (item?.state === "open" ? [[item.id, item.content] as const] : []));
+      this.sameNow = [];
+      return { roleplay: story, pieces: new Map([...found, ...theirs]), same: [], unknown: [] };
+    }
+    await this.load();
+    const { messages } = this.tree.branch(story.newest);
+    // Whoever has left the cast has versions too.
+    const away = left.map((piece) => ({ piece, place: "away" as const, muted: true, group: null, voice: NO_VOICE }));
+    const whole = { ...story, cast: [...story.cast, ...away] };
+    const sources = await sourcesOf(this, whole);
+    this.parts = sources.named;
+    const { pieces, same } = storyHere(whole, messages, sources, true);
+    const { roleplay } = storyHere(story, messages, sources, true);
+    this.sameNow = same;
+    // Nobody but themselves says who somebody else's persona is.
+    return { roleplay, pieces: new Map([...pieces, ...theirs]), same, unknown: sources.unknown };
+  }
+
+  /** The host has seen that changes in the story do not open, and goes on without these. */
+  goOnWithout(records: readonly string[]): void {
+    this.passed = new Set(records);
+    if (records.length > 0) this.kick();
   }
 
   /** What the assistant wrote after it had read something private, and the host has not
    * read over. Nobody gets any of it before that. */
-  async unread(): Promise<Marked[]> {
+  async unread(given?: Given): Promise<Marked[]> {
     const story = await this.story();
     if (!story) return [];
-    return marked([{ collection: "chat", parent: null, content: story }, ...(await this.ownPieces())]);
+    const isPersona = (id: string) => story.personas.some((one) => one.id === id);
+    const pieces = (await this.ownPieces(given)).map((content): Marked => ({
+      collection: isPersona(content.id) ? "persona" : "character",
+      parent: null,
+      content,
+      story: story.id,
+    }));
+    return marked([{ collection: "chat", parent: null, content: story }, ...pieces]);
   }
 
   /** Leaves everything until now with the host, for whoever comes in first. Once
@@ -385,7 +478,7 @@ export class HostStore implements StoryStore {
     let ours = false;
     for (const { id, collection, parent } of changes) {
       if (collection === "message" && parent === chat) this.stale.add(id);
-      ours ||= parent === chat || id === chat || id === this.book.id || met.includes(id);
+      ours ||= parent === chat || id === chat || id === this.book.id || met.includes(id) || this.parts.has(id) || (parent !== null && this.parts.has(parent));
     }
     if (ours) this.kick();
   }
@@ -397,12 +490,14 @@ export class HostStore implements StoryStore {
 
   private async load(): Promise<void> {
     const { chat } = this.book.now;
-    if (!this.loaded) {
+    // Once for all who wait for it, or the last would undo what came in since.
+    this.loading ??= this.loaded ? undefined : (async () => {
       this.stale.clear();
       const items = await this.data.list<SavedMessage>("message", chat);
       this.tree = new Tree(items.flatMap((item) => (item.state === "open" ? [asMessage(item.content)] : [])));
       this.loaded = true;
-    }
+    })().finally(() => (this.loading = undefined));
+    await this.loading;
     while (this.stale.size > 0) {
       const [id] = this.stale;
       this.stale.delete(id!);
@@ -657,15 +752,15 @@ export class HostStore implements StoryStore {
   /** Those of the cast whom the others know. A question of theirs is answered only from
    * these. */
   get known(): readonly string[] {
-    const { met, unseen } = this.book.now.known;
-    return met.filter((one) => !unseen.includes(one));
+    return this.sameNow ? shownOf(this.book.now.known, this.sameNow) : [];
   }
 
   /** "Not shown yet": keeps somebody out of everything that the others get, until they
    * speak in front of a persona or the host shows them. */
   async reveal(piece: string, isShown: boolean): Promise<void> {
     const { met, unseen } = this.book.now.known;
-    const others = unseen.filter((one) => one !== piece);
+    const is = asSame(this.same);
+    const others = unseen.filter((one) => is(one) !== is(piece));
     await this.knowNow({ met: isShown ? [...new Set([...met, piece])] : met, unseen: isShown ? others : [...others, piece] });
     this.kick();
   }
@@ -675,7 +770,9 @@ export class HostStore implements StoryStore {
     const { alone } = this;
     const { met, unseen } = this.book.now.known;
     const speak = alone.map(({ from }) => from).filter((one) => typeof one === "object" && "character" in one).map(speakerId);
-    await this.knowNow({ met: [...new Set([...met, ...speak])], unseen: unseen.filter((one) => !speak.includes(one)) });
+    const is = asSame(this.same);
+    const spoke = new Set(speak.map(is));
+    await this.knowNow({ met: [...new Set([...met, ...speak])], unseen: unseen.filter((one) => !spoke.has(is(one))) });
     const ids = alone.map(({ id }) => id);
     await this.book.change((now) => ({ ...now, by_hand: [...new Set([...now.by_hand, ...ids])], stays: now.stays.filter((one) => !ids.includes(one)) }));
     this.compared.clear();
@@ -696,12 +793,13 @@ export class HostStore implements StoryStore {
   }
 
   /** Whom the others know by now. Somebody who was met stays known. */
-  private async meetPeople(story: SavedRoleplay, messages: readonly SavedMessage[]): Promise<void> {
+  private async meetPeople({ roleplay, same }: Given, told: readonly SavedMessage[]): Promise<void> {
     const { known: { met, unseen } } = this.book.now;
+    const is = asSame(same);
     // Whoever spoke while they were not shown yet did so in front of nobody. Only what
     // is new can change that.
-    const found = metIn(story, messages, this.keptBack(messages, unseen));
-    await this.knowNow({ met: [...new Set([...met, ...found])], unseen: unseen.filter((one) => !found.includes(one)) });
+    const found = metIn(roleplay, told, this.keptBack(told, unseen.map(is)));
+    await this.knowNow({ met: [...new Set([...met, ...found])], unseen: unseen.filter((one) => !found.includes(is(one))) });
   }
 
   /**
@@ -766,15 +864,23 @@ export class HostStore implements StoryStore {
     const { messages, whole } = this.tree.branch(story.newest);
     // Without all of it nobody can say what does not belong there.
     if (!whole) return [];
-    await this.meetPeople(story, messages);
-    if (this.book.now.explicit && (await this.withoutAge()).length > 0) throw new NotYet("age");
-    if ((await this.unread()).length > 0) throw new NotYet("private");
+    const given = await this.asGiven(story);
+    // The originals may show what the host has hidden here.
+    if (given.unknown.some((id) => !this.passed.has(id))) throw new NotYet("unsure");
+    if (!isSame(given.same, this.same)) {
+      this.same = given.same;
+      this.compared.clear();
+    }
+    const told = messagesHere([...messages], [...given.same]);
+    await this.meetPeople(given, told);
+    if (this.book.now.explicit && (await this.withoutAge(given)).length > 0) throw new NotYet("age");
+    if ((await this.unread(given)).length > 0) throw new NotYet("private");
 
     const branch = messages.filter((one) => this.isAfterStart(one));
     const writes: Write[] = [];
-    await this.putCast(story, writes);
-    await this.putMessages(story, messages, branch, writes);
-    await this.putStory(story, messages, branch, writes);
+    await this.putCast(given, writes);
+    await this.putMessages(given.roleplay, told, branch, writes);
+    await this.putStory(given.roleplay, told, branch, writes);
     return writes;
   }
 
@@ -787,33 +893,36 @@ export class HostStore implements StoryStore {
   }
 
   /** Everybody's personas go along as soon as they are part of the story. */
-  private async idsOf(story: SavedRoleplay, { met, unseen }: Known): Promise<Ids> {
-    const known = [...story.personas.map(({ id }) => id), ...met.filter((one) => !unseen.includes(one))];
+  private async idsOf(story: SavedRoleplay, then: Known): Promise<Ids> {
+    const known = [...story.personas.map(({ id }) => id), ...shownOf(then, this.same)];
     return Object.fromEntries(await Promise.all([...new Set(known)].map(async (own) => [own, await this.nameFor(`cast/${own}`)] as const)));
   }
 
   /** Under a new key, everything but the messages is written anew, for whoever came. */
-  private async putCast(story: SavedRoleplay, writes: Write[]): Promise<void> {
+  private async putCast({ roleplay: story, pieces }: Given, writes: Write[]): Promise<void> {
     const { shared, book } = this;
     const ids = await this.idsOf(story, book.now.known);
     for (const own of [...new Set([...Object.keys(ids), ...book.now.known.met])]) {
-      const item = await this.get<Piece>(own);
-      if (item?.state !== "open") continue;
+      const piece = pieces.get(own);
+      // Whoever turned out to be another is there as that one.
+      const isOther = this.same.some((one) => one.piece === own);
+      if (!piece && !isOther) continue;
       const person = this.personOf(own);
       const isHosts = !person && story.personas.some(({ id }) => id === own);
       const player = person?.player ?? (isHosts ? shared.player : null);
       const called = person?.name ?? (isHosts ? book.now.called : null);
       const seed = `cast/${shared.vault}/${own}`;
       let content: CastRecord | null = null;
-      if (own in ids) {
-        const { picture } = item.content;
-        const cast = castOf(item.content, story, book.now.explicit, await this.withPicture(ids, picture));
+      if (piece && own in ids) {
+        const { picture } = piece;
+        const cast = castOf(piece, story, book.now.explicit, await this.withPicture(ids, picture));
         content = { cast: { ...cast, picture: await this.album.show(seed, cast.picture && picture) }, player, called };
       }
       await this.put(writes, "cast", seed, content);
     }
   }
 
+  /** `messages` name everybody as they turned out, and `branch` are the records. */
   private async putMessages(
     story: SavedRoleplay,
     messages: readonly SavedMessage[],
@@ -869,7 +978,7 @@ export class HostStore implements StoryStore {
         Object.assign(ids, await this.withPicture({}, message.picture?.picture ?? null));
       }
       const found = new Map(
-        sharedMessages(story, messages, this.keptBack(messages, then.unseen), by_hand, ids).map((one) => [one.of, one]),
+        sharedMessages(story, messages, this.keptBack(messages, then.unseen.map(asSame(this.same))), by_hand, ids).map((one) => [one.of, one]),
       );
       for (const { message, entry } of some) {
         const one = found.get(message.id);
@@ -928,7 +1037,8 @@ export class HostStore implements StoryStore {
     }
     const seed = `story/${shared.vault}`;
     const its = await this.withPicture(ids, story.picture);
-    const told = sharedStory(story, messages, { explicit, so_far }, this.keptBack(messages, known.unseen), its);
+    const unseen = known.unseen.map(asSame(this.same));
+    const told = sharedStory(story, messages, { explicit, so_far }, this.keptBack(messages, unseen), its);
     const content: StoryRecord = {
       story: { ...told, picture: await this.album.show(seed, told.picture && story.picture) },
       services: await Promise.all((await this.agreed(story.readers)).map((one) => this.show(one))),
@@ -961,6 +1071,18 @@ export class HostStore implements StoryStore {
     }
     else if (content === null || content === undefined) writes.push({ kind, seed, only, content: undefined });
   }
+}
+
+const NO_VOICE = { model: null, length: null, settings: {} };
+
+/** Who somebody turned out to be, or they themselves. */
+const asSame = (same: readonly Same[]) => (id: string) => same.find(({ piece }) => piece === id)?.is ?? id;
+
+/** Whom the others know. Whoever is out of sight stays there under every name. */
+function shownOf({ met, unseen }: Known, same: readonly Same[]): string[] {
+  const is = asSame(same);
+  const hidden = new Set(unseen.map(is));
+  return [...new Set(met.map(is))].filter((id) => !hidden.has(id));
 }
 
 const onStage = ({ cast }: SavedRoleplay): string[] =>

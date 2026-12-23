@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """compose.director.yaml must hold every line of compose.yaml, in the same order, so
 that people can put one in the place of the other. Docker must understand both, also
-with Maple's helper switched on. Neither may tell that helper to trust somebody else, or
-hold a key.
+with Maple's helper or the voices switched on. Neither may tell Maple's helper to trust
+somebody else, or hold a key.
 
-usage: check-compose.py [--with-maple FILE]   prints FILE with the helper on
+usage: check-compose.py [--with-maple FILE | --with-voices FILE]   prints FILE with it on
 """
 
 import re
@@ -16,16 +16,24 @@ root = Path(__file__).parent.parent
 FORBIDDEN = ["MAPLE_BACKEND_URL", "MAPLE_PCR0_ENVIRONMENT", "MAPLE_API_KEY"]
 
 
-def with_maple(name):
+# The first line of each helper that is off, its other lines, and how many of those.
+HELPERS = {
+    "maple": ("  # maple-proxy:", r" +# maple:", 2),
+    "voices": ("  # voice-helper:", r" +# voice(s|-download|-model):", 4),
+}
+
+
+def switched_on(name, helper):
     """What someone gets who follows the note in the file."""
-    lines, inside, networks = [], False, 0
+    first, other, expected = HELPERS[helper]
+    lines, inside, others = [], False, 0
     for line in (root / name).read_text().splitlines():
-        inside = inside and line.startswith("  #") or line == "  # maple-proxy:"
-        network = re.match(r" +# maple:", line)
-        networks += bool(network)
-        lines.append(line.replace("# ", "", 1) if inside or network else line)
-    if networks != 2:
-        sys.exit(f"{name}: expected two networks of Maple's helper, found {networks}")
+        inside = inside and line.startswith("  #") or line == first
+        found = not inside and re.match(other, line)
+        others += bool(found)
+        lines.append(line.replace("# ", "", 1) if inside or found else line)
+    if others != expected:
+        sys.exit(f"{name}: expected {expected} other lines for {helper}, found {others}")
     return "\n".join(lines) + "\n"
 
 
@@ -55,14 +63,15 @@ def check():
     ]:
         for text, there in [
             ((root / name).read_text(), expected),
-            (with_maple(name), {*expected, "maple-proxy"}),
+            (switched_on(name, "maple"), {*expected, "maple-proxy"}),
+            (switched_on(name, "voices"), {*expected, "voice-helper", "voice-helper-files"}),
         ]:
             found = services(name, text)
             if found != there:
                 sys.exit(f"{name}: expected {sorted(there)}, found {sorted(found)}")
 
 
-if len(sys.argv) == 3 and sys.argv[1] == "--with-maple":
-    print(with_maple(sys.argv[2]), end="")
+if len(sys.argv) == 3 and sys.argv[1].removeprefix("--with-") in HELPERS:
+    print(switched_on(sys.argv[2], sys.argv[1].removeprefix("--with-")), end="")
 else:
     check()
