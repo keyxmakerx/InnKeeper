@@ -150,12 +150,18 @@ test("what is hidden while a reply is prepared or written again is not sent", as
   const first = story.branch[0]!;
   const words = first.text.slice(0, 30);
   answers.push(() => {
-    void story.hide(first.id, true);
+    // Typing holds the second try back.
+    playing.draft = "I";
     return NIGHT;
   }, talkOf(1)[0]!);
   playing.talk();
   await later(20_000);
+  expect(asked).toHaveLength(2);
   expect(asked[1]).toContain(words);
+  await story.hide(first.id, true);
+  playing.draft = "";
+  await later(500);
+  expect(asked[2]).toContain("This is an ongoing roleplay");
   expect(asked[2]).not.toContain(words);
 
   const other = await playInn(talkOf(1));
