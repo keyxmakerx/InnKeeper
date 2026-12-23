@@ -42,7 +42,7 @@
       const id = crypto.randomUUID();
       return {
         id, piece: piece.id, now, what: "character", book: null, own_picture: false, from: null, turn: 1, change: id,
-        written: Date.now(), by: "ai", state: "holds", did: "updated", because: [], original: printOf(piece), ...part,
+        written: Date.now(), by: "ai", state: "holds", did: "updated", because: [], original: printOf(piece), gone: [], ...part,
       };
     };
     const written = [

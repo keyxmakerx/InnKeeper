@@ -107,22 +107,24 @@ export function storyHere(
 }
 
 /**
- * Versions that may hold on this branch, and nobody here can say so, because a message
- * that they rest on is not here and the branch has a gap. They count like `unknown`:
- * the original may show what was hidden. `isHere` is about messages that open.
+ * Versions that may hold on this branch, and nobody here can say so, because the branch
+ * has a gap and a message that they rest on is not on the part that is here. It may be
+ * beyond the gap, also if it is here itself. They count like `unknown`: the original may
+ * show what was hidden. `branch` is what is here of it and opens.
  */
 export function unplaced(
   own: readonly OwnPiece[],
   whole: boolean,
-  isHere: (message: string) => boolean,
+  branch: readonly Pick<SavedMessage, "id">[],
 ): string[] {
   if (whole) return [];
+  const placed = new Set(branch.map(({ id }) => id));
   return own.flatMap(({ id, now, state, from, because }) => {
     if (state !== "holds" || "short" in now) return [];
     // What only says who may read rests on no message that could come.
     if (from === id) return [];
     const rests = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
-    return rests.every(isHere) ? [] : [id];
+    return rests.every((id) => placed.has(id)) ? [] : [id];
   });
 }
 
@@ -189,7 +191,7 @@ export async function changedHere(
   const tree = new Tree(messages);
   const { messages: branch, whole } = tree.branch(saved.newest);
   const sources = await sourcesOf(data, saved);
-  const unknown = [...sources.unknown, ...unplaced(sources.own, whole, (id) => !!tree.get(id))];
+  const unknown = [...sources.unknown, ...unplaced(sources.own, whole, branch)];
   return { ...storyHere(saved, branch, sources, giving), unknown };
 }
 

@@ -8,7 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::story::{count, unique};
-use crate::{Piece, Private, StoryPart, StoryProblem};
+use crate::{Piece, Private, Reader, StoryPart, StoryProblem};
 
 /// How many of them fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -19,6 +19,8 @@ pub struct OwnLimits {
     pub of_piece: u32,
     /// Messages that one change of an AI's rests on.
     pub because: u32,
+    /// Deleted sections that one version remembers.
+    pub gone: u32,
     /// Short forms kept of one text, for the states it has had.
     pub short_forms: u32,
     /// Characters in one, as many as in the longest memory.
@@ -29,6 +31,7 @@ pub const OWN_LIMITS: OwnLimits = OwnLimits {
     in_story: 4_000,
     of_piece: 50,
     because: 8,
+    gone: 400,
     short_forms: 4,
     short_text: 4_000,
 };
@@ -91,6 +94,22 @@ pub struct OwnPiece {
     /// changed since. None if it had no original.
     #[serde(default)]
     pub original: Option<String>,
+    /// Only for a person: sections that they do not have here, and that not every AI
+    /// could read. Another version can still have them, and must not show them to more.
+    #[serde(default)]
+    pub gone: Vec<GoneSection>,
+}
+
+/// A section that a person deleted in a story, or that is not on the branch on which
+/// they wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct GoneSection {
+    /// The one the section had.
+    pub id: Uuid,
+    /// The fewest who could read it.
+    pub reader: Reader,
 }
 
 /// Which kind of record the original is.
@@ -239,6 +258,12 @@ impl OwnPiece {
         if self.by == OwnBy::Person && is_an_ais {
             return missing;
         }
+        let is_a_persons = self.by == OwnBy::Person && self.piece_now().is_some();
+        if !self.gone.is_empty() && !is_a_persons {
+            return missing;
+        }
+        count(part, self.gone.len(), OWN_LIMITS.gone)?;
+        unique(part, self.gone.iter().map(|one| one.id))?;
         count(part, self.because.len(), OWN_LIMITS.because)?;
         unique(part, self.because.iter().map(|one| one.message))?;
         if let Some(print) = &self.original {

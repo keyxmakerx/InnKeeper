@@ -53,6 +53,10 @@ server cannot tell such an id from a random one. A story's own version of a char
 gets its id this way. If it is taken back and begun again, it has the same id, so the
 server can see that much. The key is needed for it, because an id worked out without one would show who is in which story.
 
+Such a version also has `gone`: the ids of sections that the person deleted in that
+story, each with the fewest who could read it, and never their words. It is sealed with
+the rest of the record. If it is missing, nothing was deleted.
+
 ### Showing that one holds the key
 
 A third value is `HKDF-SHA-256(vault key, 16-byte vault id,

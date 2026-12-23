@@ -9,9 +9,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
-    Audience, Book, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece, OwnState,
-    Piece, PlayerLimit, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay, ShortForm,
-    Speaker, Start, StoryPart, StoryProblem,
+    Audience, Book, GoneSection, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece,
+    OwnState, Piece, PlayerLimit, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay,
+    ShortForm, Speaker, Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -254,10 +254,28 @@ impl<'a> Ranked<'a> {
     }
 }
 
+/// What says who may read a piece.
+#[derive(Clone, Copy)]
+struct Said<'a> {
+    piece: &'a Piece,
+    gone: &'a [GoneSection],
+}
+
+impl<'a> Said<'a> {
+    fn plain(piece: &'a Piece) -> Self {
+        Self { piece, gone: &[] }
+    }
+
+    fn sections(self) -> impl Iterator<Item = (Uuid, Reader)> {
+        let sections = self.piece.sections.iter().map(|one| (one.id, one.reader));
+        sections.chain(self.gone.iter().map(|one| (one.id, one.reader)))
+    }
+}
+
 /// What a person said last about who may read a piece, on any branch. It counts for the
 /// whole story, also where the version itself does not hold: whoever goes back, or
 /// deletes the message it began at, has not shown anything again.
-fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
+fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, Said<'_>> {
     let by_person = own
         .iter()
         .filter(|one| holds(one) && one.by == OwnBy::Person);
@@ -274,12 +292,18 @@ fn last_said(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
             *known = (version, now);
         }
     }
-    last.into_iter().map(|(id, (_, now))| (id, now)).collect()
+    let said = last.into_iter().map(|(id, (version, piece))| {
+        let gone = &version.gone;
+        (id, Said { piece, gone })
+    });
+    said.collect()
 }
 
 /// A copy of the original from before it was deleted says nothing of its own.
 fn is_copy(version: &OwnPiece, now: &Piece) -> bool {
-    version.turn == 0 && version.original.as_ref() == Some(&print_of(now))
+    version.turn == 0
+        && version.gone.is_empty()
+        && version.original.as_ref() == Some(&print_of(now))
 }
 
 /// The copies that stand in for originals that were deleted.
@@ -293,14 +317,55 @@ fn copies(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
 }
 
 /// Lets nobody read more of a piece than was said last.
-fn keep_hidden(piece: &mut Piece, said: &Piece) {
-    piece.spoiler |= said.spoiler;
+fn keep_hidden(piece: &mut Piece, said: Said) {
+    piece.spoiler |= said.piece.spoiler;
     for section in &mut piece.sections {
-        let limit = said.sections.iter().find(|one| one.id == section.id);
-        if let Some(limit) = limit {
-            section.reader = narrower(section.reader, limit.reader);
+        // One that is there and gone was deleted on one device and changed on another.
+        for (_, limit) in said.sections().filter(|(id, _)| *id == section.id) {
+            section.reader = narrower(section.reader, limit);
         }
     }
+}
+
+/// What a person's new version has to remember of sections that it does not have. Each
+/// version takes over what the last one said, so the last one always knows them all.
+fn gone_from(
+    piece: &Piece,
+    own: &[OwnPiece],
+    holding: Option<&OwnPiece>,
+    original: Option<&Piece>,
+) -> Vec<GoneSection> {
+    let said = last_said(own).get(&piece.id).copied();
+    let last = said
+        .or(original.map(Said::plain))
+        .or_else(|| copies(own).get(&piece.id).copied().map(Said::plain));
+    let mut readers: BTreeMap<Uuid, Reader> = BTreeMap::new();
+    let mut note = |(id, reader)| {
+        let known = readers.entry(id).or_insert(reader);
+        *known = narrower(*known, reader);
+    };
+    last.into_iter()
+        .flat_map(Said::sections)
+        .for_each(&mut note);
+    if let Some((version, now)) = holding.and_then(|one| Some((one, one.piece_now()?))) {
+        Said::plain(now).sections().for_each(&mut note);
+        // The last word can have opened one of these since.
+        let is_said = |id| last.is_some_and(|last| last.sections().any(|(one, _)| one == id));
+        let before = version.gone.iter().filter(|one| !is_said(one.id));
+        before.map(|one| (one.id, one.reader)).for_each(&mut note);
+    }
+    let is_here = |id| piece.sections.iter().any(|one| one.id == id);
+    readers.retain(|id, reader| *reader != Reader::Everyone && !is_here(*id));
+    if readers.len() > OWN_LIMITS.gone as usize {
+        // First those that nothing has any more.
+        let versions = own.iter().filter_map(OwnPiece::piece_now).chain(original);
+        let sections = versions.flat_map(|one| &one.sections);
+        let left: HashSet<Uuid> = sections.map(|one| one.id).collect();
+        readers.retain(|id, _| left.contains(id));
+    }
+    let gone = readers.into_iter();
+    gone.map(|(id, reader)| GoneSection { id, reader })
+        .collect()
 }
 
 fn narrower(one: Reader, other: Reader) -> Reader {
@@ -339,8 +404,8 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
         let mut piece = ranked.piece(id, original)?;
         // Where the person has said nothing in this story, the original counts. So
         // nothing that an AI writes shows more than that.
-        let said = said.get(&id).copied().or(original);
-        if let Some(said) = said.or_else(|| copies.get(&id).copied()) {
+        let said = said.get(&id).copied().or(original.map(Said::plain));
+        if let Some(said) = said.or_else(|| copies.get(&id).copied().map(Said::plain)) {
             keep_hidden(&mut piece, said);
         }
         if story.giving {
@@ -1015,7 +1080,9 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
         .filter(|one| one.piece == piece.id && one.by == OwnBy::Person);
     let after = theirs.map(|one| one.written.saturating_add(1)).max();
     let written = edit.now.max(after.unwrap_or(0));
-    let mut version = match ranked.holding(piece.id) {
+    let holding = ranked.holding(piece.id);
+    let gone = gone_from(&piece, own, holding, edit.original.as_ref());
+    let mut version = match holding {
         Some(version) => {
             piece.drafted_from_private |= version.piece_now()?.drafted_from_private;
             let mut version = version.clone();
@@ -1041,6 +1108,7 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
             did: None,
             because: Vec::new(),
             original: edit.original.as_ref().map(print_of),
+            gone: Vec::new(),
         },
     };
     version.own_picture |= edit.own_picture;
@@ -1052,6 +1120,7 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
     version.did = None;
     version.because = Vec::new();
     version.written = written;
+    version.gone = gone;
     Some(version)
 }
 
@@ -1137,6 +1206,7 @@ pub fn keep_originals(
             did: None,
             because: Vec::new(),
             original: print,
+            gone: Vec::new(),
         });
     }
     before.own.retain(|own| !stale.contains(&own.id));

@@ -68,6 +68,7 @@ fn own(number: u128, now: Piece, what: OwnKind, from: Option<u128>) -> OwnPiece 
         did: None,
         because: Vec::new(),
         original: None,
+        gone: Vec::new(),
     }
 }
 
@@ -400,6 +401,141 @@ fn opening_up_takes_only_the_persons_own_limit_away() {
     assert_eq!(reader_of(&story), Reader::Narrator);
     story.characters[1] = marta(Reader::Everyone);
     assert_eq!(reader_of(&story), Reader::Character);
+}
+
+/// What the person makes of Marta on this branch.
+fn edited(story: &mut WithOwn, messages: &[u128], piece: Piece, number: u128) -> OwnPiece {
+    let edit = OwnEdit {
+        piece,
+        what: OwnKind::Character,
+        book: None,
+        own_picture: false,
+        original: story
+            .characters
+            .iter()
+            .find(|one| one.id == id(MARTA))
+            .cloned(),
+        id: id(number),
+        change: id(number),
+        now: 5,
+    };
+    let mut version = edit_own(&branch(messages), &story.own, edit).unwrap();
+    assert_eq!(version.check(), Ok(()));
+    // As `add_own` does.
+    version.turn = version.turn.max(1);
+    story.own.retain(|one| one.id != version.id);
+    story.own.push(version.clone());
+    version
+}
+
+#[test]
+fn what_was_hidden_and_then_deleted_stays_hidden() {
+    let without = || Piece {
+        sections: Vec::new(),
+        ..marta(Reader::Everyone)
+    };
+    // The AI's version holds from 102 on. On the other branch the person hid the
+    // section, and then deleted it.
+    let mut story = hidden();
+    story.own.pop();
+    edited(&mut story, &[101], marta(Reader::Nobody), 40);
+    let gone =
+        |version: &OwnPiece| -> Vec<Reader> { version.gone.iter().map(|one| one.reader).collect() };
+    assert_eq!(
+        gone(&edited(&mut story, &[101], without(), 41)),
+        [Reader::Nobody]
+    );
+    assert_eq!(reader_of(&story), Reader::Nobody);
+    // Also after more was changed, here or where an AI's version without it holds.
+    let bold = Piece {
+        name: "Marta the Bold".to_owned().into(),
+        ..without()
+    };
+    edited(&mut story, &[101], bold, 41);
+    assert_eq!(reader_of(&story), Reader::Nobody);
+    let mut later = own(30, without(), OwnKind::Character, Some(103));
+    later.turn = 3;
+    story.own.push(by_ai(later));
+    let above = edited(&mut story, &[101, 102, 103], without(), 42);
+    assert_eq!((above.id, gone(&above)), (id(42), vec![Reader::Nobody]));
+    assert_eq!(reader_of_marta_at(&mut story, &[101, 102]), Reader::Nobody);
+
+    // Whoever puts it in again has said something new.
+    let back = edited(&mut story, &[101], marta(Reader::Everyone), 41);
+    assert_eq!(gone(&back), []);
+    assert_eq!(
+        reader_of_marta_at(&mut story, &[101, 102]),
+        Reader::Everyone
+    );
+    // An older version that had it as gone does not take that back.
+    let above = edited(&mut story, &[101, 102, 103], without(), 42);
+    assert_eq!(gone(&above), []);
+}
+
+#[test]
+fn what_the_original_hides_is_not_forgotten_when_the_person_deletes_it_here() {
+    let mut story = hidden();
+    story.own.pop();
+    story.characters[1] = marta(Reader::Narrator);
+    let without = Piece {
+        sections: Vec::new(),
+        ..marta(Reader::Everyone)
+    };
+    let version = edited(&mut story, &[101], without, 41);
+    assert_eq!(version.gone[0].reader, Reader::Narrator);
+    assert_eq!(
+        reader_of_marta_at(&mut story, &[101, 102]),
+        Reader::Narrator
+    );
+}
+
+#[test]
+fn what_is_gone_is_only_for_a_persons_version_and_has_a_limit() {
+    let gone = |number| GoneSection {
+        id: id(number),
+        reader: Reader::Nobody,
+    };
+    let mut version = quay(20, None);
+    version.gone = (0..400).map(gone).collect();
+    assert_eq!(version.check(), Ok(()));
+    assert!(by_ai(version.clone()).check().is_err());
+    // What nothing has any more makes room.
+    let edit = OwnEdit {
+        piece: piece(QUAY, "Quay"),
+        what: OwnKind::Lore,
+        book: Some(id(BOOK)),
+        own_picture: false,
+        original: None,
+        id: id(40),
+        change: id(41),
+        now: 5,
+    };
+    let mut other = by_ai(quay(21, Some(102)));
+    other.now = OwnContent::Piece(Box::new(Piece {
+        drafted_from_private: true,
+        ..piece_with(QUAY, 7)
+    }));
+    let mut full = version.clone();
+    full.now = OwnContent::Piece(Box::new(piece_with(QUAY, 1000)));
+    let edited = edit_own(&[], &[full, other], edit).unwrap();
+    assert_eq!(edited.gone, [gone(7), gone(1000)]);
+
+    version.gone.push(gone(500));
+    assert!(version.check().is_err());
+    version.gone.truncate(2);
+    version.gone[1] = version.gone[0];
+    assert!(version.check().is_err());
+}
+
+fn piece_with(number: u128, hidden: u128) -> Piece {
+    let mut piece = piece(number, "Quay");
+    piece.sections = vec![section(hidden, "Cellar", "Wet.", Reader::Nobody)];
+    piece
+}
+
+fn reader_of_marta_at(story: &mut WithOwn, messages: &[u128]) -> Reader {
+    story.branch = branch(messages);
+    reader_of(story)
 }
 
 #[test]
