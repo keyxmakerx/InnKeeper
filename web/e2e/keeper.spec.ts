@@ -109,7 +109,38 @@ for (const size of ["computer", "phone"] as const) {
     // It is in the collection too.
     await page.goto("#/collection");
     await page.getByRole("radio", { name: "Scenes" }).check();
-    await expect(main.getByRole("button", { name: /The Salt Gate/ })).toBeVisible();
+    await main.getByRole("button", { name: /The Salt Gate/ }).click();
+    await page.getByRole("dialog", { name: "The Salt Gate" }).getByRole("link", { name: "Change" }).click();
+    await button(page, "Begin a story").click();
+
+    // The page where it begins shows what Keeper wrote, and then its people answer.
+    await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+    for (const text of [saltGate.sections[0]!.text, saltGate.opening.text, barges.line, harbour.line]) {
+      await expect(main).toContainText(text);
+    }
+    await button(page, "Add a persona").click();
+    await page.getByLabel("Name").fill("Sam");
+    await button(page, "Add").click();
+    await button(page, "Begin the story").click();
+    const newest = page.getByRole("article").last();
+    await expect(newest).toContainText(saltGate.opening.text);
+    const say = async (text: string) => {
+      await page.getByRole("textbox", { name: /^Your message/ }).fill(text);
+      await button(page, "Send").click();
+    };
+    ai.moves = ["“Six, and not one to spare.”\n[Next: Sam]"];
+    await say("Ondra, how many barges are yours?");
+    await button(page, "Allow for this story").click();
+    await expect(newest).toContainText("Six, and not one to spare.");
+    await expect(newest).toHaveAccessibleName(/^Ondra,/);
+    ai.moves = ["“Two rings. We wait for the third.”\n[Next: Sam]"];
+    await say("Pell, what did the bell say?");
+    await expect(newest).toContainText("We wait for the third.");
+    await expect(newest).toHaveAccessibleName(/^Pell,/);
+    // Each knows what Keeper wrote of the scene and of the other one.
+    const asked = JSON.stringify(ai.asked.at(-1));
+    expect(asked).toContain(saltGate.sections[0]!.text);
+    expect(asked).toContain(barges.line);
   });
 }
 

@@ -893,8 +893,10 @@ test("the new people of a scene join it once both are kept, in whichever order",
   // After it.
   await keep(pell, "line");
   expect(await castOf(scene)).toEqual([ondra.id, pell.id]);
-  const { openings } = (await saved<Scene>(scene.id))!;
+  const { openings, narrator } = (await saved<Scene>(scene.id))!;
   expect(openings[0]!.stage).toEqual([ondra.id, pell.id]);
+  // They answer as themselves. The narrator does not write them.
+  expect(narrator.style).toEqual({ beside_cast: { speaks: "when_needed" } });
 
   await expect.poll(() => scene.cast).toEqual([ondra.id, pell.id]);
 

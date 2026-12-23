@@ -8,6 +8,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
+import { besideCast } from "../chat/begin";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
@@ -503,7 +504,8 @@ const mark = (content: Content): Content => ({ ...content, drafted_from_private:
 
 function startOf(kind: NewKind): Content {
   if (kind === "persona") return newPersona("", "");
-  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "" });
+  // Whoever is in it answers as themselves. Without that the narrator writes everybody.
+  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "", narrator: besideCast() });
   const built_in: BuiltInKind = kind === "character" ? "person" : kind;
   return newPiece({ built_in }, []) satisfies Piece;
 }
