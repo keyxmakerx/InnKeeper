@@ -13,6 +13,8 @@ import type { DueHint } from "./types/DueHint";
 import type { WishState } from "./types/WishState";
 import type { HintNote } from "../protocol/HintNote";
 import type { Reached } from "./types/Reached";
+import type { AboutHints } from "./types/AboutHints";
+import type { HintsSeen } from "./types/HintsSeen";
 import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
@@ -322,6 +324,18 @@ export const whereWishesStand = (
 
 export const readTheWatched = (watched: Watched, answers: (number[] | null)[]) =>
   answer<Reached[]>(() => core.readTheWatched(json(watched), json(answers)));
+
+/**
+ * What to ask the scene director about the hints of a secret wish, or null. `isDue`
+ * says that a hint waits for its moment. Never in one request with `watchFor` or
+ * `askWhichLore`, and nothing of it may reach a voice.
+ */
+export const askAboutHints = (story: Story, isDue: boolean) =>
+  answer<AboutHints | null>(() => core.askAboutHints(json(story), isDue));
+
+/** Its notes go into the `hints` of the newest message. */
+export const readAboutHints = (asked: AboutHints, answers: (number[] | null)[]) =>
+  answer<HintsSeen>(() => core.readAboutHints(json(asked), json(answers)));
 
 /**
  * What to ask the scene director's model so that it picks lore that fits, from a short

@@ -26,6 +26,7 @@ pub(crate) mod share;
 mod together;
 mod which;
 mod wishes;
+mod wondering;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -60,6 +61,7 @@ pub use together::{
 pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
 pub use wishes::{DueHint, WishState, hint_again, hint_due, where_wishes_stand};
 pub(crate) use wishes::{limits_as_lines, limits_in};
+pub use wondering::{AboutHint, AboutHints, HintsSeen, ask_about_hints, read_about_hints};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]

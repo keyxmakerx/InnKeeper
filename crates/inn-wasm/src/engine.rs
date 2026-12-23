@@ -289,6 +289,18 @@ pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
     write(&inn_engine::read_the_watched(&read(watched)?, &answers))
 }
 
+/// Null if there is nothing to ask about the hints of a secret wish now.
+#[wasm_bindgen(js_name = askAboutHints)]
+pub fn ask_about_hints(story: &str, is_due: bool) -> Answer {
+    write(&inn_engine::ask_about_hints(&read::<Story>(story)?, is_due))
+}
+
+#[wasm_bindgen(js_name = readAboutHints)]
+pub fn read_about_hints(asked: &str, answers: &str) -> Answer {
+    let answers: Vec<Option<Vec<f32>>> = read(answers)?;
+    write(&inn_engine::read_about_hints(&read(asked)?, &answers))
+}
+
 /// Advice on how long each text of a piece should be.
 #[wasm_bindgen(js_name = textLengths)]
 pub fn text_lengths(piece: &str) -> Answer {

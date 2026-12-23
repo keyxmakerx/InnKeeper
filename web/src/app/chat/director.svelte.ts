@@ -1,7 +1,9 @@
 import {
   asAForm,
+  askAboutHints,
   askTheDirector,
   askWhichLore,
+  readAboutHints,
   readTheDirector,
   readTheForm,
   readTheWatched,
@@ -13,6 +15,7 @@ import type { Direction } from "../../engine/types/Direction";
 import type { LoreQuestion } from "../../engine/types/LoreQuestion";
 import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
+import type { HintNote } from "../../protocol/HintNote";
 import type { Question } from "../../protocol/Question";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
@@ -44,12 +47,17 @@ interface Options {
   stream: typeof stream;
   /** Something that an event waited for has happened by the end of `message`. */
   happened: (moment: Moment, message: SavedMessage, found: Reached[]) => void;
+  /** What the user made of a hint in `message`, to be stored with it. */
+  hinted?: (message: SavedMessage, notes: HintNote[]) => void;
 }
 
 /** One question to the scene director that is on its way. */
 export interface Look {
   /** Undefined until it is there, and null if it says nothing about the next turn. */
   readonly found: Direction | null | undefined;
+  /** Whether this is a moment for the hint that is due. Undefined if it was not asked, or
+   * did not say. */
+  readonly isMoment: boolean | undefined;
 }
 
 /** The same for the same pieces, in any order. */
@@ -105,7 +113,8 @@ export class StoryDirector {
   /**
    * Asks about `message`, the newest one. Takes the place of an earlier question,
    * because a small AI at home answers one at a time. Undefined if it has nothing
-   * to say about the next turn. A mark may still come of it later.
+   * to say about the next turn. A mark may still come of it later. `isDue` says that a
+   * hint waits for its moment.
    */
   look(
     moment: Moment,
@@ -114,6 +123,7 @@ export class StoryDirector {
     stretch: Stretch,
     said: string | null,
     seed: number,
+    isDue = false,
   ): Look | undefined {
     const { model } = this;
     const { roleplay } = moment;
@@ -123,7 +133,9 @@ export class StoryDirector {
     const its = question?.questions ?? [];
     // Room for the one about lore is kept.
     const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
-    const state = question?.state ?? watched?.state;
+    // A watched event goes first. Neither may tell of the other.
+    const hints = watched ? null : askAboutHints(storyOf(moment, 0), isDue);
+    const state = question?.state ?? watched?.state ?? hints?.state;
     if (state === undefined) return undefined;
 
     this.looking?.abort();
@@ -131,10 +143,10 @@ export class StoryDirector {
     this.choosing?.abort();
     const looking = (this.looking = new AbortController());
     const signal = AbortSignal.any([looking.signal, AbortSignal.timeout(LATEST_MS)]);
-    const look: { found: Look["found"] } = { found: undefined };
+    const look: { found: Look["found"]; isMoment: Look["isMoment"] } = { found: undefined, isMoment: undefined };
     // What an event waits for can be a secret, and the choice of lore could tell of it.
-    const lore = watched ? null : this.alsoLore(moment);
-    const watching = watched?.questions ?? [];
+    const lore = watched || hints ? null : this.alsoLore(moment);
+    const watching = watched?.questions ?? hints?.questions ?? [];
     const questions = [...its, ...watching, ...(lore ? [lore.question] : [])];
     this.busy = this.ask(model, state, questions, signal)
       .then((answers) => {
@@ -142,14 +154,19 @@ export class StoryDirector {
         // Not asked again for the same list if it said nothing.
         if (lore) this.chose(lore, lore.joins ?? [], answers?.at(-1) ?? null);
         const direction = question && answers ? readTheDirector(question, answers.slice(0, its.length)) : null;
-        look.found = direction;
+        // Before `found`, which is what is waited for.
         const seen = answers?.slice(its.length, its.length + watching.length);
         const reached = watched && seen ? readTheWatched(watched, seen) : [];
         if (reached.length > 0) this.options.happened(moment, message, reached);
+        const about = hints && seen ? readAboutHints(hints, seen) : undefined;
+        look.isMoment = about?.is_moment ?? undefined;
+        look.found = direction;
+        if (about?.notes.length) this.options.hinted?.(message, about.notes);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
       .finally(() => (look.found ??= null));
-    return question?.means.some((one) => !("mark" in one)) ? look : undefined;
+    const isWaitedFor = isDue && hints !== null;
+    return isWaitedFor || question?.means.some((one) => !("mark" in one)) ? look : undefined;
   }
 
   /**
