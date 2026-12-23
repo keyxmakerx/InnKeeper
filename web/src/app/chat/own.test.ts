@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
-import { printOf, printOfText } from "../../engine/own";
+import { printOf, printOfText, saveOwn } from "../../engine/own";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
@@ -164,6 +164,15 @@ test("two who turn out to be the same are one from then on", async () => {
   expect(story.nameOf(who.Pim)).toBe("Marta Quill");
 });
 
+test("no version is ever saved with a secret wish", async () => {
+  const { story, who } = await playInn();
+  const hints = [{ id: crypto.randomUUID(), text: "The lamps are low." }];
+  const wish = { id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints };
+  const piece = { ...story.pieces.get(who.Marta.character)!, picture: null, wishes: [wish] };
+  const own = version(story, { piece }, piece.id, "character");
+  expect(saveOwn({ ...own, by: "person", did: null, because: [] }).now).toMatchObject({ piece: { wishes: [] } });
+});
+
 /** Puts a version of the story there as one that does not open on this device. */
 function shut({ story, store }: Awaited<ReturnType<typeof playInn>>, last?: Partial<OwnPiece>) {
   const item = store.items.get(story.own[0]!.id)!;
@@ -245,6 +254,14 @@ async function hidden(answers: string[] = []) {
 
 test("what the person hid stays hidden when they go back, and when the message is deleted", async () => {
   const { story, playing, store, data, id, marta, readers } = await hidden();
+  // As if she were somebody whom the user plays, who has wishes.
+  const hints = [{ id: crypto.randomUUID(), text: "The lamps are low." }];
+  const wishes = [{ id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints }];
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  const item = store.items.get(id)!;
+  if (item.state !== "open") throw new Error("not open");
+  await store.saveAll([{ ...item, content: { ...(item.content as Piece), limits, wishes } }]);
+  await vi.waitFor(() => expect(story.pieces.get(id)).toMatchObject({ limits, wishes }));
   const { newest } = story.saved!;
   const last = story.branch.at(-1)!;
   await story.rewind(last.after);
@@ -268,7 +285,8 @@ test("what the person hid stays hidden when they go back, and when the message i
   // The limit is left, without a word of the version.
   const left = [...store.items.values()].filter(({ collection }) => collection === "own");
   expect(left).toHaveLength(1);
-  expect(JSON.stringify(left)).not.toContain("the Bold");
+  expect(JSON.stringify(left)).not.toMatch(/the Bold|night walk|lamps are low|spiders/);
+  expect(story.pieces.get(id)).toMatchObject({ limits, wishes });
   expect(JSON.stringify(left)).not.toContain(marta.sections.find(({ text }) => text)!.text);
   expect(story.unsure).toBe(false);
   // The same for whatever leaves the story.
