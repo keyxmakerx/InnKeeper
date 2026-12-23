@@ -747,6 +747,11 @@ fn the_other_players_see_the_walk_that_the_host_sees() {
 }
 
 fn told(question: &MapQuestion, reader: LedgerReader) -> String {
+    told_without(question, reader, &[])
+}
+
+/// `left_out` are the messages that only another group heard.
+fn told_without(question: &MapQuestion, reader: LedgerReader, left_out: &[Uuid]) -> String {
     let mut ledger = question.open_ledger();
     ledger.set_map(Some(LedgerMap {
         story: question.story,
@@ -764,8 +769,23 @@ fn told(question: &MapQuestion, reader: LedgerReader) -> String {
         count: &|text| text.len() / 4,
     };
     ledger
-        .tell(reader, &[TOM, ILSE], &people, &[], limits)
+        .tell(reader, &[TOM, ILSE], &people, left_out, limits)
         .join("\n")
+}
+
+#[test]
+fn a_group_is_not_told_who_set_out_in_front_of_another() {
+    let mut question = parting(false);
+    question.say("", &[TOM, ILSE], "Where is Mara Venn?");
+    let parted = question.messages[1].id;
+    for reader in [LedgerReader::Narrator, LedgerReader::Character(TOM)] {
+        assert!(told(&question, reader).contains("at Harbour by now"));
+        let text = told_without(&question, reader, &[parted]);
+        assert!(
+            !text.contains("arbour") && !text.contains("by now"),
+            "{text}"
+        );
+    }
 }
 
 #[test]
