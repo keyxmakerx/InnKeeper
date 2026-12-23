@@ -19,7 +19,7 @@ import type { HintNote } from "../../protocol/HintNote";
 import type { Question } from "../../protocol/Question";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, type decide, explain, type stream } from "../ai";
+import { AiError, checkWorks, type decide, explain, type stream } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead } from "./models";
 import { type Moment, sceneOf, storyOf } from "./scene";
@@ -237,6 +237,7 @@ export class StoryDirector {
     tells = true,
   ): Promise<(number[] | null)[] | null> {
     try {
+      checkWorks(model.target);
       // Looked up now: the user can take the permission back at any time.
       const readers = this.options.story.saved?.readers ?? [];
       if (!this.writes) {
@@ -262,7 +263,7 @@ export class StoryDirector {
     } catch (error) {
       // Its own words are never shown or kept. They could quote the story.
       if (tells && error instanceof AiError && !signal.aborted && !this.closed) {
-        this.problem = explain(error.problem);
+        this.problem = explain(error);
       }
       return null;
     }
