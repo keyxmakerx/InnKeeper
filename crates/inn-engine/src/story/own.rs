@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
     Audience, Book, MessageReader, OWN_LIMITS, OwnBy, OwnContent, OwnKind, OwnPiece, OwnState,
-    Piece, Presence, Present, Private, SavedMessage, SavedRoleplay, ShortForm, Speaker, Start,
-    StoryPart, StoryProblem,
+    Piece, Presence, Present, Private, Reader, SavedMessage, SavedRoleplay, ShortForm, Speaker,
+    Start, StoryPart, StoryProblem,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -242,6 +242,48 @@ impl<'a> Ranked<'a> {
     }
 }
 
+/// What a person said last about who may read a piece, on any branch. It counts for the
+/// whole story, also where the version itself does not hold: whoever goes back, or
+/// deletes the message it began at, has not shown anything again.
+fn limits(own: &[OwnPiece]) -> HashMap<Uuid, &Piece> {
+    let by_person = own
+        .iter()
+        .filter(|one| holds(one) && one.by == OwnBy::Person);
+    let mut last: HashMap<Uuid, (&OwnPiece, &Piece)> = HashMap::new();
+    for version in by_person {
+        // A copy of the original from before it was deleted says nothing of its own.
+        let is_copy = version.turn == 0;
+        let Some(now) = version.piece_now() else {
+            continue;
+        };
+        if is_copy && version.original.as_ref() == Some(&print_of(now)) {
+            continue;
+        }
+        let known = last.entry(version.piece).or_insert((version, now));
+        if (known.0.written, known.0.id) < (version.written, version.id) {
+            *known = (version, now);
+        }
+    }
+    last.into_iter().map(|(id, (_, now))| (id, now)).collect()
+}
+
+/// Lets nobody read more of a piece than its [`limits`] say.
+fn limit(piece: &mut Piece, limits: &Piece) {
+    piece.spoiler |= limits.spoiler;
+    for section in &mut piece.sections {
+        let limit = limits.sections.iter().find(|one| one.id == section.id);
+        if let Some(limit) = limit {
+            section.reader = narrower(section.reader, limit.reader);
+        }
+    }
+}
+
+fn narrower(one: Reader, other: Reader) -> Reader {
+    let readers = [Reader::Nobody, Reader::Narrator, Reader::Character];
+    let first = readers.into_iter().find(|all| [one, other].contains(all));
+    first.unwrap_or(Reader::Everyone)
+}
+
 /// The pieces of this story at the end of this branch.
 pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let mut ranked = Ranked::on(&story.own, &story.branch);
@@ -249,9 +291,13 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let same = ranked.same();
     let is = |id: Uuid| same.get(&id).copied().unwrap_or(id);
     let mut roleplay = joined(&story.roleplay, &is);
+    let limits = limits(&story.own);
     let mut holding = Vec::new();
     let mut here = |id: Uuid, original: Option<&Piece>| {
         let mut piece = ranked.piece(id, original)?;
+        if let Some(limits) = limits.get(&id) {
+            limit(&mut piece, limits);
+        }
         if story.giving {
             // Somebody can also stand in a lorebook.
             let lore = story.books.iter().flat_map(|book| &book.pieces);

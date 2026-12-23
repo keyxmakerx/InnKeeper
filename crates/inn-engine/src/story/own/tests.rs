@@ -337,6 +337,119 @@ fn rings_from_two_devices_do_no_harm() {
     assert_eq!(names(&here), ["Marta", "Osric", "Sam", "Pier"]);
 }
 
+/// Marta with one section, and who may read it.
+fn marta(reader: Reader) -> Piece {
+    let mut marta = piece(MARTA, "Marta");
+    marta.sections = vec![section(60, "Past", "She sank the first ferry.", reader)];
+    marta
+}
+
+fn reader_of(story: &WithOwn) -> Reader {
+    pieces_here(story).characters[0].sections[0].reader
+}
+
+/// An AI changed Marta at 102, and then the person hid her section above that.
+fn hidden() -> WithOwn {
+    let mut story = story();
+    story.characters[1] = marta(Reader::Everyone);
+    let who = OwnKind::Character;
+    let ais = by_ai(own(20, marta(Reader::Everyone), who, Some(102)));
+    let mut mine = own(21, marta(Reader::Nobody), who, Some(102));
+    mine.turn = 2;
+    story.own = vec![ais, mine];
+    story
+}
+
+#[test]
+fn what_a_person_hid_stays_hidden_in_the_whole_story() {
+    let mut story = hidden();
+    assert_eq!(reader_of(&story), Reader::Nobody);
+    // Going back, another branch, and a message that is gone or was never here.
+    for messages in [&[101][..], &[101, 999], &[101, 103], &[]] {
+        story.branch = branch(messages);
+        let here = pieces_here(&story);
+        assert!(here.holding.is_empty());
+        assert_eq!(reader_of(&story), Reader::Nobody);
+        story.giving = !story.giving;
+        assert_eq!(reader_of(&story), Reader::Nobody);
+    }
+    // What an AI writes later, or a suggestion that is accepted later, does not open it.
+    story.branch = branch(&[101, 102, 103]);
+    let late = by_ai(own(
+        30,
+        marta(Reader::Everyone),
+        OwnKind::Character,
+        Some(103),
+    ));
+    story.own.push(late);
+    assert_eq!(pieces_here(&story).holding[0].version, id(30));
+    assert_eq!(reader_of(&story), Reader::Nobody);
+}
+
+#[test]
+fn opening_up_takes_only_the_persons_own_limit_away() {
+    let mut story = hidden();
+    story.characters[1] = marta(Reader::Narrator);
+    story.own[1].now = OwnContent::Piece(Box::new(marta(Reader::Everyone)));
+    assert_eq!(reader_of(&story), Reader::Everyone);
+    // Before the change it is as it was in the collection.
+    story.branch = branch(&[101]);
+    assert_eq!(reader_of(&story), Reader::Narrator);
+    // The narrower one counts, whichever of the two it is.
+    story.own[1].now = OwnContent::Piece(Box::new(marta(Reader::Character)));
+    assert_eq!(reader_of(&story), Reader::Narrator);
+    story.characters[1] = marta(Reader::Everyone);
+    assert_eq!(reader_of(&story), Reader::Character);
+}
+
+#[test]
+fn of_two_devices_the_last_one_that_wrote_says_who_may_read() {
+    let mut story = hidden();
+    let who = OwnKind::Character;
+    let mut other = own(22, marta(Reader::Narrator), who, None);
+    other.written = 50;
+    story.own.push(other);
+    // A version from before that hides more goes on hiding it where it holds.
+    assert_eq!(reader_of(&story), Reader::Nobody);
+    story.branch = branch(&[101]);
+    assert_eq!(reader_of(&story), Reader::Narrator);
+    // It does not matter which of them is read first.
+    story.own.reverse();
+    assert_eq!(reader_of(&story), Reader::Narrator);
+}
+
+#[test]
+fn a_spoiler_stays_one_and_lore_of_the_story_is_limited_too() {
+    let mut story = story();
+    let mut quay = piece(QUAY, "Quay");
+    quay.spoiler = true;
+    story.own = vec![own(20, quay, OwnKind::Lore, Some(102))];
+    story.branch = branch(&[101]);
+    assert!(pieces_here(&story).books[0].pieces[0].spoiler);
+}
+
+#[test]
+fn a_copy_of_a_deleted_original_sets_no_limit_until_the_person_changes_it() {
+    let mut story = hidden();
+    let original = marta(Reader::Everyone);
+    let mut copy = own(40, original.clone(), OwnKind::Character, None);
+    copy.turn = 0;
+    copy.own_picture = true;
+    copy.original = Some(print_of(&original));
+    story.characters.remove(1);
+    story.own.push(copy);
+    story.branch = branch(&[101]);
+    let of_marta = |story: &WithOwn| {
+        let here = pieces_here(story);
+        let marta = here.characters.iter().find(|one| one.id == id(MARTA));
+        marta.unwrap().sections[0].reader
+    };
+    // It was written after the person had hidden the section.
+    assert_eq!(of_marta(&story), Reader::Nobody);
+    story.own[2].now = OwnContent::Piece(Box::new(marta(Reader::Narrator)));
+    assert_eq!(of_marta(&story), Reader::Narrator);
+}
+
 #[test]
 fn whoever_is_the_same_as_somebody_young_leaves_as_young() {
     for (marta, osric) in [(15, 30), (30, 15)] {

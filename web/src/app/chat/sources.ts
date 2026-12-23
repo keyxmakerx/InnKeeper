@@ -83,6 +83,24 @@ export function storyHere(
   return { roleplay, pieces, books: here.books, same, holding };
 }
 
+/**
+ * Versions that may hold on this branch, and nobody here can say so, because a message
+ * that they rest on is not here and the branch has a gap. They count like `unknown`:
+ * the original may show what was hidden. `isHere` is about messages that open.
+ */
+export function unplaced(
+  own: readonly OwnPiece[],
+  whole: boolean,
+  isHere: (message: string) => boolean,
+): string[] {
+  if (whole) return [];
+  return own.flatMap(({ id, now, state, from, because }) => {
+    if (state !== "holds" || "short" in now) return [];
+    const rests = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
+    return rests.every(isHere) ? [] : [id];
+  });
+}
+
 /** Loads them from the store. */
 export async function sourcesOf(
   data: Pick<Data, "get" | "list">,
@@ -117,7 +135,8 @@ export async function sourcesOf(
 
 /**
  * The same for a story that is not open, on the branch on screen. Undefined if it
- * has nothing of its own, which takes only one look. See `Sources` for `unknown`.
+ * has nothing of its own, which takes only one look. See `Sources` for `unknown`,
+ * which here also has those that are `unplaced`.
  */
 export async function changedHere(
   data: Pick<Data, "get" | "list">,
@@ -129,9 +148,11 @@ export async function changedHere(
   const messages = items.flatMap((one) =>
     one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
   );
-  const { messages: branch } = new Tree(messages).branch(saved.newest);
+  const tree = new Tree(messages);
+  const { messages: branch, whole } = tree.branch(saved.newest);
   const sources = await sourcesOf(data, saved);
-  return { ...storyHere(saved, branch, sources, giving), unknown: sources.unknown };
+  const unknown = [...sources.unknown, ...unplaced(sources.own, whole, (id) => !!tree.get(id))];
+  return { ...storyHere(saved, branch, sources, giving), unknown };
 }
 
 /** What a record holds. If it was altered or does not open, its name goes into
