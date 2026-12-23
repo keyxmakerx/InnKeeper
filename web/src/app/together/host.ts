@@ -14,7 +14,7 @@ import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
 import { type Marked, marked } from "../characters/drafted";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
-import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
+import { isDeleted, isPerson, reworded, speakerId, takeTurnsWith } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { ask, type Describe, missingFor } from "./agreed.svelte";
@@ -128,6 +128,8 @@ export class HostStore implements StoryStore {
 
   constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
     this.data = data;
+    // The page of the map has the story open without this store.
+    takeTurnsWith(this as unknown as Data, data);
     this.book = book;
     this.shared = shared;
     this.describe = describe;

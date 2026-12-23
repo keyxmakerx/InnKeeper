@@ -86,6 +86,11 @@ function queuesOf(data: Data): Map<string, Promise<unknown>> {
   changes.set(data, known);
   return known;
 }
+/** For a store that stands before these data: whatever opens a story by either waits
+ * for the other. */
+export function takeTurnsWith(store: Data, data: Data): void {
+  changes.set(store, queuesOf(data));
+}
 
 /** The most pictures that can be named as in use. */
 const MOST_KEPT = 1000;

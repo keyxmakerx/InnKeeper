@@ -362,6 +362,7 @@ export class Playing {
       story,
       memory,
       ledger: () => this.ledger,
+      isShared: () => options.isShared(),
       meeting: (group, other) => this.meeting(group, other),
     });
     const deciders = options.deciders ?? (() => []);

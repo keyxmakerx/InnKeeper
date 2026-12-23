@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { flushSync } from "svelte";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
 import { decide, makePicture, type Readers, speak } from "../ai";
 import { Playing } from "../chat/playing.svelte";
@@ -27,8 +28,8 @@ afterEach(() => {
 });
 
 /** The host's playing screen, with Tom at the table. */
-async function sit(answers: Answer[] = []) {
-  const inn = await openInn(answers);
+async function sit(answers: Answer[] = [], before?: Parameters<typeof openInn>[1]) {
+  const inn = await openInn(answers, before);
   const tom = await inn.join("Tom");
   const { shared, server, store, desk, book } = inn;
   const table = new HostTable(shared, server.as("host"), store, desk, book);
@@ -36,7 +37,7 @@ async function sit(answers: Answer[] = []) {
   const toms = new PlayerTable(tom.shared, tom.server, tom.store, tom.book);
   void toms.follow();
   let conductor!: Conductor;
-  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture, speak }) });
+  const playing = new Playing({ ...inn.options, isShared: () => true, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture, speak }) });
   const room = { role: "host", server: server.as("host"), shared, desk, store, book, table, close: () => {} } satisfies HostRoom;
   const stop = $effect.root(() => void (conductor = new Conductor(room, playing)));
   open.push(() => {
@@ -243,4 +244,63 @@ test("what was deleted before its turn came holds up nobody", async () => {
   await says("Marta?");
   await isRead("Yes?");
   expect(inn.store.arrived).toEqual([]);
+});
+
+test("whoever is where the scene goes comes in only once the host says so", async () => {
+  let osric = "";
+  const at = (place: string) => ({ stamp: { time: "Day 1, evening", place }, by_hand: true });
+  // Osric has left before Tom's story begins, and Tom has never met him.
+  const { inn, tom, playing, pause } = await sit(["[Now: Day 2, morning | The harbour]\nThe boats lie still. [Next: Sam]"], async (own) => {
+    const { cast, playing } = own.saved!;
+    osric = [...own.pieces.values()].find(({ name }) => name.startsWith("Osric"))!.id;
+    const all = [...cast.map(({ piece }) => piece), playing];
+    const old = own.branch.map((one) => ({ ...one, present: { known: all }, stamp: at("The common room") }));
+    const made = own.message({ from: { persona: playing }, name: "Sam", text: "They speak of the old man." }, old.at(-1)!.id);
+    const said = { ...made, present: { known: all.filter((one) => one !== osric) }, stamp: at("The common room") };
+    await own.save([...old, said], (now) => ({
+      ...now,
+      newest: said.id,
+      map: { ...now.map, on: true, seed: 7 },
+      cast: now.cast.map((one) => (one.piece === osric ? { ...one, place: "away" } : one)),
+    }));
+    return { from: said.id, opened: said.id };
+  });
+  const toms = async () => {
+    await pause(200);
+    await inn.store.meet();
+    await tom.shared.pull();
+    return tom.store.cast.map(({ cast }) => cast.name);
+  };
+  const before = await toms();
+  expect(before.join()).not.toContain("Osric");
+
+  await playing.ledger.change(osric, { id: "to", name: "Heading to", text: "the harbour", secret: true });
+  playing.draft = playing.places.goTo("The harbour", "");
+  await playing.send(undefined);
+  const waits = () => playing.places.news.find((one) => one.what === "waits");
+  for (let round = 0; round < 7 && !waits(); round++) {
+    await pause(200);
+    playing.draft = `Snow ${round}.`;
+    await playing.send(undefined);
+  }
+  expect(waits()).toMatchObject({ who: osric });
+  expect(playing.story.stage).not.toContain(osric);
+  expect(await toms()).toEqual(before);
+
+  await playing.places.letIn(waits()!);
+  await vi.waitFor(async () => expect((await toms()).join()).toContain("Osric"), { timeout: 4000 });
+}, 30_000);
+
+test("the chat and the page of its map do not save over each other", async () => {
+  const { inn, playing } = await sit();
+  const map = new Story(inn.data, playing.story.id);
+  open.push(() => map.close());
+  await map.open();
+  const talks = Array.from({ length: 6 }, (_, at) => [
+    playing.story.save([], (now) => ({ ...now, talk: { ...now.talk, limit: 10 + at } })),
+    map.save([], (now) => ({ ...now, map: { ...now.map, seed: 100 + at } })),
+  ]);
+  await Promise.all(talks.flat());
+  const { content } = (await inn.data.get<SavedRoleplay>(map.id)) as { content: SavedRoleplay };
+  expect([content.talk.limit, content.map.seed]).toEqual([15, 105]);
 });

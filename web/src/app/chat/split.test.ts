@@ -276,6 +276,27 @@ test("a persona who has just come in is where the others are with whom they stay
   expect(asked.at(-1)).not.toContain("harbour");
 });
 
+test("in a story with others somebody is let in at the place where they are", async () => {
+  const inn = await apart(["The waves are high." + YOURS, ...Array<string>(12).fill("Hm." + YOURS)]);
+  const { playing, places, story, lena, marta, sam } = inn;
+  inn.options.isShared = () => true;
+  // Marta leaves the inn for the harbour, where Sam is.
+  await playing.play(lena);
+  await playing.ledger.change(marta, { id: "to", name: "Heading to", text: "the harbour" });
+  expect(story.stage).not.toContain(marta);
+  await playing.play(sam);
+  const waits = () => places.news.find((one) => one.what === "waits");
+  for (let round = 0; round < 8 && !waits(); round++) await say(inn, `Wave ${round}.`);
+  const waiting = waits()!;
+  expect(waiting).toMatchObject({ who: marta });
+  expect(places.elsewhere(waiting)).toBeUndefined();
+  await playing.play(lena);
+  expect(places.elsewhere(waiting)).toBe("The harbour");
+  await places.letIn(waiting);
+  expect(story.stage).not.toContain(marta);
+  expect(peopleIn(story.saved!, groupOf(story.saved!, sam))).toContain(marta);
+});
+
 test("a reply is stamped where it was written, also if the user has gone to the other place", async () => {
   let finish = (_words: string) => {};
   const waits = new Promise<string>((done) => (finish = done));

@@ -32,7 +32,9 @@ export type Passing =
   /** Another group is at the same place, and all are together from now on. */
   | { what: "met"; people: readonly string[]; message: string }
   /** The story is in two places at once, for the first time since it was opened. */
-  | { what: "split" };
+  | { what: "split" }
+  /** In a story with others somebody is where a group is, and the host lets them in. */
+  | { what: "waits"; who: string; message: string };
 
 /** Somebody who sets out, by a line of the Ledger. */
 export interface Heading {
@@ -54,6 +56,8 @@ interface Options {
   ledger: () => StoryLedger;
   /** Two groups are about to be one. What it gives is called once they are. */
   meeting?: (group: string | null, other: string | null) => () => void;
+  /** Whether others are playing in it too. */
+  isShared: () => boolean;
 }
 
 const plain = (name: string) =>
@@ -252,11 +256,18 @@ export class StoryPlaces {
     const came = absent
       .map(({ piece }) => piece)
       .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from));
-    if (came.length > 0) await this.letIn(message, group, came);
+    if (came.length > 0) await this.comeIn(message, group, came);
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }
 
-  private async letIn(message: SavedMessage, group: string | null, came: string[]): Promise<void> {
+  private async comeIn(message: SavedMessage, group: string | null, came: string[]): Promise<void> {
+    if (this.options.isShared()) {
+      // In the scene the others would get to know them, and that cannot be taken back.
+      const others = this.news.filter((one) => !("who" in one) || !came.includes(one.who));
+      const waiting = came.map((who) => ({ what: "waits" as const, who, message: message.id }));
+      this.news = [...others, ...waiting];
+      return;
+    }
     if (!(await this.story.trySave([], (now) => withIn(now, group, came)))) return;
     if (group !== null) return;
     const others = this.news.filter((one) => !("who" in one) || !came.includes(one.who));
@@ -342,10 +353,27 @@ export class StoryPlaces {
     if (await this.story.trySave([], change)) this.drop(one);
   }
 
+  /** The host lets them into the scene. */
+  async letIn(one: Extract<Passing, { what: "waits" }>): Promise<void> {
+    const message = this.story.find(one.message);
+    if (!message) return this.drop(one);
+    // The user can play somebody at the other place by now.
+    const joined = (now: SavedRoleplay) => withIn(now, groupThatHeard(now, message), [one.who]);
+    if (await this.story.trySave([], joined)) this.drop(one);
+  }
+
+  /** Where that is, if it is not the place on screen. */
+  elsewhere({ message }: Extract<Passing, { what: "waits" }>): string | undefined {
+    const [{ saved }, heard] = [this.story, this.story.find(message)];
+    const group = saved && heard ? groupThatHeard(saved, heard) : null;
+    return group === null ? undefined : this.story.stampIn(group)?.place;
+  }
+
   /** The story is still where it was. */
   async notMoved(one: Extract<Passing, { what: "moved" }>): Promise<void> {
+    const undone = ["came", "met", "waits"];
     const back = this.news.filter(
-      (other) => (other.what === "came" || other.what === "met") && other.message === one.message,
+      (other) => undone.includes(other.what) && "message" in other && other.message === one.message,
     );
     const came = back.flatMap((other) => (other.what === "came" ? [other.who] : []));
     const met = back.flatMap((other) => (other.what === "met" ? [other.people] : []));

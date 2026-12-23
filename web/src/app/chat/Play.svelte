@@ -451,6 +451,10 @@
     if (one.what === "split") {
       return "Your AI plays one place after the other now. That costs more and takes longer.";
     }
+    if (one.what === "waits") {
+      const place = places.elsewhere(one);
+      return `${nameIn(one.who)} is ${place ? `at ${placeInWords(place)}` : "here"} too.`;
+    }
     if (one.what === "came") return `${nameIn(one.who)} is here.`;
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
@@ -555,6 +559,11 @@
       />
     {:else if one.what === "split"}
       <StoryNote text={passed(one)} />
+    {:else if one.what === "waits"}
+      <StoryNote
+        text={passed(one)}
+        action={{ label: `Bring in ${nameIn(one.who)}`, onclick: () => void places.letIn(one) }}
+      />
     {:else}
       <StoryNote
         text={passed(one)}

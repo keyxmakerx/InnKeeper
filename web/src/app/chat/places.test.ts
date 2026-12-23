@@ -169,6 +169,22 @@ test("whoever arrives where the persona is comes into the scene", async () => {
   expect(story.stage).not.toContain(osric);
 });
 
+test("in a story with others the host lets in whoever is there", async () => {
+  const inn = await inTheInn();
+  const { places, story, osric } = inn;
+  inn.options.isShared = () => true;
+  await inn.playing.ledger.change(osric, { id: "to", name: "Heading to", text: "the harbour" });
+  inn.playing.draft = places.goTo("The harbour", "");
+  await say(inn);
+  const waits = () => places.news.find((one) => one.what === "waits");
+  for (let round = 0; round < 6 && !waits(); round++) await say(inn, "Snow.");
+  expect(story.stage).not.toContain(osric);
+  expect(waits()).toMatchObject({ who: osric });
+  await places.letIn(waits()!);
+  expect(story.stage).toContain(osric);
+  expect(waits()).toBeUndefined();
+});
+
 test("without a map nobody comes or goes", async () => {
   const inn = await playInn([at("The common room", "Hm."), at("The harbour", "They walk down.")]);
   await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: false } }));
