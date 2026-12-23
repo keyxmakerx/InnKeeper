@@ -2,6 +2,7 @@
 
 import sys
 from importlib.metadata import distributions, version
+from importlib.util import find_spec
 from pathlib import Path
 
 HERE = Path(__file__).parent / "licences"
@@ -21,11 +22,16 @@ at the address given:
 - lameenc 1.9.0, LGPL 3.0 or later, with how it builds and changes LAME:
   https://github.com/chrisstaite/lameenc
 
+The package regex, which misaki and segments ask for, is not among them. A small
+module of the helper's own stands in for it.
+
 The helper itself is under InnKeeper's licence, the AGPL 3.0, which goes together with
 these: https://github.com/keyxmakerx/InnKeeper
 The voices, Kokoro 82M by hexgrad, are downloaded at the first start and are under the
 Apache License 2.0: https://huggingface.co/hexgrad/Kokoro-82M
 """)
+if find_spec("regex"):
+    sys.exit("The licence of regex may not go together with the GPL. Leave it out")
 # Whoever takes a newer one has to look again what is inside it.
 for name, told in {
     "espeakng-loader": "0.2.4",

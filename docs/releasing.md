@@ -5,8 +5,9 @@
 1. In a pull request, set the new version in `Cargo.toml`, run
    `cargo test -p innkeeper-server --test upgrade -- --ignored`, and commit the
    file it writes to `server/tests/databases/`. From now on every change is
-   tested against a database of this version. Never change or delete that file,
-   or a migration it was made with.
+   tested against a database of this version. If another migration comes in
+   before the tag, write the file again. After the tag, never change or delete
+   it, or a migration it was made with.
 2. When it is merged and every check on main has passed, tag that commit:
    `git tag v0.1.0 COMMIT && git push origin v0.1.0`
 3. `release.yml` checks the tag, builds and tries the image on both kinds of
@@ -16,6 +17,13 @@
 4. After the very first one, the owner makes both packages public once: on GitHub
    under Packages, innkeeper, Package settings, Change visibility, and the same
    for innkeeper-voice.
+
+To let somebody try a version before it is ready, tag a commit on main such as
+`v0.1.0-beta.1`. It passes the same checks and is published under that name, but
+never as `latest`: whoever wants it sets `INNKEEPER_VERSION=0.1.0-beta.1`. From
+then on no migration in it may change, because a database out there has run it. If
+another one comes before `v0.1.0`, rename `0.1.0.sql` to `0.1.0-beta.1.sql` and
+write a new `0.1.0.sql` beside it.
 
 Anyone can check that an image was built here from this code:
 
