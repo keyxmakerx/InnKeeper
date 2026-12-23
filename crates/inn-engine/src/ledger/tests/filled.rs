@@ -362,3 +362,104 @@ fn what_nobody_noticed_is_marked_as_secret() {
     teo.sort();
     assert_eq!(teo, ["Rank: captain (of the guard)", "cloak: worn"]);
 }
+
+#[test]
+fn another_line_ends_once_the_messages_say_so_and_the_form_leaves_it_out() {
+    let mut ledger = Ledger::default();
+    let more = |lines: &[&str]| json!({"Mara Venn": {"doing": "waiting", "more": lines}});
+    let both = ["Curse: turned to stone", "Rank: captain"];
+    let texts = ["Mara, the captain, is cursed and turns to stone."];
+    fill(&mut ledger, &ALL, &texts, &more(&both));
+    let oath = LedgerValue::Words("sworn to the queen".to_owned().into());
+    assert!(ledger.write(MARA, &other("Oath"), Some(oath), None).is_ok());
+    let all = [
+        "Curse: turned to stone",
+        "Doing: waiting",
+        "Oath: sworn to the queen",
+        "Rank: captain",
+    ];
+    // Forgotten, copied from the example or left empty.
+    let copied = ["TOPIC: ...", "Curse: none", "Feeling: empty"];
+    fill(&mut ledger, &ALL, &["It rains."], &more(&copied));
+    assert_eq!(mara(&ledger), all);
+    // What the user wrote stays.
+    let texts = ["The curse is broken, and Mara forgets the queen."];
+    fill(&mut ledger, &ALL, &texts, &more(&["Rank: captain"]));
+    let rest = [
+        "Doing: waiting",
+        "Oath: sworn to the queen",
+        "Rank: captain",
+    ];
+    assert_eq!(mara(&ledger), rest);
+}
+
+#[test]
+fn a_wound_heals_in_other_words_only_for_whom_they_are_about() {
+    let mut ledger = Ledger::default();
+    let hurt = json!({
+        "Mara Venn": {"hurt": "cut on the left arm"}, "Robin": {"hurt": "broken toe"},
+    });
+    let texts = ["Mara cut her left arm. Robin broke a toe."];
+    fill(&mut ledger, &ALL, &texts, &hurt);
+    let healed = json!({"Mara Venn": {"hurt": ""}, "Robin": {"hurt": ""}});
+    let texts = ["The healer closes Mara's wound without a trace."];
+    fill(&mut ledger, &ALL, &texts, &healed);
+    assert!(mara(&ledger).is_empty());
+    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Wound: broken toe"]);
+}
+
+#[test]
+fn a_new_wound_leaves_one_that_not_everybody_knows() {
+    let mut ledger = Ledger::default();
+    let hurt = |text: &str| json!({"Mara Venn": {"hurt": text}});
+    let texts = ["Mara hides that she is poisoned."];
+    fill(
+        &mut ledger,
+        &ALL,
+        &texts,
+        &hurt("poisoned by the queen (secret)"),
+    );
+    let user = fill(
+        &mut ledger,
+        &ALL,
+        &["Mara scrapes her knee."],
+        &hurt("scraped knee"),
+    );
+    assert!(!user.contains("poisoned by"));
+    let both = ["Injury: scraped knee", "Wound: poisoned by the queen"];
+    assert_eq!(mara(&ledger), both);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Injury: scraped knee"]);
+    // Alone she knows both, and the same again is no change.
+    let same = hurt("scraped knee, poisoned by the queen");
+    let user = fill(&mut ledger, &[MARA], &["Mara sits."], &same);
+    assert!(
+        user.contains("hurt: scraped knee, poisoned by the queen"),
+        "{user}"
+    );
+    assert_eq!(mara(&ledger), both);
+    fill(
+        &mut ledger,
+        &ALL,
+        &["The scrape on her knee is gone."],
+        &hurt(""),
+    );
+    assert_eq!(mara(&ledger), ["Wound: poisoned by the queen"]);
+}
+
+#[test]
+fn a_broken_curse_is_gone_and_a_broken_arm_is_not() {
+    let mut ledger = Ledger::default();
+    let form = |curse: &str| {
+        let more = [format!("Curse: {curse}"), "Left arm: broken".to_owned()];
+        json!({"Mara Venn": {"doing": "waiting", "more": more}})
+    };
+    let texts = ["Mara, her arm broken, must rhyme."];
+    fill(&mut ledger, &ALL, &texts, &form("must rhyme"));
+    fill(
+        &mut ledger,
+        &ALL,
+        &["The curse is broken."],
+        &form("Broken"),
+    );
+    assert_eq!(mara(&ledger), ["Doing: waiting", "Left arm: broken"]);
+}

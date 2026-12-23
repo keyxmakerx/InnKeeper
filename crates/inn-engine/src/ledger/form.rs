@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::Ledger;
 use super::answer::{is_named, name_of};
 use super::page::{Key, Known, LedgerReader};
-use super::request::Pending;
+use super::request::{Pending, as_field, line_name};
 use crate::lenient::as_text;
 use crate::memory::recall::terms;
 use crate::memory::text::{one_line, words};
@@ -23,6 +23,9 @@ pub(super) const CARRIES: &str = "Carries";
 pub(super) const ALSO: &str = "Also carries";
 pub(super) const HIDDEN: &str = "Hidden";
 const WOUND: &str = "Wound";
+/// Beside it, what everyone there saw, if they do not know of the first one. Its name
+/// does not tell them that there is another.
+const INJURY: &str = "Injury";
 /// What an AI may have called a wound, or the user.
 const WOUNDS: [&str; 5] = ["wound", "wounds", "injury", "injuries", "hurt"];
 pub(super) const WORN: &str = "worn";
@@ -33,6 +36,12 @@ const MOST_THINGS: usize = 24;
 
 pub(super) fn is_wound(name: &str) -> bool {
     WOUNDS.contains(&words(name).as_str())
+}
+
+/// Whether it speaks of wounds or of healing at all.
+fn is_about_wounds(terms_of_message: &BTreeSet<String>) -> bool {
+    let words = ["wound", "injury", "injuries", "healed", "healer", "cured"];
+    !terms(words).is_disjoint(terms_of_message)
 }
 
 /// The form of one person, by the names that the request gives its fields.
@@ -156,6 +165,26 @@ impl Form {
             }
         }
         Some(once)
+    }
+
+    /// The names of the other lines and what is on them. None if it says nothing about them.
+    pub fn more(&self) -> Option<Vec<(String, Value)>> {
+        let lines: Vec<(String, Value)> = match self.fields.get("more")? {
+            Value::Object(lines) => lines.clone().into_iter().collect(),
+            Value::Array(lines) => {
+                let lines = lines.iter().filter_map(as_text);
+                let parts = |line: String| {
+                    let (line, now) = line.split_once([':', '：'])?;
+                    Some((line.to_owned(), now.trim().into()))
+                };
+                lines.filter_map(parts).collect()
+            }
+            _ => return None,
+        };
+        let says_nothing = |now: &Value| as_text(now).is_none_or(|now| is_nothing(&now));
+        let lines = lines.into_iter();
+        let lines = lines.filter(|(line, now)| !is_nothing(line) && !says_nothing(now));
+        Some(lines.collect())
     }
 
     /// Whether it says that nobody else there knows it.
@@ -318,8 +347,47 @@ impl Ledger {
                 &others.collect::<Vec<_>>(),
                 &mut found,
             );
+            self.end_others(form, &before, &read, &mut found);
         }
         found
+    }
+
+    /// Ends the lines under "more" that the form leaves out, if the messages name them.
+    /// What the user wrote stays.
+    fn end_others(
+        &self,
+        form: &Form,
+        before: &Before,
+        read: &Read,
+        found: &mut Vec<(usize, LedgerChange)>,
+    ) {
+        let Some(more) = form.more() else {
+            return;
+        };
+        for (key, entry) in before.page.iter() {
+            let line = &entry.change.line;
+            let now = entry.now.to_string();
+            let name = line_name(line);
+            let is_still = more.iter().any(|(one, _)| words(one) == words(name));
+            if as_field(line, &now).0 != "more"
+                || entry.number().is_some()
+                || is_still
+                || !before.was_shown(key)
+                || self.is_users(form.whose, key)
+            {
+                continue;
+            }
+            if let Some(at) = read.naming(&terms([name, now.as_str()])) {
+                let change = LedgerChange {
+                    whose: form.whose,
+                    line: line.clone(),
+                    now: None,
+                    secret: false,
+                    by_hand: false,
+                };
+                found.push((at, change));
+            }
+        }
     }
 }
 
@@ -432,25 +500,44 @@ fn compare_one(
         .text("hurt")
         .filter(|hurt| hurt.is_empty() || fits(hurt))
     {
-        let old = before.page.iter().find_map(|(key, entry)| match key {
-            Key::Other(name) if is_wound(name) && before.was_shown(key) => {
-                Some((&entry.change.line, entry.now.to_string()))
-            }
-            _ => None,
+        let wounds = before.page.iter().filter(|(key, _)| match key {
+            Key::Other(name) => is_wound(name),
+            _ => false,
         });
-        match old {
-            Some((line, old)) if hurt.is_empty() => {
-                if let Some(at) = read.naming(&terms([old.as_str()])) {
-                    add(at, line.clone(), None, false);
+        let wounds: Vec<_> = wounds.collect();
+        let shown = wounds.iter().filter(|(key, _)| before.was_shown(key));
+        let shown = shown.map(|(_, entry)| (&entry.change.line, entry.now.to_string()));
+        let shown: Vec<_> = shown.collect();
+        // As the request had them.
+        let old: Vec<&str> = shown.iter().map(|(_, now)| now.as_str()).collect();
+        if hurt.is_empty() {
+            let healed = read.texts.iter().zip(&read.messages).rev();
+            let mut healed = healed.filter(|((_, speaker, text), (_, terms))| {
+                is_about_wounds(terms)
+                    && (*speaker == Some(whose)
+                        || person.is_some_and(|person| is_named(person, text)))
+            });
+            let healed = healed.next().map(|((at, ..), _)| *at);
+            for (line, old) in &shown {
+                if let Some(at) = read.naming(&terms([old.as_str()])).or(healed) {
+                    add(at, (*line).clone(), None, false);
                 }
             }
-            Some((_, old)) if words(&old) == words(&hurt) => {}
-            _ if hurt.is_empty() => {}
-            _ => {
-                let at = read.naming(&terms([hurt.as_str()])).unwrap_or(theirs);
-                let line = old.map(|(line, _)| line.clone());
-                let line = line.unwrap_or_else(|| LedgerLine::Other(WOUND.to_owned().into()));
+        } else if words(&old.join(", ")) != words(&hurt) {
+            let at = read.naming(&terms([hurt.as_str()])).unwrap_or(theirs);
+            let mut shown = shown.iter().map(|(line, _)| (*line).clone());
+            // Never on a line that not everyone there knows, or it would be lost.
+            let free = [WOUND, INJURY].map(|name| LedgerLine::Other(name.to_owned().into()));
+            let is_free = |line: &LedgerLine| {
+                let key = Key::from(line);
+                wounds.iter().all(|(other, _)| **other != key)
+            };
+            if let Some(line) = shown.next().or_else(|| free.into_iter().find(is_free)) {
                 add(at, line, Some(hurt), form.is_secret("hurt"));
+                // All that they have is on that one now.
+                for line in shown {
+                    add(at, line, None, false);
+                }
             }
         }
     }

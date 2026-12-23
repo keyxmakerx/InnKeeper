@@ -170,7 +170,7 @@ impl Ledger {
                         if words(name.expose()).split(' ').count() > LONGEST_LINE_NAME {
                             return None;
                         }
-                        if is_over(change.now.as_ref()) {
+                        if is_over(name.expose(), change.now.as_ref()) {
                             change.now = None;
                         }
                     }
@@ -232,7 +232,7 @@ impl Ledger {
 
 impl Ledger {
     /// Whether the user ever wrote this line or keeps it in some way.
-    fn is_users(&self, whose: Uuid, key: &Key) -> bool {
+    pub(super) fn is_users(&self, whose: Uuid, key: &Key) -> bool {
         let noted = self.messages.iter().flat_map(|one| &one.notes.changes);
         let by_hand = noted.filter(|change| change.by_hand);
         let mut theirs = by_hand.chain(&self.settings.starts);
@@ -263,12 +263,21 @@ impl Ledger {
 }
 
 /// Whether it says that something such as a wound is no more.
-fn is_over(now: Option<&LedgerValue>) -> bool {
-    matches!(now, Some(LedgerValue::Words(now)) if says_over(now.expose()))
+fn is_over(name: &str, now: Option<&LedgerValue>) -> bool {
+    let Some(LedgerValue::Words(now)) = now else {
+        return false;
+    };
+    // A broken arm still is one, and a broken curse is none.
+    let is_magic = ["curse", "spell"]
+        .iter()
+        .any(|one| words(name).contains(one));
+    says_over(now.expose()) || is_magic && words(now.expose()) == "broken"
 }
 
 fn says_over(now: &str) -> bool {
-    const OVER: [&str; 5] = [
+    const OVER: [&str; 7] = [
+        "gone",
+        "lifted",
         "healed",
         "fully healed",
         "recovered",
@@ -530,21 +539,7 @@ fn more(forms: &[Form], pending: &Pending) -> Vec<Map<String, Value>> {
         let own = pending.people.iter().zip(&pending.names);
         let mut own = own.filter(|(person, _)| person.id == form.whose);
         let name = own.next()?.1;
-        let lines: Vec<(String, Value)> = match form.fields.get("more")? {
-            Value::Object(lines) => lines.clone().into_iter().collect(),
-            Value::Array(lines) => {
-                let lines = lines.iter().filter_map(as_text);
-                let parts = |line: String| {
-                    let (line, now) = line.split_once([':', '：'])?;
-                    Some((line.to_owned(), now.trim().into()))
-                };
-                lines.filter_map(parts).collect()
-            }
-            _ => return None,
-        };
-        let lines = lines.into_iter();
-        let lines = lines.filter(|(line, _)| !words(line).is_empty());
-        Some(lines.map(move |(line, now)| {
+        Some(form.more()?.into_iter().map(move |(line, now)| {
             let entry = [("who", name.as_str().into()), ("line", line.into())];
             let (now, secret) = match now {
                 Value::String(now) => {

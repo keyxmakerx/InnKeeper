@@ -47,8 +47,8 @@ with where it is in brackets. It belongs here and not under carries.
 where it is in brackets. Not what they only use for a moment, gave away or lost.
 - hurt: injuries that they still have, in a few words. Empty if there are none or \
 they healed.
-- more: anything else that will matter for long, as \"NAME: ...\" with a name of one \
-or two words, such as a curse or a lasting feeling. Mostly empty.
+- more: anything else about them that will matter for long, such as a rank, a curse \
+or a lasting feeling, as \"TOPIC: ...\" with a topic of one or two words. Mostly empty.
 
 Answer with one JSON object and nothing else, on one line, with the names as they \
 are written here:
@@ -406,7 +406,7 @@ struct Pages {
 }
 
 /// A line as the form has it. What somebody took off is not on it.
-fn as_field<'a>(line: &'a LedgerLine, now: &str) -> (&'a str, String) {
+pub(super) fn as_field<'a>(line: &'a LedgerLine, now: &str) -> (&'a str, String) {
     match line {
         LedgerLine::Doing => ("doing", now.to_owned()),
         LedgerLine::Heading => ("heading", now.to_owned()),
