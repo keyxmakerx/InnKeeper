@@ -62,6 +62,29 @@ export function stampFor(
   return stamp ? { stamp, by_hand: false } : null;
 }
 
+const inWords = (...parts: readonly string[]): string =>
+  parts.map((one) => one.trim()).filter(Boolean).join(", ");
+const isSame = (one: string, other: string) =>
+  one.trim().toLowerCase() === other.trim().toLowerCase();
+
+/**
+ * Where a message was said, if that is not the place that the top of the page names,
+ * and when, if that is another time too.
+ */
+export function saidElsewhere(there: Stamp | undefined, here: Stamp | undefined): string | undefined {
+  if (!there?.place.trim() || isSame(there.place, here?.place ?? "")) return undefined;
+  return inWords(isSame(there.time, here?.time ?? "") ? "" : there.time, there.place);
+}
+
+/** For each message where and when it was said. Empty for a story that never split, or
+ * that shows no time and place. */
+export function heldIn(saved: SavedRoleplay, branch: readonly SavedMessage[]): Map<string, Stamp> {
+  const mayHaveSplit = saved.may_split || saved.elsewhere.length > 0;
+  if (saved.stamps !== "shown" || !mayHaveSplit) return new Map();
+  // Without their words, because a long story takes a while to hand over.
+  return new Map(stampsHeld(saved, branch.map((one) => ({ ...one, text: "" }))));
+}
+
 /**
  * Where the story goes on in another place or at another time than it was read last,
  * by the step that says so. Empty for a story that never split. What is covered says
@@ -73,12 +96,11 @@ export function headings(
   steps: readonly Step[],
 ): Map<string, string> {
   const all = new Map<string, string>();
-  if (saved.stamps !== "shown") return all;
-  const held = new Map(stampsHeld(saved, branch));
+  const held = heldIn(saved, branch);
   let written = "";
   for (const { id, covered } of steps) {
     const stamp = covered ? undefined : held.get(id);
-    const line = stamp ? [stamp.time, stamp.place].map((one) => one.trim()).filter(Boolean).join(", ") : "";
+    const line = stamp ? inWords(stamp.time, stamp.place) : "";
     if (!line || line === written) continue;
     all.set(id, line);
     written = line;
