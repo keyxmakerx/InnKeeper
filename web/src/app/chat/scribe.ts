@@ -1,7 +1,6 @@
 import { askAboutLore, askForShort, checkLore, loreSince, printOfText, readShort } from "../../engine/own";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
-import type { NewFact } from "../../engine/types/NewFact";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
 import type { ShortQuestion } from "../../engine/types/ShortQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
@@ -18,13 +17,14 @@ export interface Compared {
 }
 
 /** Asks a model about each pair. Look with `stands` right before each question: the person
- * can have deleted the memory meanwhile, and then no AI is told of it. */
+ * can have deleted the memory meanwhile, or hidden or changed the lore, and then no AI is
+ * told of it. */
 export type Compare = (
   pairs: LorePair[],
   stands: (pair: LorePair) => boolean,
 ) => Promise<Compared | null>;
 
-const same = (one: NewFact, other: NewFact) => JSON.stringify(one) === JSON.stringify(other);
+const same = (one: LorePair, other: LorePair) => JSON.stringify(one) === JSON.stringify(other);
 
 /** The story as the engine takes it, or undefined while no AI may be told of it. It is the
  * whole one, as for memory, also while the group is at several places: a message that only
@@ -125,11 +125,15 @@ export async function bringLoreUpToDate(
   memories: () => readonly ShownMemory[],
   compare: Compare,
 ): Promise<void> {
-  const facts = factsOf(factsIn(story, memories(), run));
-  const before = facts.length > 0 ? told(story) : undefined;
-  const pairs = before ? askAboutLore(before, [...story.own], facts) : [];
-  const stands = ({ fact }: LorePair) =>
-    factsOf(factsIn(story, memories(), run)).some((one) => same(one, fact));
+  /** What there is to ask, by the story and the memories as they are at this moment. */
+  const open = (): LorePair[] => {
+    const facts = mayCompare(story) ? factsOf(factsIn(story, memories(), run)) : [];
+    const now = facts.length > 0 ? told(story) : undefined;
+    return now ? askAboutLore(now, [...story.own], facts) : [];
+  };
+  const pairs = open();
+  // An answer about an older text is worth nothing either.
+  const stands = (pair: LorePair) => open().some((one) => same(one, pair));
   const compared = pairs.length > 0 ? await compare(pairs, stands) : null;
   // The person can have gone on, changed the lore or deleted the memory by now.
   const now = compared && told(story);
