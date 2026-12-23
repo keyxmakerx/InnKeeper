@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use super::own::{BranchStep, holding_on, print_of};
 use super::scene::{Story, usage_in};
+use crate::macros::without_notes;
 use crate::memory::recall::{COMMON, best_part, each_term};
 use crate::private_debug;
 use crate::text::estimate_tokens;
@@ -171,7 +172,11 @@ pub fn ask_about_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec
             if added.count() >= MOST_ADDED {
                 continue;
             }
-            let about = words(&format!("{} {text}", piece.name.expose()));
+            let told = without_notes(text);
+            if told.trim().is_empty() {
+                continue;
+            }
+            let about = words(&format!("{} {told}", piece.name.expose()));
             for (fact, line, heard) in &facts {
                 let shared = heard.intersection(&about).count();
                 let was_said = ais.iter().filter_map(|one| one.piece_now());
@@ -195,7 +200,7 @@ pub fn ask_about_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec
         .filter_map(|(_, piece, section, fact, line)| {
             let heard = words(line);
             let worth = |part: &str| words(part).intersection(&heard).count() as f64;
-            let text = in_one_line(section.text.expose());
+            let text = in_one_line(&without_notes(section.text.expose()));
             let text = best_part(&text, LORE, &estimate_tokens, worth)?;
             let lore = format!("{}: {text}", in_one_line(piece.name.expose()));
             let state = json!({ "first record": lore, "second record, written later": line });

@@ -148,7 +148,11 @@ fn what_is_switched_off_in_this_story_stays_out() {
 fn a_point_is_watched_for_only_if_the_user_wants_it() {
     let events = vec![
         event(STORM, "Storm", vec![point("The bridge breaks", false)]),
-        event(DUEL, "Duel", vec![point("Somebody draws\na sword", true)]),
+        event(
+            DUEL,
+            "Duel",
+            vec![point("Somebody draws\na sword{{// NOTE}}", true)],
+        ),
     ];
     let mut now = story(events, &["\"Draw!\""]);
     let watched = watch_for(&now, 9).unwrap();
