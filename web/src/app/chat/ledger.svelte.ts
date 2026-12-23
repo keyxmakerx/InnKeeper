@@ -17,6 +17,7 @@ import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } fr
 import { AiError, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
+import { calledIn, hereIn, type Moment } from "./scene";
 import type { Story } from "./story.svelte";
 
 /** The most of a model's context that one request about the Ledger fills. */
@@ -133,8 +134,7 @@ export class StoryLedger {
   }
 
   /** The engine's Ledger, brought up to the story as it stands. */
-  private current(branch = this.options.story.branch): RoleplayLedger | undefined {
-    const { saved } = this.options.story;
+  private current({ roleplay: saved, branch } = this.shown()): RoleplayLedger | undefined {
     if (!saved || this.stopping.signal.aborted) return undefined;
     if (!this.core) {
       this.core = new RoleplayLedger(saved.ledger);
@@ -151,9 +151,13 @@ export class StoryLedger {
     return this.core;
   }
 
-  private people(): LedgerPerson[] {
-    const { story } = this.options;
-    const { saved, pieces } = story;
+  /** The story on screen. What goes to an AI for a reply comes from its moment. */
+  private shown(): Partial<Pick<Moment, "roleplay">> & Pick<Moment, "pieces"> & { branch: readonly SavedMessage[] } {
+    const { roleplay, pieces, told: branch } = this.options.story;
+    return { roleplay, pieces, branch };
+  }
+
+  private people({ roleplay: saved, pieces } = this.shown()): LedgerPerson[] {
     if (!saved) return [];
     const ids = new Set([
       ...saved.cast.map(({ piece }) => piece),
@@ -162,7 +166,7 @@ export class StoryLedger {
     return [...ids].flatMap((id) => {
       const piece = pieces.get(id);
       if (!piece) return [];
-      const name = story.nameOf({ character: id });
+      const name = calledIn(pieces, id) ?? piece.name;
       const adjusted = saved.adjusted.find((one) => one.piece === id)?.importance;
       const other_names = piece.name === name ? [] : [piece.name];
       const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
@@ -172,15 +176,18 @@ export class StoryLedger {
   }
 
   private get here(): string[] {
-    const { saved, stage } = this.options.story;
-    return saved ? [...stage, saved.playing] : [];
+    const { roleplay } = this.options.story;
+    return roleplay ? hereIn(roleplay) : [];
   }
 
-  /** The lines for a prompt that ends with `branch`, with only what this voice
-   * knows. The screen can show more, such as a try that is being replaced. */
-  tell(voice: Audience, tokens: number, branch = this.options.story.branch): string[] {
+  /** The lines for a prompt about this moment, with only what this voice knows. The
+   * screen can show more, such as a try that is being replaced, or a name that
+   * somebody only has since. */
+  tell(voice: Audience, tokens: number, moment = this.shown()): string[] {
+    const { roleplay } = moment;
+    if (!roleplay) return [];
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
-    return this.current(branch)?.tell(reader, this.here, this.people(), tokens) ?? [];
+    return this.current(moment)?.tell(reader, hereIn(roleplay), this.people(moment), tokens) ?? [];
   }
 
   // Reading the story
@@ -206,7 +213,7 @@ export class StoryLedger {
     for (let from = 0; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
-      if (!core || !due || !story.saved || this.options.busy?.()) return;
+      if (!core || !due || !story.saved || story.unsure || this.options.busy?.()) return;
       const model = backgroundModel(story.saved, models(), fallback());
       if (!model) return;
       this.asking = mayRead(story.saved, model.ref) ? undefined : model;
@@ -328,7 +335,7 @@ export class StoryLedger {
   pages(face: (id: string) => Speaker): Shown[] {
     void this.version;
     const { story } = this.options;
-    const { saved, branch } = story;
+    const { roleplay: saved, branch } = story;
     const core = this.current();
     if (!saved || !core) return [];
     const here = this.here;
@@ -417,7 +424,7 @@ export class StoryLedger {
   }
 
   private kept(whose: string, line: LedgerLine): Kept | undefined {
-    const kept = this.options.story.saved?.ledger.kept;
+    const kept = this.options.story.roleplay?.ledger.kept;
     return kept?.find((one) => one.whose === whose && keyOf(one.line) === keyOf(line))?.how;
   }
 
@@ -589,7 +596,7 @@ export class StoryLedger {
   /** Lets the AI write a removed line again. */
   async restore(who: string, name: string): Promise<void> {
     const whose = this.whose(who);
-    const kept = this.options.story.saved?.ledger.kept.find(
+    const kept = this.options.story.roleplay?.ledger.kept.find(
       (one) => one.whose === whose && one.how === "removed" && nameOf(one.line) === name,
     );
     if (kept) await this.keep(kept.whose, kept.line, undefined);
@@ -607,10 +614,15 @@ export class StoryLedger {
   private keep(whose: string, line: LedgerLine, how: Kept | undefined): Promise<boolean> {
     return this.set((now) => {
       const others = now.kept.filter(
-        (one) => one.whose !== whose || keyOf(one.line) !== keyOf(line),
+        (one) => this.now(one.whose) !== whose || keyOf(one.line) !== keyOf(line),
       );
       return { ...now, kept: how ? [...others, { whose, line, how }] : others };
     });
+  }
+
+  /** Whoever somebody turned out to be in this story. */
+  private now(whose: string): string {
+    return this.options.story.same.find(({ piece }) => piece === whose)?.is ?? whose;
   }
 
   private set(change: (now: LedgerSettings) => LedgerSettings): Promise<boolean> {
@@ -623,7 +635,7 @@ export class StoryLedger {
 
   /** Whether they are in the newest message of the story. */
   private newestKnows(whose: string): boolean {
-    const newest = this.options.story.branch.findLast(
+    const newest = this.options.story.told.findLast(
       ({ hidden, out_of_character }) => !hidden && !out_of_character,
     );
     const present = newest?.present;

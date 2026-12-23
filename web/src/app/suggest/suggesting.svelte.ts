@@ -108,6 +108,10 @@ export class Suggesting {
     const { story } = playing;
     const { saved } = story;
     if (!saved) return;
+    if (story.unsure) {
+      this.problem = "Something that you changed in this story does not open. Look at the note about it first.";
+      return;
+    }
     const found = modelFor(saved, { character: saved.playing }, models(), fallback());
     if (!found) {
       this.problem = "Choose a model for this story first.";
@@ -148,7 +152,7 @@ export class Suggesting {
     const scene = { ...sceneOf(moment, speaker, newSeed()), draft };
     const turn = { speaker, aim: "suggest" as const, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = ledger.tell(speaker, window.ledger, moment);
     memory.fill(scene, speaker, window, moment);
     const { messages, repeats, stop } = buildPrompt(scene, turn);
     const most = Math.min(params.max_tokens ?? MOST_SUGGESTED, MOST_SUGGESTED);

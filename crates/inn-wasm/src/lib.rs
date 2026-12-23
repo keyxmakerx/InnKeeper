@@ -5,6 +5,7 @@ mod ledger;
 mod library;
 mod map;
 mod memory;
+mod own;
 mod picture;
 mod providers;
 mod saved;

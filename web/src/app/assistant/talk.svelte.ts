@@ -281,7 +281,10 @@ export class Talk {
   askMap(text: string): Promise<void> {
     return this.exchange(text, false, async (words, choice, desk, signal) => {
       const service = readerOf(choice.target);
-      const refused = () => new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
+      const refused = () => {
+        if (desk.unsure) return new NotAnswered(NOT_OPEN);
+        return new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
+      };
       const map = await desk.mapInWords(service);
       signal.throwIfAborted();
       if (map === undefined) throw refused();
@@ -307,7 +310,7 @@ export class Talk {
         // The answer can take a minute, and somebody may have joined the story meanwhile.
         const mayGoOn = await desk.mayContinue(service);
         signal.throwIfAborted();
-        if (!mayGoOn) throw refused();
+        if (!mayGoOn || desk.unsure) throw refused();
         this.update(() => ({ text: "" }));
         messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} Write all changes again, between MAP and END.` });
       }
@@ -549,6 +552,8 @@ interface Reply {
 
 /** The person did that, so nobody has to be told. */
 export const STOPPED = "Stopped.";
+const NOT_OPEN =
+  "Something that you changed in this story does not open. Look at the note in the story first.";
 const NOT_READ = "The AI did not answer in a way that can be drawn. Say it differently, or pick another AI.";
 const TOO_LONG = `${NAME} stopped, because this took too many steps. Ask for a smaller part of it.`;
 

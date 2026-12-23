@@ -75,7 +75,7 @@ pub struct Story {
     pub turn_seed: u32,
 }
 
-#[derive(Clone, PartialEq, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct StoryBook {

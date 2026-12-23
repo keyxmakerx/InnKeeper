@@ -214,6 +214,31 @@ test("somebody who joins during the first answer is asked before a second reques
   expect(drafting.draft).toBeUndefined();
 });
 
+test("no AI hears of the map while nobody knows what a change of the person's own says", async () => {
+  const { store, page, story, drafting, talk } = await open();
+  const id = crypto.randomUUID();
+  const breaks = async () => {
+    store.items.set(id, { id, collection: "own", parent: story, synced: true, state: "damaged" });
+    await page.story.open();
+  };
+  // Even if it stops opening only during the first answer.
+  ai.moves = ["MAP\nadd dragon\nEND", "MAP\nadd river\nEND"];
+  ai.meanwhile = breaks;
+  await talk.askMap("A river");
+  expect(ai.asked).toHaveLength(1);
+  expect(talk.problem).toContain("does not open");
+
+  await talk.askMap("A river");
+  expect(ai.asked).toHaveLength(1);
+  expect(talk.problem).toContain("does not open");
+  expect(drafting.draft).toBeUndefined();
+
+  ai.moves = [{ map: {} }, "I cannot see it."];
+  await talk.send("What is on the map?");
+  expect(ai.results[0]).toHaveProperty("problem", "The map cannot be read now. Go on without it.");
+  expect(JSON.stringify(ai.asked.slice(1))).not.toContain("Greywether Pass");
+});
+
 test("in a conversation it reads the map before it changes it, with a tool", async () => {
   const { drafting, talk } = await open();
   ai.moves = [

@@ -15,6 +15,9 @@ export interface Proposed {
 export interface OpenMap {
   readonly story: string;
   readonly canChange: boolean;
+  /** Something that the person changed in this story does not open, so nobody knows
+   * what must not be told. No AI hears of the map until it does. */
+  readonly unsure: boolean;
   /** The map in words. */
   tell(): string;
   /** Draws a draft in place of the last one. `careful`: the AI read text by others, so

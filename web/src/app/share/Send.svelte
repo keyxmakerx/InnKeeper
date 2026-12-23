@@ -20,6 +20,7 @@
   import { type Marked, marked } from "../characters/drafted";
   import { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
+  import { saveAge } from "../chat/change";
   import { ApiError } from "../data";
   import { address, type Shareable } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -151,11 +152,9 @@
   /** Saves the ages that were typed, with the characters themselves. */
   async function saveAges() {
     for (const { kept, age } of people) {
-      const { piece, collection, parent } = kept;
+      const { piece } = kept;
       if (age === (piece.age ?? undefined)) continue;
-      const item = await data.get<object>(piece.id);
-      if (item?.state !== "open") continue;
-      await data.save({ id: piece.id, collection, parent, content: { ...item.content, age } });
+      await saveAge(data, what === "story" ? id : undefined, piece.id, age ?? null);
     }
   }
 
@@ -247,7 +246,7 @@
   const unread = $derived.by(() => {
     if (!all) return [];
     const its = [...all.pieces, ...all.cast].map(
-      ({ piece, ...place }): Marked => ({ ...place, content: piece }),
+      ({ piece, ...place }): Marked => ({ ...place, content: piece, ...(what === "story" && { story: id }) }),
     );
     if (story) its.push({ collection: "chat", parent: null, content: story });
     for (const { book, pieces } of all.books) {

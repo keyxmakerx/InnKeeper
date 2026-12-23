@@ -331,6 +331,7 @@ pub fn shared_story(
         nudges: _,
         ledger,
         memory: _,
+        tidying: _,
         stamps,
         instructions: _,
         closing: _,
@@ -1048,6 +1049,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
             ..LedgerSettings::default()
         },
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
         stamps: match stamps {
             true => Stamps::Shown,
             false => Stamps::Off,

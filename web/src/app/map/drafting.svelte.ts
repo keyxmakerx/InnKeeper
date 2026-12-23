@@ -40,6 +40,9 @@ export class MapDrafting implements OpenMap {
   get canChange(): boolean {
     return this.page.maps.canChange && !!this.page.maps.settings?.on;
   }
+  get unsure(): boolean {
+    return this.page.story.unsure;
+  }
   private get names(): NamedPlace[] {
     return this.page.knows.places.map(({ place }) => ({ place, name: this.page.nameOf(place) }));
   }
