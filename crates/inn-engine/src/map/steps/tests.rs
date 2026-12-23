@@ -1088,6 +1088,142 @@ fn whoever_hides_a_wood_hides_its_trees() {
     assert!(page.stored().sown[0].belongs == Some(place("mill")));
 }
 
+/// Two woods beside each other, with trees from one brush in both and between them.
+fn two_woods() -> Page {
+    let mut page = Page::new(&["mill"]);
+    let wood = |number: u128, x: u16| MapStep::Ground {
+        id: id(number),
+        ground: MapGround::Growth,
+        size: MapSize::Usual,
+        place: None,
+        at: MapWhere::Exactly(MapPoint(x, 1000)),
+        floor: Uuid::nil(),
+    };
+    page.done(&[
+        wood(1, 1000),
+        wood(2, 2600),
+        scatter(3, MapArea::In(MapItem::Shape(id(1)))),
+        scatter(4, MapArea::In(MapItem::Shape(id(2)))),
+        scatter(5, stroke(&[(1000, 1000), (2600, 1000)], 300)),
+    ]);
+    page
+}
+
+#[test]
+fn of_two_woods_one_takes_only_its_own_trees() {
+    let wood = MapItem::Shape(id(1));
+    let mill = || Some(place("mill"));
+    let page = two_woods();
+    assert_eq!(page.stored().sown.len(), 1);
+    let covers = |page: &Page, number: u128| {
+        let shapes = page.stored().shapes.clone();
+        Cells::of(shapes.iter().find(|one| one.id == id(number)).unwrap())
+    };
+    let (first, second) = (covers(&page, 1), covers(&page, 2));
+    let all = laid(&page);
+    let in_first = all.iter().filter(|at| first.holds(**at)).count();
+    let in_second = all.iter().filter(|at| second.holds(**at)).count();
+    assert!(in_first > 5 && in_second > 5 && in_first + in_second < all.len());
+
+    let mut hidden = two_woods();
+    hidden.done(&[MapStep::Belongs {
+        item: wood.clone(),
+        place: mill(),
+    }]);
+    let open = |page: &Page| -> Vec<MapPoint> {
+        let sown = page.stored().sown.clone();
+        let open = sown.iter().filter(|one| one.belongs.is_none());
+        open.flat_map(|one| one.laid.iter().map(|one| one.at()))
+            .collect()
+    };
+    let left = open(&hidden);
+    assert!(left.iter().all(|at| !first.holds(*at)));
+    assert_eq!(
+        left.iter().filter(|at| second.holds(**at)).count(),
+        in_second
+    );
+    assert_eq!(laid(&hidden).len(), all.len());
+    // A brush goes over both again. What it lays in the hidden one is hidden with it.
+    hidden.done(&[
+        scatter(6, stroke(&[(1000, 900), (2600, 900)], 400)),
+        MapStep::Belongs {
+            item: wood.clone(),
+            place: mill(),
+        },
+    ]);
+    assert!(open(&hidden).iter().all(|at| !first.holds(*at)));
+    hidden.done(&[MapStep::Belongs {
+        item: wood.clone(),
+        place: None,
+    }]);
+    assert_eq!(open(&hidden).len(), laid(&hidden).len());
+
+    let mut gone = two_woods();
+    gone.done(&[MapStep::TakeOff { item: wood.clone() }]);
+    assert!(laid(&gone).iter().all(|at| !first.holds(*at)));
+    assert_eq!(
+        laid(&gone).iter().filter(|at| second.holds(**at)).count(),
+        in_second
+    );
+
+    let mut moved = two_woods();
+    moved.done(&[MapStep::Move {
+        item: wood.clone(),
+        to: MapWhere::Exactly(MapPoint(1000, 3000)),
+    }]);
+    let there = covers(&moved, 1);
+    assert_eq!(laid(&moved).len(), all.len());
+    assert!(
+        laid(&moved)
+            .iter()
+            .filter(|at| there.wider(40).holds(**at))
+            .count()
+            >= in_first
+    );
+    assert!(laid(&moved).iter().all(|at| !first.holds(*at)));
+
+    let mut twice = two_woods();
+    twice.done(&[MapStep::Copy {
+        item: wood,
+        id: id(9),
+    }]);
+    let now = laid(&twice);
+    assert!(all.iter().all(|at| now.contains(at)));
+    let more = now.len() - all.len();
+    assert!(more >= in_first && more < all.len(), "{more}");
+}
+
+#[test]
+fn what_a_rubber_left_of_a_wood_hides_its_trees_too() {
+    let mut page = two_woods();
+    page.done(&[
+        MapStep::Paint {
+            id: id(7),
+            paint: MapPaint {
+                ground: Some(MapGround::Growth),
+                form: String::new(),
+                colour: String::new(),
+                wipe: true,
+            },
+            area: stroke(&[(1000, 800), (1000, 801)], 100),
+            floor: Uuid::nil(),
+            belongs: None,
+        },
+        MapStep::Belongs {
+            item: MapItem::Shape(id(1)),
+            place: Some(place("mill")),
+        },
+    ]);
+    let shapes = page.stored().shapes.clone();
+    let wood = shapes.iter().find(|one| one.id == id(1)).unwrap();
+    assert!(wood.mask.is_some());
+    let covers = Cells::of(wood);
+    let sown = page.stored().sown.clone();
+    let open = sown.iter().filter(|one| one.belongs.is_none());
+    let mut open = open.flat_map(|one| one.laid.iter().map(|one| one.at()));
+    assert!(open.all(|at| !covers.holds(at)));
+}
+
 #[test]
 fn a_river_goes_around_a_house() {
     for river in 1..12 {

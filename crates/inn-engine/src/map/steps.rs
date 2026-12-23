@@ -658,7 +658,10 @@ impl Desk {
             MapStep::Belongs { item, place } => {
                 place.iter().try_for_each(|place| self.knows(place))?;
                 self.sees(item)?;
-                let shown = self.shown.clone();
+                let trees = match item {
+                    MapItem::Shape(id) => self.trees_of(*id, true)?,
+                    _ => Vec::new(),
+                };
                 let map = self.here()?;
                 let belongs = match item {
                     MapItem::Place(_) => return Err(MapRefusal::Impossible),
@@ -676,11 +679,8 @@ impl Desk {
                     }
                 };
                 *belongs? = place.clone();
-                if let MapItem::Shape(id) = item {
-                    let trees = trees_with(map, &shown, *id);
-                    let trees = map.sown.iter_mut().filter(|one| trees.contains(&one.id));
-                    trees.for_each(|one| one.belongs = place.clone());
-                }
+                let trees = map.sown.iter_mut().filter(|one| trees.contains(&one.id));
+                trees.for_each(|one| one.belongs = place.clone());
                 Ok(())
             }
             MapStep::Join { from, to, bends } => self.join(from, to, bends.clone(), false),
@@ -1343,6 +1343,7 @@ impl Desk {
         shift: impl Fn(MapPoint) -> MapPoint,
         back: impl Fn(MapPoint) -> Option<MapPoint>,
     ) -> Done {
+        let trees = self.trees_of(walls.id, false)?;
         let map = self.here()?;
         let floor = map.floor(walls.floor);
         let floors: Vec<Uuid> = map.floors.iter().map(|floor| floor.id).collect();
@@ -1352,7 +1353,6 @@ impl Desk {
         };
         let takes = matches!(walls.ground, Some(MapGround::Room | MapGround::Building));
         let inside = |at: MapPoint| takes && !walls.line && is_inside(&walls.points, at);
-        let trees = trees_of(walls);
         for spot in &mut map.spots {
             let own = takes && Some(&spot.place) == walls.belongs.as_ref();
             if own || (on(spot.floor) && inside(spot.at)) {
@@ -1375,7 +1375,7 @@ impl Desk {
             }
         }
         for sown in map.sown.iter_mut().filter(|one| on(one.floor)) {
-            if trees(sown) || sown.laid.iter().all(|one| inside(one.at())) {
+            if trees.contains(&sown.id) || sown.laid.iter().all(|one| inside(one.at())) {
                 for one in &mut sown.laid {
                     let MapPoint(x, y) = shift(one.at());
                     (one.0, one.1) = (x, y);
@@ -1456,11 +1456,13 @@ impl Desk {
             let (from, to) = (from.clone(), to.clone());
             return self.join(&from, &to, Vec::new(), true);
         }
-        let shown = self.shown.clone();
+        let trees = match item {
+            MapItem::Shape(id) => self.trees_of(*id, false)?,
+            _ => Vec::new(),
+        };
         let here = self.here()?;
         match item {
             MapItem::Shape(id) => {
-                let trees = trees_with(here, &shown, *id);
                 here.sown.retain(|one| !trees.contains(&one.id));
                 return gone(&mut here.shapes, |one| one.id == *id);
             }
@@ -1498,7 +1500,10 @@ impl Desk {
         self.sees(item)?;
         let (area, floor) = self.area(&self.visible()?, item)?;
         let beside = MapWhere::Beside(item.clone());
-        let shown = self.shown.clone();
+        let trees = match item {
+            MapItem::Shape(id) => self.trees_of(*id, false)?,
+            _ => Vec::new(),
+        };
         let map = self.here()?;
         match item {
             MapItem::Place(_) => return Err(MapRefusal::Impossible),
@@ -1510,7 +1515,6 @@ impl Desk {
                     shape.belongs = None;
                 }
                 // Put aside, so that only the copy moves.
-                let trees = trees_with(map, &shown, *one);
                 let (trees, rest) = take(&mut map.sown)
                     .into_iter()
                     .partition::<Vec<_>, _>(|one| trees.contains(&one.id));
@@ -1926,28 +1930,6 @@ fn painted(shape: &mut MapShape, cells: &Cells) -> bool {
     shape.line = false;
     shape.width = 0;
     true
-}
-
-/// Which of what the user can see was laid in this wood.
-fn trees_with(map: &StoryMap, shown: &HashSet<Uuid>, wood: Uuid) -> Vec<Uuid> {
-    let Some(wood) = map.shapes.iter().find(|one| one.id == wood) else {
-        return Vec::new();
-    };
-    let (floor, trees) = (map.floor(wood.floor), trees_of(wood));
-    let sown = map.sown.iter();
-    let sown = sown.filter(|one| map.floor(one.floor) == floor && shown.contains(&one.id));
-    sown.filter(|one| trees(one)).map(|one| one.id).collect()
-}
-
-/// Whether something was laid in this wood, and so goes where it goes. A few trees of
-/// a wood stand a little over its edge.
-fn trees_of(wood: &MapShape) -> impl Fn(&MapSown) -> bool {
-    let is_wood = wood.ground == Some(MapGround::Growth) && !wood.line;
-    move |sown| {
-        let laid = sown.laid.iter();
-        let within = laid.filter(|one| is_inside(&wood.points, one.at())).count();
-        is_wood && within * 4 >= sown.laid.len() * 3
-    }
 }
 
 fn found<T>(all: &mut [T], is: impl Fn(&T) -> bool) -> Result<&mut T, MapRefusal> {
