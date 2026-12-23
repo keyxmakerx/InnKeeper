@@ -11,8 +11,8 @@ import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
-import { MapDrafting } from "./drafting.svelte";
 import { describeMap } from "./describe";
+import { MapDrafting } from "./drafting.svelte";
 import { MapPage } from "./page.svelte";
 import { partedRecords } from "./testing";
 
@@ -558,6 +558,8 @@ test("what shows beyond the persona's knowledge never gets to the assistant", as
   expect(told).not.toContain(page.story.nameOf({ character: other }));
   expect(JSON.stringify(page.knows)).not.toMatch(/crypt/i);
   expect(page.unknown).toContain("loose:crypt");
+});
+
 test("what is told of a map leaves out all that is hidden, also while it shows", async () => {
   const { page, placeOf } = await open();
   const told = () => {

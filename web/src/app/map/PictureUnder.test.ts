@@ -24,6 +24,9 @@ vi.mock("../ai/mine.svelte", async (original) => ({
     offered = [];
     services = [{ id: attic.own, base_url: "http://127.0.0.1:9/v1" }];
     painters = [{ name: "Brush", service: "Attic", ref: { service: attic, model: "brush" }, target: { own: this.services[0] } }];
+    wantedFor() {
+      return null;
+    }
     close() {}
   },
 }));
