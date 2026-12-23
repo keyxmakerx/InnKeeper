@@ -31,4 +31,13 @@ starts: Array<LedgerChange>,
 /**
  * Who is on stage now, by the ids of the cast.
  */
-stage: Array<string>, };
+stage: Array<string>, 
+/**
+ * Who is together in another place. No places, and nobody whom no player's
+ * persona has met.
+ */
+elsewhere: Array<Array<string>>, 
+/**
+ * Whether the group may split up.
+ */
+may_split: boolean, };

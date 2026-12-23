@@ -206,7 +206,8 @@ the app. The difference is who calls it:
 
 | AI | Offered by you | Added by a user |
 |---|---|---|
-| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic, Lebrel | Works everywhere | Works everywhere, also on phones |
+| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Arli AI, Lebrel | Works everywhere | Works everywhere, also on phones |
+| Featherless, Infermatic | Their personal plans are for one person. With another plan, pick "Something else" and enter their address | Works everywhere, also on phones |
 | Hemmingway Unlocked | No, its plans are for one person | Works everywhere, also on phones |
 | A program on the server, such as Ollama | Works everywhere, also on phones | See the last row |
 | A program on the user's own computer | No | Works on that computer only, not on their phone |
@@ -289,6 +290,10 @@ to the server sees: who has an account, with the email address, when and how muc
 each person stores, and the keys of the AI services you offer. A new password does
 not protect older backups: they still open with the old one. A deleted chat stays
 in older backups until they are deleted too.
+
+How much one person used the AI is in no backup. Backups made by a version from
+before 23 December 2026 do have it, by day, so delete them when you no longer need
+them.
 
 If you lose the restore code, make a new one. It counts for the backups made from
 then on.

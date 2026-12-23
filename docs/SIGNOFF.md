@@ -27,6 +27,12 @@ workflow with write permission runs only from `main` or a manual start by someon
 never on code from an outside pull request (no `pull_request_target` that runs that code), and asks
 for only the permissions its job needs.
 
+**What GitHub holds to (since 2026-12-22).** `main` takes changes only through a pull request on
+which "Web", "Rust and dependency audit" and "Secret scan" pass, and it cannot be force-pushed or
+deleted. A check that is skipped counts as passed, which is how a change to documents alone gets in.
+Tags `v*` can be made, moved and deleted only with the owner's rights. The gates above that GitHub
+cannot check are still ours to keep.
+
 ## Rules for every change
 
 - The repository is public. Screenshots, fixtures and examples use made-up, safe-for-work

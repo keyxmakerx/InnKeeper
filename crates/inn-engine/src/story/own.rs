@@ -416,15 +416,22 @@ fn joined(roleplay: &SavedRoleplay, is: &dyn Fn(Uuid) -> Uuid) -> SavedRoleplay 
     };
     // Whoever is meant keeps their own settings, wherever they stand in the list.
     let own: HashSet<Uuid> = roleplay.cast.iter().map(|member| member.piece).collect();
+    let groups = roleplay.elsewhere.iter();
+    let apart: HashSet<Uuid> = groups.flat_map(|group| group.people.clone()).collect();
+    let is_apart = |id: Uuid| is(id) != id && apart.contains(&id);
     let mut nearest: HashMap<Uuid, Presence> = HashMap::new();
     let mut open: HashSet<Uuid> = HashSet::new();
     for member in &roleplay.cast {
+        if !member.muted {
+            open.insert(is(member.piece));
+        }
+        // Whoever has split off is not where the cast says.
+        if is_apart(member.piece) {
+            continue;
+        }
         let place = nearest.entry(is(member.piece)).or_insert(member.place);
         if near(member.place) < near(*place) {
             *place = member.place;
-        }
-        if !member.muted {
-            open.insert(is(member.piece));
         }
     }
     let mut seen = HashSet::new();
@@ -438,6 +445,16 @@ fn joined(roleplay: &SavedRoleplay, is: &dyn Fn(Uuid) -> Uuid) -> SavedRoleplay 
         member.muted = !open.contains(&who);
         seen.insert(who)
     });
+    // Nobody is in two places, and that of whoever is meant counts.
+    let mut placed = HashSet::new();
+    for group in &mut roleplay.elsewhere {
+        group.people.retain_mut(|one| {
+            let who = is(*one);
+            let has_own = who != *one && (own.contains(&who) || apart.contains(&who));
+            *one = who;
+            !has_own && placed.insert(who)
+        });
+    }
     roleplay.adjusted.retain(|one| is(one.piece) == one.piece);
     let ledger = &mut roleplay.ledger;
     // Of two about the same line the later one counts, so their own come last.

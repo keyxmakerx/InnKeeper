@@ -67,7 +67,7 @@
     begin({ sections: start.sections.map((one, n) => (n === at ? { ...one, ...part } : one)) });
 
   async function addSection() {
-    begin({ sections: [...start.sections, { title: "", reader: "everyone" }] });
+    begin({ sections: [...start.sections, { title: "", reader: "everyone", shows: null }] });
     await tick();
     list?.querySelector<HTMLElement>("li:last-child input")?.focus();
   }

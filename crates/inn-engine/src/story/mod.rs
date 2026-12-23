@@ -4,6 +4,7 @@
 //! has no source of randomness.
 
 mod about;
+mod apart;
 mod arrive;
 mod book;
 mod card;
@@ -25,6 +26,8 @@ mod together;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
+pub(crate) use apart::as_seen;
+pub use apart::{GroupView, as_group, groups_at, join, play_elsewhere, split, stamp_of};
 pub use arrive::arrivals_in;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
@@ -50,8 +53,8 @@ pub use share::{
 };
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
-    cast_of, met_in, persona_to_send, shared_messages, shared_story, take_message, take_persona,
-    view_message, view_story, with_notes,
+    Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,
+    take_message, take_persona, view_message, view_story, with_notes,
 };
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
@@ -105,6 +108,7 @@ pub(crate) mod testing {
             reader,
             locked: false,
             place: None,
+            shows: None,
         }
     }
 }

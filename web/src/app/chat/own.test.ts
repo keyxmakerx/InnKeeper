@@ -8,6 +8,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { gather } from "../share/gather";
 import { find, storiesIn } from "../library/publish";
 import { sceneOf } from "./scene";
+import { searchAll } from "../search/look";
 import { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
@@ -179,6 +180,20 @@ test("no AI is asked while nobody knows what a version changes, until the person
   story.goOnWithout();
   playing.retry();
   await vi.waitFor(() => expect(inn.asked.length).toBeGreaterThan(0));
+});
+
+test("search finds and shows somebody by the name they have in this story", async () => {
+  const { story, data, who } = await playInn();
+  const { character: id } = who.Marta;
+  const found = async (word: string) => {
+    const all = [];
+    for await (const step of searchAll(data, [word])) if (step.found) all.push(...step.found.people);
+    return all;
+  };
+  expect(await found("quill")).toEqual(["Marta Quill"]);
+  await story.changeHere(id, (now) => ({ ...now, name: "Marta the Bold" }));
+  expect(await found("bold")).toEqual(["Marta the Bold"]);
+  expect(await found("quill")).toEqual([]);
 });
 
 test("a reply that is written again hears no name from later, in no part of the request", async () => {

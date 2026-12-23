@@ -6,13 +6,13 @@
 use axum::{
     Json,
     extract::State,
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{AppendHeaders, IntoResponse, Response},
 };
 use hmac::Mac;
 use inn_protocol::{
-    ChangePassword, ConfirmPassword, ErrorCode, NewPassword, PasswordHint, PasswordHintRequest,
-    PasswordSignIn, SignInAnswer, SignUp, SignedIn, UnlockKeys, UnlockKind,
+    ChangePassword, ConfirmPassword, ErrorCode, NewPassword, NoticeKind, PasswordHint,
+    PasswordHintRequest, PasswordSignIn, SignInAnswer, SignUp, SignedIn, UnlockKeys, UnlockKind,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection, SqliteExecutor, SqlitePool};
@@ -23,7 +23,7 @@ use super::{
     caller::Caller,
     email, invites,
     keys::{self, Proof},
-    limits, links, now, passkeys,
+    limits, links, notices, now, passkeys,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     ticket::Purpose,
@@ -244,6 +244,7 @@ pub async fn confirm(
 pub async fn change(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<ChangePassword>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = session.write(&state.db).await?;
@@ -251,7 +252,10 @@ pub async fn change(
     keys::replace(&mut db, session.user, UnlockKind::Password, &input.key).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
     links::cancel_all(&mut db, session.user).await?;
+    let news =
+        notices::changed(&mut db, session.user, NoticeKind::PasswordChanged, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("password changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -261,19 +265,24 @@ pub async fn change(
 pub async fn remove(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let mut db = session.write(&state.db).await?;
-    sqlx::query("DELETE FROM passwords WHERE user_id = ?")
+    let gone = sqlx::query("DELETE FROM passwords WHERE user_id = ?")
         .bind(session.user)
         .execute(&mut *db)
-        .await?;
+        .await?
+        .rows_affected();
     keys::retire_kind(&mut db, session.user, UnlockKind::Password).await?;
     second::turn_off(&mut db, session.user).await?;
     // Undone if this fails, because the transaction is not committed.
     keys::require_way_in(&mut db, session.user).await?;
     links::cancel_all(&mut db, session.user).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
+    let (user, kind) = (session.user, NoticeKind::PasswordRemoved);
+    let news = notices::changed_if(gone == 1, &mut db, user, kind, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!("password removed");
     Ok(StatusCode::NO_CONTENT)
 }

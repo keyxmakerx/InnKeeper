@@ -23,6 +23,7 @@ export function newPersona(name: string, about: string): Piece {
             reader: "everyone",
             locked: false,
             place: null,
+            shows: null,
           },
         ]
       : [],

@@ -58,7 +58,7 @@ pub(super) async fn run(
             output: output.max(estimate(reply.written)),
         });
         // A failure is logged where it happens, and the reply is out already.
-        let _ = usage::record(&state.db, user, tokens).await;
+        let _ = usage::record(&state.db, user, service_id, tokens).await;
     }
     drop(turn);
 }

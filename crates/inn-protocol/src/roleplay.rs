@@ -115,6 +115,13 @@ pub struct SavedRoleplay {
     pub personas: Vec<RoleplayPersona>,
     /// The one of them who writes the user's next message.
     pub playing: Uuid,
+    /// The other groups, while the people are not all in one place. Those on stage
+    /// and the persona whom the user plays are the group that is not in here.
+    #[serde(default)]
+    pub elsewhere: Vec<Elsewhere>,
+    /// Whether the group may split up at all.
+    #[serde(default = "yes")]
+    pub may_split: bool,
     #[serde(default)]
     pub narrator: Narrator,
     #[serde(default)]
@@ -152,7 +159,7 @@ pub struct SavedRoleplay {
     #[serde(default)]
     pub tidying: Tidying,
     /// Lore also comes in when it fits the scene, without a trigger word.
-    #[serde(default = "on")]
+    #[serde(default = "yes")]
     pub lore_fits: bool,
     /// The maps are in records of their own.
     #[serde(default)]
@@ -184,7 +191,7 @@ pub struct SavedRoleplay {
     pub drafted_from_private: bool,
 }
 
-fn on() -> bool {
+fn yes() -> bool {
     true
 }
 
@@ -200,6 +207,17 @@ pub enum Tidying {
     ByItself,
     AskFirst,
     Off,
+}
+
+/// People who are together in another place than those on stage. A message belongs
+/// to whoever was present, so nothing else is stored of a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Elsewhere {
+    pub id: Uuid,
+    /// At least one persona, and whoever is with them.
+    pub people: Vec<Uuid>,
 }
 
 /// A character in a roleplay.
@@ -639,6 +657,24 @@ pub(crate) fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
 }
 
 impl SavedRoleplay {
+    /// Nobody is in two places, and no group is without a persona.
+    fn check_groups(&self) -> Result<(), StoryProblem> {
+        let part = StoryPart::Elsewhere;
+        count(part, self.elsewhere.len(), ROLEPLAY_LIMITS.personas)?;
+        unique(part, self.elsewhere.iter().map(|group| group.id))?;
+        let apart = || self.elsewhere.iter().flat_map(|group| &group.people);
+        // Somebody of the cast who is said to be on stage too is elsewhere, and whoever
+        // has left the cast is nobody. Both can happen when the changes of two devices
+        // are put together.
+        unique(part, apart().chain([&self.playing]))?;
+        let is_persona = |id: &Uuid| self.personas.iter().any(|one| one.id == *id);
+        let has_persona = |group: &Elsewhere| group.people.iter().any(is_persona);
+        match self.elsewhere.iter().all(has_persona) {
+            true => Ok(()),
+            false => Err(StoryProblem::Missing { part }),
+        }
+    }
+
     /// Call before saving.
     pub fn check(&self) -> Result<(), StoryProblem> {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
@@ -670,6 +706,8 @@ impl SavedRoleplay {
         if !self.personas.iter().any(is_own) {
             return Err(StoryProblem::Missing { part });
         }
+
+        self.check_groups()?;
 
         let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
         let groups = self.groups.iter().map(|group| &group.voice);

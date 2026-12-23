@@ -1995,6 +1995,37 @@ fn what_the_user_asked_is_still_looked_up_after_someone_else_has_answered() {
 }
 
 #[test]
+fn a_question_is_looked_up_by_itself_and_not_drowned_by_the_words_around_it() {
+    let mut chat = talk("a", 40);
+    chat[3].text = "The ferry cost seventeen farthings.".into();
+    for (at, message) in chat.iter_mut().enumerate().skip(5).take(10) {
+        message.text = format!("The lantern of Mill {at} glows in the fog over the pier.");
+    }
+    let around = "Mara lifts the lantern. The fog glows over the pier at the mill.";
+    let first = |chat: &[Message]| places(&recalled(&Book::default(), chat, "teo", 30, 45));
+    chat[39].text = format!("{around} The ferry.");
+    assert!(!first(&chat).contains(&3));
+    chat[39].text = format!("{around} \"What did the ferry cost?\" {around}");
+    assert!(first(&chat).contains(&3));
+    chat[39].text = format!("{around}\n\n渡し船はいくら？ How much was the ferry？\n\n{around}");
+    assert!(first(&chat).contains(&3));
+
+    // Also once somebody has answered, and what they ask does not push it out.
+    chat[38].text = chat[39].text.clone();
+    chat[39].by_ai = true;
+    chat[39].text = "\"Who lit the lantern at the mill?\" Mara asks in the fog.".into();
+    assert!(first(&chat).contains(&3));
+    // If the user asks nothing, the question of whoever spoke last counts.
+    chat[38].text = around.into();
+    chat[39].text = format!("{around} \"What did the ferry cost?\"");
+    assert!(first(&chat).contains(&3));
+
+    // With enough room, what the rest is about comes too.
+    let all = recalled(&Book::default(), &chat, "teo", 30, 1_000);
+    assert_eq!(all.len(), 11);
+}
+
+#[test]
 fn old_messages_are_shown_only_to_those_who_were_there() {
     let mut chat = talk("a", 20);
     for (at, message) in chat.iter_mut().enumerate().take(6) {

@@ -263,6 +263,40 @@ fn two_who_are_the_same_become_one() {
 }
 
 #[test]
+fn nobody_is_in_two_places_when_the_story_has_split_up() {
+    let group = |people: &[u128]| Elsewhere {
+        id: id(70),
+        people: people.iter().map(|one| id(*one)).collect(),
+    };
+    let places = |with: &[u128], cast: &[u128]| {
+        let mut story = story();
+        story.roleplay.elsewhere = vec![group(with)];
+        story
+            .roleplay
+            .cast
+            .retain(|one| cast.contains(&one.piece.as_u128()));
+        story.own = vec![same(20, OSRIC, MARTA, OwnKind::Character, None)];
+        let here = pieces_here(&story).roleplay;
+        let cast = here
+            .cast
+            .iter()
+            .map(|one| (one.piece, one.place))
+            .collect::<Vec<_>>();
+        (here.elsewhere[0].people.clone(), cast)
+    };
+    // Marta is here nearby, and the one who has split off turns out to be her.
+    let nearby = vec![(id(MARTA), Presence::Nearby)];
+    let both = [MARTA, OSRIC];
+    assert_eq!(places(&[80, OSRIC], &both), (vec![id(80)], nearby));
+    // She has split off herself, or both have.
+    for with in [&[80, MARTA][..], &[80, OSRIC, MARTA]] {
+        assert_eq!(places(with, &both).0, [id(80), id(MARTA)]);
+    }
+    // She was not in the cast, so his place is hers.
+    assert_eq!(places(&[80, OSRIC], &[OSRIC]).0, [id(80), id(MARTA)]);
+}
+
+#[test]
 fn lore_can_turn_out_to_be_somebody_in_the_cast() {
     let mut story = story();
     story.own = vec![same(20, QUAY, MARTA, OwnKind::Lore, None)];

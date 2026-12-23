@@ -3,7 +3,8 @@
 //! A share is an encrypted copy behind a link that works once. The secret is in
 //! the part of the link that browsers do not send, so the server cannot read a
 //! copy. The one exception is a report, in which the receiver sends the secret
-//! along. Nothing here records who opened or reported a share.
+//! along. Nothing here records who opened or reported a share. How much somebody
+//! reported within a day is counted in memory only.
 
 pub mod moderation;
 mod store;
@@ -122,7 +123,7 @@ async fn done(
 /// this one share, until the admin closes the report.
 async fn report(
     State(state): State<AppState>,
-    _: CurrentUser,
+    user: CurrentUser,
     upload: Upload,
 ) -> Result<StatusCode, ApiError> {
     let (secret, copy) = upload
@@ -135,7 +136,7 @@ async fn report(
     if !belongs_to(&secret, copy) {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    store::report(&state, &secret, copy).await?;
+    store::report(&state, user, &secret, copy).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
