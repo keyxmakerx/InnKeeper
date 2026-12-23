@@ -42,6 +42,8 @@ function brokenOff(): never {
 export class RecordApi {
   /** What was shown, and whether the server took it. */
   private readonly shown = new Map<string, boolean>();
+  /** How many keys the server has taken so far. */
+  private taken = 0;
 
   constructor(
     private readonly fetch: typeof globalThis.fetch,
@@ -111,10 +113,13 @@ export class RecordApi {
    * means that no key here fits.
    */
   private async shownCall(path: string, init: RequestInit = {}): Promise<Response> {
+    const before = this.taken;
     try {
       return await this.call(path, init);
     } catch (error) {
-      if (!isUnproven(error) || !(await this.showKeys())) throw error;
+      if (!isUnproven(error)) throw error;
+      // Another request may have shown the key while this one was on its way.
+      if (!(await this.showKeys()) && this.taken === before) throw error;
       return this.call(path, init);
     }
   }
@@ -146,6 +151,7 @@ export class RecordApi {
         },
       );
       this.shown.set(proof, good);
+      if (good) this.taken++;
       any ||= good;
     }
     return any;

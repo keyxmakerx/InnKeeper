@@ -827,6 +827,8 @@ test("a story with a stranger's message in it stays, and nothing waits for it", 
   await owner.data.save({ id: other!, collection: "chat", content: "The old mill" });
   await owner.data.sync();
   expect(owner.data.problem).toBeNull();
+  // What was sealed with the old key goes up again under the new one.
+  await expect.poll(() => owner.data.unsent(), { timeout: 20_000 }).toBe(0);
   expect(await owner.data.undeletable()).toEqual([chat]);
   expect(await owner.data.get(chat!)).toMatchObject({ state: "open", content: "The ferry" });
   expect(await owner.data.get(message)).toMatchObject({ state: "open", content: "Hello" });
