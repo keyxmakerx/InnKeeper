@@ -8,6 +8,7 @@
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
+  import { typedOutOfCharacter } from "../../engine";
   import { stream } from "../ai";
   import type { Models } from "../ai/mine.svelte";
   import type { Playing } from "../chat/playing.svelte";
@@ -40,7 +41,9 @@
   let telling = $state(false);
   const { asking } = $derived(suggesting);
   /** Somebody else's turn, or nothing for the story. */
-  const isOver = $derived(aside || playing.stretch !== undefined);
+  const isOver = $derived(
+    aside || playing.stretch !== undefined || typedOutOfCharacter(playing.draft) !== undefined,
+  );
   const label = $derived(playing.draft.trim() ? "Write it out" : "Suggest");
   const isFree = $derived(!isOver && !suggesting.busy && !suggesting.canUndo && !telling);
   $effect(() => {

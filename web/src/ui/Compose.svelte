@@ -106,6 +106,9 @@
   {/if}
   {#if !aside || talk}
     <div class="bar">
+      {#if suggest && !talk && !aside}
+        <button type="button" class="above" onclick={suggest.onclick}><Icon name="edit" size={16} />{suggest.label}</button>
+      {/if}
       {#if ontalk && !talk}
         <button
           type="button"
@@ -382,6 +385,9 @@
   .bar button:active {
     scale: 0.96;
   }
+  .bar .above {
+    display: none;
+  }
   .held {
     flex: 1;
     color: var(--about, var(--mut));
@@ -394,8 +400,22 @@
     .bar button {
       min-height: 44px;
     }
-    .word {
+    /* No room for it in the box: it stands above, with its word, and what doesn't fit there scrolls. */
+    .suggest {
       display: none;
+    }
+    .bar .above {
+      display: inline-flex;
+    }
+    .bar {
+      flex-wrap: nowrap;
+      margin-inline: -8px;
+      padding: 2px 8px 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .bar > * {
+      flex-shrink: 0;
     }
     .ooc,
     .switch {
@@ -403,12 +423,6 @@
     }
     .ooc {
       margin: 0 4px 0 0;
-    }
-    .suggest {
-      justify-content: center;
-      min-width: 44px;
-      margin: 0;
-      padding: 0;
     }
   }
 </style>

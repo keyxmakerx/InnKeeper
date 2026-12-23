@@ -707,8 +707,16 @@ test("a suggestion for one's own message goes into the box and is never sent", a
   await button(page, "Undo").click();
   await expect(box(page)).toHaveValue("");
 
+  // On a phone it stands above the box, with its word.
+  await page.setViewportSize(sizes.phone);
+  await box(page).fill("((slower, please))");
+  await expect(button(page, "Write it out")).toHaveCount(0);
   await box(page).fill("soup please");
-  await button(page, "Write it out").click();
+  const above = button(page, "Write it out");
+  await expect(above).toBeInViewport({ ratio: 1 });
+  expect((await above.boundingBox())!.y).toBeLessThan((await box(page).boundingBox())!.y);
+  await expectAccessible(page);
+  await above.click();
   await expect(box(page)).toBeFocused();
   await expect(box(page)).toHaveValue("I ask for soup, and sit down.");
   expect(service.asked).toHaveLength(2);
