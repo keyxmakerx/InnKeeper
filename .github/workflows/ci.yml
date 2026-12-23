@@ -91,6 +91,11 @@ jobs:
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
+      # The script compares the hash of what comes from here too.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/src/models
+          key: models-${{ hashFiles('scripts/get-models.mjs') }}
       - run: node scripts/get-models.mjs
       - run: npm ci
         working-directory: web
@@ -125,6 +130,11 @@ jobs:
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
+      # The script compares the hash of what comes from here too.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/src/models
+          key: models-${{ hashFiles('scripts/get-models.mjs') }}
       - run: node scripts/get-models.mjs
       - run: npm ci
         working-directory: web

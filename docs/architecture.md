@@ -1231,9 +1231,6 @@ background work, and the screen says which one.
   messages it came from, but only for a voice that knows that summary. A third of
   the room, if there is enough, goes to one stretch of the story around the best
   line, without gaps except for what that voice did not hear.
-- Old messages get up to a quarter of the prompt's room, and the newest ones always
-  at least twice as much. The room is set before anything is looked for, so what
-  is found never moves the cut between them. What is not used stays unspent.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.

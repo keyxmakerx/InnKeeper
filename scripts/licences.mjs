@@ -79,7 +79,8 @@ for (const { name, licence, texts } of parts.values()) {
   if (name.startsWith("@zxcvbn-ts/")) texts.push(kept("zxcvbn-ts.txt"));
   else if (texts.length > 0) continue;
   else if (name.startsWith("ts-rs")) texts.push(kept("ts-rs.txt"));
-  else if (name.startsWith("onnxruntime-web")) texts.push(kept("onnxruntime.txt"));
+  // With its version: a new one may bring other notices.
+  else if (name === "onnxruntime-web 1.31.1") texts.push(kept("onnxruntime.txt"));
   else if (licence.includes("Apache-2.0")) texts.push(read(join(rust, "Apache-2.0.txt")));
   else if (licence !== "MPL-2.0") throw new Error(`${name} has no text of its licence`);
 }

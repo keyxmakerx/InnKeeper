@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 
 // all-MiniLM-L6-v2, English, under the Apache License 2.0. Also in licences.mjs.
 const from =
@@ -26,13 +27,30 @@ const folder = join(import.meta.dirname, "../web/src/models");
 const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
 mkdirSync(folder, { recursive: true });
 
-for (const [name, { path, hash }] of Object.entries(files)) {
-  const file = join(folder, name);
-  if (existsSync(file) && hashOf(readFileSync(file)) === hash) continue;
+async function download(name, { path, hash }) {
   const answer = await fetch(`${from}/${path}`);
   if (!answer.ok) throw new Error(`${name}: the download answered ${answer.status}`);
   const bytes = Buffer.from(await answer.arrayBuffer());
   if (hashOf(bytes) !== hash) throw new Error(`${name} is not the file that is pinned here`);
+  return bytes;
+}
+
+/** Three times, because one refused answer should not stop a build. */
+async function insist(name, wanted, tries = 3) {
+  try {
+    return await download(name, wanted);
+  } catch (error) {
+    if (tries === 1) throw error;
+    console.warn(`${error.message}. Trying again in ten seconds.`);
+    await pause(10_000);
+    return insist(name, wanted, tries - 1);
+  }
+}
+
+for (const [name, wanted] of Object.entries(files)) {
+  const file = join(folder, name);
+  if (existsSync(file) && hashOf(readFileSync(file)) === wanted.hash) continue;
+  const bytes = await insist(name, wanted);
   writeFileSync(`${file}.part`, bytes);
   renameSync(`${file}.part`, file);
 }
