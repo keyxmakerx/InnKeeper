@@ -103,6 +103,9 @@ export class Story {
   holding = $state.raw<readonly Holding[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
+  /** Whether one of the user's own personas is among those, so that no AI can be told
+   * what they do not want. */
+  limitsUnknown = $state(false);
   /** Records of the story's own that do not open, without knowing what they change. */
   private unknown = $state.raw<readonly string[]>([]);
   /** Versions that rest on a message that is not here. */
@@ -210,6 +213,7 @@ export class Story {
     this.sources = sources;
     this.damaged = sources.damaged;
     this.unknown = sources.unknown;
+    this.limitsUnknown = sources.limitsUnknown;
   }
 
   /** The person has seen that something of this story does not open, and that the
@@ -253,6 +257,7 @@ export class Story {
     this.roleplay = undefined;
     this.same = this.holding = [];
     this.damaged = [];
+    this.limitsUnknown = false;
     this.unknown = this.unplaced = [];
     this.unsaved = undefined;
   }
@@ -531,18 +536,25 @@ export class Story {
   }
 
   /** What lore was called before it got another name in this story or turned out to be
-   * another, by the id that it has now. */
+   * another, by the id that it has now. Without names of hidden lore, because that it
+   * is the same as something open can be the secret. */
   readonly formerNames = $derived.by(() => {
     void this.pieces;
     const { books, own } = this.sources;
     const changed = new Set(own.map(({ piece }) => piece));
     const originals = books.flatMap(({ pieces }) => pieces).filter(({ id }) => changed.has(id));
-    const versions = own.flatMap(({ now, what }) =>
-      "piece" in now && what === "lore" ? [now.piece] : [],
+    const versions = own.flatMap(({ now, what, state }) =>
+      "piece" in now && what === "lore" ? [{ ...now.piece, waits: state === "waits" }] : [],
     );
-    return [...originals, ...versions].flatMap(({ id, name }) => {
+    const all = [...originals.map((one) => ({ ...one, waits: false })), ...versions];
+    const plain = (name: string) => name.trim().toLowerCase();
+    const hidden = new Set(all.flatMap(({ name, spoiler }) => (spoiler ? [plain(name)] : [])));
+    return all.flatMap(({ id, name, waits }) => {
+      // Nobody has called it that yet.
+      if (waits) return [];
       const is = this.same.find(({ piece }) => piece === id)?.is ?? id;
-      return this.pieceHere(is)?.name === name ? [] : [{ id: is, name }];
+      const isNow = this.pieceHere(is)?.name === name;
+      return isNow || hidden.has(plain(name)) ? [] : [{ id: is, name }];
     });
   });
 
@@ -767,7 +779,8 @@ export class Story {
         // Nothing of it is left that somebody could read.
         if (!base) return [];
         const sections = now.piece.sections.map((section) => ({ ...section, title: "", text: "" }));
-        const rest = { ...base, picture: null, spoiler: now.piece.spoiler, sections };
+        // No version holds what a persona wishes for.
+        const rest = { ...base, picture: null, limits: [], wishes: [], spoiler: now.piece.spoiler, sections };
         const content = saveOwn({ ...one, id: crypto.randomUUID(), own_picture: false, original: null, now: { piece: rest } });
         return [{ id: content.id, collection: "own", parent: this.id, content }];
       });
@@ -921,7 +934,15 @@ export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
   mark: null,
 });
 
-const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], unknown: [], named: new Set() };
+const NOTHING: Sources = {
+  characters: [],
+  books: [],
+  own: [],
+  damaged: [],
+  unknown: [],
+  limitsUnknown: false,
+  named: new Set(),
+};
 
 /** A message that does not open any more shows what it last said. It counts as
  * hidden, so no AI is sent it until the user saves it again. */

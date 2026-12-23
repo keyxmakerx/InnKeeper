@@ -9,7 +9,12 @@ import type { EventState } from "../protocol/EventState";
 import type { NarratorStyle } from "../protocol/NarratorStyle";
 import type { MainInstructions } from "./types/MainInstructions";
 import type { TextLength } from "./types/TextLength";
+import type { DueHint } from "./types/DueHint";
+import type { WishState } from "./types/WishState";
+import type { HintNote } from "../protocol/HintNote";
 import type { Reached } from "./types/Reached";
+import type { AboutHints } from "./types/AboutHints";
+import type { HintsSeen } from "./types/HintsSeen";
 import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
@@ -54,12 +59,14 @@ import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
 import type { TextChoice } from "./types/TextChoice";
+import type { StoryLimits } from "../protocol/StoryLimits";
 import type { Tuning } from "../protocol/Tuning";
 import type { Book } from "../protocol/Book";
 import type { BuiltInKind } from "../protocol/BuiltInKind";
 import type { KeptShare } from "../protocol/KeptShare";
 import type { Kind } from "../protocol/Kind";
 import type { KindRef } from "../protocol/KindRef";
+import type { PlayerLimit } from "../protocol/PlayerLimit";
 import type { PublicStory } from "../protocol/PublicStory";
 import type { Publish } from "../protocol/Publish";
 import type { SavedMessage } from "../protocol/SavedMessage";
@@ -293,8 +300,44 @@ export const whereEventsStand = (story: Story) =>
 export const watchFor = (story: Story, most: number) =>
   answer<Watched | null>(() => core.watchFor(json(story), most));
 
+/**
+ * The hint of a hidden wish for the reply that `voice` is about to write, or null. Set
+ * it as `hint` of the scene, for that reply only, and store its id as `given` with the
+ * reply. Ask only right before a reply to the user: never in a story that others play
+ * in or are invited to, while the user only listens, or for a reply that is written
+ * again.
+ */
+export const hintDue = (story: Story, voice: Audience) =>
+  answer<DueHint | null>(() => core.hintDue(json(story), json(voice)));
+
+/** The same for a reply that is written again, from the notes of the one before. */
+export const hintAgain = (story: Story, notes: readonly HintNote[]) =>
+  answer<DueHint | null>(() => core.hintAgain(json(story), json(notes)));
+
+/** How each wish of a persona stands in one story. Only for the user's screen. */
+export const whereWishesStand = (
+  persona: Piece,
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+) =>
+  answer<[string, WishState][]>(() =>
+    core.whereWishesStand(json(persona), json(roleplay), json(branch)),
+  );
+
 export const readTheWatched = (watched: Watched, answers: (number[] | null)[]) =>
   answer<Reached[]>(() => core.readTheWatched(json(watched), json(answers)));
+
+/**
+ * What to ask the scene director about the hints of a secret wish, or null. `isDue`
+ * says that a hint waits for its moment. Never in one request with `watchFor` or
+ * `askWhichLore`, and nothing of it may reach a voice.
+ */
+export const askAboutHints = (story: Story, isDue: boolean) =>
+  answer<AboutHints | null>(() => core.askAboutHints(json(story), isDue));
+
+/** Its notes go into the `hints` of the newest message. */
+export const readAboutHints = (asked: AboutHints, answers: (number[] | null)[]) =>
+  answer<HintsSeen>(() => core.readAboutHints(json(asked), json(answers)));
 
 /**
  * What to ask the scene director's model so that it picks lore that fits, from a short
@@ -761,6 +804,19 @@ export const askForWording = (about: AboutSection, section: string, wish: string
 
 /** The new text in what an AI answered, or undefined if there is none. */
 export const readWording = (reply: string, title: string) => core.readWording(reply, title);
+
+/** What a record of a story may hold, for the fields on a page. */
+export const storyLimits = () => answer<StoryLimits>(() => core.storyLimits());
+
+/**
+ * What to send to have hints written for a secret wish. The only request that ever holds
+ * the wish: the user has to say yes to it each time.
+ */
+export const askForHints = (wish: string, limits: readonly PlayerLimit[]) =>
+  answer<{ instructions: string; question: string }>(() => core.askForHints(wish, json(limits)));
+
+/** The hints in what an AI answered, from faint to plain. Null if there are too few. */
+export const readHints = (reply: string) => answer<string[] | null>(() => core.readHints(reply));
 
 // The group splits up. A group is the id of one in `elsewhere`, or null for the one on
 // stage. The new ids are for the caller to make.

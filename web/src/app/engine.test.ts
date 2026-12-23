@@ -30,6 +30,7 @@ test("a card becomes a prompt in the browser build", () => {
     cast: [{ id, card, place: "stage" }],
     persona: { id, name: "Sam" },
     branch: [{ id, from: "user", name: "Sam", present: { known: [id] }, text: "When does the tide turn?" }],
+    limits: [],
     chat_seed: 1,
     turn_seed: 2,
   };
@@ -147,6 +148,7 @@ test("our own lines come out of a streamed reply", () => {
     cast: [],
     persona: { id, name: "Sam" },
     branch: [],
+    limits: [],
     chat_seed: 1,
     turn_seed: 2,
   };

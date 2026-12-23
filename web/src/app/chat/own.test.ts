@@ -72,6 +72,33 @@ test("a change in one story leaves the original and the other stories alone", as
   expect(story.pieces.get(id)?.name).toBe("Marta Quill");
 });
 
+test("a persona changed in a story keeps its limits and its wishes", async () => {
+  const { story, store, data } = await playInn();
+  const id = story.saved!.playing;
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  const hints = [{ id: crypto.randomUUID(), text: "A lantern is lit." }];
+  const wish = { id: crypto.randomUUID(), text: "A night walk", on: true, covered: false, hints };
+  const change = (more: Partial<Piece>) =>
+    data.save({
+      id,
+      collection: "persona",
+      parent: null,
+      content: { ...original(store.items, id)!, ...more },
+    });
+  await story.changeHere(id, (now) => ({ ...now, name: "Captain Sam" }));
+  await change({ limits, wishes: [wish] });
+  await vi.waitFor(() => expect(story.persona).toMatchObject({ limits, wishes: [wish] }));
+  expect(story.persona!.name).toBe("Captain Sam");
+  // The original has not changed as far as the story's own version goes.
+  expect(printOf(original(store.items, id)!)).toBe(story.own[0]!.original);
+
+  await story.changeHere(id, (now) => ({ ...now, name: "Old Sam" }));
+  expect(story.persona).toMatchObject({ name: "Old Sam", limits, wishes: [wish] });
+  expect(story.own.map(({ now }) => now)).toMatchObject([{ piece: { limits: [], wishes: [] } }]);
+  await change({ limits: [], wishes: [] });
+  await vi.waitFor(() => expect(story.persona).toMatchObject({ limits: [], wishes: [] }));
+});
+
 test("lore that an AI changed holds from its message on, and goes with it", async () => {
   const { story, playing } = await playInn(["The bridge burns."]);
   playing.draft = "What is that light?";
@@ -159,6 +186,17 @@ test.each([
   expect(again.damaged).toEqual(["Marta the Bold"]);
   expect(again.unsure).toBe(false);
   expect(again.pieces.has(id)).toBe(false);
+});
+
+test("it says so if a version of one's own persona, with their limits, cannot be read", async () => {
+  const inn = await playInn();
+  const id = inn.story.saved!.playing;
+  await inn.story.changeHere(id, (now) => ({ ...now, name: "Captain Sam" }));
+  shut(inn, {});
+  const again = new Story(inn.data, inn.story.id);
+  await again.open();
+  expect(again.damaged).toEqual(["Captain Sam"]);
+  expect(again.limitsUnknown).toBe(true);
 });
 
 test("no AI is asked while nobody knows what a version changes, until the person says so", async () => {

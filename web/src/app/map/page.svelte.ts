@@ -13,6 +13,7 @@ import type { MapView } from "../../engine/types/MapView";
 import type { MapWhere } from "../../engine/types/MapWhere";
 import type { NamedPlace } from "../../engine/types/NamedPlace";
 import type { ShownPerson } from "../../engine/types/ShownPerson";
+import type { MapLook } from "../../protocol/MapLook";
 import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
@@ -755,6 +756,14 @@ export class MapPage {
     const isWay = ways.some((way) => [way.from, way.to].every((one) => one === from || one === to));
     this.take([isWay ? { part: { from, to } } : { join: { from, to, bends: [] } }]);
   }
+
+  /** Flat or in three dimensions. Whoever may not change the map sees it so until they leave. */
+  setLook(look: MapLook): void {
+    if (this.maps.canChange) this.take([{ map: { name: null, distance: null, look } }]);
+    else this.lookOnly = look;
+  }
+  lookOnly = $state<MapLook>();
+  readonly drawnAs = $derived(this.lookOnly ?? this.ground.look);
 
   setTheme(theme: MapTheme, stroke?: string): void {
     this.take([{ theme }], stroke);

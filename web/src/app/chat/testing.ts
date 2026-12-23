@@ -184,6 +184,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   };
   const options = {
     data,
+    isShared: () => false,
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,

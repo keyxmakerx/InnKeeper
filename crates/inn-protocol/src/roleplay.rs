@@ -41,6 +41,9 @@ pub struct RoleplayLimits {
     pub readers: u32,
     /// Changes to events at one message.
     pub events: u32,
+    /// Notes about hints at one message, and wishes dropped in one roleplay.
+    pub hints: u32,
+    pub dropped: u32,
     /// The user's own nudges, and the letters in one.
     pub nudges: u32,
     pub nudge: u32,
@@ -59,6 +62,8 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
     adjusted: 2_000,
     readers: 100,
     events: 500,
+    hints: 20,
+    dropped: 1_000,
     nudges: 30,
     nudge: 200,
     record_bytes: 1_000_000,
@@ -154,6 +159,9 @@ pub struct SavedRoleplay {
     #[serde(default)]
     #[ts(as = "Vec<String>")]
     pub nudges: Vec<Private<String>>,
+    /// What becomes of the persona's secret wishes here.
+    #[serde(default)]
+    pub wishes: WishUse,
     #[serde(default)]
     pub ledger: LedgerSettings,
     #[serde(default)]
@@ -193,6 +201,47 @@ pub struct SavedRoleplay {
 
 fn yes() -> bool {
     true
+}
+
+/// How a roleplay treats the secret wishes of whom the user plays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct WishUse {
+    pub on: bool,
+    /// The wishes that the user said "Not this" to here, by id.
+    pub dropped: Vec<Uuid>,
+}
+
+impl Default for WishUse {
+    fn default() -> Self {
+        Self {
+            on: true,
+            dropped: Vec::new(),
+        }
+    }
+}
+
+/// What became of a hint at one message. Kept with the message, so that rewinding and
+/// branching undo it. It says which hint and never what it is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct HintNote {
+    pub hint: Uuid,
+    pub what: HintStep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HintStep {
+    /// The voice that wrote this message was given it.
+    Given,
+    /// The player went along with it in this message.
+    TakenUp,
+    /// The player steered away from it in this message.
+    TurnedAway,
 }
 
 /// What an AI may change in what a roleplay knows. Never the originals, and
@@ -489,6 +538,9 @@ pub struct SavedMessage {
     /// What events did here.
     #[serde(default)]
     pub events: Vec<EventChange>,
+    /// What became of hints here. Never shown beside the message.
+    #[serde(default)]
+    pub hints: Vec<HintNote>,
     /// What it changed on the characters' pages.
     #[serde(default)]
     pub ledger: LedgerNotes,
@@ -743,6 +795,8 @@ impl SavedRoleplay {
             meter.text(StoryPart::Nudges, nudge, ROLEPLAY_LIMITS.nudge)?;
         }
 
+        let dropped = &self.wishes.dropped;
+        count(StoryPart::Wishes, dropped.len(), ROLEPLAY_LIMITS.dropped)?;
         self.ledger.check()?;
         self.map.check()?;
         within(
@@ -771,8 +825,8 @@ impl SavedMessage {
         matches!(self.from, Speaker::Persona(_))
     }
 
-    /// Deletes what it says and leaves its place in the tree. What events did
-    /// here stays, because later messages build on it.
+    /// Deletes what it says and leaves its place in the tree. What events and hints
+    /// did here stays, because later messages build on it.
     pub fn empty(&mut self) {
         self.name = Private::default();
         self.text = Private::default();
@@ -808,6 +862,7 @@ impl SavedMessage {
         }
         self.ledger.check()?;
         count(StoryPart::Plan, self.events.len(), ROLEPLAY_LIMITS.events)?;
+        count(StoryPart::Wishes, self.hints.len(), ROLEPLAY_LIMITS.hints)?;
         fits(self)
     }
 }

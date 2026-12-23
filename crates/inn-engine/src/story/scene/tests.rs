@@ -1051,6 +1051,43 @@ fn the_place_of_the_scene_is_always_told() {
 }
 
 #[test]
+fn the_ways_between_very_many_places_are_found_in_a_few_looks() {
+    let mut story = at("Place 500");
+    let links = |n: u128| (1..=200).map(move |step| 10_000 + (n + step) % 1_000);
+    let place = |n: u128| {
+        spot(
+            10_000 + n,
+            &format!("Place {n}"),
+            &links(n).collect::<Vec<_>>(),
+        )
+    };
+    story.books[0].pieces = (0..1_000).map(place).collect();
+    let (telling, ..) = Telling::begin(&story, wren());
+    let books = telling.books_here();
+    let places = Places::new(&telling, &books);
+    for piece in &story.books[0].pieces {
+        assert!(!telling.spot(piece, None, &places).unwrap().ways.is_empty());
+    }
+    assert!(places.looks.get() <= 10_000, "{}", places.looks.get());
+    let text = sent(&story, wren());
+    holds(
+        &text,
+        &["From Place 500 one can go to: Place 501, Place 502,"],
+    );
+
+    // Those that only lead here come after, and a name that is there twice counts once.
+    let mut story = at("Old harbour");
+    story.books[0].pieces[0].links = vec![id(21), id(21)];
+    story.books[0].pieces[4].links = vec![id(21), id(24)];
+    story.books[0].pieces.push(spot(25, "Inn", &[21]));
+    let text = sent(&story, wren());
+    holds(
+        &text,
+        &["From Old harbour one can go to: Inn, Harbour, Mill."],
+    );
+}
+
+#[test]
 fn a_way_to_a_place_is_told_only_to_who_may_read_of_it() {
     let ways = |inn: &dyn Fn(&mut Piece), voice| {
         let mut story = at("Old harbour");
