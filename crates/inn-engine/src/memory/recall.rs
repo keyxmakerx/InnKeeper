@@ -378,7 +378,7 @@ pub(crate) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// Takes off common English endings, so that "promised" finds "promise". Both
 /// sides are cut the same way, so it does no harm that the rest may be no word.
-fn root(word: &str) -> &str {
+pub(super) fn root(word: &str) -> &str {
     let ending = ["ing", "ed", "es", "ly", "s", "e"];
     let shorter = ending.iter().filter_map(|ending| word.strip_suffix(ending));
     let mut shorter = shorter.filter(|root| root.chars().count() >= 3);

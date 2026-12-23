@@ -14,8 +14,9 @@ use super::book::{Book, Change, Kind, Knowers, MessageRef, Run, Touched, Wording
 use super::json;
 use super::question::{self, Answered, Subject};
 use super::recall::terms;
+use super::repeat::says_nothing_new;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
-use super::text::{is_unspaced, one_line, short_name, title_key, words};
+use super::text::{Haystack, is_unspaced, one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
 /// Far more than a sensible answer holds.
@@ -740,6 +741,9 @@ impl Reader<'_> {
         }
 
         let Some(id) = target else {
+            if self.is_listed_already(&change.wording) {
+                return None;
+            }
             change.memory = new_id();
             self.run.changes.push(change);
             self.outcome.added += 1;
@@ -755,6 +759,34 @@ impl Reader<'_> {
             self.outcome.updated += 1;
         }
         Some(())
+    }
+
+    /// Whether one memory that the request showed says all of it about the same, and all who would know
+    /// this one know that one. It has another title, or it would not be new.
+    fn is_listed_already(&self, new: &Wording) -> bool {
+        let listed = self.pending.listed.iter();
+        let listed = listed.filter_map(|id| self.known.get(id.as_str()));
+        let listed: Vec<&Wording> = listed.map(|(_, wording)| &**wording).collect();
+        let texts = listed.iter().map(|old| old.text.as_str());
+        let texts = texts.collect::<Vec<_>>().join(" ");
+        let names = || {
+            let names = self.pieces.iter();
+            names.flat_map(|piece| std::iter::once(&piece.name).chain(&piece.other_names))
+        };
+        listed.iter().any(|old| {
+            let is_known = match (&old.known_by, &new.known_by) {
+                (Knowers::Everyone, _) => true,
+                (Knowers::Only(old), Knowers::Only(new)) => new.iter().all(|id| old.contains(id)),
+                (Knowers::Only(_), Knowers::Everyone) => false,
+            };
+            let is_about = |name: &String| {
+                old.about.iter().any(|old| words(old) == words(name))
+                    || Haystack::new(&old.text).has(name)
+            };
+            is_known
+                && new.about.iter().all(is_about)
+                && says_nothing_new(&new.text, &old.text, names().map(String::as_str), &texts)
+        })
     }
 
     /// Whether a memory can have become this one under a new title: apart from

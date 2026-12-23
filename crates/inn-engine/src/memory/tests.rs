@@ -2874,7 +2874,7 @@ fn what_two_memories_say_word_for_word_is_told_once() {
     assert!(all.iter().any(|line| line.contains("laughed")), "{all:?}");
 
     // Each of these is told whole: pinned, about somebody else, known to others, short
-    // under another title, inside another sentence, and newer than the longer one.
+    // under another title, and inside another sentence.
     let count = |facts, change: &dyn Fn(&mut Book)| told_of(facts, change).len();
     assert_eq!(count(facts(), &|book| drop(book.pin("r0-2", true))), 3);
     let mut else_about = fact("Crossing", &more);
@@ -2894,8 +2894,35 @@ fn what_two_memories_say_word_for_word_is_told_once() {
     let doubt = format!("Nobody believes that {long}");
     let inside = [fact("Ring", long), fact("Crossing", &doubt), other.clone()];
     assert_eq!(count(inside, &nothing), 3);
+    // What a listed one says already is not even taken in.
     let newer = [fact("Crossing", &more), fact("Ring", long), other];
-    assert_eq!(count(newer, &nothing), 3);
+    assert_eq!(count(newer, &nothing), 2);
+}
+
+#[test]
+fn a_memory_copied_under_a_new_title_is_dropped_unless_somebody_learns_it() {
+    let key = "Mara gave Robin the silver key to the cellar of the inn.";
+    let added = |known_by: Value, title: &str, text: &str, about: &str| {
+        let chat = talk("a", 20);
+        let mut book = Book::default();
+        let mut first = fact("Silver key", key);
+        first["known_by"] = known_by;
+        read(&mut book, "r0", &chat[..10], 0, &answer(vec![first]));
+        let mut again = fact(title, text);
+        again["about"] = json!([about]);
+        let outcome = read(&mut book, "r1", &chat, 10, &answer(vec![again]));
+        (outcome.added - 1, outcome.skipped)
+    };
+    let all = json!(["everyone"]);
+    assert_eq!(added(all.clone(), "Cellar", key, "Mara Venn"), (0, 1));
+    let short = "Mara gave Robin the key to the cellar.";
+    assert_eq!(added(all.clone(), "Cellar", short, "Robin"), (0, 1));
+    assert_eq!(added(all.clone(), "Cellar", key, "Ilse"), (1, 0));
+    let changed = "Robin gave Mara the key to the cellar.";
+    assert_eq!(added(all, "Cellar", changed, "Robin"), (1, 0));
+    // Teodor would learn it from the new one alone.
+    let two = json!(["Mara Venn", "Robin"]);
+    assert_eq!(added(two, "Cellar", key, "Mara Venn"), (1, 0));
 }
 
 #[test]

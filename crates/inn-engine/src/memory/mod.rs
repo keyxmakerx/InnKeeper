@@ -49,6 +49,7 @@ pub(crate) mod json;
 mod keeper;
 mod question;
 pub(crate) mod recall;
+mod repeat;
 mod request;
 pub(crate) mod text;
 mod view;
