@@ -352,7 +352,7 @@ test("a place that turned out to be another is one place for the others, and not
   await tell("It snows.", "Toll House");
   await tell("They look up.", "High Cairn");
   const { id: message, revision } = inn.own.branch.at(-1)!;
-  const joined: OwnPiece = { id: crypto.randomUUID(), piece: pass.id, what: "lore", book: inn.own.books.at(-1)!.book.id, now: { same_as: lantern.id }, own_picture: false, from: message, turn: 0, change: crypto.randomUUID(), written: Date.now(), by: "ai", state: "holds", did: "joined", because: [{ message, revision }], original: null };
+  const joined: OwnPiece = { id: crypto.randomUUID(), piece: pass.id, what: "lore", book: inn.own.books.at(-1)!.book.id, now: { same_as: lantern.id }, own_picture: false, from: message, turn: 0, change: crypto.randomUUID(), written: Date.now(), by: "ai", state: "holds", gone: [], did: "joined", because: [{ message, revision }], original: null };
   await inn.own.writeOwn([joined]);
   await meet();
   expect(inn.store.behind).toBeUndefined();

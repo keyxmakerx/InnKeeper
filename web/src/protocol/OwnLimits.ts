@@ -13,6 +13,10 @@ in_story: number, of_piece: number,
  */
 because: number, 
 /**
+ * Deleted sections that one version remembers.
+ */
+gone: number, 
+/**
  * Short forms kept of one text, for the states it has had.
  */
 short_forms: number, 

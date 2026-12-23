@@ -611,6 +611,35 @@ fn taking_a_floor_off_brings_up_no_hidden_one() {
     assert_eq!(hall.unwrap().floor, id(60));
 }
 
+/// The ground floor of the house has the same id as the hidden one of the town.
+#[test]
+fn a_house_with_a_map_does_not_show_a_hidden_floor_of_the_town() {
+    let mut page = Page::new(&["den", "mill"]);
+    page.done(&[
+        put("den", MapWhere::Anywhere),
+        MapStep::Floor {
+            id: id(60),
+            name: "street".to_owned(),
+            beside: Uuid::nil(),
+            above: true,
+        },
+        MapStep::Place {
+            place: place("mill"),
+            at: MapWhere::Anywhere,
+            floor: id(60),
+        },
+        MapStep::MapOf {
+            place: place("mill"),
+            id: id(30),
+            name: String::new(),
+        },
+    ]);
+    page.known = known(&["mill"]);
+    assert_eq!(page.seen().maps.len(), 2);
+    let refused = page.change(&[MapStep::TakeOffFloor { floor: id(60) }]);
+    assert_eq!(refused, [(0, MapRefusal::Impossible)]);
+}
+
 #[test]
 fn a_picture_lies_under_one_floor_and_a_copy_does_not_take_it() {
     let mut page = Page::new(&["hall"]);

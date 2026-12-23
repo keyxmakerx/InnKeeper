@@ -615,6 +615,25 @@ fn what_cannot_be_done_with_a_hidden_name_is_told_like_with_a_free_one() {
     }
 }
 
+/// Or a refusal would say that both are hidden.
+#[test]
+fn two_hidden_names_that_are_almost_the_same_stay_two() {
+    for hidden in [&[][..], &["cave a"], &["cave a", "cave b"]] {
+        let mut page = Page::new(&["Mill"]);
+        let places = hidden.iter().map(|name| MapPlace::loose(name));
+        page.hidden.extend(places);
+        for text in [
+            "add 2 rooms: Cave A, Cave B",
+            "add place: Cave A\nadd place: Cave B\njoin Cave A and Cave B",
+        ] {
+            let read = page.read(text);
+            assert!(page.cannot(&read).is_empty(), "{text} {hidden:?}");
+        }
+        let twice = page.read("add 2 rooms: Cave A, Cave A");
+        assert_eq!(page.cannot(&twice), [0]);
+    }
+}
+
 #[test]
 fn brushes_with_words_nobody_knows_are_left_out() {
     let mut page = Page::new(&["Mill"]);

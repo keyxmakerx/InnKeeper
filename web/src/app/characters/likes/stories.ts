@@ -2,6 +2,7 @@ import { whereWishesStand } from "../../../engine";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
+import { inTurnFor } from "../../chat/one-by-one";
 import { Tree } from "../../chat/tree";
 import type { Data } from "../../data";
 
@@ -41,13 +42,16 @@ export async function wishesInStories(data: Data, persona: Piece): Promise<InSto
 }
 
 /** "Not this": nothing more of the wish comes up in that story. False if it is gone. */
-export async function notThis(data: Data, { story, wish }: InStory): Promise<boolean> {
-  const item = await data.get<SavedRoleplay>(story);
-  if (item?.state !== "open") return false;
-  const { on = true, dropped = [] } = item.content.wishes ?? {};
-  if (!dropped.includes(wish)) {
-    const content = { ...item.content, wishes: { on, dropped: [...dropped, wish] } };
-    await data.save({ id: story, collection: "chat", parent: null, content });
-  }
-  return true;
+export function notThis(data: Data, { story, wish }: InStory): Promise<boolean> {
+  // The story can be open, and still be saving something.
+  return inTurnFor(data, story, async () => {
+    const item = await data.get<SavedRoleplay>(story);
+    if (item?.state !== "open") return false;
+    const { on = true, dropped = [] } = item.content.wishes ?? {};
+    if (!dropped.includes(wish)) {
+      const content = { ...item.content, wishes: { on, dropped: [...dropped, wish] } };
+      await data.save({ id: story, collection: "chat", parent: null, content });
+    }
+    return true;
+  });
 }

@@ -10,7 +10,7 @@
   import Segments from "./Segments.svelte";
   import type { Accent } from "./theme";
 
-  type Own = { id: string; name: string; line?: string; src?: string; accent?: Accent; meanwhile: Meanwhile; model?: string };
+  type Own = { id: string; name: string; line?: string; src?: string; accent?: Accent; meanwhile: Meanwhile; model?: string; /** Not where the person’s scene is. */ elsewhere?: boolean };
   type Props = {
     open: boolean;
     people: readonly Own[];
@@ -29,7 +29,7 @@
   ] as const;
   const about = (one: Own) =>
     ({
-      by: "Is there, sees everything and says nothing.",
+      by: one.elsewhere ? "Stays there and says nothing." : "Is there, sees everything and says nothing.",
       ai: `${one.model ?? "An AI"} speaks for them until you take over.`,
       gone: "Does not see what happens meanwhile.",
     })[one.meanwhile];

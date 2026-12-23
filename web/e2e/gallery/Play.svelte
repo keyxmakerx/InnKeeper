@@ -401,6 +401,7 @@
 {#snippet again()}
   <Rewrite onwrite={(length) => rewrite(beat, length)} />
   <IconButton icon="idea" label="Nudge the next reply" onclick={() => toast("The nudges open here")} />
+  <IconButton icon="sound" label="Read aloud" onclick={() => toast("It is read aloud here")} />
   <IconButton icon="picture" label="Picture of this moment" onclick={() => toast("The easel opens here")} />
 {/snippet}
 {#snippet after()}

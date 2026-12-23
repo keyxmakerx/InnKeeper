@@ -70,6 +70,15 @@ test("a wish is on its way from its first hint until the last, or until Not this
   expect(await wishesInStories(data, robin)).toEqual([]);
 });
 
+test("Not this for two wishes at once keeps both", async () => {
+  const { data, story } = await played(({ wishes }) => [[wishes[0]!.hints[0]!.id]]);
+  const about = { story: story.id, name: story.name, done: false };
+  const wishes = [uuid(), uuid()];
+  await Promise.all(wishes.map((wish) => notThis(data, { ...about, wish })));
+  const kept = await data.get<SavedRoleplay>(story.id);
+  expect(kept?.state === "open" && kept.content.wishes?.dropped).toEqual(wishes);
+});
+
 test("the last hint ends it, and what was rewound does not count", async () => {
   const { data, robin, story, messages } = await played(({ wishes }) => [
     [wishes[0]!.hints[0]!.id],

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { checkKind, newPiece, openKind } from "../../../engine";
 import { Device, loadVault, TestServer } from "../../data/testing";
-import { lookOf, partOf } from "../story/values";
+import { lookOf, partOf, rowOf } from "../story/values";
 import { Kinds } from "./kinds.svelte";
 import { blankKind, withSort } from "./values";
 
@@ -14,6 +14,14 @@ beforeAll(async () => {
 afterAll(() => server.stop());
 
 const spell = () => ({ ...blankKind(), name: "Spell", people: false });
+
+test("a person without a colour of their own is grey, as on the stage", () => {
+  const person = newPiece({ built_in: "person" }, []);
+  expect(rowOf(person, [], undefined).accent).toBe("gray");
+  expect(rowOf({ ...person, accent: "pink" }, [], undefined).accent).toBe("pink");
+  const place = newPiece({ built_in: "place" }, []);
+  expect(rowOf(place, [], undefined).accent).toBe(lookOf(place, []).accent);
+});
 
 test("a new kind can be saved once it has a name", () => {
   expect(() => checkKind(blankKind())).toThrow("no_name");

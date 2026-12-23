@@ -437,7 +437,7 @@ export class HostStore implements StoryStore {
     const { roleplay, books } = storyHere(story, messages, sources, true);
     this.sameNow = same;
     // Nobody but themselves says who somebody else's persona is.
-    const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, (id) => !!tree.get(id))];
+    const unknown = [...sources.unknown, ...unplaced(sources.own, isWhole, messages)];
     return { roleplay, pieces: new Map([...pieces, ...theirs]), books, same, unknown };
   }
 
