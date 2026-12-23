@@ -21,7 +21,8 @@
   import { type Difference, differences, type Part, piecesOf, secretsIn } from "./lines";
   import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
-  import { readable, readableParts } from "./reading";
+  import { readable } from "../characters/filled-in";
+  import { readableParts } from "./reading";
   import ReportDialog from "./ReportDialog.svelte";
   import StoryView from "./StoryView.svelte";
   import { dayOf, kindNames } from "./words";

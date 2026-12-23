@@ -5,7 +5,7 @@
   import { accents } from "../../ui/theme";
   import { address } from "../shell/address";
   import type { Library } from "./library.svelte";
-  import { readable } from "./reading";
+  import { readable } from "../characters/filled-in";
 
   type Props = {
     library: Library;

@@ -62,7 +62,7 @@
     beginsWith,
     unreadIn,
   } from "./publish";
-  import { readable } from "./reading";
+  import { readable } from "../characters/filled-in";
   import StoryView from "./StoryView.svelte";
   import { isAbove, whyNotPublished } from "./words";
 

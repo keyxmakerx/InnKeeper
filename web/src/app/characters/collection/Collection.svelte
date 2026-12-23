@@ -150,7 +150,7 @@
     scene.cast.flatMap(({ piece: id }) => {
       const piece = shelf.get<Piece>(id);
       return piece
-        ? [{ name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
+        ? [{ id, name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
         : [];
     });
 

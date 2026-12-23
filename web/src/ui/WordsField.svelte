@@ -6,6 +6,8 @@
 
   type Props = {
     label: string;
+    /** Where a heading above already says it. */
+    unseen?: boolean;
     words: string[];
     /** In the empty box, such as "Add a word". */
     placeholder?: string;
@@ -16,6 +18,7 @@
 
   let {
     label,
+    unseen = false,
     words = $bindable(),
     placeholder = "Add a word",
     hint = "Press Enter or a comma after each one.",
@@ -46,7 +49,7 @@
   }
 </script>
 
-<Field {label} {hint}>
+<Field {label} {unseen} {hint}>
   {#snippet control(links)}
     <div class="tags">
       {#if words.length}

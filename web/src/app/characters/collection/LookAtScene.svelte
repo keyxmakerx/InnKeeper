@@ -8,6 +8,7 @@
   import type { Data } from "../../data";
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
+  import { readable } from "../filled-in";
   import Shown from "../Shown.svelte";
   import StoryText from "../StoryText.svelte";
 
@@ -15,7 +16,7 @@
     data: Data;
     scene: Scene;
     src?: string;
-    cast: readonly { name: string; src?: string; accent?: Accent }[];
+    cast: readonly { id: string; name: string; src?: string; accent?: Accent }[];
     onclose: () => void;
   };
   let { data, scene, src, cast, onclose }: Props = $props();
@@ -49,18 +50,21 @@
     {#if failed}<Notice look="problem">It could not be deleted. Try again.</Notice>{/if}
   {:else}
     {#if src}<img {src} alt="" />{/if}
-    <p><Shown text={scene.summary || "Nothing says what it is in one line."} /></p>
+    <p><Shown text={readable(scene.summary) || "Nothing says what it is in one line."} /></p>
     {#if scene.creator}<p class="note">Made by <Shown text={scene.creator} /></p>{/if}
     {#if cast.length}
       <ul aria-label="Who is in it">
-        {#each cast as one, at (at)}
+        {#each cast as { id, ...one } (id)}
           <li><Portrait {...one} accent={one.accent ?? "gray"} size="small" /><Shown text={one.name} /></li>
         {/each}
       </ul>
     {:else}
       <p class="note">Nobody is in it yet.</p>
     {/if}
-    <StoryText story={scene} />
+    <StoryText
+      story={scene}
+      say={(text, speaker) => readable(text, cast.find(({ id }) => id === speaker)?.name)}
+    />
   {/if}
   {#snippet actions()}
     {#if deleting}
@@ -69,8 +73,8 @@
     {:else}
       <Button icon="remove" onclick={() => (deleting = true)}>Delete</Button>
       {#if screens.change}<Button icon="edit" href={address.change(scene.id)}>Change</Button>{/if}
-      {#if screens.begin}<Button href={address.begin(scene.id)}>Begin a story</Button>{/if}
-      <Button look="main" onclick={() => (open = false)}>Done</Button>
+      <Button look={screens.begin ? "plain" : "main"} onclick={() => (open = false)}>Done</Button>
+      {#if screens.begin}<Button look="main" href={address.begin(scene.id)}>Begin a story</Button>{/if}
     {/if}
   {/snippet}
 </Dialog>

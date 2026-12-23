@@ -4,15 +4,8 @@
  * what really stands there.
  */
 import type { PublicStory } from "../../protocol/PublicStory";
+import { readable } from "../characters/filled-in";
 import { type Part, partsOf, piecesOf } from "./lines";
-
-const FILLED_IN = /\{\{\s*(user|char)\s*\}\}|<(user|char|bot)>/gi;
-
-/** `speaker` is whose text it is, if that is known. */
-export const readable = (text: string, speaker = "") =>
-  text.replace(FILLED_IN, (_, braces?: string, angled?: string) =>
-    (braces ?? angled)!.toLowerCase() === "user" ? "[your name]" : speaker || "[whoever speaks]",
-  );
 
 /** Every part of an item, to be read. */
 export function readableParts(story: PublicStory): Part[] {

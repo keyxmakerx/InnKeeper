@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { partsOf } from "./lines";
-import { readable, readableParts } from "./reading";
+import { readable } from "../characters/filled-in";
+import { readableParts } from "./reading";
 import { full } from "./testing";
 
 beforeAll(() => {
