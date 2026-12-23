@@ -434,10 +434,10 @@
     gap: 14px;
     max-width: 460px;
   }
-  .security :global(form + form),
   .codes :global(.notice) {
     margin-top: 14px;
   }
+  .security :global(form + form),
   .codes :global(form) {
     margin-top: 18px;
   }

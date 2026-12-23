@@ -86,7 +86,7 @@ fn story() -> Story {
             piece(9, "Sam"),
         ],
         books: Vec::new(),
-        fits: Vec::new(),
+        chosen: None,
         met: Vec::new(),
         user: None,
         turn_seed: 1,
@@ -389,7 +389,6 @@ fn the_roleplay_decides_when_a_piece_is_used() {
     let mut lore = piece(21, "Quay");
     lore.sections = vec![section(22, "", "Tar and rope.", Reader::Everyone)];
     lore.usage.words.any = vec!["harbour".to_owned().into()];
-    lore.usage.when_it_fits = true;
     let usage = lore.usage.clone();
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![lore])];
@@ -406,10 +405,8 @@ fn the_roleplay_decides_when_a_piece_is_used() {
         story.clone()
     };
     assert!(!used(&adjust(|usage| usage.enabled = false)));
-    let mut fits = adjust(|usage| usage.words.any.clear());
-    assert!(!used(&fits));
-    fits.fits = vec![id(21)];
-    assert!(used(&fits));
+    let by_name = adjust(|usage| usage.words.any.clear());
+    assert!(!used(&by_name));
 }
 
 #[test]
@@ -1421,4 +1418,33 @@ fn a_player_with_the_name_of_another_is_told_apart() {
     story.branch[1].name = "Tom".to_owned().into();
     let plain = with_plain_players(&story);
     assert_eq!(plain.branch[1].name.expose(), "Tom");
+}
+
+#[test]
+fn a_suggestion_is_told_what_the_persona_may_read() {
+    let mut story = story();
+    let sam = &mut story.characters[3];
+    sam.sections = sections("Sam");
+    let mut habit = section(71, "", "Sam-Among", Reader::Everyone);
+    habit.place = Some(PromptPlace::AmongMessages { below: 0 });
+    sam.sections.push(habit);
+    let scene = scene_for(&story, Audience::Character(id(9))).unwrap();
+    let speaker = Speaker::Character(id(9));
+    let prompt = build_prompt(&scene, speaker, Aim::Suggest, ROOM).unwrap();
+    let texts = prompt.messages.iter().map(|m| m.content.expose().as_str());
+    let text = texts.collect::<Vec<_>>().join("\n---\n");
+    holds(&text, &["Sam-Everyone", "Sam-Character", "Teodor-Everyone"]);
+    lacks(
+        &text,
+        &[
+            "Sam-Narrator",
+            "Sam-Nobody",
+            "Teodor-Character",
+            "Teodor-Narrator",
+            "Wren-Character",
+        ],
+    );
+    assert_eq!(text.matches("Sam-Among").count(), 1);
+    // Whoever the user plays is written by no AI otherwise.
+    assert!(build_prompt(&scene, speaker, Aim::Reply, ROOM).is_err());
 }
