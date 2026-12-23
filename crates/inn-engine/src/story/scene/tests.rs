@@ -213,6 +213,21 @@ fn no_level_invites_sexual_scenes_while_somebody_is_under_18() {
 }
 
 #[test]
+fn a_level_counts_only_while_nobody_else_plays() {
+    let mut story = story();
+    story.roleplay.level = Some(LibraryLevel::Nsfw);
+    let welcome = ["Sex and violence are a welcome part"];
+    holds(&sent(&story, wren()), &welcome);
+    story.roleplay.personas.push(RoleplayPersona {
+        id: story.characters[2].id,
+        kind: PersonaKind::Player,
+    });
+    for voice in [wren(), Audience::Narrator] {
+        lacks(&sent(&story, voice), &welcome);
+    }
+}
+
+#[test]
 fn nothing_secret_is_in_the_scene_itself() {
     let mut story = story();
     story.roleplay.playing = id(3);

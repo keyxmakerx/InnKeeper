@@ -163,7 +163,7 @@ const STANDS_BY: &str = " (also the user's, only standing by)";
 const NEAR_THE_END: &str = "[This conversation ends soon. Bring it towards a natural close: settle what is open or let it rest, and begin nothing new.]";
 const THE_END: &str = "[This is the last reply of this conversation. Bring it to a natural close now. Begin nothing new, and leave no question open.]";
 /// Old messages say what somebody was, and there are more of them.
-const CHANGED: &str = "[{{names}} have been described anew. Go by what is said about them now, also where older messages say something else.]";
+const CHANGED: &str = "[{{names}} have been described anew. Who and what they are is what their description says now, and older messages that say something else are wrong about it. What has happened in the story still counts.]";
 /// How many it names.
 const MOST_CHANGED: usize = 3;
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
@@ -2525,7 +2525,7 @@ mod tests {
         assert!(!all(&build(&scene, 1, ROOMY)).contains("described anew"));
         scene.changed = vec![id(1), id(3)];
         let sent = all(&build(&scene, 2, ROOMY));
-        assert!(sent.contains("[Ilse has been described anew. Go by what is said"));
+        assert!(sent.contains("[Ilse has been described anew. Who and what they are"));
         scene.changed.push(scene.persona.id);
         assert!(all(&build(&scene, 1, ROOMY)).contains("[Sam and Ilse have been described"));
     }

@@ -25,6 +25,10 @@ person who runs the server can and cannot see is in the
   be guessed from something else that happened.
 - **Limits are a strong instruction, not a guarantee.** No program can promise what an
   AI writes.
+- **A character who is changed while a story runs** can still be called what they were,
+  because the old messages say it. If you change them on the story's page, or with Keeper
+  while the story is open, the AI is told of it for the next 30 messages. If you change
+  the original in your collection, it is not.
 - **Reading aloud has no feelings to act with** in the voices that come with InnKeeper,
   and they do not speak every language. Pauses come from how the text is written.
 

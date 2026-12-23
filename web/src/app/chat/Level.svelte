@@ -6,9 +6,11 @@
     value: LibraryLevel | null;
     /** Somebody in the story is said to be under 18. */
     minors: boolean;
+    /** Other people play in this story too, so the level does not count. */
+    shared: boolean;
     onchange: (value: LibraryLevel | null) => void;
   };
-  let { value, minors, onchange }: Props = $props();
+  let { value, minors, shared, onchange }: Props = $props();
 
   const options = [
     { value: "none", label: "As I write" },
@@ -35,7 +37,11 @@
     bind:value={() => chosen, (now) => onchange(now === "none" ? null : now)}
   />
   <p>
-    {says[chosen]}
+    {#if shared}
+      While others play in this story, it is told as openly as all of you write, whatever is chosen here.
+    {:else}
+      {says[chosen]}
+    {/if}
     {#if minors && chosen !== "sfw"}
       Somebody in this story is under 18, so the AI is not invited to write sexual scenes.
     {/if}

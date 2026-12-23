@@ -19,12 +19,14 @@
     playing: Playing;
     saved: SavedRoleplay;
     cast: readonly Speaker[];
+    /** Other people play in this story too. */
+    shared: boolean;
     /** Every model, also those that write nothing. */
     models: readonly Choice[];
     deciders: readonly Choice[];
     writers: readonly Choice[];
   };
-  let { playing, saved, cast, models, deciders, writers }: Props = $props();
+  let { playing, saved, cast, shared, models, deciders, writers }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -55,6 +57,7 @@
 <Level
   value={saved.level}
   {minors}
+  {shared}
   onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
 />
 <TurnOrder

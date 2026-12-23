@@ -204,7 +204,12 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
             Some(_) => Vec::new(),
             None => limits_in(story),
         },
-        level: saved.level,
+        // Nobody who joined was told of a level, so with others it is as openly as all
+        // of them write.
+        level: saved.level.filter(|_| {
+            let mut personas = saved.personas.iter();
+            !personas.any(|one| one.kind == PersonaKind::Player)
+        }),
         minors: story
             .characters
             .iter()
