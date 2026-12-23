@@ -39,6 +39,8 @@ const PRIVATE = [
   "ties the rope twice",
   "never sleeps on water",
   "coils the wet rope",
+  "climbs to the lens room",
+  "Only the tide answers",
   "oilskin", // the Ledger
   "brass whistle", // memory
   "mended by three aunts", // what the AI wrote again
@@ -386,6 +388,42 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     // Ada has already let the service that also has this voice read the story.
     await expect.poll(() => service.spoken.map(({ input }) => input).join(" ")).toContain("Mirelle coils the wet rope.");
     await expect(button(ada, "Read aloud")).toBeVisible();
+  });
+
+  await test.step("the group splits up, and whoever stays behind does not know what the others do", async () => {
+    const here = (name: string) => button(ada, `Place: ${name}`);
+    const all = () => service.asked.at(-1)!.messages.map(({ content }) => content).join("\n");
+    service.answers = [say("Mirelle climbs to the lens room.\n[Now: Day 1, night | Far Lighthouse]\n[Next: Quillon]")];
+    await box(ada).fill("After you, Mirelle.");
+    await button(ada, "Send").click();
+    await expect(ada.getByText(/^You are at Far Lighthouse now/)).toBeVisible();
+    await button(ada, "Stay here").click();
+    const who = dialog(ada, "Who stays behind?");
+    for (const name of ["Quillon", "Odile Marrow"]) await who.getByRole("switch", { name }).check();
+    await who.getByRole("button", { name: "Leave them" }).click();
+    await expect(ada.getByText(/Quillon wasn’t there/)).toBeVisible();
+    await expect(ada.getByText("Mirelle climbs to the lens room.")).toHaveCount(0);
+    await expect(here("Kelder Jetty")).toBeVisible();
+
+    service.answers = [say("Only the tide answers.\n[Next: Odile Marrow]"), say("Odile shakes her head.\n[Next: Quillon]")];
+    await box(ada).fill("Odile, is anybody else down here?");
+    await button(ada, "Send").click();
+    await expect(ada.getByText("Only the tide answers.")).toBeVisible();
+    await expect(ada.getByText("Odile shakes her head.")).toBeVisible();
+    await expect(button(ada, "Stop")).toHaveCount(0);
+    // Only the narrator may know what no persona was there for.
+    expect(all()).toContain("[Write Odile Marrow's next");
+    expect(all()).toContain("is anybody else down here?");
+    expect(all()).not.toContain("lens room");
+
+    // He goes after them, and they are together again.
+    await here("Kelder Jetty").click();
+    await dialog(ada, "Here").getByRole("button", { name: /^Far Lighthouse/ }).click();
+    service.answers = [say("Mirelle holds the door for him.\n[Next: Quillon]")];
+    await button(ada, "Send").click();
+    await expect(ada.getByText("Mirelle holds the door for him.")).toBeVisible();
+    await expect(here("Far Lighthouse")).toBeVisible();
+    await expect(button(ada, "Stop")).toHaveCount(0);
   });
 
   await test.step("Ada shares the story with Bo, who opens and keeps it", async () => {
