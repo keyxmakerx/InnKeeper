@@ -233,10 +233,8 @@
   });
 </script>
 
-<!-- What the open story remembers, who knows it, and how it is kept. -->
+<!-- What the open story remembers, who knows it, and how it is kept. The dialog around it has the title. -->
 <div class="page">
-  <h1>What is remembered</h1>
-
   {#if people.length}
     <div class="doors">
       <WhoseEyes label="Who remembers" all="Everything" {people} value={who} onchange={(id) => (chosen = id)} />
@@ -317,7 +315,7 @@
 
   {#if chapters.length}
     <section>
-      <h2>{memoryKinds.summary.group}</h2>
+      <h3>{memoryKinds.summary.group}</h3>
       <StorySoFar
         parts={chapters}
         {people}
@@ -385,7 +383,7 @@
   {/if}
 
   <section class="who">
-    <h2>Who does the remembering</h2>
+    <h3>Who does the remembering</h3>
     <Switch
       label="Remember by itself"
       hint="Switched off, nothing new is read. What is here is still told."
@@ -445,7 +443,7 @@
 {#snippet group(title: string, lines: Shown[])}
   {#if lines.length}
     <section>
-      <h2>{title}</h2>
+      <h3>{title}</h3>
       {#each lines as line (line.id)}
         <Remembered memory={line} {people} faceless={!!who} onchange={(what) => change(line, what)} />
       {/each}
@@ -473,7 +471,7 @@
   section {
     padding-top: 32px;
   }
-  h2 {
+  h3 {
     margin-bottom: 6px;
   }
   .gap {

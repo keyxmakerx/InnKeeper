@@ -396,3 +396,18 @@ test("a correction made while the one before is being saved is not put back", as
   await second;
   expect(garments(inn, marta)).toMatchObject([{ name: "apron", state: "off", secret: true }]);
 });
+
+test("the list says where somebody is, and beside it where they are heading", async () => {
+  const inn = await playInn();
+  const { ledger } = inn.playing;
+  const marta = inn.who.Marta.character;
+  await ledger.change(marta, { id: "new", name: "Heading to", text: "The mill" });
+  const { place } = page(inn, marta);
+  const nothing = () => {};
+  const pages = ledger.pages((id) => ({ id, name: id }));
+  const screen = mount(Ledger, { target: document.body, props: { pages, onchange: nothing, onremove: nothing, onallow: nothing } });
+  flushSync();
+  const told = [...document.querySelectorAll(`[data-who="${marta}"] .gist`)].map((one) => one.textContent);
+  expect(told).toEqual([place, "Heading to The mill"]);
+  await unmount(screen);
+});

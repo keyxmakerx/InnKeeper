@@ -47,11 +47,21 @@ export const cleanWords = (typed: string, most: number) => typed.replace(/\s+/g,
 export const isFresh = (page: LedgerPage) =>
   page.lines.some((line) => line.fresh || ("pieces" in line && line.pieces.some(({ fresh }) => fresh)));
 
-/** What a page says in one line of a list. */
-export function gist(page: LedgerPage): string {
-  const first = page.lines.find((line) => "text" in line && line.text);
-  return first && "text" in first ? first.text : page.place;
-}
+/** The names of the lines that a list of people reads. */
+export const lineNames = { doing: "Doing", heading: "Heading to" } as const;
+
+const textOf = (page: LedgerPage, name: string): string => {
+  const line = page.lines.find((one) => one.name === name);
+  return line && "text" in line ? line.text : "";
+};
+/** What a page says in one line of a list: what they are doing, or else where they are.
+    No other line may stand there, because it would read as the place. */
+export const gist = (page: LedgerPage): string => textOf(page, lineNames.doing) || page.place;
+/** "Heading to the mill", for the line below that, or nothing. */
+export const headingOf = (page: LedgerPage): string => {
+  const to = textOf(page, lineNames.heading);
+  return to && `${lineNames.heading} ${to}`;
+};
 
 /** "4 pieces, 1 off", for the line above them. */
 export function count(pieces: readonly Garment[]): string {
