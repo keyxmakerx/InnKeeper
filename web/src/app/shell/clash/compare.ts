@@ -47,7 +47,7 @@ export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> 
   // Off is never sent at all.
   enabled: (now) => now === false,
   secret: (now) => now === true,
-  // A map that shows where people really are.
+  // Of the map: it shows where people are that the persona cannot see.
   everyone: (now) => now === false,
   // Of a memory: who is never told it, and who was told it all the same.
   forgotten: (now, before) => within(before, now),

@@ -168,7 +168,7 @@ export class MapDrafting implements OpenMap {
 function withNew(knowing: Knowing, own: readonly MapPlace[]): Knowing {
   const known = new Set(knowing.places.map(({ place }) => place));
   const more = [...new Set(own)].filter((place) => !known.has(place));
-  const places = more.map((place) => ({ place, been: false, near: null }));
+  const places = more.map((place) => ({ place, been: false, open: true, near: null }));
   return { ...knowing, places: [...knowing.places, ...places] };
 }
 

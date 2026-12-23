@@ -37,6 +37,7 @@ impl Page {
             place: place.clone(),
             near: None,
             been: true,
+            open: true,
         });
         self.names.extend(name.map(|name| NamedPlace {
             place,
@@ -314,6 +315,31 @@ fn an_ai_never_hears_of_what_it_was_not_told_of() {
     ] {
         assert!(matches!(page.problem(line), Hidden(_)), "{line}");
     }
+}
+
+/// The persona has only heard the Den's name, so its name is all that is told.
+#[test]
+fn of_a_secret_that_was_only_heard_of_an_ai_hears_the_name() {
+    let mut page = Page::new(&["Chapel", "Den"]);
+    page.does("move Den east of the Chapel\nadd 2 chests\njoin Den and Chapel");
+    let den = Some(MapPlace::loose("Den"));
+    page.maps[0]
+        .things
+        .iter_mut()
+        .for_each(|one| one.belongs = den.clone());
+    let all = page.told();
+    assert!(
+        all.contains("a way to Den") && all.contains("chest 1"),
+        "{all}"
+    );
+    page.known[1].been = false;
+    page.known[1].open = false;
+    let told = page.told();
+    assert!(told.trim_end().ends_with("- Den: east of Chapel"), "{told}");
+    assert!(
+        !told.contains("a way to") && !told.contains("chest"),
+        "{told}"
+    );
 }
 
 #[test]

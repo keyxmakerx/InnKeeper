@@ -113,6 +113,8 @@ impl Parser<'_> {
                     continue;
                 }
                 None => return Some(partial(Value::Array(items))),
+                // The model forgot to close the list, and the object goes on.
+                Some('"') if self.is_at_key() => return Some(whole(Value::Array(items))),
                 _ => {}
             }
             match self.value(depth + 1) {
@@ -120,6 +122,13 @@ impl Parser<'_> {
                 _ => return Some(partial(Value::Array(items))),
             }
         }
+    }
+
+    /// Whether the string that begins here is the key of an object.
+    fn is_at_key(&self) -> bool {
+        let rest = &self.text[self.at + 1..];
+        let after = rest.split_once('"').map(|(_, after)| after.trim_start());
+        after.is_some_and(|after| after.starts_with(':'))
     }
 
     /// A quote ends the string only if what follows fits. Otherwise the model
@@ -230,6 +239,20 @@ mod tests {
                 true
             )
         );
+    }
+
+    #[test]
+    fn a_list_that_was_not_closed_ends_at_the_next_key() {
+        let text = r#"{"scenes": [{"text": "a"}, "memories": [{"ref": "m1", "about": ["Ann", "Bo"]}], "x": 1}"#;
+        let (value, complete) = one(text);
+        assert!(complete);
+        assert_eq!(value["scenes"], json!([{"text": "a"}]));
+        assert_eq!(
+            (&value["memories"][0]["ref"], &value["x"]),
+            (&json!("m1"), &json!(1))
+        );
+        let words = r#"{"about": ["Ann", "Bo: a friend", "Cy"]}"#;
+        assert_eq!(one(words).0, serde_json::from_str::<Value>(words).unwrap());
     }
 
     #[test]

@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use inn_engine::map::{
-    KnownPlace, MapStep, NamedPlace, STEP_LINES, change, describe, draw, draw_to_change, read_steps,
+    KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe, draw,
+    draw_to_change, read_steps,
 };
 use inn_protocol::{MapPlace, MapSettings, StoryMap, first_map};
 use uuid::Uuid;
@@ -15,6 +16,17 @@ use crate::engine::{Answer, read, write};
 #[wasm_bindgen(js_name = firstMap)]
 pub fn first(story: &str) -> Answer {
     write(&first_map(read(story)?))
+}
+
+#[wasm_bindgen(js_name = storyMap)]
+pub fn story_map(question: &str) -> Answer {
+    write(&read::<MapQuestion>(question)?.view())
+}
+
+#[wasm_bindgen]
+pub fn whereabouts(question: &str, sent: &str) -> Answer {
+    let sent: MapSent = read(sent)?;
+    write(&read::<MapQuestion>(question)?.whereabouts(&sent))
 }
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.
