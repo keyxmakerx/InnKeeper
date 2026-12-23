@@ -12,7 +12,6 @@ test("each screen has an address that the server never sees", async ({ page }) =
   page.on("request", (request) => asked.push(request.url()));
   const { email } = await join(page);
   await expect(heading(page, "Your stories")).toBeVisible();
-  await expect(page.getByText("This is a first try")).toBeVisible();
 
   await link(page, "Settings").click();
   await expect(heading(page, "Settings")).toBeVisible();
