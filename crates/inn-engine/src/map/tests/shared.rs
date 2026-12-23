@@ -388,6 +388,44 @@ fn a_player_sees_each_place_where_the_host_does() {
     assert_eq!(walk(&own, MARA), walk(&theirs, new(MARA)));
 }
 
+/// A place without a spot is given one, and that must not open the floor it comes to.
+#[test]
+fn a_floor_on_which_all_else_is_hidden_has_no_name_for_the_players_either() {
+    let mut host = question();
+    host.say("Old Mill", &[TOM, MARA], "Rain.");
+    let first = &mut host.maps[0];
+    first.spots.clear();
+    first.floors = vec![MapFloor {
+        id: id(500),
+        name: "QUILL floor".to_owned().into(),
+        picture: None,
+    }];
+    first.shapes = vec![ground(511, "QUILL", id(500), Some(on(DEN)))];
+    let named = |host: &MapQuestion| {
+        let floors = host
+            .view()
+            .atlas
+            .maps
+            .into_iter()
+            .flat_map(|map| map.floors);
+        let own: Vec<String> = floors.map(|one| one.name.expose().clone()).collect();
+        let theirs = host.to_players(&[TOM]).maps;
+        let theirs = theirs.iter().flat_map(|map| &map.floors);
+        (
+            own,
+            theirs
+                .map(|one| one.name.expose().clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let mut host = host.hosted();
+    assert_eq!(named(&host), (vec![String::new()], vec![String::new()]));
+    // With something open on it, it has one.
+    host.maps[0].spots = vec![spot(loose("old mill"), 1_000, id(500))];
+    let name = || vec!["QUILL floor".to_owned()];
+    assert_eq!(named(&host), (name(), name()));
+}
+
 #[test]
 fn a_place_goes_by_the_words_of_the_story() {
     let mut host = question();

@@ -235,6 +235,10 @@ struct Known<'a> {
     /// What each place that one of them has heard of is called for the players.
     places: HashMap<&'a MapPlace, MapPlace>,
     atlases: Vec<Atlas>,
+    /// For each of them, the floors with their maps that have no name for that persona.
+    /// The host's own map says so, before the spots are written out: a place without a
+    /// spot opens no floor on which all else is hidden.
+    unnamed: Vec<HashSet<(Uuid, Uuid)>>,
 }
 
 impl<'a> Known<'a> {
@@ -243,7 +247,8 @@ impl<'a> Known<'a> {
         let places = charts.iter().flat_map(|chart| &chart.places.found);
         let places = places.filter(|found| is_heard(found));
         let places = places.filter_map(|one| Some((&one.id, question.shared_place(one)?)));
-        let atlases = charts.iter().map(|chart| {
+        let off: HashSet<&MapPlace> = question.maps.iter().flat_map(|map| &map.left_off).collect();
+        let drawn = charts.iter().map(|chart| {
             let found = chart.places.found.iter();
             let heard: HashSet<&MapPlace> = found
                 .filter(|found| is_heard(found))
@@ -255,13 +260,23 @@ impl<'a> Known<'a> {
             let ways: Vec<[MapPlace; 2]> = ways
                 .filter(|ends| ends.iter().all(|end| heard.contains(end)))
                 .collect();
-            ground::draw(question.story, question.settings.seed, maps, &known, &ways)
+            let open = known.iter().filter(|one| one.open).map(|one| &one.place);
+            let open: HashSet<&MapPlace> = open.filter(|place| !off.contains(place)).collect();
+            let unnamed = question.maps.iter().flat_map(|map| {
+                let secret = map.secret_floors(|place| !open.contains(place));
+                secret.into_iter().map(|floor| (map.id, floor))
+            });
+            let unnamed = unnamed.collect();
+            let atlas = ground::draw(question.story, question.settings.seed, maps, &known, &ways);
+            (atlas, unnamed)
         });
+        let (atlases, unnamed) = drawn.unzip();
         Self {
             question,
             charts,
             places: places.collect(),
-            atlases: atlases.collect(),
+            atlases,
+            unnamed,
         }
     }
 
@@ -391,10 +406,14 @@ impl<'a> Known<'a> {
         let things_shown = shown(|ground| ground.things.iter().map(|one| one.id).collect());
         let sown_shown = shown(|ground| ground.sown.iter().map(|one| one.id).collect());
         let names_a_floor = |floor: &MapFloor| {
-            let floors = grounds.iter().flat_map(|ground| &ground.floors);
-            let mut same = floors.filter(|one| one.id == floor.id).peekable();
+            let atlases = self.atlases.iter().zip(&self.unnamed);
+            let shows = |atlas: &Atlas| {
+                let mut grounds = atlas.maps.iter().filter(|ground| ground.map == *id);
+                grounds.any(|ground| ground.floors.iter().any(|one| one.id == floor.id))
+            };
+            let mut same = atlases.filter(|(atlas, _)| shows(atlas)).peekable();
             let is_shown = same.peek().is_some();
-            is_shown.then(|| same.any(|one| !one.name.expose().is_empty()))
+            is_shown.then(|| same.any(|(_, unnamed)| !unnamed.contains(&(*id, floor.id))))
         };
         let new_floors = floors.iter().filter_map(|floor| {
             let MapFloor {
