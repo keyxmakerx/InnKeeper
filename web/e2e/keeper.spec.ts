@@ -391,20 +391,35 @@ test("a map is changed in words: it shows as a draft, and only a press keeps it"
   await expect(panel(page)).toHaveCount(0);
   await expect(mark("Old Mill")).toBeVisible();
   await expectAccessible(page);
-  await draft.getByRole("checkbox", { name: "Scatter pines in the west" }).uncheck();
+  const line = (name: string) => draft.getByRole("checkbox", { name });
+  const things = page.locator(".thing");
+  await expect(things).not.toHaveCount(0);
+  await line("Scatter pines in the west").uncheck();
+  await expect(things).toHaveCount(0);
+  await expect(mark("Old Mill")).toBeVisible();
   await draft.getByRole("button", { name: "Change it" }).click();
   await expect(mark("Old Mill")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Say what to change" })).toHaveValue("A river, a mill and a wood");
 
   await page.setViewportSize({ width: 411, height: 801 });
-  ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd dragon\nEND"];
+  ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Watchtower, in the east\nadd dragon\nEND"];
   await page.keyboard.press("Enter");
   await expect(page.getByText("There is no “dragon” on this map.")).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await expectAccessible(page);
-  await draft.getByRole("button", { name: "Keep" }).click();
+  // What is taken out goes from the map at once, and is not kept.
+  const keep = draft.getByRole("button", { name: "Keep" });
+  await line("Add place: Old Mill").uncheck();
+  await line("Add place: Watchtower").uncheck();
+  await expect(draft).toContainText("Tick what you want.");
+  await expect(keep).toBeDisabled();
+  await line("Add place: Old Mill").check();
+  await expect(draft).toContainText("Tap what you don’t want.");
+  await expect(mark("Watchtower")).toHaveCount(0);
+  await keep.click();
   await expect(draft).toHaveCount(0);
   await expect(mark("Old Mill")).toBeVisible();
+  await expect(mark("Watchtower")).toHaveCount(0);
   await button(page, "Undo").click();
   await expect(mark("Old Mill")).toHaveCount(0);
 
@@ -430,18 +445,48 @@ test("a map is changed in words: it shows as a draft, and only a press keeps it"
   await expect(page.getByRole("textbox", { name: "Say what to change" })).toHaveValue("A dragon");
 });
 
+test("after Keeper read text by others, only the changes that are ticked are kept", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ read: { ref: "story-1" } }, "Snow closed the road."];
+  await ask(page, "What happened so far?");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await expect(panel(page)).toContainText("Snow closed the road.");
+  await panel(page).getByRole("button", { name: "Close" }).click();
+
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Change the map").click();
+  const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
+  ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Watchtower, in the east\nEND"];
+  await button(page, "Say what to change").click();
+  await page.getByRole("textbox", { name: "Say what to change" }).fill("A mill and a tower");
+  await page.keyboard.press("Enter");
+  const draft = page.getByRole("region", { name: "What Keeper would change" });
+  const keep = draft.getByRole("button", { name: "Keep" });
+  await expect(draft).toContainText("Tick what you want.");
+  await expect(keep).toBeDisabled();
+  await expect(mark("Old Mill")).toHaveCount(0);
+
+  await draft.getByRole("checkbox", { name: "Add place: Old Mill" }).check();
+  await expect(mark("Old Mill")).toBeVisible();
+  await keep.click();
+  await expect(draft).toHaveCount(0);
+  await expect(mark("Old Mill")).toBeVisible();
+  await expect(mark("Watchtower")).toHaveCount(0);
+});
+
 test("it keeps the model that was picked for it", async ({ page }) => {
   await enter(page);
-  const own = page.getByRole("combobox", { name: "Keeper’s model" });
+  const own = page.getByRole("combobox", { name: "Keeper" });
   await button(page, "Ask Keeper").click();
   await panel(page).getByRole("button", { name: /Small One/ }).click();
   await panel(page).getByRole("combobox", { name: "Which AI answers here" }).selectOption({ index: 1 });
   await panel(page).getByRole("button", { name: "Close" }).click();
   await page.goto("#/services");
   await expect(own).toHaveValue("1");
-  await expect(page.getByRole("combobox", { name: "Default model" })).toHaveValue("0");
+  await expect(page.getByRole("combobox", { name: "Writes the story" })).toHaveValue("0");
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keepers-model.png`, fullPage: true });
-  await own.selectOption({ label: "The default model" });
-  await expect(own).toHaveValue("-1");
+  await own.selectOption({ label: "The same as the story" });
+  await expect(own).toHaveValue("none");
 });

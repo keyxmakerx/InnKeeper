@@ -162,9 +162,13 @@ pub(super) fn newest(chat: &[Message], viewer: Viewer, left_out: &[&str]) -> Str
     newest.join("\n")
 }
 
+pub(crate) fn asks_something(text: &str) -> bool {
+    text.contains(ASKS)
+}
+
 /// The sentences that ask something, if there are any beside others.
 fn questions(text: &str) -> Vec<&str> {
-    let asks = |sentence: &&str| sentence.contains(ASKS);
+    let asks = |sentence: &&str| asks_something(sentence);
     text.lines()
         .flat_map(sentences)
         .filter(asks)

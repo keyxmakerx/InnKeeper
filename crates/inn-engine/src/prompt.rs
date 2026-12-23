@@ -26,6 +26,7 @@ use crate::lore::{
     ActiveEntry, LorePiece, LoreScan, LoreSource, PieceScan, Place, activate_pieces, activate_with,
     lore_cost,
 };
+use crate::memory::recall::{NEWEST, asks_something};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -94,6 +95,8 @@ Help with what they ask: answer questions, talk the story over, take a wish or s
 const LORE_PERCENT: usize = 20;
 const MEMORY_PERCENT: usize = 15;
 const PASSAGES_PERCENT: usize = 10;
+/// The same for whoever is asked something, if that much would go out empty.
+const ASKED_PERCENT: usize = 25;
 const LEDGER_PERCENT: usize = 10;
 /// The least that the messages keep before passages get any.
 const LINES_PERCENT: usize = 20;
@@ -514,6 +517,14 @@ pub fn build_prompt(
     let start = first_kept(&costs, for_lines);
     let kept = &lines[start..];
     let first_line = kept.first().map(|(at, ..)| *at);
+    // Whole blocks are dropped, so some of the messages' room is mostly empty.
+    // Old ones may have it when they are asked about. That moves no cut.
+    let empty = for_lines.saturating_sub(costs[start..].iter().sum());
+    let for_passages = if for_passages > 0 && build.is_asked() {
+        (for_passages + empty).min(share(ASKED_PERCENT))
+    } else {
+        for_passages
+    };
     let for_ledger = for_ledger.min(left);
     let ledger_room = for_ledger.saturating_sub(estimate_tokens(LEDGER_HEADING));
     let (now, ledger) = build.ledger(ledger_room);
@@ -1482,6 +1493,15 @@ impl Build<'_> {
     fn ledger(&self, budget: usize) -> (String, usize) {
         let lines = self.scene.ledger.as_deref().unwrap_or_default();
         fitting(LEDGER_HEADING, lines, budget)
+    }
+
+    /// Whether the user's last message asks something, as long as it is one of the
+    /// newest. Nobody is told of a question that they did not hear.
+    fn is_asked(&self) -> bool {
+        let sent = self.scene.messages_for(self.voice).map(|(_, line)| line);
+        let newest = sent.rev().filter(|line| line.aside().is_none());
+        let by_user = newest.take(NEWEST).find(|line| line.from == Speaker::User);
+        by_user.is_some_and(|line| asks_something(&line.text))
     }
 
     /// What was said before the messages in the prompt, as far as the speaker
@@ -3610,6 +3630,104 @@ mod tests {
     fn the_reply_limit_is_a_safety_stop() {
         assert_eq!(Room::for_model(100_000).reply, 1_500);
         assert_eq!(Room::for_model(4_000).reply, 1_000);
+    }
+
+    #[test]
+    fn a_question_gets_the_room_that_would_go_out_empty() {
+        let story = |messages: usize, last: &str| {
+            let mut scene = scene(&["Ilse", "Teodor"]);
+            scene.branch = (0..messages)
+                .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
+                .collect();
+            scene.branch[0].present = Present::Known(vec![id(2)]);
+            scene.branch.push(line(Speaker::User, last));
+            scene.memories = vec!["Sam found the map.".into(); 1_000];
+            let passage = |at| Passage {
+                at,
+                id: Uuid::nil().to_string(),
+                revision: 0,
+                text: format!("PASSAGE {at}. {}", "Snow. ".repeat(20)),
+            };
+            scene.passages = (0..messages).map(passage).collect();
+            scene
+        };
+        let heading = estimate_tokens(PASSAGES_HEADING);
+        let (mut more, mut most) = (0, 0);
+        for (context, messages) in (400..440).flat_map(|n| [(6_000, n), (16_000, n)]) {
+            let room = Room {
+                context,
+                reply: 800,
+            };
+            // This also checks that neither goes over the room.
+            let told = build(&story(messages, "We talked."), 1, room);
+            let asked = build(&story(messages, "We talked?"), 1, room);
+            assert!(asked.window.passages >= told.window.passages);
+            let share = |prompt: &Prompt| prompt.window.passages + heading;
+            // A quarter in place of a tenth, and one more for rounding.
+            assert!(2 * share(&asked) <= 5 * share(&told) + 5);
+            assert!(!all(&asked).contains("PASSAGE 0."));
+            more += usize::from(asked.passages > told.passages);
+            most = most.max(asked.passages - told.passages);
+
+            // Nothing else is different, least of all what a service has read already.
+            let passages = told.window.passages;
+            assert_eq!(
+                Window {
+                    passages,
+                    ..asked.window
+                },
+                told.window
+            );
+            assert_eq!(asked.memories, told.memories);
+            let read = |prompt: &Prompt| {
+                let read = prompt.messages[..prompt.repeats].iter();
+                read.map(|message| message.content.expose().clone())
+                    .collect::<Vec<_>>()
+            };
+            assert!(!read(&asked).is_empty() && read(&asked) == read(&told));
+        }
+        assert!(more > 60 && most > 20, "{more} {most}");
+    }
+
+    #[test]
+    fn only_a_question_that_the_speaker_heard_just_now_makes_room() {
+        let mut plain = scene(&["Ilse", "Teodor"]);
+        plain.branch = (0..200)
+            .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
+            .collect();
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        let passages = |then: &[Line]| {
+            let mut scene = plain.clone();
+            scene.branch.extend_from_slice(then);
+            // The same length, without a question.
+            let mut calm = scene.clone();
+            for line in &mut calm.branch {
+                line.text = line.text.replace('?', ".");
+            }
+            let of = |scene: &Roleplay| {
+                let speaker = voice(scene, 1);
+                let window = window(scene, speaker, Aim::Reply, room).unwrap();
+                window.passages
+            };
+            of(&scene) > of(&calm)
+        };
+        let asked = line(Speaker::User, "What did we fight about?");
+        let answer = line(Speaker::Character(id(2)), "The ring.");
+        let theirs = line(Speaker::Character(id(2)), "Was it the ring?");
+        assert!(passages(std::slice::from_ref(&asked)));
+        // Whoever answers second is asked too.
+        assert!(passages(&[asked.clone(), answer.clone()]));
+        let later = [vec![asked.clone()], vec![answer.clone(); 4]].concat();
+        assert!(!passages(&later));
+        assert!(!passages(&[line(Speaker::User, "We fought."), theirs]));
+        let mut whispered = asked.clone();
+        whispered.present = Present::Known(vec![id(2)]);
+        assert!(!passages(&[whispered]));
+        let outside = aside(Speaker::User, MessageReader::Everyone, "Shorter?");
+        assert!(!passages(&[outside]));
     }
 
     #[test]

@@ -335,6 +335,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "_sqlx_migrations",
         "admin_notices",
         "admin_passkeys",
+        "admin_words",
         "admins",
         "authenticators",
         "backup_codes",

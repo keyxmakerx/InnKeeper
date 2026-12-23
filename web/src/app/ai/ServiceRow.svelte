@@ -11,6 +11,7 @@
   import Usage from "../../ui/Usage.svelte";
   import HowItWrites from "./HowItWrites.svelte";
   import { askUsage, decide, keepsRecord, readerOf, speak, stream, voicesOf } from "./index";
+  import type { Kept } from "./kept.svelte";
   import { clockAt, meterOf, PARTS, partsOf, unitOf } from "./meter";
   import { type MyService, ownTarget } from "./mine.svelte";
   import PictureSetup from "./PictureSetup.svelte";
@@ -32,11 +33,13 @@
     /** What the user has set for one of its models. */
     tuning: (model: string) => Tuning | null;
     ontune: (model: string, tuning: Tuning) => void;
+    /** Settings that the user has kept under a name. */
+    kept: Kept;
     onchange: (service: MyService) => void;
     onremove: () => void;
   };
 
-  let { service, seen, counts, aloud, tuning, ontune, onchange, onremove }: Props = $props();
+  let { service, seen, counts, aloud, tuning, ontune, kept, onchange, onremove }: Props = $props();
 
   // Only the first value matters: it opens the list right after adding.
   // svelte-ignore state_referenced_locally
@@ -293,6 +296,7 @@
                   context={model.context_tokens}
                   tuning={tuning(model.id)}
                   onchange={(next) => ontune(model.id, next)}
+                  {kept}
                 />
               </div>
             {/if}

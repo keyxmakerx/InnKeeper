@@ -19,7 +19,8 @@
   import WhoseEyes from "../../ui/WhoseEyes.svelte";
   import WriteMemory from "../../ui/WriteMemory.svelte";
   import WrittenHistory from "../../ui/WrittenHistory.svelte";
-  import type { Choice } from "../ai/mine.svelte";
+  import { SCRIBE } from "../ai/jobs";
+  import { type Choice, sameModel } from "../ai/mine.svelte";
   import { modelKey } from "../chat/models";
   import type { Story } from "../chat/story.svelte";
   import type { Keeping } from "./keeping";
@@ -32,10 +33,12 @@
     /** Every character of the story, on stage or not. */
     people: readonly { id: string; name: string; src?: string; accent?: Accent }[];
     models: readonly Choice[];
+    /** The model that the user picked for this work in all stories, if they did. */
+    usual?: string | undefined;
     /** Goes to a message in the story. */
     onopen: (message: string) => void;
   };
-  let { memory, story, saved, people, models, onopen }: Props = $props();
+  let { memory, story, saved, people, models, usual, onopen }: Props = $props();
 
   /** The limits of the shared `RoleplayLimits`. */
   const [LEAST_READ, MOST_READ] = [10, 100];
@@ -202,15 +205,17 @@
     if (await memory.act({ type: "write", kind, wording })) toast("It will be remembered");
   }
 
+  const isGone = $derived(
+    !!saved.background_model && !models.some(({ ref }) => sameModel(ref, saved.background_model!)),
+  );
   const readers = $derived([
-    { value: SAME, label: "The same as the story" },
+    { value: SAME, label: usual ? `Your usual one: ${usual}` : "The same as the story" },
     ...models.map(({ ref, name, service }) => ({ value: modelKey(ref), label: `${name}, through ${service}` })),
+    ...(isGone ? [{ value: modelKey(saved.background_model!), label: "Not there any more" }] : []),
   ]);
-  const reader = $derived.by(() => {
-    const key = saved.background_model ? modelKey(saved.background_model) : SAME;
-    return readers.some(({ value }) => value === key) ? key : SAME;
-  });
+  const reader = $derived(saved.background_model ? modelKey(saved.background_model) : SAME);
   function setReader(key: string | undefined) {
+    if (key === reader) return;
     const model = models.find(({ ref }) => modelKey(ref) === key)?.ref ?? null;
     void story.trySave([], (now) => ({ ...now, background_model: model }));
   }
@@ -253,6 +258,13 @@
     <div class="search"><SearchField label="Search memories" bind:value={words} /></div>
   {/if}
 
+  {#if memory.waits}
+    <div class="gap">
+      <Notice look="warning" title="{SCRIBE} is waiting">
+        {memory.waits} Nothing goes to another by itself. You can pick one below.
+      </Notice>
+    </div>
+  {/if}
   {#if memory.problem}
     <div class="gap"><Notice look="problem">{memory.problem}</Notice></div>
   {/if}

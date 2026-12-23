@@ -30,6 +30,9 @@ pub struct Config {
     /// `INNKEEPER_SETUP_CODE`: what a new server asks for before it can be set
     /// up. Not used again afterwards.
     pub setup_code: Option<Private<String>>,
+    /// `INNKEEPER_ADMIN_CODE`: a new word here has the next start log one link that
+    /// makes an admin, see [`crate::auth::admin::setup_link_for`].
+    pub admin_code: Option<Private<String>>,
     /// `INNKEEPER_ADMIN_ORIGIN`: the only address for `/admin`, if it has its own.
     pub admin_origin: String,
     /// `INNKEEPER_EXTRA_AI_ORIGINS`: addresses, separated by spaces, that
@@ -142,6 +145,7 @@ impl Config {
             origin,
             origin_set,
             setup_code: get("INNKEEPER_SETUP_CODE").map(Private::from),
+            admin_code: get("INNKEEPER_ADMIN_CODE").map(Private::from),
             admin_origin,
             extra_ai_origins,
             trusted_proxy,

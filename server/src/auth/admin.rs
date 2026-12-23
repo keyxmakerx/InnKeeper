@@ -168,21 +168,69 @@ pub async fn secret_fits(
 }
 
 /// For whoever runs the server and has lost their way in. This is the one link
-/// that is ever printed. It works once, for a day.
+/// that is ever shown. It works once, for a day.
 ///
 /// The code goes after `#`, which browsers do not send, so no proxy logs it.
 pub async fn new_setup_link(state: &AppState, origin: &str) -> Result<Private<String>, ApiError> {
     let code = new_setup_code(state).await?;
-    Ok(format!("{origin}/admin#setup={}", code.expose()).into())
+    Ok(setup_link(origin, &code))
 }
 
 /// Makes a code that allows setting up one admin, and cancels any earlier one.
 /// No route leads here: it takes access to the machine. Admins who already
 /// exist keep working and get a notice.
 pub async fn new_setup_code(state: &AppState) -> Result<Private<String>, ApiError> {
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let code = write_setup_code(state, &mut db).await?;
+    db.commit().await?;
+    Ok(code)
+}
+
+/// The same way back in without a terminal, by the setting `INNKEEPER_ADMIN_CODE`.
+/// A link for a word that this server has not had before, and none for others. A
+/// server that is not set up yet needs none, and only remembers the word.
+pub async fn setup_link_for(
+    state: &AppState,
+    word: &Private<String>,
+    origin: &str,
+) -> Result<Option<Private<String>>, ApiError> {
+    let key = state.secret.derive("innkeeper/v1/admin-word");
+    let hash: token::Hash = token::keyed(&key, [b"", word.expose().trim().as_bytes()])
+        .finalize()
+        .into_bytes()
+        .into();
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let new =
+        sqlx::query("INSERT INTO admin_words (hash, used_at) VALUES (?, ?) ON CONFLICT DO NOTHING")
+            .bind(&hash[..])
+            .bind(now())
+            .execute(&mut *db)
+            .await?
+            .rows_affected()
+            == 1;
+    let set_up: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM server_setup)")
+        .fetch_one(&mut *db)
+        .await?;
+    let link = if new && set_up {
+        let code = write_setup_code(state, &mut db).await?;
+        Some(setup_link(origin, &code))
+    } else {
+        None
+    };
+    db.commit().await?;
+    Ok(link)
+}
+
+fn setup_link(origin: &str, code: &Private<String>) -> Private<String> {
+    format!("{origin}/admin#setup={}", code.expose()).into()
+}
+
+async fn write_setup_code(
+    state: &AppState,
+    db: &mut SqliteConnection,
+) -> Result<Private<String>, ApiError> {
     let (token, hash) = token::create()?;
     let secret = state.auth.0.seal.lock(&hash, &totp::new_secret()?)?;
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT OR REPLACE INTO admin_setup (only_one, token_hash, expires_at, totp)
          VALUES (1, ?, ?, ?)",
@@ -192,8 +240,7 @@ pub async fn new_setup_code(state: &AppState) -> Result<Private<String>, ApiErro
     .bind(secret)
     .execute(&mut *db)
     .await?;
-    notify(&mut db, AdminNoticeKind::SetupLinkMade, Uuid::nil()).await?;
-    db.commit().await?;
+    notify(db, AdminNoticeKind::SetupLinkMade, Uuid::nil()).await?;
     Ok(token)
 }
 
