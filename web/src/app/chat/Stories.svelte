@@ -68,10 +68,13 @@
   }
 
   async function rowOf(chat: SavedRoleplay, place: Place): Promise<Row> {
-    const { id, name, picture, cast, newest } = chat;
+    const { id, name, picture, cast, personas, newest } = chat;
     const last = newest ? await data.get<SavedMessage>(newest) : undefined;
     const here = await facesHere(chat);
-    const pieces = here ?? (await Promise.all(cast.map(({ piece }) => originalOf(piece)))).flat();
+    const people = here ?? (await Promise.all(cast.map(({ piece }) => originalOf(piece)))).flat();
+    // The cast of a story are its characters, and not who plays with them.
+    const played = new Set(personas.flatMap((one) => (one.kind === "character" ? [] : [one.id])));
+    const pieces = people.filter((one) => !played.has(one.id));
     return {
       id,
       name,

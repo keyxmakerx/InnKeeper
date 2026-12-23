@@ -206,6 +206,10 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   await expect(people.getByText("At the common room")).toHaveCount(0);
   await expect(people.getByText("Is there, sees everything and says nothing.")).toBeVisible();
   expect(said.join("\n")).not.toMatch(/Lena|Greywether|snow/i);
+
+  // Both play, and neither counts as one of the cast.
+  await page.goto("/#/");
+  await expect(page.getByRole("link", { name: /Snowed In.*cast of 3/ })).toBeVisible();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {
