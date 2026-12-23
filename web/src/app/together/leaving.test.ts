@@ -1,54 +1,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, expect, test } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
 import { takeMarkOff } from "../characters/drafted";
 import { StillWaits } from "./host";
 import { whereAt } from "./join";
-import { Story } from "../chat/story.svelte";
-import type { Data } from "../data";
-import { type Guest, openInn } from "./testing";
+import { openInn, sit } from "./testing";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
   initSync({ module: readFileSync(file) });
 });
-
-/** What leaves the host's browser, with Tom at the table. */
-async function sit(before?: Parameters<typeof openInn>[1]) {
-  const inn = await openInn([], before);
-  const tom = await inn.join("Tom");
-  const host = new Story(inn.store as unknown as Data, inn.own.id);
-  await host.open();
-  const settle = async (guest: Guest = tom) => {
-    for (let round = 0; round < 3; round++) {
-      await inn.shared.pull();
-      await inn.store.meet();
-      await guest.shared.pull();
-    }
-    await vi.waitFor(() => expect(host.state).toBe("open"));
-    await new Promise((done) => setTimeout(done));
-  };
-  await settle();
-  const say = async (text: string, more: Partial<SavedMessage> = {}) => {
-    const message = host.message({ from: { persona: host.saved!.playing }, name: host.persona!.name, text, ...more });
-    await host.save([message], (now) => ({ ...now, newest: message.id }));
-    await settle();
-    return message;
-  };
-  const texts = async (guest: Guest = tom) => {
-    const story = new Story(guest.store as unknown as Data, guest.store.id);
-    await story.open();
-    return story.branch.map(({ text }) => text);
-  };
-  const cast = (guest: Guest = tom) => guest.store.cast.map((one) => one.cast.name);
-  /** All that Tom's browser could open. */
-  const opened = (guest: Guest = tom) => JSON.stringify((["story", "cast", "message", "notes", "ledger"] as const).map((kind) => guest.shared.all(kind)));
-  const sent = () => inn.server.sent.filter(({ account, call }) => account === "host" && call === "write").length;
-  await say("Evening.");
-  return { ...inn, inn, tom, host, settle, say, texts, cast, opened, sent };
-}
 
 const narrated = (known: string[]): Partial<SavedMessage> => ({ from: "narrator", name: "", present: { known } });
 
