@@ -880,3 +880,8 @@ export const groupsAt = (roleplay: SavedRoleplay, branch: readonly SavedMessage[
 /** The time and place that hold for a group, from the branch that `asGroup` gives. */
 export const stampOf = (branch: readonly SavedMessage[]) =>
   answer<Stamp | null>(() => core.stampOf(json(branch)));
+
+/** For each message the time and place that held for the group that heard it, by its
+ * id. Empty for a story that never split. */
+export const stampsHeld = (roleplay: SavedRoleplay, branch: readonly SavedMessage[]) =>
+  answer<[string, Stamp][]>(() => core.stampsHeld(json(roleplay), json(branch)));

@@ -1,9 +1,9 @@
-import { asGroup, stampOf } from "../../engine";
+import { asGroup, stampOf, stampsHeld } from "../../engine";
 import type { MessageStamp } from "../../protocol/MessageStamp";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
-import { isCovered, peopleIn } from "./groups";
+import { isCovered, peopleIn, type Step } from "./groups";
 
 /** Whether it says where those are whom the user plays. A message can have gone
  * somewhere without them. */
@@ -60,4 +60,28 @@ export function stampFor(
   if (known.length === here.length && here.every((one) => known.includes(one))) return null;
   const stamp = stampAmong(saved, heard, branch, group);
   return stamp ? { stamp, by_hand: false } : null;
+}
+
+/**
+ * Where the story goes on in another place or at another time than it was read last,
+ * by the step that says so. Empty for a story that never split. What is covered says
+ * neither where nor when.
+ */
+export function headings(
+  saved: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  steps: readonly Step[],
+): Map<string, string> {
+  const all = new Map<string, string>();
+  if (saved.stamps !== "shown") return all;
+  const held = new Map(stampsHeld(saved, branch));
+  let written = "";
+  for (const { id, covered } of steps) {
+    const stamp = covered ? undefined : held.get(id);
+    const line = stamp ? [stamp.time, stamp.place].map((one) => one.trim()).filter(Boolean).join(", ") : "";
+    if (!line || line === written) continue;
+    all.set(id, line);
+    written = line;
+  }
+  return all;
 }

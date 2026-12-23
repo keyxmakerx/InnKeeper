@@ -179,6 +179,14 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   expect(last()).not.toMatch(/The wind howls|I go to Greywether/);
   await expect(page.getByText(/wasn’t there|Elsewhere,/)).toHaveCount(0);
 
+  // What is read back says where it was said.
+  await button(page, "Read back").click();
+  const log = page.getByRole("paragraph").filter({ hasText: /^First evening, / });
+  await expect(log.last()).toHaveText("First evening, The common room");
+  await expect(log.nth(-2)).toHaveText("First evening, Greywether Pass");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/read-back-places.png` });
+  await button(page, "Back to the scene").click();
+
   // Sam comes back.
   await playing("Lena", "Sam");
   service.answers = [say("Snow falls off the coat.", YOURS)];

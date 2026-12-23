@@ -7,7 +7,7 @@
 //! split comes back unchanged.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use inn_protocol::*;
 use serde::Serialize;
@@ -517,6 +517,60 @@ pub fn stamp_of(branch: &[SavedMessage]) -> Option<Stamp> {
         let stamp = &message.stamp.as_ref()?.stamp;
         is_valid(stamp).then(|| stamp.clone())
     })
+}
+
+/// For each message the time and place that held for the group that heard it, by its
+/// id. Empty for a story that never split: there each message is where the newest
+/// stamp before it says.
+pub fn stamps_held(roleplay: &SavedRoleplay, branch: &[SavedMessage]) -> Vec<(Uuid, Stamp)> {
+    let mut has_split = !roleplay.elsewhere.is_empty();
+    if !has_split && !roleplay.may_split {
+        return Vec::new();
+    }
+    // Positions in the branch of the newest stamps.
+    let mut newest: Option<usize> = None;
+    let mut for_all: Option<usize> = None;
+    let mut heard_in: HashMap<Uuid, usize> = HashMap::new();
+    let mut held = Vec::new();
+    for (at, message) in branch.iter().enumerate() {
+        let here = heard_by(roleplay, message);
+        let present = match &message.present {
+            Present::Known(ids) => ids.as_slice(),
+            Present::Unknown => &[],
+        };
+        if stamp_of(std::slice::from_ref(message)).is_some() {
+            newest = Some(at);
+            for id in here.iter().chain(present) {
+                heard_in.insert(*id, at);
+            }
+            if message.present == Present::Unknown {
+                for_all = Some(at);
+            }
+        }
+        let among = |ids: &[Uuid]| {
+            let heard = ids.iter().filter_map(|id| heard_in.get(id).copied());
+            heard.chain(for_all).max()
+        };
+        let own = among(&here);
+        // Whoever has just come in is where those are who are with them.
+        let holds = match message.present {
+            Present::Unknown => newest,
+            Present::Known(_) => own.or_else(|| among(present)),
+        };
+        let Some(holds) = holds else { continue };
+        let stamp = |at: usize| branch[at].stamp.as_ref().map(|one| &one.stamp);
+        if let (Some(own), Some(newest)) = (own, newest) {
+            // The newest one is of a group in which none of them were.
+            let others = heard_by(roleplay, &branch[newest]);
+            let is_apart = !here.is_empty() && !others.is_empty();
+            has_split |= is_apart
+                && message.present != Present::Unknown
+                && !others.iter().any(|id| here.contains(id))
+                && stamp(own) != stamp(newest);
+        }
+        held.extend(stamp(holds).map(|stamp| (message.id, stamp.clone())));
+    }
+    if has_split { held } else { Vec::new() }
 }
 
 #[cfg(test)]

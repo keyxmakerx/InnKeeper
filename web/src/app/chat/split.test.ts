@@ -9,6 +9,7 @@ import { wholeText } from "./sent";
 import { newPersona } from "../characters/personas";
 import { groupOf, inSteps, isCovered, peopleIn } from "./groups";
 import { describeMoment } from "./painting";
+import { headings } from "./stamps";
 import { type Answer, playInn } from "./testing";
 import { Suggesting } from "../suggest/suggesting.svelte";
 
@@ -96,6 +97,38 @@ test("the screen goes to one's other persona, and each place goes on by itself",
   expect(asked.at(-1)).not.toContain("Marta shrugs");
   // Both are the user's own, so nothing is covered.
   expect(story.branch.some(isCovered(story.saved!))).toBe(false);
+});
+
+test("the story to read says where it goes on, once it has been in two places", async () => {
+  const inn = await apart(["The waves are high." + YOURS, "Marta shrugs." + LENAS, "A gull cries." + YOURS]);
+  const { playing, story, sam, lena } = inn;
+  const said = (covered: (one: SavedMessage) => boolean = () => false, stamps = story.saved!.stamps) => {
+    const all = headings({ ...story.saved!, stamps }, story.branch, inSteps(story.branch, covered));
+    return story.branch.flatMap(({ id, text }) => (all.has(id) ? [[all.get(id), text]] : []));
+  };
+  await playing.play(lena);
+  await say(inn, "Where did he go?");
+  await playing.play(sam);
+  await say(inn, "Look at that.");
+  const inside = "Day 1, evening, The common room";
+  const outside = "Day 1, evening, The harbour";
+  const last = [outside, "I go to the harbour."];
+  expect(said().slice(-3)).toEqual([last, [inside, "Where did he go?"], [outside, "Look at that."]]);
+  expect(said(undefined, "background")).toEqual([]);
+  // What is covered names no place, and nothing is said twice because of it.
+  const isLenas = ({ text }: SavedMessage) => ["Where did he go?", "Marta shrugs."].includes(text);
+  expect(said(isLenas).at(-1)).toEqual(last);
+});
+
+test("a story that never split says nothing of where it goes on", async () => {
+  const inn = await withLena([at("The harbour", "They all walk down.")]);
+  const { story } = inn;
+  await say(inn, "Come along.");
+  expect(story.stamp?.place).toBe("The harbour");
+  for (const may_split of [false, true]) {
+    const saved = { ...story.saved!, may_split };
+    expect(headings(saved, story.branch, inSteps(story.branch, () => false)).size).toBe(0);
+  }
 });
 
 test("two places take turns, and a message in one does not cut off the other", async () => {
