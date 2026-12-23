@@ -73,7 +73,26 @@ function compare(mine: string, other: string) {
   for (let at = 0; at < start; at++) shared.set(at, at);
   if (left.length * right.length <= 4_000_000) for (const [i, j] of inBoth(left, right)) shared.set(start + i, start + j);
   for (let at = end; at > 0; at--) shared.set(a.length - at, b.length - at);
-  return { a, b, shared };
+  return { a, b, shared: withoutChance(a, b, shared) };
+}
+
+/** Without single words such as "and" that two quite different passages only happen to share. */
+function withoutChance(a: string[], b: string[], shared: Map<number, number>) {
+  const counted = (words: string[], from: number, to: number) => words.slice(from, to).filter((word) => word.trim()).length;
+  const runs: { a: number; b: number; long: number }[] = [];
+  for (const [i, j] of shared) {
+    const last = runs.at(-1);
+    if (last && last.a + last.long === i && last.b + last.long === j) last.long++;
+    else runs.push({ a: i, b: j, long: 1 });
+  }
+  const told = runs.filter((run) => counted(a, run.a, run.a + run.long));
+  /** How many words differ between two of them, in the longer text. */
+  const between = (one = { a: 0, b: 0, long: 0 }, next = { a: a.length, b: b.length }) =>
+    Math.max(counted(a, one.a + one.long, next.a), counted(b, one.b + one.long, next.b));
+  for (const [at, run] of told.entries())
+    if (counted(a, run.a, run.a + run.long) === 1 && between(told[at - 1], run) > 1 && between(run, told[at + 1]) > 1)
+      for (let i = run.a; i < run.a + run.long; i++) shared.delete(i);
+  return shared;
 }
 
 /** The longest run of words that both have in order: where each stands in `a` and in `b`. */

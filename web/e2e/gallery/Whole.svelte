@@ -120,7 +120,6 @@
       kind,
       model: part === "people" ? models[0]!.id : undefined,
       on: part === "people" ? undefined : true,
-      stories: 1,
       sections: [],
       usage: { always: false, linked: false, words: [] },
       links: [],
@@ -140,8 +139,6 @@
   <OpenPiece
     item={thing}
     {waiting}
-    stories={thing.stories}
-    onown={() => edit(thing.id, "name", { stories: 1 })}
     onname={(name) => edit(thing.id, "name", { name }, true)}
     online={(line) => edit(thing.id, "name", { line }, true)}
     ondone={() => (open = undefined)}
