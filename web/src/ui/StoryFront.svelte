@@ -105,7 +105,7 @@
   }
   textarea:focus-visible {
     border-color: currentColor;
-    border-radius: 2px;
+    border-radius: var(--r-tag);
   }
   .title {
     max-width: 620px;

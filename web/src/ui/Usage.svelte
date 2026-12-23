@@ -102,7 +102,8 @@
     transition: background 0.25s;
   }
   .usage + :global(.usage) {
-    box-shadow: 0 -1px color-mix(in srgb, var(--line) 60%, #0000);
+    border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .open {
     background: color-mix(in srgb, var(--brass) 10%, #0000);

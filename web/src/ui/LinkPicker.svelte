@@ -211,10 +211,9 @@
     min-width: 100%;
     max-width: min(340px, 80vw);
     padding: 5px;
-    border: 1.5px solid var(--edge);
     border-radius: var(--r);
     background: var(--panel);
-    box-shadow: 0 8px 24px #0006;
+    box-shadow: var(--high);
   }
   .none {
     padding: 10px 12px;

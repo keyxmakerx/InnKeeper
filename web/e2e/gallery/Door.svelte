@@ -29,8 +29,21 @@
     grid-template-columns: minmax(0, 1fr) clamp(400px, 36vw, 560px);
     height: 100dvh;
   }
+  /* As in the app's Doorstep.svelte. */
   header {
+    position: relative;
     min-height: 0;
+    margin-right: -28px;
+    isolation: isolate;
+    --beside: 28px;
+  }
+  header::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 96px;
+    background: linear-gradient(90deg, #0000, color-mix(in srgb, var(--bg) 22%, #0000) 45%, var(--bg));
+    pointer-events: none;
   }
   .line {
     color: #fff;
@@ -49,6 +62,17 @@
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: max(330px, 46svh) 1fr;
       height: auto;
+    }
+    header {
+      margin: 0 0 -18px;
+      --beside: 0px;
+      --below: 18px;
+    }
+    header::after {
+      inset: auto 0 0;
+      width: auto;
+      height: 64px;
+      background: linear-gradient(#0000, var(--bg));
     }
     main {
       align-content: start;

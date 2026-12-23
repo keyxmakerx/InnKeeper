@@ -378,7 +378,7 @@
   .do { display: flex; flex-wrap: wrap; gap: 8px; }
   .do:not(:has(*)) { display: none; }
   ol span { flex: none; width: 1.2em; color: var(--mut); font-weight: 600; text-align: right; }
-  .cloth, .story { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; padding: 12px 14px; border-radius: 14px; }
+  .cloth, .story { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; padding: 12px 14px; border-radius: var(--r-big); }
   .cloth { background: repeating-linear-gradient(90deg, var(--soft) 0 22px, color-mix(in srgb, var(--soft) 88%, var(--ink)) 34px, var(--soft) 46px); }
   .story { background: var(--soft); }
   .cloth > :global(svg) { flex: none; }

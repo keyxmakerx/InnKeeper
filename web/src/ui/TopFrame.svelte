@@ -40,13 +40,27 @@
 
 <style>
   header {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 28px;
     padding: 9px 28px;
-    background: var(--wine);
+    background: linear-gradient(95deg, color-mix(in srgb, var(--wine) 88%, #a3452f), var(--wine) 42%);
     color: var(--onwine);
+    --wall: light-dark(#4b152642, #33101cb0);
+  }
+  /* As in Frame: the wine bar fades into the room, and lamplight falls in from above. */
+  header::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 100% 0 auto;
+    height: min(340px, 50dvh);
+    background:
+      linear-gradient(var(--wall), #0000 24px),
+      radial-gradient(110% 130% at 34% -30%, color-mix(in srgb, var(--acc) 15%, #0000), #0000);
+    pointer-events: none;
   }
   ul {
     display: flex;

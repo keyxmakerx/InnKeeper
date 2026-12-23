@@ -419,14 +419,16 @@
     gap: 7px;
     min-height: 36px;
     padding: 4px 12px 4px 7px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid #0000;
     border-radius: var(--r);
+    background: var(--knob);
+    box-shadow: var(--low);
     font-size: 14px;
     font-weight: 600;
   }
   .tool:hover,
   .tool[aria-expanded="true"] {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   i {
     width: 22px;
