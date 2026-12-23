@@ -85,6 +85,7 @@ test("opens the fixed vectors with every way to unlock", async () => {
       const place = record as unknown as Place;
       expect(text(await vault.open(place, unhex(record.blob)))).toBe(record.text);
     }
+    for (const { what, id } of vectors.ids) expect(await vault.idFor(what)).toBe(id);
   }
 });
 

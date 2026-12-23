@@ -102,6 +102,19 @@ fn record(collection: &str, id: Uuid, parent: Option<Uuid>, version: u32, text: 
     })
 }
 
+/// The id of something that there is only one of.
+fn id_for(what: &str) -> Value {
+    let browser_key = hkdf(&from::<KEY_LEN>(0x40), VAULT.as_bytes(), BROWSER_KEY_LABEL);
+    let mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&browser_key)
+        .unwrap()
+        .chain_update("innkeeper/v1/id\0")
+        .chain_update(what)
+        .finalize()
+        .into_bytes();
+    let id = uuid::Builder::from_random_bytes(mac[..16].try_into().unwrap()).into_uuid();
+    json!({ "what": what, "id": id })
+}
+
 #[test]
 fn the_fixed_vectors_still_hold() {
     // Typed with a separate accent and a full-width digit. NFKC joins them.
@@ -135,6 +148,11 @@ fn the_fixed_vectors_still_hold() {
         "records": [
             record("chat", CHAT, None, 1, "{\"title\":\"Rain at the ferry landing\"}"),
             record("message", MESSAGE, Some(CHAT), 3, "The kettle clicks off. \u{2615}"),
+        ],
+        // A story's own version of a piece: the first, and one on top of another.
+        "ids": [
+            id_for(&format!("own {CHAT} {MESSAGE} ")),
+            id_for(&format!("own {CHAT} {MESSAGE} {METHOD}")),
         ],
     });
 

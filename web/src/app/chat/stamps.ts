@@ -88,7 +88,7 @@ export function heldIn(saved: SavedRoleplay, branch: readonly SavedMessage[]): M
 /**
  * Where the story goes on in another place or at another time than it was read last,
  * by the step that says so. Empty for a story that never split. What is covered says
- * neither where nor when.
+ * neither where nor when. What is said about the story is said at no place in it.
  */
 export function headings(
   saved: SavedRoleplay,
@@ -98,8 +98,9 @@ export function headings(
   const all = new Map<string, string>();
   const held = heldIn(saved, branch);
   let written = "";
-  for (const { id, covered } of steps) {
-    const stamp = covered ? undefined : held.get(id);
+  for (const { id, covered, lines } of steps) {
+    const isTold = !covered && !lines[0].out_of_character;
+    const stamp = isTold ? held.get(id) : undefined;
     const line = stamp ? inWords(stamp.time, stamp.place) : "";
     if (!line || line === written) continue;
     all.set(id, line);
