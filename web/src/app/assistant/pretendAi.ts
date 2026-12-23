@@ -15,6 +15,8 @@ export type Move = string | { [tool: string]: object } | { status: number; body:
 export class PretendAi {
   readonly asked: Asked[] = [];
   moves: Move[] = [];
+  /** Happens while an answer is on its way. */
+  meanwhile: () => Promise<void> = async () => {};
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendAi> {
@@ -28,6 +30,7 @@ export class PretendAi {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       ai.asked.push(JSON.parse(Buffer.concat(chunks).toString()) as Asked);
+      await ai.meanwhile();
       const move = ai.moves.shift() ?? "Done.";
       if (typeof move === "object" && "status" in move) {
         response.writeHead(move.status as number).end(move.body);

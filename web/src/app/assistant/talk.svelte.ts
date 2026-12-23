@@ -281,9 +281,10 @@ export class Talk {
   askMap(text: string): Promise<void> {
     return this.exchange(text, false, async (words, choice, desk, signal) => {
       const service = readerOf(choice.target);
+      const refused = () => new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
       const map = await desk.mapInWords(service);
       signal.throwIfAborted();
-      if (map === undefined) throw new NotAnswered(desk.waits ? WAITS : `${choice.service} may not read this map.`);
+      if (map === undefined) throw refused();
       const reply = Math.min(MOST_REPLY, Math.floor((choice.context_tokens ?? SMALL_CONTEXT) / 4));
       const messages: ChatMessage[] = [
         { role: "system", content: mapInstructions() },
@@ -303,6 +304,10 @@ export class Talk {
           return [...this.messages, asked, { role: "assistant", content: answer }];
         }
         if (isLast) throw new NotAnswered(NOT_READ);
+        // The answer can take a minute, and somebody may have joined the story meanwhile.
+        const mayGoOn = await desk.mayContinue(service);
+        signal.throwIfAborted();
+        if (!mayGoOn) throw refused();
         this.update(() => ({ text: "" }));
         messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} Write all changes again, between MAP and END.` });
       }
