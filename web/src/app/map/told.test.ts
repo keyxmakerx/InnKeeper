@@ -27,7 +27,7 @@ async function open({ after = 1, secret = false } = {}) {
   const change = (more: Partial<SavedRoleplay>) =>
     data.save({ id, collection: "chat", parent: null, content: { ...story, ...more } });
   await change({});
-  const playing = new Playing({ data, id, models: () => [], fallback: () => null, isShared: false });
+  const playing = new Playing({ data, id, models: () => [], fallback: () => null, isShared: () => false });
   const page = new MapPage(data, id);
   await Promise.all([playing.open(), page.open()]);
   /** What the voice of the persona is told of the one who left. */
