@@ -331,7 +331,8 @@ export class PretendServer {
           const asked = story?.asks.find((one) => one.player === player);
           const isHost = story?.seats.some((one) => one.account === account && one.player === story.host);
           if (!story || !(isHost || asked?.account === account)) throw new ApiError("not_found");
-          if (isHost) story.links = story.links.filter((one) => one.id !== asked?.link);
+          // Used up all the same if whoever asked takes it back.
+          story.links = story.links.filter((one) => one.id !== asked?.link);
           story.asks = story.asks.filter((one) => one !== asked);
           this.tell(story);
         }),

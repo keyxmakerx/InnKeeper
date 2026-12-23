@@ -376,6 +376,8 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await expect(playedBy(host)).toHaveCount(1, { timeout: 15_000 });
   await tom.goto("/");
   await expect(main(tom)).toContainText("You are no longer in it", { timeout: 15_000 });
+  // The card shows only their own persona, so it counts nobody.
+  await expect(tom.getByRole("link", { name: /Snowed In at the Lantern/ })).not.toContainText("cast of");
   await picture(tom, "stories");
   await tom.getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expectAccessible(tom);
@@ -393,10 +395,16 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await host.getByRole("radio", { name: "No", exact: true }).check();
   await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
   await expect(host.getByRole("region", { name: "Tom asks to join" })).toBeVisible({ timeout: 15_000 });
+  // The link is used, so there is nothing to copy any more.
+  await expect(main(host)).toContainText("Somebody has used it. They wait for you to let them in.");
+  await expect(button(host, "Copy link")).toHaveCount(0);
+  await expect(main(host)).not.toContainText("Opens once");
+  if (process.env.PICTURES) await host.screenshot({ path: `${process.env.PICTURES}/link-used.png`, fullPage: true });
   await button(tom, "Take it back").click();
   await expect(heading(tom, "Your stories")).toBeVisible();
   await expect(tom.getByRole("link", { name: /Snowed In at the Lantern/ })).toHaveCount(0);
   await expect(host.getByRole("region", { name: "Tom asks to join" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(main(host)).not.toContainText("For Tom");
 
   const code = await knockAgain(tom, await linkFrom(host, "Tom again"), "Tom");
   await letIn(host, "Tom", code);

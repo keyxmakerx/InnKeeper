@@ -10,6 +10,8 @@
     line?: string;
     src?: string;
     cast?: readonly { name: string; src?: string; accent?: Accent }[];
+    /** Whether `cast` is everybody. Otherwise the card does not count them. */
+    whole?: boolean;
     href?: string;
     onclick?: () => void;
     /** Kept at the front. */
@@ -18,8 +20,9 @@
     corner?: Snippet;
   };
 
-  let { title, line, src, cast = [], href, onclick, pinned = false, corner }: Props = $props();
+  let { title, line, src, cast = [], whole = true, href, onclick, pinned = false, corner }: Props = $props();
   const shown = $derived(cast.slice(0, 4));
+  const count = $derived(whole ? cast.length : 0);
 </script>
 
 <div class="card">
@@ -40,9 +43,9 @@
     </span>
   </span>
   <span class="title">{#if pinned}<Icon name="pin" size={17} /><span class="unseen">Pinned. </span>{/if}{title}</span>
-  {#if line || cast.length}
+  {#if line || count}
     <span class="line">
-      {[line, cast.length && `cast of ${cast.length}`].filter(Boolean).join(", ")}
+      {[line, count && `cast of ${count}`].filter(Boolean).join(", ")}
     </span>
   {/if}
 </svelte:element>
