@@ -84,6 +84,8 @@
     waits: (group: string | null) => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
+    /** Whether the host reads above the message box already that the last message waits. */
+    isAsked: () => boolean;
     /** What the map needs, so that all of them see the same. */
     map: () => MapOthers | undefined;
     /** The host goes on without what does not open, see `Story.goOnWithout`. */
@@ -631,7 +633,7 @@
           }
         : undefined}
     />
-  {:else if playing.unanswered}
+  {:else if playing.unanswered && !others?.isAsked()}
     <StoryNote
       text="Nobody has answered yet."
       action={{ label: "Ask for a reply", onclick: () => playing.answer() }}

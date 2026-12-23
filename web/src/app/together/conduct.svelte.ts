@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { groupOf, groupThatHeard, isHeardIn, isPlayers, peopleIn } from "../chat/groups";
 import { addEvents, eventsOf } from "../chat/happens";
@@ -24,6 +25,8 @@ export class Conductor {
   /** In what order messages came to be here, a reply from when it was begun. Somebody
    * writes after what they have read, so theirs can stand before one that is older. */
   private readonly order = new Map<string, number>();
+  /** Questions out of character that the host has seen and lets be. */
+  private let_be = $state.raw<ReadonlySet<string>>(new Set());
   /** Goes up when the book changes, which nothing watches by itself. */
   private count = $state(0);
   /** A message from somebody else is being followed on the map, and what it sets off is
@@ -70,6 +73,11 @@ export class Conductor {
     });
     $effect(() => {
       for (const group of this.groups) if (this.isDue(group)) this.answer(group);
+    });
+    $effect(() => {
+      void this.count;
+      const gone = room.book.now.people.flatMap((one) => (one.gone && one.persona ? [one.persona.id] : []));
+      untrack(() => gone.forEach((one) => playing.places.forget(one)));
     });
   }
 
@@ -134,6 +142,30 @@ export class Conductor {
   get owed(): boolean {
     const newest = this.newestIn(null);
     return !!newest && isPerson(newest.from);
+  }
+
+  /** What another player asked out of character and nobody has answered. The host's AI is
+   * asked only by the host. It waits until the host has written on or lets it be. */
+  get question(): { who: string; last?: "here" | "elsewhere"; ask?: () => void; drop: () => void } | undefined {
+    void this.count;
+    const { playing } = this;
+    const { saved, branch } = playing.story;
+    const line = branch.findLast(
+      ({ from, out_of_character, hidden }) => !hidden && (out_of_character !== null || (isPerson(from) && from.persona === saved?.playing)),
+    );
+    if (!saved || !line?.out_of_character || !isPerson(line.from) || this.let_be.has(line.id)) return undefined;
+    const { persona } = line.from;
+    const by = this.room.table.people.find((one) => one.persona === persona);
+    const group = groupThatHeard(saved, line);
+    const { stretch, asking, modelless, failure } = playing.groupAt(group);
+    if (!by || stretch || asking || modelless || failure) return undefined;
+    return {
+      who: by.called,
+      ...(playing.lastIn(group)?.id === line.id
+        ? { last: group === null ? "here" : "elsewhere", ask: () => playing.answer(group) }
+        : {}),
+      drop: () => (this.let_be = new Set([...this.let_be, line.id])),
+    };
   }
 
   /** Whom the characters on the host's screen wait for, if everybody writes once first. */

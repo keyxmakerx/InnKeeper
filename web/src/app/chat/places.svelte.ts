@@ -145,8 +145,14 @@ export class StoryPlaces {
     // An imported one can go over two lines, which a stamp cannot.
     const place = name.replace(/\s*[\r\n]\s*/g, " ").trim();
     const { words, text } = withWay(place, this.withoutWords(draft));
-    this.going = { place, words, stays: [] };
+    this.going = { place, words, stays: this.company.filter((one) => this.isOthers(one)) };
     return text;
+  }
+
+  /** Whoever another person plays comes along only if somebody ticks them. */
+  private isOthers(who: string): boolean {
+    const { saved } = this.story;
+    return !!saved && isPlayers(saved, who);
   }
 
   take(who: string, comes: boolean): void {
@@ -196,6 +202,17 @@ export class StoryPlaces {
     const others = this.news.filter((one) => !("who" in one) || !who.includes(one.who));
     this.news = [...others, ...who.map((one) => ({ what: "went" as const, who: one }))];
     this.tellSplit();
+  }
+
+  /** They have left the story, so nothing is told of them any more. */
+  forget(who: string): void {
+    const news = this.news.flatMap((one): Passing[] => {
+      if ("who" in one) return one.who === who ? [] : [one];
+      if (one.what !== "met" || !one.people.includes(who)) return [one];
+      const people = one.people.filter((id) => id !== who);
+      return people.length > 0 ? [{ ...one, people }] : [];
+    });
+    if (JSON.stringify(news) !== JSON.stringify(this.news)) this.news = news;
   }
 
   /** Says once that there are two places now, because it costs more. */

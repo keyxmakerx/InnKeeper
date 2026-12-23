@@ -132,7 +132,7 @@ test.each([1, 2, 3, 4])("nobody gets what their persona did not hear, wherever t
       playing.draft = `${mark}, and so on.`;
       if (goes) {
         playing.draft = playing.places.goTo(place, playing.draft);
-        for (const one of playing.places.company) if (!along.includes(one)) playing.places.take(one, false);
+        for (const one of playing.places.company) playing.places.take(one, along.includes(one));
       }
       await playing.send(undefined);
     }

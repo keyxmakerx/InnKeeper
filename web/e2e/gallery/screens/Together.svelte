@@ -115,7 +115,7 @@
 
 {#snippet place()}<Stamp time="Day 3, past midnight" place={now === "apart" && !stayed ? "The harbour" : "The common room"} onplace={() => (location.hash = "map-drawn")} />{/snippet}
 {#snippet quiet(line: Line)}
-  {#if along && line.id === "t"}<StoryNote text="You went along to the harbour." action={{ label: "Stay here", onclick: stay }} />
+  {#if along && line.id === "t"}<StoryNote text="You went along to the harbour." action={{ label: "Stay at the common room", onclick: stay }} />
   {:else if stayed && line.id === "w"}<StoryNote text="Tam leaves." />{/if}
 {/snippet}
 {#snippet more()}
