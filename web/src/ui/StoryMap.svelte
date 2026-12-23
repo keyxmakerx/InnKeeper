@@ -770,8 +770,8 @@
       {#each stuck as one (one.id)}
         {const { x, y } = $derived(px(one))}
         {#if editing}
-          <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}><Icon name={one.icon} size={16} /></button>
-        {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px"><Icon name={one.icon} size={16} /></span>{/if}
+          <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}>{#if one.src}<img src={one.src} alt="" />{:else}<Icon name={one.icon} size={16} />{/if}</button>
+        {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px">{#if one.src}<img src={one.src} alt="" />{:else}<Icon name={one.icon} size={16} />{/if}</span>{/if}
       {/each}
       {#each marks as place (place.id)}
         {const spot = $derived(spots.get(place.id)!)}
@@ -1132,6 +1132,17 @@
     transform-origin: 0 100%;
   }
   .pin > :global(svg) {
+    rotate: 45deg;
+  }
+  .pin:has(img) {
+    width: 44px;
+    height: 44px;
+    background: var(--pin, var(--panel));
+  }
+  .pin img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
     rotate: 45deg;
   }
   .grip {
