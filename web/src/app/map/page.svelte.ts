@@ -139,7 +139,7 @@ export class MapPage {
       hidden,
       people: peopleIn(story).map(({ id }) => ({ id, name: story.nameOf({ character: id }) })),
       pieces: this.pieces,
-      former_names: story.formerNames,
+      former_names: story.formerNames(),
       messages: [...story.told],
       ledger: roleplay.ledger,
       memories: memory.knownTo(roleplay.playing),
