@@ -1,7 +1,7 @@
 //! The memory of one open roleplay, as the app uses it: it holds the records and
 //! the messages, so that neither has to be handed over again for every step.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
 use inn_protocol::{Outcome as EventOutcome, Stamp};
@@ -12,7 +12,8 @@ use uuid::Uuid;
 use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
-use super::recall::{Comparable, Likeness, asks, newest};
+use super::question::Question;
+use super::recall::{Comparable, Likeness, newest};
 use super::request::{Limits, Message, Pending, PieceRef, Request, told_apart};
 use super::view::{Branch, Settings, Version, View};
 use crate::map::MapMemory;
@@ -54,6 +55,9 @@ pub struct Remembering {
     /// Place on the branch of the oldest message that is still in the prompt
     /// word for word.
     pub history_from: usize,
+    /// Ids of the messages that the reader's group is not given, from `leftOut`. What
+    /// came from them is not told. Empty for a story that is not split.
+    pub left_out: Vec<String>,
 }
 
 /// A request to send. Give the answer to [`Keeper::answer`] with the same run.
@@ -140,6 +144,14 @@ pub enum Action {
         who: String,
         knows: bool,
     },
+    /// Somebody does not count as having been there for these messages any more, as when
+    /// a player says "Stay here" after the others have gone on. Nobody tells them what
+    /// comes from there, in any wording. What they wrote themselves they still know.
+    /// Take them out of `present` of these messages as well.
+    Unheard {
+        who: String,
+        messages: Vec<String>,
+    },
     /// What an event led to, at the place on the branch of the message where it
     /// ended. `memory` is the one it changes if it happened before.
     Event {
@@ -179,6 +191,9 @@ pub struct ShownMemory {
 pub struct ShownVersion {
     /// Null for one the user wrote.
     pub run: Option<String>,
+    /// When the AI wrote it, in milliseconds since 1970. Null if that was not noted.
+    #[ts(type = "number | null")]
+    pub written: Option<u64>,
     pub kind: Kind,
     pub wording: Wording,
     /// Ids of the messages it came from.
@@ -225,9 +240,12 @@ pub struct Keeper {
     book: Book,
     chat: Vec<Message>,
     refs: Vec<MessageRef>,
+    personas: Vec<String>,
     /// Requests that wait for an answer. They stay in here, because they name
     /// times and places from the story.
     waiting: Vec<Pending>,
+    /// For the next round.
+    questions: Vec<Question>,
 }
 
 private_debug!(
@@ -275,7 +293,10 @@ impl Keeper {
     /// Sets the messages of the current branch from place `from` on. Those
     /// before it stay as they are. False, and nothing changes, if there are
     /// fewer than that.
-    pub fn set_chat(&mut self, from: usize, messages: Vec<Message>) -> bool {
+    ///
+    /// `personas` are the ids of all personas of the roleplay, those of other players
+    /// included. While these are at several places, each place is read by itself.
+    pub fn set_chat(&mut self, from: usize, messages: Vec<Message>, personas: Vec<String>) -> bool {
         if from > self.chat.len() {
             return false;
         }
@@ -283,11 +304,13 @@ impl Keeper {
         self.refs.truncate(from);
         self.refs.extend(messages.iter().map(|m| m.at.clone()));
         self.chat.extend(messages);
+        self.personas = personas;
         true
     }
 
     fn look<T>(&self, look: impl FnOnce(&View) -> T) -> T {
-        look(&self.book.view(&Branch::new(&self.refs)))
+        let branch = Branch::new(&self.refs);
+        look(&self.book.view_of_all(&branch, &self.personas, &[]))
     }
 
     /// See [`View::due`].
@@ -295,7 +318,13 @@ impl Keeper {
         self.look(|view| view.due(settings, left_out, |at| self.chat[at].cue()))
     }
 
-    /// See [`View::ask`]. `due` is what [`Keeper::due`] gave. One request about
+    /// What to ask along with the next round, the most important first, in place of what
+    /// waited before. Each is asked once, and never causes a request.
+    pub fn set_questions(&mut self, questions: Vec<Question>) {
+        self.questions = questions;
+    }
+
+    /// See [`View::ask_along`]. `due` is what [`Keeper::due`] gave. One request about
     /// messages waits at a time, and one that condenses.
     pub fn ask(
         &mut self,
@@ -306,28 +335,44 @@ impl Keeper {
         tries: usize,
     ) -> Option<Asked> {
         let messages = self.chat.get(due)?;
-        let asked = self.look(|view| view.ask(run, messages, pieces, room(tokens), tries));
-        self.wait_for(asked?)
+        let asked = self.look(|view| {
+            let room = room(tokens);
+            view.ask_along(run, messages, pieces, room, tries, &self.questions)
+        });
+        let asked = asked?;
+        self.questions.retain(|one| !asked.1.has_asked(&one.id));
+        self.wait_for(asked)
     }
 
     /// Asks for one summary in place of the oldest ones, if there are enough:
     /// first of the whole story, and then of what someone on `stage` knows, if
     /// that no longer fits in the `memories` tokens a prompt has for it.
+    ///
+    /// `apart` holds, for each group of a story that is split, the ids of the messages
+    /// that it is not given. What only some groups know is never joined with the rest.
     pub fn ask_to_condense(
         &mut self,
         run: String,
         stage: &[String],
+        apart: &[Vec<String>],
         memories: usize,
         tokens: usize,
     ) -> Option<Asked> {
-        let asked = self.look(|view| {
+        let apart = apart.iter();
+        let apart: Vec<HashSet<&str>> = apart
+            .map(|ids| ids.iter().map(String::as_str).collect())
+            .collect();
+        let branch = Branch::new(&self.refs);
+        let view = self.book.view_of_all(&branch, &self.personas, &apart);
+        let ask = |view: &View| {
             if let Some(due) = view.condense_due() {
                 return view.ask_to_condense(run, &due, false, room(tokens));
             }
             let mut stage = stage.iter();
             let due = stage.find_map(|who| view.condense_due_for(who, room(memories)))?;
             view.ask_to_condense(run, &due, true, room(tokens))
-        });
+        };
+        let asked = ask(&view);
         self.wait_for(asked?)
     }
 
@@ -337,6 +382,11 @@ impl Keeper {
             .retain(|other| other.condense.is_some() != pending.condense.is_some());
         self.waiting.push(pending);
         Some(Asked { request, covers })
+    }
+
+    /// See [`Book::set_time`].
+    pub fn set_time(&mut self, now: u64) {
+        self.book.set_time(now);
     }
 
     /// See [`Book::read_answer`]. After an error, ask again with one more try.
@@ -378,7 +428,7 @@ impl Keeper {
             runs.filter(|run| run.skipped)
                 .map(|run| SkippedRound {
                     run: run.id.clone(),
-                    messages: run.messages.iter().map(|m| m.id.clone()).collect(),
+                    messages: run.own().map(|m| m.id.clone()).collect(),
                 })
                 .collect()
         })
@@ -387,34 +437,39 @@ impl Keeper {
     /// The memories for the next prompt, most important first.
     pub fn choose(&self, wanted: &Remembering, tokens: usize) -> Vec<Chosen> {
         let viewer = wanted.reader.viewer();
+        let left_out: Vec<&str> = wanted.left_out.iter().map(String::as_str).collect();
         let moment = Moment {
             pieces: &told_apart(&wanted.pieces),
             stage: &wanted.stage,
-            recent: &newest(&self.chat, viewer),
+            recent: &newest(&self.chat, viewer, &left_out),
             history_from: Some(wanted.history_from),
         };
-        self.look(|view| view.choose(viewer, &moment, room(tokens)))
+        let branch = Branch::new(&self.refs);
+        let view = self.book.view_of_group(&branch, &left_out);
+        view.choose(viewer, &moment, room(tokens))
     }
 
     /// See [`View::recall`].
-    pub fn recall(
-        &self,
-        reader: &MemoryReader,
-        history_from: usize,
-        alike: &[Likeness],
-        tokens: usize,
-    ) -> Vec<Passage> {
-        let viewer = reader.viewer();
-        self.look(|view| view.recall(&self.chat, viewer, history_from, alike, room(tokens)))
+    pub fn recall(&self, wanted: &Remembering, alike: &[Likeness], tokens: usize) -> Vec<Passage> {
+        let left_out: Vec<&str> = wanted.left_out.iter().map(String::as_str).collect();
+        let branch = Branch::new(&self.refs);
+        let view = self.book.view_of_group(&branch, &left_out);
+        let viewer = wanted.reader.viewer();
+        let limits = room(tokens);
+        view.recall(&self.chat, viewer, wanted.history_from, alike, limits)
     }
 
-    /// What [`Self::recall`] looks for, for a search by meaning.
-    pub fn asks(&self, reader: &MemoryReader, history_from: usize) -> Vec<String> {
-        asks(&self.chat, reader.viewer(), history_from)
+    /// What [`Self::recall`] looks for, for a search by meaning. `left_out` as in
+    /// [`Remembering`].
+    pub fn asks(&self, reader: &MemoryReader, left_out: &[String]) -> Vec<String> {
+        let left_out: Vec<&str> = left_out.iter().map(String::as_str).collect();
+        let branch = Branch::new(&self.refs);
+        let view = self.book.view_of_group(&branch, &left_out);
+        view.asks(&self.chat, reader.viewer())
     }
 
-    /// Every message and summary that can be compared by meaning. Not for a
-    /// prompt: it says nothing about who may read them.
+    /// Every message and summary that can be compared by meaning, of every group.
+    /// Not for a prompt: it says nothing about who may read them.
     pub fn comparable(&self) -> Vec<Comparable> {
         self.look(|view| view.comparable(&self.chat))
     }
@@ -521,6 +576,18 @@ impl Keeper {
                 who,
                 knows,
             } => book.set_knows(&memory, run.as_deref(), &who, knows),
+            Action::Unheard { who, messages } => {
+                let own = self.chat.iter();
+                let own = own.filter(|one| one.speaker.as_deref() == Some(who.as_str()));
+                let mut unheard: HashSet<&str> = messages.iter().map(String::as_str).collect();
+                for message in own {
+                    unheard.remove(message.at.id.as_str());
+                }
+                for pending in &mut self.waiting {
+                    pending.unheard(&who, &unheard);
+                }
+                book.unheard(&who, &unheard)
+            }
             Action::Event {
                 at,
                 event,
@@ -541,6 +608,7 @@ impl Keeper {
 fn show(version: &Version) -> ShownVersion {
     ShownVersion {
         run: version.run.map(str::to_owned),
+        written: version.written,
         kind: version.kind,
         wording: version.wording.clone().into_owned(),
         messages: version.sources().map(str::to_owned).collect(),
@@ -576,7 +644,7 @@ mod tests {
         let mut keeper = Keeper::default();
         let chat =
             (0..10).map(|n| message(&format!("a{n}"), "mara", "The key is lost.", &["mara"]));
-        assert!(keeper.set_chat(0, chat.collect()));
+        assert!(keeper.set_chat(0, chat.collect(), Vec::new()));
         let answer = json!({"scenes": [{"text": "Mara looked for the key."}], "memories": [
             {"kind": "item", "title": "Key", "text": "It is lost.", "known_by": ["Mara", "Ilse"],
              "messages": [2]},
@@ -606,6 +674,7 @@ mod tests {
             pieces: pieces(),
             stage: vec!["mara".into(), "ilse".into()],
             history_from: 10,
+            left_out: Vec::new(),
         };
         let chosen = keeper.choose(&wanted, 2_000);
         chosen.into_iter().map(|chosen| chosen.text).collect()
@@ -623,6 +692,7 @@ mod tests {
         keeper.set_chat(
             10,
             vec![message("b", "ilse", "Where is the key?", &["ilse"])],
+            Vec::new(),
         );
         let again = keeper.answer("r1", "{}", &pieces(), ids("x"));
         assert_eq!(again, Err(AnswerError::AlreadyRead));
@@ -641,7 +711,7 @@ mod tests {
         // Another device sees the same once it has the record.
         let record = serde_json::to_string(&keeper.record("r1").unwrap()).unwrap();
         let mut other = Keeper::default();
-        other.set_chat(0, keeper.chat.clone());
+        other.set_chat(0, keeper.chat.clone(), Vec::new());
         other.put(serde_json::from_str(&record).unwrap());
         other.put(serde_json::from_str(&record).unwrap());
         assert!(other.shown() == keeper.shown());
@@ -656,9 +726,16 @@ mod tests {
             &mut keeper,
             json!({"type": "lock", "memory": "r1-2", "locked": true}),
         );
-        assert!(!keeper.set_chat(11, Vec::new()));
-        let more = (10..14).map(|n| message(&format!("a{n}"), "mara", "Found it.", &["mara"]));
-        assert!(keeper.set_chat(10, more.collect()));
+        assert!(!keeper.set_chat(11, Vec::new(), Vec::new()));
+        let more = (10..14).map(|n| {
+            message(
+                &format!("a{n}"),
+                "mara",
+                &"Found it. ".repeat(30),
+                &["mara"],
+            )
+        });
+        assert!(keeper.set_chat(10, more.collect(), Vec::new()));
         let settings = Settings {
             every: 4,
             leave: 0,
@@ -682,7 +759,7 @@ mod tests {
         let shown = key(&keeper);
         assert_eq!((shown.versions.len(), shown.held.len()), (2, 0));
         // Rewound, it is lost again.
-        keeper.set_chat(12, Vec::new());
+        keeper.set_chat(12, Vec::new(), Vec::new());
         assert_eq!(key(&keeper).versions.len(), 1);
     }
 
@@ -690,7 +767,7 @@ mod tests {
     fn the_app_can_go_past_messages_that_are_refused() {
         let mut keeper = Keeper::default();
         let chat = (0..8).map(|n| message(&format!("a{n}"), "mara", "Hello.", &["mara"]));
-        keeper.set_chat(0, chat.collect());
+        keeper.set_chat(0, chat.collect(), Vec::new());
         for tries in 0..3 {
             assert!(keeper.skip("r1").saved.is_empty());
             keeper.ask("r1".into(), 0..8, &pieces(), 8_000, tries);
@@ -725,11 +802,15 @@ mod tests {
         let tell =
             json!({"type": "tell", "memory": "r1-2", "run": "r1", "who": "ilse", "knows": true});
         act(&mut keeper, tell);
-        let texts = |keeper: &Keeper| newest(&keeper.chat, Viewer::Character("ilse"));
+        let texts = |keeper: &Keeper| newest(&keeper.chat, Viewer::Character("ilse"), &[]);
         assert_eq!(texts(&keeper), "");
         let mut aside = message("b0", "ilse", "Aside.", &["ilse"]);
         aside.out_of_character = true;
-        keeper.set_chat(10, vec![message("b1", "ilse", "Hello.", &["ilse"]), aside]);
+        keeper.set_chat(
+            10,
+            vec![message("b1", "ilse", "Hello.", &["ilse"]), aside],
+            Vec::new(),
+        );
         assert_eq!(texts(&keeper), "Hello.");
     }
 
@@ -744,7 +825,7 @@ mod tests {
                 &["mara"]
             };
             let chat = (0..2).map(|m| message(&format!("a{n}-{m}"), "mara", "Hello.", present));
-            assert!(keeper.set_chat(2 * n, chat.collect()));
+            assert!(keeper.set_chat(2 * n, chat.collect(), Vec::new()));
             let run = format!("r{n:02}");
             let (from, answer) = (2 * n, json!({"scenes": [{"text": format!("Scene {n}.")}]}));
             keeper.ask(run.clone(), from..from + 2, &pieces(), 8_000, 0);
@@ -755,7 +836,7 @@ mod tests {
         for run in ["one", "two", "three", "hers"] {
             let stage = ["ilse".to_owned()];
             keeper
-                .ask_to_condense(run.into(), &stage, 20, 8_000)
+                .ask_to_condense(run.into(), &stage, &[], 20, 8_000)
                 .unwrap();
             let answer = json!({"scenes": [{"text": format!("From {run}.")}]}).to_string();
             keeper.answer(run, &answer, &pieces(), ids(run)).unwrap();
@@ -774,6 +855,7 @@ mod tests {
                 pieces: pieces(),
                 stage: Vec::new(),
                 history_from: 80,
+                left_out: Vec::new(),
             };
             let told: Vec<_> = keeper.choose(&wanted, 2_000);
             let told: Vec<String> = told.into_iter().map(|told| told.text).collect();

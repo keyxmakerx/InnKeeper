@@ -192,3 +192,63 @@ fn a_group_has_its_own_time_and_place() {
     };
     assert_eq!([at(None), at(Some(40))], ["The cellar", "The harbour"]);
 }
+
+#[test]
+fn what_a_group_is_not_given_is_what_as_group_empties() {
+    let all = story();
+    let branch = [
+        message(60, &[SAM, TOM, WREN]),
+        message(61, &[SAM, WREN]),
+        message(62, &[TOM, TEODOR]),
+    ];
+    assert!(left_out(&all, &branch, Audience::Narrator).is_empty());
+    assert!(left_out_of_each(&all, &branch).is_empty());
+
+    let apart = split(&all, &[TOM, TEODOR].map(id), id(40));
+    let mut each = Vec::new();
+    for (group, gone) in [(None, 62), (Some(id(40)), 61)] {
+        let view = as_group(&apart, &branch, group).unwrap();
+        let empty = view
+            .branch
+            .iter()
+            .filter(|one| one.text.expose().is_empty());
+        let empty: Vec<Uuid> = empty.map(|one| one.id).collect();
+        assert_eq!(empty, [id(gone)]);
+        assert_eq!(left_out(&view.roleplay, &branch, Audience::Narrator), empty);
+        each.push(empty);
+    }
+    assert_eq!(left_out_of_each(&apart, &branch), each);
+
+    // A question of Tom's is answered with what his group knows.
+    let mut asked = branch.to_vec();
+    let mut question = message(63, &[]);
+    question.from = Speaker::Persona(id(TOM));
+    question.out_of_character = Some(OutOfCharacter {
+        reader: MessageReader::Everyone,
+        standing: false,
+    });
+    asked.push(question);
+    assert_eq!(left_out(&apart, &asked, Audience::Outside), [id(61)]);
+}
+
+#[test]
+fn whoever_stays_here_has_not_heard_it_and_did_nothing_in_it() {
+    let line = |whose, by_hand| LedgerChange {
+        whose: id(whose),
+        line: LedgerLine::Doing,
+        now: Some("walking".into()),
+        secret: false,
+        by_hand,
+    };
+    let mut heard = message(60, &[SAM, TOM, WREN]);
+    heard.ledger.changes = vec![line(TOM, false), line(WREN, false), line(TOM, true)];
+    let now = unheard(&heard, id(TOM));
+    assert_eq!(now.present, Present::Known(vec![id(SAM), id(WREN)]));
+    assert_eq!(now.ledger.changes, [line(WREN, false), line(TOM, true)]);
+    // What they said themselves, and an imported chat.
+    heard.from = Speaker::Persona(id(TOM));
+    assert_eq!(unheard(&heard, id(TOM)), heard);
+    heard.from = Speaker::Narrator;
+    heard.present = Present::Unknown;
+    assert_eq!(unheard(&heard, id(TOM)), heard);
+}

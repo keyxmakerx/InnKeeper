@@ -164,3 +164,45 @@ test("a service on the internet never makes a reply wait for memory", async () =
   Object.assign(inn.model.target, { own: { base_url: "https://api.example.com/v1" } });
   await expect(playOn(inn)).rejects.toThrow("never got its turn");
 });
+
+/** They talk among themselves until so many replies are there, or the Ledger's turn comes. */
+async function talkOn({ playing, asked }: Awaited<ReturnType<typeof playInn>>, most: number) {
+  for (let count = 0; count < 400 && asked.length < most && !playing.catchingUp; count += 1) {
+    // They come to rest after a few replies, and are asked to go on.
+    if (!playing.stretch) playing.talk();
+    await later(500);
+  }
+}
+
+test("at home, a long talk waits for the Ledger before its first messages are too old for it", async () => {
+  const inn = await playInn(Array.from({ length: 60 }, (_, one) => `Hm ${one}.`));
+  Object.assign(inn.model.target, { own: home });
+  const { ledger } = inn.playing;
+  const { stream } = ledger["options"];
+  let go = () => {};
+  ledger["options"].stream = async function* (...given) {
+    await new Promise<void>((done) => (go = done));
+    yield* stream(...given);
+  };
+  await talkOn(inn, 40);
+  const before = inn.asked.length;
+  expect(before).toBeLessThanOrEqual(15);
+  expect(inn.playing.catchingUp).toBeDefined();
+  await later(20_000);
+  expect(inn.asked).toHaveLength(before);
+  go();
+  await later(5000);
+  expect(inn.read).toHaveLength(1);
+  expect(inn.read[0]).toContain("Hm 0.");
+  expect(inn.playing.catchingUp).toBeUndefined();
+  expect(inn.asked.length).toBeGreaterThan(before);
+});
+
+test("a talk through a service on the internet does not wait for the Ledger", async () => {
+  const inn = await playInn(Array.from({ length: 60 }, (_, one) => `Hm ${one}.`));
+  await talkOn(inn, 25);
+  expect(inn.playing.catchingUp).toBeUndefined();
+  expect(inn.asked.length).toBeGreaterThanOrEqual(25);
+  // It reads beside them.
+  expect(inn.read.length).toBeGreaterThan(0);
+});

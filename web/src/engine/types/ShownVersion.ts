@@ -7,7 +7,11 @@ export type ShownVersion = {
 /**
  * Null for one the user wrote.
  */
-run: string | null, kind: MemoryKind, wording: Wording, 
+run: string | null, 
+/**
+ * When the AI wrote it, in milliseconds since 1970. Null if that was not noted.
+ */
+written: number | null, kind: MemoryKind, wording: Wording, 
 /**
  * Ids of the messages it came from.
  */
