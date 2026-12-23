@@ -131,9 +131,12 @@ test("a reply that goes elsewhere says so, and somebody who sets out is gone", a
 
   // Both rounds have been read by now, so the next one is about what comes here.
   await expect.poll(() => service.read.length).toBe(2);
-  service.answers = [say("They wait.", YOURS)];
+  service.answers = [say("They wait.", YOURS), say("The fire cracks.", YOURS)];
   service.forms = [{ "Osric Vane": { heading: "the stables" } }];
+  // The Ledger reads once four messages have come together.
   await write(page, "Wait.");
+  await expect(newest(page)).toContainText("They wait.");
+  await write(page, "What now?");
   await expect(page.getByText("Osric Vane leaves for the stables.")).toBeVisible();
   await button(page, "Not yet").click();
   await expect(page.getByText("Osric Vane leaves for the stables.")).toHaveCount(0);
