@@ -1,7 +1,8 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { Item } from "../data";
-import { AiError, readerOf, stream } from "./index";
+import { readerOf, stream } from "./index";
 import { Models, type MyService, type Records } from "./mine.svelte";
 
 const service = (id: string, name: string, models = ["small"]): MyService => ({
@@ -192,7 +193,7 @@ test("a roleplay is asked again once a service has another address", async () =>
   // The default follows it, which allows nothing yet.
   const { target } = models.find(models.default!)!;
   const reply = stream(target, { messages: [], params: {} }, agreed);
-  await expect(reply.next()).rejects.toEqual(new AiError("not_agreed"));
+  await expect(reply.next()).rejects.toMatchObject({ problem: "not_agreed" });
   models.close();
 });
 
@@ -250,6 +251,72 @@ test("the assistant keeps its own model, and falls back to the default once that
   again.setKeeper(null);
   await settled();
   expect(models.keeper).toBeNull();
+  models.close();
+  again.close();
+});
+
+test("a job goes to what the user picked, then to what the admin begins with", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  const offer = (id: string, purpose: OfferedModel["purpose"], starts_as: OfferedModel["starts_as"]) => ({
+    id,
+    reader: S2,
+    service_name: "Attic",
+    local: false,
+    name: id,
+    purpose,
+    context_tokens: null,
+    explicit_allowed: true,
+    accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
+    starts_as,
+  });
+  const theirs = (model: string) => ({ service: { global: S2 }, model });
+  const mine = (model: string) => ({ service: { own: S1 }, model });
+  const jobs = ["keeper", "director", "background", "pictures"] as const;
+  for (const job of jobs) expect(models.forJob(job)).toBeUndefined();
+
+  models.offered = [
+    offer("first", "chat", []),
+    offer("writer", "chat", ["story", "keeper"]),
+    offer("tiny", "decisions", ["director"]),
+    offer("quick", "chat", ["background"]),
+    offer("brush", "pictures", ["pictures"]),
+  ];
+  expect(models.default).toEqual(theirs("writer"));
+  expect(models.keeper).toEqual(theirs("writer"));
+  expect(models.forJob("director")?.ref).toEqual(theirs("tiny"));
+  expect(models.forJob("background")?.ref).toEqual(theirs("quick"));
+  expect(models.forJob("pictures")?.ref).toEqual(theirs("brush"));
+
+  // Adding a service is no reason to keep the admin's choice as one's own.
+  models.put(service(S1, "Home", ["small", "large"]));
+  models.pick("director", mine("small"));
+  models.pick("background", null);
+  await settled();
+  const [saved] = [...all.values()].filter(({ collection }) => collection === "settings");
+  expect(saved).toMatchObject({ state: "open" });
+  expect(saved && "content" in saved && saved.content).toEqual({
+    about: "ai",
+    default_model: null,
+    director_model: mine("small"),
+    background_model: null,
+    tuned: [],
+  });
+  const again = new Models(records);
+  await settled();
+  again.offered = models.offered;
+  // An ordinary model can direct too.
+  expect(again.forJob("director")?.ref).toEqual(mine("small"));
+  expect(again.pickedFor("background")).toBeNull();
+  expect(again.forJob("background")).toBeUndefined();
+  expect(again.pickedFor("pictures")).toBeUndefined();
+
+  // One that was picked and is gone is not replaced by anybody's.
+  again.remove(S1);
+  expect(again.forJob("director")).toBeUndefined();
+  again.pick("director", undefined);
+  expect(again.forJob("director")?.ref).toEqual(theirs("tiny"));
   models.close();
   again.close();
 });

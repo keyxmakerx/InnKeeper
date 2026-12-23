@@ -6,7 +6,8 @@ import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Wording } from "../../engine/types/Wording";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Stamp } from "../../protocol/Stamp";
-import type { MemoryChange, MemoryView } from "../../ui/memory";
+import { type MemoryChange, memoryKinds, type MemoryView } from "../../ui/memory";
+import type { WrittenThen } from "../../ui/written";
 
 /** What the engine remembers, and the messages on screen it came from. */
 export interface Remembered {
@@ -108,6 +109,26 @@ export class MemoryPage {
     });
   }
 
+  /** The `many` that came from the newest messages, in the order they were in. What the
+   * user pinned or wrote is always among them, and so is whatever `keep` names. */
+  newest(lines: readonly Shown[], many: number, keep: (line: Shown) => boolean): readonly Shown[] {
+    if (lines.length <= many) return lines;
+    const last = new Map<string, number>();
+    for (const { id, versions } of this.known.memories) {
+      for (const { run, messages } of versions) {
+        last.set(JSON.stringify([id, run]), this.#inOrder(messages).at(-1) ?? -1);
+      }
+    }
+    const placed = lines.map((line, at) => {
+      const place = last.get(JSON.stringify([line.memory, line.run])) ?? -1;
+      return { line, at, place, always: line.pinned || line.run === null || keep(line) };
+    });
+    const others = placed.filter(({ always }) => !always);
+    others.sort((a, b) => b.place - a.place || b.at - a.at);
+    const chosen = new Set(others.slice(0, many).map(({ at }) => at));
+    return placed.flatMap(({ line, at, always }) => (always || chosen.has(at) ? [line] : []));
+  }
+
   /** What stays although a message behind it is hidden, because the user pinned,
    * locked or changed it. */
   outliving(): Shown[] {
@@ -132,6 +153,32 @@ export class MemoryPage {
         const before = adds ? undefined : older.findLast(({ undone }) => !undone)?.wording.text;
         const item = { id: JSON.stringify([id, run]), text: wording.text };
         return [before === undefined ? item : { ...item, before }];
+      }),
+    );
+  }
+
+  /** Everything that an AI wrote down on this branch, with the date, if that was noted. */
+  written(): WrittenThen[] {
+    return this.known.memories.flatMap(({ id, versions }) =>
+      versions.flatMap(({ run, written, kind, wording, adds, edited, undone, withheld }, at) => {
+        if (run === null || written === null) return [];
+        const older = versions.slice(0, at).findLast((one) => !one.undone);
+        const { group, icon } = memoryKinds[kind];
+        const name = kind === "summary" ? group : wording.title || group;
+        const item = {
+          id: JSON.stringify([id, run]),
+          about: "memory" as const,
+          icon,
+          at: written,
+          title: `Memory: ${name}`,
+          text: wording.text,
+          undone,
+        };
+        if (edited) return [{ ...item, settled: "These are your words now." }];
+        const change = older && !adds ? { ...item, before: older.wording.text } : item;
+        // To take it back would change nothing.
+        const settled = "Nobody is told this now, because a message behind it is hidden or deleted.";
+        return [withheld && !undone ? { ...change, settled } : change];
       }),
     );
   }
@@ -276,10 +323,10 @@ export class MemoryPage {
 
 const isMine = ({ edited, run }: ShownVersion) => edited || run === null;
 
-/** Undoes one line of `MemoryPage.news`. */
-export function undoNews(id: string): MemoryAction {
+/** Undoes one line of `MemoryPage.news` or `MemoryPage.written`, or brings it back. */
+export function undoNews(id: string, undone = true): MemoryAction {
   const [memory, run] = JSON.parse(id) as [string, string];
-  return { type: "undo", memory, run, undone: true };
+  return { type: "undo", memory, run, undone };
 }
 
 function numbered(places: readonly number[]): string {

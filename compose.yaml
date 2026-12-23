@@ -1,11 +1,19 @@
-# InnKeeper. Paste this file into Portainer, Dockge or a similar program as it
+# InnKeeper. Paste this file into Arcane, Portainer or a similar program as it
 # is, or keep it in a folder and run "docker compose up -d" there.
 # https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md
 #
 # After the start, open the address your reverse proxy has for port 8080. The
-# setup begins there. Every line below works as it stands. To change one, write
-# your value in place of ${...}, or give the name in the program's list of
-# "environment variables" (or in a file named .env beside this one).
+# setup begins there. Nothing below has to be changed. A setting is a line such as
+# INNKEEPER_PORT=8090 in the project's file named .env, or in the program's list of
+# "environment variables".
+#
+# Three helpers are in this file too, and off. COMPOSE_PROFILES switches them on, for
+# example COMPOSE_PROFILES=director,voices. To switch one off again, take everything
+# down first, because Docker otherwise leaves it running. Then take its name away.
+#   director          chooses who speaks next, on the processor
+#   director-vulkan   the same on a graphics chip, in place of director
+#   voices            read replies aloud
+#   maple             for the AI service Maple
 
 services:
   innkeeper:
@@ -18,9 +26,9 @@ services:
       INNKEEPER_SETUP_CODE: ${INNKEEPER_SETUP_CODE:-}
       # Only allow /admin at this address, such as https://inn-admin.example. It
       # is safer: a flaw in the app then cannot reach your admin session. Then
-      # /admin answers only at port 8081, so take the # away there too, and give
-      # the app's own address in INNKEEPER_ORIGIN. If you have only one address,
-      # let your proxy refuse everything under /admin that comes from outside.
+      # /admin answers only at port 8081 of the container, see INNKEEPER_ADMIN_PORT
+      # below. Give the app's own address in INNKEEPER_ORIGIN too. If you have only
+      # one address, let your proxy refuse everything under /admin from outside.
       INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-}
       # The app's address, such as https://inn.example. If it is empty, it is the
       # address where you do the setup.
@@ -38,18 +46,25 @@ services:
       INNKEEPER_EXTRA_AI_ORIGINS: ${INNKEEPER_EXTRA_AI_ORIGINS:-}
     ports:
       # Reachable from this machine only. Point your reverse proxy here. If it
-      # runs on another machine, write this machine's address in your home network
-      # in place of 127.0.0.1, and let your firewall admit only the proxy.
-      - "${INNKEEPER_LISTEN:-127.0.0.1}:8080:8080"
-      # - "${INNKEEPER_LISTEN:-127.0.0.1}:8081:8081" # only /admin
+      # runs on another machine, give this machine's address in your home network as
+      # INNKEEPER_LISTEN, and let your firewall admit only the proxy.
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:${INNKEEPER_PORT:-8080}:8080"
+      # Only /admin, if it has an address of its own. Otherwise nothing answers here,
+      # and Docker picks any free port that only this machine reaches.
+      - "${INNKEEPER_ADMIN_PORT:+${INNKEEPER_LISTEN:-127.0.0.1}:}${INNKEEPER_ADMIN_PORT:-127.0.0.1:}:8081"
     volumes:
       - data:/data
       - secret:/secret
-      # The nightly backups. For another disk, write a folder in place of the word
-      # before the colon. It must belong to the user with the number 65532.
-      - backups:/backups
+      # The nightly backups. For another disk, give a folder there as
+      # INNKEEPER_BACKUPS. It must belong to the user with the number 65532.
+      - ${INNKEEPER_BACKUPS:-backups}:/backups
     # Lets the server reach an AI service on this same machine.
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    # The helpers have fixed addresses, so that their names always mean them.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "scene-director:${INNKEEPER_HELPER_RANGE:-10.213}.87.10"
+      - "maple-proxy:${INNKEEPER_HELPER_RANGE:-10.213}.88.10"
+      - "voice-helper:${INNKEEPER_HELPER_RANGE:-10.213}.89.10"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -62,40 +77,212 @@ services:
       core: 0
     networks:
       default:
-      # maple:
+      # One network for each helper, so that they reach InnKeeper and not each other.
+      director:
+      voices:
+      maple:
+
+  # The scene director: a small AI that only chooses, for example who speaks next.
+  # Offer it in /admin under AI services. It needs 3 GB of free memory and 1 GB of
+  # disk. It uses 4 processor threads. On a machine with fewer, INNKEEPER_DIRECTOR_CPUS
+  # has to be as many as it has, or Docker refuses to start it.
+  scene-director: &director
+    profiles: [director]
+    # llama.cpp, under the MIT licence. scripts/smoke-director.py tests a new version.
+    image: &llama ghcr.io/ggml-org/llama.cpp:server-vulkan-b13559@sha256:53f16bfc104bf75dbb5744b585b934e52a5cd084662b175a6d616f692a42c245
+    restart: unless-stopped
+    depends_on:
+      scene-director-model: { condition: service_completed_successfully }
+    networks: { director: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.87.10" } }
+    volumes: ["director-model:/model:ro"]
+    # Four requests at a time, each of up to 2048 tokens. Nothing of one request is
+    # used for another, and nothing shows or logs what is asked.
+    command: >-
+      --model /model/d1-2B-Q4_0.gguf --threads ${INNKEEPER_DIRECTOR_CPUS:-4}
+      --parallel 4 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048
+      --no-cache-prompt --cache-ram 0 --no-cache-idle-slots --ctx-checkpoints 0
+      --no-slots --no-ui --offline --log-verbosity 1
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+    environment:
+      LLAMA_ARG_DEVICE: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    cpus: ${INNKEEPER_DIRECTOR_CPUS:-4}
+    # The same twice means no swap. What it has read stays in its memory for a
+    # while, and neither swap nor a memory dump may write that to a disk.
+    mem_limit: 3g
+    memswap_limit: 3g
+    ulimits:
+      core: 0
+
+  # The same on a graphics chip, through Vulkan. Only one of the two can be on: both
+  # have the same address, and Docker refuses the second. Root opens the chip without a
+  # number to look up, and has no other rights here. Still, a flaw in the graphics
+  # driver would then be met as root and not as nobody.
+  scene-director-vulkan:
+    <<: *director
+    profiles: [director-vulkan]
+    environment:
+      LLAMA_ARG_DEVICE: Vulkan0
+      LLAMA_ARG_N_GPU_LAYERS: "99"
+      MESA_SHADER_CACHE_DISABLE: "true"
+    user: "0:0"
+    devices: ["${INNKEEPER_DIRECTOR_CHIP:-/dev/dri/renderD128}:/dev/dri/renderD128"]
+
+  # Downloads the model once, checks it and ends. If this machine has no internet
+  # access, download the file elsewhere and hand it over:
+  #   docker compose run --rm -T scene-director-model - < d1-2B-Q4_0.gguf
+  scene-director-model:
+    profiles: [director, director-vulkan]
+    image: *llama
+    networks: [director-download]
+    volumes: ["director-model:/model"]
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        # By Liquid AI, under the LFM Open License 1.0. That is not open source:
+        # companies with a yearly revenue of 10 million dollars or more may not
+        # use it commercially. https://huggingface.co/LiquidAI/d1-2B-GGUF
+        url=https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/929bede74eacc1f46df9785207e979717818c639/d1-2B-Q4_0.gguf
+        sum=c28038f83f9585e271035e5e6757a33d14612cefc93a2df4767e61e87090495a
+        good() { echo "$$sum  $$1" | sha256sum --check --status >/dev/null 2>&1; }
+        cd /model
+        if good d1-2B-Q4_0.gguf; then echo "The model is here."; exit; fi
+        if [ "$${1:-}" = - ]; then
+          cat > unchecked
+        else
+          echo "Downloading the model, about 1 GB."
+          curl -fsSL --proto =https --retry 5 -o unchecked "$$url"
+        fi
+        if ! good unchecked; then
+          echo "What arrived is not the expected file. It is not used. Try again." >&2
+          exit 1
+        fi
+        chmod 644 unchecked
+        mv unchecked d1-2B-Q4_0.gguf
+        echo "The model is ready."
+      - sh
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+
+  # The voices, for "Voices on this server" among the AI services in /admin. They
+  # read replies aloud. They need 2 GB of free memory and 2 GB of disk. The first
+  # start downloads the voices, about 350 MB. After that nothing goes out, and nothing
+  # that is read aloud is kept or logged.
+  # They use 4 processor threads. On a machine with fewer, INNKEEPER_VOICE_CPUS has to
+  # be as many as it has, or Docker refuses to start them.
+  voice-helper:
+    profiles: [voices]
+    image: ghcr.io/keyxmakerx/innkeeper-voice:${INNKEEPER_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      voice-helper-files: { condition: service_completed_successfully }
+    networks: { voices: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.89.10" } }
+    volumes: ["voice-model:/model:ro"]
+    environment:
+      VOICE_THREADS: ${INNKEEPER_VOICE_CPUS:-4}
+    healthcheck:
+      test: [CMD, /venv/bin/python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 60s
+      timeout: 10s
+      start_period: 90s
+      start_interval: 3s
+    read_only: true
+    # espeak-ng loads a copy of itself from there, so it has to be "exec".
+    tmpfs: ["/tmp:exec,size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    cpus: ${INNKEEPER_VOICE_CPUS:-4}
+    mem_limit: 2g
+    memswap_limit: 2g
+    ulimits:
+      core: 0
+  voice-helper-files:
+    profiles: [voices]
+    image: ghcr.io/keyxmakerx/innkeeper-voice:${INNKEEPER_VERSION:-latest}
+    command: [/venv/bin/python, /app/download.py]
+    networks: [voices-download]
+    volumes: ["voice-model:/model"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
 
   # Maple's helper, for "Maple" among the AI services in /admin. It locks what is
-  # sent for Maple's protected computers. It is off. To switch it on, take the "# "
-  # away from the lines from "maple-proxy" to "core", and from the two lines
-  # "# maple:" under "networks". No key belongs here: /admin asks for it.
+  # sent for Maple's protected computers. No key belongs here: /admin asks for it.
   # What the helper reads stays readable inside it, as with every service that you
   # offer. A key of somebody else's own must never go through this one.
-  # maple-proxy:
-  #   image: ghcr.io/mapleprivacylabs/maple-proxy:0.6.4@sha256:febcc6918cbf702401576878928d5e5b9e63e281e6dda4873e0945994d564fce
-  #   restart: unless-stopped
-  #   networks: [maple]
-  #   environment:
-  #     MAPLE_HOST: 0.0.0.0
-  #     MAPLE_ENABLE_CORS: "false"
-  #     MAPLE_DEBUG: "false"
-  #     RUST_LOG: maple_proxy::proxy=off,tower_http=off
-  #   user: "65532:65532"
-  #   read_only: true
-  #   cap_drop: [ALL]
-  #   security_opt: ["no-new-privileges:true"]
-  #   pids_limit: 100
-  #   mem_limit: 512m
-  #   memswap_limit: 512m
-  #   ulimits:
-  #     core: 0
+  maple-proxy:
+    profiles: [maple]
+    image: ghcr.io/mapleprivacylabs/maple-proxy:0.6.4@sha256:febcc6918cbf702401576878928d5e5b9e63e281e6dda4873e0945994d564fce
+    restart: unless-stopped
+    networks: { maple: { ipv4_address: "${INNKEEPER_HELPER_RANGE:-10.213}.88.10" }, maple-out: }
+    environment:
+      MAPLE_HOST: 0.0.0.0
+      MAPLE_ENABLE_CORS: "false"
+      MAPLE_DEBUG: "false"
+      RUST_LOG: maple_proxy::proxy=off,tower_http=off
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 512m
+    memswap_limit: 512m
+    ulimits:
+      core: 0
 
 networks:
+  # If your proxy runs in a container: the name of its network as INNKEEPER_NETWORK,
+  # and INNKEEPER_NETWORK_EXISTS=true. The proxy then finds this one as "innkeeper".
   default:
-  # The range is outside those that Docker hands out. INNKEEPER_TRUSTED_PROXY must
-  # not include it.
-  # maple: { ipam: { config: [{ subnet: 10.213.88.0/28 }] } }
+    name: ${INNKEEPER_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${INNKEEPER_NETWORK_EXISTS:-false}
+  # The networks of the helpers. Their ranges are outside those that Docker hands out.
+  # INNKEEPER_TRUSTED_PROXY and the proxy's network must not include them. A second
+  # InnKeeper on this machine needs others, such as INNKEEPER_HELPER_RANGE=10.214.
+  #
+  # On them there is no way out to the internet, and no address of this machine. That
+  # needs Docker 28. Docker 27 says "unknown gateway mode isolated" and starts nothing:
+  # update it, or set INNKEEPER_HELPER_GATEWAY=nat. With that, and always with Docker 26
+  # and older, the helpers could reach what listens on this machine, but the scene
+  # director and the voices still not the internet.
+  director:
+    internal: true
+    ipam: { config: [{ subnet: "${INNKEEPER_HELPER_RANGE:-10.213}.87.0/28" }] }
+    driver_opts: &closed
+      com.docker.network.bridge.gateway_mode_ipv4: ${INNKEEPER_HELPER_GATEWAY:-isolated}
+  voices:
+    internal: true
+    ipam: { config: [{ subnet: "${INNKEEPER_HELPER_RANGE:-10.213}.89.0/28" }] }
+    driver_opts: *closed
+  maple:
+    internal: true
+    ipam: { config: [{ subnet: "${INNKEEPER_HELPER_RANGE:-10.213}.88.0/28" }] }
+    driver_opts: *closed
+  # Never for InnKeeper: how Maple's helper reaches Maple, and how the other two get
+  # what they download once.
+  maple-out:
+  director-download:
+  voices-download:
 
 volumes:
   data:
   secret:
   backups:
+  director-model:
+  voice-model:

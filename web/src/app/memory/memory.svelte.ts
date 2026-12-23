@@ -1,5 +1,6 @@
-import { EngineError, estimateTokens } from "../../engine";
+import { EngineError, estimateTokens, leftOut, leftOutOfEach } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
+import type { MapMemory } from "../../engine/types/MapMemory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { MemoryAsked } from "../../engine/types/MemoryAsked";
 import type { MemoryMessage } from "../../engine/types/MemoryMessage";
@@ -15,12 +16,14 @@ import type { Audience } from "../../protocol/Audience";
 import type { MemoryUse } from "../../protocol/MemoryUse";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import type { stream } from "../ai";
+import { askAgain, checkWorks, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
+import { startWorker } from "../workers";
+import { Meaning } from "./meaning/meaning";
 
 /** The most of a model's context that one request fills. Small models lose
  * their way in more. */
@@ -52,6 +55,8 @@ interface Options {
   stream: typeof stream;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
+  /** Whether a reply is being written now. */
+  writing?: () => boolean;
 }
 
 /**
@@ -67,6 +72,7 @@ export class StoryMemory {
   private wanted = $state.raw<Choice>();
   private core: RoleplayMemory | undefined;
   private known: readonly SavedMessage[] = [];
+  private personas = "";
   /** Goes up with everything that changes what is remembered. */
   private version = $state(0);
   /** Messages that no longer fitted in the last prompt. */
@@ -85,6 +91,8 @@ export class StoryMemory {
   /** How often in a row a request was ended for a reply. */
   private interrupted = 0;
   private unsubscribe: (() => void) | undefined;
+  /** Compares messages by their meaning, once the story no longer fits its prompt. */
+  private meaning: Meaning | undefined;
 
   constructor(private readonly options: Options) {}
 
@@ -105,6 +113,8 @@ export class StoryMemory {
   close(): void {
     this.stopping.abort();
     this.unsubscribe?.();
+    this.meaning?.close();
+    this.meaning = undefined;
     this.core?.close();
     this.core = undefined;
     this.known = [];
@@ -149,6 +159,7 @@ export class StoryMemory {
       if (item) this.put([item]);
       else this.core?.takeOut([id]);
     }
+    if (this.core) this.meaning?.learn(this.core.comparable());
     this.version += 1;
   }
 
@@ -167,13 +178,20 @@ export class StoryMemory {
 
   /** The engine's memory, brought up to the story as it stands. */
   private current(branch: readonly SavedMessage[] = this.options.story.told): RoleplayMemory | undefined {
-    if (!this.core || !this.options.story.saved) return undefined;
-    if (this.known !== branch) {
+    const { roleplay } = this.options.story;
+    if (!this.core || !roleplay) return undefined;
+    const ids = roleplay.personas.map(({ id }) => id);
+    const isNew = this.personas !== ids.join();
+    if (this.known !== branch || isNew) {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
       const from = same < 0 ? branch.length : same;
-      if (from < branch.length || branch.length !== this.known.length) {
-        this.core.setChat(from, branch.slice(from).map(forMemory));
+      if (from < branch.length || branch.length !== this.known.length || isNew) {
+        this.core.setChat(from, branch.slice(from).map(forMemory), ids);
+        // What was hidden or changed is forgotten here. Before that it counts
+        // for nothing, because it belongs to the old text.
+        this.meaning?.learn(this.core.comparable());
       }
+      this.personas = ids.join();
       this.known = branch;
     }
     return this.core;
@@ -198,28 +216,60 @@ export class StoryMemory {
       });
   }
 
+  /** Everybody who takes part now, wherever they are. */
   private get here(): string[] {
     const { roleplay } = this.options.story;
-    return roleplay ? hereIn(roleplay) : [];
+    return roleplay ? [...hereIn(roleplay), ...roleplay.elsewhere.flatMap(({ people }) => people)] : [];
   }
 
   // For a reply
 
   /**
+   * Finds out what the newest messages ask for, so that `fill` can look for its
+   * meaning. A reply hardly waits for it: a quarter of a second at the most, and
+   * not at all while the whole story fits its prompt.
+   */
+  async prepare(voice: Audience, moment: Moment): Promise<void> {
+    const { roleplay, whole, same } = moment;
+    const core = this.meaning && this.current(whole);
+    if (!core) return;
+    const left_out = leftOut(roleplay, whole, voice);
+    await this.meaning?.ask(core.asks(readerFor(voice, same), left_out));
+  }
+
+  /** Goes on comparing the story as it is now, or stops where that is not wanted. */
+  private compare(core: RoleplayMemory): void {
+    if (this.options.story.saved?.memory.by_meaning && !savesData()) {
+      const { writing = () => false } = this.options;
+      this.meaning ??= new Meaning({ start: () => startWorker("meaning"), busy: writing });
+      this.meaning.learn(core.comparable());
+    } else {
+      this.meaning?.close();
+      this.meaning = undefined;
+    }
+  }
+
+  /**
    * Gives a scene what this voice remembers, and old messages that it heard and
-   * that fit the moment, as things stood then.
+   * that fit the moment, as things stood then. While the group is at several places,
+   * nothing that only the others heard.
    */
   fill(scene: Roleplay, voice: Audience, window: Window, moment: Moment): void {
-    const core = this.current(moment.branch);
+    const { roleplay, whole } = moment;
+    const core = this.current(whole);
     if (!core) return;
     const reader = readerFor(voice, moment.same);
     const history_from = window.first_line ?? 0;
     if (typeof voice === "object") this.room = window.memories;
-    const stage = hereIn(moment.roleplay);
-    const wanted = { reader, pieces: this.pieces(moment), stage, history_from };
+    const left_out = leftOut(roleplay, whole, voice);
+    const stage = hereIn(roleplay);
+    const wanted = { reader, pieces: this.pieces(moment), stage, history_from, left_out };
     scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
-    scene.passages =
-      window.passages > 0 ? core.recall(reader, history_from, window.passages) : [];
+    scene.passages = [];
+    if (window.passages === 0) return;
+    if (history_from > 0) this.compare(core);
+    const alike = this.meaning?.alike(core.asks(reader, left_out)) ?? [];
+    scene.passages = core.recall(wanted, alike, window.passages);
   }
 
   /** What was left out of a prompt is read soon, before it is forgotten. */
@@ -242,6 +292,7 @@ export class StoryMemory {
 
   /** Reads everything that is new right now, also while it does not by itself. */
   remember(): Promise<void> {
+    askAgain();
     return this.go(() => ({ on: true, leftOut: this.options.story.branch.length }));
   }
 
@@ -360,11 +411,13 @@ export class StoryMemory {
   /** Joins the oldest summaries once there are many. */
   private async join(): Promise<void> {
     const { room } = this;
-    if (room === undefined || !this.options.story.saved?.memory.on) return;
+    const { roleplay, told } = this.options.story;
+    if (room === undefined || !roleplay?.memory.on) return;
+    const apart = leftOutOfEach(roleplay, told);
     for (let count = 0; count < MOST_JOINED; count += 1) {
       const run = crypto.randomUUID();
       const answered = await this.ask((core, tokens) =>
-        core.askToCondense(run, this.here, room, tokens),
+        core.askToCondense(run, this.here, apart, room, tokens),
       );
       if (answered === "stop" || answered === "nothing") return;
       if ((await this.take(run, answered)) !== "taken") return;
@@ -404,6 +457,7 @@ export class StoryMemory {
     if (!send) return { text: "" };
     this.wanted = model;
     if (!mayRead(saved, model.ref)) return "stop";
+    checkWorks(model.target);
     this.reading = true;
     const messages = [
       { role: "system" as const, content: system },
@@ -449,6 +503,12 @@ export class StoryMemory {
   shown(): ShownMemory[] {
     void this.version;
     return this.current()?.shown() ?? [];
+  }
+
+  /** What somebody knows by heart, for the map as they know it. */
+  knownTo(who: string): MapMemory[] {
+    void this.version;
+    return this.current()?.knownTo(who) ?? [];
   }
 
   /** Messages that no model would read. `read_again` has them read after all. */
@@ -513,6 +573,12 @@ function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
   if (typeof voice !== "object") return "narrator";
   const others = same.flatMap(({ piece, is }) => (is === voice.character ? [piece] : []));
   return others.length > 0 ? { joined: [voice.character, ...others] } : voice;
+}
+
+/** Whether this device asks for small downloads. */
+function savesData(): boolean {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+  return connection?.saveData === true;
 }
 
 /** What memory needs of a stored message. */

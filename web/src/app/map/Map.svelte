@@ -21,13 +21,18 @@
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
+  import { MapDrafting } from "./drafting.svelte";
   import ItemLook from "./ItemLook.svelte";
+  import MapKeeper from "./MapKeeper.svelte";
+  import { onMap } from "../assistant/onmap.svelte";
+  import { STOPPED } from "../assistant/talk.svelte";
   import MapSettings from "./MapSettings.svelte";
   import { again, freshName, type Making, toStore } from "./own/making";
   import Own from "./own/Own.svelte";
   import PaintWhere from "./PaintWhere.svelte";
   import { MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
+  import UsualPlace from "./UsualPlace.svelte";
 
   let { data, story: id }: Inside & { story: string } = $props();
 
@@ -48,7 +53,9 @@
   });
 
   const { maps, story } = page;
-  const ground = $derived(page.ground);
+  /** What the assistant would change. It shows on the map until somebody decides. */
+  const drafting = new MapDrafting(page);
+  const ground = $derived(drafting.ground);
   const theme = $derived(themeOf(themeCalled(ground.theme.from), ownOf(ground.theme)));
 
   // What was just changed goes into the store before the page can be closed.
@@ -62,11 +69,13 @@
   let view = $state<"map" | "list">("map");
   /** The place whose note is open. */
   let open = $state<string>();
-  // The bar for changing it takes the place of the assistant's button, and on a
-  // phone the note does.
+  // The bar for changing it takes the place of the assistant's button, and so does
+  // what the assistant would change. On a phone the note does too.
   $effect(() => {
     opener.away =
       maps.changing ||
+      drafting.draft !== undefined ||
+      drafting.leftOut.length > 0 ||
       (view === "map" && open !== undefined && matchMedia("(max-width: 640px)").matches);
     return () => (opener.away = false);
   });
@@ -75,6 +84,8 @@
   let looking = $state(false);
   let naming = $state.raw<Place>();
   let name = $state("");
+  /** Whose usual place is being chosen. */
+  let settling = $state.raw<MapPerson>();
   let painting = $state(false);
   let moving = $state(false);
   let brush = $state.raw<Brush>({
@@ -141,23 +152,24 @@
   // What is known about each place
 
   const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
+  const inside = $derived(page.crowd.inside);
   const places = $derived(
     ground.spots.map(({ place }): MapPlace => {
       const piece = page.piece(place);
       const holds = ground.within.flatMap((one) =>
-        one.inside === place ? [page.nameOf(one.place)] : [],
+        one.inside === place ? [drafting.nameOf(one.place)] : [],
       );
       const [text, src] = [page.textOf(place), pictures.get(page.pictureOf(place))];
       return {
         id: place,
-        name: page.nameOf(place),
+        name: drafting.nameOf(place),
         icon: "place",
         loose: !piece,
         ...(text ? { text } : {}),
         ...(src ? { src } : {}),
         ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place) ? { map: { inside: 0 } } : {}),
+        ...(page.mapIn(place) ? { map: { inside: inside.get(place) ?? 0 } } : {}),
       };
     }),
   );
@@ -165,15 +177,24 @@
     const shown = places.filter((one) => view === "list" || one.id === open);
     for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
   });
-  const people = $derived.by((): MapPerson[] => {
-    const { persona } = story;
-    if (!persona || !page.here) return [];
-    const src = pictures.get(persona.picture);
-    const { id, name, accent } = persona;
-    const look = { ...(accent ? { accent } : {}), ...(src ? { src } : {}) };
-    return [{ id, name, ...look, place: page.here, self: true }];
+  const people = $derived(
+    page.crowd.people.map((one): MapPerson => {
+      const src = pictures.get(story.pieces.get(one.id)?.picture ?? null);
+      return src ? { ...one, src } : one;
+    }),
+  );
+  $effect(() => {
+    for (const { id } of page.crowd.people) pictures.want(story.pieces.get(id)?.picture ?? null);
   });
-  $effect(() => pictures.want(story.persona?.picture ?? null));
+
+  // A place that the persona does not know by now is not named.
+  const homes = $derived(
+    Object.fromEntries(
+      [...page.homes].flatMap(([who, place]) =>
+        page.haunts.includes(place) ? [[who, page.nameOf(place)]] : [],
+      ),
+    ),
+  );
 
   function visit(map: string) {
     open = undefined;
@@ -204,7 +225,36 @@
   }
   function finish() {
     painting = moving = false;
+    drafting.drop();
     page.finish();
+  }
+
+  // Saying it in words
+  const talk = $derived(onMap.talk);
+  /** The words that somebody goes back to, to say them differently. */
+  let sayAgain = $state.raw<{ words: string }>();
+  const ideas = $derived(
+    page.isInside
+      ? ["A second floor with four rooms and stairs", "A platform in the largest room"]
+      : ["A river from the north to the south", "A pine wood in the west", "A desert"],
+  );
+  function say(words: string) {
+    sayAgain = undefined;
+    page.picked = page.joining = undefined;
+    if (!talk?.choice) {
+      // It says there how to choose an AI. The words wait here.
+      sayAgain = { words };
+      opener.open = true;
+      return;
+    }
+    const { leftOut } = drafting;
+    void talk.askMap(words).then(() => {
+      // It answered in words, or not at all.
+      const isShown = drafting.draft || drafting.leftOut !== leftOut;
+      if (isShown) return;
+      if (talk.problem) sayAgain = { words };
+      if (talk.problem !== STOPPED) opener.open = true;
+    });
   }
 
   function pick(item: typeof page.picked) {
@@ -394,10 +444,11 @@
             own={maps.atlas.own}
             pictures={page.addresses}
             list={view === "list"}
-            editing={maps.changing}
+            editing={maps.changing && !drafting.draft}
+            proposed={drafting.proposed}
             brush={painting && !moving ? brush : undefined}
             bind:open
-            bind:floor={() => page.floor, (floor) => (page.floor = floor)}
+            bind:floor={() => drafting.floor, (floor) => (drafting.floor = floor)}
             bind:picked={() => page.picked, pick}
             onmove={(item, to) => page.move(item, to)}
             onsize={(shape, wide, high) => page.stretch(shape, wide, high)}
@@ -412,6 +463,8 @@
                 }
               : undefined}
             onkeep={maps.canChange ? makePiece : undefined}
+            {homes}
+            onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}
@@ -421,7 +474,16 @@
           </GroundMap>
         {/key}
       </div>
-      {#if maps.changing && painting}
+      <div class="tools asks">
+        <MapKeeper
+          {drafting}
+          asking={maps.changing && !painting}
+          onchange={(words) => (sayAgain = { words })}
+        />
+      </div>
+      {#if drafting.draft}
+        <!-- Nothing else changes the map until somebody decides. -->
+      {:else if maps.changing && painting}
         <div class="tools">
           {#if view === "list"}
             <PaintWhere
@@ -458,17 +520,25 @@
         </div>
       {:else if maps.changing}
         <div class="tools">
-          <MapBar
-            {offers}
-            onpaint={paint}
-            onthing={() => {
-              choosing = true;
-              void page.lookElsewhere();
-            }}
-            onadd={add}
-            onundo={maps.canUndo ? () => page.undo() : undefined}
-            ondone={finish}
-          />
+          {#key sayAgain}
+            <MapBar
+              {offers}
+              onpaint={paint}
+              onthing={() => {
+                choosing = true;
+                void page.lookElsewhere();
+              }}
+              onadd={add}
+              onundo={maps.canUndo ? () => page.undo() : undefined}
+              ondone={finish}
+              onsay={say}
+              onask={() => (opener.open = true)}
+              goes={talk?.choice && `This goes to ${talk.choice.name} at ${talk.choice.service}, with what you know of the map.`}
+              asking={talk?.busy}
+              {ideas}
+              saying={sayAgain?.words}
+            />
+          {/key}
         </div>
       {:else if page.guessed && maps.canChange && view === "map" && !open}
         <div class="guess" role="group" aria-label="The look of this map">
@@ -523,6 +593,9 @@
     {#key idOf(page.picked)}
       <ItemLook {page} item={page.picked} {theme} onmake={make} onclose={() => (looking = false)} />
     {/key}
+  {/if}
+  {#if settling}
+    <UsualPlace {page} person={settling} onclose={() => (settling = undefined)} />
   {/if}
   <Dialog
     title="What is it called?"
@@ -627,6 +700,9 @@
     position: relative;
     z-index: 1;
     padding: 0 12px 12px;
+  }
+  .asks {
+    padding-bottom: 0;
   }
   .guess {
     display: flex;

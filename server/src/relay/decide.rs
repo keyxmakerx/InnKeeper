@@ -51,6 +51,7 @@ pub(super) async fn run(
     // By itself, so that the count is kept when the browser hangs up.
     let (mut sender, answer) = oneshot::channel();
     tokio::spawn(async move {
+        let troubles = state.relay.troubles.clone();
         let estimate = Tokens {
             input: stream::estimate(call.body.as_ref().map_or(0, |body| body.expose().len())),
             output: 0,
@@ -65,6 +66,7 @@ pub(super) async fn run(
         let (decided, tokens) = match asked {
             None => (None, Some(estimate)),
             Some(Ok(Decisions { answers, counted })) => {
+                troubles.over(chosen.service_id);
                 let counted = counted.map(|(input, output)| Tokens { input, output });
                 (
                     Some(Decided::Answered { answers }),
@@ -72,6 +74,7 @@ pub(super) async fn run(
                 )
             }
             Some(Err((code, charged))) => {
+                troubles.failed(chosen.service_id, code);
                 // That a scene broke content rules is a fact about its content.
                 if code != RelayErrorCode::Refused {
                     tracing::warn!(service = %chosen.service_id, ?code, "an AI service failed");

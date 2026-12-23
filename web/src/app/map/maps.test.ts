@@ -24,7 +24,12 @@ const knowing: Knowing = {
 };
 
 function begin(data: Data, saveHomes = async () => true) {
-  return new Maps(data, story, { settings: () => settings, knowing: () => knowing, saveHomes });
+  return new Maps(data, story, {
+    settings: () => settings,
+    same: () => [],
+    knowing: () => knowing,
+    saveHomes,
+  });
 }
 async function open() {
   const { data, store } = pretendData();

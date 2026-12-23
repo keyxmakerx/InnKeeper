@@ -4,13 +4,14 @@
 
 use inn_protocol::{
     ChatMessage, ChatParams, Decided, ModelPurpose, Picture, PictureSetup, ProviderKind, Question,
-    RelayErrorCode, SETTINGS, ToolDefinition,
+    RelayErrorCode, SETTINGS, ToolDefinition, Utterance,
 };
 use inn_providers::{
     Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, check_version,
-    choices_fit, decide_call, decision_fits, failure, keeps_record, models_call, parse_models,
-    picture_call, picture_fits, picture_words, read_choices, read_decisions, read_picture,
-    read_usage, read_workflow, record_call, setup_fits, usage_call, workflow_writes,
+    choices_fit, decide_call, decision_fits, failure, is_sound, keeps_record, models_call,
+    parse_models, picture_call, picture_fits, picture_words, read_choices, read_decisions,
+    read_picture, read_usage, read_voices, read_workflow, record_call, setup_fits, speech_call,
+    speech_fits, usage_call, voices_call, workflow_writes,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -184,6 +185,36 @@ pub fn read_picture_from(service: &str, body: Vec<u8>) -> Result<Option<Vec<u8>>
 #[wasm_bindgen(js_name = pictureWords)]
 pub fn words_for_pictures(intimate: bool) -> String {
     picture_words(intimate).to_owned()
+}
+
+/// `utterance` as in a `SpeakRequest`.
+#[wasm_bindgen(js_name = speechCall)]
+pub fn speak(service: &str, utterance: &str) -> Result<String, JsValue> {
+    let (service, utterance): (Service, Utterance) = (read(service)?, read(utterance)?);
+    if !speech_fits(&utterance) {
+        return Err(JsValue::from_str("bad_input"));
+    }
+    let call = speech_call(&service, &utterance, Caller::Browser);
+    write(&call.ok_or_else(|| no_call(&service, ModelPurpose::Speech))?)
+}
+
+/// Whether an answer begins like a sound.
+#[wasm_bindgen(js_name = isSound)]
+pub fn begins_like_a_sound(file: &[u8]) -> bool {
+    is_sound(file)
+}
+
+/// Asks which voices a model has. Nothing if it cannot be asked.
+#[wasm_bindgen(js_name = voicesCall)]
+pub fn ask_for_voices(service: &str) -> Result<Option<String>, JsValue> {
+    let call = voices_call(&read(service)?, Caller::Browser);
+    call.as_ref().map(write).transpose()
+}
+
+/// A `Voices`, empty if the service did not say.
+#[wasm_bindgen(js_name = readVoices)]
+pub fn read_voices_from(body: &[u8]) -> Result<String, JsValue> {
+    write(&read_voices(body))
 }
 
 /// Asks a program whether it writes descriptions down. Nothing if there is

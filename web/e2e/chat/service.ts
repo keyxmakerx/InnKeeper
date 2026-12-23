@@ -64,14 +64,34 @@ export const fail: Answer = (response) => {
   response.end(JSON.stringify({ error: { message: "the kettle is broken" } }));
 };
 
+/** Quiet sound, as a WAV file. */
+function sound(seconds: number): Buffer {
+  const rate = 8000;
+  const size = Math.round(rate * seconds) * 2;
+  const file = Buffer.alloc(44 + size);
+  file.write("RIFF", 0);
+  file.writeUInt32LE(36 + size, 4);
+  file.write("WAVEfmt ", 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20);
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(rate, 24);
+  file.writeUInt32LE(rate * 2, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write("data", 36);
+  file.writeUInt32LE(size, 40);
+  return file;
+}
+
 /** An AI service on this computer that says what the test tells it to. */
 export class PretendService {
   readonly asked: Asked[] = [];
   /** One for each request to come. After the last, it nods. */
   answers: Answer[] = [];
-  /** What the Ledger asked, and the changes it is told, one list for each request. */
+  /** What the Ledger asked, and the forms it gets back by name, one object for each request. */
   readonly read: Asked[] = [];
-  changes: object[][] = [];
+  forms: Record<string, object>[] = [];
   /** What memory asked, and what it is told to remember, one for each request. */
   readonly remembering: Asked[] = [];
   finds: object[][] = [];
@@ -83,6 +103,15 @@ export class PretendService {
   /** The descriptions it was asked to paint, and the PNG that it always makes. */
   readonly painted: string[] = [];
   picture = "";
+  /** What it was asked to say, how long each sound is, and the voices it lists. */
+  readonly spoken: { input: string; voice: string; speed?: number }[] = [];
+  seconds = 0.2;
+  voices: object[] = [
+    { id: "af_heart", name: "Heart", language: "en-US" },
+    { id: "am_michael", name: "Michael", language: "en-US" },
+    { id: "bf_emma", name: "Emma", language: "en-GB" },
+    { id: "ff_siwis", name: "Siwis", language: "fr-FR" },
+  ];
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendService> {
@@ -96,16 +125,23 @@ export class PretendService {
         if (request.url === "/v1/models") {
           return void response.end(JSON.stringify({ data: [{ id: "small-lantern" }] }));
         }
+        if (request.url === "/v1/audio/voices") {
+          return void response.end(JSON.stringify({ mixes: true, voices: service.voices }));
+        }
+        if (request.url === "/v1/audio/speech") {
+          service.spoken.push(JSON.parse(body) as PretendService["spoken"][number]);
+          response.setHeader("content-type", "audio/wav");
+          return void response.end(sound(service.seconds));
+        }
         if (request.url === "/v1/systemone") return void service.decide(body, response);
         if (request.url === "/v1/images/generations") {
           service.painted.push((JSON.parse(body) as { prompt: string }).prompt);
           return void response.end(JSON.stringify({ data: [{ b64_json: service.picture }] }));
         }
         const asked = JSON.parse(body) as Asked;
-        if (asked.max_tokens === 1000) {
+        if (asked.max_tokens === 1250) {
           service.read.push(asked);
-          const changes = service.changes.shift() ?? [];
-          return void say(JSON.stringify({ changes }))(response, asked);
+          return void say(JSON.stringify(service.forms.shift() ?? {}))(response, asked);
         }
         if (asked.max_tokens === 2000) {
           service.remembering.push(asked);

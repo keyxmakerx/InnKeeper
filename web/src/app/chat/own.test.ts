@@ -210,7 +210,7 @@ test("a reply that is written again hears no name from later, in no part of the 
   await story.trySave([], (saved) => ({ ...saved, ledger: { ...saved.ledger, starts: [line] } }) as typeof saved);
   await story.writeOwn([version(story, now, id, "character")]);
   const reader = who.Osric;
-  expect(playing.ledger.tell(reader, 900).join()).toContain("Nobody's Heir");
+  expect(playing.ledger.tell(reader, 900, story.moment(last.id)!).join()).toContain("Nobody's Heir");
   const then = playing.ledger.tell(reader, 900, story.moment(before.branch.at(-1)!.id)!).join();
   expect(then).not.toContain("Nobody's Heir");
   const count = inn.asked.length;

@@ -185,6 +185,33 @@ People see a service's own words only for their own services. For a global one
 they get the code alone, because the words can name the admin's organisation,
 credit, email address, network or part of the key.
 
+**`out_of_credit`** means that waiting does not help: no credit, a limit on money
+is reached, or the plan has ended or leaves out this model. **`not_allowed`** is a
+403 without another reason: the key is known, but not for this. A 403 that may be
+about the text counts as `refused`, which neither the log nor the admin sees. Read on
+22 December 2026, never tried for real:
+
+| Service | How it says so |
+|---|---|
+| Any | 402 |
+| [OpenAI](https://developers.openai.com/api/docs/guides/error-codes.md) | 429 with `credit_balance_exhausted`, `insufficient_quota` or one of four codes for spending limits |
+| [Anthropic](https://platform.claude.com/docs/en/api/errors) | 402 `billing_error`, or 429 with `enforced_spend_limit_reached`. A limit that people set for themselves is a plain 400 |
+| [OpenRouter](https://openrouter.ai/docs/api/reference/errors-and-debugging.md) | 402, or 403 with a `limit_source`. With `openrouter_in_flight_budget` it is only busy |
+| [Gemini](https://aistudio.google.com/docs/api-errors?generate-content=true) | 402 with `RESOURCE_EXHAUSTED`. The same with 429 is a rate limit |
+| NanoGPT | 402, or 429 with a code for a limit in dollars |
+| Hemmingway | 402, or 403 `not_in_wise` once the membership has ended. 429 `allowance` passes by itself |
+| Lebrel, RedPill | 402. Lebrel also holds back credit for a moment |
+| xAI, Featherless | Their pages do not say, so the general error can come |
+
+The words name the model, and claim nothing about the account for certain. After
+either answer, or a key that is not accepted, the memory, the Ledger, the scene
+director and other work that nobody waits for leave this model alone until somebody
+writes or presses something. People with a shared model read that they did nothing
+wrong and can pick another one. The admin sees a line at the service: which of the
+three, and since which day. The server keeps that in memory only, without the
+time, the person or the model, until an answer works, the service is changed or the
+server restarts.
+
 Two errors come from watching the reply itself, the same way on the server and in
 the browser:
 
@@ -362,6 +389,30 @@ over https that opens a socket to a program on the same computer was not tried.
   in `INNKEEPER_EXTRA_AI_ORIGINS`. A browser can send no key with a socket.
 - `--enable-cors-header` without an address lets every website read the list. With one,
   other websites can still start jobs, but see nothing of them.
+
+## Speech
+
+`speak` in the app asks a model whose purpose is `speech`, straight from the browser
+for a person's own service and through `POST /api/relay/speak` for a global one. The
+rules are in section 7 of `architecture.md`, "Reading aloud".
+
+| Service | Request | To know |
+|---|---|---|
+| [OpenAI](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create.md) | `POST /audio/speech` | At most 4096 characters. It has no list of its voices, so a person types the name. Its speech models end on 6 January 2027, so none is offered as a ready choice |
+| [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/tts.md) | [The same](https://www.openrouter.ai/docs/api/api-reference/tts/create-speech.md) | Voices stand in its list of models |
+| Our own helper, and programs such as Kokoro-FastAPI | The same, and `GET /audio/voices` for the list | |
+
+- **`speech_call` is the only place that builds a request**, and `read_voices` the only
+  one that reads a list. It knows the forms above. A list that it does not know is empty,
+  and then the page asks for the voice's name.
+- Nobody has tried a paid service for real.
+- **`voice/` is the helper**: a small server around Kokoro 82M, which speaks 9 languages
+  and accents with 54 voices. German is not one of them. It uses only the processor. On 4
+  threads the first sound of 4.4 seconds is there after 1.3 seconds, with two listeners
+  after 2.6 and with four after 5.4. It makes one part at a time, lets 8 wait and answers
+  429 to the rest.
+- Kokoro hardly pauses at a dash or an ellipsis, and cannot act out a feeling. So
+  `aloud/script.ts` cuts a message into parts, and the pauses between them are ours.
 
 ## Privacy switches
 

@@ -2,7 +2,9 @@
 //!
 //! The admin pages call these functions. None of them returns a key.
 
-use inn_protocol::{ErrorCode, ModelPurpose, OfferedModel, PictureSetup, Private, ProviderKind};
+use inn_protocol::{
+    AiJob, ErrorCode, ModelPurpose, OfferedModel, PictureSetup, Private, ProviderKind,
+};
 use inn_providers::Service;
 use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use url::{Host, Url};
@@ -76,6 +78,7 @@ impl Purpose {
             ModelPurpose::Chat => "chat",
             ModelPurpose::Decisions => "decisions",
             ModelPurpose::Pictures => "pictures",
+            ModelPurpose::Speech => "speech",
         }
     }
 }
@@ -88,6 +91,7 @@ impl TryFrom<String> for Purpose {
             "chat" => Ok(Self(ModelPurpose::Chat)),
             "decisions" => Ok(Self(ModelPurpose::Decisions)),
             "pictures" => Ok(Self(ModelPurpose::Pictures)),
+            "speech" => Ok(Self(ModelPurpose::Speech)),
             _ => Err(ApiError(ErrorCode::Internal)),
         }
     }
@@ -327,6 +331,69 @@ pub async fn remove_model(db: &mut SqliteConnection, id: Uuid) -> Result<(), Api
     found(changed.rows_affected())
 }
 
+/// What the admin has models do for everyone who has not picked one.
+pub struct Starting(Vec<(String, Uuid)>);
+
+impl Starting {
+    /// Without a job that the model can no longer do.
+    pub fn of(&self, model: Uuid, purpose: ModelPurpose) -> Vec<AiJob> {
+        let is_set = |job: AiJob| {
+            let known = |(name, id): &(String, Uuid)| name == job_name(job) && *id == model;
+            self.0.iter().any(known)
+        };
+        let jobs = AiJob::ALL.into_iter();
+        jobs.filter(|job| job.suits(purpose) && is_set(*job))
+            .collect()
+    }
+}
+
+pub async fn starting(db: &SqlitePool) -> Result<Starting, ApiError> {
+    let rows = sqlx::query_as("SELECT job, model_id FROM starting_models")
+        .fetch_all(db)
+        .await?;
+    Ok(Starting(rows))
+}
+
+pub async fn set_starting(
+    db: &mut SqliteConnection,
+    job: AiJob,
+    model: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let Some(model) = model else {
+        sqlx::query("DELETE FROM starting_models WHERE job = ?")
+            .bind(job_name(job))
+            .execute(db)
+            .await?;
+        return Ok(());
+    };
+    let purpose: Option<String> =
+        sqlx::query_scalar("SELECT purpose FROM service_models WHERE id = ?")
+            .bind(model)
+            .fetch_optional(&mut *db)
+            .await?;
+    let purpose = Purpose::try_from(purpose.ok_or(ApiError(ErrorCode::NotFound))?)?;
+    if !job.suits(purpose.0) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    sqlx::query("INSERT OR REPLACE INTO starting_models (job, model_id) VALUES (?, ?)")
+        .bind(job_name(job))
+        .bind(model)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// As it is stored.
+fn job_name(job: AiJob) -> &'static str {
+    match job {
+        AiJob::Story => "story",
+        AiJob::Director => "director",
+        AiJob::Background => "background",
+        AiJob::Keeper => "keeper",
+        AiJob::Pictures => "pictures",
+    }
+}
+
 /// The models users can pick.
 pub async fn offered(
     db: &SqlitePool,
@@ -355,6 +422,7 @@ pub async fn offered(
     )
     .fetch_all(db)
     .await?;
+    let starting = starting(db).await?;
     rows.into_iter()
         .filter_map(|row| {
             let kind = match kind_from(&row.kind) {
@@ -383,6 +451,7 @@ pub async fn offered(
                 context_tokens: row.context_tokens,
                 explicit_allowed: row.explicit_allowed,
                 accepts,
+                starts_as: starting.of(row.id, row.purpose.0),
             })
         })
         .collect()
@@ -399,7 +468,11 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }
 
-/// Where the scene director's container answers. See `compose.director.yaml`.
+/// Where the voice helper of `compose.yaml` answers. It costs nobody anything, so
+/// what it reads aloud counts towards no limit.
+pub(super) const VOICES_ADDRESS: &str = "http://voice-helper:8080/v1";
+
+/// Where the scene director's container answers. See `compose.yaml`.
 pub const DIRECTOR_ADDRESS: &str = "http://scene-director:8080/v1";
 /// The container has this one model and looks at no name.
 pub const DIRECTOR_MODEL: &str = "d1-2B";

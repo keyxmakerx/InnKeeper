@@ -9,6 +9,7 @@
   import Ask from "./Ask.svelte";
   import Conversation from "./Conversation.svelte";
   import { NAME } from "./name";
+  import { onMap } from "./onmap.svelte";
   import { opener } from "./opener.svelte";
   import { Talk } from "./talk.svelte";
 
@@ -26,7 +27,7 @@
   // Made when it is first opened. It asks the server for models.
   let desk = $state.raw<{ talk: Talk; models: Models; pictures: Pictures }>();
   $effect(() => {
-    if (!opener.open || desk) return;
+    if ((!opener.open && !onMap.asking) || desk) return;
     const models = new Models(data);
     const talk = new Talk({
       data,
@@ -36,10 +37,17 @@
       onsignedout: () => void sessionEnded(),
     });
     desk = { talk, models, pictures: new Pictures(data) };
+    onMap.talk = talk;
+  });
+  // What was asked on the map can lead to a question.
+  $effect(() => {
+    const talk = desk?.talk;
+    if (talk && (talk.question || talk.taken !== null)) opener.open = true;
   });
   // The vault locked, or the person signed out.
   onDestroy(() => {
     opener.open = false;
+    onMap.talk = undefined;
     desk?.talk.close();
     desk?.models.close();
     desk?.pictures.close();

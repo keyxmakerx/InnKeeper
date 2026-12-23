@@ -11,7 +11,10 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::usage::{self, Tokens, Turn};
+use super::{
+    troubles::Troubles,
+    usage::{self, Tokens, Turn},
+};
 use crate::AppState;
 
 /// Text leaves in steps of this length. The rhythm of single words, visible to
@@ -35,6 +38,7 @@ pub(super) async fn run(
     let mut reply = Reply {
         sender: sender.clone(),
         service_id,
+        troubles: state.relay.troubles.clone(),
         waiting: Vec::new(),
         quiet_steps: 0,
         written: 0,
@@ -66,6 +70,7 @@ pub(super) async fn run(
 struct Reply {
     sender: Sender<Bytes>,
     service_id: Uuid,
+    troubles: Troubles,
     /// Events for the next step.
     waiting: Vec<ChatEvent>,
     quiet_steps: u32,
@@ -166,6 +171,7 @@ impl Reply {
                     }
                 }
                 (ChatEvent::ToolCall(call), _) => self.written += call.arguments.expose().len(),
+                (ChatEvent::Done { .. }, _) => self.troubles.over(self.service_id),
                 _ => {}
             }
             let event = self.for_users(event);
@@ -179,6 +185,7 @@ impl Reply {
         let ChatEvent::Error { code, .. } = event else {
             return event;
         };
+        self.troubles.failed(self.service_id, code);
         // That a chat broke somebody's content rules is a fact about its content.
         if code != RelayErrorCode::Refused {
             tracing::warn!(service = %self.service_id, ?code, "an AI service failed");

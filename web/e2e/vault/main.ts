@@ -1,9 +1,10 @@
 // Gives the browser test the real vault module. Built only for that test and
 // never part of the app.
 import * as vault from "../../src/app/vault";
-import { onlyPasswordWorker } from "../../src/app/vault/passwordHash";
+import { onlyOurWorkers, startWorker } from "../../src/app/workers";
+import { Meaning } from "../../src/app/memory/meaning/meaning";
 
-const harness = { ...vault, onlyPasswordWorker };
+const harness = { ...vault, onlyOurWorkers, startWorker, Meaning };
 export type Harness = typeof harness;
 
 declare global {

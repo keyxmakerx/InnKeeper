@@ -5,8 +5,10 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
-import { AiError } from "../ai";
+import { AiError, askAgain } from "../ai";
+import { failed } from "../ai/spent";
 import { YOU } from "./ledger.svelte";
+import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -36,6 +38,8 @@ const garments = (inn: Inn, who: string) => {
 
 const apron = { message: 2, who: "Marta Quill", line: "Clothing", piece: "apron", now: "torn" };
 
+const momentOf = (story: Story) => story.moment(story.branch.at(-1)!.id)!;
+
 test("a round is read, kept with its messages, shown, and told to the next speaker", async () => {
   const inn = await playInn(["She tears her apron.\n[Next: Sam]"]);
   // The opening waits to be read as well, so the reply is the third message.
@@ -54,6 +58,21 @@ test("a round is read, kept with its messages, shown, and told to the next speak
   expect(garments(inn, marta)).toEqual([]);
 });
 
+test("a few messages are read together, unless somebody comes or the user opens the Ledger", async () => {
+  const inn = await playInn(["One.", "Two.", "Three.", "Four."].map((text) => `${text}\n[Next: Sam]`));
+  await say(inn, "First.");
+  expect(inn.read).toHaveLength(1);
+  await say(inn, "Second.");
+  expect(inn.read).toHaveLength(1);
+  await say(inn, "Third.");
+  expect(inn.read).toHaveLength(2);
+  expect(inn.read[1]).toMatch(/Second\.[^]*Two\.[^]*Third\.[^]*Three\./);
+  await say(inn, "Fourth.");
+  expect(inn.read).toHaveLength(2);
+  await inn.playing.ledger.read(true);
+  expect(inn.read).toHaveLength(3);
+});
+
 test("a failure stops nothing, and switched off it asks nothing", async () => {
   const inn = await playInn(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
   inn.changes.push(new AiError("unreachable"));
@@ -64,6 +83,17 @@ test("a failure stops nothing, and switched off it asks nothing", async () => {
   await say(inn, "Anyone?");
   expect(inn.read).toHaveLength(before);
   expect(inn.playing.ledger.on).toBe(false);
+});
+
+test("a model that wants money is left alone until somebody writes", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  const { ledger } = inn.playing;
+  failed(inn.model.target, new AiError("out_of_credit"));
+  await ledger.read();
+  expect(inn.read).toEqual([]);
+  await say(inn, "Hello.");
+  expect(inn.read.length).toBeGreaterThan(0);
+  askAgain();
 });
 
 test("a service that was not allowed is not sent the story", async () => {
@@ -123,8 +153,8 @@ test("a feeling is told to nobody else, and correcting it keeps it so", async ()
   await inn.playing.ledger.change(marta, { ...line(inn, marta, "Feeling"), text: "wistful" } as LedgerLine);
   expect(line(inn, marta, "Feeling")).toMatchObject({ text: "wistful", secret: "always" });
   const { ledger } = inn.playing;
-  expect(ledger.tell(inn.who.Osric, 500).join()).not.toContain("wistful");
-  expect(ledger.tell(inn.who.Marta, 500).join()).toContain("wistful");
+  expect(ledger.tell(inn.who.Osric, 500, momentOf(inn.story)).join()).not.toContain("wistful");
+  expect(ledger.tell(inn.who.Marta, 500, momentOf(inn.story)).join()).toContain("wistful");
 });
 
 test("the user decides what stays between a character and the narrator", async () => {
@@ -133,7 +163,7 @@ test("the user decides what stays between a character and the narrator", async (
   await say(inn, "Hello.");
   const { ledger } = inn.playing;
   const marta = inn.who.Marta.character;
-  const told = (who: typeof inn.who.Marta) => ledger.tell(who, 500).join();
+  const told = (who: typeof inn.who.Marta) => ledger.tell(who, 500, momentOf(inn.story)).join();
   const [worn] = garments(inn, marta) as unknown as [{ name: string; secret?: boolean }];
   const wear = (secret: boolean) => {
     const clothing = line(inn, marta, "Clothing");
@@ -169,7 +199,7 @@ test("no correction opens what is secret", async () => {
   await say(inn, "Hello.");
   const { ledger } = inn.playing;
   const marta = inn.who.Marta.character;
-  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const told = () => ledger.tell(inn.who.Osric, 900, momentOf(inn.story)).join();
   const wear = (pieces: object[]) =>
     ledger.change(marta, { ...line(inn, marta, "Clothing"), pieces } as unknown as LedgerLine);
 
@@ -218,7 +248,7 @@ test("what somebody does while away is news, until the user opens it", async () 
   }));
   await say(inn, "Where did Marta Quill go?");
   const { ledger } = inn.playing;
-  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const told = () => ledger.tell(inn.who.Osric, 900, momentOf(inn.story)).join();
   const doing = () => line(inn, marta, "Doing");
   expect(told()).toContain("sweeping");
   await ledger.change(marta, { ...doing(), text: "digging" } as LedgerLine);
@@ -248,6 +278,7 @@ test("a number is the user's, and after that the AI only says how much more or l
   expect(line(inn, marta, "Health")).toMatchObject({ id: "new", now: 50, most: 50 });
   inn.changes.push([{ message: 2, who: "Marta Quill", line: "Health", now: -20 }]);
   await say(inn, "Marta!");
+  await ledger.read(true);
   expect(line(inn, marta, "Health")).toMatchObject({ now: 30, most: 50 });
   expect(ledger.news).toEqual([{ whose: marta, text: "Marta Quill, health: 30 of 50" }]);
   await ledger.change(marta, { ...line(inn, marta, "Health"), now: 45, most: 50 } as LedgerLine);
