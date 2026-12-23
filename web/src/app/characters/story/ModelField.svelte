@@ -3,7 +3,7 @@
   import type { Audience } from "../../../protocol/Audience";
   import type { ModelRef } from "../../../protocol/ModelRef";
   import Select from "../../../ui/Select.svelte";
-  import { type Models, sameModel, type SideJob } from "../../ai/mine.svelte";
+  import { labelOf, type Models, sameModel, type SideJob } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
   import type { StoryPage } from "./page.svelte";
 
@@ -42,7 +42,7 @@
   });
   const options = $derived([
     { value: "", label: usual.label },
-    ...models.choices.map(({ ref, name, service }) => ({ value: key(ref), label: `${name}, ${service}` })),
+    ...models.choices.map((one) => ({ value: key(one.ref), label: labelOf(one) })),
     // Its service moved or is gone. It stays until the user picks another.
     ...(value && !models.choices.some(({ ref }) => sameModel(ref, value))
       ? [{ value: key(value), label: models.ready ? "Not available any more" : "…" }]

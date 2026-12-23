@@ -22,6 +22,10 @@ export interface ModelInfo {
   /** A writer, unless it says something else. */
   purpose?: ModelPurpose;
   context_tokens: number | null;
+  /** Only in the service's own list, if it says so. Not kept. */
+  tools?: boolean | null;
+  /** Only in the service's own list. Not kept. */
+  reads_scans?: boolean;
   picture_setup?: PictureSetup;
 }
 

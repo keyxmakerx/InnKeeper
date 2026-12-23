@@ -248,10 +248,11 @@ for (const from of ["the browser", "a manager"]) {
 }
 
 /** A program on this computer that lists two models and wants a key. */
-async function pretendService() {
+const TWO: object[] = [{ id: "small-one" }, { id: "large-one", context_length: 32768 }];
+
+async function pretendService(models = TWO) {
   const server = createServer((request, response) => {
     const known = request.headers.authorization === "Bearer sk-otter-1";
-    const models = [{ id: "small-one" }, { id: "large-one", context_length: 32768 }];
     response.writeHead(known ? 200 : 401, { "content-type": "application/json" });
     response.end(JSON.stringify(known ? { data: models } : { error: { message: "unknown key" } }));
   });
@@ -297,6 +298,83 @@ test("Maple says when its helper is off, and is not called this server's own", a
   await expect(page.getByText("Maple's helper is not switched on.")).toBeVisible();
   await page.keyboard.press("Escape");
   await removeService(page, "Maple");
+});
+
+/** As RedPill describes them, with one of which it says less. */
+const SEVERAL = [
+  { id: "a/lantern", name: "Lantern", context_length: 131072, supported_parameters: ["tools"] },
+  { id: "a/candle", name: "Candle", context_length: 8192, supported_parameters: ["stop"] },
+  { id: "a/hearth", name: "Hearth" },
+  { id: "b/usher", name: "Usher", output_modalities: ["decisions"] },
+  { id: "b/copy-ocr", name: "Copyist" },
+];
+
+test("an admin offers several models at once, and hears which were not taken", async ({ page }) => {
+  await setUp(page);
+  const service = await pretendService(SEVERAL);
+  const name = `Row ${Date.now()}`;
+  await addService(page, name, service.address, "sk-otter-1");
+  const list = page.getByRole("dialog", { name: `Models on ${name}` });
+  await expect(list.getByRole("listitem")).toHaveCount(SEVERAL.length);
+  await expect(list.getByRole("listitem").filter({ hasText: "Lantern" })).toContainText("can use tools");
+  // It writes no stories, so it is not picked along with the others.
+  await expect(list.getByRole("listitem").filter({ hasText: "Copyist" })).toContainText(
+    "only copies text out of pictures",
+  );
+  await expect(list.getByRole("checkbox")).toHaveCount(SEVERAL.length - 1);
+
+  // What is ticked stays ticked while one looks for the next.
+  const search = list.getByLabel("Search models");
+  for (const word of ["Lantern", "Candle", "Hearth", "Usher"]) {
+    await search.fill(word);
+    await list.getByRole("checkbox", { name: word }).check();
+  }
+  await list.getByRole("button", { name: "Offer 4 models" }).click();
+  let offer = page.getByRole("dialog", { name: "Offer 4 models" });
+  await expect(offer.getByText(`${name} does not say it for 1 of these`)).toBeVisible();
+  await offer.getByLabel("Explicit stories are allowed").check();
+  await offer.getByLabel("They can use tools").check();
+
+  await page.route("**/admin/api/models", async (route) => {
+    const { settings } = route.request().postDataJSON() as { settings: { model: string } };
+    if (settings.model !== "a/candle") return route.continue();
+    await route.fulfill({ status: 409, json: { code: "conflict" } });
+  });
+  await offer.getByRole("button", { name: "Offer them" }).click();
+  offer = page.getByRole("dialog", { name: "Offer 1 model" });
+  await expect(offer.getByText("The other 3 are offered now.")).toBeVisible();
+  const ticked = offer.getByRole("list", { name: "Ticked models" });
+  await expect(ticked.getByRole("listitem")).toHaveCount(1);
+  await expect(ticked).toContainText("This service already has that model here.");
+  await offer.getByRole("button", { name: "Back" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("checkbox", { name: "Candle" })).toBeChecked();
+  await page.unroute("**/admin/api/models");
+  await list.getByRole("button", { name: "Offer 1 model" }).click();
+  await offer.getByRole("button", { name: "Offer them" }).click();
+  await expect(offer).toBeHidden();
+
+  const offered = page.getByRole("list", { name: `Models on ${name}` });
+  await expect(offered.getByRole("listitem")).toHaveCount(4);
+  const answer = await page.request.get("/admin/api/services");
+  const services = (await answer.json()) as ServiceInfo[];
+  // Whoever has set nothing hears which one people get, and what Keeper lacks.
+  const jobs = page.getByRole("region", { name: "Which AI does what" });
+  const line = (title: string) =>
+    jobs.getByRole("listitem").filter({ has: page.getByRole("heading", { name: title }) });
+  await expect(line("Writes the story")).toContainText(`the first by name: Candle, ${name}.`);
+  await expect(line("Keeper")).toContainText(`It uses the one that writes the story, Candle, ${name}.`);
+  await expect(line("Keeper")).toContainText("it needs a model that can use tools");
+  await jobs.getByRole("combobox", { name: "Keeper" }).selectOption({ label: `Lantern, ${name}` });
+  await expect(line("Keeper")).not.toContainText("can use tools");
+  const { models } = services.find(({ settings }) => settings.name === name)!;
+  const of = (model: string) => models.find(({ settings }) => settings.model === model)!.settings;
+  expect(of("a/lantern")).toMatchObject({ context_tokens: 131072, tools: true, explicit_allowed: true });
+  expect(of("a/candle")).toMatchObject({ context_tokens: 8192, tools: false, enabled: true });
+  expect(of("a/hearth")).toMatchObject({ context_tokens: null, tools: true });
+  expect(of("b/usher")).toMatchObject({ purpose: "decisions", tools: false });
+  await removeService(page, name);
+  service.stop();
 });
 
 test("an admin adds an AI service, corrects its key and offers a model", async ({ page }) => {
@@ -414,7 +492,7 @@ async function pretendDirector() {
 test("an admin looks for the scene director and times one", async ({ page }) => {
   await setUp(page);
   await page.getByRole("link", { name: "AI services" }).click();
-  const part = page.getByRole("region", { name: "Scene director" });
+  const part = page.getByRole("region", { name: "Your own small scene director" });
   const look = async (picture: string) => {
     for (const [name, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(viewport);
@@ -1048,10 +1126,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("dialog", { name: "Send this link" })).toBeVisible();
       await look("People", "invite");
       await page.getByRole("button", { name: "Done" }).click();
-      const service = await pretendService();
+      const service = await pretendService([...TWO, ...SEVERAL]);
       await addService(page, "Attic computer", service.address, "sk-otter-1");
       await expect(page.getByRole("button", { name: "Choose small-one" })).toBeVisible();
+      for (const model of ["large-one", "Lantern", "Usher"]) {
+        await page.getByRole("checkbox", { name: model }).check();
+      }
       await look("AI services", "models");
+      await page.getByRole("button", { name: "Offer 3 models" }).click();
+      await look("AI services", "models-several");
+      await page.getByRole("button", { name: "Back" }).click();
+      for (const model of ["large-one", "Lantern", "Usher"]) {
+        await page.getByRole("checkbox", { name: model }).uncheck();
+      }
       await page.getByRole("button", { name: "Choose small-one" }).click();
       await look("AI services", "model");
       await page.getByRole("button", { name: "Offer it" }).click();

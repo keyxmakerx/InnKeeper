@@ -248,6 +248,11 @@ speak: GPT-6 Astra and GPT-6.1 Sol according to
 reports about GPT-5.6. `Accepts::tools` says no for the first two. For any other
 model a refusal comes back as the error `no_tools`.
 
+**Which models take tools** is in the lists of OpenRouter and RedPill
+(`supported_parameters`), NanoGPT (`capabilities.tool_calling`) and Featherless
+(`features.tool_use`). The others do not say, so whoever offers the model does. No list
+says that a model only copies text out of pictures. That goes by `ocr` in its name.
+
 ## Answers from a list
 
 `ChatRequest::choices` holds the reply to numbered answers, for the small AI that

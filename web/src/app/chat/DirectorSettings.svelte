@@ -4,7 +4,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
-  import type { Choice } from "../ai/mine.svelte";
+  import { type Choice, permits } from "../ai/mine.svelte";
   import { modelKey } from "./models";
   import type { Playing } from "./playing.svelte";
 
@@ -24,7 +24,7 @@
     { value: "", label: "None" },
     ...all.map((model) => ({
       value: modelKey(model.ref),
-      label: `${model.name}, run by ${model.service}${deciders.includes(model) ? ", made for this" : ""}`,
+      label: `${model.name}, run by ${model.service}${deciders.includes(model) ? ", made for this" : ""}${permits(model)}`,
     })),
     ...(chosen && !director.model ? [{ value: chosen, label: "A model that is no longer there" }] : []),
   ]);

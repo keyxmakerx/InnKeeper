@@ -5,7 +5,7 @@
   import ModelPicker from "../../ui/ModelPicker.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { address } from "../shell/address";
-  import type { Choice } from "../ai/mine.svelte";
+  import { type Choice, permits } from "../ai/mine.svelte";
   import { modelKey } from "./models";
   import type { Playing } from "./playing.svelte";
 
@@ -25,10 +25,10 @@
   let busy = $state(false);
   const alone = $derived(voice !== undefined && voice !== "everyone");
   const choices = $derived(
-    models.map(({ ref, name, service }) => ({
-      id: modelKey(ref),
-      name,
-      about: `Through ${service}.`,
+    models.map((one) => ({
+      id: modelKey(one.ref),
+      name: one.name,
+      about: `Through ${one.service}${permits(one)}.`,
     })),
   );
   const key = (model: Choice | undefined) => model && modelKey(model.ref);

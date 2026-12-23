@@ -143,6 +143,8 @@ async fn available(
                         name: model.name,
                         purpose: model.purpose,
                         context_tokens: model.context_tokens,
+                        tools: model.tools,
+                        reads_scans: model.reads_scans,
                     })
                     .collect(),
             },

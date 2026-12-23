@@ -6,6 +6,7 @@
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { explain, AiError, isLocal } from "../ai";
+  import { permits } from "../ai/mine.svelte";
   import type { Aloud } from "./aloud.svelte";
   import { TRY } from "./try";
   import { address } from "../shell/address";
@@ -41,9 +42,9 @@
   );
   const options = $derived([
     ...(source ? [] : [{ value: "", label: "Pick one", disabled: true }]),
-    ...aloud.speakers.map(({ ref, name, service }) => ({
-      value: sourceKey(ref),
-      label: `${name}, run by ${service}`,
+    ...aloud.speakers.map((one) => ({
+      value: sourceKey(one.ref),
+      label: `${one.name}, run by ${one.service}${permits(one)}`,
     })),
     ...(aloud.hasDevice ? [{ value: "device", label: "This device itself" }] : []),
   ]);

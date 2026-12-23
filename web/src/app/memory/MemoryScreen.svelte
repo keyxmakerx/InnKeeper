@@ -21,7 +21,7 @@
   import WriteMemory from "../../ui/WriteMemory.svelte";
   import WrittenHistory from "../../ui/WrittenHistory.svelte";
   import { SCRIBE } from "../ai/jobs";
-  import { type Choice, sameModel } from "../ai/mine.svelte";
+  import { type Choice, permits, sameModel } from "../ai/mine.svelte";
   import { modelKey } from "../chat/models";
   import type { Story } from "../chat/story.svelte";
   import type { Keeping } from "./keeping";
@@ -217,7 +217,10 @@
   );
   const readers = $derived([
     { value: SAME, label: usual ? `Your usual one: ${usual}` : "The same as the story" },
-    ...models.map(({ ref, name, service }) => ({ value: modelKey(ref), label: `${name}, through ${service}` })),
+    ...models.map((one) => ({
+      value: modelKey(one.ref),
+      label: `${one.name}, through ${one.service}${permits(one)}`,
+    })),
     ...(isGone ? [{ value: modelKey(saved.background_model!), label: "Not there any more" }] : []),
   ]);
   const reader = $derived(saved.background_model ? modelKey(saved.background_model) : SAME);

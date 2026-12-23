@@ -66,6 +66,18 @@ export interface Choice {
   context_tokens: number | null;
 }
 
+/** The admin ticked it. Without the tick it says nothing, for they may not have looked it up. */
+const isForExplicit = ({ target }: Pick<Choice, "target">): boolean =>
+  "global" in target && target.global.explicit_allowed;
+
+/** Goes behind the name of a model, wherever one is picked. It blocks nothing. */
+export const permits = (choice: Pick<Choice, "target">): string =>
+  isForExplicit(choice) ? ", explicit stories allowed" : "";
+
+/** A model in a list to pick from. */
+export const labelOf = (choice: Pick<Choice, "target" | "name" | "service">): string =>
+  `${choice.name}, ${choice.service}${permits(choice)}`;
+
 /**
  * Every model the user can use: those of their own services and those the admin
  * offers. Stays in step with other tabs and devices until `close`.
