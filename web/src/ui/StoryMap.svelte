@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Lift from "./Lift.svelte";
+  import { cover, type Disc, gaps, spaced } from "./land";
   import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
   import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
@@ -244,6 +245,19 @@
   const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = drawn(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
   const land = $derived([...spots.values()].map((spot) => drawn(spot)));
 
+  /** What lies between all of it, laid out once like the ways. */
+  const filled = $derived.by(() => {
+    if (solid || indoors || picture) return [];
+    const discs: Disc[] = [
+      ...[...spots.values()].map((spot) => ({ ...spot, wide: 0.56 })),
+      ...things.filter((one) => !one.sown && one.kind !== "exit").map(({ x, y }) => ({ x, y, wide: 0.42 })),
+      ...legs.flatMap(({ from, to, bend, line }) => (line ? spaced(line, 0.25) : Array.from({ length: 13 }, (_, index) => between(from, to, bend, index / 12))).map(({ x, y }) => ({ x, y, wide: 0.31 }))),
+      ...here.filter((one) => one.ground && one.ground !== "colour").flatMap((one) => cover(one).map(([spot, wide]) => ({ ...spot, wide }))),
+      ...painted.filter((one) => one.ground).flatMap((one) => spaced(one.line, 0.25).map(({ x, y }) => ({ x, y, wide: one.wide / 2 + 0.08 }))),
+    ];
+    return gaps(discs);
+  });
+
   // Walking. The engine says how far somebody is, and here they glide on to it.
   type Gait = { from: string; to: string; done: number; path?: readonly Step[] };
   const gaits = new SvelteMap<string, Gait>();
@@ -426,11 +440,25 @@
     // In three dimensions the land around each place has a size, and is cut off nowhere.
     const all = solid ? Math.min((width - 32) / (wide + 1.2), (height - 150) / (high + 1)) : Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
-    const enough = width < 640 ? 96 : 92;
+    const enough = Math.min(width < 640 ? 96 : 92, Math.max(all, apart()));
     scale = Math.max(Math.min(all, 180), enough);
     middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
-    if (all < enough) goTo(self?.place ?? places[0]?.id);
+    if (all < enough) {
+      // Ground and trees may run out of sight, if that brings every place into it.
+      const { left, right, top, bottom } = reach([...spots.values()]);
+      const [across, along] = [right - left, (bottom - top) * (solid ? 0.8 : 1)];
+      if (across * enough <= width - edge * 1.6 && along * enough <= height - edge * 2) middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      else goTo(self?.place ?? places[0]?.id);
+    }
     keep();
+  }
+  /** The scale from which on no mark of a small map covers another. */
+  function apart() {
+    const all = [...spots.values()];
+    if (all.length > 40) return Infinity;
+    let from = least;
+    for (const [index, a] of all.entries()) for (const b of all.slice(index + 1)) from = Math.max(from, Math.min(116 / Math.abs(a.x - b.x), 64 / (Math.abs(a.y - b.y) * (solid ? 0.8 : 1))));
+    return from;
   }
   function goTo(place?: string) {
     const spot = place && spots.get(place);
@@ -793,6 +821,7 @@
                   {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
+                  {#each filled as one, index (index)}{const { x, y } = $derived(drawn(one))}<circle cx={x} cy={y} r={one.wide * scale + (layer === "land" ? 0 : 6)} />{/each}
                   <path class="dots" d={grounded} style:--wide="{scale * 0.84}px" />
                 </g>
               {/each}
@@ -862,7 +891,7 @@
           id="{id}-{place.id}"
           data-mark={place.id}
           class={["mark", { now: place.id === self?.place, loose: place.loose, heard: place.been === undefined, held: held?.id === place.id, picked: picked === place.id, within: indoors }, proposed[place.id]]}
-          style:--room="{indoors ? Math.max(64, (room?.wide ?? 1.4) * scale - 10) : 136}px"
+          style:--room="{indoors ? Math.max(64, (room?.wide ?? 1.4) * scale - 10) : 172}px"
           style:left="{low.x}px"
           style:top="{low.y}px"
           style:z-index={solid ? Math.max(0, Math.round(low.y)) : undefined}
@@ -1078,13 +1107,21 @@
     justify-items: center;
     width: max-content;
     min-width: 64px;
-    max-width: var(--room, 136px);
+    max-width: var(--room, 172px);
     /* The sign stands on the spot, the name under it. */
     translate: -50% -25px;
   }
+  .mark,
+  .walker {
+    z-index: 1;
+  }
   .mark:focus-visible,
   .mark[aria-expanded="true"] {
-    z-index: 1;
+    z-index: 2;
+  }
+  /* Whoever sets out comes from behind the name of the place, and does not cover it. */
+  .walker.quiet {
+    z-index: 0;
   }
   .within {
     translate: -50% -12px;
@@ -1208,7 +1245,9 @@
     width: 32px;
     height: 32px;
     padding: 0;
+    /* Dark on a light colour, and the other way round. */
     color: #fff;
+    color: oklch(from var(--pin, var(--acc)) clamp(0.2, (0.66 - l) * 1000, 1) 0 0);
     background: var(--pin, var(--acc));
     border: 2px solid #fff;
     border-radius: 50% 50% 50% 4px;

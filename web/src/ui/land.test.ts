@@ -1,0 +1,33 @@
+import { expect, test } from "vitest";
+import { type Disc, gaps, spaced } from "./land";
+
+const along = (...line: [number, number][]): Disc[] => spaced(line.map(([x, y]) => ({ x, y })), 0.2).map((spot) => ({ ...spot, wide: 0.33 }));
+const isLand = (land: readonly Disc[], x: number, y: number) => land.some((one) => Math.hypot(one.x - x, one.y - y) <= one.wide);
+
+test("what ways go all the way around is land", () => {
+  const ring = along([0, 0], [4, 0], [4, 3], [0, 3], [0, 0]);
+  const more = gaps(ring);
+  for (let x = 0; x <= 4; x += 0.1) for (let y = 0; y <= 3; y += 0.1) expect(isLand([...ring, ...more], x, y), `${x} ${y}`).toBe(true);
+  // It grows nowhere to the outside.
+  expect(more.every(({ x, y, wide }) => x - wide > -0.5 && x + wide < 4.5 && y - wide > -0.5 && y + wide < 3.5)).toBe(true);
+  expect(more.length).toBeLessThan(60);
+});
+
+test("a narrow bay is land, and a wide one stays open", () => {
+  const narrow = along([0, 0], [4, 0], [4, 1.4], [0, 1.4]);
+  expect(isLand([...narrow, ...gaps(narrow)], 2, 0.7)).toBe(true);
+  const wide = along([0, 0], [4, 0], [4, 4], [0, 4]);
+  expect(isLand([...wide, ...gaps(wide)], 1, 2)).toBe(false);
+});
+
+test("two places far from each other stay two pieces of land", () => {
+  expect(gaps([{ x: 0, y: 0, wide: 0.5 }, { x: 5, y: 0, wide: 0.5 }, { x: 0, y: 5, wide: 0.5 }])).toEqual([]);
+  expect(gaps([])).toEqual([]);
+});
+
+test("a map of any size takes no time", () => {
+  const large = Array.from({ length: 4000 }, (_, i) => ({ x: (i % 80) * 0.9, y: Math.floor(i / 80) * 0.9, wide: 0.4 }));
+  const from = performance.now();
+  expect(gaps(large).length).toBeLessThan(4000);
+  expect(performance.now() - from).toBeLessThan(500);
+});

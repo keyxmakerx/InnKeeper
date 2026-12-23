@@ -138,6 +138,18 @@ test("a map around this one holds it in one place, and the way back leads throug
   expect(await data.list<StoryMap>("map", story)).toHaveLength(2);
 });
 
+test("a building is looked into on the ground floor, also once it has a cellar", async () => {
+  const { page, placeOf } = await open("Fog.", { place: "Greywether Pass" });
+  page.makeMap(placeOf("The Lantern Inn")!);
+  const inn = page.ground.map;
+  const first = page.floor;
+  page.addFloor("below");
+  expect(page.floor).not.toBe(first);
+  expect(page.ground.floors.map(({ id }) => id).indexOf(first)).toBe(1);
+  page.visit(inn);
+  expect(page.floor).toBe(first);
+});
+
 test("without a map nothing is drawn, and turning it on again brings it back", async () => {
   const { page } = await open();
   await page.turn(false);

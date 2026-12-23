@@ -57,7 +57,7 @@
   <path class="water" d="M-32 2C-33 -11 -12 -15 2 -13C19 -16 35 -9 33 2C34 13 15 16 0 14C-15 17 -33 13 -32 2z" />
   <path class="line" d="M-17 -2q5 -4 10 0t10 0M-3 6q5 -4 10 0t10 0" />
 {:else if kind === "exit"}
-  <circle class="stone" r="13" /><path class="line" d="M-5 -5L1 0L-5 5M1 -5L7 0L1 5" />
+  <circle class="stone" r="13" /><path class="line way" d="M-5 -5L1 0L-5 5M1 -5L7 0L1 5" />
 {:else if kind === "other"}
   <path class="stone" d="M-12 13V-6L0 -13L12 -6V13L0 19z" /><path class="line" d="M-12 -6L0 0L12 -6M0 0V19" />
 {:else if house === "flat"}
@@ -126,6 +126,10 @@
   }
   .line {
     opacity: 0.45;
+  }
+  .line.way {
+    stroke: var(--ink);
+    opacity: 0.8;
   }
   .cactus {
     stroke: var(--m-dark);

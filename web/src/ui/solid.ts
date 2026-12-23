@@ -1,7 +1,8 @@
 import { type Camera, down, flat, measures, near, rise } from "./camera";
+import { cover, gaps, spaced } from "./land";
 import { recipeFor, recipes, type Side, sides, type Solid as Part } from "./map-things";
 import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
-import { inside, type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
+import { type Made, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
 
 /**
  * The map in three dimensions, drawn by a few hundred lines of our own: no
@@ -17,6 +18,7 @@ function coloursOf(theme: MapTheme, dark: boolean) {
   return {
     ...(Object.fromEntries(Object.entries(all).map(([name, colour]) => [name, hex(colour.slice(1))])) as Record<keyof typeof all, Rgb>),
     room: hex(blend(all.land, all.wall, 0.5).slice(1)),
+    hall: hex(blend(blend(all.land, all.wall, 0.5), all.way, 0.18).slice(1)),
     side: hex(blend(all.shore, "#000000", 0.22).slice(1)),
     shade: hex(blend(all.land, all.shore, 0.55).slice(1)),
   };
@@ -149,8 +151,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       if (!edge?.length) continue;
       const high = one.high ?? 0;
       if (walled(one)) {
-        upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.shade));
-        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
+        upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.hall));
+        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.way);
       } else if (one.ground === "wall" || (one.ground === "building" && one.line !== undefined)) {
         edge.slice(1).forEach((b, index) => line(edge[index]!, b, one.line ?? 0.06, 0, 0.14 + Math.max(0, high) * rise, own ?? paint.stone));
       } else if (one.line !== undefined) continue;
@@ -175,7 +177,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const way of ways) {
       way.forEach((spot, index) => {
         if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
-        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, large ? 4 : 6, paint.way);
+        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, 6, paint.way);
       });
     }
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
@@ -185,6 +187,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     const fits = fairShare(grounds.map((all) => all.length), mostLand - discs.length);
     for (const all of grounds) for (const [spot, wide] of thinned(all, fits)) disc(spot.x, spot.y, wide, 9);
     for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
+    if (!indoors) for (const { x, y, wide } of gaps(discs)) disc(x, y, wide, wide > 0.6 ? 16 : 9);
     // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
     // Each square of one step knows the land that reaches into it, or a large map would take seconds here.
     const squares = new Map<string, typeof discs>();
@@ -337,25 +340,6 @@ export function rings(line: readonly Spot[]): (readonly Spot[])[] {
   }
   return count > 2 ? [line] : [];
 }
-/** Points along a line that are no further apart than this. */
-function spaced(line: readonly Spot[], apart: number): Spot[] {
-  const out = line.slice(0, 1);
-  for (const [index, b] of line.slice(1).entries()) {
-    const a = line[index]!;
-    const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.05, apart)));
-    for (let i = 1; i <= count; i++) out.push({ x: a.x + ((b.x - a.x) * i) / count, y: a.y + ((b.y - a.y) * i) / count });
-  }
-  return out;
-}
-/** Circles that leave no gap over some ground, about as many for a large piece as for a small one. */
-export function cover(room: Room): [Spot, number][] {
-  if (room.line !== undefined) return outlines(room).flatMap((edge) => spaced(edge, 0.3).map((spot): [Spot, number] => [spot, room.line! / 2 + 0.16]));
-  const step = Math.max(0.26, Math.sqrt((room.wide * room.deep) / 60));
-  const spots: Spot[] = outlines(room).flatMap((edge) => (edge.length ? spaced([...edge, edge[0]!], step * 0.45) : []));
-  for (let x = room.x + step / 2; x < room.x + room.wide; x += step) for (let y = room.y + step / 2; y < room.y + room.deep; y += step) if (inside(room, { x, y })) spots.push({ x, y });
-  return spots.map((spot) => [spot, step * 0.8]);
-}
-
 export type Sheet = { image: HTMLCanvasElement; x: number; y: number; wide: number; deep: number };
 /** Everything that lies flat on the ground as one picture, however much of it there is. */
 function sheetOf({ rooms = [], painted = [], theme = themes.plain }: World, dark: boolean): Sheet | undefined {

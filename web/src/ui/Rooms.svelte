@@ -90,7 +90,7 @@
     fill: color-mix(in srgb, var(--m-wall) 58%, var(--m-land));
   }
   .hall {
-    fill: color-mix(in srgb, var(--m-wall) 30%, color-mix(in srgb, var(--m-land) 70%, var(--m-shore)));
+    fill: color-mix(in srgb, var(--m-way) 18%, color-mix(in srgb, var(--m-wall) 58%, var(--m-land)));
   }
   .part.up {
     fill: color-mix(in srgb, var(--m-wall) 88%, #fff);
