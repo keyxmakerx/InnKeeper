@@ -216,7 +216,9 @@
       .map(({ piece }) => shown({ character: piece })),
   );
   const newest = $derived(story.branch.at(-1));
-  const happened = $derived(newest && whatHappened(story, newest));
+  const happened = $derived(
+    newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
+  );
   const called_for = $derived(
     offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
   );
