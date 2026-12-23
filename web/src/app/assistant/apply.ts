@@ -95,7 +95,12 @@ export const keep = (content: Content, field: Field): Content =>
 export function takeBack(content: Content, field: Field): Content {
   const { what, target, id, people = [] } = field;
   if (what === "cast" && "cast" in content) {
-    return { ...content, cast: content.cast.filter(({ piece }) => !people.includes(piece)) } as Content;
+    const scene = content as Scene;
+    return {
+      ...scene,
+      cast: scene.cast.filter(({ piece }) => !people.includes(piece)),
+      openings: scene.openings.map((one) => ({ ...one, stage: one.stage.filter((id) => !people.includes(id)) })),
+    };
   }
   if (target || (what !== "section" && what !== "opening")) {
     return put(content, field, field.text, field.before);
@@ -147,12 +152,22 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       );
     case "cast": {
       if (!("cast" in content) || "personas" in content) throw new NotApplied("does_not_fit");
-      const there = new Set(content.cast.map((one) => one.piece));
-      const joining = people.filter((one) => !there.has(one));
-      const cast = [...content.cast, ...joining.map((one) => ({ piece: one, importance: null, group: null }))];
-      return { ...content, cast };
+      return withPeople(content as Scene, people);
     }
   }
+}
+
+/** Whoever joins a scene is also there in each beginning that has everybody else. */
+export function withPeople(scene: Scene, people: readonly string[]): Scene {
+  const there = scene.cast.map(({ piece }) => piece);
+  const joining = [...new Set(people)].filter((one) => !there.includes(one));
+  return {
+    ...scene,
+    cast: [...scene.cast, ...joining.map((piece) => ({ piece, importance: null, group: null }))],
+    openings: scene.openings.map((one) =>
+      there.every((piece) => one.stage.includes(piece)) ? { ...one, stage: [...one.stage, ...joining] } : one,
+    ),
+  };
 }
 
 /** In a scene, the narrator says it with everyone there. */

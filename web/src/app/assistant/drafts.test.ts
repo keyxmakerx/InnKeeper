@@ -781,7 +781,8 @@ test("a scene takes the names of characters that the AI was told of, and no othe
   ai.moves = [{ search: { words: "wren" } }, { draft: { kind: "scene", name: "Ferry", cast: ["wren", "Ivo"] } }, "Done."];
   await talk.send("A scene");
   expect(part(drafted(), "cast").text).toBe("Wren");
-  expect(said(-1)).toContain("No character Ivo");
+  // The same as if there were no Ivo.
+  expect(said(-1)).toContain("Not written yet: Ivo.");
 });
 
 test("answers to press are short, and pressing one is only something said", async () => {
@@ -863,6 +864,97 @@ test("a scene gets the characters that the AI was told of, and an opening with t
   expect(scene.cast).toEqual([{ piece: wren.id, importance: null, group: null }]);
   expect(scene.openings[0]).toMatchObject({ text: "A horn sounds.", stage: [wren.id], speaker: null });
   expect(scene.sections[0]).toMatchObject({ title: "Situation", reader: "everyone" });
+});
+
+const reckoning = {
+  kind: "scene",
+  name: "The Salt Gate",
+  sections: [{ title: "Situation", text: "Ondra and Pell wait for the tide.", reader: "everyone" }],
+  cast: ["Ondra", "Pell"],
+  opening: { title: "", text: "The bell rings twice." },
+};
+const castOf = async (scene: Draft) => (await saved<Scene>(scene.id))!.cast.map(({ piece }) => piece);
+
+test("the new people of a scene join it once both are kept, in whichever order", async () => {
+  ai.moves = [
+    { draft: { kind: "character", name: "Ondra", line: "Owns six barges." }, "draft#2": reckoning },
+    { draft: { kind: "character", name: "Pell", line: "Keeps the harbour." } },
+    "Here is your story.",
+  ];
+  await talk.send("Make me a story by the sea");
+  const [ondra, scene, pell] = talk.said.at(-1)!.drafts as [Draft, Draft, Draft];
+  expect(JSON.stringify(ai.asked.at(-1)!.messages)).toContain("Not written yet: Pell.");
+  expect(talk.drafts.scenesOf(ondra)).toEqual([scene]);
+  // Before the scene is there, and nothing of it is saved by that.
+  await keep(ondra, "name");
+  expect(await store.get(scene.id)).toBeUndefined();
+  await keep(scene, "opening");
+  expect(await castOf(scene)).toEqual([ondra.id]);
+  // After it.
+  await keep(pell, "line");
+  expect(await castOf(scene)).toEqual([ondra.id, pell.id]);
+  const { openings } = (await saved<Scene>(scene.id))!;
+  expect(openings[0]!.stage).toEqual([ondra.id, pell.id]);
+
+  await expect.poll(() => scene.cast).toEqual([ondra.id, pell.id]);
+
+  // Whoever was taken out does not come back.
+  const now = (await saved<Scene>(scene.id))!;
+  await store.data.save({ id: scene.id, collection: "scene", content: { ...now, cast: now.cast.slice(1) } });
+  await keep(pell, "name").catch(() => undefined);
+  await keep(ondra, "line");
+  expect(await castOf(scene)).toEqual([pell.id]);
+});
+
+test("a scene stays whole without somebody who was thrown away", async () => {
+  ai.moves = [{ draft: reckoning, "draft#2": { kind: "character", name: "Ondra", line: "Owns six barges." } }, "Here."];
+  await talk.send("Make me a story");
+  const [scene, ondra] = talk.said.at(-1)!.drafts as [Draft, Draft];
+  for (const { id } of ondra.fields) talk.drafts.throwAway(ondra, id);
+  for (const { id } of scene.fields) await talk.drafts.keep(scene, id);
+  expect(scene.problem).toBe("");
+  expect(await castOf(scene)).toEqual([]);
+  expect((await saved<Scene>(scene.id))!.openings).toHaveLength(1);
+  expect(await store.list("character")).toEqual([]);
+});
+
+test("a scene brings at most four new people at once, and only a scene does", async () => {
+  ai.moves = [
+    { draft: { ...reckoning, cast: ["A1 Ann", "Bo", "Cy", "Di", "Ed"] }, "draft#2": { kind: "character", name: "Fay", line: "Sings.", cast: ["Gus"] } },
+    "Here.",
+  ];
+  await talk.send("A story with a crowd");
+  const [scene, fay] = talk.said.at(-1)!.drafts as [Draft, Draft];
+  expect(scene.awaited).toEqual(["A1 Ann", "Bo", "Cy", "Di"]);
+  expect(JSON.stringify(ai.results[0])).toContain("Ed is one too many at once.");
+  expect(fay.awaited).toEqual([]);
+});
+
+test("people can be made for a scene that is there already", async () => {
+  ai.moves = [{ draft: { ...reckoning, cast: [] } }, "Here."];
+  await talk.send("A story");
+  const scene = drafted();
+  await keep(scene, "name");
+  expect(scene.cast).toEqual([]);
+  ai.moves = [
+    { draft: { ref: "draft-1", cast: ["Ondra"] }, "draft#2": { kind: "character", name: "Ondra", line: "Owns six barges." } },
+    "Here is Ondra.",
+  ];
+  await talk.send("Make its people with me", scene.ref);
+  await keep(talk.drafts.named("character", "Ondra")!, "name");
+  expect(await castOf(scene)).toEqual([talk.drafts.named("character", "Ondra")!.id]);
+});
+
+test("a model without tools writes a scene and its people in one answer", async () => {
+  ai.moves = [
+    { status: 400, body: JSON.stringify({ error: { message: "small does not support tools" } }) },
+    "A story for you.\nDRAFT scene\nName: The Salt Gate\nLine: A port.\nCast: Ondra, Pell\n## Situation\nThey wait.\nEND\nDRAFT character\nName: Ondra\nLine: Owns six barges.\nEND\nDRAFT character\nName: Pell\nLine: Keeps the harbour.\nEND",
+  ];
+  await talk.send("Make me a story");
+  const [scene, ...people] = talk.said.at(-1)!.drafts as [Draft, ...Draft[]];
+  expect(talk.drafts.peopleOf(scene).map(({ draft }) => draft)).toEqual(people);
+  for (const one of [...people, scene]) await keep(one, "name");
+  expect(await castOf(scene)).toEqual(people.map(({ id }) => id));
 });
 
 test("what does not fit is said and not saved", async () => {

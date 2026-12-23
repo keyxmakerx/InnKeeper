@@ -5,6 +5,7 @@ import type { BuiltInKind } from "../../protocol/BuiltInKind";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
 import { inTurnFor } from "../chat/one-by-one";
@@ -20,6 +21,7 @@ import {
   openingsOf,
   standing,
   takeBack,
+  withPeople,
   wordsIn,
 } from "./apply";
 import type { Thing, ThingKind } from "./things";
@@ -83,6 +85,12 @@ export class Draft {
   readonly names = new Set<string>();
   /** The story that the person put it into from here. */
   joined = $state<string | null>(null);
+  /** For a scene: names of people who are new. Each joins it once both are kept. */
+  awaited = $state.raw<readonly string[]>([]);
+  /** Who is in the saved scene now, also if they came or went on its page. */
+  cast = $state.raw<readonly string[]>([]);
+  /** Those who did, so that nobody who was taken out comes back. */
+  readonly arrived = new Set<string>();
   /** Why the last part was not saved. */
   problem = $state("");
 
@@ -97,6 +105,7 @@ export class Draft {
     readonly only: { id: string; name: string } | undefined = undefined,
   ) {
     this.exists = !this.isNew;
+    if (collection === "scene") this.cast = (start as Scene).cast.map(({ piece }) => piece);
   }
 
   /** The person decides where it goes. */
@@ -155,6 +164,22 @@ export class Drafts {
   /** Something new that the AI already gave this name, so that it goes on with it. */
   named(kind: NewKind, name: string): Draft | undefined {
     return this.all.findLast((one) => one.kind === kind && [...one.names].some((other) => isSame(other, name)));
+  }
+
+  /** Names of new people for a scene. They are drafted before or after this. */
+  expect(scene: Draft, names: readonly string[]): void {
+    const fresh = names.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
+    scene.awaited = [...scene.awaited, ...fresh];
+  }
+
+  /** The new people of a scene. One has no draft while the AI has not written it. */
+  peopleOf(scene: Draft): { name: string; draft: Draft | undefined }[] {
+    return scene.awaited.map((name) => ({ name, draft: this.named("character", name) }));
+  }
+
+  /** The scenes that somebody new goes into. */
+  scenesOf(draft: Draft): Draft[] {
+    return this.all.filter((one) => this.peopleOf(one).some((person) => person.draft === draft));
   }
 
   /** One that came to nothing. */
@@ -365,6 +390,7 @@ export class Drafts {
         };
         if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
         else await this.write(draft, next(await this.read(draft)));
+        await this.bringTogether();
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
         draft.problem = wordsFor(error);
@@ -379,6 +405,33 @@ export class Drafts {
     });
     this.queue = saving;
     return saving;
+  }
+
+  /** Looks again who is in the scenes, after something was saved. */
+  async look(changed: readonly string[]): Promise<void> {
+    for (const scene of this.all.filter(({ id, collection }) => collection === "scene" && changed.includes(id))) {
+      const item = await this.data.get(scene.id);
+      if (item?.state === "open") scene.cast = (opened("scene", item.content) as Scene).cast.map(({ piece }) => piece);
+    }
+  }
+
+  /** Puts new people into their scenes, as far as the person has kept both. */
+  private async bringTogether(): Promise<void> {
+    for (const scene of this.all) {
+      if (!scene.exists) continue;
+      const joining = this.peopleOf(scene).flatMap(({ draft }) =>
+        draft?.exists && !scene.arrived.has(draft.id) ? [draft.id] : [],
+      );
+      if (!joining.length) continue;
+      try {
+        const content = withPeople((await this.read(scene)) as Scene, joining);
+        check("scene", content);
+        await this.write(scene, content);
+        for (const id of joining) scene.arrived.add(id);
+      } catch (error) {
+        scene.problem = wordsFor(error);
+      }
+    }
   }
 
   /** Changes somebody or some lore for one story alone, as the page of the story does. */

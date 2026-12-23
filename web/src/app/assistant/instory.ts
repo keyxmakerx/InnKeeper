@@ -77,8 +77,12 @@ export class InStory {
     const page = new MemoryPage({ memories: held(this.branch, same), branch: this.branch, cast, personas });
     /** Not a word about somebody who is hidden from whoever plays. */
     const seen = cast.filter((id) => this.here.pieces.get(id)?.spoiler === false);
-    const told = ({ withheld, unreadable, knows }: Shown) =>
-      !withheld && !unreadable && (knows.length === 0 || knows.some((id) => seen.includes(id)));
+    const told = ({ withheld, unreadable, wording: { known_by } }: Shown) => {
+      if (withheld || unreadable) return false;
+      // `knows` is only about the cast, and would not say so of somebody who left it.
+      if (known_by === "everyone" || !known_by.only.length) return true;
+      return known_by.only.some((id) => seen.includes(id) || personas.includes(id));
+    };
     const nameOf = (id: string) => calledIn(this.here.pieces, id) ?? "";
     const lineOf = ({ title, text, when, knows: all, doubtful }: Shown) => {
       const knows = all.filter((id) => seen.includes(id));

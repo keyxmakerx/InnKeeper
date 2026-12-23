@@ -82,6 +82,27 @@
     const open = talk.openStory();
     return open?.id === draft.joined ? undefined : open;
   });
+  /** Where the collection shows it. A story is not in there. */
+  const shelves: Partial<Record<Drafted["collection"], string>> = {
+    character: "Characters",
+    persona: "You play",
+    lore: "Lore",
+    lorebook: "Lore",
+    scene: "Scenes",
+  };
+  const shelf = $derived(draft.exists && draft.isNew ? shelves[draft.collection] : undefined);
+  /** Those who are in it already need no word. */
+  const coming = $derived(
+    talk.drafts
+      .peopleOf(draft)
+      .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
+      .map(({ name }) => name),
+  );
+  const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
+  const goesInto = $derived(
+    talk.drafts.scenesOf(draft).filter((one) => !draft.exists || !one.exists).map(({ title }) => title || "the scene"),
+  );
+  const begin = $derived(draft.exists ? talk.beginPlace(draft) : undefined);
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
 </script>
 
@@ -93,7 +114,7 @@
   onchange={decide}
   single={draft.careful}
   {note}
-  foot={draft.only || books || link || draft.problem || shorter.length ? foot : undefined}
+  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
 </Draft>
@@ -102,6 +123,26 @@
   <div class="foot">
     {#if draft.only}
       <p class="only">Counts only in <Shown text={draft.only.name || "this story"} />. The original stays as it is.</p>
+    {/if}
+    {#if coming.length}
+      <p class="only">In it once you keep them: <Shown text={coming.join(", ")} />.</p>
+    {/if}
+    {#if goesInto.length}
+      <p class="only">Goes into <Shown text={goesInto.join(", ")} /> once you keep both.</p>
+    {/if}
+    {#if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
+    {#if isEmpty}
+      <p class="only">Nobody is in it yet.</p>
+      <div class="ways">
+        <Button
+          small
+          icon="people"
+          disabled={talk.busy}
+          onclick={() => talk.send(`Make the people of “${draft.title}” with me`, draft.ref)}
+        >
+          Make its people with me
+        </Button>
+      </div>
     {/if}
     {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
     {#if shorter.length}
@@ -128,6 +169,7 @@
           </Button>
         {/if}
         <Button small href={link} onclick={onvisit}>Open it</Button>
+        {#if begin}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
       </div>
     {/if}
   </div>
