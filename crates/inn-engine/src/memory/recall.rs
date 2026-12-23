@@ -153,8 +153,10 @@ impl Message {
 }
 
 /// The newest messages this reader may be given, for [`super::Moment`].
-pub(super) fn newest(chat: &[Message], viewer: Viewer) -> String {
-    let read = chat.iter().rev().filter_map(|m| m.read_by(viewer));
+pub(super) fn newest(chat: &[Message], viewer: Viewer, left_out: &[&str]) -> String {
+    let chat = chat.iter().rev();
+    let chat = chat.filter(|message| !left_out.contains(&message.at.id.as_str()));
+    let read = chat.filter_map(|message| message.read_by(viewer));
     let mut newest: Vec<String> = read.take(NEWEST).collect();
     newest.reverse();
     newest.join("\n")
@@ -201,10 +203,10 @@ struct Talk {
 }
 
 impl Talk {
-    fn new(chat: &[Message], viewer: Viewer, history_from: usize) -> Self {
+    fn new(view: &View, chat: &[Message], viewer: Viewer, history_from: usize) -> Self {
         let newest = chat.iter().skip(history_from).rev();
         let newest: Vec<(bool, String)> = newest
-            .filter_map(|message| Some((message.by_ai, message.read_by(viewer)?)))
+            .filter_map(|message| Some((message.by_ai, view.read(message, viewer)?)))
             .take(2 * NEWEST)
             .collect();
         let by_user = newest.iter().take(NEWEST).position(|(by_ai, _)| !by_ai);
@@ -267,13 +269,6 @@ impl Talk {
     }
 }
 
-/// See [`View::recall`].
-pub(super) fn asks(chat: &[Message], viewer: Viewer, history_from: usize) -> Vec<String> {
-    let mut asks = Talk::new(chat, viewer, history_from).asks();
-    asks.drain(..asks.len().saturating_sub(ASKED));
-    asks
-}
-
 /// Puts passages together until the room is full.
 struct Picked<'a> {
     chat: &'a [Message],
@@ -320,6 +315,20 @@ impl Picked<'_> {
 }
 
 impl View<'_> {
+    /// What this reader may be given of a message, and nothing that only the other
+    /// groups heard.
+    fn read(&self, message: &Message, viewer: Viewer) -> Option<String> {
+        let is_told = !self.left_out.contains(message.at.id.as_str());
+        message.read_by(viewer).filter(|_| is_told)
+    }
+
+    /// What [`View::recall`] looks for by meaning.
+    pub fn asks(&self, chat: &[Message], viewer: Viewer) -> Vec<String> {
+        let mut asks = Talk::new(self, chat, viewer, 0).asks();
+        asks.drain(..asks.len().saturating_sub(ASKED));
+        asks
+    }
+
     /// The old messages that fit the moment best, oldest first, so that where
     /// two differ the later one is what holds now.
     ///
@@ -329,7 +338,7 @@ impl View<'_> {
     /// Hidden and out of character ones are given to nobody and are not used to
     /// decide what to look for.
     ///
-    /// `alike` says what is close in meaning to [`asks`]. It may name any text:
+    /// `alike` says what is close in meaning to [`View::asks`]. It may name any text:
     /// what this reader may not read or does not know is left out here.
     pub fn recall(
         &self,
@@ -340,7 +349,7 @@ impl View<'_> {
         limits: Limits,
     ) -> Vec<Passage> {
         let common = common_words();
-        let talk = Talk::new(chat, viewer, history_from);
+        let talk = Talk::new(self, chat, viewer, history_from);
         let searches = talk.searches(&common);
 
         let retold = self.retold(viewer);
@@ -348,7 +357,7 @@ impl View<'_> {
         let mut holding: HashMap<String, f64> = HashMap::new();
         let (mut messages, mut words) = (0.0, 0.0);
         for (at, message) in chat.iter().enumerate().take(history_from) {
-            let Some(text) = message.read_by(viewer) else {
+            let Some(text) = self.read(message, viewer) else {
                 continue;
             };
             let (mut length, mut times) = (0.0, BTreeMap::new());
@@ -701,7 +710,7 @@ pub(crate) fn each_term(text: &str, common: &HashSet<&str>, mut each: impl FnMut
 }
 
 /// The words that say something, without their endings.
-pub(super) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+pub(crate) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
     let common = common_words();
     let mut terms = BTreeSet::new();
     for text in texts {
@@ -714,7 +723,7 @@ pub(super) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// Takes off common English endings, so that "promised" finds "promise". Both
 /// sides are cut the same way, so it does no harm that the rest may be no word.
-fn root(word: &str) -> &str {
+pub(super) fn root(word: &str) -> &str {
     let ending = ["ing", "ed", "es", "ly", "s", "e"];
     let shorter = ending.iter().filter_map(|ending| word.strip_suffix(ending));
     let mut shorter = shorter.filter(|root| root.chars().count() >= 3);

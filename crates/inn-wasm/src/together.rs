@@ -161,6 +161,26 @@ pub fn as_group(roleplay: &str, branch: &str, group: &str) -> Answer {
     write(&story::as_group(&roleplay, &branch, read(group)?))
 }
 
+#[wasm_bindgen(js_name = leftOut)]
+pub fn left_out(roleplay: &str, branch: &str, voice: &str) -> Answer {
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&story::left_out(&roleplay, &branch, read(voice)?))
+}
+
+#[wasm_bindgen(js_name = leftOutOfEach)]
+pub fn left_out_of_each(roleplay: &str, branch: &str) -> Answer {
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    let branch: Vec<SavedMessage> = read(branch)?;
+    write(&story::left_out_of_each(&roleplay, &branch))
+}
+
+#[wasm_bindgen]
+pub fn unheard(message: &str, who: &str) -> Answer {
+    let message: SavedMessage = read(message)?;
+    write(&story::unheard(&message, read(who)?))
+}
+
 #[wasm_bindgen(js_name = splitGroup)]
 pub fn split_group(roleplay: &str, going: &str, id: &str) -> Answer {
     let going: Vec<Uuid> = read(going)?;
