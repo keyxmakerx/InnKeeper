@@ -10,4 +10,4 @@ export type MemoryAction = { "type": "write", kind: MemoryKind, wording: Wording
 /**
  * Null for one the user wrote.
  */
-run: string | null, who: string, knows: boolean, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, };
+run: string | null, who: string, knows: boolean, } | { "type": "unheard", who: string, messages: Array<string>, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, };

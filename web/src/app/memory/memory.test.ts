@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { printOfText } from "../../engine/own";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
+import { asGroup, splitGroup } from "../../engine";
+import type { Roleplay } from "../../engine/types/Roleplay";
 import { AiError } from "../ai";
 import { playInn } from "../chat/testing";
 import { StoryMemory } from "./memory.svelte";
@@ -116,6 +118,36 @@ test("whoever was not there is never told what was remembered", async () => {
   expect(await evening.told(evening.who.Osric)).toContain(RING);
 });
 
+test("while the group is at two places, neither is told what the other did", async () => {
+  const evening = await secret();
+  const { story, playing } = evening;
+  const lena = crypto.randomUUID();
+  const inn = crypto.randomUUID();
+  // Lena is with Osric at the inn, and Sam and Marta go on without them.
+  const osric = evening.who.Osric.character;
+  const all: SavedRoleplay = {
+    ...story.saved!,
+    personas: [...story.saved!.personas, { id: lena, kind: "player" }],
+    cast: [
+      ...story.saved!.cast,
+      { ...story.saved!.cast.find(({ piece }) => piece === osric)!, piece: lena },
+    ],
+  };
+  const apart = splitGroup(all, [lena, osric], inn);
+  expect(apart.elsewhere).toHaveLength(1);
+  const whole = [...story.branch];
+  const told = (group: string | null) => {
+    const { roleplay, branch } = asGroup(apart, whole, group)!;
+    const moment = { ...story.moment(whole.at(-1)!.id)!, roleplay, branch, whole };
+    const scene = {} as Roleplay;
+    const window = { first_line: whole.length - 1, memories: 2000, passages: 2000, ledger: 500 };
+    playing.memory.fill(scene, "narrator", window, moment);
+    return JSON.stringify([scene.memories, scene.passages]);
+  };
+  expect(told(null)).toContain(RING);
+  expect(told(inn)).not.toMatch(/ring|third stair/);
+});
+
 test("what came from a hidden or deleted message is not told any more", async () => {
   const evening = await secret();
   const message = evening.story.branch.find(({ text }) => text.includes("I hid the silver ring"))!;
@@ -212,11 +244,13 @@ test("it waits for the one that was picked, and says why, and no other reads ins
 
 test("it reads by itself after enough messages, and not when switched off", async () => {
   const evening = await inn();
+  // Short messages would wait until more has come together.
+  const long = "Marta, go on and tell me about the mill. ".repeat(12);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false, every: 10 } }));
-  for (let count = 0; count < 8; count += 1) await evening.say("Marta, go on.");
+  for (let count = 0; count < 8; count += 1) await evening.say(long);
   expect(evening.remembering).toEqual([]);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: true } }));
-  await evening.say("Marta, go on.");
+  await evening.say(long);
   expect(evening.remembering).toHaveLength(1);
 });
 
@@ -234,7 +268,7 @@ test("what came from a file is sent to nobody until the user says so", async () 
   expect(evening.remembering).toEqual([]);
   expect(memory.oldPart()).toMatchObject({ messages: old, requests: Math.ceil(old / 10) });
 
-  for (let count = 0; count < 7; count += 1) await evening.say("Marta, a new day.");
+  for (let count = 0; count < 7; count += 1) await evening.say(`Marta, a new day. ${"The mill turns slowly today. ".repeat(12)}`);
   expect(evening.remembering.length).toBeGreaterThan(0);
   expect(evening.remembering.join()).toContain("a new day");
   expect(evening.remembering.join()).not.toContain("the old tale");

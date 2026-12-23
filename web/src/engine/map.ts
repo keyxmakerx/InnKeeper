@@ -8,14 +8,16 @@ import type { MapPlace } from "../protocol/MapPlace";
 import type { MapSettings } from "../protocol/MapSettings";
 import type { StoryMap } from "../protocol/StoryMap";
 import * as core from "../wasm/inn_wasm";
-import { answer } from "./call";
+import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
 import type { MapQuestion } from "./types/MapQuestion";
+import type { MapSent } from "./types/MapSent";
 import type { MapStep } from "./types/MapStep";
 import type { MapView } from "./types/MapView";
-import type { MapSent } from "./types/MapSent";
+import type { NamedPlace } from "./types/NamedPlace";
+import type { ReadSteps } from "./types/ReadSteps";
 import type { Same } from "./types/Same";
 import type { Whereabouts } from "./types/Whereabouts";
 
@@ -47,6 +49,14 @@ export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known
  */
 export const whereabouts = (question: MapQuestion, sent: MapSent): Whereabouts[] =>
   answer(() => core.whereabouts(json(question), json(sent)));
+
+/**
+ * Whether the persona of the question is where this other person is, as far as the
+ * messages say. Then their groups are one: `joinGroups`. It looks at the whole story, so
+ * do not show the answer to anybody before they meet.
+ */
+export const isSamePlace = (question: MapQuestion, other: string): boolean =>
+  run(() => core.isSamePlace(json(question), json(other)));
 
 /** The floor that a map begins with. */
 export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";
@@ -96,3 +106,60 @@ export const changeMaps = (
   answer(() =>
     core.changeMaps(json(story), json(settings), json(maps), pair(knowing), json(map), json(steps)),
   );
+
+/** Which map and which of its floors is on the screen. */
+export interface LookingAt {
+  map: string;
+  floor: string;
+}
+
+/** For an AI: how it writes changes, one on each line. */
+export const mapLines = (): string => core.mapLines();
+
+/**
+ * For an AI: what the user sees of a map, in words. A place that `names` does not
+ * list is left out, with all that belongs to it.
+ */
+export const tellMap = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  map: string,
+  names: NamedPlace[],
+): string =>
+  answer(() => core.tellMap(json(story), seed, json(maps), pair(knowing), json(map), json(names)));
+
+/** How many new things the lines of one draft can hold. */
+const NEW = 240;
+
+/**
+ * Turns the lines of an AI into steps for `changeMaps`. What a line's problem
+ * `hidden` says is for the user alone and must never go back to the AI. `hidden` are
+ * places that nothing new may be mixed up with.
+ */
+export const readMapSteps = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  at: LookingAt,
+  names: NamedPlace[],
+  hidden: MapPlace[],
+  text: string,
+): ReadSteps => {
+  const ids = Array.from({ length: NEW }, () => crypto.randomUUID());
+  return answer(() =>
+    core.readMapSteps(
+      json(story),
+      seed,
+      json(maps),
+      pair(knowing),
+      json([at.map, at.floor]),
+      json(names),
+      json(hidden),
+      text,
+      json(ids),
+    ),
+  );
+};

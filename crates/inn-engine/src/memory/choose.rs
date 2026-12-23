@@ -1,14 +1,14 @@
 //! Picks what goes in the next prompt.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use inn_protocol::Importance;
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::book::{Kind, Knowers};
+use super::book::{Kind, Knowers, Wording};
 use super::request::{Limits, PieceRef, names, shorten, when_and_where};
-use super::text::{Haystack, one_line, short_name, words};
+use super::text::{Haystack, one_line, sentences, short_name, words};
 use super::view::{Remembered, Version, View};
 use crate::private_debug;
 
@@ -66,6 +66,91 @@ impl Viewer<'_> {
     }
 }
 
+/// One place in a prompt. The number is how much it matters.
+type Ranked<'v, 'a> = (u32, &'v Remembered<'a>, &'v Version<'a>);
+
+/// Leaves out what another memory in the same prompt says as well, word for word. The
+/// longer of the two takes the better place. Nothing is stored, so both stay on the
+/// screen, and somebody who knows only one of them is told that one.
+fn without_doubles<'v, 'a>(ranked: Vec<Ranked<'v, 'a>>) -> Vec<Ranked<'v, 'a>> {
+    let mut kept: Vec<(Ranked, Option<Said>)> = Vec::new();
+    for one in ranked {
+        let (_, memory, version) = one;
+        let counts = version.kind != Kind::Summary && !version.apart;
+        let said = counts.then(|| Said::new(version));
+        let is_theirs = memory.pinned || memory.locked;
+        if let Some(said) = &said {
+            let is_said = |(_, other): &(Ranked, Option<Said>)| {
+                other.as_ref().is_some_and(|other| said.is_in(other))
+            };
+            if !is_theirs && kept.iter().any(is_said) {
+                continue;
+            }
+            let says = |((_, memory, _), other): &&mut (Ranked, Option<Said>)| {
+                let is_theirs = memory.pinned || memory.locked;
+                !is_theirs && other.as_ref().is_some_and(|other| other.is_in(said))
+            };
+            if let Some(place) = kept.iter_mut().find(says) {
+                *place = (one, Some(said.clone()));
+                continue;
+            }
+        }
+        kept.push((one, said));
+    }
+    kept.into_iter().map(|(ranked, _)| ranked).collect()
+}
+
+/// What a memory says, to compare it with another.
+#[derive(Clone)]
+struct Said {
+    title: String,
+    about: BTreeSet<String>,
+    /// None for everyone.
+    known_by: Option<BTreeSet<String>>,
+    sentences: Vec<String>,
+    /// Where in the story it was learned.
+    end: usize,
+}
+
+impl Said {
+    /// Under another title, this many words have to be the same.
+    const ENOUGH: usize = 8;
+
+    fn new(version: &Version) -> Self {
+        let wording: &Wording = &version.wording;
+        let all = sentences(&wording.text).into_iter().map(words);
+        let about = wording.about.iter().map(|name| words(name));
+        Self {
+            title: words(&wording.title),
+            about: about.collect(),
+            known_by: match &wording.known_by {
+                Knowers::Everyone => None,
+                Knowers::Only(ids) => Some(ids.iter().cloned().collect()),
+            },
+            end: version.end,
+            sentences: all.filter(|one| !one.is_empty()).collect(),
+        }
+    }
+
+    /// Not if this is the newer one: between the two it may have been otherwise. Whole
+    /// sentences only: "the lantern is lit" is also in "Nobody thinks that the
+    /// lantern is lit". Without a name on both sides, "It is broken" could be anything.
+    fn is_in(&self, other: &Self) -> bool {
+        let count = |text: &String| text.split(' ').count();
+        self.end <= other.end
+            && self.known_by == other.known_by
+            && self.about == other.about
+            && (self.title == other.title
+                || !self.about.is_empty()
+                    && self.sentences.iter().map(count).sum::<usize>() >= Self::ENOUGH)
+            && !self.sentences.is_empty()
+            && self
+                .sentences
+                .iter()
+                .all(|one| other.sentences.contains(one))
+    }
+}
+
 impl<'a> View<'a> {
     /// The memories that matter now, most important first, so that a prompt
     /// with too little room can drop from the end. Pinned ones lead.
@@ -92,6 +177,7 @@ impl<'a> View<'a> {
             .filter(|(score, memory, _)| *score > 0 || memory.pinned)
             .collect();
         ranked.sort_by_key(|(_, memory, _)| !memory.pinned);
+        let ranked = without_doubles(ranked);
         // Importance decides the order, so summaries say where they belong.
         let mut parts: Vec<_> = ranked
             .iter()

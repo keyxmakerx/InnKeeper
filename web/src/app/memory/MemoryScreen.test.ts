@@ -174,6 +174,19 @@ test("the user's own words are known to those they chose", async () => {
   });
 });
 
+test("while the group is at several places, the page says what counts where", async () => {
+  const { story, osric } = await show();
+  expect(text()).not.toContain("at several places");
+  const [lena, inn] = [crypto.randomUUID(), crypto.randomUUID()];
+  const saved = await story.trySave([], (now) => ({
+    ...now,
+    personas: [...now.personas, { id: lena, kind: "player" }],
+    elsewhere: [{ id: inn, people: [lena, osric] }],
+  }));
+  expect(saved).toBe(true);
+  await vi.waitFor(() => expect(text()).toContain("What you write yourself counts at every one"));
+});
+
 test("the first look marks nothing, and later rounds are news until looked at", async () => {
   const { story, memory, marta, sam } = await show();
   await vi.waitFor(() => expect(story.saved!.memory.seen).toBe(story.branch.at(-1)!.id));
@@ -212,4 +225,53 @@ test("a chat from a file is read once the user says so, and they see what it tak
   expect(remember).toHaveBeenCalledOnce();
   expect(story.saved!.memory.skips_imported).toBe(false);
   expect(text()).not.toContain("the chat you brought in");
+});
+
+test("a long list begins with the newest and what is pinned, and a search finds the rest", async () => {
+  const { memory, story } = await show();
+  const wording = { about: [], pieces: [], keywords: [], known_by: "everyone", text: "It was lit." };
+  const lit = (from: number, { id, revision }: { id: string; revision: number }) => {
+    const changes = Array.from({ length: 125 }, (_, at) => ({
+      memory: `many-${from + at}`,
+      kind: "event",
+      wording: { ...wording, title: `Lantern ${from + at}.` },
+      sources: [0],
+    }));
+    const messages = [{ id, revision }];
+    return JSON.stringify({ type: "run", id: `run-${from}`, outcome: true, changes, messages });
+  };
+  // The later ones in the list are from the oldest message.
+  memory.core.put([lit(0, story.branch.at(-1)!), lit(125, story.branch[0]!)]);
+  await memory.act({ type: "pin", memory: "many-249", pinned: true });
+  await settle();
+  const lanterns = () => text().match(/Lantern \d+\./g)!.length;
+  expect(lanterns()).toBeLessThanOrEqual(101);
+  expect(text()).toContain("Lantern 124.");
+  expect(text()).toContain("Lantern 249.");
+  expect(text()).not.toContain("Lantern 200.");
+  expect(text()).toContain("of 252");
+
+  await press("Show more");
+  expect(lanterns()).toBeGreaterThan(190);
+  await press("Show more");
+  expect(lanterns()).toBe(250);
+  expect(find("Show more")).toBeUndefined();
+  expect(document.activeElement!.textContent).toBe("That is all of them.");
+
+  const search = document.querySelector<HTMLInputElement>("[aria-label='Search memories']")!;
+  search.value = "lantern 200";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+  expect(text()).toContain("Lantern 200.");
+});
+
+test("what the AI wrote is listed by date, and can be taken back and brought back", async () => {
+  await show();
+  await press("Everything the Scribe changed");
+  const list = document.querySelector("section[aria-label='Today']")!;
+  expect(list.querySelectorAll("li")).toHaveLength(3);
+  await press("Undo: Memory: Tea", list);
+  expect(list.textContent).toContain("Taken back.");
+  await press("Bring back: Memory: Tea", list);
+  expect(list.textContent).not.toContain("Taken back.");
 });

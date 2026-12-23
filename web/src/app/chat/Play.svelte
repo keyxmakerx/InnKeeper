@@ -247,6 +247,8 @@
   function openLedger(who?: string) {
     whose = who === saved?.playing ? YOU : who;
     keeping = true;
+    // What they look at is then up to the last message.
+    void ledger.read(true);
   }
   const offStage = $derived(
     (story.roleplay?.cast ?? [])

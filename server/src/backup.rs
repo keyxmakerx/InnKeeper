@@ -243,7 +243,8 @@ enum Found {
 }
 
 /// Every table, index, trigger and view, with how it was made. A list, because a
-/// trigger may have the same name as a table.
+/// trigger may have the same name as a table. `ANALYZE` and `PRAGMA optimize` add
+/// tables of their own: never run them here, or every backup counts as damaged.
 type Shape = Vec<(String, String, String, Option<String>)>;
 
 async fn shape(db: &mut SqliteConnection) -> Result<Shape, sqlx::Error> {

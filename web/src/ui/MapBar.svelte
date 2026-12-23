@@ -19,16 +19,20 @@
     ondone: () => void;
     /** Asks the assistant. Leave out where there is none. */
     onsay?: (words: string) => void;
+    /** Opens the assistant, whose own button this bar covers. */
+    onask?: () => void;
+    /** Who gets the words, in a sentence. */
+    goes?: string;
     /** It is thinking. */
     asking?: boolean;
     /** What it could be asked, to tap. */
     ideas?: readonly string[];
-    /** Begins with the line to write in. */
-    saying?: boolean;
+    /** Begins with the line to write in, and with these words in it. */
+    saying?: boolean | string;
   };
-  let { offers, onpaint, onthing, onadd, onundo, ondone, onsay, asking = false, ideas = [], saying = false }: Props = $props();
-  let part = $state<"add" | "room" | "say" | undefined>(untrack(() => (saying ? "say" : undefined)));
-  let words = $state("");
+  let { offers, onpaint, onthing, onadd, onundo, ondone, onsay, onask, goes, asking = false, ideas = [], saying = false }: Props = $props();
+  let part = $state<"add" | "room" | "say" | undefined>(untrack(() => (saying === undefined || saying === false ? undefined : "say")));
+  let words = $state(untrack(() => (typeof saying === "string" ? saying : "")));
   let field = $state<HTMLInputElement>();
 
   type Entry = { icon: IconName; label: string; go: () => void };
@@ -71,9 +75,10 @@
   {#if part === "say"}
     <form onsubmit={(event) => { event.preventDefault(); say(words); }}>
       <input bind:this={field} bind:value={words} aria-label="Say what to change" placeholder="Say what to change" enterkeyhint="send" />
-      <IconButton icon="send" label="Ask Keeper" disabled={!words.trim()} onclick={() => say(words)} />
+      <IconButton icon="send" label="Send" disabled={!words.trim()} onclick={() => say(words)} />
       <IconButton icon="close" label="Close" onclick={shut} />
     </form>
+    {#if goes}<p class="goes">{goes}</p>{/if}
     {#if ideas.length}<div class="ideas">{#each ideas as idea (idea)}<button type="button" onclick={() => say(idea)}>{idea}</button>{/each}</div>{/if}
   {:else}
     {#if part}
@@ -85,8 +90,11 @@
           {#each offers.map((one) => all[one]) as { icon, label, go } (label)}<button type="button" class="big" onclick={go}><Icon name={icon} size={24} />{label}</button>{/each}
         {/if}
       </div>
-    {:else if onsay}
-      <button type="button" class="say" disabled={asking} onclick={() => (part = "say")}><Icon name="lamp" size={20} /><span>{asking ? "Keeper is drawing it…" : "Say what to change"}</span></button>
+    {:else if onsay || onask}
+      <div class="words">
+        {#if onsay}<button type="button" class="say" disabled={asking} onclick={() => (part = "say")}><Icon name="edit" size={20} /><span>{asking ? "Keeper is drawing it…" : "Say what to change"}</span></button>{/if}
+        {#if onask}<IconButton icon="lamp" label="Ask Keeper" onclick={onask} />{/if}
+      </div>
     {/if}
     <div class="end">
       <Button icon="undo" disabled={!onundo} onclick={() => onundo?.()}>Undo</Button>
@@ -106,6 +114,12 @@
     border-radius: 18px;
     background: var(--panel);
     box-shadow: 0 3px 24px #0004;
+  }
+  .goes {
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
   .head {
     display: flex;
@@ -148,6 +162,12 @@
   .big:hover {
     background: color-mix(in srgb, var(--soft) 80%, var(--ink) 12%);
   }
+  .words {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
   .say,
   form {
     display: flex;
@@ -158,7 +178,7 @@
     background: var(--soft);
   }
   .say {
-    width: 100%;
+    flex: 1;
     padding: 0 16px;
     color: var(--mut);
     text-align: left;

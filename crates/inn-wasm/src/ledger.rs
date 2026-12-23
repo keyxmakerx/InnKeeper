@@ -59,6 +59,11 @@ impl LedgerKeeper {
         write(&self.0.due(from, at_least))
     }
 
+    #[wasm_bindgen(js_name = hasMoved)]
+    pub fn has_moved(&self, from: usize) -> bool {
+        self.0.has_moved(from)
+    }
+
     pub fn ask(&mut self, due: &str, people: &str, tokens: usize) -> Answer {
         let people: Vec<LedgerPerson> = read(people)?;
         write(&self.0.ask(read(due)?, &people, room(tokens)))
@@ -78,10 +83,22 @@ impl LedgerKeeper {
         write(&self.0.wear(read(whose)?, &outfit).map_err(failed)?)
     }
 
-    pub fn tell(&self, reader: &str, stage: &str, people: &str, tokens: usize) -> Answer {
+    pub fn tell(
+        &self,
+        reader: &str,
+        stage: &str,
+        people: &str,
+        left_out: &str,
+        tokens: usize,
+    ) -> Answer {
+        let left_out: Vec<Uuid> = read(left_out)?;
         let stage: Vec<Uuid> = read(stage)?;
         let people: Vec<LedgerPerson> = read(people)?;
-        write(&self.0.tell(read(reader)?, &stage, &people, room(tokens)))
+        write(
+            &self
+                .0
+                .tell(read(reader)?, &stage, &people, &left_out, room(tokens)),
+        )
     }
 }
 
