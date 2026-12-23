@@ -63,10 +63,11 @@ export class ThingPage extends Editing {
 
   /**
    * Closes the page for good. Something new in which nothing was written goes
-   * with it, or the collection would fill up with empty ones.
+   * with it, or the collection would fill up with empty ones. `goesOn` says that the
+   * user goes to another page of the same thing, for which it has to stay.
    */
-  async leave(): Promise<void> {
-    const empty = this.isUntouched();
+  async leave(goesOn = false): Promise<void> {
+    const empty = !goesOn && this.isUntouched();
     const isBook = this.collection === "lorebook";
     const saved = this.flush();
     this.close();

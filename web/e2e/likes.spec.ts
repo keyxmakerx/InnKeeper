@@ -98,6 +98,26 @@ test("an AI reads the wish once, after a yes, and its hints stay covered", async
   await expect(field(page, "Hint 1")).toHaveValue(HINTS[0]!);
 });
 
+test("somebody new stays between their two pages, and goes when nothing was written on either", async ({ page }) => {
+  await open(page);
+  await page.getByRole("link", { name: "New person" }).click();
+  await page.getByRole("link", { name: "Open the page" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Likes and limits" })).toBeVisible();
+  const people = page.getByRole("list", { name: "You play" });
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "You play", exact: true }).check();
+  await expect(button(page, "Somebody new")).toBeVisible();
+  await expect(people.getByRole("button", { name: "New person" })).toHaveCount(0);
+
+  await button(page, "Somebody new").click();
+  await page.getByRole("link", { name: "Open the page" }).click();
+  await button(page, "Add to “Never”").click();
+  await page.keyboard.type("Spiders, up close");
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "You play", exact: true }).check();
+  await expect(people.getByRole("button", { name: "New person" })).toBeVisible();
+});
+
 for (const [size, viewport] of Object.entries(sizes)) {
   test(`the page is accessible on a ${size}`, async ({ page }) => {
     await page.setViewportSize(viewport);

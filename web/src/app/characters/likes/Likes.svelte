@@ -49,7 +49,7 @@
   onDestroy(() => {
     gone = true;
     models.close();
-    page.close();
+    void page.leave(location.hash === address.change(id));
     pictures.close();
   });
 
