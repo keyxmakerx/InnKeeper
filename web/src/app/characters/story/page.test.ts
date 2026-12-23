@@ -687,6 +687,20 @@ test("no version of a persona holds a secret wish, and an empty one goes again",
   expect(await versions(data, id)).toEqual([]);
   expect(again.piece(persona.id)!.wishes).toHaveLength(1);
   again.close();
+
+  // One that was saved with them, by an older page. Undo saves what it said before.
+  const old = byScribe({ ...wished, name: "Robin then" }, { what: "persona", by: "person", did: null });
+  await write(data, id, old);
+  saved.length = 0;
+  const mended = await openPage(data, id);
+  mended.editPiece(persona.id, "a", { name: "Robin now" }, true);
+  await mended.flush();
+  mended.undo();
+  await mended.flush();
+  expect(mended.piece(persona.id)!.name).toBe("Robin then");
+  mended.close();
+  expect(saved.length).toBeGreaterThan(0);
+  expect(JSON.stringify(saved)).not.toContain("letter from the sea");
 });
 
 test("a version that does not open is left alone, and no AI is asked", async () => {
