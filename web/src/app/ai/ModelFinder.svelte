@@ -3,6 +3,7 @@
   import SearchField from "../../ui/SearchField.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { aboutModel } from "./about";
   import type { ModelInfo } from "./own";
 
   type Props = {
@@ -29,7 +30,7 @@
 
   const has = (id: string) => picked.some((model) => model.id === id);
 
-  function toggle(model: ModelInfo) {
+  function toggle({ tools, reads_scans, ...model }: ModelInfo) {
     onchange(has(model.id) ? picked.filter(({ id }) => id !== model.id) : [...picked, model]);
   }
 
@@ -41,17 +42,6 @@
     }
     typed = "";
   }
-
-  const about = ({ id, name, purpose, context_tokens }: ModelInfo) =>
-    [
-      id !== name && id,
-      purpose === "decisions" && "only directs scenes",
-      purpose === "pictures" && "makes pictures",
-      purpose === "speech" && "reads aloud",
-      context_tokens && `reads ${context_tokens.toLocaleString()} tokens`,
-    ]
-      .filter(Boolean)
-      .join(", ");
 </script>
 
 {#if found.length > 0}
@@ -63,7 +53,7 @@
           <Switch
             look="box"
             label={model.name}
-            hint={about(model) || undefined}
+            hint={aboutModel(model) || undefined}
             checked={has(model.id)}
             onchange={() => toggle(model)}
           />

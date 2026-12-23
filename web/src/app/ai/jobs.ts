@@ -5,6 +5,9 @@ import { NAME } from "../assistant/name";
 /** What the AI that works beside the story is called, everywhere. */
 export const SCRIBE = "Scribe";
 
+/** Beside a model that cannot use tools, where the assistant's is picked. */
+export const NO_TOOLS = `${NAME} can only talk and write drafts with this one. To find and open things it needs a model that can use tools.`;
+
 interface Job {
   job: AiJob;
   title: string;
@@ -29,7 +32,7 @@ export const JOBS: readonly Job[] = [
     job: "director",
     title: "Scene director",
     about:
-      "Picks who speaks next, in stories you begin from now on. One small request more after each reply, about 400 to 1,000 tokens.",
+      "Picks who speaks next, in stories that begin from now on. One small request more after each reply, about 400 to 1,000 tokens.",
     purposes: ["decisions", "chat"],
     without: "None",
   },
@@ -43,14 +46,14 @@ export const JOBS: readonly Job[] = [
   {
     job: "keeper",
     title: NAME,
-    about: "The assistant behind the lamp. It costs something only when you ask it.",
+    about: "The assistant behind the lamp. It costs something only when it is asked.",
     purposes: ["chat"],
     without: "The same as the story",
   },
   {
     job: "pictures",
     title: "Makes pictures",
-    about: "Only when you ask for one. Many services charge for each picture.",
+    about: "Only when somebody asks for one. Many services charge for each picture.",
     purposes: ["pictures"],
     without: "The first one there is",
   },

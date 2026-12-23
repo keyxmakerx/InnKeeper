@@ -4,7 +4,7 @@
   import IconButton from "../../ui/IconButton.svelte";
   import ModelTag from "../../ui/ModelTag.svelte";
   import Select from "../../ui/Select.svelte";
-  import type { Models } from "../ai/mine.svelte";
+  import { labelOf, type Models } from "../ai/mine.svelte";
   import { NAME } from "./name";
   import type { Talk } from "./talk.svelte";
 
@@ -62,7 +62,7 @@
       hint="The one you picked for {NAME} is not there. Nothing goes to another by itself."
       options={[
         { value: "", label: "Pick another", disabled: true },
-        ...models.choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` })),
+        ...models.choices.map((one) => ({ value: keyOf(one), label: labelOf(one) })),
       ]}
       bind:value={() => "", pick}
     />
@@ -87,7 +87,7 @@
     {#if choosing && !talk.busy}
       <Select
         label="Which AI answers here"
-        options={models.choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` }))}
+        options={models.choices.map((one) => ({ value: keyOf(one), label: labelOf(one) }))}
         bind:value={() => keyOf(talk.choice!), pick}
       />
     {/if}

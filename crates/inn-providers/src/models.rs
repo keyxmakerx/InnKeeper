@@ -16,6 +16,11 @@ pub struct ModelInfo {
     pub purpose: ModelPurpose,
     /// How much it can read at once, if the service says.
     pub context_tokens: Option<u32>,
+    /// Whether it can call tools, if the service says.
+    pub tools: Option<bool>,
+    /// It is made to copy the text out of pictures, and writes no stories. As far
+    /// as its name shows.
+    pub reads_scans: bool,
 }
 
 /// Asks which models a service has. It also shows whether the key works, at no
@@ -79,6 +84,8 @@ pub fn parse_models(service: &Service, body: &[u8]) -> Option<Vec<ModelInfo>> {
             name: name.into(),
             purpose: ModelPurpose::Pictures,
             context_tokens: None,
+            tools: None,
+            reads_scans: false,
         }]
     };
     if kind == ProviderKind::Automatic1111 {
@@ -118,6 +125,8 @@ pub fn parse_models(service: &Service, body: &[u8]) -> Option<Vec<ModelInfo>> {
                     name: model[name].as_str().unwrap_or(id).to_owned(),
                     purpose,
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
+                    tools: tools(model),
+                    reads_scans: reads_scans(id),
                 })
             })
             .collect(),
@@ -137,6 +146,28 @@ fn purpose(id: &str, model: &Value) -> ModelPurpose {
         None if id.contains("tts") || id.contains("kokoro") => ModelPurpose::Speech,
         _ => ModelPurpose::Chat,
     }
+}
+
+/// OpenRouter and RedPill list what a request may contain, and NanoGPT and
+/// Featherless what a model can do. The rest do not say.
+fn tools(model: &Value) -> Option<bool> {
+    if let Some(parameters) = model["supported_parameters"].as_array() {
+        return Some(parameters.iter().any(|parameter| parameter == "tools"));
+    }
+    model["capabilities"]["tool_calling"]
+        .as_bool()
+        .or_else(|| model["features"]["tool_use"].as_bool())
+}
+
+/// No list says it, so this goes by names such as `glm-ocr` and `ovisocr3`, and
+/// not by a word that only has these letters in it.
+fn reads_scans(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    id.split(|letter: char| !letter.is_ascii_alphanumeric())
+        .any(|part| {
+            part.trim_end_matches(|letter: char| letter.is_ascii_digit())
+                .ends_with("ocr")
+        })
 }
 
 /// Gemini lists embedding models beside the others, and OpenRouter those that
@@ -167,6 +198,8 @@ mod tests {
             name: name.into(),
             purpose: ModelPurpose::Chat,
             context_tokens,
+            tools: None,
+            reads_scans: false,
         }
     }
 
@@ -241,6 +274,38 @@ mod tests {
         let list = br#"[{"title":"a","filename":"/home/wren/a.safetensors"}]"#;
         let models = parse_models(ProviderKind::Automatic1111, list).unwrap();
         assert_eq!((models.len(), models[0].id.as_str()), (1, "loaded"));
+    }
+
+    #[test]
+    fn what_can_use_tools_is_known_where_the_service_says_so() {
+        let list = br#"{"data":[
+            {"id":"a","supported_parameters":["temperature","tools"]},
+            {"id":"b","supported_parameters":["temperature"]},
+            {"id":"c","capabilities":{"vision":false,"tool_calling":true}},
+            {"id":"d","capabilities":{"tool_calling":false}},
+            {"id":"e","features":{"tool_use":true}},
+            {"id":"f","features":{}},
+            {"id":"g"}]}"#;
+        let models = parse_models(ProviderKind::OpenaiCompatible, list).unwrap();
+        let tools: Vec<_> = models.iter().map(|model| model.tools).collect();
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(tools, [yes, no, yes, no, yes, None, None]);
+    }
+
+    #[test]
+    fn a_model_that_only_copies_text_is_known_by_its_name() {
+        for id in [
+            "xiaomi/xiaomi-ocr-0",
+            "z-ai/glm-ocr",
+            "paddlepaddle/paddleocr-vl-1.6",
+            "ath-maas/ovisocr3",
+            "allenai/olmOCR-2-7b",
+        ] {
+            assert!(reads_scans(id), "{id}");
+        }
+        for id in ["a/socrates-70b", "a/mediocre-7b", "qwen/qwen3-vl-30b"] {
+            assert!(!reads_scans(id), "{id}");
+        }
     }
 
     #[test]

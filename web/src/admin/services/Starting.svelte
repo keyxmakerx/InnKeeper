@@ -1,6 +1,6 @@
 <script lang="ts">
   import JobLine from "../../app/ai/JobLine.svelte";
-  import { JOBS } from "../../app/ai/jobs";
+  import { JOBS, NO_TOOLS } from "../../app/ai/jobs";
   import type { AiJob } from "../../protocol/AiJob";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import Notice from "../../ui/Notice.svelte";
@@ -18,10 +18,35 @@
         name: `${settings.name}, ${service.settings.name}`,
         purpose: settings.purpose,
         enabled: settings.enabled,
+        tools: settings.tools,
         starts_as,
       })),
     ),
   );
+  type Model = (typeof models)[number];
+
+  /** Whoever picks none gets the first by name, as the server sorts them. */
+  function firstOf(suited: readonly Model[]): Model | undefined {
+    const on = suited.filter(({ enabled }) => enabled);
+    return on.sort((a, b) => (a.name < b.name ? -1 : 1))[0];
+  }
+  const startOf = (job: AiJob) => models.find(({ starts_as, enabled }) => enabled && starts_as.includes(job));
+  const writers = $derived(models.filter(({ purpose }) => purpose === "chat"));
+
+  function noteOf(job: AiJob, suited: readonly Model[], now: Model | undefined): string | undefined {
+    if (suited.length === 0) return "None here does this yet.";
+    if (now && !now.enabled) return "It is switched off, so nobody begins with it.";
+    if (!now && (job === "story" || job === "pictures")) {
+      const first = firstOf(suited);
+      return first && `Until you set one, people begin with the first by name: ${first.name}.`;
+    }
+    if (job !== "keeper") return undefined;
+    const keeper = now ?? startOf("story") ?? firstOf(writers);
+    if (!keeper || keeper.tools) return undefined;
+    const whose = now ? "" : `It uses the one that writes the story, ${keeper.name}. `;
+    return `${whose}${NO_TOOLS} If it can, tick that under “Change” beside the model.`;
+  }
+
   const saving = new Sending({ not_found: "This model is gone. Reload the page." });
 
   const pick = (job: AiJob, model: string) =>
@@ -46,11 +71,7 @@
       <JobLine
         {title}
         {about}
-        note={now && !now.enabled
-          ? "It is switched off, so nobody begins with it."
-          : suited.length === 0
-            ? "None here does this yet."
-            : undefined}
+        note={noteOf(job, suited, now)}
         options={suited.length === 0
           ? []
           : [
