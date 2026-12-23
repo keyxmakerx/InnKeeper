@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { AdminInfo } from "../../protocol/AdminInfo";
+  import AccountName from "../../ui/AccountName.svelte";
   import Button from "../../ui/Button.svelte";
   import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
@@ -88,9 +89,11 @@
 <Panel title="Your password" icon="lock">
   <form onsubmit={(event) => change.run(event, changePassword)}>
     {#if change.problem}<Notice look="problem">{change.problem}</Notice>{/if}
+    {#if desk.place.at === "desk"}<AccountName email={desk.place.account.email} />{/if}
     <TextField
       label="New password"
       type="password"
+      name="new-password"
       autocomplete="new-password"
       hint="At least 14 characters. Four or five unrelated words work well. Your passkeys above keep working, so remove any that is not yours."
       minlength={14}

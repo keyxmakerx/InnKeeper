@@ -36,10 +36,11 @@
   {/if}
   <form onsubmit={(event) => sending.run(event, signIn)}>
     {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
-    <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
+    <TextField label="Email" type="email" name="email" autocomplete="username" required bind:value={email} />
     <TextField
       label="Password"
       type="password"
+      name="password"
       autocomplete="current-password"
       required
       bind:value={password}
@@ -65,6 +66,9 @@
       </div>
     </section>
   {/if}
+  <p class="quiet">
+    This is not the account you play with. If your password manager offers both, pick the admin's.
+  </p>
   <details>
     <summary>Lost your password or your phone?</summary>
     <p>
@@ -82,6 +86,9 @@
     padding-top: 20px;
     border-top: 1px solid var(--line);
     border-image: var(--rule) 1;
+  }
+  .quiet {
+    color: var(--mut);
   }
   summary {
     cursor: pointer;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "../../../ui/Button.svelte";
+  import AccountName from "../../../ui/AccountName.svelte";
   import TextField from "../../../ui/TextField.svelte";
   import type { Account } from "../api";
   import CodeField from "../CodeField.svelte";
@@ -16,14 +17,13 @@
   let { account, who, passkey }: Props = $props();
 </script>
 
+<!-- Also beside a passkey, for the forms that ask for a new password as well. -->
+<AccountName email={account.email} />
 {#if who.by === "password"}
-  <!-- The address is there so that a password manager offers the right password. -->
-  <div hidden>
-    <input type="email" autocomplete="username" readonly tabindex="-1" value={account.email} />
-  </div>
   <TextField
     label="Your password now"
     type="password"
+    name="password"
     autocomplete="current-password"
     required
     bind:value={who.password}

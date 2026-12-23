@@ -18,7 +18,7 @@
   import type { Into } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
-  import { type Difference, differences, type Part, partsOf, piecesOf } from "./lines";
+  import { type Difference, differences, type Part, partsOf, piecesOf, secretsIn } from "./lines";
   import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
   import ReportDialog from "./ReportDialog.svelte";
@@ -90,9 +90,7 @@
   const loreOf = (book: Part) =>
     parts.filter((one) => one.group === "lore" && one.book === book.book && (spoiled || !one.secret));
   const pieces = $derived(new Map(item ? piecesOf(item.story).map((one) => [`piece ${one.number}`, one]) : []));
-  const secrets = $derived(
-    parts.reduce((sum, part) => sum + (part.secret ? 1 : part.lines.filter((one) => one.secret).length), 0),
-  );
+  const secrets = $derived(secretsIn(parts));
   const picture = (number: number) => library.picture(item?.pictures[number]);
   const want = (number: number) => library.want(item?.pictures[number]);
   $effect(() => {
@@ -328,9 +326,11 @@
             <div class="spoiler">
               <p>
                 <b>Kept from whoever plays.</b>
-                {secrets === 1 ? "One part" : `${secrets} parts`} that would spoil it for you{spoiled
-                  ? " now show in their places"
-                  : ""}.
+                {secrets === 1 ? "One part" : `${secrets} parts`} that would spoil it for you{!spoiled
+                  ? ""
+                  : secrets === 1
+                    ? " now shows in its place"
+                    : " now show in their places"}.
               </p>
               <Button small icon={spoiled ? "hide" : "show"} onclick={() => (spoiled = !spoiled)}>
                 {spoiled ? "Hide them" : "Show anyway"}

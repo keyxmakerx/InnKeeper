@@ -45,6 +45,30 @@ pub struct MapOffer {
     pub maps: Vec<OfferedMap>,
     pub places: Vec<OfferedPlace>,
     pub ways: Vec<OfferedWay>,
+    pub names: Vec<OfferedName>,
+}
+
+/// A name that is no place's. It goes along only if it is picked.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct OfferedName {
+    pub map: Uuid,
+    /// The ground, the floor or the map itself. Floors of two maps can have one id.
+    pub id: Uuid,
+    pub name: String,
+    pub on: NamedPart,
+    /// It goes only with this place.
+    pub belongs: Option<MapPlace>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum NamedPart {
+    Ground,
+    Floor,
+    /// One that lies in a place. The outermost goes by the item's name.
+    Map,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
@@ -104,6 +128,9 @@ pub struct MapPick {
     /// Those of the places whose text goes along. The others go by name.
     pub texts: Vec<MapPlace>,
     pub ways: Vec<[MapPlace; 2]>,
+    /// Each a map and what on it keeps its name, see [`OfferedName`]. The rest goes
+    /// along without one.
+    pub names: Vec<[Uuid; 2]>,
     /// Floors whose picture goes along, only into another story of the user's own.
     pub pictures: Vec<Uuid>,
 }
@@ -114,6 +141,7 @@ private_debug!(
     OfferedMap,
     OfferedPlace,
     OfferedWay,
+    OfferedName,
     MapPick
 );
 
@@ -286,9 +314,27 @@ pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
         maps: Vec::new(),
         places: Vec::new(),
         ways: Vec::new(),
+        names: Vec::new(),
     };
     for ground in grounds {
         let stored = whole.stored(ground.map);
+        let itself =
+            (ground.map != map).then_some((ground.map, &stored.name, NamedPart::Map, None));
+        let floors = stored.floors.iter();
+        let floors = floors.map(|one| (one.id, &one.name, NamedPart::Floor, None));
+        let shapes = stored.shapes.iter();
+        let shapes = shapes.map(|one| (one.id, &one.name, NamedPart::Ground, one.belongs.clone()));
+        let names = itself.into_iter().chain(floors).chain(shapes);
+        let names = names.filter(|(_, name, ..)| !name.expose().is_empty());
+        offer
+            .names
+            .extend(names.map(|(id, name, on, belongs)| OfferedName {
+                map: ground.map,
+                id,
+                name: name.expose().clone(),
+                on,
+                belongs,
+            }));
         offer.maps.push(OfferedMap {
             map: ground.map,
             name: ground.name.clone(),
@@ -366,6 +412,7 @@ pub fn publish_maps(
         places: picked,
         texts,
         ways,
+        names,
         pictures,
     } = pick;
     let atlas = whole.draw();
@@ -438,7 +485,8 @@ pub fn publish_maps(
     let name = whole.stored(*first).name;
     let book = Book {
         id: Uuid::nil(),
-        name: name.clone(),
+        // As the item is called in the end, and so is its first map.
+        name: Private::default(),
         summary: Private::default(),
         picture: None,
         tags: Vec::new(),
@@ -498,6 +546,16 @@ pub fn publish_maps(
         let theme_name = stored.theme.name.clone();
         let mut only = stored.only(true, |place| places.contains(&place));
         only.theme.name = theme_name;
+        let unnamed = |id: Uuid| !names.contains(&[ground.map, id]);
+        if outermost || unnamed(ground.map) {
+            only.name = Private::default();
+        }
+        for floor in only.floors.iter_mut().filter(|one| unnamed(one.id)) {
+            floor.name = Private::default();
+        }
+        for shape in only.shapes.iter_mut().filter(|one| unnamed(one.id)) {
+            shape.name = Private::default();
+        }
         only.ways = ground
             .ways
             .iter()
@@ -1353,13 +1411,18 @@ mod tests {
                 places: places.map(|one| one.place.clone()).collect(),
                 texts: Vec::new(),
                 ways: ways.map(|way| way.between.clone()).collect(),
+                names: Vec::new(),
                 pictures: Vec::new(),
             }
         }
 
         fn publish(&self, pick: &MapPick) -> PublishedMaps {
             let mut numbers = Numbers::default();
-            let made = publish_maps(self.whole(), pick, &[], &mut numbers).unwrap();
+            let mut made = publish_maps(self.whole(), pick, &[], &mut numbers).unwrap();
+            // The page gives them the item's.
+            for book in &mut made.story.books {
+                book.name = "Coast".to_owned().into();
+            }
             made.story.check(true, made.pictures.len()).unwrap();
             made
         }
@@ -1474,6 +1537,53 @@ mod tests {
             suggested: &[],
         };
         assert!(take(&made.story, into).1.is_ok());
+    }
+
+    #[test]
+    fn names_on_the_ground_stay_unless_they_are_picked() {
+        let mut told = told();
+        told.maps[0].name = "HUSHED coast".to_owned().into();
+        told.maps[0].floors[0].name = "HUSHED beach".to_owned().into();
+        told.maps[0].shapes[0].name = "HUSHED river".to_owned().into();
+        let offer = offer(told.whole(), first_map(STORY));
+        let offered: Vec<_> = offer
+            .names
+            .iter()
+            .map(|one| (&one.name[..], one.on))
+            .collect();
+        let first = |on, name| offered.contains(&(name, on));
+        assert!(first(NamedPart::Floor, "HUSHED beach"));
+        assert!(first(NamedPart::Ground, "HUSHED river"));
+        // It belongs to a place, and goes only with that.
+        let hill = offer.names.iter().find(|one| one.name == "HUSHED hill");
+        assert_eq!(hill.unwrap().belongs, Some(place(3)));
+        assert!(first(NamedPart::Map, "HUSHED rooms"));
+        // The item has a name of its own.
+        assert!(!offered.iter().any(|(name, _)| *name == "HUSHED coast"));
+
+        let mut pick = told.usual();
+        pick.inner = vec![id(20)];
+        pick.places.push(MapPlace::loose("hushed attic"));
+        let text = |pick: &MapPick| {
+            let made = told.publish(pick);
+            let maps = &body(&made.story).maps;
+            assert_eq!((maps.len(), maps[0].shapes.len()), (2, 1));
+            serde_json::to_string(maps).unwrap()
+        };
+        assert!(!text(&pick).contains("HUSHED"));
+        pick.names = vec![[first_map(STORY), id(50)]];
+        let one = text(&pick);
+        assert!(one.contains("HUSHED river") && !one.contains("HUSHED beach"));
+        // The same id on another map is something else.
+        pick.names = vec![[id(20), id(50)]];
+        assert!(!text(&pick).contains("HUSHED"));
+        let all = offer.names.iter().map(|one| [one.map, one.id]);
+        pick.names = all.collect();
+        let all = text(&pick);
+        for name in ["beach", "river", "rooms"] {
+            assert!(all.contains(&format!("HUSHED {name}")), "{name}");
+        }
+        assert!(!all.contains("HUSHED hill") && !all.contains("HUSHED coast"));
     }
 
     #[test]
@@ -1610,6 +1720,7 @@ mod tests {
             places: offered.places.iter().map(|one| one.place.clone()).collect(),
             texts: vec![place(4)],
             ways: offered.ways.iter().map(|way| way.between.clone()).collect(),
+            names: offered.names.iter().map(|one| [one.map, one.id]).collect(),
             pictures: Vec::new(),
         };
         let made = told.publish(&pick);

@@ -1,44 +1,144 @@
+import type { Screen } from "../shell/address";
 import { NAME } from "./name";
 
 /**
  * What the assistant knows about the app. Ours, short and fixed. It goes to an
  * AI service, so it holds nothing about the person. Change it with the app.
+ *
+ * With each request go only the names of the topics. A text is sent once the
+ * AI asks for it, so keep each to what one question needs.
  */
 export const TOPICS = {
+  begin:
+    "A story needs an AI first: “AI services” is the page for that, unless whoever runs this server offers one. Then there are four ways, all on the start page or in the collection: one of the stories that come with the app, a new story of one's own, “Begin a story” in what is open in the collection, or a chat brought in from SillyTavern. Before the first message the person picks whom they play and how it begins.",
   stories:
-    "Stories are on the start page. A story has a cast, a situation, lore, rules, events and openings, all on one page. Changes on that page save by themselves, and Undo takes them back. Play opens the story to play it.",
+    "Stories are on the start page. There the person can rename one, put it in a folder, pin it, put it in the archive, save it as text or delete it. The page of a story has its people, situation, world, rules, events, narrator and how it begins. “Turns and settings” while playing leads there with “Change the story and its people”. Changes on that page save by themselves, and Undo takes them back.",
   playing:
-    "Write in the box at the bottom. The characters on stage answer in turn. Tapping a portrait makes that character speak next. “Let them talk” lets the characters talk among themselves until the scene comes to rest. OOC beside the box says something outside the story. The button “You play” changes whom the person plays, and there can be several in one story. “What will be sent”, under “Turns and settings”, shows what goes to the AI next. Under a message are ways to hide it from the AI, delete it, go back to it or have a picture made of it.",
+    "Write in the box at the bottom. The characters on stage answer in turn, and tapping a portrait makes that one speak next. “Suggest” in the box writes something for the person's own turn, and “Write it out” makes full sentences of what stands there. Nothing is sent before they send it. OOC beside the box says something outside the story. “Nudge the next reply” gives a hint for one reply. “You play” changes whom they play, and there can be several in one story. Under a message are ways to write it again, hide it from the AI, delete it, go back to it, or make a picture of it. Another try keeps the first, and arrows lead between them. “Finish this reply” goes on where one broke off.",
+  turns:
+    "“Turns and settings” in a story has who answers and in which order, how many replies follow a message, the pause before each, and “Let them talk”, with which the characters talk among themselves until the scene comes to rest or a limit is reached. An optional scene director, a small and quick AI, picks who speaks next. It costs one small request more after each reply. Switches there: a Ledger, lore that fits, time and place, whether the group may split up. “What will be sent” there shows what goes to the AI next.",
   characters:
-    "To let characters talk among themselves, press “Let them talk” while playing. A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it. A character is changed on the page of a story, or on a page of its own: open it in the collection and press “Change”.",
+    "A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A character can have an AI model, lorebooks, openings and example lines of their own. The person plays a persona, which is made the same way. Characters are changed in the collection with “Change”, or on the page of a story, where a change counts only there.",
+  changes_in_a_story:
+    "Each story keeps its own version of its people and lore. What is changed on the page of a story counts only there, and the original in the collection stays. “Also change the original” there makes the change for all, and “Back to the original” drops it. A change to an original shows in every story without a version of its own. An AI called the Scribe can also notice that lore changed in a story. Mostly it only suggests, “What the Scribe changed” lists it all, and each can be taken back.",
   lore:
-    "Lore is places, groups, things, rules, plots and events, kept in lorebooks. A piece is used always, when one of its trigger words comes up, or when another piece that links to it is used. Importance decides what is left out first when there is not enough room.",
+    "Lore is places, groups, things, rules, plots and events, kept in lorebooks. A piece is used always, when one of its trigger words comes up, or when another piece that links to it is used. “Bring in lore that fits”, under “Turns and settings”, also finds it by its meaning, without an extra request. Importance decides what is left out first when there is not enough room. “Your kinds” in the collection makes new kinds of lore, such as spells.",
   events:
-    "An event starts by hand, after some messages, on trigger words, by chance or after another event. While it runs, the narrator is told its text. If there is no narrator, a section that only the narrator may read goes to nobody.",
+    "An event starts by hand, after some messages, on trigger words, by chance or after another event. While it runs, the narrator is told its text. If there is no narrator, a section that only the narrator may read goes to nobody. Events are written on the page of a story, and started by hand under “Turns and settings”.",
   ledger:
-    "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines, and add their own, also one that counts a number such as health. “Outfits” keeps what somebody wears under a name, to put on again later.",
+    "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself, with one more AI request every few messages, and can be switched on or off under “Turns and settings”. The person can correct, lock and remove lines, and add their own, also one that counts a number such as health. “Outfits” keeps what somebody wears under a name, to put on again later. A small AI may keep it badly.",
   memory:
-    "While a story is played, an AI writes down by itself what matters later. “What is remembered” on the page where it is played shows that, and who knows it: a character is told only what happened while they were there. This is not a promise, and a small AI may miss that something is secret. The person can write, change, pin and delete memories, or switch it off.",
+    "While a story is played, an AI writes down by itself what matters later. “What is remembered” while playing shows that, and who knows it: a character is told only what happened while they were there. This is not a promise, and a small AI may miss that something is secret. The person can write, change, pin and delete memories, switch it off, and choose how many messages are read at once. “Also find old messages by their meaning” works for stories in English and downloads 20 MB once. Nothing of the story leaves the device for it.",
+  search:
+    "“Search in all stories” on the start page and “Search this story” under “Turns and settings” look for words in the messages. It happens in the browser, so the words go nowhere, and with many long stories it takes a while. Where the story went another way, a tap on what was found goes there. The collection and each lorebook have a search of their own. This assistant can look for words in one story too.",
   map:
-    "The map of a story draws itself from the places that the persona knows. “Map” on the page of a story opens it, and the pencil there changes it: move, add and join places, make rooms and floors, paint, and choose the look. While it is being changed, the person can write under “Say what to change” what they want, such as a river or a second floor. The AI is then told the names of the places that the persona knows, never of hidden ones or of the person's own marks. The change shows on the map as a draft, and nothing is saved before the person presses “Keep”.",
-  collection:
-    "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it outside of any story. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
-  sharing:
-    "“Share privately” gives a copy of a character, a lorebook or a story to one person with an account on this server. The person sees everything that goes along first, and sends the link themselves. The link works once and ends after 7 days. If whoever gets it reports it, whoever runs the server can read that one copy.",
+    "The map of a story draws itself from the places that the persona knows. “Map” under “Turns and settings” opens it. Its settings choose “Drawn”, “3D” or “Picture”, a picture under the places that is one of the person's own or painted by an AI. Characters walk on it by what the Ledger says, and a tap on somebody can give them a usual place. “Show hidden places” and “Show everyone” give away what the persona does not know. “Change the map” moves, adds and joins places, makes rooms, floors and larger maps, paints with brushes, and puts things on it, also ones the person made. While it is being changed, the person can write under “Say what to change” what they want, such as a river. The AI is then told the names of the places that the persona knows, never of hidden ones or of the person's own marks. The change shows as a draft, and only “Keep” saves it.",
+  together:
+    "“Play it with others” under “Turns and settings” invites up to five people, each with a link that works once and ends after 7 days. Whoever opens it asks to join, compares a short code with the host, and picks whom they play. The host's AI answers for all, so the characters wait while the host is away, and everybody agrees first to each AI service that reads the story. The others get the story, the Ledger and the map as their own persona knows them. The characters' secrets, the narrator's plans, all memories and the host's notes stay with the host. What happens without one's persona is covered, for the suspense, and a tap opens it. Whoever leaves can keep a copy of what they could read. This assistant cannot look into stories that somebody else hosts.",
+  splitting_up:
+    "With “The group may split up” under “Turns and settings”, some can stay behind when others go to another place, and meet again later. It works alone and with others, in a story that has a map. Each character hears only what happens where they are. The AI then plays one place after the other, which costs more and takes longer. What happens where the persona is not is covered, and a tap opens it. “Always show what happens elsewhere” opens all of it.",
+  likes_and_limits:
+    "Each persona has a page “Likes and limits”: open the persona in the collection, press “Change”, then “Open the page”. Limits are what the person does not want. Every AI that writes is told them in each request, which is a strong instruction and no guarantee. Secret wishes are what they hope for. No AI that writes the story is told a wish: now and then it gets a small hint, and never why. An AI writes the hints only after a yes, or the person does. In a story with others wishes have no effect, and one's limits do not travel into a story that somebody else hosts, so tell the host. This assistant is told neither wishes nor limits, so it cannot say what stands there.",
+  reading_aloud:
+    "“Voices” under “Turns and settings” chooses who reads aloud: a voice of the device, a service, or the voices that whoever runs the server switched on. Each character and the narrator can have a voice, a second one mixed in, and a pace, and each can be tried. “Read new replies aloud” does it by itself. A service gets the text that it reads, and some charge for its length. The voices do not act out feelings, and each reads well only in its own language.",
   pictures:
-    "Every character, piece of lore and story can have a picture. The person takes one of their own, or has an AI paint one, if they have a service that makes pictures. This assistant makes no pictures.",
+    "Every character, piece of lore and story can have a picture. The person takes one of their own, or has an AI paint one, if they have a service that makes pictures. “Picture of this moment” under a message paints the scene. Many services charge for each picture. This assistant makes no pictures.",
+  collection:
+    "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it for every story that has no version of its own. A scene is a beginning that several stories can start from. What is open there can also be saved as a file, shared privately or deleted.",
+  bringing_in:
+    "“Bring in files” in the collection takes character cards (PNG or JSON) and lorebooks from SillyTavern and other programs. “Bring in a chat from SillyTavern” on the start page makes a story of a saved chat. The file does not say who was there, so everybody in it counts as having heard all of it, and memory begins after it, unless the person has it read. The other way round, characters and lorebooks are saved as files from the collection, and a story with “Save as text” in its menu on the start page. Such files are not locked.",
+  sharing:
+    "“Share privately” gives a copy of a character, a lorebook or a story to one person with an account on this server. The person sees everything that goes along first, and sends the link themselves. The link works once and ends after 7 days. If whoever gets it reports it, whoever runs the server can read that one copy. To play one story at the same time, use “Play it with others” instead.",
   library:
-    "The library holds characters, lorebooks and scenes that people on this server published for each other. “Make it mine” puts a copy into the person's collection. Everyone starts with SFW, and turns on NSFW and Edge or hides single themes in the library itself. What is hidden there is not found here either. When this assistant searches the library, the chosen AI is told the names and lines it finds. To publish something of their own, the person presses “Publish something” in the library, picks a pen name and sees everything that will be readable first. Other people see the pen name, and whoever runs the server can see the account behind it. Published things can be read by the server, unlike private ones, and copies that were taken stay after it is withdrawn.",
+    "The library holds characters, lorebooks, scenes and maps that people on this server published for each other. “Make it mine” puts a copy into the person's collection, and a map goes into one of their stories. Everyone starts with SFW, and turns on NSFW and Edge or hides single themes in the library itself. What is hidden there is not found here either. When this assistant searches the library, the chosen AI is told the names and lines it finds. To publish, the person presses “Publish something” there, picks a pen name and sees everything that will be readable first. A map is put there from the settings of the map. Other people see the pen name, and whoever runs the server can see the account behind it. Published things can be read by the server, unlike private ones, and copies that were taken stay after it is withdrawn.",
   ai_services:
-    "AI services are set up on the page “AI services”: an online service with a key, or a program on the person's own computer such as Ollama. Whoever runs this InnKeeper may offer models too. The default model is chosen there. If there are several models, this assistant can have one of its own: it is picked there, or by pressing the model's name under the box in this window, and it is remembered. Without one it uses the default model. A story asks once before a new service may read it.",
+    "AI services are set up on the page “AI services”: an online service with a key, or a program on the person's own computer such as Ollama. “Add a service” lists the known ones, some with a monthly price such as RedPill, and Maple, which needs its own program on the same computer. Any other that speaks a common format works by its address. Whoever runs this InnKeeper may offer models too. A key stays in the person's browser, locked. “How it writes” beside a model sets things such as temperature and length. A story asks once before a new service may read it. If a service says that the credit is used up, only its own website can change that.",
+  which_ai_does_what:
+    "“Which AI does what” on the page “AI services” picks a model for each job: the one that writes the story, the scene director, the Scribe, which remembers and keeps the Ledger, this assistant, and the one that makes pictures. The scene director is not needed. The Scribe and this assistant use the story's model if nothing else is picked, and a small, cheap one is often enough for the Scribe. A story, or a character in it, can have another model on the page of the story. The model of this assistant can also be changed by pressing its name under the box here.",
+  cost:
+    "InnKeeper itself costs nothing. An AI service may charge for what it reads and writes. Each reply reads up to 16,000 tokens of the story unless another number is set, and long stories fill that. More replies after each message, a scene director, the Ledger, memory and a group that split up mean more requests. To save, use a cheap model for the Scribe, fewer replies after a message, or a smaller number for how much is read. The page “AI services” counts how much was used, and shows money or a limit where the service tells it. Nobody else sees that count.",
   privacy:
-    "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. Only the password, a passkey or the recovery code opens the stories. Whoever loses all of them cannot open them again, and nobody can help.",
+    "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. The server sees some things around the stories, such as how many there are and who plays with whom. Whoever runs it could change the program, so it takes some trust. Only the password, a passkey or the recovery code opens the stories. Whoever loses all of them cannot open them again, and nobody can help.",
   security:
     "“Security” is a page of the settings. It has the password, passkeys, a new recovery code, codes from a phone, where the person is signed in, and “Delete my account”. A password can be reset by email if the address was confirmed, unless the person switches that off there. That brings back the account, but the stories stay locked until the old password, a passkey or the recovery code opens them. “Save everything to a file” makes a locked copy of all that the person has, and brings one back. A copy opens with the password or recovery code of the day it was made, also after they were changed.",
-  assistant: `${NAME} finds the person's things and what others published, explains the app and writes drafts of characters, scenes and lore, or of changes to them. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
+  two_devices:
+    "Everything is on each device where the person signs in. If the same thing was changed on two devices at once, a notice leads to “Changed in two places”, where they see both and choose. Without a connection, changes stay on the device and are sent later. If the space on the server is full, whoever runs it can give more, or the person deletes something.",
+  what_to_expect:
+    "How good a story gets depends on the model. With the smallest ones that run at home, characters begin to sound alike after about 40 messages: an event, a nudge or a message of one's own helps, or a larger model. Secrets can slip through, limits are no guarantee, and memory, lore and the Ledger can miss something. Nothing happens while the app is closed. It was tried in Chromium on a computer, and not yet on a real phone, in Safari or in Firefox. No text is blocked or scanned by InnKeeper, but an AI service has rules of its own.",
+  running_a_server:
+    "For whoever runs the server: it is one Docker project, which a program such as Arcane or Portainer starts from a compose file, behind a proxy with https. The first start shows a setup code in its log, and the rest happens in the browser. Users, invites, offered AI models, email and backups are on the admin's pages at /admin. An admin account cannot play, so they invite themselves for an ordinary one. An update is a redeploy with the latest images. The scene director, voices and Maple are optional helpers in the same file. The full guide is docs/install.md in InnKeeper's public repository. This assistant sees nothing of the admin's pages or of other accounts.",
+  assistant: `${NAME} finds the person's things and what others published, opens pages, explains the app and writes drafts of characters, scenes and lore, or of changes to them. On the page of a story it can also read what is remembered there and the Ledger, and a change to somebody in it counts for that story only. On a map that is being changed it drafts changes of the map. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, share, invite, delete, spend money, or change passwords, keys or AI services, but it can open the page for it. The conversation is not saved: it is gone when the page closes or locks.`,
 } as const;
 
 export type Topic = keyof typeof TOPICS;
 
 export const isTopic = (value: unknown): value is Topic =>
   typeof value === "string" && Object.hasOwn(TOPICS, value);
+
+/** What each page is about. A new page does not build without a topic. */
+export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
+  start: "stories",
+  begin: "begin",
+  bring: "bringing_in",
+  play: "playing",
+  write: "stories",
+  map: "map",
+  together: "together",
+  joined: "together",
+  seat: "together",
+  changed: "two_devices",
+  collection: "collection",
+  change: "characters",
+  likes: "likes_and_limits",
+  share: "sharing",
+  library: "library",
+  services: "ai_services",
+  settings: "security",
+  security: "security",
+  missing: "stories",
+};
+
+/** How words begin that lead to a topic, for models that cannot ask for one. */
+const WORDS: Readonly<Record<Topic, readonly string[]>> = {
+  begin: ["begin", "start", "first", "new here"],
+  stories: ["story", "stories", "folder", "archive", "rename", "pin"],
+  playing: ["play", "reply", "replies", "suggest", "ooc", "undo", "message"],
+  turns: ["turn", "order", "director", "let them talk", "pause", "narrator", "sent"],
+  characters: ["character", "persona", "section", "secret", "who reads"],
+  changes_in_a_story: ["original", "version", "every story", "scribe", "only in this story"],
+  lore: ["lore", "trigger", "world info", "importan"],
+  events: ["event"],
+  ledger: ["ledger", "wear", "cloth", "outfit", "health"],
+  memory: ["memor", "remember", "forget", "forgot"],
+  search: ["search", "find", "look for"],
+  map: ["map", "3d", "place", "floor", "room"],
+  together: ["friend", "together", "invite", "others", "multiplayer", "host", "join"],
+  splitting_up: ["split", "elsewhere", "covered", "behind"],
+  likes_and_limits: ["like", "limit", "wish", "hint", "want"],
+  reading_aloud: ["voice", "aloud", "speak", "sound", "listen", "hear"],
+  pictures: ["picture", "image", "paint", "portrait"],
+  collection: ["collection", "lorebook", "scene", "delete"],
+  bringing_in: ["bring", "import", "export", "sillytavern", "card", "file", "save as"],
+  sharing: ["share", "send", "link"],
+  library: ["library", "publish", "nsfw", "sfw", "edge", "pen name"],
+  ai_services: ["service", "key", "ollama", "openrouter", "redpill", "maple", "temperature", "computer"],
+  which_ai_does_what: ["model", "which ai", "job", "keeper"],
+  cost: ["cost", "token", "money", "pay", "price", "cheap", "credit", "expensive"],
+  privacy: ["privacy", "private", "who can read", "see what i", "admin"],
+  security: ["password", "passkey", "recovery", "sign", "account", "backup", "2fa", "email"],
+  two_devices: ["device", "sync", "phone", "two places", "offline", "space"],
+  what_to_expect: ["alike", "same", "repeat", "bad", "safari", "firefox", "block", "bug"],
+  running_a_server: ["install", "docker", "arcane", "portainer", "server", "update", "admin"],
+  assistant: ["you do", "can you", "help"],
+};
+const MOST_TOPICS = 3;
+
+/** For a model without tools: what fits the question best, and what the open page is about. */
+export function topicsFor(question: string, page: Screen["name"]): Topic[] {
+  const text = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`;
+  const fit = (topic: Topic) => WORDS[topic].filter((word) => text.includes(` ${word}`)).length;
+  const found = (Object.keys(WORDS) as Topic[])
+    .filter((topic) => fit(topic) > 0)
+    .sort((one, two) => fit(two) - fit(one));
+  return [...new Set([...found.slice(0, MOST_TOPICS - 1), TOPIC_OF[page]])];
+}

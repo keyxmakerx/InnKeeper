@@ -97,6 +97,16 @@ test("of a map only its words are left, however much is drawn on it", () => {
   expect(texts.length).toBeLessThan(80);
 });
 
+test("the words of a map say what they belong to", () => {
+  const texts = textsOf(linesOf(fullMap(), "Story")).map(({ label, text }) => `${label} = ${text}`);
+  for (const line of [
+    "The map: name = Saltmarsh", "The map: picture = 0", "Place 1: name = Old mill", "Map 1: name = The marsh",
+    "Ground 1: name = Salt river", "Own kind of thing 2: name = Old boat", "Entry 1: name = Hidden cellar",
+  ]) {
+    expect(texts).toContain(line);
+  }
+});
+
 test("a field of a map hides nothing that somebody wrote in it", () => {
   const story = { cells: "two words", at: ["here"], colour: "a colour of their own", ground: "mud", belongs: "Wren", floor: "third" };
   const texts = textsOf(linesOf(story, "Story")).slice(1).map(({ text }) => text).filter(Boolean);

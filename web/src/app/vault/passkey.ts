@@ -1,4 +1,5 @@
 import type { Bytes } from "./bytes";
+import { passkeyFields } from "../../ui/passkeyFields";
 import { type Unlocker, unlocker } from "./unlocker";
 
 /**
@@ -24,13 +25,10 @@ export interface PasskeyAnswer {
 
 /**
  * Splits what a passkey returned. Every passkey request must go through here:
- * `credential.toJSON()` contains the unlock secret.
+ * `credential.toJSON()` contains the unlock secret, so nothing may use that.
  */
 export async function readPasskey(credential: PublicKeyCredential): Promise<PasskeyAnswer> {
-  // Copies the known fields instead of removing the bad one, so that a field
-  // browsers add later is not sent either.
-  const { id, rawId, type, authenticatorAttachment, response } = credential.toJSON();
-  const json = { id, rawId, type, authenticatorAttachment, response };
+  const json = passkeyFields(credential);
 
   // Without that check the passkey could be anyone's who holds the device, and it
   // answers with a different secret.
@@ -49,7 +47,9 @@ function personWasChecked(response: AuthenticatorResponse): boolean {
   const data =
     "authenticatorData" in response
       ? (response as AuthenticatorAssertionResponse).authenticatorData
-      : (response as AuthenticatorAttestationResponse).getAuthenticatorData();
+      : (response as AuthenticatorAttestationResponse).getAuthenticatorData?.();
+  // Some password managers don't say. Then the passkey only signs in.
+  if (!data) return false;
   return ((new Uint8Array(data)[32] ?? 0) & 0x04) !== 0;
 }
 

@@ -29,6 +29,7 @@
   import { Models } from "../../ai/mine.svelte";
   import { describe } from "../../together/services";
   import { address } from "../../shell/address";
+  import { opener } from "../../assistant/opener.svelte";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
@@ -102,6 +103,10 @@
   const story = $derived(page.story);
   let query = $state("");
   let open = $state<string>();
+  $effect(() => {
+    opener.entry = open;
+    return () => (opener.entry = undefined);
+  });
   let way = $state<string>();
   let unfolded = $state<Record<string, boolean>>({});
 

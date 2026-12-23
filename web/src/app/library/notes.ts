@@ -32,8 +32,9 @@ export interface Link {
     /** Names that give way to whoever plays. */
     without?: string[];
   };
-  /** Of a map: what went along. Whatever is new on it stays until it is picked. */
-  pick?: MapPick;
+  /** Of a map: what went along. Whatever is new on it stays until it is picked.
+      The names on the ground are read from the item itself. */
+  pick?: Omit<MapPick, "names">;
 }
 
 /** A copy that the user took. */

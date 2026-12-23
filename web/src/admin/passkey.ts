@@ -1,5 +1,6 @@
 import type { ConfirmPasskey } from "../protocol/ConfirmPasskey";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import { isPasskey, passkeyFields } from "../ui/passkeyFields";
 
 /** Old browsers have passkeys, but cannot read the server's question. */
 export const passkeysWork =
@@ -25,10 +26,8 @@ async function ask(question: () => Promise<Credential | null>): Promise<unknown>
     if (!(error instanceof DOMException)) throw error;
     throw new NoPasskey(error.name === "InvalidStateError");
   }
-  if (!(credential instanceof PublicKeyCredential)) throw new NoPasskey(false);
-  // Only the parts that the server needs: it refuses the browser's extras.
-  const { id, rawId, type, response } = credential.toJSON();
-  return { id, rawId, type, response };
+  if (!isPasskey(credential)) throw new NoPasskey(false);
+  return passkeyFields(credential);
 }
 
 export async function makePasskey({ ticket, options }: PasskeyStart): Promise<ConfirmPasskey> {

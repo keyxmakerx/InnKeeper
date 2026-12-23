@@ -224,30 +224,35 @@ test("only known passkey fields are sent, never the unlock secret", async () => 
   const results = { prf: { enabled: true, results: { first: secret.buffer } } };
   let flags = 0x05;
   const credential = {
-    response: { getAuthenticatorData: () => new Uint8Array(37).fill(flags, 32, 33).buffer },
+    id: "-_-_",
+    rawId: new Uint8Array([251, 255, 191]).buffer,
+    type: "public-key",
+    authenticatorAttachment: "platform",
+    response: {
+      clientDataJSON: new TextEncoder().encode("{}").buffer,
+      // A view into something longer. Only its own part may be sent.
+      attestationObject: new Uint8Array([9, 1, 2, 9]).subarray(1, 3),
+      getAuthenticatorData: () => new Uint8Array(37).fill(flags, 32, 33).buffer,
+      somethingNew: secret.buffer,
+    },
     getClientExtensionResults: () => results,
-    toJSON: () => ({
-      id: "made-up",
-      rawId: "made-up",
-      type: "public-key",
-      authenticatorAttachment: "platform",
-      response: { clientDataJSON: "e30" },
-      clientExtensionResults: { prf: { results: { first: toBase64(secret) } } },
-      somethingNew: toBase64(secret),
-    }),
+    // As with 1Password in Chrome.
+    toJSON: () => {
+      throw new TypeError("Illegal invocation");
+    },
+    somethingNew: secret.buffer,
   } as unknown as PublicKeyCredential;
   const { json, unlocker } = await readPasskey(credential);
   expect(unlocker?.kind).toBe("passkey");
   // Present, but nobody checked a fingerprint, face or PIN.
   flags = 0x01;
   expect((await readPasskey(credential)).unlocker).toBeUndefined();
-  expect(Object.keys(json).sort()).toEqual([
-    "authenticatorAttachment",
-    "id",
-    "rawId",
-    "response",
-    "type",
-  ]);
+  expect(json).toEqual({
+    id: "-_-_",
+    rawId: "-_-_",
+    type: "public-key",
+    response: { clientDataJSON: "e30", attestationObject: "AQI", transports: [] },
+  });
   expect(JSON.stringify(json)).not.toContain(toBase64(secret).slice(0, 12));
 });
 

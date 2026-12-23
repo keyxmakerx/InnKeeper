@@ -86,10 +86,11 @@
     <form onsubmit={(event) => sending.run(event, withPassword)}>
       {#if late}<Notice look="problem">That took too long. Enter your password again.</Notice>{/if}
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-      <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
+      <TextField label="Email" type="email" name="email" autocomplete="username" required bind:value={email} />
       <TextField
         label="Password"
         type="password"
+        name="password"
         autocomplete="current-password"
         required
         bind:value={password}
@@ -113,6 +114,10 @@
     </form>
     <div><Button small onclick={() => (forgot = true)}>I forgot my password</Button></div>
     <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
+    <p>
+      Do you run it? The admin account doesn't work here. To play, send yourself an invite from the
+      admin pages.
+    </p>
   </Doorstep>
 {/if}
 
