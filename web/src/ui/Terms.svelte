@@ -49,8 +49,10 @@
     <h2>Who can read what</h2>
     <p>
       Your saved stories are locked, and whoever runs this server can’t open them. They do see your
-      email address, what you publish, and anything shared that somebody reports to them.
+      email address, what you publish, and anything shared that somebody reports to them. They also
+      see some things around your stories, such as how many there are and who plays with whom.
     </p>
+    <p>They could change the program itself, so only use the server of somebody you trust.</p>
     <p>
       The AI that writes with you gets the text it needs. If this server offers that AI, the text
       passes through the server on its way. AI services have terms of their own.
