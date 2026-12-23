@@ -133,7 +133,8 @@ limits.
 - The vault id stands in for the user id. It also tells the old and new vaults
   apart after "start fresh", and lets a backup be restored under another account.
 - Password hashing runs in a web worker that ends straight after. The content
-  policy lets no other script start one.
+  policy lets only `web/src/app/workers.ts` start one, and it starts only the
+  app's own.
 - Passkeys always require a fingerprint, face or PIN. The input to the PRF is one
   fixed value for the whole app. The recovery code holds at least 128 random
   bits.
@@ -1316,21 +1317,34 @@ background work, and the screen says which one.
 - Users can read, edit, pin, lock and delete memories. Automatic changes never
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
-  and recency. Matching by meaning comes after the first version, as something
-  the user switches on, and only with a small model inside the browser. A
-  service for it would have to read the whole chat. The browser gets the model
-  from this server and from no other site. What it works out from a message is
-  content too, because some of the text can be read back from it. It is stored
-  encrypted or not at all, and deleted with the message.
+  and recency.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
-  found by comparing words, in the browser and without an AI. Half of the room is
-  for what fits the newest message and half for what fits the user's last one,
-  because another character may have spoken since. Both searches use only
+  found by comparing words, in the browser and without an AI. Three searches
+  share the room: what the user's last question is about, what fits the newest
+  message, and what fits the user's last one, because another character may have
+  spoken since. All searches use only
   messages that this character may read, or a whisper to somebody else would
   choose what they are shown. A character is only shown
   messages they were present for, and nobody is shown hidden or out of character
   ones. A narrator is also told who heard each of them.
+- In stories in English, half of that room goes to messages that are close in
+  meaning though their words differ. A small model in the browser finds them, in a
+  worker beside the page. A service for it would have to read the whole chat. The
+  browser gets the model from this server and from no other site, and only once a
+  story no longer fits its prompt. The user can switch it off for each story.
+  What it works out from a message is content too, because some of the text can be
+  read back from it. So it is never stored or sent. It goes when the story closes
+  or the vault locks, and once memory looks at the story again after a message was
+  edited, hidden or deleted. Until then it counts for nothing, because it belongs
+  to the old text. The server does see that a browser fetches the model. The
+  browser only says how close each text is. The engine decides who may read what,
+  as with words. If the model is missing or late, words get the whole room.
+- Who asks for a whole talk ("that fight we had") means no single line of it.
+  The summary of that talk is close in meaning, so its likeness counts for the
+  messages it came from, but only for a voice that knows that summary. A third of
+  the room, if there is enough, goes to one stretch of the story around the best
+  line, without gaps except for what that voice did not hear.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.

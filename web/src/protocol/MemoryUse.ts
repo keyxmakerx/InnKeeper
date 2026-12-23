@@ -22,4 +22,9 @@ seen: string | null,
  * It begins after the messages of a chat that was brought in from a file.
  * Reading those too can take many requests, so the user decides it.
  */
-skips_imported: boolean, };
+skips_imported: boolean, 
+/**
+ * Old messages are found by their meaning too, not only by their words. A
+ * small model in the browser does it, and each device downloads that once.
+ */
+by_meaning: boolean, };
