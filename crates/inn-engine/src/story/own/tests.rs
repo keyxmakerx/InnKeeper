@@ -651,6 +651,40 @@ fn a_person_writes_into_what_holds() {
 }
 
 #[test]
+fn a_change_counts_as_the_last_one_also_when_the_clock_is_behind() {
+    let edit = |piece: Piece| OwnEdit {
+        piece,
+        what: OwnKind::Lore,
+        book: Some(id(BOOK)),
+        own_picture: false,
+        original: None,
+        id: id(40),
+        change: id(41),
+        now: 5,
+    };
+    // Written on another device, on a branch that is not on screen.
+    let mut other = quay(20, Some(101));
+    other.written = 900;
+    let secret = Piece {
+        spoiler: true,
+        ..piece(QUAY, "Quay")
+    };
+    let all = [other];
+    let hidden = edit_own(&[], &all, edit(secret)).unwrap();
+    assert_eq!((hidden.id, hidden.written), (id(40), 901));
+
+    // The same version again, and what an AI wrote does not matter.
+    let mut ai = by_ai(quay(21, None));
+    ai.written = 5000;
+    let all = [all[0].clone(), hidden, ai];
+    let again = edit_own(&[], &all, edit(piece(QUAY, "Quay"))).unwrap();
+    assert_eq!((again.id, again.written), (id(40), 902));
+
+    let first = edit_own(&[], &[], edit(piece(QUAY, "Quay"))).unwrap();
+    assert_eq!(first.written, 5);
+}
+
+#[test]
 fn a_story_keeps_what_is_deleted() {
     let leaving = || Leaving {
         piece: Piece {
@@ -969,18 +1003,92 @@ fn limits_and_wishes_stand_only_on_the_original() {
             (&original.limits, &original.wishes)
         );
     }
+}
 
-    // Without an original there are none.
-    let leaving = Leaving {
-        piece: original,
-        what: OwnKind::Persona,
-        book: None,
-        look_back: None,
-        id: id(42),
+#[test]
+fn the_limits_of_a_deleted_persona_stay_and_its_wishes_go() {
+    let mut story = story();
+    with_wishes(&mut story.characters[0], "a letter");
+    let mut original = story.characters.remove(0);
+    let limits = original.limits.clone();
+    let persona = |own: &[OwnPiece]| {
+        let mut story = story.clone();
+        story.own = own.to_vec();
+        let here = pieces_here(&story).characters;
+        here.into_iter().find(|one| one.id == id(PERSONA)).unwrap()
     };
-    let kept = keep_originals(&before(Vec::new()), vec![leaving], 6).unwrap();
-    assert!(bare(&kept.save[0]));
-    story.characters.remove(0);
-    let sam = persona(&story);
-    assert!(sam.limits.is_empty() && sam.wishes.is_empty());
+    let leave = |own: &[OwnPiece], piece: &Piece, number| {
+        let leaving = Leaving {
+            piece: piece.clone(),
+            what: OwnKind::Persona,
+            book: None,
+            look_back: None,
+            id: id(number),
+        };
+        keep_originals(&before(own.to_vec()), vec![leaving], 6).unwrap()
+    };
+    let changed = |own: &[OwnPiece], name: &str| {
+        let mut piece = persona(own);
+        piece.name = name.to_owned().into();
+        // What comes in does not count.
+        with_wishes(&mut piece, "something else");
+        let edit = OwnEdit {
+            piece,
+            what: OwnKind::Persona,
+            book: None,
+            own_picture: false,
+            original: None,
+            id: id(50),
+            change: id(51),
+            now: 7,
+        };
+        let version = edit_own(&story.branch, own, edit).unwrap();
+        add_own(&before(own.to_vec()), vec![version]).unwrap().save
+    };
+
+    let kept = leave(&[], &original, 40).save;
+    assert!(kept[0].piece_now().unwrap().wishes.is_empty());
+    let sam = persona(&kept);
+    assert!(!sam.limits.is_empty() && sam.limits == limits && sam.wishes.is_empty());
+
+    // Changed in the story afterwards, and once more.
+    let once = changed(&kept, "Captain Sam");
+    let twice = changed(&once, "Old Sam");
+    assert_eq!((twice.len(), twice[0].id), (1, id(40)));
+    let sam = persona(&twice);
+    assert_eq!(
+        (sam.name.expose().as_str(), &sam.limits),
+        ("Old Sam", &limits)
+    );
+    assert!(sam.wishes.is_empty());
+
+    // Changed there before it was deleted: the story's version stands above.
+    let mine = own(20, piece(PERSONA, "Captain Sam"), OwnKind::Persona, None);
+    let mut both = vec![mine];
+    both.extend(leave(&both, &original, 40).save);
+    let sam = persona(&both);
+    assert_eq!(
+        (sam.name.expose().as_str(), &sam.limits),
+        ("Captain Sam", &limits)
+    );
+    let again = changed(&both, "Old Sam");
+    assert!(again[0].id == id(20) && again[0].piece_now().unwrap().limits.is_empty());
+
+    // No other version says what they are.
+    let mut other = piece(PERSONA, "Sam");
+    with_wishes(&mut other, "something else");
+    let other = own(21, other, OwnKind::Persona, None);
+    assert!(persona(std::slice::from_ref(&other)).limits.is_empty());
+    assert_eq!(persona(&[other, kept[0].clone()]).limits, limits);
+
+    // A first try could not delete it, and its limits have changed since.
+    original.limits[0].text = "a new limit".to_owned().into();
+    for tried in [&kept, &twice] {
+        let second = leave(tried, &original, 41);
+        assert!(second.remove.is_empty());
+        assert_eq!((second.save.len(), second.save[0].id), (1, id(40)));
+        assert_eq!(persona(&second.save).limits, original.limits);
+        assert_eq!(persona(&second.save).name, persona(tried).name);
+        assert!(leave(&second.save, &original, 42).save.is_empty());
+    }
 }

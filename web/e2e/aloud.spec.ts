@@ -133,6 +133,34 @@ test("a tap stops it, and so does leaving. Only the next part is made ahead", as
   expect(service.spoken.length).toBeLessThanOrEqual(4);
 });
 
+for (const how of ["Hide from the AI", "Delete"]) {
+  test(`reading ends at once: ${how}`, async ({ page }) => {
+    service.seconds = 1;
+    const boots = ["red", "blue", "green", "brown", "black", "white", "small", "tall"].map(
+      (kind) =>
+        `Marta counts the ${kind} boots that stand along the wall by the door of the inn, and then she shakes her head.`,
+    );
+    await play(page, boots.join(" "));
+    await button(page, "Read back").first().click();
+    await newest(page).click();
+    await button(page, "Read aloud").last().click();
+    await expect.poll(() => service.spoken.length).toBeGreaterThan(1);
+    await button(page, how).last().click();
+    if (how === "Delete")
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /Delete/ })
+        .last()
+        .click();
+    await expect(button(page, "Stop reading aloud")).toHaveCount(0);
+    const before = service.spoken.length;
+    // Long enough for several more.
+    await page.waitForTimeout(4000);
+    expect(service.spoken).toHaveLength(before);
+    expect(before).toBeLessThan(boots.length);
+  });
+}
+
 test("new replies are read by themselves once that is switched on", async ({ page }) => {
   await play(page, "“One.”");
   await button(page, "Turns and settings").click();

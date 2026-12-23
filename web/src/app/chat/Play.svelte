@@ -128,10 +128,12 @@
         models: () => models,
         ...(others && { ask: others.asks.speak }),
         tale: () => {
+          // What is covered again, or was heard by none of the user's own, is not read aloud either.
+          const find = (id: string) => story.branch.find((line) => line.id === id && !isHidden(line));
           const { cast = [], personas = [], readers = [] } = story.saved ?? {};
           const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
           const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
-          return { id, readers, people, unsure: story.unsure };
+          return { id, readers, people, unsure: story.unsure, find };
         },
       }),
   );
@@ -205,11 +207,6 @@
     // Under its map nobody could stop it.
     const isOut = under ? () => true : isElsewhere;
     untrack(() => aloud.came(last, isOut));
-  });
-  $effect(() => {
-    // It was covered again, or the user plays somebody who was not there.
-    const read = aloud.now === undefined ? undefined : story.find(aloud.now);
-    if (read && isHidden(read)) untrack(() => aloud.stop());
   });
   let toldOverflow = $state(false);
 

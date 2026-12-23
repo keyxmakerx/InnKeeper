@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SpeakingVoice } from "../../protocol/SpeakingVoice";
 import { AiError, explain, type Readers, speak, voicesOf } from "../ai";
@@ -26,6 +27,8 @@ export type Tale = {
   unsure?: boolean;
   /** Everybody who may speak in it, those on stage first. */
   people: readonly Person[];
+  /** A message of what is on screen, as it is now. */
+  find: (id: string) => SavedMessage | undefined;
 };
 
 /** A message to read. `author` is the person's id, or `narrator`. */
@@ -67,6 +70,7 @@ export class Aloud {
   private known = $state.raw<Record<string, { voices: SpeakingVoice[]; mixes: boolean }>>({});
   private device: SpeakingVoice[] = $state.raw([]);
   private readonly asked = new Set<string>();
+  private line = $state.raw<Line>();
   private next: Line[] = [];
   private stopping = new AbortController();
   private mouth: { key: string; mouth: Mouth<Said> } | undefined;
@@ -80,7 +84,14 @@ export class Aloud {
     const forget = options.records.subscribe(() => {
       if (options.records.problem === "closed") this.close();
     });
-    this.gone.signal.addEventListener("abort", () => (quiet(), forget()));
+    // At once, and not only before the next part.
+    const watch = $effect.root(() => {
+      $effect(() => {
+        const { line } = this;
+        if (line && !this.stands(line)) untrack(() => this.skip(line));
+      });
+    });
+    this.gone.signal.addEventListener("abort", () => (quiet(), forget(), watch()));
   }
 
   /** When the page is left or locked. */
@@ -223,42 +234,92 @@ export class Aloud {
     this.next = [];
     this.stopping.abort();
     this.now = undefined;
+    this.line = undefined;
     this.part = undefined;
     this.problem = undefined;
   }
 
-  private read(line: Line): void {
-    if (this.gone.signal.aborted) return;
-    void this.run(line.id, async (signal) => {
-      // Until then, who reads and how is not known.
-      await this.voices.loaded;
-      signal.throwIfAborted();
-      if (!this.source || !this.allowed) {
-        this.waiting = line;
-        this.open = true;
-        return;
-      }
-      await this.handOut();
-      signal.throwIfAborted();
-      const { people } = this.tale;
-      const parts = script(line.text, { author: line.author, people, whole: this.voices.whole });
-      const pieces = parts.map((part) => {
-        const sound = this.soundOf(part.who) ?? this.soundOf(NARRATOR);
-        if (!sound) throw new NoVoice();
-        return { of: { ...sound, text: part.text, part }, pause: part.pause };
-      });
-      const mouth = this.mouthFor(() => {
-        if (this.tale.unsure) throw new Unsure();
-        return this.tale.readers;
-      }, this.options.ask);
-      await playAll<Said & { part: Part }>(pieces, mouth, signal, ({ part }) => (this.part = part));
-    });
+  /** Whether a message still says this, and nobody has hidden or deleted it. */
+  private stands({ id, text }: Line): boolean {
+    const now = this.tale.find(id);
+    return now !== undefined && !now.hidden && now.text === text;
   }
 
-  private async run(name: string, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  /** Ends a message that no longer stands, and goes on with the next. */
+  private skip(line: Line): void {
+    if (this.line !== line) return;
+    this.stopping.abort();
+    this.over();
+  }
+
+  private over(): void {
+    this.now = undefined;
+    this.line = undefined;
+    this.part = undefined;
+    const next = this.next.shift();
+    if (next) this.read(next);
+  }
+
+  private read(line: Line): void {
+    if (this.gone.signal.aborted) return;
+    if (!this.stands(line)) return this.over();
+    void this.run(
+      line.id,
+      async (signal) => {
+        const check = () => {
+          if (!this.stands(line)) this.skip(line);
+          signal.throwIfAborted();
+        };
+        // Until then, who reads and how is not known.
+        await this.voices.loaded;
+        signal.throwIfAborted();
+        if (!this.source || !this.allowed) {
+          this.waiting = line;
+          this.open = true;
+          return;
+        }
+        await this.handOut();
+        signal.throwIfAborted();
+        const { people } = this.tale;
+        const parts = script(line.text, { author: line.author, people, whole: this.voices.whole });
+        const pieces = parts.map((part) => {
+          const sound = this.soundOf(part.who) ?? this.soundOf(NARRATOR);
+          if (!sound) throw new NoVoice();
+          return { of: { ...sound, text: part.text, part }, pause: part.pause };
+        });
+        const mouth = this.mouthFor(() => {
+          check();
+          if (this.tale.unsure) throw new Unsure();
+          return this.tale.readers;
+        }, this.options.ask);
+        const careful: Mouth<Said> = {
+          open: () => mouth.open(),
+          close: () => mouth.close(),
+          prepare: async (said, signal) => {
+            const ready = await mouth.prepare(said, signal);
+            return (signal, begun) => (check(), ready(signal, begun));
+          },
+        };
+        await playAll<Said & { part: Part }>(
+          pieces,
+          careful,
+          signal,
+          ({ part }) => (this.part = part),
+        );
+      },
+      line,
+    );
+  }
+
+  private async run(
+    name: string,
+    work: (signal: AbortSignal) => Promise<void>,
+    line?: Line,
+  ): Promise<void> {
     const stopping = new AbortController();
     this.stopping = stopping;
     this.now = name;
+    this.line = line;
     this.part = undefined;
     this.problem = undefined;
     try {
@@ -268,11 +329,7 @@ export class Aloud {
       this.next = [];
       this.problem = said(thrown);
     }
-    if (stopping.signal.aborted) return;
-    this.now = undefined;
-    this.part = undefined;
-    const next = this.next.shift();
-    if (next) this.read(next);
+    if (!stopping.signal.aborted) this.over();
   }
 
   /** Before anything else on a tap. After a wait, a browser no longer counts it as one. */

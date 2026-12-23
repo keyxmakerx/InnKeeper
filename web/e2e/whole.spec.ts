@@ -38,10 +38,14 @@ const PRIVATE = [
   "who is steering", // the talk
   "ties the rope twice",
   "never sleeps on water",
+  "coils the wet rope",
   "oilskin", // the Ledger
   "brass whistle", // memory
   "mended by three aunts", // what the AI wrote again
-  "Kelder Jetty", // a place on the map
+  "Kelder Jetty", // places on the map
+  "Far Lighthouse",
+  "waltz on the foredeck", // a secret wish, and its hint
+  "fiddle is tuned",
   "Odile Marrow", // whom Keeper drafted
   "salted bread",
   "asks after the rope", // the talk with Keeper
@@ -56,6 +60,8 @@ const PRIVATE = [
   "whose cup it was",
   "potter's sister",
 ];
+/** Told to no AI but the one that writes the hints, and to that one once. */
+const WISH = "A waltz on the foredeck";
 /** The key of the owner's AI service. */
 const KEY = "sk-pretend-five-herons-on-one-roof";
 
@@ -184,6 +190,14 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await offer.getByLabel("Name people see").fill("Storyteller");
     await offer.getByRole("button", { name: "Offer it" }).click();
     await expect(keeper.getByRole("list", { name: "Models on The Attic" })).toContainText("In use");
+    await button(keeper, "Add a model from The Attic").click();
+    await button(keeper, "Type a name instead").click();
+    const second = keeper.getByRole("dialog");
+    await second.getByLabel("Name people see").fill("Reader");
+    await second.getByLabel("Name at the service").fill("small-voice");
+    await second.getByLabel("What it does").selectOption("speech");
+    await second.getByRole("button", { name: "Offer it" }).click();
+    await expect(keeper.getByRole("list", { name: "Models on The Attic" })).toContainText("Reader");
   });
 
   await test.step("two people join with their links", async () => {
@@ -217,6 +231,23 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await saved(ada);
   });
 
+  await test.step("Ada has hints written for a secret wish", async () => {
+    const story = ada.url();
+    await ada.goto("/#/collection");
+    await ada.getByRole("radio", { name: "You play", exact: true }).check();
+    await ada.getByRole("main").getByRole("button", { name: /^Quillon/ }).click();
+    await ada.getByRole("link", { name: "Change", exact: true }).click();
+    await ada.getByRole("link", { name: "Open the page" }).click();
+    await button(ada, "Add a wish").click();
+    await ada.getByRole("textbox", { name: "What do you wish for?", exact: true }).fill(WISH);
+    await button(ada, "Have hints written").click();
+    service.answers = [say("1. Somewhere a fiddle is tuned.\n2. The deck is swept.\n3. Somebody holds out a hand.")];
+    await button(ada, "Let it read the wish").click();
+    await expect(ada.getByRole("button", { name: new RegExp(`^${WISH}`) })).toContainText("3 hints, covered");
+    await saved(ada);
+    await ada.goto(story);
+  });
+
   await test.step("the assistant writes a section again, and Ada keeps it", async () => {
     await ada.locator("button[data-row]").filter({ hasText: "Tobias Fenn" }).first().click();
     const section = ada.getByRole("list", { name: "Sections" }).first().getByRole("region").first();
@@ -241,6 +272,12 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await nameField(ada).fill("Kelder Jetty");
     await ada.keyboard.press("Enter");
     await expect(ada.locator("[data-mark]").filter({ hasText: "Kelder Jetty" })).toBeVisible();
+    await button(ada, "Add").click();
+    await button(ada, "Place").click();
+    await ada.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
+    await nameField(ada).fill("Far Lighthouse");
+    await ada.keyboard.press("Enter");
+    await expect(ada.locator("[data-mark]").filter({ hasText: "Far Lighthouse" })).toBeVisible();
     await button(ada, "Done").click();
     await ada.goBack();
     await saved(ada);
@@ -277,10 +314,10 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await button(ada, "Begin like this").click();
     await expect(ada.getByText("The ferry leaves without its captain.")).toBeVisible();
     service.answers = [
-      say("Tobias ties the rope twice. “Nobody.”\n[Next: Mirelle Dask]"),
+      say("Tobias ties the rope twice. “Nobody.”\n[Now: Day 1, dusk | Kelder Jetty]\n[Next: Mirelle Dask]"),
       say("“Then I will,” says Mirelle, who never sleeps on water.\n[Next: Quillon]"),
     ];
-    service.forms = [{ "Tobias Fenn": { wears: ["oilskin (soaked)"] } }];
+    service.forms = [{ "Tobias Fenn": { wears: ["oilskin (soaked)"], heading: "Far Lighthouse" } }];
     await box(ada).fill("Tobias, who is steering?");
     await button(ada, "Send").click();
     await expect(ada.getByText("Tobias ties the rope twice.")).toBeVisible();
@@ -288,11 +325,12 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(button(ada, "Stop")).toHaveCount(0);
     expect(JSON.stringify(service.asked.at(-1)!.messages)).toContain("who is steering");
 
+    // An AI on somebody's own computer reads the story only after 20 quiet seconds.
+    await expect(ada.getByText("Tobias Fenn leaves for Far Lighthouse.")).toBeVisible({ timeout: 45_000 });
     await button(ada, "Ledger").click();
     const ledger = dialog(ada, "Ledger");
-    // An AI on somebody's own computer reads the story only after 20 quiet seconds.
-    const oilskin = ledger.getByRole("button", { name: /oilskin/ }).first();
-    await expect(oilskin).toBeVisible({ timeout: 45_000 });
+    await ledger.getByRole("button", { name: /^Tobias Fenn/ }).click();
+    await expect(ledger.getByRole("button", { name: /oilskin/ }).first()).toBeVisible();
     await ada.keyboard.press("Escape");
     service.finds = [
       [{ title: "The whistle", kind: "item", text: "Tobias keeps a brass whistle.", about: ["Tobias Fenn"], known_by: ["everyone"], messages: [2] }],
@@ -301,6 +339,50 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await button(ada, "Remember now").click();
     await expect(dialog(ada, "What is remembered").getByText(/brass whistle|The whistle/).first()).toBeVisible();
     await ada.keyboard.press("Escape");
+  });
+
+  await test.step("the map shows Tobias where the story is", async () => {
+    await button(ada, "Turns and settings").click();
+    await ada.getByRole("link", { name: "Map", exact: true }).click();
+    const asList = async () => {
+      await button(ada, "Settings of the map").click();
+      await ada.getByRole("radio", { name: "List", exact: true }).check();
+      await ada.keyboard.press("Escape");
+    };
+    await asList();
+    const place = (name: string) => ada.getByRole("listitem").filter({ has: ada.getByRole("heading", { name }) });
+    await expect(place("Kelder Jetty")).toContainText("Tobias Fenn");
+    const map = ada.url();
+
+    // He said where he is heading, and once the story goes on without him he walks there.
+    const story = map.replace(/\/map$/, "");
+    await ada.goto(story);
+    service.answers = [say("Mirelle coils the wet rope.\n[Next: Quillon]")];
+    await box(ada).fill("Quillon watches the lamp go.");
+    await button(ada, "Send").click();
+    await expect(ada.getByText("Mirelle coils the wet rope.")).toBeVisible();
+    await expect(button(ada, "Stop")).toHaveCount(0);
+    await ada.goto(map);
+    await asList();
+    // On a small map two messages are enough. Quillon did not see him arrive.
+    await expect(place("Far Lighthouse")).toContainText(/Tobias Fenn\s*Said to be here/);
+    await expect(place("Kelder Jetty")).not.toContainText("Tobias");
+    // Back in the scene for what follows. Whoever is away is folded in.
+    await ada.goto(`${story}/write`);
+    await ada.getByRole("button", { name: /^Elsewhere/ }).click();
+    await ada.locator("button[data-row]").filter({ hasText: "Tobias Fenn" }).first().click();
+    await ada.getByRole("radio", { name: "In the scene", exact: true }).check();
+    await button(ada, "Done").click();
+    await saved(ada);
+    await ada.goto(story);
+  });
+
+  await test.step("Ada has a reply read aloud", async () => {
+    expect(service.spoken).toEqual([]);
+    await button(ada, "Read aloud").click();
+    // Ada has already let the service that also has this voice read the story.
+    await expect.poll(() => service.spoken.map(({ input }) => input).join(" ")).toContain("Mirelle coils the wet rope.");
+    await expect(button(ada, "Read aloud")).toBeVisible();
   });
 
   await test.step("Ada shares the story with Bo, who opens and keeps it", async () => {
@@ -509,9 +591,14 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   await test.step("nothing of it can be read by whoever runs the server", async () => {
     // What is asked of the owner's AI passes through the server. It must, and nothing else may.
     const told = heard.sent.filter(({ text }) => found(Buffer.from(text)));
-    expect([...new Set(told.map(({ address }) => address))]).toEqual(["/api/relay/chat"]);
+    expect([...new Set(told.map(({ address }) => address))]).toEqual(["/api/relay/chat", "/api/relay/speak"]);
     expect(heard.sent.some(({ address }) => address.startsWith("/api/records"))).toBe(true);
     expect(found(Buffer.from(heard.said.join("\n")))).toBeUndefined();
+
+    // The wish went out once, to have its hints written. No AI that writes the story got it.
+    const { asked, read, remembering, questions } = service;
+    const all = [...asked, ...read, ...remembering, ...questions].map((one) => JSON.stringify(one));
+    expect(all.filter((one) => /waltz/i.test(one))).toHaveLength(1);
 
     const files = filesIn(path(target, "e2e-whole-data"));
     expect(files.some((file) => file.endsWith("innkeeper.db"))).toBe(true);

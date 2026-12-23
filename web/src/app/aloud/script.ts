@@ -295,10 +295,11 @@ function air(sentence: string): string {
 
 /** Cuts a long sentence near its middle: after a clause if it can, else between words. */
 function cut(text: string): string[] {
-  if (text.length <= LONG) return [text];
+  // A figure is a whole word when it is said.
+  if (text.length + 6 * (text.match(/\p{Nd}/gu)?.length ?? 0) <= LONG) return [text];
   const at =
-    nearest(text, /[;:—–…]\s*/g) ??
-    nearest(text, /[,、，]\s*/g) ??
+    nearest(text, /[;—–…]\s*|:\s+/g) ??
+    nearest(text, /,\s+|[、，]\s*/g) ??
     nearest(text, /\s/g) ??
     Math.floor(text.length / 2);
   return [...cut(text.slice(0, at).trim()), ...cut(text.slice(at).trim())];
