@@ -396,13 +396,8 @@ export class StoryPage extends Editing {
     const { links } = version.now.piece;
     const { limits, wishes } = original;
     const content: Piece = { ...piece, picture, links, limits, wishes };
-<<<<<<< HEAD
     // One that does not open could be such a word of theirs too.
     const said = this.unsure || stays.some(({ by, state }) => by === "person" && state === "holds")
-||||||| e6f71497
-=======
-    const said = stays.some(({ by, state }) => by === "person" && state === "holds")
->>>>>>> origin/main
       ? [lastWord(content, version, all)]
       : [];
     const kept = said.map((one): Entries[number] => [one.id, { collection: "own", parent: this.id, content: one }]);
@@ -680,12 +675,7 @@ function lastWord(original: Piece, version: OwnPiece, all: readonly OwnPiece[]):
   const id = crypto.randomUUID();
   const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
   const written = Math.max(Date.now(), ...all.map((one) => one.written + 1));
-<<<<<<< HEAD
   const now = { piece: { ...inVersion(original), summary: "", sections } };
-||||||| e6f71497
-=======
-  const now = { piece: { ...inVersion(original), sections } };
->>>>>>> origin/main
   return saveOwn({ ...version, id, from: id, by: "person", did: null, because: [], own_picture: false, original: null, written, now });
 }
 
