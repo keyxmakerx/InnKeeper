@@ -326,6 +326,8 @@ struct Read<'a> {
     /// The position and the terms of each. None in place of one that is outdated.
     messages: Vec<(usize, BTreeSet<String>)>,
     texts: Vec<(usize, Option<Uuid>, &'a str)>,
+    /// The same as the request has them, without hidden ones and asides.
+    stories: Vec<(usize, Option<Uuid>, String)>,
 }
 
 impl Read<'_> {
@@ -368,8 +370,8 @@ impl Before<'_> {
         let touched = touched.filter(|one| one.whose == self.whose);
         touched.filter_map(move |one| {
             let said = Thing::new(&one.said)?;
-            let mut texts = read.texts.iter().rev();
-            let (at, ..) = texts.find(|(_, speaker, text)| {
+            let mut stories = read.stories.iter().rev();
+            let (at, ..) = stories.find(|(_, speaker, text)| {
                 let is_theirs = *speaker == Some(self.whose)
                     || person.is_some_and(|person| is_named(person, text));
                 is_theirs && said.is_in(text)
@@ -397,12 +399,17 @@ impl Ledger {
             (*at, message.speaker, message.text.as_str())
         });
         let texts: Vec<_> = texts.collect();
+        let stories = sent.iter().filter_map(|at| {
+            let message = &self.messages[*at];
+            Some((*at, message.speaker, message.story()?))
+        });
         let read = Read {
             messages: texts
                 .iter()
                 .map(|(at, _, text)| (*at, terms([*text])))
                 .collect(),
             texts,
+            stories: stories.collect(),
         };
         let first = sent.iter().min().copied().unwrap_or_default();
         // What the request said that each of them wears and carries.

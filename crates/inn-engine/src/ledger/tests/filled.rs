@@ -672,6 +672,59 @@ fn a_thing_handed_to_whoever_came_later_leaves_the_first_one() {
 }
 
 #[test]
+fn only_what_the_story_says_of_a_thing_counts() {
+    let said = |n, text: &str| LedgerMessage {
+        text: text.to_owned(),
+        by_ai: false,
+        ..message(n, &ALL)
+    };
+    let hidden = LedgerMessage {
+        hidden: true,
+        ..said(1, "Mara takes off the apron.")
+    };
+    let outside = LedgerMessage {
+        out_of_character: true,
+        ..said(1, "Mara takes off the apron.")
+    };
+    let aside = said(1, "Mara smiles. ((Mara takes off the apron.))");
+    let bare = json!({"Mara Venn": {"wears": []}}).to_string();
+    for one in [hidden, outside, aside] {
+        let mut ledger = before_robin(&[]);
+        let before = mara(&ledger);
+        ledger.set_chat(1, vec![one, said(2, "Mara sits down.")]);
+        let due = ledger.due(1, 1).unwrap();
+        let request = ledger.ask(due, &people(), PLENTY).unwrap();
+        assert!(!request.user.contains("apron"), "{}", request.user);
+        ledger.answer(&bare).unwrap();
+        assert_eq!(mara(&ledger), before);
+    }
+
+    // It is noted with the message that says so, and not with a later aside.
+    let mut ledger = before_robin(&[]);
+    let aside = said(2, "Mara smiles. ((Nice, the apron of Mara.))");
+    ledger.set_chat(1, vec![said(1, "Mara takes off the apron."), aside]);
+    let due = ledger.due(1, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap();
+    ledger.answer(&bare).unwrap();
+    assert_eq!(mara(&ledger), ["apron: off", "green dress: worn"]);
+    assert!(!ledger.messages[1].notes.changes.is_empty());
+    assert!(ledger.messages[2].notes.changes.is_empty());
+}
+
+#[test]
+fn of_two_things_with_one_word_neither_is_asked_about() {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Mara Venn": {"wears": ["red scarf", "blue scarf"]}});
+    let texts = ["Mara ties a red scarf over a blue scarf."];
+    fill(&mut ledger, &[MARA, TEO], &texts, &forms);
+    let before = mara(&ledger);
+    let bare = json!({"Mara Venn": {"wears": []}});
+    let user = fill(&mut ledger, &ALL, &["Mara takes the scarf off."], &bare);
+    assert!(user.contains("Mara Venn: -\n"), "{user}");
+    assert_eq!(mara(&ledger), before);
+}
+
+#[test]
 fn a_secret_or_locked_thing_or_that_of_another_is_not_asked_about() {
     let texts = ["Mara takes off the apron and the scarf."];
     let bare = json!({"Mara Venn": {"wears": []}, "Teodor": {"wears": []}});

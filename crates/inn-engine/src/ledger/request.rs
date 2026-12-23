@@ -102,6 +102,7 @@ pub(super) struct Pending {
 /// A thing that not everyone there knows of, and that the new messages name. The
 /// request says only the word that they have for it. So somebody who came later can see
 /// it being taken off, and is not told what they did not see.
+#[derive(Clone)]
 pub(super) struct Touched {
     pub whose: Uuid,
     /// The piece, or the list that it stands on.
@@ -374,7 +375,10 @@ impl Ledger {
         let mut pages = Pages::default();
         let new = &self.messages[due.from..due.to.min(self.messages.len())];
         let heard = |one: &&LedgerMessage| one.witnesses().is_some_and(|all| all == there);
-        let new: Vec<_> = new.iter().filter(heard).collect();
+        let new = new.iter().filter(heard);
+        let new: Vec<_> = new
+            .filter_map(|one| Some((one.speaker, one.story()?)))
+            .collect();
         for &(whose, name) in asked {
             let mut readers = vec![LedgerReader::Narrator];
             readers.extend(there.iter().copied().map(LedgerReader::Character));
@@ -412,16 +416,16 @@ impl Ledger {
             }
             let person = people.iter().find(|person| person.id == whose);
             let said = |thing: &Thing| {
-                let about = new.iter().filter(|one| {
-                    one.speaker == Some(whose)
-                        || person.is_some_and(|person| is_named(person, &one.text))
+                let about = new.iter().filter(|(speaker, text)| {
+                    *speaker == Some(whose) || person.is_some_and(|person| is_named(person, text))
                 });
-                about.rev().find_map(|one| thing.said_in(&one.text))
+                about.rev().find_map(|(_, text)| thing.said_in(text))
             };
-            for one in touched_things(&touched, whose, &said) {
+            let touched = touched_things(&touched, whose, &said);
+            for (at, one) in touched.iter().enumerate() {
                 // Two that the messages call the same, or that everyone knows one of.
                 let is_same = |other: &Thing| Thing::new(&one.said).is_some_and(|it| it.is(other));
-                let own = pages.touched.iter().filter(|other| other.whose == whose);
+                let mut others = touched.iter().enumerate().filter(|(other, _)| *other != at);
                 let known = views[0]
                     .iter()
                     .filter(|(key, _)| pages.shown.contains(&(whose, (*key).clone())));
@@ -429,7 +433,7 @@ impl Ledger {
                     Key::Piece(name) => things(name),
                     _ => things(&entry.now.to_string()),
                 });
-                if own.clone().any(|other| is_same(&other.thing))
+                if others.any(|(_, other)| is_same(&other.thing))
                     || known.into_iter().any(|one| is_same(&one))
                 {
                     continue;
@@ -453,7 +457,7 @@ impl Ledger {
                         None => fields.push((field, vec![one.said.clone()])),
                     }
                 }
-                pages.touched.push(one);
+                pages.touched.push(one.clone());
             }
             let fields = fields.iter();
             let fields = fields.map(|(name, texts)| format!("{name}: {}", texts.join(", ")));
