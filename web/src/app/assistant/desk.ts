@@ -695,7 +695,12 @@ export class Desk {
     if (thing.collection !== "character") return;
     for (const scene of drafts.takeAwaited(thing.name)) {
       const now = scene.exists ? things.get(scene.id)?.content : scene.start;
-      if (now) drafts.fill(scene, now, { sections: [], cast: [{ id: thing.id, name: thing.name }] });
+      if (!now) continue;
+      // What is filled in takes the place of a list that is not decided yet.
+      const open = scene.fields.find(({ what, state }) => what === "cast" && !state);
+      const people = [...(open?.people ?? []).filter((id) => id !== thing.id), thing.id];
+      const cast = people.map((id) => ({ id, name: things.get(id)?.name ?? "" }));
+      drafts.fill(scene, now, { sections: [], cast });
     }
   }
 

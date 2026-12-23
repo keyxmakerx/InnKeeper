@@ -931,6 +931,42 @@ test("somebody whom the person has already joins a scene only by a press", async
   expect((await saved(ondra.id))!.summary).toBe("Mends nets.");
 });
 
+test("two whom the person has already both join a scene", async () => {
+  const ondra = person("Ondra", { summary: "Mends nets." });
+  const pell = person("Pell", { summary: "Rings bells." });
+  store.put("character", ondra);
+  store.put("character", pell);
+  ai.moves = [
+    { draft: { ...reckoning, cast: ["Ondra", "Pell"] } },
+    { draft: { kind: "character", name: "Ondra", line: "Owns six barges." } },
+    { draft: { kind: "character", name: "Pell", line: "Keeps the bell." } },
+    "Here.",
+  ];
+  await talk.send("Make me a story");
+  const scene = talk.drafts.all.find(({ collection }) => collection === "scene")!;
+  await keep(scene, "opening");
+  await keep(scene, "cast");
+  expect(await castOf(scene)).toEqual([ondra.id, pell.id]);
+});
+
+test("somebody named late joins those who were in the draft before", async () => {
+  const ondra = person("Ondra", { summary: "Mends nets." });
+  const pell = person("Pell", { summary: "Rings bells." });
+  store.put("character", ondra);
+  store.put("character", pell);
+  ai.moves = [
+    { search: { words: "pell" } },
+    { draft: { ...reckoning, cast: ["Ondra", "Pell"] } },
+    { draft: { kind: "character", name: "Ondra", line: "Owns six barges." } },
+    "Here.",
+  ];
+  await talk.send("Make me a story");
+  const scene = talk.drafts.all.find(({ collection }) => collection === "scene")!;
+  await keep(scene, "opening");
+  await keep(scene, "cast");
+  expect((await castOf(scene)).toSorted()).toEqual([ondra.id, pell.id].toSorted());
+});
+
 test("a scene stays whole without somebody who was thrown away", async () => {
   ai.moves = [{ draft: reckoning, "draft#2": { kind: "character", name: "Ondra", line: "Owns six barges." } }, "Here."];
   await talk.send("Make me a story");
