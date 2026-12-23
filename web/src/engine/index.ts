@@ -688,6 +688,11 @@ export const metIn = (
   behind: Behind,
 ) => answer<string[]>(() => core.metIn(json(roleplay), json(messages), json(behind)));
 
+/** The time and place that messages carry for the others, by message, where somebody
+ * would miss some of it otherwise. `messages` are the whole branch. */
+export const stampsToHear = (roleplay: SavedRoleplay, messages: readonly SavedMessage[]) =>
+  answer<Record<string, Stamp>>(() => core.stampsToHear(json(roleplay), json(messages)));
+
 /** The story without its cast. `messages` are the whole branch, the oldest first. */
 export const sharedStory = (
   roleplay: SavedRoleplay,

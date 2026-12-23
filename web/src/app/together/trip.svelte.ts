@@ -90,12 +90,20 @@ export class Trip {
     const covered = isCovered(saved);
     let before: string | undefined;
     let found: { message: string; place: string } | undefined;
+    /** Whether they were together with somebody the last time that one was anywhere. */
+    const together = new Map<string, boolean>();
     for (const line of branch) {
-      if (line.hidden || covered(line)) continue;
+      if (line.hidden) continue;
+      const isHeard = !covered(line) && wasThere(line, saved.playing);
+      const others = line.present === "unknown" ? [] : line.present.known.filter((id) => id !== saved.playing);
+      // Whoever comes back to the others hears where they are, and was not taken there.
+      const comesBack = isHeard && others.length > 0 && others.every((id) => together.get(id) === false);
+      for (const id of others) together.set(id, isHeard);
+      if (covered(line)) continue;
       const place = line.stamp?.stamp.place;
       const isMine = speakerId(line.from) === saved.playing;
-      if (isMine) found = undefined;
-      else if (place && before && !isSameName(place, before) && wasThere(line, saved.playing)) {
+      if (isMine || comesBack) found = undefined;
+      else if (place && before && !isSameName(place, before) && isHeard) {
         found = { message: line.id, place };
       }
       if (place) before = place;

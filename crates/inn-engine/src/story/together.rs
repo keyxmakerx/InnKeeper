@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::apart::heard_by;
 use super::scene::is_player;
 use super::share::SHARED_CREATOR;
 use crate::ledger::{open_notes, open_starts, own_notes};
 
+use crate::stamp::is_valid;
 /// Which new id each id in the host's records has in the shared story: of the
 /// cast, personas, messages and pictures. The host keeps it, and a player never
 /// gets it.
@@ -479,6 +481,94 @@ pub fn shared_messages(
     let settings = &roleplay.ledger;
     let has_ledger = settings.runs != LedgerRuns::Off;
     let mut open = match has_ledger {
+/// The time and the place that somebody has heard last, each with the position of the
+/// message that said it.
+#[derive(Clone, Copy, Default)]
+struct Heard<'a> {
+    time: Option<(usize, &'a str)>,
+    place: Option<(usize, &'a str)>,
+}
+
+impl<'a> Heard<'a> {
+    fn at(position: usize, message: &'a SavedMessage) -> Self {
+        let stamp = message.stamp.as_ref().map(|one| &one.stamp);
+        let stamp = stamp.filter(|stamp| is_valid(stamp));
+        let said = |text: Option<&'a Private<String>>| {
+            let text = text?.expose().as_str();
+            (!text.is_empty()).then_some((position, text))
+        };
+        Self {
+            time: said(stamp.map(|one| &one.time)),
+            place: said(stamp.map(|one| &one.place)),
+        }
+    }
+
+    /// What was said last of each.
+    fn newest(self, other: Self) -> Self {
+        Self {
+            time: self.time.max(other.time),
+            place: self.place.max(other.place),
+        }
+    }
+
+    /// What only the other one can say.
+    fn or(self, other: Self) -> Self {
+        Self {
+            time: self.time.or(other.time),
+            place: self.place.or(other.place),
+        }
+    }
+
+    fn words(self) -> [&'a str; 2] {
+        [self.time, self.place].map(|one| one.map_or("", |(_, text)| text))
+    }
+}
+
+/// The whole time and place of each message in which somebody would miss some of it.
+/// Whoever hears a message knows when and where it is, also if that was said before they
+/// came, and learns nothing else of before. It is what holds for those who are there:
+/// what their personas heard last, or else what the characters did. `messages` are the
+/// whole branch, the oldest first.
+pub fn stamps_to_hear(roleplay: &SavedRoleplay, messages: &[SavedMessage]) -> HashMap<Uuid, Stamp> {
+    let mut whole = HashMap::new();
+    if roleplay.stamps != Stamps::Shown {
+        return whole;
+    }
+    let mut heard: HashMap<Uuid, Heard> = HashMap::new();
+    // An old chat that was brought in does not say who was there.
+    let mut by_all = Heard::default();
+    let is_story = |one: &SavedMessage| {
+        let is_aside = one.out_of_character.is_some() || one.from == Speaker::Outside;
+        !one.hidden && !is_aside && !one.text.expose().trim().is_empty()
+    };
+    for (at, message) in messages.iter().enumerate().filter(|(_, one)| is_story(one)) {
+        let said = Heard::at(at, message);
+        let Present::Known(there) = &message.present else {
+            by_all = by_all.newest(said);
+            continue;
+        };
+        let personas = heard_by(roleplay, message);
+        let of = |ids: &[Uuid]| {
+            let known = ids.iter().filter_map(|id| heard.get(id).copied());
+            known.fold(Heard::default(), Heard::newest)
+        };
+        let before = of(&personas).newest(by_all).or(of(there));
+        let now = said.or(before);
+        let lacks = |id: &Uuid| {
+            let known = heard.get(id).copied().unwrap_or_default();
+            said.or(known).words() != now.words()
+        };
+        if personas.iter().any(lacks) {
+            let [time, place] = now.words().map(|text| text.to_owned().into());
+            whole.insert(message.id, Stamp { time, place });
+        }
+        for id in there.iter().chain(&personas) {
+            heard.insert(*id, now);
+        }
+    }
+    whole
+}
+
         true => open_notes(messages, settings),
         false => Vec::new(),
     };

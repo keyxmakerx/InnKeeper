@@ -5,6 +5,7 @@ import { newPiece } from "../../engine";
 import { firstMap } from "../../engine/map";
 import type { MapPerson } from "../../ui/map";
 import type { LedgerChange } from "../../protocol/LedgerChange";
+import type { MapPlace } from "../../protocol/MapPlace";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -87,7 +88,8 @@ async function look(data: Data, story: string, others: ConstructorParameters<typ
     ...(revealed && { revealed }),
     ...(somewhere && { somewhere }),
   }));
-  const seen = { page, places, people: people.sort((a, b) => a.name.localeCompare(b.name)) };
+  const at = page.crowd.people.map(({ place }) => place && page.nameOf(place as MapPlace));
+  const seen = { page, places, at, people: people.sort((a, b) => a.name.localeCompare(b.name)) };
   page.close();
   return seen;
 }
@@ -267,6 +269,46 @@ test("somebody who comes in later gets no place from before, and the others keep
   await settle((now) => ({ ...now, map: { ...now.map, on: false } }));
   expect(await tom.store.list("lorebook")).toEqual([]);
   expect(JSON.stringify(tom.shared.all("ledger"))).not.toContain("Quill Mine");
+});
+
+test("whoever comes in later sees the time, the place and themselves with the first message", async () => {
+  const { inn, tom, tell, marta, meet } = await openMapped();
+  await tell("They find the Quill Mine.", "Quill Mine");
+  await tell("They go on.", "Toll House");
+  await tell("The fire is lit.");
+  const una = await inn.join("Una", "from here on");
+  await meet();
+  const unas = inn.book.now.people.find(({ name }) => name === "Una")!.persona!.id;
+  const here = [inn.own.saved!.playing, marta, unas];
+  await tell("The stove ticks.", "", here);
+  const story = new Story(una.store as unknown as Data, una.store.id);
+  const look = async () => {
+    await una.shared.pull();
+    await story.open();
+    return story.stamp;
+  };
+  expect(await look()).toEqual({ time: "Evening", place: "Toll House" });
+  const seen = await asGuest(una);
+  expect(seen.places.map((one) => one.replace(/ [^ ]+$/, ""))).toEqual(["Toll House"]);
+  expect(seen.people.map(({ name }) => name)).toEqual(["Marta Quill", "Sam", "Una"]);
+  expect(seen.at).toEqual(["Toll House", "Toll House", "Toll House"]);
+  const everything = JSON.stringify([...una.shared.all("story"), ...una.shared.all("ledger"), ...una.shared.messages()].map(({ content }) => content));
+  expect(everything).not.toMatch(/Quill Mine|High Cairn|The fire is lit/);
+
+  // It is said once. If the host puts the place right, it is right for her as well.
+  await tell("A log falls.", "", here);
+  const stamped = () => una.shared.messages().filter(({ content }) => (content as { notes?: { stamp?: object } } | null)?.notes?.stamp).length;
+  await una.shared.pull();
+  expect(stamped()).toBe(1);
+  const on = inn.own.branch.find(({ text }) => text === "They go on.")!;
+  const right = { stamp: { time: "Night", place: "High Cairn" }, by_hand: true };
+  await inn.own.save([{ ...on, stamp: right }], (now) => now);
+  await meet();
+  expect(await look()).toEqual(right.stamp);
+  // In the host's own records nothing was added.
+  expect(inn.own.branch.find(({ text }) => text === "The stove ticks.")!.stamp).toBeNull();
+  expect((await asGuest(tom)).places.length).toBeGreaterThan(1);
+  story.close();
 });
 
 test("whenever somebody came in, they hold the places that their own messages name", async () => {

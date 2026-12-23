@@ -67,6 +67,13 @@ pub fn shared_messages(
     behind: &str,
     by_hand: &str,
     ids: &str,
+/// An object of whole stamps by the ids of messages.
+#[wasm_bindgen(js_name = stampsToHear)]
+pub fn stamps_to_hear(roleplay: &str, messages: &str) -> Answer {
+    let messages: Vec<SavedMessage> = read(messages)?;
+    write(&story::stamps_to_hear(&read(roleplay)?, &messages))
+}
+
 ) -> Answer {
     let shared = story::shared_messages(
         &read::<SavedRoleplay>(roleplay)?,

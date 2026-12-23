@@ -73,8 +73,8 @@ pub use since::{
 };
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
-    Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,
-    take_message, take_persona, view_message, view_story, with_notes,
+    Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, stamps_to_hear,
+    take_going, take_message, take_persona, view_message, view_story, with_notes,
 };
 pub(crate) use together::{open_sections, section as shown_section};
 pub use which::{LoreQuestion, ask_which_lore, read_which_lore};

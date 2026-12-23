@@ -1,4 +1,4 @@
-import { castOf, metIn, sharedMessages, sharedStory, splitGroup, takeGoing, takeMessage, takePersona } from "../../engine";
+import { castOf, metIn, sharedMessages, sharedStory, splitGroup, stampsToHear, takeGoing, takeMessage, takePersona } from "../../engine";
 import { messagesHere } from "../../engine/own";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { Behind } from "../../engine/types/Behind";
@@ -149,7 +149,7 @@ export class HostStore implements StoryStore {
   private readonly taken = new Map<string, string>();
   private readonly given = new Map<string, string>();
   /** What was compared with the shared story before, so that a long one is not done anew. */
-  private compared = new Map<string, { own: SavedMessage; entry: Entry | undefined; vault: string }>();
+  private compared = new Map<string, { own: SavedMessage; stamp: MessageStamp | null; entry: Entry | undefined; vault: string }>();
   private readonly album: Album;
   private readonly maps: MapsOut;
   private readonly draw: Draw;
@@ -833,7 +833,7 @@ export class HostStore implements StoryStore {
     const given = await this.asGiven(story);
     // The name would be that of the original, and it may be another one here on purpose.
     if (this.isUnsure(given) && this.shared.state === ("open" satisfies TogetherState)) throw new NotYet("unsure");
-    const with_key = await this.mapsFor(given, messages, messagesHere([...messages], [...given.same]));
+    const with_key = await this.mapsFor(given, messages, this.toldOf(given, messages));
     // Only what they have been sent can be on their map.
     const key = shared.ageOf(shared.ageOf(since) < 0 ? shared.vault : since);
     const known = "place" in going.to ? await this.maps.knownTo(persona.id, with_key(key)) : {};
@@ -1037,7 +1037,7 @@ export class HostStore implements StoryStore {
       this.same = given.same;
       this.compared.clear();
     }
-    const told = messagesHere([...messages], [...given.same]);
+    const told = this.toldOf(given, messages);
     await this.meetPeople(given, told);
     if (this.book.now.explicit && (await this.withoutAge(given)).length > 0) throw new NotYet("age");
     if ((await this.unread(given)).length > 0) throw new NotYet("private");
@@ -1049,6 +1049,17 @@ export class HostStore implements StoryStore {
     await this.putStory(given.roleplay, told, branch, writes);
     await this.putMaps(given, messages, told, writes);
     return writes;
+  }
+
+  /** The messages as the others get them: everybody as they turned out, and with the time
+   * and place for whoever has not heard them yet. */
+  private toldOf({ roleplay, same }: Given, messages: readonly SavedMessage[]): SavedMessage[] {
+    const told = messagesHere([...messages], [...same]);
+    const whole = stampsToHear(roleplay, told);
+    return told.map((one) => {
+      const stamp = whole[one.id];
+      return stamp ? { ...one, stamp: { stamp, by_hand: one.stamp?.by_hand ?? false } } : one;
+    });
   }
 
   /** What stays with the host. `messages` are the branch on screen, which may have left
@@ -1089,7 +1100,7 @@ export class HostStore implements StoryStore {
     }
   }
 
-  /** `messages` name everybody as they turned out, and `branch` are the records. */
+  /** `messages` are what `toldOf` gives, and `branch` are the records. */
   private async putMessages(
     story: SavedRoleplay,
     messages: readonly SavedMessage[],
@@ -1117,6 +1128,7 @@ export class HostStore implements StoryStore {
     const stays = new Set(book.now.stays);
     for (const id of by_hand) stays.delete(id);
     for (const [at, message] of branch.entries()) {
+    const stamps = new Map(messages.map(({ id, stamp }) => [id, stamp]));
       const name = names.get(message.id)!;
       const entry = shared.get(name);
       const isTheirs = this.isFromOthers(message);
@@ -1131,8 +1143,11 @@ export class HostStore implements StoryStore {
       }
       const about = isTheirs ? shared.get(await this.nameFor(`notes/${name}`)) : entry;
       const before = this.compared.get(message.id);
-      compared.set(message.id, { own: message, entry: about, vault });
-      if (before && before.own === message && before.entry === about && before.vault === vault) continue;
+      // One from before can have been put right since.
+      const stamp = stamps.get(message.id) ?? null;
+      compared.set(message.id, { own: message, stamp, entry: about, vault });
+      const isAsBefore = before?.own === message && before.entry === about && before.vault === vault;
+      if (isAsBefore && isSame(before.stamp, stamp)) continue;
       const then = knownAt(name);
       groups.set(then, [...(groups.get(then) ?? []), { message, entry }]);
     }
@@ -1217,7 +1232,7 @@ export class HostStore implements StoryStore {
   }
 
   /** What the maps are worked out from, for whoever has the keys from this one on.
-   * `told` are the messages with everybody as they turned out. */
+   * `told` is what `toldOf` gives. */
   private async mapsFor(
     given: Given,
     messages: readonly SavedMessage[],

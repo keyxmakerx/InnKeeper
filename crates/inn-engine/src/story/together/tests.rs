@@ -750,3 +750,67 @@ fn a_shared_story_tells_only_of_groups_that_were_met() {
     let wren = seen.cast.iter().find(|one| one.piece == new(WREN));
     assert_eq!(wren.unwrap().place, Presence::Stage);
 }
+
+#[test]
+fn whoever_hears_a_message_knows_when_and_where_it_is() {
+    let story = story();
+    let said = |n, there: &[u128], stamp: Option<(&str, &str)>| SavedMessage {
+        present: Present::Known(there.iter().map(|n| id(*n)).collect()),
+        stamp: stamp.map(|(time, place)| MessageStamp {
+            stamp: Stamp {
+                time: private(time),
+                place: private(place),
+            },
+            by_hand: false,
+        }),
+        ..message(n, Speaker::Narrator, "Rain.")
+    };
+    let hear = |messages: &[SavedMessage]| {
+        let mut all: Vec<_> = stamps_to_hear(&story, messages).into_iter().collect();
+        all.sort_unstable_by_key(|(id, _)| *id);
+        let all = all
+            .into_iter()
+            .map(|(at, Stamp { time, place })| (at, time.expose().clone(), place.expose().clone()));
+        all.collect::<Vec<_>>()
+    };
+    let of = |n, time: &str, place: &str| (id(n), time.to_owned(), place.to_owned());
+    let before = [
+        said(60, &[HOST, WREN], Some(("Dusk", "SECRET"))),
+        said(61, &[HOST, WREN], Some(("", "The quay"))),
+        said(62, &[HOST, WREN], None),
+    ];
+    assert_eq!(hear(&before), []);
+    let with = |more: &[SavedMessage]| hear(&[&before, more].concat());
+    // Tom has come. It is said once, and whole.
+    let first = said(63, &[HOST, WREN, TOM], None);
+    let next = said(64, &[HOST, WREN, TOM], None);
+    assert_eq!(
+        with(&[first.clone(), next.clone()]),
+        [of(63, "Dusk", "The quay")]
+    );
+    let half = said(63, &[HOST, TOM], Some(("Night", "")));
+    assert_eq!(with(&[half, next.clone()]), [of(63, "Night", "The quay")]);
+    let whole = said(63, &[HOST, TOM], Some(("Night", "The inn")));
+    assert_eq!(with(&[whole, next.clone()]), []);
+    // Hidden or out of character it tells nobody anything.
+    let hidden = SavedMessage {
+        hidden: true,
+        ..first.clone()
+    };
+    let aside = SavedMessage {
+        out_of_character: aside(ALONE),
+        ..first.clone()
+    };
+    for nothing in [hidden, aside] {
+        assert_eq!(with(&[nothing, next.clone()]), [of(64, "Dusk", "The quay")]);
+    }
+    // While Tom is away the others move on, and he hears of it when he is back.
+    let moved = said(65, &[HOST, WREN], Some(("Dawn", "The mill")));
+    let elsewhere = said(66, &[TOM], None);
+    let back = said(67, &[HOST, TOM], None);
+    let told = with(&[first, moved, elsewhere, back]);
+    assert_eq!(
+        told,
+        [of(63, "Dusk", "The quay"), of(67, "Dawn", "The mill")]
+    );
+}
