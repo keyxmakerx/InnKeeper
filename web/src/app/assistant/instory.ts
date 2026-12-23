@@ -2,7 +2,9 @@ import { sceneFor, storyMessages } from "../../engine";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
 import { messagesHere } from "../../engine/own";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
+import type { LedgerPage } from "../../engine/types/LedgerPage";
 import type { PageLine } from "../../engine/types/PageLine";
+import type { LedgerLine } from "../../protocol/LedgerLine";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -14,6 +16,23 @@ import { uncovered } from "../chat/uncovered.svelte";
 import type { Data } from "../data";
 import { memoriesOf } from "../memory/stored";
 import { MemoryPage, type Shown } from "../memory/view";
+
+const coveredIn = (story: SavedRoleplay) => (uncovered.always ? () => false : isCovered(story));
+
+/** What the person plays knows, once something happened without them. */
+export const eyesOf = (story: SavedRoleplay, branch: readonly SavedMessage[]): string | undefined =>
+  branch.some(coveredIn(story)) ? story.playing : undefined;
+
+export interface At {
+  /** The last message then. On another branch it is gone. */
+  newest: string | undefined;
+  /** Whom the person played, and who had gone off on their own. */
+  apart: string;
+}
+export const whereIs = (story: SavedRoleplay, branch: readonly SavedMessage[]): At => ({
+  newest: branch.at(-1)?.id,
+  apart: [story.playing, ...story.elsewhere.map(({ id }) => id)].join(),
+});
 
 /**
  * One story as it stands on the branch that the person plays, for an AI that is
@@ -28,7 +47,7 @@ export class InStory {
     private readonly here: Here,
     private readonly own: Sources["own"],
   ) {
-    this.covered = uncovered.always ? () => false : isCovered(story);
+    this.covered = coveredIn(story);
   }
 
   get books(): Here["books"] {
@@ -63,13 +82,34 @@ export class InStory {
     return this.branch.some(this.covered);
   }
 
+  /** Those whom the person knows of, by what they are called here and by their names. */
+  people(): { id: string; name: string; names: string[] }[] {
+    const { roleplay, pieces } = this.here;
+    return [...new Set([roleplay.playing, ...roleplay.cast.map(({ piece }) => piece)])].flatMap((id) => {
+      const piece = pieces.get(id);
+      if (piece?.spoiler !== false) return [];
+      const name = calledIn(pieces, id) ?? piece.name;
+      return [{ id, name, names: [name, piece.name, roleplay.playing === id ? "you" : ""].filter(Boolean) }];
+    });
+  }
+
   /** What the person plays knows, once something happened without them. */
-  private get eyes(): string | undefined {
-    return this.hasCovered ? this.story.playing : undefined;
+  get eyes(): string | undefined {
+    return eyesOf(this.story, this.branch);
+  }
+
+  /** The messages as they were told, covered ones too. */
+  get told(): SavedMessage[] {
+    return messagesHere([...this.branch], [...this.here.same]);
+  }
+
+  /** Where the story is, for what is drafted now and kept later. */
+  get at(): At {
+    return whereIs(this.story, this.branch);
   }
 
   /** What is remembered, one line each: first what happened, then what is known. */
-  async remembered(data: Pick<Data, "list">): Promise<string[]> {
+  async remembered(data: Pick<Data, "list">): Promise<{ line: string; of: Shown }[]> {
     const { roleplay, same } = this.here;
     const held = await memoriesOf(data, this.story);
     const cast = roleplay.cast.map(({ piece }) => piece);
@@ -84,39 +124,45 @@ export class InStory {
       return known_by.only.some((id) => seen.includes(id) || personas.includes(id));
     };
     const nameOf = (id: string) => calledIn(this.here.pieces, id) ?? "";
-    const lineOf = ({ title, text, when, knows: all, doubtful }: Shown) => {
+    const lineOf = (of: Shown) => {
+      const { title, text, when, knows: all, doubtful } = of;
       const knows = all.filter((id) => seen.includes(id));
       const few = knows.length < seen.length ? `known to ${knows.map(nameOf).join(", ") || "none of the characters"}` : "";
       const more = [when, few, doubtful && "may be out of date"].filter(Boolean).join("; ");
-      return `- ${title ? `${title}: ` : ""}${text}${more ? ` (${more})` : ""}`;
+      return { line: `${title ? `${title}: ` : ""}${text}${more ? ` (${more})` : ""}`, of };
     };
     return [...page.story(this.eyes), ...page.facts(this.eyes)].filter(told).map(lineOf);
   }
 
   /** The Ledger, one line for each person. Undefined if the story keeps none. */
   ledger(): string[] | undefined {
-    const { roleplay, same, pieces } = this.here;
+    return this.pages()?.map(({ name, page: { lines, place } }) => {
+      const told = [...(place?.place ? [`at ${place.place}`] : []), ...lines.map(tell)];
+      return told.length ? `- ${name}: ${told.join("; ")}` : "";
+    }).filter(Boolean);
+  }
+
+  /** The Ledger's page of each person. */
+  pages(): { id: string; name: string; page: LedgerPage }[] | undefined {
+    const { roleplay } = this.here;
     if (roleplay.ledger.runs === "off") return undefined;
     const reader: LedgerReader = this.eyes === undefined ? "narrator" : { character: this.eyes };
     const core = new RoleplayLedger(roleplay.ledger);
     try {
-      core.setChat(0, messagesHere([...this.branch], [...same]).map(forLedger));
-      const people = new Set([roleplay.playing, ...roleplay.cast.map(({ piece }) => piece)]);
-      return [...people].flatMap((id) => {
-        // Hidden from whoever plays, so nothing is said of them.
-        if (pieces.get(id)?.spoiler !== false) return [];
-        const { lines, place } = core.page(id, reader);
-        const told = [...(place?.place ? [`at ${place.place}`] : []), ...lines.map(tell)];
-        return told.length ? [`- ${calledIn(pieces, id)}: ${told.join("; ")}`] : [];
-      });
+      core.setChat(0, this.told.map(forLedger));
+      return this.people().map(({ id, name }) => ({ id, name, page: core.page(id, reader) }));
     } finally {
       core.close();
     }
   }
 }
 
-function tell({ line, now, secret, last_seen }: PageLine): string {
-  const name = typeof line === "string" ? line : "piece" in line ? `wears ${line.piece}` : line.other;
-  const marks = [secret && "secret", last_seen && "when last seen"].filter(Boolean).join(", ");
+/** As an AI reads it, and as it says which line it means. */
+export const lineName = (line: LedgerLine): string =>
+  typeof line === "string" ? line : "piece" in line ? `wears ${line.piece}` : line.other;
+
+function tell({ line, now, secret, last_seen, locked }: PageLine): string {
+  const name = lineName(line);
+  const marks = [secret && "secret", last_seen && "when last seen", locked && "locked"].filter(Boolean).join(", ");
   return `${name}: ${now}${marks ? ` (${marks})` : ""}`;
 }

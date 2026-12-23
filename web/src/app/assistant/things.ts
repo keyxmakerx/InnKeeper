@@ -6,6 +6,7 @@ import {
   openPiece,
   openScene,
 } from "../../engine";
+import { openOwn } from "../../engine/own";
 import { openMessage, openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
 import type { Accent } from "../../protocol/Accent";
 import type { Book } from "../../protocol/Book";
@@ -226,6 +227,10 @@ export class Things {
     return [...this.of("character"), ...this.of("persona")].filter(({ content }) => content.voice?.books.includes(book));
   }
 
+  storiesWith(book: string): readonly SavedRoleplay[] {
+    return this.users.get(book) ?? [];
+  }
+
   /** Whether others are in this story too, so that they have to agree as well. */
   isShared({ id }: Pick<Thing, "id">): boolean {
     return this.agreements.isShared(id);
@@ -264,6 +269,21 @@ export class Things {
     if (thing.collection !== "character" && thing.collection !== "persona" && thing.collection !== "lore") return false;
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
     return users.some(({ id }) => id === story);
+  }
+
+  /** The names of stories with a version of their own of it. */
+  async storiesApart(thing: Thing): Promise<string[]> {
+    const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
+    const apart = await Promise.all(
+      users.map(async (story) => {
+        const own = await this.data.list("own", story.id);
+        return own.some((item) => {
+          const one = attempt(() => openOwn(contentOf(item)));
+          return one?.piece === thing.id && one.state === "holds" && !("short" in one.now);
+        });
+      }),
+    );
+    return users.flatMap(({ name }, at) => (apart[at] ? [name || "a story without a name"] : []));
   }
 
   /**

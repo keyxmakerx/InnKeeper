@@ -25,6 +25,7 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
+import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
 
@@ -79,6 +80,8 @@ export class Draft {
   marked = $state(false);
   /** The AI had been told of things that others have published. */
   borrowed = $state(false);
+  /** The story that was open when new lore was begun. Its lorebook gets it, or a new one there. */
+  home: { id: string; name: string } | undefined;
   /** The lorebook that new lore goes into. Null for a new one. */
   book = $state<string | null>(null);
   private picked = false;
@@ -88,6 +91,8 @@ export class Draft {
   joined = $state<string | null>(null);
   /** For a scene: names of people who are new. Each joins it once both are kept. */
   awaited = $state.raw<readonly string[]>([]);
+  /** Names of stories with a version of their own, which a change to the original does not reach. */
+  apart = $state.raw<readonly string[]>([]);
   /** Who is in the saved scene now, also if they came or went on its page. */
   cast = $state.raw<readonly string[]>([]);
   /** Those who did, so that nobody who was taken out comes back. */
@@ -214,25 +219,7 @@ export class Drafts {
       const before = standing(now, one as Field);
       if (before === undefined) return void problems.push(`${labelOf(one)} does not fit here.`);
       if (before === one.text) return;
-      const at = fields.findIndex((other) => isSamePlace(other, one));
-      // A kept part that is written again has its place in the record by now.
-      const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
-      const old = fields[at];
-      const isTheirs = old?.own && !old.state;
-      const field: Field = isTheirs
-        ? {
-            ...one,
-            ...(one.target ? {} : { reader: old.reader }),
-            id,
-            before,
-            text: old.text,
-            own: true,
-            ...(one.text === old.text ? {} : { again: one.text }),
-          }
-        : { ...one, id, before };
-      if (at >= 0) fields[at] = field;
-      else if (fields.length < MOST_FIELDS) fields.push(field);
-      else problems.push(`${labelOf(one)} is one too many.`);
+      if (!place(fields, { ...one, before })) problems.push(`${labelOf(one)} is one too many.`);
     };
     const line = (what: Field["what"], text: string | undefined, most: number) => {
       const short = (text ?? "").trim().replace(/\s+/g, " ");
@@ -304,13 +291,25 @@ export class Drafts {
     return problems;
   }
 
+  /** Changes to the Ledger of a story or to what it remembers. Returns what did not fit. */
+  correct(draft: Draft, parts: readonly Omit<Field, "id" | "state">[]): string[] {
+    const isFull = draft.fields.length + parts.length > MOST_FIELDS;
+    const fields = draft.fields.filter(({ state }) => !isFull || !state);
+    const full = parts.filter((one) => !place(fields, one));
+    draft.fields = fields;
+    return full.map((one) => `${labelOf(one)} is one too many.`);
+  }
+
   // What the person decides. Only their own press may call these.
 
   /** Changes the text of a part that is not decided yet. */
   change(draft: Draft, id: string, text: string): void {
     const field = draft.fields.find((one) => one.id === id);
-    if (field?.what === "cast") {
-      draft.problem = "To change who is in it, throw this away and ask for others.";
+    if (field && isFixed(field)) {
+      draft.problem =
+        field.what === "cast"
+          ? "To change who is in it, throw this away and ask for others."
+          : "This one can only be kept or thrown away.";
     } else this.set(draft, id, (one) =>
       one.state || one.text === text ? one : { ...one, text, own: true },
     );
@@ -396,13 +395,27 @@ export class Drafts {
           check(draft.collection, content);
           return content;
         };
+        const [part] = parts;
+        if (part?.kept) {
+          const undo = await (part.state === undefined && otherwise === "kept" ? undoIt : doIt)(this.data, draft.id, part);
+          this.set(draft, part.id, (one) => {
+            // What comes back that the person wrote themselves is another record.
+            const isBack = one.kept?.does === "forget" && undo && "made" in undo;
+            return { ...one, undo, ...(isBack ? { kept: { ...one.kept, memory: undo.made } as Field["kept"] } : {}) };
+          });
+          return;
+        }
         if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
         else await this.write(draft, next(await this.read(draft)));
         await this.bringTogether();
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
         draft.problem = wordsFor(error);
-        if (!(error instanceof NotApplied) || error.reason !== "changed" || !now) return;
+        if (!(error instanceof NotApplied) || error.reason !== "changed") return;
+        if (error.now && otherwise === undefined) {
+          for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, ...error.now }));
+        }
+        if (!now) return;
         // Show what stands there now, and let the person decide again.
         for (const { id } of parts) {
           this.set(draft, id, (one) =>
@@ -470,14 +483,28 @@ export class Drafts {
     } else if (draft.book) {
       await this.data.save({ id, collection, parent: draft.book, content });
     } else {
-      const book = newBook();
+      const { home } = draft;
+      const book = { ...newBook(), ...(home?.name ? { name: home.name } : {}) };
       await this.data.saveAll([
         { id: book.id, collection: "lorebook", parent: null, content: book },
         { id, collection, parent: book.id, content },
       ]);
       draft.book = book.id;
+      if (home) await this.addBook(home.id, book.id);
     }
     draft.exists = true;
+  }
+
+  /** From here on the story uses this lorebook. */
+  private addBook(story: string, book: string): Promise<void> {
+    return inTurnFor(this.data, story, async () => {
+      const item = await this.data.get(story);
+      if (item?.state !== "open") throw new NotApplied("gone");
+      const now = opened("chat", item.content) as SavedRoleplay;
+      const content = { ...now, books: [...now.books, book] };
+      check("chat", content);
+      await this.data.save({ id: story, collection: "chat", content });
+    });
   }
 
   /** What the person decided, for the AI. Says only what it wrote itself. */
@@ -497,6 +524,30 @@ export class Drafts {
       })
       .join(". ");
   }
+}
+
+/** Puts one part where the last one for the same place stands, unless the person has
+ * changed that. False if there is no more room. */
+function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
+  const at = fields.findIndex((other) => isSamePlace(other, one));
+  // A kept part that is written again has its place in the record by now.
+  const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
+  const old = fields[at];
+  const isTheirs = old?.own && !old.state;
+  const field: Field = isTheirs
+    ? {
+        ...one,
+        ...(one.target ? {} : { reader: old.reader }),
+        id,
+        text: old.text,
+        own: true,
+        ...(one.text === old.text ? {} : { again: one.text }),
+      }
+    : { ...one, id };
+  if (at >= 0) fields[at] = field;
+  else if (fields.length < MOST_FIELDS) fields.push(field);
+  else return false;
+  return true;
 }
 
 /** The publishing, sharing and exporting screens ask about this again. */
@@ -535,10 +586,12 @@ function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
 const isSame = (one: string, two: string) =>
   one.trim().toLocaleLowerCase() === two.trim().toLocaleLowerCase();
 
-const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">) =>
-  one.what === two.what &&
-  ((one.target !== undefined && one.target === two.target) ||
-    (one.what === "section" ? isSameTitle : isSame)(one.title, two.title));
+const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">): boolean =>
+  one.kept && two.kept
+    ? isSameKept(one.kept, two.kept)
+    : one.what === two.what &&
+      ((one.target !== undefined && one.target === two.target) ||
+        (one.what === "section" ? isSameTitle : isSame)(one.title, two.title));
 
 const LABELS: Record<Field["what"], string> = {
   name: "Name",
@@ -549,6 +602,8 @@ const LABELS: Record<Field["what"], string> = {
   section: "Section",
   opening: "Opening",
   cast: "Cast",
+  ledger: "Ledger",
+  memory: "Remembered",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
   what === "opening" && title ? `Opening: ${title}` : title || LABELS[what];
@@ -557,7 +612,10 @@ const REASONS: Record<string, string> = {
   changed: "This has changed since. Look at what stands there now, then decide again.",
   gone: "It is not there any more, or cannot be opened.",
   no_section: "That section is not there any more.",
-  locked: "That section is locked.",
+  locked: "That is locked.",
+  off_the_page: "You took that line off the page. Put it back there first.",
+  line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
+  no_message: "The story has no message yet that could hold it.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
 };

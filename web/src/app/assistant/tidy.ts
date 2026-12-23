@@ -4,7 +4,7 @@
  */
 import { builtInKind } from "../../engine";
 import type { Reader } from "../../protocol/Reader";
-import type { Field } from "./apply";
+import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 
 type Titled = Wanted["sections"][number];
@@ -188,4 +188,92 @@ export function losesMost(before: string, text: string): boolean {
   const old = [...wordsOf(before)];
   const now = wordsOf(text);
   return old.length > 2 && old.filter((word) => now.has(word)).length < old.length / 2;
+}
+
+const LITTLE = new Set(
+  "the and for with was her his him she they them their you your but not are who has had from into that this than then when what which while where will would about after again also always been before being both each even every have here just like more most much never only other over some such there these those through too very were".split(" "),
+);
+const stemOf = (word: string) => word.slice(0, 5).replace(/s$/, "");
+/** Its words as they are written, by what they begin with. */
+const spelled = (text: string): Map<string, string> =>
+  new Map((text.toLocaleLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []).flatMap((word) => (LITTLE.has(word) ? [] : [[stemOf(word), word]])));
+
+const [THE_NAME, THE_LINE] = ["the name", "the line"];
+export interface Left {
+  word: string;
+  /** Titles of the parts that still have it. */
+  parts: string[];
+  /** Whether each of them is locked. */
+  locked: boolean;
+  /** The parts that lost it. */
+  from: Field[];
+}
+
+/**
+ * Words that a change takes out of one part while they stand in another, such as the
+ * old species of somebody. Only a hint, because it compares words and not what they mean.
+ */
+export function leftOver(draft: Draft, toAi = false): Left[] {
+  const { start } = draft;
+  const fields = draft.fields.filter(({ state, kept }) => state !== "gone" && !kept);
+  // The person's own words for a part are not told to an AI.
+  const textOf = (one: Field) => (toAi && one.own ? one.before : one.text);
+  const isLocked = (id?: string) => "sections" in start && start.sections.some((one) => one.id === id && one.locked);
+  const drafted = (what: Field["what"], target?: string) =>
+    fields.some((one) => one.what === what && one.target === target);
+  const as = (field: Field | undefined, title: string, text: string, locked = false) => ({
+    field,
+    title,
+    locked,
+    words: spelled(text),
+  });
+  const parts = [
+    ...(drafted("name") ? [] : [as(undefined, THE_NAME, start.name)]),
+    ...(drafted("line") || draft.collection === "chat" ? [] : [as(undefined, THE_LINE, start.summary)]),
+    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, reader, locked }) =>
+      reader === "nobody" || drafted("section", id) ? [] : [as(undefined, `“${title}”`, text, locked)],
+    ),
+    ...(drafted("examples") ? [] : [as(undefined, "the example lines", pieceOf(start)?.voice?.examples ?? "")]),
+    // An AI is not shown these, so it could not write them again.
+    ...(toAi ? [] : openingsOf(start)).flatMap(({ id, title, text }) =>
+      drafted("opening", id) ? [] : [as(undefined, title ? `the opening “${title}”` : "an opening", text)],
+    ),
+    ...fields.map((one) => {
+      const title = one.what === "name" ? THE_NAME : one.what === "line" ? THE_LINE : one.what === "examples" ? "the example lines" : `“${one.title}”`;
+      return as(one, title, textOf(one), isLocked(one.target));
+    }),
+  ];
+  const all = new Map<string, Left>();
+  for (const field of fields) {
+    const now = spelled(textOf(field));
+    for (const [stem, word] of spelled(field.before)) {
+      if (now.has(stem)) continue;
+      const known = all.get(stem);
+      if (known) {
+        known.from.push(field);
+        continue;
+      }
+      const those = parts.filter(
+        (one) =>
+          one.field !== field &&
+          one.words.has(stem) &&
+          // Not what was moved there just now.
+          (!one.field || one.field.state === "kept" || spelled(one.field.before).has(stem)),
+      );
+      if (those.length) all.set(stem, { word, parts: those.map(({ title }) => title), locked: those.every(({ locked }) => locked), from: [field] });
+    }
+  }
+  return [...all.values()];
+}
+
+/** Of those the ones that the person should hear of: what they spoke of themselves, and
+ * what sums somebody up. Every rewritten text loses some words that say nothing. */
+export function worthSaying(draft: Draft, asked: string): Left[] {
+  const said = spelled(asked);
+  return leftOver(draft).filter(
+    ({ word, parts, from }) =>
+      said.has(stemOf(word)) ||
+      parts.some((one) => one === THE_NAME || one === THE_LINE) ||
+      from.some(({ what, before, text }) => what === "line" && !losesMost(before, text)),
+  );
 }

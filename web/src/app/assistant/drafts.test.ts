@@ -8,7 +8,7 @@ import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
-import { givenAway, losesMost, tellSecrets, tidy } from "./tidy";
+import { givenAway, leftOver, losesMost, tellSecrets, tidy, worthSaying } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -1169,4 +1169,40 @@ test("a model without tools writes drafts in words", async () => {
   ai.moves = ["DRAFT dragon\nName: Smoke\nEND"];
   await talk.send("A dragon");
   expect(talk.said.at(-1)!.text).toContain("DRAFT dragon");
+});
+
+const otter = () =>
+  person("Bramble", {
+    summary: "A cheerful otter who runs the ferry.",
+    sections: [
+      section("Appearance", "An otter with brown fur and a long tail."),
+      { ...section("Personality", "Playful as any otter, and brown bread is her weakness."), id: crypto.randomUUID() },
+      { ...section("Oath", "Swore by the river, as otters do."), id: crypto.randomUUID(), locked: true },
+    ],
+  });
+
+test("what a change takes out of one part and leaves in others is said to the AI and to the person", async () => {
+  const bramble = otter();
+  store.put("character", bramble);
+  ai.moves = [
+    { read: { ref: "character-1" } },
+    { search: { words: "bramble" } },
+    { read: { ref: "character-1" } },
+    { draft: { ref: "character-1", sections: [{ title: "Appearance", text: "A badger with grey fur and a short tail." }] } },
+    { draft: { ref: "draft-1", line: "A cheerful badger who runs the ferry.", sections: [{ title: "Personality", text: "Playful as any badger." }] } },
+    "She is a badger now.",
+  ];
+  await talk.send("Make Bramble a badger");
+  expect(said(-2)).toMatch(/“otter” in the line and “Personality” and “Oath”/);
+  // Now only what the person has locked says it.
+  expect(said(-1)).toMatch(/locked.*“otters?” in “Oath”/);
+  expect(said(-1)).not.toContain("draft those parts too");
+  const draft = drafted();
+  expect(worthSaying(draft, talk.asked)).toMatchObject([{ word: "otter", parts: ["“Oath”"], locked: true }]);
+  // What is thrown away stays as it was.
+  talk.drafts.throwAway(draft, part(draft, "Personality").id);
+  expect(worthSaying(draft, talk.asked)[0]!.parts).toEqual(["“Personality”", "“Oath”"]);
+  // Of “brown” only an AI hears, because it says little.
+  expect(leftOver(draft).map(({ word }) => word)).toContain("brown");
+  expect(worthSaying(draft, talk.asked).map(({ word }) => word)).not.toContain("brown");
 });

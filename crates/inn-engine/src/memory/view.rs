@@ -831,12 +831,19 @@ impl<'a> View<'a> {
     pub(super) fn of_one_group(&self, messages: &[Message]) -> Vec<bool> {
         let first = messages.first().and_then(|m| self.branch.place(&m.at.id));
         let first = first.unwrap_or(0);
+        // Asked for once more on purpose. What is due always has one that is not read.
+        let is_again = self
+            .read
+            .iter()
+            .skip(first)
+            .take(messages.len())
+            .all(|read| *read);
         let mut heard: Vec<Cue> = Vec::new();
         let own = messages.iter().enumerate().map(|(at, message)| {
             let one = message.cue();
             if self.is_blank(first + at, &one) {
                 // Another group's round can have read it.
-                return heard.is_empty() || !self.read[first + at];
+                return is_again || !self.read[first + at];
             }
             let is_own = heard.iter().all(|other| self.meet(&one, other));
             if is_own {
@@ -973,8 +980,8 @@ impl<'a> View<'a> {
     /// Summaries this reader is not told because another one stands in for them.
     ///
     /// Those of the whole story come first. One that was made for a character
-    /// who missed part of it is told only where it overlaps with none of them,
-    /// and never to the narrator, who has the whole story. `undone` counts the
+    /// who missed part of it is told only where it overlaps with none of them but its
+    /// own parts, and never to the narrator, who has the whole story. `undone` counts the
     /// ones that were undone as if they were told.
     pub(super) fn hidden(&self, viewer: Viewer, undone: bool) -> HashSet<&'a str> {
         let is_told = |memory: &&Remembered| {
@@ -996,20 +1003,22 @@ impl<'a> View<'a> {
             (side, !edited, std::cmp::Reverse(*level), start, memory.id)
         });
         let mut hidden = HashSet::new();
-        let mut covered = HashSet::new();
+        // Each scene that is told in short, and by which summary.
+        let mut covered: HashMap<&str, &str> = HashMap::new();
         for (memory, _) in condensed {
             let below = self.below(memory.id);
             let scenes = below.iter().filter(|id| !self.parts.contains_key(**id));
             let scenes: Vec<&str> = scenes.copied().collect();
             let is_side = self.sides.contains(memory.id);
-            let overlaps = scenes.iter().any(|scene| covered.contains(scene));
+            let mut by = scenes.iter().filter_map(|scene| covered.get(scene));
+            let overlaps = by.any(|other| !below.contains(other));
             if hidden.contains(memory.id)
                 || is_side && (overlaps || matches!(viewer, Viewer::Narrator))
             {
                 hidden.insert(memory.id);
                 continue;
             }
-            covered.extend(scenes);
+            covered.extend(scenes.into_iter().map(|scene| (scene, memory.id)));
             hidden.extend(below);
         }
         hidden
