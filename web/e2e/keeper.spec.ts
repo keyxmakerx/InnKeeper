@@ -477,16 +477,16 @@ test("after Keeper read text by others, only the changes that are ticked are kep
 
 test("it keeps the model that was picked for it", async ({ page }) => {
   await enter(page);
-  const own = page.getByRole("combobox", { name: "Keeper’s model" });
+  const own = page.getByRole("combobox", { name: "Keeper" });
   await button(page, "Ask Keeper").click();
   await panel(page).getByRole("button", { name: /Small One/ }).click();
   await panel(page).getByRole("combobox", { name: "Which AI answers here" }).selectOption({ index: 1 });
   await panel(page).getByRole("button", { name: "Close" }).click();
   await page.goto("#/services");
   await expect(own).toHaveValue("1");
-  await expect(page.getByRole("combobox", { name: "Default model" })).toHaveValue("0");
+  await expect(page.getByRole("combobox", { name: "Writes the story" })).toHaveValue("0");
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keepers-model.png`, fullPage: true });
-  await own.selectOption({ label: "The default model" });
-  await expect(own).toHaveValue("-1");
+  await own.selectOption({ label: "The same as the story" });
+  await expect(own).toHaveValue("none");
 });

@@ -742,8 +742,10 @@ memory may add its own. The server cannot tell a stretch from single replies, so
 for global services the admin's limit is the user's token allowance.
 
 **A small AI as the scene's director**, if the user wants one. It is off until
-they switch it on for a roleplay and pick its model: their own, a local one, or
-one the admin offers. After each reply it decides who speaks next or whether to
+they pick its model: their own, a local one, or one the admin offers. The usual one
+from "Which AI does what", their own choice or the one the admin begins with, is
+copied into each story that begins, so the story says whether one reads along. It
+still has to be allowed there. Older stories stay as they are. After each reply it decides who speaks next or whether to
 stop.
 
 - **It only chooses.** It gets a numbered list, the characters on stage who can

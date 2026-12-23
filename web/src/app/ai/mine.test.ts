@@ -289,6 +289,13 @@ test("a job goes to what the user picked, then to what the admin begins with", a
   expect(models.forJob("background")?.ref).toEqual(theirs("quick"));
   expect(models.forJob("pictures")?.ref).toEqual(theirs("brush"));
 
+  // Somebody with a default model of their own is not moved to the admin's service.
+  models.setDefault(theirs("first"));
+  expect(models.beginning("keeper")).toBeUndefined();
+  expect(models.keeper).toBeNull();
+  models.setDefault(null);
+  expect(models.keeper).toEqual(theirs("writer"));
+
   // Adding a service is no reason to keep the admin's choice as one's own.
   models.put(service(S1, "Home", ["small", "large"]));
   models.pick("director", mine("small"));

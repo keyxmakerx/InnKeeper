@@ -442,6 +442,27 @@ from a short-lived cache in memory." More would not be true:
   the settings of the account allow them. So the owner of the account decides
   this too, and the admin and account screens should say so.
 
+## Which AI does what
+
+There are five jobs: writing the story, the scene director, the Scribe (memory and
+the Ledger), Keeper and pictures. `Models` in `web/src/app/ai/mine.svelte.ts` is the
+only place that decides who does one, and `jobs.ts` beside it holds their names.
+
+1. What is set in the story goes first, then the user's own choice, then what the
+   admin has the job begin with. Without any of them the Scribe is the story's own
+   model, Keeper is the default model, and there is no scene director.
+   For Keeper the admin's beginning counts only while the user has no default model of
+   their own, because its first message is sent without a question.
+2. In the user's settings a missing field means "not said", so the admin's beginning
+   counts, and `null` means "none of its own".
+3. A choice gives no permission. The story still asks before a service reads it.
+4. A model that was picked and is gone, or wants money or another key, is not
+   replaced. The job waits and the page says why: memory reads the messages later, the
+   turn order decides in place of the scene director, and Keeper gives the question
+   back. Another service may cost somebody money, or may not be allowed to read.
+
+The server stores only the admin's beginnings, in `starting_models`.
+
 ## Who may read a roleplay
 
 Every roleplay lists the services allowed to read it, and the app's one sending

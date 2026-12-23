@@ -2,6 +2,7 @@ import { copyExample, examples } from "../characters/examples";
 import { recordsOf } from "../characters/records";
 import { newPersona } from "../characters/personas";
 import type { ChatParams } from "../../protocol/ChatParams";
+import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { SceneDirector } from "../../protocol/SceneDirector";
@@ -154,6 +155,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     yield { type: "delta", text: typeof answer === "function" ? answer(text) : answer } as ReplyEvent;
     yield { type: "done", reason: "stop" } as ReplyEvent;
   };
+  /** What the user picked for all stories. */
+  const usual: { background: ModelRef | null } = { background: null };
   /** The model that may direct. What it is asked, and what it says to each question
    * by the start of its words. It is unsure about everything else. */
   const decider: Choice = { ...model, ref: { service: { own: crypto.randomUUID() }, model: "tiny" } };
@@ -188,6 +191,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,
+    background: () => usual.background,
     tuningOf: () => tuning.own,
     deciders: () => [decider],
     stream: pretend,
@@ -205,5 +209,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { options, model, params, tuning, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { options, model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

@@ -77,7 +77,9 @@
   let problem = $state("");
 
   const key = (one: Choice) => JSON.stringify([one.ref.service, one.ref.model]);
-  const painter = $derived(models.painters.find((one) => key(one) === picked) ?? models.painters[0]);
+  // One that was picked and is gone is not replaced by another.
+  const usual = $derived(models.wantedFor("pictures") ? models.forJob("pictures") : models.painters[0]);
+  const painter = $derived(models.painters.find((one) => key(one) === picked) ?? usual);
   const local = $derived(
     !!painter && "own" in painter.target && staysHere(painter.target.own),
   );
@@ -305,6 +307,16 @@
             <Button small onclick={() => paint(true)}>Paint it anyway</Button>
           </Notice>
         {/if}
+      {:else if models.painters.length > 0}
+        <Select
+          label="Painted by"
+          hint="The one that usually paints is not there. Nothing goes to another by itself."
+          options={[
+            { value: "", label: "Pick another", disabled: true },
+            ...models.painters.map((one) => ({ value: key(one), label: `${one.name}, ${one.service}` })),
+          ]}
+          bind:value={() => "", (value) => (picked = value)}
+        />
       {:else if models.ready}
         <p>
           An AI can paint one for you once you have a service that makes pictures.
