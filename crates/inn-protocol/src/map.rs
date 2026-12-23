@@ -86,6 +86,13 @@ pub struct MapLimits {
     /// The size of a thing, in hundredths of the usual one.
     pub smallest: u32,
     pub largest: u32,
+    /// How much is worked out for one drawing of all maps together. A stored map is
+    /// small, but this can be a thousand times as much, and the map can come from
+    /// somebody else. First the walls that two rooms share, where a door comes by
+    /// itself.
+    pub shared_walls: u32,
+    /// Around everything painted. What is too much is drawn as its box.
+    pub corners: u32,
 }
 
 pub const MAP_LIMITS: MapLimits = MapLimits {
@@ -120,6 +127,8 @@ pub const MAP_LIMITS: MapLimits = MapLimits {
     solid: 400,
     smallest: 25,
     largest: 400,
+    shared_walls: 800,
+    corners: 100_000,
 };
 
 /// What goes for all maps of a story. Part of the roleplay.
