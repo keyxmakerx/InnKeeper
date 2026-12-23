@@ -5,15 +5,17 @@
     /** Such as "Wren’s apron is off", the most telling first. */
     news: readonly string[];
     onopen: () => void;
+    /** Read aloud before it. With the Scribe's changes among them, "Written down". */
+    label?: string;
   };
 
-  let { news, onopen }: Props = $props();
+  let { news, onopen, label = "Ledger" }: Props = $props();
 </script>
 
-<!-- After a round: what the Ledger took from it. -->
+<!-- After a round: what the Ledger and the Scribe took from it, in one line. -->
 <button type="button" onclick={onopen}>
   <Icon name="book" size={17} />
-  <span class="words"><span class="unseen">Ledger: </span>{news[0]}</span>
+  <span class="words"><span class="unseen">{label}: </span>{news[0]}</span>
   {#if news.length > 1}<span class="more">and {news.length - 1} more</span>{/if}
 </button>
 

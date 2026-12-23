@@ -12,6 +12,13 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::engine::{Answer, failed, read, write};
 
+/// What everybody reads in this content of a message, also the server when somebody
+/// reports it. Nothing at all of a message may be shown if this gives nothing.
+#[wasm_bindgen(js_name = readMessage)]
+pub fn read_message(content: &[u8]) -> Option<String> {
+    write(&inn_protocol::read_message(content)?).ok()
+}
+
 #[wasm_bindgen(js_name = yetToWrite)]
 pub fn yet_to_write(scene: &str) -> Answer {
     write(&read::<Roleplay>(scene)?.yet_to_write())

@@ -90,4 +90,15 @@ solid: number,
 /**
  * The size of a thing, in hundredths of the usual one.
  */
-smallest: number, largest: number, };
+smallest: number, largest: number, 
+/**
+ * How much is worked out for one drawing of all maps together. A stored map is
+ * small, but this can be a thousand times as much, and the map can come from
+ * somebody else. First the walls that two rooms share, where a door comes by
+ * itself.
+ */
+shared_walls: number, 
+/**
+ * Around everything painted. What is too much is drawn as its box.
+ */
+corners: number, };

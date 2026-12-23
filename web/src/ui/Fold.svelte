@@ -11,16 +11,18 @@
     open?: boolean;
     /** A few of who is inside, shown while it is closed. */
     faces?: readonly { name: string; src?: string; accent?: Accent }[];
+    /** Of its heading: 2 where it stands beside the sections of a page. */
+    level?: 2 | 3;
     children: Snippet;
   };
 
-  let { title, count, open = $bindable(false), faces = [], children }: Props = $props();
+  let { title, count, open = $bindable(false), faces = [], level = 3, children }: Props = $props();
   const id = $props.id();
 </script>
 
 <!-- A group in a long list. What is inside is only made once it opens. -->
 <div class={["fold", { open }]}>
-  <h3>
+  <svelte:element this={`h${level}`}>
     <button type="button" aria-expanded={open} aria-controls="{id}-in" onclick={() => (open = !open)}>
       <span class="title">{title}</span>
       <span class="count">{count}</span>
@@ -31,7 +33,7 @@
       </span>
       <Icon name="next" />
     </button>
-  </h3>
+  </svelte:element>
   <div id="{id}-in">
     {#if open}<div class="in" transition:unfold>{@render children()}</div>{/if}
   </div>

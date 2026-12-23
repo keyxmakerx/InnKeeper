@@ -56,7 +56,7 @@
   const listed = (names: readonly string[]) =>
     new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
 
-  const { stories: Stories, services } = screens;
+  const { stories: Stories, joinedStories: JoinedStories, services } = screens;
   // An example leads to its beginning.
   const Examples = screens.begin && screens.examples;
 </script>
@@ -75,7 +75,12 @@
     </Notice>
   {/if}
 
-  {#if Stories}<SearchStories data={inside.data} bind:searching><Stories {...inside} /></SearchStories>{/if}
+  {#if Stories}
+    <SearchStories data={inside.data} bind:searching>
+      <Stories {...inside} />
+      {#if JoinedStories}<JoinedStories {...inside} />{/if}
+    </SearchStories>
+  {/if}
 
   <!-- Beside what was found, the rest would look like more of it. -->
   {#if (screens.write || screens.bring) && !searching}

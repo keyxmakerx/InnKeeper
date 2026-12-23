@@ -9,7 +9,7 @@ import {
 } from "../../engine";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Tuning } from "../../protocol/Tuning";
-import { AiError, explain, type stream } from "../ai";
+import { AiError, explain } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { mayRead, modelFor } from "../chat/models";
 import type { Playing } from "../chat/playing.svelte";
@@ -25,7 +25,6 @@ export interface SuggestingOptions {
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
   tuningOf: (model: ModelRef) => Tuning | null;
-  stream: typeof stream;
 }
 
 /**
@@ -94,6 +93,11 @@ export class Suggesting {
     const { asking } = this;
     if (!asking || !(await this.options.playing.story.allow(asking.ref))) return;
     this.asking = undefined;
+    const { saved } = this.options.playing.story;
+    if (saved && !mayRead(saved, asking.ref)) {
+      this.problem = "The others in this story are asked too. Try again once they have said yes.";
+      return;
+    }
     await this.suggest();
   }
 
@@ -135,8 +139,9 @@ export class Suggesting {
   private async ask(model: Choice, draft: string, signal: AbortSignal): Promise<string> {
     const { playing, tuningOf } = this.options;
     const { story, ledger, memory } = playing;
-    const moment = story.moment(story.branch.at(-1)?.id ?? null);
-    if (!moment) return "";
+    const found = story.moment(story.branch.at(-1)?.id ?? null);
+    if (!found) return "";
+    const moment = { ...found, met: playing.met };
     const speaker = { character: moment.roleplay.playing };
     const own = tuningOf(model.ref);
     const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
@@ -156,7 +161,7 @@ export class Suggesting {
     const reader = readReply(scene, speaker);
     let text = "";
     let whole = true;
-    for await (const event of this.options.stream(model.target, chat, moment.roleplay.readers, signal)) {
+    for await (const event of playing.stream(model.target, chat, moment.roleplay.readers, signal)) {
       if (event.type === "delta") text += reader.push(event.text);
       else if (event.type === "done" && event.reason === "length") whole = false;
       if (text.length > MOST_SIGNS) {

@@ -34,6 +34,7 @@ import {
   type PlayerSecrets,
   readJoinLink,
   reportKey,
+  reportPictureKey,
   saysYesTo,
   sealAlone,
   sealAsk,
@@ -534,6 +535,13 @@ test("a picture opens only if a record names exactly this one", async () => {
   const two = await sealSharedPicture(shared, id, bytes("another harbour"));
   expect(words(await openSharedPicture(shared, id, one.hash, one.blob))).toBe("a harbour");
   await expect(openSharedPicture(shared, id, one.hash, two.blob)).rejects.toMatchObject(damaged);
+  // The same for a report, where each has a key of its own.
+  const keys = [
+    await reportPictureKey(shared, id, one.hash, one.blob),
+    await reportPictureKey(shared, id, two.hash, two.blob),
+  ];
+  expect(new Set([...keys, key.key]).size).toBe(3);
+  await expect(reportPictureKey(shared, id, one.hash, two.blob)).rejects.toMatchObject(damaged);
 });
 
 test("a report's key is given for messages of shared stories only", async () => {

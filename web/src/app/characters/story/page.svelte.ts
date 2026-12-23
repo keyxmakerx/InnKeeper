@@ -5,11 +5,21 @@ import type { KindRef } from "../../../protocol/KindRef";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
+import type { Data } from "../../data";
+import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { Editing, type Held } from "../editing.svelte";
 import { emptyBook } from "../records";
 
 /** One story with everything in it, while its page is open. */
 export class StoryPage extends Editing {
+  private readonly agreements: Agreements;
+
+  /** `describe`: what the others in a shared story are told about an AI service. */
+  constructor(data: Data, id: string, describe: Describe) {
+    super(data, id);
+    this.agreements = new Agreements(data, describe);
+  }
+
   readonly story = $derived.by(
     () => this.records.get(this.id)?.content as SavedRoleplay | undefined,
   );
@@ -46,7 +56,15 @@ export class StoryPage extends Editing {
   });
 
   get readers(): readonly ServiceRef[] {
-    return this.story?.readers ?? [];
+    return this.story ? this.agreements.readersOf(this.story) : [];
+  }
+
+  override get isShared(): boolean {
+    return this.agreements.isShared(this.id);
+  }
+
+  override lookAgain(): Promise<void> {
+    return this.agreements.read();
   }
 
   /** This story included, also when it is not counted yet. */
@@ -65,6 +83,7 @@ export class StoryPage extends Editing {
   }
 
   protected async gather(): Promise<void> {
+    await this.lookAgain();
     if (!this.story) return;
     const { cast, personas, books } = this.story;
     let unreadable = await this.bring([
@@ -87,11 +106,12 @@ export class StoryPage extends Editing {
 
   /**
    * Lets an AI service read this story. Not a step of Undo, because what was
-   * sent stays sent.
+   * sent stays sent. In a shared story the others are asked instead.
    */
   allow(service: ServiceRef): void {
     const held = this.records.get(this.id);
     if (this.state !== "open" || !held || this.allows(service)) return;
+    if (this.isShared) return void this.agreements.ask(this.id, service);
     const { readers } = held.content as SavedRoleplay;
     const entries = this.with(this.id, { readers: [...readers, service] });
     this.rewrite(this.id, held.content, entries[0]![1].content);

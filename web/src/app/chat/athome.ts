@@ -14,7 +14,10 @@ export function isAtHome({ target }: Choice): boolean {
   if ("global" in target) return target.global.local;
   // Its models run at Maple, which answers more than one at a time.
   if (target.own.through) return false;
-  const address = target.own.base_url ?? "";
+  return isHomeAddress(target.own.base_url ?? "");
+}
+
+export function isHomeAddress(address: string): boolean {
   if (isLocal(address)) return true;
   const host = URL.parse(address)?.hostname ?? "";
   // A name without a dot is one of the home network, or of another container.

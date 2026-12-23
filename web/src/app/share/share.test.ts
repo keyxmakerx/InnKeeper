@@ -12,6 +12,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { newPersona } from "../characters/personas";
 import { storyRecords } from "../characters/story/testing";
 import { openShare, sealShare } from "../vault/share";
+import { type Gathered, writtenAs } from "./gather";
 
 beforeAll(() => {
   initSync({ module: readFileSync(resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm")) });
@@ -75,6 +76,13 @@ test("a story goes through a link and comes out as the receiver's own", async ()
     ["Quinn", "Frozen."],
   ]);
   expect(play!.story).toMatchObject({ playing: quinn.id, readers: [] });
+});
+
+test("it says whose words others wrote, also after they have left", () => {
+  const ids = ["left", "player", "character", "persona"].map((kind) => ({ id: crypto.randomUUID(), kind }));
+  const messages = ids.map(({ id, kind }) => ({ from: { persona: id }, name: kind, hidden: false, out_of_character: null }));
+  const all = { what: { story: { personas: ids } }, messages } as unknown as Gathered;
+  expect(writtenAs(all)).toEqual({ others: ["left", "player"], played: ["character"] });
 });
 
 test("a share that says it is sexual needs every age", async () => {

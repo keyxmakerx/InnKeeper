@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { Speaker } from "./cast";
+  import { asks, type Speaker } from "./cast";
   import Doorway from "./Doorway.svelte";
   import Icon from "./Icon.svelte";
   import ModelTag from "./ModelTag.svelte";
@@ -57,8 +57,8 @@
             <button
               type="button"
               aria-pressed={who.id === called}
-              aria-label="{who.name} answers next"
-              title="{who.name} answers next"
+              aria-label={asks(who)}
+              title={asks(who)}
               onclick={() => oncall(who.id)}
             >
               <span class="arch framed"><Doorway {who} /></span><span class="name">{who.name}</span>
