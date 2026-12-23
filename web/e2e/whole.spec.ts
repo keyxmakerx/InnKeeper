@@ -280,7 +280,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
       say("Tobias ties the rope twice. “Nobody.”\n[Next: Mirelle Dask]"),
       say("“Then I will,” says Mirelle, who never sleeps on water.\n[Next: Quillon]"),
     ];
-    service.changes = [[{ message: 3, who: "Tobias Fenn", line: "Clothing", piece: "oilskin", now: "soaked" }]];
+    service.forms = [{ "Tobias Fenn": { wears: ["oilskin (soaked)"] } }];
     await box(ada).fill("Tobias, who is steering?");
     await button(ada, "Send").click();
     await expect(ada.getByText("Tobias ties the rope twice.")).toBeVisible();
