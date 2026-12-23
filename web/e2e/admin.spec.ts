@@ -575,7 +575,7 @@ test("an admin makes a backup, and a new server brings it back", async ({ page }
   const shown = page.getByRole("dialog", { name: "Write this down" });
   const code = await shown.locator("code").innerText();
   await page.getByRole("button", { name: "I have it" }).click();
-  const typed = page.getByLabel("Restore code", { exact: true });
+  const typed = page.getByRole("textbox", { name: "Restore code", exact: true });
   await expect(page.getByText(code)).toBeHidden();
   await typed.fill("not the code");
   await page.getByRole("button", { name: "That is it" }).click();
