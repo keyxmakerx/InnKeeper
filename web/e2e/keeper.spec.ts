@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
 
@@ -473,6 +473,29 @@ test("after Keeper read text by others, only the changes that are ticked are kep
   await expect(draft).toHaveCount(0);
   await expect(mark("Old Mill")).toBeVisible();
   await expect(mark("Watchtower")).toHaveCount(0);
+});
+
+test("nothing of the map lies over Keeper’s window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  const { x, y } = (await button(page, "Closer").boundingBox())!;
+  await button(page, "Ask Keeper").click();
+  await settled(page);
+  const window = (await panel(page).boundingBox())!;
+  // Or this test would say nothing.
+  expect(x > window.x && y > window.y && y < window.y + window.height).toBe(true);
+  const covered = await panel(page).evaluate((dialog) => {
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    let count = 0;
+    for (let x = left + 12; x < right - 12; x += 8) {
+      for (let y = top + 30; y < bottom - 30; y += 8) {
+        if (!dialog.contains(document.elementFromPoint(x, y))) count += 1;
+      }
+    }
+    return count;
+  });
+  expect(covered).toBe(0);
 });
 
 test("it keeps the model that was picked for it", async ({ page }) => {

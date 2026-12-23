@@ -36,7 +36,12 @@
   import Things from "./Things.svelte";
   import UsualPlace from "./UsualPlace.svelte";
 
-  let { data, story: id }: Inside & { story: string } = $props();
+  type Props = Inside & {
+    story: string;
+    /** Whoever came from the story's page goes back there. */
+    from?: "write";
+  };
+  let { data, story: id, from }: Props = $props();
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
@@ -332,6 +337,11 @@
         ? (["room", "place", "paint", "thing"] as const)
         : (["place", "paint", "thing"] as const),
   );
+  const isBlank = $derived.by(() => {
+    if (!maps.changing || drafting.draft || painting || view === "list") return false;
+    const { spots, shapes, things, sown, markers, stairs } = ground;
+    return ![spots, shapes, things, sown, markers, stairs].some((all) => all.length);
+  });
   function add(what: "place" | "room" | "part" | "stairs" | "floor", count: number) {
     if (what === "room") page.addRooms(count);
     else if (what === "part") page.addPlatform();
@@ -371,11 +381,15 @@
 {:else}
   <div class={["page", { helped: !opener.away }]}>
     <header>
+      {#if from}
+        <a href={address.write(id)} aria-label="Back to the story’s page"><Icon name="back" size={20} /></a>
+      {:else}
       <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
+      {/if}
       <div class="title">
-        <h1>{maps.changing ? "Change the map" : maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
+        <h1>{maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
         <p>
-          {#if maps.changing}{maps.failed ? "Not saved yet" : "It saves by itself"}
+          {#if maps.changing}You are changing this map. {maps.failed ? "It is not saved yet." : "It saves by itself."}
           {:else}
             {#if outer}In <button type="button" onclick={() => visit(outer.id)}>{outer.name}</button>,{" "}{/if}{subtitle}
           {/if}
@@ -484,6 +498,12 @@
             {/snippet}
           </GroundMap>
         {/key}
+        {#if isBlank}
+          <p class="blank" role="status">
+            <b>Nothing is on this map yet.</b>
+            Tap Add for the first {offers[0]}, or say what the map should show.
+          </p>
+        {/if}
       </div>
       <div class="tools asks">
         <MapKeeper
@@ -704,8 +724,24 @@
     content: "";
   }
   .hold {
+    position: relative;
     flex: 1;
     min-height: 0;
+  }
+  .blank {
+    position: absolute;
+    inset: 0 24px;
+    display: grid;
+    place-content: center;
+    gap: 6px;
+    color: var(--ink);
+    line-height: 1.35;
+    text-align: center;
+    text-wrap: balance;
+    pointer-events: none;
+  }
+  .blank b {
+    font: 600 20px/1.2 var(--head);
   }
   .tools {
     position: relative;

@@ -198,7 +198,7 @@ impl Ledger {
             if let Some(walk) = walks.get(&person.id).filter(|_| !is_here(person)) {
                 for line in &mut page.lines {
                     if line.line == LedgerLine::Heading {
-                        line.now = format!("{} ({walk})", line.now);
+                        line.now = format!("{} ({})", line.now, walk.told(&line.now, reader));
                     }
                 }
             }
