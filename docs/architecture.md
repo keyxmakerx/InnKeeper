@@ -1341,6 +1341,10 @@ background work, and the screen says which one.
   choose what they are shown. A character is only shown
   messages they were present for, and nobody is shown hidden or out of character
   ones. A narrator is also told who heard each of them.
+- Messages leave the prompt in whole blocks, so a part of it is mostly empty. If
+  the user's last message asks something, old messages get that part too, up to a
+  quarter of the prompt together. Then more of a whole talk comes back, and
+  neither the limit nor what a service has read already changes.
 - In stories in English, half of that room goes to messages that are close in
   meaning though their words differ. A small model in the browser finds them, in a
   worker beside the page. A service for it would have to read the whole chat. The
