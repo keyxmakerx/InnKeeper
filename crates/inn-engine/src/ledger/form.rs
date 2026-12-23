@@ -52,9 +52,10 @@ pub(super) struct Form {
 
 /// What an AI writes where the messages say nothing, or copies from the example.
 fn is_nothing(text: &str) -> bool {
-    const EMPTY: [&str; 14] = [
+    const EMPTY: [&str; 15] = [
         "",
         "name",
+        "topic",
         "no",
         "n a",
         "none",
@@ -95,7 +96,9 @@ impl Thing {
         let (name, state) = match text.split_once(['(', '（']) {
             Some((name, state)) => {
                 let state = state.split(['(', ')', '（', '）']).map(str::trim);
-                let state: Vec<&str> = state.filter(|part| !part.is_empty()).collect();
+                // The second is copied from the example.
+                let state = state.filter(|part| !["", "state"].contains(&words(part).as_str()));
+                let state: Vec<&str> = state.collect();
                 (name.trim(), (!state.is_empty()).then(|| state.join(", ")))
             }
             None => (text.trim(), None),
@@ -127,12 +130,59 @@ impl Thing {
         others.iter().any(|other| self.is(other))
     }
 
+    /// A small model lists what somebody just took off among what they wear.
+    fn is_off(&self) -> bool {
+        const ENDED: [&str; 5] = [OFF, "taken off", "took off", "removed", "not worn"];
+        let state = self.state.as_deref().map(words);
+        state.is_some_and(|state| ENDED.contains(&state.as_str()))
+    }
+
+    /// Whether it is one single thing, so that only one person can have it. Of "two
+    /// torches" or "coins" somebody may give away a part.
+    fn is_single(&self) -> bool {
+        const COUNTS: [&str; 12] = [
+            "one", "two", "three", "four", "five", "six", "some", "several", "many", "few", "both",
+            "another",
+        ];
+        let name = words(&self.name);
+        let is_many = name.ends_with('s') && !name.ends_with("ss");
+        let is_count = |word: &str| COUNTS.contains(&word) || word.starts_with(char::is_numeric);
+        !is_many && !name.split(' ').any(is_count)
+    }
+
     fn written(&self) -> String {
         match &self.state {
             Some(state) => format!("{} ({state})", self.name),
             None => self.name.clone(),
         }
     }
+}
+
+/// Without the wounds that have healed, as in "cut on the arm (healed)".
+fn without_healed(hurt: &str) -> String {
+    let is_healed = |thing: &Thing| {
+        const NOT_YET: [&str; 9] = [
+            "not",
+            "half",
+            "partly",
+            "partially",
+            "almost",
+            "nearly",
+            "mostly",
+            "never",
+            "badly",
+        ];
+        let state = words(thing.state.as_deref().unwrap_or(&thing.name));
+        let has = |all: &[&str]| state.split(' ').any(|word| all.contains(&word));
+        state == "as good as new" || has(&["healed", "recovered"]) && !has(&NOT_YET)
+    };
+    let all = things(hurt);
+    let left: Vec<_> = all.iter().filter(|thing| !is_healed(thing)).collect();
+    if left.len() == all.len() {
+        return hurt.to_owned();
+    }
+    let left: Vec<_> = left.into_iter().map(Thing::written).collect();
+    left.join(", ")
 }
 
 /// The things of a line, without splitting what stands in brackets.
@@ -165,6 +215,22 @@ impl Form {
             }
         }
         Some(once)
+    }
+
+    /// Takes things off a list.
+    fn drop_from(&mut self, field: &str, is_out: &dyn Fn(&Thing) -> bool) {
+        let is_out = |text: &str| Thing::new(text).is_some_and(|thing| is_out(&thing));
+        match self.fields.get_mut(field) {
+            Some(Value::Array(items)) => {
+                items.retain(|item| !as_text(item).is_some_and(|text| is_out(&text)));
+            }
+            Some(Value::String(text)) => {
+                let left = things(text).into_iter().map(|thing| thing.written());
+                let left: Vec<Value> = left.filter(|text| !is_out(text)).map(Value::from).collect();
+                self.fields.insert(field.to_owned(), Value::Array(left));
+            }
+            _ => {}
+        }
     }
 
     /// The names of the other lines and what is on them. None if it says nothing about them.
@@ -325,7 +391,23 @@ impl Ledger {
                     items.retain(|item| !as_text(item).is_some_and(|text| is_copied(&text)));
                 }
             }
+            // Nobody wears a person, nor what they have in a bag.
+            let carried = form.list("carries").unwrap_or_default();
+            let own = had.iter().find(|(who, _)| *who == form.whose);
+            form.drop_from("wears", &|thing| {
+                let same = |other: &&Thing| words(&other.name) == words(&thing.name);
+                let is_person = pending
+                    .people
+                    .iter()
+                    .any(|person| words(&person.name) == words(&thing.name));
+                is_person
+                    || carried.iter().find(same).is_some_and(|other| {
+                        other.state.is_some()
+                            || !own.is_some_and(|(_, own)| own.iter().any(|one| same(&one)))
+                    })
+            });
         }
+        hand_over(forms, &had, pending, &read);
         let mut found = Vec::new();
         for (at, form) in forms.iter().enumerate() {
             let (views, _) = self.known(form.whose, &[LedgerReader::Narrator], first);
@@ -387,6 +469,55 @@ impl Ledger {
                 };
                 found.push((at, change));
             }
+        }
+    }
+}
+
+/// A thing that somebody has got from another one is no longer with that one. Small
+/// models note who has it now and forget who had it.
+fn hand_over(forms: &mut [Form], had: &[(Uuid, Vec<Thing>)], pending: &Pending, read: &Read) {
+    let is_in = |whose: Uuid, speaker: Option<Uuid>, text: &str| {
+        let mut people = pending.people.iter();
+        speaker == Some(whose) || people.any(|person| person.id == whose && is_named(person, text))
+    };
+    let lists = |form: &Form| {
+        let wears = form.list("wears").unwrap_or_default();
+        (wears, form.list("carries").unwrap_or_default())
+    };
+    let now: Vec<_> = forms.iter().map(|form| (form.whose, lists(form))).collect();
+    for form in forms {
+        let whose = form.whose;
+        let Some((_, own)) = had.iter().find(|(who, _)| *who == whose) else {
+            continue;
+        };
+        let mut worn_by_them = lists(form).0;
+        worn_by_them.retain(|thing| !thing.is_off());
+        let is_given = |thing: &Thing| {
+            // Told of for the first time, it is with the one who wears it.
+            let is_new = !thing.is_among(own);
+            if !thing.is_single() || is_new && thing.is_among(&worn_by_them) {
+                return false;
+            }
+            let others = now.iter().filter(|(who, _)| *who != whose);
+            let mut others = others.filter(|(who, (worn, carried))| {
+                // Two people may wear the same kind of coat.
+                let is_worn = thing.is_among(&worn_by_them);
+                let worn = worn.iter().filter(|got| !is_worn && !got.is_off());
+                let got = worn.chain(carried.iter().filter(|_| !is_new));
+                let had = had.iter().find(|(one, _)| one == who);
+                let had = had.is_some_and(|(_, had)| thing.is_among(had));
+                !had && got.into_iter().any(|got| got.is_single() && got.is(thing))
+            });
+            others.any(|(who, _)| {
+                let messages = read.texts.iter().zip(&read.messages);
+                let mut naming = messages.filter(|(_, (_, all))| !all.is_disjoint(&thing.terms));
+                naming.any(|((_, speaker, text), _)| {
+                    is_in(whose, *speaker, text) && is_in(*who, *speaker, text)
+                })
+            })
+        };
+        for list in ["wears", "carries"] {
+            form.drop_from(list, &is_given);
         }
     }
 }
@@ -498,6 +629,7 @@ fn compare_one(
 
     if let Some(hurt) = form
         .text("hurt")
+        .map(|hurt| without_healed(&hurt))
         .filter(|hurt| hurt.is_empty() || fits(hurt))
     {
         let wounds = before.page.iter().filter(|(key, _)| match key {
@@ -568,6 +700,7 @@ fn compare_clothes(
         let (entry, _) = pieces.remove(at);
         let old = entry.now.to_string();
         let now = match &piece.state {
+            Some(_) if piece.is_off() => OFF.to_owned(),
             Some(state) => state.clone(),
             // It is as it was, unless there is a word about it.
             None if old != OFF && named.is_none() => continue,
@@ -598,7 +731,8 @@ fn compare_clothes(
         );
     }
     for (piece, named) in new {
-        let state = piece.state.clone().unwrap_or_else(|| WORN.to_owned());
+        let state = piece.state.clone().filter(|_| !piece.is_off());
+        let state = state.unwrap_or_else(|| if piece.is_off() { OFF } else { WORN }.to_owned());
         if let Some(name) = name_of(&piece.name)
             && is_line(&state, 1, LEDGER_LIMITS.value as usize)
         {

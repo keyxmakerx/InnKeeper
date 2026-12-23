@@ -463,3 +463,110 @@ fn a_broken_curse_is_gone_and_a_broken_arm_is_not() {
     );
     assert_eq!(mara(&ledger), ["Doing: waiting", "Left arm: broken"]);
 }
+
+#[test]
+fn a_thing_that_changed_hands_is_with_one_person_although_both_forms_have_it() {
+    let has = |text: &str, forms: Value| {
+        let mut ledger = dressed();
+        fill(&mut ledger, &ALL, &[text], &forms);
+        let teo = shown(&ledger, TEO, NARRATOR);
+        assert!(!teo.is_empty());
+        let things = |line: &String| line.starts_with("Carries") || line.starts_with("coat");
+        let lines = mara(&ledger).into_iter().filter(things);
+        lines.collect::<Vec<_>>()
+    };
+    let lamp = json!({
+        "Mara Venn": {"wears": ["coat (torn)", "boots"], "carries": ["lamp (in her hand)", "rope"]},
+        "Teodor": {"carries": ["lamp"]},
+    });
+    let given = ["Carries: rope", "coat: torn"];
+    let kept = ["Carries: lamp (in her hand), rope", "coat: torn"];
+    assert_eq!(has("Mara hands Teodor the lamp.", lamp.clone()), given);
+    // He has one of his own, and no message brings the two together.
+    assert_eq!(has("Teodor lights a lamp.", lamp), kept);
+    // A part of many things may be given away.
+    let two = json!({
+        "Mara Venn": {"carries": ["lamp (in her hand)", "rope"]},
+        "Teodor": {"carries": ["two lamps"]},
+    });
+    assert_eq!(has("Mara sees Teodor with two lamps.", two), kept);
+    // Two people can wear the same kind of coat.
+    let coats = json!({
+        "Mara Venn": {"wears": ["coat (torn)", "boots"], "carries": ["lamp", "rope"]},
+        "Teodor": {"wears": ["coat"]},
+    });
+    assert_eq!(has("Teodor puts on a coat and joins Mara.", coats), kept);
+}
+
+#[test]
+fn words_of_the_example_and_things_on_two_lists_are_put_right() {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Teodor": {
+        "wears": ["cap (STATE)", "Teodor (open)", "knife", "NAME (STATE)"],
+        "carries": ["knife (folded)"],
+        "more": ["TOPIC: watchful", "Rank: mate"],
+    }});
+    let texts = ["Teodor, the mate, has a cap and a knife."];
+    fill(&mut ledger, &ALL, &texts, &forms);
+    let teo = shown(&ledger, TEO, NARRATOR);
+    assert_eq!(teo, ["cap: worn", "Carries: knife (folded)", "Rank: mate"]);
+}
+
+#[test]
+fn a_wound_that_has_healed_in_brackets_is_gone() {
+    let wound = |hurt: &str| {
+        let mut ledger = Ledger::default();
+        let cut = json!({"Teodor": {"hurt": "cut on the arm, sprained ankle"}});
+        fill(
+            &mut ledger,
+            &ALL,
+            &["Teodor has a cut and a sprained ankle."],
+            &cut,
+        );
+        let now = json!({"Teodor": {"hurt": hurt}});
+        fill(
+            &mut ledger,
+            &ALL,
+            &["The cut and the ankle of Teodor."],
+            &now,
+        );
+        shown(&ledger, TEO, NARRATOR)
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(
+        wound("cut on the arm (healed), sprained ankle (healed)"),
+        none
+    );
+    assert_eq!(
+        wound("cut on the arm (healed), sprained ankle"),
+        ["Wound: sprained ankle"]
+    );
+    assert_eq!(
+        wound("cut on the arm (half healed)"),
+        ["Wound: cut on the arm (half healed)"]
+    );
+}
+
+#[test]
+fn what_is_told_of_for_the_first_time_is_with_the_one_who_wears_it() {
+    let after = |robin: Value| {
+        let mut ledger = Ledger::default();
+        let forms = json!({"Robin": robin, "Teodor": {"wears": ["scarf"]}});
+        let texts = ["Robin holds out a red scarf. Teodor puts it on."];
+        fill(&mut ledger, &ALL, &texts, &forms);
+        assert_eq!(shown(&ledger, TEO, NARRATOR), ["scarf: worn"]);
+        assert_eq!(shown(&ledger, ROBIN, NARRATOR), [""; 0]);
+        // Then it goes back.
+        let forms = json!({
+            "Robin": {"wears": [], "carries": ["red scarf (in the bag)"]},
+            "Teodor": {"wears": ["scarf"]},
+        });
+        let texts = ["Teodor gives the scarf back, and Robin puts it into the bag."];
+        fill(&mut ledger, &ALL, &texts, &forms);
+        assert_eq!(shown(&ledger, TEO, NARRATOR), [""; 0]);
+        let robin = shown(&ledger, ROBIN, NARRATOR);
+        assert_eq!(robin, ["Carries: red scarf (in the bag)"]);
+    };
+    after(json!({"wears": [], "carries": ["red scarf"]}));
+    after(json!({"wears": ["red scarf (taken off)"], "carries": []}));
+}
