@@ -1258,7 +1258,7 @@ export class HostStore implements StoryStore {
     const unseen = known.unseen.map(asSame(same));
     const gone = new Set(people.flatMap((one) => (one.gone && one.persona ? [one.persona.id] : [])));
     const personas = story.personas.map(({ id }) => id).filter((id) => !gone.has(id));
-    const players = story.personas.filter(({ kind }) => kind === "player").map(({ id }) => id);
+    const players = story.personas.filter(({ kind }) => kind === "player" || kind === "left").map(({ id }) => id);
     const what = { shared: shared.seat.story, story, ...(books && { books }), same, messages, told, names, people: pieces, personas, players, unseen, ids };
     return (key) => ({ ...what, since: key, sent: sent.filter((one) => one.key >= key).map(({ message }) => message) });
   }

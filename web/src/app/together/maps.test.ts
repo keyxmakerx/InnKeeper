@@ -457,3 +457,24 @@ test("what comes in from somebody else and what the page of the map saves do not
   expect(await now()).toEqual(["Tom sits down.", 72]);
   map.close();
 });
+
+test.each(["player", "left"] as const)("the words of somebody else are not the host's, whether they still play or not: %s", async (kind) => {
+  const { inn, tom, tell, settle, meet, mine, toms } = await openMapped();
+  const { parent } = (await inn.data.get<Piece>(mine.id))!;
+  const sections = [{ id: crypto.randomUUID(), title: "Inside", text: "GOLDEN.", reader: "everyone" as const, locked: false, place: null, shows: null }];
+  await inn.data.save({ id: mine.id, collection: "lore", parent: parent!, content: { ...mine, sections } });
+  // Una played in this story when it was shared the last time.
+  const una = { ...newPiece({ built_in: "person" }, []), name: "Una", age: 30 };
+  await inn.data.save({ id: una.id, collection: "character", parent: null, content: una });
+  await settle((now) => ({ ...now, personas: [...now.personas, { id: una.id, kind }] }));
+  await tell("It snows.", "Toll House");
+  const guess: SavedMessage = {
+    ...inn.own.message({ from: { persona: una.id }, name: "Una", text: "I go on." }),
+    present: { known: [inn.own.saved!.playing, una.id, toms] },
+    stamp: { stamp: { time: "", place: "quill mine" }, by_hand: true },
+  };
+  await inn.own.save([guess], (now) => ({ ...now, newest: guess.id }));
+  await meet();
+  expect(sent(tom)).toContain("Toll House");
+  expect(sent(tom)).not.toMatch(/GOLDEN|Quill Mine/);
+});
