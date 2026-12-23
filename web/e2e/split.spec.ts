@@ -66,7 +66,7 @@ async function stayBehind(page: Page) {
   service.answers = [at("Greywether Pass", "They climb up to the old beacon.")];
   await write(page, "What is that light up there?");
   await expect(page.getByText(/^You are at Greywether Pass now/)).toBeVisible();
-  await button(page, "Stay here").click();
+  await button(page, "Stay at the common room").click();
   const who = page.getByRole("dialog", { name: "Who stays behind?" });
   await who.getByRole("switch", { name: "Sam" }).check();
   await who.getByRole("button", { name: "Leave them" }).click();

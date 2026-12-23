@@ -35,6 +35,19 @@ test("from an invite to two replies, and our server never sees a word", async ({
 
   await page.getByRole("link", { name: "Stories", exact: true }).click();
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
+  // What is in it stands there before it begins.
+  await expect(page.getByRole("region", { name: "The situation" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Who you will meet" })).toContainText("Marta");
+  const start = page.getByRole("region", { name: "How it begins" });
+  await expect(start).not.toContainText("{{");
+  await expect(start).toContainText("The wind takes the door out of your hand");
+  await expect(page.getByRole("main").getByRole("link", { name: "your collection" })).toBeVisible();
+  // It can be changed first, and the way back leads here.
+  await page.getByRole("link", { name: "Change it first" }).click();
+  await expect(page.getByText("Marta Quill").first()).toBeVisible();
+  await expect(start).toHaveCount(0);
+  await page.goBack();
+  await expect(start).toBeVisible();
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();

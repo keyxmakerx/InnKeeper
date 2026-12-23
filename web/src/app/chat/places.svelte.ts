@@ -9,6 +9,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
+import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
 import { goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, peopleIn, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
@@ -72,6 +73,20 @@ const plain = (name: string) =>
   name.trim().toLowerCase().replace(/^(the|an?)\s+/, "").replace(/\s+/g, " ");
 /** Whether two names say the same place, as far as the words go. */
 export const isSameName = (one: string, two: string) => plain(one) === plain(two);
+
+/** What makes a place another one than the one it is named by: "the road to the mill". */
+const BESIDE =
+  /\b(?:to|towards?|from|behind|outside|near|by|beside|before|above|over|below|under|beyond|past|opposite|around|between|in front of)\b/;
+
+/** Whether one name only says the other more closely: "the common room of the inn"
+ * and "the inn", or "the old harbour" and "harbour". */
+export function isSaidCloser(one: string, two: string): boolean {
+  const [short = "", long = ""] = [plain(one), plain(two)].sort((a, b) => a.length - b.length);
+  if (!short || short === long) return short === long;
+  const rest = long.startsWith(short) ? long.slice(short.length) : "";
+  if (long.endsWith(` ${short}`)) return !BESIDE.test(long.slice(0, -short.length));
+  return /^(?: (?:of|in|inside) |[,:]| \()/.test(rest);
+}
 
 /** The name of a place inside a sentence: "the harbour" and not "The harbour". */
 export const placeInWords = (name: string): string =>
@@ -248,6 +263,26 @@ export class StoryPlaces {
     return scene;
   }
 
+  /** Both names can be one place: by their words, or because one lies in the other. */
+  private isReworded(place: string, before: string, from: MapPlace | undefined, to: MapPlace): boolean {
+    return isSaidCloser(place, before) || (!!from && (this.lies(from, to) || this.lies(to, from)));
+  }
+
+  /** Whether a place lies somewhere inside another, as far as the persona knows. */
+  private lies(place: MapPlace, outer: MapPlace): boolean {
+    const { maps } = this.map.maps.atlas;
+    const around = (one: MapPlace) => {
+      const map = maps.find((other) => isOn(other, one));
+      return map?.within.find((inner) => inner.place === one)?.inside ?? map?.inside;
+    };
+    const seen = new Set([place]);
+    for (let at = around(place); at && !seen.has(at); at = around(at)) {
+      if (at === outer) return true;
+      seen.add(at);
+    }
+    return false;
+  }
+
   /** Sees whether this newest message has moved its group, and lets those in who
    * are there. Call it once it is saved, and before anybody answers it. */
   async follow(message: SavedMessage, byHand = false): Promise<void> {
@@ -276,7 +311,7 @@ export class StoryPlaces {
     const [from, to] = [then?.get(who), now?.get(who)];
     if (!then || !now || !to) return;
     const hasMoved = from !== to;
-    if (hasMoved && isElsewhere && before?.place && !byHand && isHere) {
+    if (hasMoved && isElsewhere && before?.place && !byHand && isHere && !this.isReworded(place, before.place, from, to)) {
       const moved = { what: "moved" as const, message: message.id, place, before };
       this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
     }

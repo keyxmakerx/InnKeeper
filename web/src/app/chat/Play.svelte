@@ -162,7 +162,7 @@
   let compose = $state<Compose>();
   /** What the button for a suggested message says and does. */
   let suggest = $state.raw<{ label: string; onclick: () => void }>();
-  /** The moment on stage, while it is not the newest. */
+  /** The moment on stage, while it is not where the story stands. */
   let where = $state<string>();
   let active = $state<string>();
   /** Whose model is being chosen. */
@@ -338,9 +338,15 @@
   // On stage: the story, and what was last said about it until it goes on.
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
   const beats = $derived(steps(lines.filter((line, index) => !line.out_of_character || index > told)));
+  /** Where the story stands on stage. With others it is the newest that whom the user plays
+   * was there for. What happens elsewhere stays one step on, and takes nobody away from
+   * what they are answering. */
+  const front = $derived(
+    others ? Math.max(beats.findLastIndex(({ covered }) => !covered), 0) : beats.length - 1,
+  );
   const at = $derived.by(() => {
     const found = where ? beats.findIndex(({ lines }) => lines.some(({ id }) => id === where)) : -1;
-    return found < 0 ? beats.length - 1 : found;
+    return found < 0 ? front : found;
   });
   const step = $derived(beats[at]);
   const beat = $derived(step && !step.covered ? step.lines[0] : undefined);
@@ -366,7 +372,7 @@
   });
 
   function turnTo(index: number) {
-    where = index === beats.length - 1 ? undefined : beats[index]!.id;
+    where = index === front ? undefined : beats[index]!.id;
   }
 
   const nameById = (id: string) => story.nameOf({ persona: id });
@@ -442,7 +448,7 @@
   function show({ id, hidden, out_of_character }: SavedMessage) {
     active = id;
     // At the newest it stays there while the story goes on.
-    where = beats.at(-1)?.lines.some((line) => line.id === id) ? undefined : id;
+    where = beats[front]?.lines.some((line) => line.id === id) ? undefined : id;
     reading ||= hidden || out_of_character !== null;
     const its = steps(lines).find((one) => one.lines.some((line) => line.id === id));
     spot = reading ? { key: its?.id ?? id } : undefined;
@@ -577,7 +583,7 @@
         text={passed(one)}
         action={places.couldStay(one).length > 0
           ? {
-              label: saved?.may_split ? "Stay here" : "Leave somebody behind",
+              label: saved?.may_split ? `Stay at ${placeInWords(one.before.place)}` : "Leave somebody behind",
               onclick: () => (leaving = one),
             }
           : undefined}
@@ -789,7 +795,7 @@
   {#if beat && !isPerson(beat.from) && beat.id !== playing.writing?.id}
     <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
   {/if}
-  {#if at === beats.length - 1}{@render nudge()}{/if}
+  {#if at === front}{@render nudge()}{/if}
   {#if beat && beat.id !== playing.writing?.id}
     {const { id } = $derived(beat)}
     <ReadAloud {aloud} line={lineOf(beat)} />
@@ -930,7 +936,7 @@
                   onclick={() => turnTo(at + 1)}
                 />
               </div>
-              {#if at === beats.length - 1}{@render after()}{/if}
+              {#if at >= front}{@render after()}{/if}
             </div>
           </div>
         {:else if beat}
@@ -947,7 +953,7 @@
             onread={() => (reading = true)}
             onmodel={who && (() => (choosing = voiceOf(who.id)))}
             oncopy={copy}
-            after={at === beats.length - 1 ? after : undefined}
+            after={at >= front ? after : undefined}
             tools={again}
           />
         {:else}
