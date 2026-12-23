@@ -4,8 +4,8 @@ import type { PublicMapPlace } from "./PublicMapPlace";
 import type { PublicOwnThing } from "./PublicOwnThing";
 
 /**
- * Never here: who is where and walks where, the story's seed, the user's markers and
- * brushes, and what they took off a map.
+ * Never here: who is where and walks where, who lives where, the story's seed, the
+ * user's markers and brushes, the picture under a floor, and what they took off a map.
  */
 export type PublicMaps = { name: string, summary: string, 
 /**

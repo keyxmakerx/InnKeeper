@@ -14,6 +14,6 @@ inner: Array<string>, places: Array<MapPlace>,
  */
 texts: Array<MapPlace>, ways: Array<[MapPlace, MapPlace]>, 
 /**
- * Pictures under a floor.
+ * Floors whose picture goes along, only into another story of the user's own.
  */
 pictures: Array<string>, };

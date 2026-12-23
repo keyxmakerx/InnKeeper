@@ -189,3 +189,77 @@ test("a map is used in another story without the library", async ({ browser }) =
   expect(asked.filter((url) => url.includes("/api/library"))).toEqual([]);
   expect(problems).toEqual([]);
 });
+
+test("whatever lies in a hidden place shows only to those who ask", async ({ browser }) => {
+  const { page, problems } = await person(browser);
+  const [name, inn] = [`Coast ${own()}`, `Inn ${own()}`];
+  const spot = (place: number, x: number, floor = 0) => ({ place, at: [x, 900], floor });
+  const map = (called: string, inside: number | null, spots: object[], more: object) => ({
+    name: called, inside, distance: "near", look: "drawn",
+    theme: { from: "desert", name: "", colours: [], forms: [] },
+    floors: [{ name: "" }], stairs: [], spots, within: [], ways: [], shapes: [], things: [], sown: [], ...more,
+  });
+  const hall = {
+    ground: "room", points: [[100, 100], [900, 100], [900, 900], [100, 900]], mask: null, line: false,
+    width: 0, height: 0, name: "Bone hall", form: "", colour: "", theme: "", floor: 1, belongs: 2,
+  };
+  const piece = (number: number, called: string, spoiler: boolean) => ({
+    number, kind: { built_in: "place" }, name: called, summary: `About the ${called}`, picture: null,
+    accent: null, tags: [], age: null, sections: [], importance: "standard", usage: {}, place: "auto",
+    links: [], spoiler, plan: null, voice: null,
+  });
+  const item = {
+    update: null, level: "sfw", themes: [], pictures: [], note: "",
+    story: {
+      kinds: [],
+      books: [
+        {
+          name, summary: "", picture: null, tags: [], look_back: null, owner: null,
+          pieces: [piece(1, "Smugglers cave", true), piece(2, "Crypt", false)],
+        },
+      ],
+      body: {
+        map: {
+          name, summary: "", picture: null, tags: [], own: [],
+          places: [{ named: inn }, { piece: 1 }, { piece: 2 }, { named: "Dark well" }],
+          maps: [
+            map(name, null, [spot(0, 900), spot(1, 2000, 1)], {
+              floors: [{ name: "Beach" }, { name: "Under the cliff" }],
+              within: [{ place: 2, inside: 1 }],
+              shapes: [hall],
+            }),
+            map("Tunnels", 1, [spot(3, 900)], {}),
+          ],
+        },
+      },
+    },
+  };
+  const send = (path: string, body: object) =>
+    page.evaluate(
+      async ([path, body]) => {
+        const headers = { "content-type": "application/json" };
+        const answer = await fetch(`/api/library/${path}`, { method: "POST", headers, body });
+        return { status: answer.status, ...((await answer.json()) as { id: string }) };
+      },
+      [path, JSON.stringify(body)] as const,
+    );
+  const creator = await send("creators/add", { name: `Ada ${own()}` });
+  const { id } = await send("publish", { ...item, creator: creator.id });
+  await page.goto(`/#/library/item/${id}`);
+
+  await expect(mark(page, inn)).toBeVisible();
+  const words = /cave|crypt|well|tunnels|bone hall|under the cliff/i;
+  await expect(page.locator("main")).not.toContainText(words);
+  await page.getByRole("radio", { name: "List" }).check();
+  await expect(page.locator("main")).not.toContainText(words);
+  await expect(page.locator("main")).toContainText(inn);
+  await shot(page, "map-hidden");
+  await page.getByRole("radio", { name: "Map", exact: true }).check();
+  await button(page, "Show anyway").click();
+  await expect(page.locator("main")).toContainText("Under the cliff");
+  await page.getByRole("radio", { name: "List" }).check();
+  for (const word of ["Smugglers cave", "Crypt"]) await expect(page.locator("main")).toContainText(word);
+  await button(page, "Hide them").click();
+  await expect(page.locator("main")).not.toContainText(words);
+  expect(problems).toEqual([]);
+});

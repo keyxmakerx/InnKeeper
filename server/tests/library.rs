@@ -105,7 +105,7 @@ fn map(name: &str) -> Value {
         "maps": [{
             "name": name, "inside": null, "distance": "near", "look": "drawn",
             "theme": { "from": "desert", "name": "", "colours": [], "forms": [] },
-            "floors": [{ "name": "", "picture": null }], "stairs": [],
+            "floors": [{ "name": "" }], "stairs": [],
             "spots": [{ "place": 0, "at": [5, 6], "floor": 0 }, { "place": 1, "at": [900, 6], "floor": 0 }],
             "within": [], "ways": [{ "from": 0, "to": 1, "bends": [] }], "shapes": [], "things": [], "sown": [],
         }],

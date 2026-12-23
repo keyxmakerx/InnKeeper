@@ -12,7 +12,7 @@
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import Back from "./Back.svelte";
-  import { type Copy, copyItem, copyMap, NotCopied } from "./copy";
+  import { checkItem, type Copy, copyItem, copyMap, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
   import { Own } from "./holdings.svelte";
   import type { Into } from "./into";
@@ -63,7 +63,18 @@
 
   // What is in it
 
-  const parts = $derived(item && !gated ? partsOf(item.story) : []);
+  /** A map that breaks a rule, such as how much may be on it, is not even drawn. */
+  const refused = $derived.by(() => {
+    if (item?.entry.kind !== "map" || gated) return false;
+    try {
+      checkItem(item);
+      return false;
+    } catch (error) {
+      if (error instanceof NotCopied) return true;
+      throw error;
+    }
+  });
+  const parts = $derived(item && !gated && !refused ? partsOf(item.story) : []);
   /** What the top of the page already says. */
   const SAID = ["In one line", "Tags", "Portrait", "Picture"];
   /** What the drawn map shows. */
@@ -231,7 +242,7 @@
             {#if isOld && !copied}<Button look="main" onclick={whatIsNew}>See what is new</Button>{/if}
             <Button look={isOld && !copied ? "plain" : "main"} icon="map" href={mapOf(mine)}>Open your copy</Button>
             {#if !isOld || copied}
-              <Button icon="copy" disabled={!item} onclick={copy}>Use it in one more story</Button>
+              <Button icon="copy" disabled={!item || refused} onclick={copy}>Use it in one more story</Button>
             {/if}
           {:else if copied}
             {#if entry.kind === "scene" && screens.begin}
@@ -245,9 +256,9 @@
             <Button href={address.collection}>Open your collection</Button>
           {:else if taken}
             <Button look="main" href={address.collection}>Open your collection</Button>
-            <Button icon="copy" {busy} disabled={!item} onclick={copy}>Copy it once more</Button>
+            <Button icon="copy" {busy} disabled={!item || refused} onclick={copy}>Copy it once more</Button>
           {:else}
-            <Button look="main" icon="copy" {busy} disabled={!item} onclick={copy}>Make it mine</Button>
+            <Button look="main" icon="copy" {busy} disabled={!item || refused} onclick={copy}>Make it mine</Button>
           {/if}
           {#if isMine}
             <Button icon="edit" href={address.libraryPublish(id)}>Publish a new version</Button>
@@ -277,7 +288,9 @@
         {/if}
         {#if failed}<Notice look="problem">{failed}</Notice>{/if}
 
-        {#if item}
+        {#if refused}
+          <Notice look="problem">Something in this map breaks the rules of this app, so it is not shown.</Notice>
+        {:else if item}
           {#if isMap}<PublicMap story={item.story} spoilers={spoiled} {picture} {want} />{/if}
           <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
           {#if cast.length}

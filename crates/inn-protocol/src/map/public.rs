@@ -9,8 +9,8 @@ use std::collections::HashSet;
 use super::*;
 use crate::story::Meter;
 
-/// Never here: who is where and walks where, the story's seed, the user's markers and
-/// brushes, and what they took off a map.
+/// Never here: who is where and walks where, who lives where, the story's seed, the
+/// user's markers and brushes, the picture under a floor, and what they took off a map.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
@@ -74,7 +74,6 @@ pub struct PublicMap {
 pub struct PublicFloor {
     #[ts(as = "String")]
     pub name: Private<String>,
-    pub picture: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -210,9 +209,8 @@ pub enum PublicMade {
 pub struct MapIds<'a> {
     /// For each place of the item, in their order.
     pub places: Vec<MapPlace>,
-    /// The id for the picture with this number, which belongs to the record with
-    /// that one: a map's, or None for one of the user's own things.
-    pub picture: &'a mut dyn FnMut(u16, Option<Uuid>) -> Uuid,
+    /// The id for the picture with this number, of one of the user's own things.
+    pub picture: &'a mut dyn FnMut(u16) -> Uuid,
     pub new: &'a mut dyn FnMut() -> Uuid,
 }
 
@@ -244,7 +242,7 @@ impl PublicMaps {
                         return Err(StoryProblem::OutOfRange { part: PART });
                     }
                     PublicMade::Drawn(made) => made.clone(),
-                    PublicMade::Picture(number) => MapMade::Picture((ids.picture)(*number, None)),
+                    PublicMade::Picture(number) => MapMade::Picture((ids.picture)(*number)),
                 },
             });
         }
@@ -277,12 +275,11 @@ impl PublicMaps {
             stored.distance = *distance;
             stored.look = *look;
             stored.theme = theme.clone();
-            for PublicFloor { name, picture } in floors {
-                let picture = picture.map(|number| (ids.picture)(number, Some(stored.id)));
+            for PublicFloor { name } in floors {
                 stored.floors.push(MapFloor {
                     id: (ids.new)(),
                     name: name.clone(),
-                    picture,
+                    picture: None,
                 });
             }
             let named: Vec<Uuid> = stored.floors.iter().map(|floor| floor.id).collect();
@@ -387,12 +384,10 @@ impl PublicMaps {
 
     /// Every picture that the maps show, beside the item's own.
     pub(crate) fn pictures(&self) -> impl Iterator<Item = u16> {
-        let floors = self.maps.iter().flat_map(|map| &map.floors);
-        let own = self.own.iter().filter_map(|own| match own.made {
+        self.own.iter().filter_map(|own| match own.made {
             PublicMade::Picture(number) => Some(number),
             PublicMade::Drawn(_) => None,
-        });
-        floors.filter_map(|floor| floor.picture).chain(own)
+        })
     }
 
     /// `pieces` are the numbers of the pieces in the item, all of which have to be
@@ -456,7 +451,7 @@ impl PublicMaps {
         };
         let (stored, own) = self.stored(&mut MapIds {
             places,
-            picture: &mut |_, _| Uuid::nil(),
+            picture: &mut |_| Uuid::nil(),
             new: &mut new,
         })?;
         stored.iter().try_for_each(StoryMap::check)?;
@@ -551,7 +546,7 @@ mod tests {
         let theme = json!({ "from": "desert", "name": "", "colours": [], "forms": [] });
         let map = |inside: Value, spots: Value| {
             json!({ "name": "Saltmarsh", "inside": inside, "distance": "near", "look": "drawn", "theme": theme,
-                "floors": [{ "name": "Hall", "picture": null }], "stairs": [], "spots": spots, "within": [],
+                "floors": [{ "name": "Hall" }], "stairs": [], "spots": spots, "within": [],
                 "ways": [], "shapes": [], "things": [], "sown": [] })
         };
         let mut town = map(
@@ -559,8 +554,7 @@ mod tests {
             json!([{ "place": 0, "at": [5, 6], "floor": 0 }, { "place": 1, "at": [7, 8], "floor": 0 }]),
         );
         town["ways"] = json!([{ "from": 0, "to": 1, "bends": [[1, 2]] }]);
-        town["floors"] =
-            json!([{ "name": "Hall", "picture": 0 }, { "name": "Roof", "picture": null }]);
+        town["floors"] = json!([{ "name": "Hall" }, { "name": "Roof" }]);
         town["stairs"] = json!([{ "kind": "lift", "at": [1, 1], "floors": [0, 1], "belongs": 1 }]);
         town["shapes"] = json!([{ "ground": "water", "points": [[0, 0], [9, 9]], "mask": null, "line": true,
             "width": 0, "height": 0, "name": "Salt river", "form": "", "colour": "", "theme": "", "floor": 1, "belongs": null }]);
@@ -582,7 +576,7 @@ mod tests {
             kinds: Vec::new(),
             books: Vec::new(),
         };
-        story.check(true, 1)
+        story.check(true, 0)
     }
 
     #[test]
@@ -596,7 +590,7 @@ mod tests {
     #[test]
     fn maps_cannot_come_with_a_link() {
         let share = json!({ "story": { "body": { "map": maps() }, "kinds": [], "books": [] },
-            "explicit": false, "adults_in_messages": false, "pictures": [""], "play": null });
+            "explicit": false, "adults_in_messages": false, "pictures": [], "play": null });
         let share: crate::Share = serde_json::from_value(share).unwrap();
         assert_eq!(share.check(), Err(StoryProblem::Unused { part: PART }));
     }
@@ -665,6 +659,13 @@ mod tests {
             ("/maps/0", "markers"),
             ("/maps/0", "id"),
             ("/maps/0", "left_off"),
+            ("/maps/0", "called"),
+            ("/maps/0", "thought_of"),
+            ("/maps/0", "suggested"),
+            ("/maps/0", "brushes"),
+            // It stays with whoever has it.
+            ("/maps/0/floors/0", "picture"),
+            ("", "homes"),
         ] {
             let mut changed = maps();
             changed.pointer_mut(path).unwrap()[field] = json!(1);

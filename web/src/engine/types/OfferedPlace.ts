@@ -4,6 +4,10 @@ import type { PlaceSource } from "./PlaceSource";
 
 export type OfferedPlace = { place: MapPlace, map: string, name: string, source: PlaceSource, 
 /**
+ * It lies in a spoiler, or on a map inside one, so others see it only with that.
+ */
+in_spoiler: boolean, 
+/**
  * There is something written about it that others may read.
  */
 has_text: boolean, };

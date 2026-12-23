@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { showMaps } from "../../engine/map";
+  import { mapSecrets, showMaps } from "../../engine/map";
   import type { MapPlace as Place } from "../../protocol/MapPlace";
   import type { PublicStory } from "../../protocol/PublicStory";
   import GroundMap from "../../ui/GroundMap.svelte";
@@ -36,10 +36,8 @@
     const pieces = new Map(piecesOf(story).map((piece) => [piece.number, piece]));
     const { body } = story;
     const all = body !== "lorebook" && "map" in body ? body.map.places : [];
-    const seen = all.flatMap((one) => {
-      const piece = "piece" in one ? pieces.get(one.piece) : undefined;
-      return piece?.spoiler && !spoilers ? [] : [piece];
-    });
+    const secret = spoilers ? undefined : mapSecrets(story)?.places;
+    const seen = all.flatMap((one, at) => (secret?.[at] ? [] : ["piece" in one ? pieces.get(one.piece) : undefined]));
     return new Map(
       shown?.names.map(({ place }, at) => {
         const open = seen[at]?.sections.find(({ reader, text }) => reader === "everyone" && text);
@@ -112,6 +110,9 @@
         bind:value={view}
       />
     </div>
+  {/if}
+  {#if ground.cut && !still}
+    <p>There is more on this map than can be drawn. Nothing of it is lost for whoever takes it.</p>
   {/if}
   <div class={["hold", { still, list: view === "list" }]}>
     {#key ground.map}

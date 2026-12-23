@@ -8,6 +8,11 @@ import type { OfferedWay } from "./OfferedWay";
  */
 export type MapOffer = { 
 /**
+ * The map lies in a place that is a spoiler. In the library it lies in nothing, so
+ * everybody sees it.
+ */
+in_spoiler: boolean, 
+/**
  * The map itself, then those that lie in its places.
  */
 maps: Array<OfferedMap>, places: Array<OfferedPlace>, ways: Array<OfferedWay>, };

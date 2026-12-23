@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { checkPublish, EngineError } from "../../engine";
-  import { offerMaps } from "../../engine/map";
+  import { mapSecrets, offerMaps } from "../../engine/map";
   import type { MapPick } from "../../engine/types/MapPick";
   import type { LibraryItem } from "../../protocol/LibraryItem";
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
@@ -149,8 +149,13 @@
     const next = new OwnMaps(library.data, story);
     try {
       await next.open();
-      const { whole, first } = next;
+      const { whole, first, why } = next;
       const which = map ?? (next.maps.some(({ id }) => id === first) ? first : next.maps[0]?.id);
+      if (!gone && why) {
+        next.close();
+        problem = why;
+        return;
+      }
       if (gone || !whole || !which || !next.maps.some(({ id }) => id === which)) {
         next.close();
         problem = "There is nothing on the map of that story yet, or it cannot be opened.";
@@ -167,7 +172,8 @@
     look = ownMaps.lookOf(map);
     const offered = offerMaps(ownMaps.whole, map);
     const last = link?.source.kind === "map" && link.source.id === map ? link.pick : undefined;
-    pick = last ? stillThere(last, offered) : usualPick(offered, map);
+    // A picture under the map stays, whatever an older pick says.
+    pick = last ? { ...stillThere(last, offered), pictures: [] } : usualPick(offered, map);
     if (ownMap) choose({ kind: "map", content: ownMap });
   }
   let part = $state<Own["kind"]>("character");
@@ -486,7 +492,8 @@
   const shown = $derived(!before || !made ? undefined : before.entry.kind);
   const isPerson = $derived((shown ?? own?.kind) === "character");
   let spoiled = $state(false);
-  const hasSpoilers = $derived(parts.some(({ lines }) => lines.some(({ label, secret }) => label === "Place" && secret)));
+  /** Something on the map shows only to those who ask. */
+  const hasSpoilers = $derived((isMap && made && mapSecrets(made.story)?.places.includes(true)) || false);
   /** Places that stay with the user, and those that stay because they lie in one. */
   const staying = $derived.by(() => {
     if (!ownMap || !offer || !made) return [];
@@ -686,7 +693,17 @@
             bind:value={() => pick!.map, (map) => map && pickMap(map)}
           />
         {/if}
-        <PickMap {offer} bind:pick />
+        {#if offer.in_spoiler}
+          <Notice look="warning" title="This map lies in a place marked as a spoiler">
+            In the library it stands by itself, so everybody sees it without asking.
+          </Notice>
+        {/if}
+        {#if offer.maps.some(({ map, pictures }) => pictures.length && (map === pick!.map || pick!.inner.includes(map)))}
+          <Notice title="The picture under the map stays with you">
+            Others get the drawn map, as you see it below.
+          </Notice>
+        {/if}
+        <PickMap {offer} bind:pick written={ownMaps.written} />
         {#if made}
           <h3>What others will see</h3>
           <PublicMap story={made.story} spoilers={spoiled} picture={pictureOf} />
@@ -955,7 +972,7 @@
         >
           <p>
             Who is where, where people walk and live, what you took off the map, the signs you stuck on
-            it, your brushes, and the story itself.
+            it, your brushes, the picture under the map, and the story itself.
           </p>
           {#if staying.length}
             <p>

@@ -4,6 +4,7 @@ import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
 import type { MapPick } from "../../engine/types/MapPick";
 import type { Numbers } from "../../engine/types/Numbers";
+import type { UnderFloor } from "../../engine/types/UnderFloor";
 import type { Kind } from "../../protocol/Kind";
 import type { LibraryItem } from "../../protocol/LibraryItem";
 import type { LibraryLevel } from "../../protocol/LibraryLevel";
@@ -118,7 +119,9 @@ export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Mar
     const bookOf = (piece: Piece) =>
       all.books.find(({ pieces }) => pieces.some(({ id }) => id === piece.id))?.book.id ?? null;
     return marked(
-      piecesIn(own.content).map((content): Marked => ({ collection: "lore", parent: bookOf(content), content })),
+      piecesIn(own.content).map(
+        (content): Marked => ({ collection: "lore", parent: bookOf(content), content, story: own.content.whole.story }),
+      ),
     );
   }
   const itself: Marked[] =
@@ -167,6 +170,8 @@ export interface Draft {
   /** Titles of sections that stay behind, because no AI may read them. */
   leftOut: string[];
   tagsLeftOut: string[];
+  /** Pictures under a map, which never get into the library. */
+  under: UnderFloor[];
 }
 
 /** The front of an item, in words that may differ from the private ones. */
@@ -191,13 +196,13 @@ export function replaceNames(at: object, names: readonly string[]): void {
 }
 
 function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numbers?: Numbers) {
-  const made = prepareMaps(whole, pick, kinds, numbers);
+  const [made, under] = prepareMaps(whole, pick, kinds, numbers);
   const { body } = made.story;
   if (body !== "lorebook" && "map" in body) {
     // Elsewhere the app would guess another look, from the words of another story.
     for (const { theme } of body.map.maps) theme.from ||= look;
   }
-  return made;
+  return { ...made, under };
 }
 
 /** A map may have no name of its own, and shows the story's then. Elsewhere it goes
@@ -232,8 +237,8 @@ export function draft(
   const made =
     own.kind === "map"
       ? preparedMap(own.content, all.kinds, numbers)
-      : prepareItem(what(own), books, all.kinds, all.characters, numbers);
-  const { story } = made;
+      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers), under: [] };
+  const { story, under } = made;
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);
   if (own.kind === "map") nameWithin(story);
@@ -255,6 +260,7 @@ export function draft(
     numbers: made.numbers,
     leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
+    under,
   };
 }
 

@@ -786,7 +786,7 @@ async fn library_calls(inn: &Inn) {
         "maps": [{
             "name": PUBLIC_MARK, "inside": null, "distance": "far", "look": "drawn",
             "theme": { "from": "", "name": PUBLIC_MARK, "colours": [], "forms": [] },
-            "floors": [{ "name": PUBLIC_MARK, "picture": null }], "stairs": [],
+            "floors": [{ "name": PUBLIC_MARK }], "stairs": [],
             "spots": [{ "place": 0, "at": [1, 1], "floor": 0 }], "within": [], "ways": [],
             "shapes": [], "things": [], "sown": [],
         }],

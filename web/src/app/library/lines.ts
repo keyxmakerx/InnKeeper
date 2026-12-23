@@ -3,6 +3,8 @@
  * screen shows it before it is sent. Every type is taken apart field by field,
  * so a new field does not compile until somebody shows it here.
  */
+import { mapSecrets } from "../../engine/map";
+import type { MapSecrets } from "../../engine/types/MapSecrets";
 import type { Block } from "../../protocol/Block";
 import type { BuiltInKind } from "../../protocol/BuiltInKind";
 import type { Importance } from "../../protocol/Importance";
@@ -125,8 +127,8 @@ class Lines {
     const line = { label: "The drawing", text: JSON.stringify(text), secret: false, setting: true };
     this.add(line.label, { ...line, drawing: true });
   }
-  picture(label: string, picture: number | null, text = "") {
-    if (picture !== null) this.add(label, { label, text, secret: false, setting: false, picture });
+  picture(label: string, picture: number | null, text = "", secret = false) {
+    if (picture !== null) this.add(label, { label, text, secret, setting: false, picture });
   }
   described(label: string, picture: number, text: string) {
     this.add(label, { label, text, secret: false, setting: false, prose: true, picture });
@@ -329,44 +331,52 @@ function block(out: Lines, one: Block<number>) {
   out.setting(`${label}: colour`, accent && sentence(accent));
 }
 
-type Place = { name: string; secret: boolean };
+/** What an item about maps is made of, and what of it only shows to those who ask. */
+interface Known {
+  names: readonly string[];
+  secrets: MapSecrets;
+}
 
 /** Words for how something looks. The app's own say nothing about whoever made the map. */
-function looks(out: Lines, words: readonly string[]) {
-  for (const word of new Set(words)) if (!isAppLook(word)) out.words("A word for how something looks", word);
+function looks(out: Lines, words: readonly string[], secret = false) {
+  for (const word of new Set(words)) {
+    if (!isAppLook(word)) out.words("A word for how something looks", word, undefined, secret);
+  }
 }
 
 /** What the drawing cannot say, and then all of its numbers in one line. */
-function mapLines(out: Lines, map: PublicMap, places: readonly Place[]) {
+function mapLines(out: Lines, map: PublicMap, { names, secrets }: Known, at: number) {
   const { name, inside, distance, look, theme, floors, stairs, spots, within, ways, shapes, things, sown, ...rest } =
     map;
   nothingElse(rest);
-  const nameOf = (place: number) => places[place]?.name ?? `Number ${place}`;
+  const nameOf = (place: number) => names[place] ?? `Number ${place}`;
+  const isSecret = ({ floor, belongs }: { floor: number; belongs: number | null }) =>
+    (belongs !== null && secrets.places[belongs]) || secrets.floors[at]?.[floor] || false;
   out.words("Name of the map", name);
-  if (inside !== null) out.words("Lies in", nameOf(inside), undefined, places[inside]?.secret);
-  for (const { name, picture, ...rest } of floors) {
+  if (inside !== null) out.words("Lies in", nameOf(inside), undefined, secrets.places[inside]);
+  floors.forEach(({ name, ...rest }, floor) => {
     nothingElse(rest);
-    out.words("Floor", name);
-    out.picture("Picture under it", picture, name);
-  }
+    out.words("Floor", name, undefined, secrets.floors[at]?.[floor]);
+  });
   const { from, name: called, colours, forms, ...more } = theme;
   nothingElse(more);
   out.words("Its look is called", called);
   looks(out, [from, ...[...colours, ...forms].flatMap(({ part, word }) => [part, word])]);
-  for (const { ground: _g, points: _p, mask: _m, line: _l, width: _w, height: _h, floor: _f, belongs: _b, ...words } of shapes) {
+  for (const { ground: _g, points: _p, mask: _m, line: _l, width: _w, height: _h, floor, belongs, ...words } of shapes) {
     const { name, form, colour, theme, ...rest } = words;
     nothingElse(rest);
-    out.words("Written on the ground", name);
-    looks(out, [form, colour, theme]);
+    const secret = isSecret({ floor, belongs });
+    out.words("Written on the ground", name, undefined, secret);
+    looks(out, [form, colour, theme], secret);
   }
-  for (const { thing: _t, at: _a, size: _s, tall: _h, turn: _u, floor: _f, belongs: _b, ...words } of things) {
+  for (const { thing: _t, at: _a, size: _s, tall: _h, turn: _u, floor, belongs, ...words } of things) {
     const { form, colour, ...rest } = words;
     nothingElse(rest);
-    looks(out, [form, colour]);
+    looks(out, [form, colour], isSecret({ floor, belongs }));
   }
-  for (const { mix, laid: _l, floor: _f, belongs: _b, ...rest } of sown) {
+  for (const { mix, laid: _l, floor, belongs, ...rest } of sown) {
     nothingElse(rest);
-    looks(out, mix.flatMap(({ form, colour }) => [form, colour]));
+    looks(out, mix.flatMap(({ form, colour }) => [form, colour]), isSecret({ floor, belongs }));
   }
   out.setting("A step between two places", sentence(distance));
   out.setting("Shown as", sentence(look));
@@ -377,26 +387,27 @@ function mapLines(out: Lines, map: PublicMap, places: readonly Place[]) {
   out.drawing([theme, stairs, spots, ways, shapes, things, sown]);
 }
 
-function ownThing(out: Lines, { name, made, ...rest }: PublicOwnThing) {
+function ownThing(out: Lines, { name, made, ...rest }: PublicOwnThing, secret = false) {
   nothingElse(rest);
-  out.words("A kind of thing", name);
-  if ("picture" in made) return out.picture("What it looks like", made.picture, name);
+  out.words("A kind of thing", name, undefined, secret);
+  if ("picture" in made) return out.picture("What it looks like", made.picture, name, secret);
   const { drawn } = made;
-  if ("form" in drawn) looks(out, [drawn.form.form, ...drawn.form.colours.flatMap(({ part, word }) => [part, word])]);
-  else if ("solids" in drawn) looks(out, drawn.solids.map(({ colour }) => colour));
-  else if ("outline" in drawn) looks(out, [drawn.outline.colour]);
+  if ("form" in drawn) looks(out, [drawn.form.form, ...drawn.form.colours.flatMap(({ part, word }) => [part, word])], secret);
+  else if ("solids" in drawn) looks(out, drawn.solids.map(({ colour }) => colour), secret);
+  else if ("outline" in drawn) looks(out, [drawn.outline.colour], secret);
   out.drawing(drawn);
 }
 
-function mapsLines(out: Lines, maps: PublicMaps, places: readonly Place[]) {
+function mapsLines(out: Lines, maps: PublicMaps, known: Known) {
   const { name, summary, picture, tags, places: _, maps: all, own, ...rest } = maps;
   nothingElse(rest);
   out.picture("Picture", picture, name);
   out.prose("In one line", summary);
   out.words("Tags", tags.join(", "));
-  for (const { name, secret } of places) out.words("Place", name, undefined, secret);
-  for (const one of own) ownThing(out, one);
-  if (all[0]) mapLines(out, all[0], places);
+  const { names, secrets } = known;
+  names.forEach((name, at) => out.words("Place", name, undefined, secrets.places[at]));
+  own.forEach((one, at) => ownThing(out, one, secrets.own[at]));
+  if (all[0]) mapLines(out, all[0], known, 0);
 }
 
 /** Every part of an item, that which it is about first. */
@@ -411,6 +422,9 @@ export function partsOf(story: PublicStory): Part[] {
   const nameOf: Names = (number) => names.get(number) ?? `Number ${number}`;
   const ends = new Map(all.flatMap(({ plan }) => plan?.outcomes.map(({ id, point }) => [id, point]) ?? []));
   const outcomeOf: Names = (number) => ends.get(number) ?? `Number ${number}`;
+  const secrets = maps && mapSecrets(story);
+  /** Places that lie in a spoiler, by the numbers of their pieces. */
+  const deep = new Set(maps?.places.flatMap((one, at) => ("piece" in one && secrets?.places[at] ? [one.piece] : [])));
   const kindOf = ({ kind }: PublicPiece) =>
     "built_in" in kind ? kinds[kind.built_in] : (own.find(({ number }) => number === kind.own)?.name ?? "Other");
 
@@ -437,24 +451,22 @@ export function partsOf(story: PublicStory): Part[] {
       fill(out);
       pieceLines(out, piece, nameOf, outcomeOf, scene !== undefined);
     };
-    return part(group, `piece ${piece.number}`, piece.name || "Untitled", kindOf(piece), piece.spoiler, lines, book);
+    const secret = piece.spoiler || deep.has(piece.number);
+    return part(group, `piece ${piece.number}`, piece.name || "Untitled", kindOf(piece), secret, lines, book);
   };
 
   const parts: Part[] = [];
   if (scene) parts.push(part("front", "scene", scene.name || "Untitled", "Scene", false, (out) => sceneLines(out, scene, nameOf)));
   if (character) parts.push(piecePart("front", character));
-  if (maps) {
-    const places = maps.places.map((place): Place => {
-      if ("named" in place) return { name: place.named, secret: false };
-      const secret = all.some(({ number, spoiler }) => number === place.piece && spoiler);
-      return { name: nameOf(place.piece), secret };
-    });
-    parts.push(part("front", "map", maps.name || "Untitled", "Map", false, (out) => mapsLines(out, maps, places)));
-    maps.maps.slice(1).forEach((map, at) => {
-      const outer = map.inside === null ? undefined : places[map.inside];
-      const title = map.name || outer?.name || "Untitled";
-      const fill = (out: Lines) => mapLines(out, map, places);
-      parts.push(part("map", `map ${at + 1}`, title, "A map inside it", outer?.secret ?? false, fill));
+  if (maps && secrets) {
+    const names = maps.places.map((place) => ("named" in place ? place.named : nameOf(place.piece)));
+    const known = { names, secrets };
+    parts.push(part("front", "map", maps.name || "Untitled", "Map", false, (out) => mapsLines(out, maps, known)));
+    maps.maps.forEach((map, at) => {
+      if (at === 0) return;
+      const title = map.name || (map.inside !== null && names[map.inside]) || "Untitled";
+      const fill = (out: Lines) => mapLines(out, map, known, at);
+      parts.push(part("map", `map ${at}`, title, "A map inside it", secrets.maps[at] ?? false, fill));
     });
   }
   for (const { piece, importance, group, ...rest } of scene?.cast ?? []) {

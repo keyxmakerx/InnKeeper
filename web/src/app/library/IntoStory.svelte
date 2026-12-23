@@ -54,7 +54,7 @@
 
   const loading = untrack(async () => {
     const [all, people] = await Promise.all([storiesIn(data), data.list("persona")]);
-    stories = all.filter(({ id }) => id !== from);
+    stories = all.flatMap(({ content }) => (content.id === from ? [] : [content]));
     personas = readable(people, openPiece).sort((a, b) => a.name.localeCompare(b.name));
     if (personas.length === 1) persona = personas[0]!.id;
     if (!stories.length) where = "new";
@@ -82,7 +82,7 @@
     const next = new OwnMaps(data, id);
     try {
       await next.open();
-      if (!open || opening !== id || !next.whole || !next.canChange) {
+      if (!open || opening !== id || !next.isOpen || !next.canChange) {
         next.close();
         if (opening === id) failed = "The map of that story cannot be opened, so nothing can be put on it.";
         return;

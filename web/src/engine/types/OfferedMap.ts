@@ -4,6 +4,6 @@ import type { MapPlace } from "../../protocol/MapPlace";
 
 export type OfferedMap = { map: string, name: string, inside: MapPlace | null, 
 /**
- * Those with a picture. It can show what is hidden.
+ * Those with a picture. It never gets into the library.
  */
 pictures: Array<MapFloor>, };

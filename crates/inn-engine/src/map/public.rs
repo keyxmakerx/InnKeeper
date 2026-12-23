@@ -6,6 +6,7 @@
 //! [`offer`], and [`publish_maps`] builds the readable copy from nothing but that.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 use inn_protocol::*;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,9 @@ pub struct WholeMaps<'a> {
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct MapOffer {
+    /// The map lies in a place that is a spoiler. In the library it lies in nothing, so
+    /// everybody sees it.
+    pub in_spoiler: bool,
     /// The map itself, then those that lie in its places.
     pub maps: Vec<OfferedMap>,
     pub places: Vec<OfferedPlace>,
@@ -48,7 +52,7 @@ pub struct OfferedMap {
     pub map: Uuid,
     pub name: String,
     pub inside: Option<MapPlace>,
-    /// Those with a picture. It can show what is hidden.
+    /// Those with a picture. It never gets into the library.
     pub pictures: Vec<MapFloor>,
 }
 
@@ -59,6 +63,8 @@ pub struct OfferedPlace {
     pub map: Uuid,
     pub name: String,
     pub source: PlaceSource,
+    /// It lies in a spoiler, or on a map inside one, so others see it only with that.
+    pub in_spoiler: bool,
     /// There is something written about it that others may read.
     pub has_text: bool,
 }
@@ -69,9 +75,10 @@ pub struct OfferedPlace {
 pub enum PlaceSource {
     /// The user wrote or placed it.
     Own,
-    /// A piece that is a spoiler.
+    /// The same, and a spoiler, or in one.
     Spoiler,
-    /// Only the story named it, so its name comes out of messages.
+    /// Only the story or an AI named it, so its name comes out of messages. It can lie
+    /// in a spoiler too.
     Story,
 }
 
@@ -96,7 +103,7 @@ pub struct MapPick {
     /// Those of the places whose text goes along. The others go by name.
     pub texts: Vec<MapPlace>,
     pub ways: Vec<[MapPlace; 2]>,
-    /// Pictures under a floor.
+    /// Floors whose picture goes along, only into another story of the user's own.
     pub pictures: Vec<Uuid>,
 }
 
@@ -115,6 +122,19 @@ pub struct PublishedMaps {
     pub pictures: Vec<Uuid>,
     /// Sections of the picked texts that stay behind because no AI may read them.
     pub left_out: Vec<Uuid>,
+    /// The picked pictures under floors, which are not in the item.
+    pub under: Vec<UnderFloor>,
+}
+
+/// A picture under one floor of the item, both counted from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct UnderFloor {
+    pub map: u16,
+    pub floor: u16,
+    pub picture: Uuid,
+    /// The map shows the picture and not the drawing.
+    pub shows: bool,
 }
 
 private_debug!(PublishedMaps);
@@ -176,6 +196,44 @@ fn inwards(atlas: &Atlas, map: Uuid) -> Vec<&Ground> {
     found
 }
 
+/// All that lies in one of these, all the way in. `lies` has pairs of what lies in what.
+/// The one rule for it: what lies in a spoiler is one.
+fn all_in<P: Clone + Eq + Hash>(
+    from: HashSet<P>,
+    lies: impl Iterator<Item = (P, P)>,
+) -> HashSet<P> {
+    let mut holds: HashMap<P, Vec<P>> = HashMap::new();
+    for (place, inside) in lies {
+        holds.entry(inside).or_default().push(place);
+    }
+    let mut left: Vec<P> = from.into_iter().collect();
+    let mut found = HashSet::new();
+    while let Some(outer) = left.pop() {
+        for place in holds.remove(&outer).unwrap_or_default() {
+            left.push(place.clone());
+            found.insert(place);
+        }
+    }
+    found
+}
+
+/// Places in or on something that is a spoiler.
+fn in_spoilers<'a>(whole: WholeMaps<'a>, maps: &'a [Ground]) -> HashSet<&'a MapPlace> {
+    let spoilers = maps.iter().flat_map(on).filter(|place| {
+        let piece = whole.piece(place);
+        piece.is_some_and(|piece| piece.spoiler)
+    });
+    let lies = maps.iter().flat_map(|ground| {
+        let within = ground.within.iter().map(|one| (&one.place, &one.inside));
+        let inside = ground.inside.as_ref();
+        let here = inside
+            .into_iter()
+            .flat_map(|inside| on(ground).map(move |one| (one, inside)));
+        within.chain(here)
+    });
+    all_in(spoilers.collect(), lies)
+}
+
 fn ends(from: &MapPlace, to: &MapPlace) -> [String; 2] {
     let mut ends = [from, to].map(|place| String::from(place.clone()));
     ends.sort_unstable();
@@ -185,13 +243,32 @@ fn ends(from: &MapPlace, to: &MapPlace) -> [String; 2] {
 /// Everything on this map and on those inside it that the user can pick.
 pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
     let atlas = whole.draw();
-    let own: HashSet<&MapPlace> = whole.maps.iter().flat_map(|map| &map.thought_of).collect();
+    // Those that the user only kept are not in their words.
+    let suggested: HashSet<&MapPlace> = whole.maps.iter().flat_map(|map| &map.suggested).collect();
+    let own = whole.maps.iter().flat_map(|map| &map.thought_of);
+    let own: HashSet<&MapPlace> = own.filter(|place| !suggested.contains(place)).collect();
+    let deep = in_spoilers(whole, &atlas.maps);
+    let is_spoiler = |place| {
+        let piece = whole.piece(place);
+        deep.contains(place) || piece.is_some_and(|piece| piece.spoiler)
+    };
+    let outer = atlas.maps.iter().find(|one| one.map == map);
+    let outer = outer.and_then(|one| one.inside.as_ref());
+    let in_spoiler = outer.is_some_and(is_spoiler);
+    // The item knows nothing of what is around its map.
+    let grounds = inwards(&atlas, map);
+    let mut inner: Vec<Ground> = grounds.iter().map(|one| (*one).clone()).collect();
+    if let Some(first) = inner.first_mut() {
+        first.inside = None;
+    }
+    let deep = in_spoilers(whole, &inner);
     let mut offer = MapOffer {
+        in_spoiler,
         maps: Vec::new(),
         places: Vec::new(),
         ways: Vec::new(),
     };
-    for ground in inwards(&atlas, map) {
+    for ground in grounds {
         let stored = whole.stored(ground.map);
         offer.maps.push(OfferedMap {
             map: ground.map,
@@ -211,11 +288,12 @@ pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
                 map: ground.map,
                 name: whole.name(place),
                 source: match piece {
+                    None if !own.contains(place) => PlaceSource::Story,
                     Some(piece) if piece.spoiler => PlaceSource::Spoiler,
-                    Some(_) => PlaceSource::Own,
-                    None if own.contains(place) => PlaceSource::Own,
-                    None => PlaceSource::Story,
+                    _ if deep.contains(place) => PlaceSource::Spoiler,
+                    _ => PlaceSource::Own,
                 },
+                in_spoiler: deep.contains(place),
                 has_text: piece.is_some_and(|piece| {
                     let mut sections = piece.sections.iter();
                     !piece.summary.expose().is_empty()
@@ -369,6 +447,7 @@ pub fn publish_maps(
     }
     .draw();
     let mut maps = Vec::new();
+    let mut under = Vec::new();
     for ground in &grounds {
         let mut stored = whole.stored(ground.map);
         stored.spots = ground.spots.clone();
@@ -404,13 +483,20 @@ pub fn publish_maps(
                 gone: false,
             })
             .collect();
-        for floor in &mut only.floors {
-            let known = stored.floors.iter().find(|one| one.id == floor.id);
-            let picture = known.and_then(|one| one.picture);
-            floor.picture = picture.filter(|_| pictures.contains(&floor.id));
-        }
-        if stored.look == MapLook::Painted && only.floors.iter().any(|one| one.picture.is_some()) {
-            only.look = MapLook::Painted;
+        for (at, floor) in only.floors.iter().enumerate() {
+            let mut known = stored
+                .floors
+                .iter()
+                .filter(|one| pictures.contains(&one.id));
+            let known = known.find(|one| one.id == floor.id);
+            if let Some(picture) = known.and_then(|one| one.picture) {
+                under.push(UnderFloor {
+                    map: number(maps.len())?,
+                    floor: number(at)?,
+                    picture,
+                    shows: stored.look == MapLook::Painted,
+                });
+            }
         }
         maps.push(out.map(only, &at)?);
     }
@@ -438,6 +524,7 @@ pub fn publish_maps(
         },
         pictures: out.pictures,
         left_out,
+        under,
     })
 }
 
@@ -525,7 +612,9 @@ impl Out<'_> {
             brushes: _,
             // Already in the names.
             called: _,
+            // Where a name comes from, which the offer has said to the user.
             thought_of: _,
+            suggested: _,
         } = &map;
         let mut public = PublicMap {
             name: name.clone(),
@@ -545,19 +634,15 @@ impl Out<'_> {
         for MapFloor {
             id: _,
             name,
-            picture,
+            // It stays with whoever has it, and others get the drawing.
+            picture: _,
         } in &map.floors
         {
-            public.floors.push(PublicFloor {
-                name: name.clone(),
-                picture: picture.map(|picture| self.picture(picture)).transpose()?,
-            });
+            public.floors.push(PublicFloor { name: name.clone() });
         }
         if public.floors.is_empty() {
-            public.floors.push(PublicFloor {
-                name: Private::default(),
-                picture: None,
-            });
+            let name = Private::default();
+            public.floors.push(PublicFloor { name });
         }
         for MapStairs {
             id: _,
@@ -815,15 +900,16 @@ pub fn take_maps(
     }
 
     let mut pictures = Vec::new();
-    let mut fresh = Vec::new();
     let (mut taken, own) = {
         // Two callers of one maker of ids.
         let new = std::cell::RefCell::new(&mut *new_id);
         maps.stored(&mut MapIds {
             places,
-            picture: &mut |number, record| {
+            // Only things of one's own have one, and they are kept on the first map.
+            picture: &mut |number| {
                 let id = (new.borrow_mut())();
-                fresh.push((number, id, record));
+                let record = first;
+                pictures.push(TakenPicture { number, id, record });
                 id
             },
             new: &mut || (new.borrow_mut())(),
@@ -834,19 +920,10 @@ pub fn take_maps(
     };
     let stored = into.maps.iter().find(|map| map.id == first);
     let begins = !into.begun && into.maps.is_empty();
-    let was = outer.id;
     if begins {
         outer.id = first;
     }
     let opens = outer.id;
-    for (number, id, record) in fresh {
-        let record = match record {
-            Some(record) if record == was => opens,
-            Some(record) => record,
-            None => first,
-        };
-        pictures.push(TakenPicture { number, id, record });
-    }
 
     // What is already in the story stays where it is.
     for map in &mut taken {
@@ -949,25 +1026,25 @@ pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> 
         same: &[],
     };
     let taken = take_maps(maps, &ids, into, &mut new).ok()?;
+    let hidden = map_secrets(story)?.places;
     let mut names = Vec::new();
     let mut places = Vec::new();
-    let mut spoilers = false;
-    for place in &maps.places {
+    for (place, is_hidden) in maps.places.iter().zip(&hidden) {
         let (place, name) = match place {
             PublicMapPlace::Named(name) => (MapPlace::loose(name.expose()), name.clone()),
             PublicMapPlace::Piece(number) => {
                 let piece = pieces.get(number)?;
-                if piece.spoiler && !with_spoilers {
-                    spoilers = true;
-                    continue;
-                }
                 (MapPlace::Piece(*ids.get(number)?), piece.name.clone())
             }
         };
+        if *is_hidden && !with_spoilers {
+            continue;
+        }
         places.push(KnownPlace {
             place: place.clone(),
             near: None,
             been: true,
+            open: true,
         });
         names.push(MapCalled { place, name });
     }
@@ -975,7 +1052,107 @@ pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> 
         atlas: draw_to_change(nowhere, 0, &taken.maps, &places, &[]),
         names,
         pictures: taken.pictures,
-        spoilers,
+        spoilers: !with_spoilers && hidden.contains(&true),
+    })
+}
+
+/// What of an item about maps is only for those who ask for the spoilers. Each list is
+/// in the order of the item's own.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapSecrets {
+    /// Spoilers, and all that lies in one or on a map inside one.
+    pub places: Vec<bool>,
+    /// Those that lie in such a place.
+    pub maps: Vec<bool>,
+    /// For each map, the floors on which nothing else is.
+    pub floors: Vec<Vec<bool>>,
+    /// Kinds of things that stand nowhere else.
+    pub own: Vec<bool>,
+}
+
+private_debug!(MapSecrets);
+
+/// None if the item is about something else. It takes also what breaks a rule.
+pub fn map_secrets(story: &PublicStory) -> Option<MapSecrets> {
+    let PublicBody::Map(all) = &story.body else {
+        return None;
+    };
+    let spoilers: HashSet<u16> = story
+        .pieces()
+        .filter(|piece| piece.spoiler)
+        .map(|piece| piece.number)
+        .collect();
+    let is_spoiler = |place: &PublicMapPlace| match place {
+        PublicMapPlace::Piece(number) => spoilers.contains(number),
+        PublicMapPlace::Named(_) => false,
+    };
+    let known: Vec<(u16, &PublicMapPlace)> = (0..).zip(&all.places).collect();
+    let from: HashSet<u16> = known
+        .iter()
+        .filter(|(_, place)| is_spoiler(place))
+        .map(|(at, _)| *at)
+        .collect();
+    let lies = all.maps.iter().flat_map(|map| {
+        let within = map.within.iter().map(|one| (one.place, one.inside));
+        let on = map.spots.iter().map(|spot| spot.place);
+        let on = on.chain(map.within.iter().map(|one| one.place));
+        let here = map.inside.into_iter();
+        let here = here.flat_map(move |inside| on.clone().map(move |place| (place, inside)));
+        within.chain(here)
+    });
+    let mut hidden = all_in(from.clone(), lies);
+    hidden.extend(from);
+    let hides = |place: &u16| hidden.contains(place);
+
+    let mut maps = Vec::new();
+    let mut floors = Vec::new();
+    let mut shown: HashSet<u16> = HashSet::new();
+    for map in &all.maps {
+        let is_hidden = map.inside.as_ref().is_some_and(hides);
+        maps.push(is_hidden);
+        let spots = map.spots.iter().map(|one| (Some(one.place), one.floor));
+        let shapes = map.shapes.iter().map(|one| (one.belongs, one.floor));
+        let things = map.things.iter().map(|one| (one.belongs, one.floor));
+        let sown = map.sown.iter().map(|one| (one.belongs, one.floor));
+        // As `StoryMap::secret_floors` has it.
+        let mut open = HashSet::new();
+        let mut secret = HashSet::new();
+        for (belongs, floor) in spots.chain(shapes).chain(things).chain(sown) {
+            match belongs {
+                Some(place) if hidden.contains(&place) => secret.insert(floor),
+                Some(_) => open.insert(floor),
+                None => false,
+            };
+        }
+        let is_secret = |floor: &u16| secret.contains(floor) && !open.contains(floor);
+        let count = u16::try_from(map.floors.len()).unwrap_or(u16::MAX);
+        floors.push((0..count).map(|floor| is_secret(&floor)).collect());
+        if is_hidden {
+            continue;
+        }
+        let shows = |belongs: &Option<u16>, floor: &u16| {
+            !belongs.as_ref().is_some_and(hides) && !is_secret(floor)
+        };
+        let things = map.things.iter();
+        let things = things.filter(|one| shows(&one.belongs, &one.floor));
+        let things = things.map(|one| one.thing);
+        let sown = map.sown.iter();
+        let sown = sown.filter(|one| shows(&one.belongs, &one.floor));
+        let sown = sown.flat_map(|one| one.mix.iter().map(|one| one.thing));
+        shown.extend(things.chain(sown).filter_map(|thing| match thing {
+            PublicThingKind::Own(number) => Some(number),
+            PublicThingKind::App(_) => None,
+        }));
+    }
+    Some(MapSecrets {
+        places: known.iter().map(|(at, _)| hides(at)).collect(),
+        maps,
+        floors,
+        own: (0..)
+            .zip(&all.own)
+            .map(|(at, _)| !shown.contains(&at))
+            .collect(),
     })
 }
 
@@ -1014,6 +1191,7 @@ mod tests {
             place,
             near: None,
             been: true,
+            open: true,
         }
     }
 
@@ -1057,8 +1235,10 @@ mod tests {
                 { "id": id(31), "name": "HUSHED altar", "made": { "picture": id(82) } },
             ],
             "brushes": [{ "id": id(62), "name": "HUSHED brush", "mix": [{ "thing": "rock" }] }],
-            "called": [{ "place": "loose:old oak", "name": "Old Oak" }, { "place": "loose:pantry", "name": "Pantry" }],
-            "thought_of": ["loose:old oak", "loose:pantry"],
+            "called": [{ "place": "loose:old oak", "name": "Old Oak" }, { "place": "loose:pantry", "name": "Pantry" },
+                { "place": "loose:hushed ford", "name": "HUSHED ford" }],
+            "thought_of": ["loose:old oak", "loose:pantry", "loose:hushed ford"],
+            "suggested": ["loose:hushed ford"],
         });
         let inside = json!({
             "id": id(20), "name": "HUSHED rooms", "inside": inn,
@@ -1077,6 +1257,7 @@ mod tests {
                 spoken.clone(),
                 MapPlace::loose("pantry"),
                 MapPlace::loose("hushed attic"),
+                MapPlace::loose("hushed ford"),
             ]
             .map(known)
             .into(),
@@ -1152,6 +1333,8 @@ mod tests {
                 ("HUSHED cave", PlaceSource::Spoiler),
                 ("Old Oak", PlaceSource::Own),
                 ("hushed harbour", PlaceSource::Story),
+                // An AI named it, and the user only kept it.
+                ("HUSHED ford", PlaceSource::Story),
                 ("Pantry", PlaceSource::Own),
                 ("hushed attic", PlaceSource::Story),
             ]
@@ -1209,7 +1392,18 @@ mod tests {
         let made = told.publish(&pick);
         let maps = body(&made.story);
         assert_eq!(maps.maps.len(), 2);
-        assert_eq!(maps.maps[0].look, MapLook::Painted);
+        // The picture under the map stays here, and others get the drawing.
+        assert_eq!(maps.maps[0].look, MapLook::Drawn);
+        let (map, floor, picture) = (0, 0, id(80));
+        let shows = true;
+        let under = UnderFloor {
+            map,
+            floor,
+            picture,
+            shows,
+        };
+        assert_eq!(made.under, [under]);
+        assert!(!made.pictures.contains(&id(80)));
         assert_eq!(maps.maps[0].floors.len(), 2);
         let pieces = &made.story.books[0].pieces;
         assert_eq!(pieces.len(), 2);
@@ -1220,7 +1414,7 @@ mod tests {
                 .unwrap()
                 .contains("about the cave")
         );
-        assert_eq!(made.pictures.len(), 3);
+        assert_eq!(made.pictures.len(), 2);
 
         // A reader sees the cave only after asking for it.
         let shown = [false, true].map(|with| show_maps(&made.story, with).unwrap());
@@ -1234,6 +1428,185 @@ mod tests {
         let maps = told.publish(&pick);
         let maps = body(&maps.story);
         assert_eq!((maps.maps.len(), maps.places.len()), (1, 3));
+    }
+
+    /// A cave that is a spoiler, with a crypt in it and a map of its own, on which there
+    /// is a well with a map too. None of the others is marked.
+    fn caves() -> Told {
+        let (inn, cave, crypt) = (place(1), place(3), place(4));
+        let well = MapPlace::loose("HUSHED well");
+        let first = json!({
+            "id": first_map(STORY), "name": "Saltmarsh",
+            "floors": [{ "id": id(90), "name": "Ground" }, { "id": id(91), "name": "HUSHED deep" }],
+            "spots": [{ "place": inn, "at": [500, 600], "floor": id(90) }, { "place": cave, "at": [9, 9], "floor": id(91) }],
+            "within": [{ "place": crypt, "inside": cave }, { "place": "loose:hushed shelf", "inside": crypt }],
+            "ways": [{ "from": inn, "to": cave }],
+            "shapes": [{ "id": id(51), "ground": "room", "points": [[0, 0], [9, 9], [0, 9]], "name": "HUSHED hall", "form": "hushed",
+                "floor": id(91), "belongs": crypt }],
+            "things": [{ "id": id(41), "thing": { "own": id(31) }, "at": [3, 4], "floor": id(91), "belongs": crypt }],
+            "own": [{ "id": id(31), "name": "HUSHED altar", "made": { "form": { "form": "stone", "colours": [], "size": 100, "tall": 100 } } }],
+            "called": [{ "place": "loose:hushed shelf", "name": "HUSHED shelf" }, { "place": "loose:hushed well", "name": "HUSHED well" },
+                { "place": "loose:hushed gate", "name": "HUSHED gate" }],
+            "thought_of": ["loose:hushed shelf", "loose:hushed well"],
+        });
+        let inside = json!({
+            "id": id(20), "name": "HUSHED halls", "inside": cave,
+            "spots": [{ "place": well, "at": [5, 5], "floor": id(0) }],
+            "shapes": [{ "id": id(52), "ground": "water", "points": [[0, 0], [9, 9]], "line": true, "name": "HUSHED stream", "floor": id(0) }],
+        });
+        let deeper = json!({
+            "id": id(21), "name": "HUSHED depths", "inside": well,
+            "spots": [{ "place": "loose:hushed gate", "at": [5, 5], "floor": id(0) }],
+        });
+        Told {
+            maps: [first, inside, deeper]
+                .into_iter()
+                .map(|map| serde_json::from_value(map).unwrap())
+                .collect(),
+            places: [
+                inn,
+                cave,
+                crypt,
+                well,
+                MapPlace::loose("hushed shelf"),
+                MapPlace::loose("hushed gate"),
+            ]
+            .map(known)
+            .into(),
+            ways: Vec::new(),
+            pieces: vec![
+                piece(1, "The Inn", ""),
+                Piece {
+                    spoiler: true,
+                    ..piece(3, "HUSHED cave", "")
+                },
+                piece(4, "HUSHED crypt", "HUSHED about the crypt"),
+            ],
+        }
+    }
+
+    #[test]
+    fn what_lies_in_a_spoiler_is_one_all_the_way_in() {
+        let told = caves();
+        let offered = offer(told.whole(), first_map(STORY));
+        let found: Vec<_> = offered
+            .places
+            .iter()
+            .map(|one| (&one.name[..], one.source, one.in_spoiler))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("The Inn", PlaceSource::Own, false),
+                ("HUSHED cave", PlaceSource::Spoiler, false),
+                ("HUSHED crypt", PlaceSource::Spoiler, true),
+                ("HUSHED shelf", PlaceSource::Spoiler, true),
+                ("HUSHED well", PlaceSource::Spoiler, true),
+                // Whoever looks at the names out of the story sees that beside it.
+                ("HUSHED gate", PlaceSource::Story, true),
+            ]
+        );
+        assert!(!offered.in_spoiler);
+
+        let pick = MapPick {
+            map: first_map(STORY),
+            inner: vec![id(20), id(21)],
+            places: offered.places.iter().map(|one| one.place.clone()).collect(),
+            texts: vec![place(4)],
+            ways: offered.ways.iter().map(|way| way.between.clone()).collect(),
+            pictures: Vec::new(),
+        };
+        let made = told.publish(&pick);
+        assert_eq!(body(&made.story).maps.len(), 3);
+        let secrets = map_secrets(&made.story).unwrap();
+        assert_eq!(secrets.places, [false, true, true, true, true, true]);
+        assert_eq!(secrets.maps, [false, true, true]);
+        assert_eq!(secrets.floors, [vec![false, true], vec![true], vec![true]]);
+        assert_eq!(secrets.own, [true]);
+
+        // No name of any of it and no sign without asking, and all of it with asking.
+        let shown = show_maps(&made.story, false).unwrap();
+        let json = serde_json::to_string(&shown).unwrap();
+        assert!(!json.to_lowercase().contains("hushed"), "{json}");
+        assert!(shown.spoilers && shown.names.len() == 1);
+        let [map] = &shown.atlas.maps[..] else {
+            panic!("another map shows")
+        };
+        assert_eq!((map.spots.len(), map.floors.len()), (1, 1));
+        assert!(map.within.is_empty() && map.ways.is_empty() && !map.somewhere && !map.cut);
+        assert!(map.shapes.is_empty() && map.things.is_empty() && shown.atlas.own.is_empty());
+        let shown = show_maps(&made.story, true).unwrap();
+        assert_eq!((shown.names.len(), shown.atlas.maps.len()), (6, 3));
+        let json = serde_json::to_string(&shown).unwrap();
+        for name in [
+            "cave", "crypt", "shelf", "well", "gate", "halls", "depths", "deep", "altar",
+        ] {
+            assert!(json.contains(&format!("HUSHED {name}")), "{name}");
+        }
+
+        // On its own, the map of the cave is no secret, and the user is told so.
+        let alone = offer(told.whole(), id(20));
+        assert!(alone.in_spoiler);
+        assert!(alone.places.iter().all(|one| !one.in_spoiler));
+    }
+
+    #[test]
+    fn places_in_a_circle_are_worked_out_too() {
+        let told = caves();
+        let mut pick = told.usual();
+        pick.places = told.places.iter().map(|one| one.place.clone()).collect();
+        let mut made = told.publish(&pick);
+        let PublicBody::Map(maps) = &mut made.story.body else {
+            panic!("no map")
+        };
+        let (place, inside) = (1, 2);
+        maps.maps[0].within.push(PublicWithin { place, inside });
+        maps.maps[0].inside = Some(2);
+        // No honest server sends this, and nothing of it is drawn.
+        assert!(made.story.check(true, 0).is_err());
+        let secrets = map_secrets(&made.story).unwrap();
+        assert!(secrets.places.iter().all(|one| *one) && secrets.maps[0]);
+    }
+
+    /// Everything that a stranger's item may hold.
+    #[test]
+    fn a_heavy_map_of_a_stranger_stays_a_small_drawing() {
+        let mask = MapMask::of(128, |x, y| (x + y) % 2 == 0);
+        let shape = |n: u128, mask: Option<MapMask>| MapShape {
+            id: id(1_000 + n),
+            ground: Some(MapGround::Water),
+            points: Vec::new(),
+            mask,
+            line: false,
+            width: 0,
+            height: 0,
+            name: Private::default(),
+            form: Private::default(),
+            colour: Private::default(),
+            theme: Private::default(),
+            floor: Uuid::nil(),
+            belongs: None,
+        };
+        let heavy = |shapes: u32| {
+            let shapes = (0..shapes).map(|n| shape(n.into(), mask.clone()));
+            let mut told = told();
+            told.maps = vec![StoryMap {
+                shapes: shapes.collect(),
+                ..StoryMap::new(first_map(STORY), "Lake".to_owned().into())
+            }];
+            told
+        };
+        let made = heavy(MAP_LIMITS.masks);
+        let made = made.publish(&made.usual());
+        let shown = show_maps(&made.story, true).unwrap();
+        assert!(shown.atlas.maps[0].cut);
+        assert!(serde_json::to_string(&shown).unwrap().len() < 5_000_000);
+        // One more is refused before anything of it is drawn, and by the server too.
+        let heavy = heavy(MAP_LIMITS.masks + 1);
+        let pick = heavy.usual();
+        let made = publish_maps(heavy.whole(), &pick, &[], &mut Numbers::default()).unwrap();
+        assert!(made.story.check(true, 0).is_err());
+        assert!(show_maps(&made.story, true).is_none());
     }
 
     fn take(story: &PublicStory, into: MapTarget) -> (Vec<Piece>, Result<TakenMaps, StoryProblem>) {

@@ -32,7 +32,7 @@
 
   const loading = untrack(async () => {
     await maps.open();
-    if (offer) pick = usualPick(offer, map, true);
+    if (offer) pick = usualPick(offer, map, true, maps.written);
   });
 
   async function go() {
@@ -54,9 +54,9 @@
   }
 
   async function put(into: Into) {
-    const { story: item, pictures } = made!;
-    const load = (number: number) => data.loadPicture(pictures[number]!).catch(() => undefined);
-    const placed = await placeMap(data, item, "", into, load);
+    const { story: item, pictures, under } = made!;
+    const load = (id: string) => data.loadPicture(id).catch(() => undefined);
+    const placed = await placeMap(data, item, "", into, (number) => load(pictures[number]!), under, load);
     const lost = placed.missing ? " Not all of its pictures could be brought along." : "";
     toast(`The map is in that story now.${lost}`);
     location.hash = address.map(placed.story, placed.map);
@@ -71,9 +71,9 @@
         The other story gets a copy, and this one stays as it is. Who is where and your own signs stay
         here. Sections for no AI stay too.
       </p>
-      <PickMap {offer} bind:pick />
+      <PickMap {offer} bind:pick written={maps.written} under />
     {:else}
-      <Notice look="problem">This map cannot be opened just now. Reload the page to try again.</Notice>
+      <Notice look="problem">{maps.why ?? "This map cannot be opened just now. Reload the page to try again."}</Notice>
     {/if}
   {:catch}
     <Notice look="problem">This map cannot be opened just now. Reload the page to try again.</Notice>

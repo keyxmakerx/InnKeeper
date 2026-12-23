@@ -9,8 +9,15 @@
   import Switch from "../../ui/Switch.svelte";
   import { wayKey } from "./own-map.svelte";
 
-  type Props = { offer: MapOffer; pick: MapPick };
-  let { offer, pick = $bindable() }: Props = $props();
+  type Props = {
+    offer: MapOffer;
+    pick: MapPick;
+    /** Places whose text an AI wrote on, out of the story. */
+    written?: ReadonlySet<string>;
+    /** Pictures under the map can go along, because it stays the user's own. */
+    under?: boolean;
+  };
+  let { offer, pick = $bindable(), written = new Set(), under = false }: Props = $props();
 
   const picked = $derived(new Set(pick.places));
   const texts = $derived(new Set(pick.texts));
@@ -22,7 +29,7 @@
     (
       [
         ["own", "Places you wrote or drew", "place"],
-        ["story", "Places only the story named", "scroll"],
+        ["story", "Places that only the story or an AI named", "scroll"],
         ["spoiler", "Places marked as spoilers", "eye"],
       ] as const
     )
@@ -34,7 +41,7 @@
   );
   const inner = $derived(offer.maps.filter(({ map, inside }) => map !== pick.map && inside && picked.has(inside)));
   const pictures = $derived(
-    offer.maps
+    (under ? offer.maps : [])
       .filter(({ map }) => map === pick.map || pick.inner.includes(map))
       .flatMap(({ name, pictures }) => pictures.map((floor) => ({ id: floor.id, name: floor.name || name || "The map" }))),
   );
@@ -75,7 +82,8 @@
     <Row {title} {icon} line="{count} of {places.length} go along" open={source === "own"}>
       {#if source === "story"}
         <Notice look="warning">
-          These names come out of what was written while playing, also by others. Look at each one.
+          These names come out of what was written while playing, also by others, or were thought up by
+          an AI that had read it. Look at each one.
         </Notice>
       {:else if source === "spoiler"}
         <p class="quiet">Whoever takes the map sees these only once they ask for the spoilers.</p>
@@ -92,6 +100,7 @@
             <Switch
               look="box"
               label={one.name || "Untitled"}
+              {...one.in_spoiler && { hint: "Lies in a place marked as a spoiler, so it shows only with that." }}
               bind:checked={() => picked.has(one.place), (on) => put([one], on)}
             />
             {#if one.has_text && picked.has(one.place)}
@@ -100,6 +109,7 @@
                   look="box"
                   label="With its text"
                   aria-label="With its text: {one.name}"
+                  {...written.has(one.place) && { hint: "An AI added to it what happened in this story. Read it first." }}
                   bind:checked={
                     () => texts.has(one.place),
                     (on) => (pick = { ...pick, texts: flip(pick.texts, one.place, on) })

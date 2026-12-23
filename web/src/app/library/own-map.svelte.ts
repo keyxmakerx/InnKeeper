@@ -49,12 +49,33 @@ export class OwnMaps {
     this.page.maps.atlas.maps.map((ground) => ({ id: ground.map, name: this.page.nameOfMap(ground) })),
   );
 
-  /** Everything, for the engine to pick from. Undefined until it is open. */
+  get isOpen(): boolean {
+    const { maps, story } = this.page;
+    return story.state === "open" && !!maps.settings && maps.state !== "opening" && maps.state !== "closed";
+  }
+  /** Why nothing may be taken out of this story, though it is open. */
+  get why(): string | undefined {
+    const { story } = this.page;
+    if (!this.isOpen || !story.unsure) return undefined;
+    return story.arriving
+      ? "This story is still arriving on this device. Try again in a moment."
+      : "Something that was changed in this story does not open here, and what you hid could show without it. Open the story to see what can be done.";
+  }
+  /** Places whose text an AI has added to or put together, out of this story. */
+  readonly written: ReadonlySet<string> = $derived.by(() => {
+    const { own, same } = this.page.story;
+    const is = new Map(same.map(({ piece, is }) => [piece, is]));
+    const ais = own.filter(({ by, now, state }) => by === "ai" && !("short" in now) && state !== "waits");
+    return new Set(ais.map(({ piece }) => `piece:${is.get(piece) ?? piece}`));
+  });
+
+  /** Everything as it is in this story, for the engine to pick from. Undefined until it is
+      open, and while nobody can say what the user has hidden in it. */
   readonly whole = $derived.by((): WholeMaps | undefined => {
     const { page, first } = this;
     const { maps, story } = page;
     const settings = maps.settings;
-    if (story.state !== "open" || !settings || maps.state === "opening" || maps.state === "closed") return undefined;
+    if (!this.isOpen || !settings || story.unsure) return undefined;
     // The engine knows a place that only the story named without its capitals.
     const known = new Set(maps.all.flatMap(({ called }) => called.map(({ place }) => place)));
     const called = maps.knowing.places
@@ -68,7 +89,7 @@ export class OwnMaps {
       maps: stored.map((map) => (map.id === first ? { ...map, called: [...map.called, ...called] } : map)),
       places: maps.knowing.places,
       ways: maps.knowing.ways,
-      pieces: story.books.flatMap(({ pieces }) => pieces),
+      pieces: story.given().flatMap(({ pieces }) => pieces),
     };
   });
 
@@ -81,8 +102,14 @@ export class OwnMaps {
 }
 
 /** What goes along until the user picks: all that is theirs, or, for a story of
-    their own, everything but what only the story shows. */
-export function usualPick(offer: MapOffer, map: string, forOwn = false): MapPick {
+    their own, everything but what only the story shows or wrote. */
+export function usualPick(
+  offer: MapOffer,
+  map: string,
+  forOwn = false,
+  /** Those whose texts are for the user to pick, see `OwnMaps`. */
+  written: ReadonlySet<string> = new Set(),
+): MapPick {
   const goes = offer.places.filter(({ source }) => source === "own" || (forOwn && source === "spoiler"));
   const places = goes.map(({ place }) => place);
   const has = new Set(places);
@@ -92,7 +119,7 @@ export function usualPick(offer: MapOffer, map: string, forOwn = false): MapPick
       ? offer.maps.filter(({ map: one, inside }) => one !== map && inside && has.has(inside)).map(({ map }) => map)
       : [],
     places,
-    texts: forOwn ? goes.filter(({ has_text }) => has_text).map(({ place }) => place) : [],
+    texts: forOwn ? goes.filter(({ place, has_text }) => has_text && !written.has(place)).map(({ place }) => place) : [],
     ways: offer.ways
       .filter(({ drawn, between: [from, to] }) => drawn && has.has(from) && has.has(to))
       .map(({ between }) => between),

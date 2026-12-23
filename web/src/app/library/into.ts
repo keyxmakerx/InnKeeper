@@ -11,6 +11,7 @@ import { type NewRecord, recordsOf } from "../characters/records";
 import type { Data } from "../data";
 import { twoAtATime, withPictures } from "./copy";
 import type { Numbers } from "../../engine/types/Numbers";
+import type { UnderFloor } from "../../engine/types/UnderFloor";
 
 /** The story that a map goes to. */
 export type Into =
@@ -61,18 +62,25 @@ export async function placeMap(
   into: Into,
   /** The bytes of a picture by its number. Undefined if it is gone. */
   picture: (number: number) => Promise<Uint8Array | undefined>,
+  /** Between two stories of one's own: pictures under floors, and how to load one. */
+  under: readonly UnderFloor[] = [],
+  load: (id: string) => Promise<Uint8Array | undefined> = async () => undefined,
 ): Promise<Placed> {
   const { body } = item;
   if (body === "lorebook" || !("map" in body)) throw new TypeError("no map");
   const kinds = (await data.list<Kind>("kind")).flatMap((one) => (one.state === "open" ? [one.content] : []));
   const copied = copyStory(item, creator, kinds);
   const numbers = new Set(copied.pictures.map(({ number }) => number));
-  for (const { floors } of body.map.maps) for (const { picture } of floors) if (picture !== null) numbers.add(picture);
   for (const { made } of body.map.own) if ("picture" in made) numbers.add(made.picture);
   const blobs = new Map<number, Uint8Array>();
   await twoAtATime([...numbers], async (number) => {
     const bytes = await picture(number);
     if (bytes) blobs.set(number, bytes);
+  });
+  const below = new Map<string, Uint8Array>();
+  await twoAtATime([...new Set(under.map(({ picture }) => picture))], async (id) => {
+    const bytes = await load(id);
+    if (bytes) below.set(id, bytes);
   });
 
   // Everything from here on is read just before it is saved.
@@ -90,7 +98,19 @@ export async function placeMap(
     same: "fresh" in into ? [] : into.same,
   });
 
-  const pictures = [...copied.pictures, ...taken.pictures];
+  const pictures = [...copied.pictures, ...taken.pictures].map(({ number, id, record }) => ({
+    id,
+    record,
+    bytes: blobs.get(number),
+  }));
+  // The maps of the item come first, in its order.
+  for (const { map, floor, picture, shows } of under) {
+    const to = taken.maps[map]!;
+    const id = crypto.randomUUID();
+    to.floors[floor]!.picture = id;
+    if (shows) to.look = "painted";
+    pictures.push({ id, record: to.id, bytes: below.get(picture) });
+  }
   const none = new Map(pictures.map(({ id }) => [id, null]));
   const records = recordsOf(copied);
   const story: SavedRoleplay = {
@@ -118,8 +138,7 @@ export async function placeMap(
   // A picture belongs to a record that is there. Without one, the map is still whole.
   const saved = new Map<string, string | null>(none);
   let missing = 0;
-  await twoAtATime(pictures, async ({ number, id, record }) => {
-    const bytes = blobs.get(number);
+  await twoAtATime(pictures, async ({ id, record, bytes }) => {
     try {
       if (!bytes) throw new Error("gone");
       saved.set(id, await data.savePicture(record, bytes));

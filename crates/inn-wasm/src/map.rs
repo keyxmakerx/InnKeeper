@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use inn_engine::library::Prepared;
 use inn_engine::map::{
     self, KnownPlace, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace, STEP_LINES,
-    WholeMaps, change, describe, draw, draw_to_change, maps_here, met, offer, publish_maps,
-    read_steps, show_maps, take_maps,
+    UnderFloor, WholeMaps, change, describe, draw, draw_to_change, map_secrets, maps_here, met,
+    offer, publish_maps, read_steps, show_maps, take_maps,
 };
 use inn_engine::story::Numbers;
 use inn_protocol::{
@@ -190,7 +190,8 @@ pub fn offer_maps(whole: &str, map: &str) -> Answer {
     write(&offer(read::<Whole>(whole)?.all(), read(map)?))
 }
 
-/// The readable copy of the [`MapPick`], as `prepareItem` gives it.
+/// The readable copy of the [`MapPick`], as `prepareItem` gives it, and the pictures
+/// under its floors, which are not in it.
 #[wasm_bindgen(js_name = prepareMaps)]
 pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answer {
     let whole: Whole = read(whole)?;
@@ -198,19 +199,27 @@ pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answ
     let kinds: Vec<Kind> = read(kinds)?;
     let mut numbers: Numbers = read(numbers)?;
     let made = publish_maps(whole.all(), &pick, &kinds, &mut numbers).map_err(failed)?;
-    write(&Prepared {
+    let prepared = Prepared {
         story: made.story,
         pictures: made.pictures,
         numbers,
         left_out: made.left_out,
         tags_left_out: Vec::new(),
-    })
+    };
+    let under: Vec<UnderFloor> = made.under;
+    write(&(prepared, under))
 }
 
 /// Null if it holds no maps that can be shown.
 #[wasm_bindgen(js_name = showMaps)]
 pub fn show(story: &str, with_spoilers: bool) -> Answer {
     write(&show_maps(&read::<PublicStory>(story)?, with_spoilers))
+}
+
+/// What of it is only for those who ask. Null if it is about something else.
+#[wasm_bindgen(js_name = mapSecrets)]
+pub fn secrets(story: &str) -> Answer {
+    write(&map_secrets(&read::<PublicStory>(story)?))
 }
 
 /// Places in the item whose names the story has too.

@@ -18,7 +18,8 @@ export const entry = (id: string, more: Partial<CatalogueEntry> = {}): Catalogue
   ...more,
 });
 
-const words = {
+/** Made anew each time, because tests change what they get. */
+const words = () => ({
   any: ["tide"],
   also: ["moon"],
   also_rule: "any" as const,
@@ -26,7 +27,7 @@ const words = {
   whole_words: true,
   patterns: false,
   look_back: 4,
-};
+});
 
 export const piece = (number: number, name: string): PublicPiece => ({
   number,
@@ -45,7 +46,7 @@ export const piece = (number: number, name: string): PublicPiece => ({
   usage: {
     enabled: true,
     always: false,
-    words,
+    words: words(),
     when_it_fits: false,
     when_linked: true,
     chance: 100,
@@ -71,7 +72,7 @@ export const fullMap = (): PublicStory => {
       colours: [{ part: "ground", word: "#ddccbb" }],
       forms: [{ part: "dwelling", word: "dome" }],
     },
-    floors: [{ name: "Street", picture: 1 }],
+    floors: [{ name: "Street" }],
     stairs: [{ kind: "ladder", at: [3, 4], floors: [0], belongs: place }],
     spots: [{ place, at: [5, 6], floor: 0 }],
     within: [{ place, inside: place }],
@@ -110,7 +111,7 @@ export const fullMap = (): PublicStory => {
         maps: [map(null, "The marsh", 0), map(1, "The cellar", 1)],
         own: [
           { name: "Leaning lamp", made: { drawn: { outline: { points: [[1, 2]], colour: "sooty", upright: true, thick: 5 } } } },
-          { name: "Old boat", made: { picture: 2 } },
+          { name: "Old boat", made: { picture: 1 } },
         ],
       },
     },
@@ -204,7 +205,7 @@ export const full = (): PublicStory => ({
           plan: {
             starts: [
               { after_messages: { messages: 12 } },
-              { words },
+              { words: words() },
               { chance: { percent: 30 } },
               { after_event: { event: 4, outcome: 5 } },
               { reached: { point: "The door is open", watched: true } },
