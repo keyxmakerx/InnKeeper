@@ -111,7 +111,7 @@ export type MapPerson = Speaker & {
   place: string;
   /** The persona themselves. */
   self?: boolean;
-  /** When they were last seen there, once the story has moved on. */
+  /** When they were last seen there, once the story has moved on. Empty if the story gave no time. */
   seen?: string;
   /** Nobody saw it, the persona only heard of it. */
   said?: boolean;

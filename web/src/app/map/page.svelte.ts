@@ -1,32 +1,42 @@
+import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
-import { FIRST_FLOOR } from "../../engine/map";
+import { FIRST_FLOOR, knowingOf, storyMap } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
 import type { MapLooks } from "../../engine/types/MapLooks";
+import type { MapQuestion } from "../../engine/types/MapQuestion";
 import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
+import type { MapView } from "../../engine/types/MapView";
 import type { MapWhere } from "../../engine/types/MapWhere";
+import type { ShownPerson } from "../../engine/types/ShownPerson";
 import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
 import type { MapTheme } from "../../protocol/MapTheme";
 import type { MapThingKind } from "../../protocol/MapThingKind";
 import type { Piece } from "../../protocol/Piece";
+import type { StoryMap } from "../../protocol/StoryMap";
 import { type Laid, ownOf, themeCalled } from "../../ui/ground";
 import { themeFor, themeOf } from "../../ui/map-themes";
 import type { Brush } from "../../ui/map";
 import { Pictures } from "../characters/pictures.svelte";
 import { emptyBook } from "../characters/records";
+import { peopleIn } from "../chat/scene";
+import { peopleOf } from "../chat/sources";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
-import { loose, placesOf, withOwn } from "./knowing";
+import { StoryMemory } from "../memory/memory.svelte";
 import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
 import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
+import { isOn, peopleOn } from "./people";
 
 const plain = (name: string) => name.trim().split(/\s+/).join(" ");
+/** A place without a piece. Upper and lower case make no difference. */
+const loose = (name: string): MapPlace => `loose:${plain(name).toLowerCase()}`;
 const same = (one: string, two: string) => plain(one).toLowerCase() === plain(two).toLowerCase();
 
 /** Why something was not done, for the user. */
@@ -49,6 +59,8 @@ const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seven
 export class MapPage {
   readonly story: Story;
   readonly maps: Maps;
+  /** Only read here. This page asks no AI for anything. */
+  private readonly memory: StoryMemory;
 
   /** Also the places that the persona does not know. Only until the page closes. */
   showHidden = $state(false);
@@ -67,11 +79,21 @@ export class MapPage {
   ) {
     this.pictures = new Pictures(data);
     this.story = new Story(data, id);
+    this.memory = new StoryMemory({
+      data,
+      story: this.story,
+      models: () => [],
+      fallback: () => null,
+      stream: () => {
+        throw new Error("no AI here");
+      },
+    });
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
-      knowing: (maps) => {
-        const { known, all } = this.told;
-        return withOwn(this.showHidden ? all : known, maps);
+      same: () => this.story.same,
+      knowing: () => {
+        const view = this.showHidden ? this.everything : this.known;
+        return view ? knowingOf(view) : { places: [], ways: [] };
       },
       saveHomes: (homes) =>
         this.story.trySave([], (now) => ({ ...now, map: { ...now.map, homes } })),
@@ -80,12 +102,14 @@ export class MapPage {
 
   async open(): Promise<void> {
     await this.story.open();
-    if (this.story.state === "open") await this.maps.open();
+    if (this.story.state !== "open") return;
+    await Promise.all([this.maps.open(), this.memory.open()]);
   }
 
   close(): void {
     this.pictures.close();
     this.maps.close();
+    this.memory.close();
     this.story.close();
   }
 
@@ -101,20 +125,76 @@ export class MapPage {
     }
     return lore;
   });
-  private readonly told = $derived.by(() =>
-    placesOf({
-      persona: this.story.saved?.playing ?? "",
-      branch: this.story.told,
-      lore: this.pieces,
-    }),
-  );
-  /** Where the persona is. */
-  get here(): MapPlace | undefined {
-    return this.told.here;
+  /** What the engine works the places and the people out from. */
+  private question(maps: StoryMap[], hidden: boolean): MapQuestion | undefined {
+    const { story, memory } = this;
+    const { roleplay } = story;
+    const settings = this.maps.settings;
+    if (!roleplay || !settings) return undefined;
+    return {
+      story: story.id,
+      persona: roleplay.playing,
+      settings,
+      maps,
+      hidden,
+      people: peopleIn(story).map(({ id }) => ({ id, name: story.nameOf({ character: id }) })),
+      pieces: this.pieces,
+      former_names: story.formerNames,
+      messages: [...story.told],
+      ledger: roleplay.ledger,
+      memories: memory.knownTo(roleplay.playing),
+    };
   }
+  /**
+   * All of the maps that says which places there are. Painting and moving things
+   * leaves it as it is, and then a long story is not read again.
+   */
+  private readonly named = $derived.by(() =>
+    JSON.stringify(
+      this.maps.all.map(({ id, inside, spots, within, thought_of, called }) => {
+        return [id, inside, spots.map(({ place }) => place), within, thought_of, called];
+      }),
+    ),
+  );
+  private view(hidden: boolean): MapView | undefined {
+    void this.named;
+    const question = this.question(untrack(() => this.maps.all), hidden);
+    return question && storyMap(question);
+  }
+  private readonly known = $derived.by(() => this.view(false));
+  /** With hidden places too. */
+  private readonly everything = $derived.by(() => this.view(true));
+  private readonly places = $derived.by(() => {
+    const view = this.showHidden ? this.everything : this.known;
+    return new Map(view?.places.map((one) => [one.id, one]));
+  });
+
+  private readonly around = $derived.by((): readonly ShownPerson[] => {
+    const { maps, showHidden } = this;
+    if (maps.changing) {
+      // The ways may be moving just now, so nobody walks along the old ones.
+      const people = this.known?.people ?? [];
+      return people.map((one) => (one.walk ? { ...one, walk: { ...one.walk, route: null } } : one));
+    }
+    const question = this.question(maps.all, showHidden);
+    return question ? storyMap(question).people : [];
+  });
+  /** Who is on the map that is looked at, and how many are inside of each place. */
+  readonly crowd = $derived.by(() => {
+    const { story, ground, maps, around } = this;
+    return peopleOn(ground, maps.atlas.maps, around, story.saved?.playing ?? "", (id) => {
+      const accent = story.pieces.get(id)?.accent;
+      return { name: story.nameOf({ character: id }), ...(accent ? { accent } : {}) };
+    });
+  });
+  /** Where the persona is. */
+  readonly here = $derived.by((): MapPlace | undefined => {
+    const self = this.known?.people.find(({ id }) => id === this.story.saved?.playing);
+    return self?.at ?? undefined;
+  });
   /** The story's time when the persona was last there. Undefined if they never were. */
   lastAt(place: MapPlace): string | undefined {
-    return this.told.last.get(place);
+    return this.places.get(place)?.last_there?.time;
   }
 
   piece(place: MapPlace): Piece | undefined {
@@ -122,43 +202,38 @@ export class MapPage {
   }
 
   nameOf(place: MapPlace): string {
-    if (place.startsWith("piece:")) return this.piece(place)?.name || "A place without a name";
     const own = this.maps.atlas.called.find((one) => one.place === place)?.name;
-    const name = place.slice("loose:".length);
+    const name = own ?? this.places.get(place)?.name;
+    if (place.startsWith("piece:")) return name || "A place without a name";
+    const small = place.slice("loose:".length);
+    if (name && name !== small) return name;
     // The first letter may be more than one unit long.
-    const [first = "", ...rest] = name;
-    return own ?? this.told.names.get(place) ?? first.toUpperCase() + rest.join("");
+    const [first = "", ...rest] = small;
+    return first.toUpperCase() + rest.join("");
   }
 
-  /** Also while hidden places show. */
+  /** The persona knows it, also while more than that shows. */
   private isKnown(place: MapPlace): boolean {
-    return withOwn(this.told.known, this.maps.all).places.some((one) => one.place === place);
-  }
-
-  /** A hidden place that the persona has only heard of. */
-  private isOnlyName(place: MapPlace): boolean {
-    const isBeen = this.maps.knowing.places.some((one) => one.place === place && one.been);
-    return !!this.piece(place)?.spoiler && !isBeen && !this.showHidden;
+    return !!this.known?.places.some(({ id, known }) => id === place && known !== "shown");
   }
 
   pictureOf(place: MapPlace): string | null {
-    return this.isOnlyName(place) ? null : (this.piece(place)?.picture ?? null);
+    const piece = this.piece(place);
+    // A hidden place that the persona has only heard of has a name and nothing else.
+    const isOnlyName = piece?.spoiler && this.places.get(place)?.known === "named";
+    return isOnlyName && !this.showHidden ? null : (piece?.picture ?? null);
   }
 
   /** What everybody may read about it. */
   textOf(place: MapPlace): string {
-    const piece = this.piece(place);
-    if (!piece || this.isOnlyName(place)) return "";
-    const open = piece.sections.find(({ reader, text }) => reader === "everyone" && text)?.text;
-    // And the one line about it is only for the narrator.
-    return (piece.spoiler ? open : piece.summary || open) ?? "";
+    const shown = this.places.get(place);
+    return shown?.summary || shown?.sections.find(({ text }) => text)?.text || "";
   }
 
   private isTaken(name: string): boolean {
-    const { places } = this.told.all;
     return (
-      places.some(({ place }) => place === loose(name)) ||
-      this.maps.knowing.places.some(({ place }) => same(this.nameOf(place), name)) ||
+      !!this.everything?.places.some((one) => one.id === loose(name) || same(one.name, name)) ||
+      this.maps.atlas.called.some((one) => same(one.name, name)) ||
       [...this.lore.values()].some((piece) => same(piece.name, name))
     );
   }
@@ -196,7 +271,7 @@ export class MapPage {
 
   /** By the words of the story. Nothing is stored until the user chooses. */
   private readonly guess = $derived.by(() => {
-    const first = this.told.known.places.slice(0, 4).map(({ place }) => this.nameOf(place));
+    const first = (this.known?.places ?? []).slice(0, 4).map(({ name }) => name);
     return themeFor([this.story.saved?.name ?? "", ...first]);
   });
   /** The theme that the app chose by itself, until the user answers or changes the map. */
@@ -608,6 +683,39 @@ export class MapPage {
     this.take([{ map: { name: plain(name), distance: null, look: null } }]);
   }
 
+  /** Shows where people really are. It changes this screen and nothing that an AI is told. */
+  async showEveryone(everyone: boolean): Promise<void> {
+    const isSaved = await this.story.trySave([], (now) => ({ ...now, map: { ...now.map, everyone } }));
+    if (!isSaved) this.problem = "That could not be saved on this device.";
+  }
+
+  /** What a person's usual place can be: all that the persona knows, on any map. */
+  readonly haunts = $derived.by((): MapPlace[] => {
+    const { maps } = this.maps.atlas;
+    const places = [...this.places.keys()].filter((place) => maps.some((map) => isOn(map, place)));
+    return places.sort((one, two) => this.nameOf(one).localeCompare(this.nameOf(two)));
+  });
+  /** By person, where they go when nothing else is going on. */
+  readonly homes = $derived.by((): ReadonlyMap<string, MapPlace> => {
+    const homes = this.maps.settings?.homes ?? [];
+    return new Map(homes.map(({ who, place }) => [who, place]));
+  });
+  setHome(who: string, place: MapPlace | undefined): void {
+    const { roleplay } = this.story;
+    if (!roleplay || this.homes.get(who) === place) return;
+    // Whoever left the story needs none.
+    const here = new Set(peopleOf(roleplay));
+    const others = [...this.homes].flatMap(([one, at]) =>
+      one !== who && here.has(one) ? [{ who: one, place: at }] : [],
+    );
+    this.maps.settle(place ? [...others, { who, place }] : others);
+  }
+
+  /** Nobody notes where people are heading, so they stay where they were last seen. */
+  get isStill(): boolean {
+    return this.story.saved?.ledger.runs === "off";
+  }
+
   /** Whether this story has a map at all. */
   async turn(on: boolean): Promise<void> {
     const isSaved = await this.story.trySave([], (now) => ({ ...now, map: { ...now.map, on } }));
@@ -634,7 +742,8 @@ export class MapPage {
     }
     const piece = this.piece(place);
     if (piece) return this.savePiece(piece.id, (now) => ({ ...now, name }));
-    const isFromStory = this.maps.knowing.places.some((one) => one.place === place && one.been);
+    const how = this.known?.places.find(({ id }) => id === place)?.known;
+    const isFromStory = how === "named" || how === "visited";
     if (!same(name, this.nameOf(place)) && isFromStory) {
       return void (this.problem =
         "The story calls it that. Make it a place of this story first, then give it another name.");
@@ -697,7 +806,7 @@ export class MapPage {
       }));
       if (!isSaved) return undefined;
     }
-    const map = this.maps.all.find((one) => isStoredOn(one, place));
+    const map = this.maps.all.find((one) => isOn(one, place));
     // Where nobody put it on a map, its name leads from one to the other.
     if (map) this.take([{ become: { place, now: `piece:${piece.id}` } }], undefined, map.id);
     return piece.id;
@@ -711,10 +820,6 @@ export class MapPage {
     }
   }
 }
-
-const isOn = ({ spots, within }: Pick<Ground, "spots" | "within">, place: MapPlace) =>
-  spots.some((one) => one.place === place) || within.some((one) => one.place === place);
-const isStoredOn = isOn;
 
 const isThere = ({ spots }: Ground, item: MapItem | undefined) =>
   item !== undefined && "place" in item && spots.some(({ place }) => place === item.place);
