@@ -444,10 +444,10 @@
     scale = Math.max(Math.min(all, 180), enough);
     middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
     if (all < enough) {
-      // Ground and trees may run out of sight, if that brings every place into it.
+      // Ground and trees may run out of sight, if that brings every place into it. As little of them as that takes.
       const { left, right, top, bottom } = reach([...spots.values()]);
-      const [across, along] = [right - left, (bottom - top) * (solid ? 0.8 : 1)];
-      if (across * enough <= width - edge * 1.6 && along * enough <= height - edge * 2) middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      const [across, along] = [(width / 2 - edge * 0.8) / enough, (height / 2 - edge) / enough / (solid ? 0.8 : 1)];
+      if (right - left <= across * 2 && bottom - top <= along * 2) middle = { x: clamp(middle.x, right - across, left + across), y: clamp(middle.y, bottom - along, top + along) };
       else goTo(self?.place ?? places[0]?.id);
     }
     keep();

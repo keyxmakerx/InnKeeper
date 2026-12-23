@@ -87,10 +87,15 @@
     filter: drop-shadow(0 calc(3px + var(--high, 0) * 1px) 4px #0005);
   }
   .floor {
-    fill: color-mix(in srgb, var(--m-wall) 58%, var(--m-land));
+    --boards: color-mix(in srgb, var(--m-way) 16%, color-mix(in srgb, var(--m-wall) 86%, var(--m-land)));
   }
   .hall {
-    fill: color-mix(in srgb, var(--m-way) 18%, color-mix(in srgb, var(--m-wall) 58%, var(--m-land)));
+    --boards: color-mix(in srgb, var(--m-way) 32%, color-mix(in srgb, var(--m-wall) 86%, var(--m-land)));
+  }
+  .floor,
+  .hall {
+    /* In the dark, darker than the walls. */
+    fill: light-dark(var(--boards), color-mix(in srgb, var(--boards), #120b12 45%));
   }
   .part.up {
     fill: color-mix(in srgb, var(--m-wall) 88%, #fff);

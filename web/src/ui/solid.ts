@@ -15,10 +15,12 @@ const hex = (text: string): Rgb => [0, 2, 4].map((at) => parseInt(text.slice(at,
 /** The colours of a theme as numbers, with those that only three dimensions need. */
 function coloursOf(theme: MapTheme, dark: boolean) {
   const all = dark ? theme.night : theme.day;
+  // Boards, not grass: the land around a house has to look different from its floor. In the dark they are darker than the walls.
+  const floor = (way: number) => blend(blend(blend(all.land, all.wall, 0.86), all.way, way), "#120b12", dark ? 0.45 : 0);
   return {
     ...(Object.fromEntries(Object.entries(all).map(([name, colour]) => [name, hex(colour.slice(1))])) as Record<keyof typeof all, Rgb>),
-    room: hex(blend(all.land, all.wall, 0.5).slice(1)),
-    hall: hex(blend(blend(all.land, all.wall, 0.5), all.way, 0.18).slice(1)),
+    room: hex(floor(0.16).slice(1)),
+    hall: hex(floor(0.32).slice(1)),
     side: hex(blend(all.shore, "#000000", 0.22).slice(1)),
     shade: hex(blend(all.land, all.shore, 0.55).slice(1)),
   };
@@ -48,11 +50,12 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
   /** Mixed into every colour while something of a draft is drawn. */
   let soft: Rgb | undefined;
   const drafts = (id: string) => (soft = proposed[id] === "gone" ? paint.back : proposed[id] ? paint.lamp : undefined);
-  const face = (corners: readonly P[], colour: Rgb) => {
+  /** `facing`: lit as if it looked this way, whichever way it does. */
+  const face = (corners: readonly P[], colour: Rgb, facing?: P) => {
     const [a, b, c] = corners as [P, P, P];
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
     const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const;
+    const n = facing ?? [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const long = Math.hypot(...n) || 1;
     const shown = soft ? colour.map((part, index) => part * 0.4 + soft![index]! * 0.6) : colour;
     for (let at = 2; at < corners.length; at++) for (const p of [a, corners[at - 1]!, corners[at]!]) out.push(...p, n[0] / long, n[1] / long, n[2] / long, ...shown);
@@ -177,7 +180,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const way of ways) {
       way.forEach((spot, index) => {
         if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
-        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, 6, paint.way);
+        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.045, 0.045, 6, paint.way);
       });
     }
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
@@ -199,6 +202,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
         } else squares.set(key, [one]);
       }
     }
+    // The rim is made of many small rounds. Lit one by one, they would look like folded card.
+    const front: P = [0, 0.8, 0.6];
     const hidden = (spot: Spot, own: Spot) => !!squares.get(`${Math.floor(spot.x)} ${Math.floor(spot.y)}`)?.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
     for (const one of discs) {
       const ring = (wide: number, high: number) => Array.from({ length: one.sides }, (_, i): P => [one.x + wide * Math.cos((i * 2 * Math.PI) / one.sides), one.y + wide * Math.sin((i * 2 * Math.PI) / one.sides), high]);
@@ -207,7 +212,7 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       const covered = under.map(([x, y]) => hidden({ x, y }, one));
       under.forEach((corner, i) => {
         const next = (i + 1) % one.sides;
-        if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side);
+        if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side, front);
       });
       if (covered.includes(false)) face(over, paint.land);
       face(ring(one.wide, 0), paint.land);
