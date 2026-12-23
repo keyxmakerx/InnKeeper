@@ -33,6 +33,8 @@ pub enum CopiedSubject {
     Lorebook,
     /// The scene, and its cast in the order of the item.
     Scene(Box<Scene>, Vec<Piece>),
+    /// They go into a story, by [`take_maps`](crate::map::take_maps).
+    Map,
 }
 
 /// A picture belongs to one record, so one that is used twice is saved twice.
@@ -112,6 +114,7 @@ pub fn copy_story(
     let mut subject = match &story.body {
         PublicBody::Character(piece) => CopiedSubject::Character(Box::new(out.piece(piece))),
         PublicBody::Lorebook => CopiedSubject::Lorebook,
+        PublicBody::Map(_) => CopiedSubject::Map,
         PublicBody::Scene(scene) => {
             let (mut scene, cast) = out.scene(scene);
             scene.books = books.iter().map(|(book, _)| book.book.id).collect();
@@ -128,7 +131,7 @@ pub fn copy_story(
     }
     let people = match &mut subject {
         CopiedSubject::Character(piece) => std::slice::from_mut(&mut **piece),
-        CopiedSubject::Lorebook => &mut [],
+        CopiedSubject::Lorebook | CopiedSubject::Map => &mut [],
         CopiedSubject::Scene(_, cast) => cast,
     };
     let everyone = people

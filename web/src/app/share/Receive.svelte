@@ -176,6 +176,8 @@
     const count = (many: number, one: string) => `${many.toLocaleString()} ${many === 1 ? one : `${one}s`}`;
     if (body === "lorebook") return `A lorebook with ${entries === 1 ? "1 entry" : `${entries} entries`}`;
     if ("character" in body) return "A character";
+    // The check refuses it, because maps are only published.
+    if ("map" in body) return "";
     const messages = says.messages ? ` and ${count(says.messages, "message")}` : "";
     return `A story with ${count(body.scene.cast.length, "character")}${messages}`;
   });

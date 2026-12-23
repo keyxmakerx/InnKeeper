@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { fullMap } from "../../app/library/testing";
 import { readingOf } from "./copy";
 import { linesOf, nextStep, seen, textsOf } from "./everything";
 import { NoPicture, pictureFromBase64, readPicture } from "./picture";
@@ -68,6 +69,38 @@ test("nothing that somebody made up counts as a setting", () => {
     "Story", "An insult as a name", "words of their own", "x red", "7 lanterns", "5550100",
     "And a list", "true", "red", "false", "true",
   ]);
+});
+
+test("of a map only its words are left, however much is drawn on it", () => {
+  const story = fullMap();
+  if (story.body === "lorebook" || !("map" in story.body)) throw new Error("no map");
+  const { map } = story.body;
+  const outer = map.maps[0]!;
+  const [shape, thing, sown] = [outer.shapes[0]!, outer.things[0]!, outer.sown[0]!];
+  Object.assign(sown, { mix: [{ thing: { app: "tall_plant" }, form: "conifer", colour: "#22aa44", many: true }] });
+  const drawn = { ...shape, name: "", form: "", colour: "leaf", theme: "snow" };
+  outer.shapes.push(...Array.from({ length: 700 }, () => drawn));
+  outer.things.push(...Array.from({ length: 1500 }, () => ({ ...thing, form: "", colour: "#aabbcc" })));
+  sown.laid.push(...Array.from({ length: 4000 }, (_, at): (typeof sown.laid)[number] => [at, 5, 0, 100, 0]));
+
+  const lines = linesOf(story, "Story");
+  expect(lines.length).toBeGreaterThan(20_000);
+  const texts = textsOf(lines).map(({ text }) => text);
+  // All that somebody wrote, and nearly nothing else.
+  for (const word of [
+    "Saltmarsh", "Where the river ends", "coast", "Old mill", "Hidden cellar", "The marsh", "The cellar",
+    "Bone white", "Street", "Salt river", "wavy", "murky", "bent", "rust", "flinty", "pale", "Leaning lamp",
+    "Old boat", "sooty",
+  ]) {
+    expect(texts).toContain(word);
+  }
+  expect(texts.length).toBeLessThan(80);
+});
+
+test("a field of a map hides nothing that somebody wrote in it", () => {
+  const story = { cells: "two words", at: ["here"], colour: "a colour of their own", ground: "mud", belongs: "Wren", floor: "third" };
+  const texts = textsOf(linesOf(story, "Story")).slice(1).map(({ text }) => text).filter(Boolean);
+  expect(texts).toEqual(["two words", "here", "a colour of their own", "mud", "Wren", "third"]);
 });
 
 test("an empty field of our own is not worth a line", () => {

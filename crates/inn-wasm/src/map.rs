@@ -1,19 +1,25 @@
 //! The maps of a story. Values cross as JSON text, and `web/src/engine/map.ts`
 //! gives them types.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use inn_engine::library::Prepared;
 use inn_engine::map::{
-    self, KnownPlace, MapQuestion, MapSent, MapStep, NamedPlace, STEP_LINES, change, describe,
-    draw, draw_to_change, maps_here, read_steps,
+    self, KnownPlace, MapBeside, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace,
+    STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_name, map_secrets,
+    maps_here, met, offer, publish_maps, read_steps, show_maps, take_maps,
 };
+use inn_engine::story::Numbers;
 use inn_protocol::{
-    MapHome, MapPlace, MapSettings, StoryMap, TogetherMaps, TogetherPlace, first_map,
+    Kind, MapHome, MapPlace, MapSettings, Piece, PublicMaps, PublicStory, StoryMap, TogetherMaps,
+    TogetherPlace, first_map,
 };
+use serde::Deserialize;
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::engine::{Answer, failed, read, write};
+use crate::story::with_ids;
 
 #[wasm_bindgen(js_name = firstMap)]
 pub fn first(story: &str) -> Answer {
@@ -151,6 +157,120 @@ pub fn read_map_steps(
     });
     hidden.extend(stored.filter(|place| !known.contains(place)).cloned());
     write(&read_steps(&seen, map, &names, &hidden, floor, text, &ids))
+}
+
+/// A story's maps and everything that is on them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Whole {
+    story: Uuid,
+    seed: u32,
+    maps: Vec<StoryMap>,
+    places: Vec<KnownPlace>,
+    ways: Vec<[MapPlace; 2]>,
+    pieces: Vec<Piece>,
+}
+
+impl Whole {
+    fn all(&self) -> WholeMaps<'_> {
+        WholeMaps {
+            story: self.story,
+            seed: self.seed,
+            maps: &self.maps,
+            places: &self.places,
+            ways: &self.ways,
+            pieces: &self.pieces,
+        }
+    }
+}
+
+/// What of a map can go into the library.
+#[wasm_bindgen(js_name = offerMaps)]
+pub fn offer_maps(whole: &str, map: &str) -> Answer {
+    write(&offer(read::<Whole>(whole)?.all(), read(map)?))
+}
+
+/// The readable copy of the [`MapPick`], as `prepareItem` gives it, and the
+/// [`MapBeside`] of it.
+#[wasm_bindgen(js_name = prepareMaps)]
+pub fn prepare_maps(whole: &str, pick: &str, kinds: &str, numbers: &str) -> Answer {
+    let whole: Whole = read(whole)?;
+    let pick: MapPick = read(pick)?;
+    let kinds: Vec<Kind> = read(kinds)?;
+    let mut numbers: Numbers = read(numbers)?;
+    let made = publish_maps(whole.all(), &pick, &kinds, &mut numbers).map_err(failed)?;
+    let prepared = Prepared {
+        story: made.story,
+        pictures: made.pictures,
+        numbers,
+        left_out: made.left_out,
+        tags_left_out: Vec::new(),
+    };
+    let beside: MapBeside = made.beside;
+    write(&(prepared, beside))
+}
+
+/// Null if it holds no maps that can be shown.
+#[wasm_bindgen(js_name = showMaps)]
+pub fn show(story: &str, with_spoilers: bool) -> Answer {
+    write(&show_maps(&read::<PublicStory>(story)?, with_spoilers))
+}
+
+/// What of it is only for those who ask. Null if it is about something else.
+#[wasm_bindgen(js_name = mapSecrets)]
+pub fn secrets(story: &str) -> Answer {
+    write(&map_secrets(&read::<PublicStory>(story)?))
+}
+
+/// See [`map_name`].
+#[wasm_bindgen(js_name = mapName)]
+pub fn name(name: &str) -> String {
+    map_name(name)
+}
+
+/// Places in the item whose names the story has too.
+#[wasm_bindgen(js_name = metPlaces)]
+pub fn met_places(maps: &str, loose: &str) -> Answer {
+    write(&met(
+        &read::<PublicMaps>(maps)?,
+        &read::<Vec<MapPlace>>(loose)?,
+    ))
+}
+
+/// See [`MapTarget`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Into {
+    story: Uuid,
+    maps: Vec<StoryMap>,
+    begun: bool,
+    loose: Vec<MapPlace>,
+    same: Vec<MapPlace>,
+    suggested: Vec<u16>,
+}
+
+/// Only for an item that has passed `checkStory`. `numbers` are those of the copy
+/// that `copyStory` made of the same item.
+#[wasm_bindgen(js_name = takeMaps)]
+pub fn take(maps: &str, numbers: &str, into: &str, new_id: &js_sys::Function) -> Answer {
+    let maps: PublicMaps = read(maps)?;
+    let numbers: Numbers = read(numbers)?;
+    let into: Into = read(into)?;
+    let pieces: HashMap<u16, Uuid> = numbers.all().map(|(id, number)| (number, id)).collect();
+    let target = MapTarget {
+        story: into.story,
+        maps: &into.maps,
+        begun: into.begun,
+        loose: &into.loose,
+        same: &into.same,
+        suggested: &into.suggested,
+    };
+    let mut refused = None;
+    let taken = with_ids(new_id, |next| {
+        let taken = take_maps(&maps, &pieces, target, next);
+        taken.map_err(|problem| refused = Some(problem)).ok()
+    })?;
+    refused.map_or(Ok(taken), |problem| Err(failed(problem)))
 }
 
 #[cfg(test)]

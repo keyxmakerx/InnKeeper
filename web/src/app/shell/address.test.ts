@@ -13,6 +13,12 @@ test("every address leads to its own screen", () => {
   expect(screenAt(`${address.write(story)}/Greywether`)).toEqual({ name: "missing" });
   expect(screenAt(address.map(story))).toEqual({ name: "map", story });
   expect(screenAt(address.map(story, "write"))).toEqual({ name: "map", story, from: "write" });
+  expect(screenAt(address.map(story, story))).toEqual({ name: "map", story, map: story });
+  expect(screenAt(address.libraryMaps)).toEqual({ name: "library", page: { at: "browse", only: "maps" } });
+  expect(screenAt(address.libraryPublishMap(story, story))).toEqual({
+    name: "library",
+    page: { at: "publish", map: { story, map: story } },
+  });
   expect(screenAt(address.collection)).toEqual({ name: "collection" });
   expect(screenAt(address.change(story))).toEqual({ name: "change", thing: story });
   expect(screenAt(address.likes(story))).toEqual({ name: "likes", persona: story });

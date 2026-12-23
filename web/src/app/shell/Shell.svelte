@@ -243,7 +243,7 @@
       {/key}
     {/if}
     {#if screen.name === "map"}
-      {#key screen.story}<StoryMap {...inside} story={screen.story} from={screen.from} />{/key}
+      {#key screen.story}<StoryMap {...inside} story={screen.story} from={screen.from} map={screen.map} />{/key}
     {/if}
   {:else}
     <div class="missing">

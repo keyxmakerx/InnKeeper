@@ -45,6 +45,8 @@
     src?: string;
     /** As a list instead, with the same things in it. */
     list?: boolean;
+    /** A map from the library, on which nobody plays. It does not say who was where. */
+    unplayed?: boolean;
     /** Only a look at where the persona is, with nothing to press. Say in words beside it what it shows. */
     peek?: boolean;
     /** Its colours, and what trees and buildings look like. */
@@ -90,7 +92,7 @@
   };
 
   let {
-    places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
+    places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false, unplayed = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
     editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
     open = $bindable(), ongo, onkeep, onwrite, homes = {}, onhome, onflat, onslow,
@@ -737,11 +739,12 @@
   {#if place.src}<img src={place.src} alt="" />{/if}
   {#if floors.length > 1}<p class="mut">{floors.find((one) => one.id === floorOf(place.id))?.name}</p>{/if}
   {#if place.text}<p>{place.text}</p>{/if}
-  {#if place.loose}<p class="mut">Nothing is written about it yet.</p>
+  {#if unplayed}{#if !place.text}<p class="mut">Nothing is written about it.</p>{/if}
+  {:else if place.loose}<p class="mut">Nothing is written about it yet.</p>
   {:else if !place.text}<p class="mut">You know no more about it yet.</p>{/if}
   {#if place.holds?.length}<p class="mut">In it: {place.holds.join(", ")}</p>{/if}
   {#if at(place.id).length || coming(place.id).length}<ul class="who">{@render who(place)}</ul>{/if}
-  {#if place.id !== self?.place}<p class="mut">{place.been === undefined ? "You have only heard of it." : place.been ? `You were last here on ${place.been}.` : "You were here before."}</p>{/if}
+  {#if !unplayed && place.id !== self?.place}<p class="mut">{place.been === undefined ? "You have only heard of it." : place.been ? `You were last here on ${place.been}.` : "You were here before."}</p>{/if}
   <div class="do">
     {#if ongo && place.id !== self?.place}<Button look="main" small icon="door" onclick={() => ongo(place)}>Go there</Button>{/if}
     {#if place.map && onopen}<Button small icon="map" onclick={() => onopen(place)}>Open its map</Button>

@@ -4,6 +4,7 @@ import type { LibraryItem } from "../../protocol/LibraryItem";
 import { recordsOf } from "../characters/records";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
+import { type Into, placeMap } from "./into";
 import { saveTaken } from "./notes";
 
 /** The item breaks a rule of this app, so nothing of it was kept. */
@@ -12,6 +13,8 @@ export class NotCopied extends Error {}
 export interface Copy {
   /** The character, lorebook or scene in the collection. */
   record: string;
+  /** The story that a map went to. */
+  story?: string;
   /** Pictures that could not be brought along. */
   missing: number;
   /** Where it came from is remembered, so that updates can be found. */
@@ -31,6 +34,49 @@ export async function twoAtATime<T>(all: readonly T[], work: (one: T) => Promise
   if (failed) throw failed.reason;
 }
 
+/** Throws a `NotCopied` for what breaks a rule. The server checked it too, but may
+    be an older version or not honest. */
+export function checkItem({ entry, story, pictures }: LibraryItem): void {
+  try {
+    checkStory(story, entry.level !== "sfw", pictures.length);
+  } catch (error) {
+    if (error instanceof EngineError) throw new NotCopied();
+    throw error;
+  }
+}
+
+/** Undefined for one that is gone, which can stay away. Without a connection
+    nothing starts. */
+async function fetched(api: Pick<LibraryApi, "picture">, id: string): Promise<Uint8Array | undefined> {
+  try {
+    const blob = await api.picture(id);
+    return new Uint8Array(await blob.arrayBuffer());
+  } catch (error) {
+    if (!(error instanceof LibraryError) || error.code !== "not_found") throw error;
+    return undefined;
+  }
+}
+
+/** Puts a published map into one of the user's stories. An update comes as another
+    map beside the older copy. */
+export async function copyMap(
+  api: Pick<LibraryApi, "picture">,
+  data: Pick<Data, "list" | "get" | "saveAll" | "save" | "remove" | "savePicture">,
+  item: LibraryItem,
+  into: Into,
+): Promise<Copy> {
+  checkItem(item);
+  const { entry, pictures } = item;
+  const picture = (number: number) => fetched(api, pictures[number]!);
+  const { story, map, numbers, missing } = await placeMap(data, item.story, entry.creator.name, into, picture);
+  const { id, revision } = entry;
+  const noted = await saveTaken(data, { item: id, revision, passed: revision, record: map, story, numbers }).then(
+    () => true,
+    () => false,
+  );
+  return { record: map, story, missing, noted };
+}
+
 /**
  * Makes the item the user's own, with new ids. An update becomes a copy beside
  * the older one, so that nothing the user changed and no story in progress is
@@ -39,15 +85,10 @@ export async function twoAtATime<T>(all: readonly T[], work: (one: T) => Promise
 export async function copyItem(
   api: Pick<LibraryApi, "picture">,
   data: Pick<Data, "list" | "saveAll" | "save" | "remove" | "savePicture">,
-  { entry, story, pictures }: LibraryItem,
+  item: LibraryItem,
 ): Promise<Copy> {
-  // The server checked it too, but may be an older version or not honest.
-  try {
-    checkStory(story, entry.level !== "sfw", pictures.length);
-  } catch (error) {
-    if (error instanceof EngineError) throw new NotCopied();
-    throw error;
-  }
+  checkItem(item);
+  const { entry, story, pictures } = item;
   const kinds = (await data.list<Kind>("kind")).flatMap((one) =>
     one.state === "open" ? [one.content] : [],
   );
@@ -56,13 +97,8 @@ export async function copyItem(
   // Before anything is saved, so that no copy is left half done.
   const blobs = new Map<number, Uint8Array>();
   await twoAtATime([...new Set(copied.pictures.map(({ number }) => number))], async (number) => {
-    try {
-      const blob = await api.picture(pictures[number]!);
-      blobs.set(number, new Uint8Array(await blob.arrayBuffer()));
-    } catch (error) {
-      // One that is gone can stay away. Without a connection nothing starts.
-      if (!(error instanceof LibraryError) || error.code !== "not_found") throw error;
-    }
+    const bytes = await fetched(api, pictures[number]!);
+    if (bytes) blobs.set(number, bytes);
   });
 
   const records = recordsOf(copied);
@@ -70,14 +106,14 @@ export async function copyItem(
   await data.saveAll(records.map((one) => ({ ...one, content: withPictures(one.content, none) })));
   const { subject, books } = copied;
   const record =
-    subject === "lorebook"
+    subject === "lorebook" || subject === "map"
       ? books[0]!.book.id
       : "character" in subject
         ? subject.character.id
         : subject.scene[0].id;
   // The copy is there from here on. Failing now would have the user copy it twice.
-  const { id: item, revision } = entry;
-  const noted = await saveTaken(data, { item, revision, passed: revision, record, numbers: copied.numbers }).then(
+  const { id, revision } = entry;
+  const noted = await saveTaken(data, { item: id, revision, passed: revision, record, numbers: copied.numbers }).then(
     () => true,
     () => false,
   );

@@ -20,14 +20,17 @@
     library: Library;
     /** Only what this creator published. */
     by?: string;
+    /** Asked for from a story's map. */
+    only?: "maps" | undefined;
   };
-  let { library, by }: Props = $props();
+  let { library, by, only }: Props = $props();
 
   const kinds = [
     { value: "all", label: "All" },
     { value: "scene", label: "Scenes" },
     { value: "character", label: "People" },
     { value: "lorebook", label: "Lore" },
+    { value: "map", label: "Maps" },
   ] as const;
   const orders = [
     { value: "newest", label: "Newest first" },
@@ -37,6 +40,8 @@
   // A creator's page starts with everything of theirs.
   // svelte-ignore state_referenced_locally
   let find = $state(by ? { kind: "all" as const, words: "", order: "newest" as const } : library.find);
+  // svelte-ignore state_referenced_locally
+  if (only) find.kind = "map";
   const here = $derived(by ? library.shown.filter(({ creator }) => creator.id === by) : library.shown);
   const found = $derived(search(here, find));
   const name = $derived(here.at(-1)?.creator.name);

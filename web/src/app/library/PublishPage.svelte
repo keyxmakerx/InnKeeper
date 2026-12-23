@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { checkPublish, EngineError } from "../../engine";
+  import { mapSecrets, offerMaps } from "../../engine/map";
+  import type { MapPick } from "../../engine/types/MapPick";
   import type { LibraryItem } from "../../protocol/LibraryItem";
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
   import AgesField from "../../ui/AgesField.svelte";
@@ -26,6 +28,7 @@
   import { address } from "../shell/address";
   import { askBeforeLeaving } from "../shell/unsent.svelte";
   import Back from "./Back.svelte";
+  import { pictureOf as cardOf } from "./card";
   import { common } from "./catalogue";
   import Differences from "./Differences.svelte";
   import { Own as Owned } from "./holdings.svelte";
@@ -33,8 +36,11 @@
   import type { Library } from "./library.svelte";
   import { differences, partsOf, peopleOf } from "./lines";
   import { type Link, saveLink, type Source } from "./notes";
+  import { OwnMaps, stillThere, usualPick } from "./own-map.svelte";
   import PenNames from "./PenNames.svelte";
+  import PickMap from "./PickMap.svelte";
   import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
+  import PublicMap from "./PublicMap.svelte";
   import {
     asPublish,
     booksOf,
@@ -43,7 +49,9 @@
     find,
     frontOf,
     makersOf,
+    makersOfMaps,
     type Own,
+    type OwnMap,
     PictureProblem,
     type Ready,
     redrawAll,
@@ -61,8 +69,10 @@
     email: string;
     /** The item to update. Without it, a new one is published. */
     update?: string | undefined;
+    /** The map to begin with. */
+    map?: { story: string; map: string } | undefined;
   };
-  let { library, email, update }: Props = $props();
+  let { library, email, update, map: given }: Props = $props();
 
   // One page for one item and one store.
   // svelte-ignore state_referenced_locally
@@ -72,6 +82,7 @@
   onDestroy(() => {
     unsubscribe();
     owned.close();
+    ownMaps?.close();
     letGo();
     void sender.discard();
   });
@@ -88,8 +99,14 @@
       if (update) {
         before = await library.api.item(update);
         link = library.notes.links.find(({ item }) => item === update);
-        const its = link && find(link.source, owned.all);
-        if (its) choose(its);
+        if (link?.source.kind === "map") await openMaps(link.source.story, link.source.id);
+        else {
+          const its = link && find(link.source, owned.all);
+          if (its) choose(its);
+        }
+      } else if (given) {
+        part = "map";
+        await openMaps(given.story, given.map);
       }
       opened = true;
     } catch (error) {
@@ -105,7 +122,61 @@
 
   let source = $state.raw<Source>();
   /** As it is now, also after it was changed elsewhere. */
-  const own = $derived(source && find(source, owned.all));
+  const own = $derived.by((): Own | undefined => {
+    if (source?.kind === "map") return ownMap && { kind: "map", content: ownMap };
+    return source && find(source, owned.all);
+  });
+
+  // A map comes with its whole story, which is opened first.
+  let ownMaps = $state.raw<OwnMaps>();
+  let pick = $state.raw<MapPick>();
+  const offer = $derived.by(() => {
+    const whole = ownMaps?.whole;
+    return whole && pick && offerMaps(whole, pick.map);
+  });
+  const ownMap = $derived.by((): OwnMap | undefined => {
+    const whole = ownMaps?.whole;
+    if (!ownMaps || !whole || !pick || !offer) return undefined;
+    const { map } = pick;
+    const name = ownMaps.maps.find(({ id }) => id === map)?.name ?? "";
+    return { id: map, name, summary: "", whole, pick: stillThere(pick, offer), look };
+  });
+  let look = $state("");
+  let openingMap = $state(false);
+  async function openMaps(story: string, map?: string) {
+    problem = "";
+    openingMap = true;
+    ownMaps?.close();
+    const next = new OwnMaps(library.data, story);
+    try {
+      await next.open();
+      const { whole, first, why } = next;
+      const which = map ?? (next.maps.some(({ id }) => id === first) ? first : next.maps[0]?.id);
+      if (!gone && why) {
+        next.close();
+        problem = why;
+        return;
+      }
+      if (gone || !whole || !which || !next.maps.some(({ id }) => id === which)) {
+        next.close();
+        problem = "There is nothing on the map of that story yet, or it cannot be opened.";
+        return;
+      }
+      ownMaps = next;
+      pickMap(which);
+    } finally {
+      openingMap = false;
+    }
+  }
+  function pickMap(map: string) {
+    if (!ownMaps?.whole) return;
+    look = ownMaps.lookOf(map);
+    const offered = offerMaps(ownMaps.whole, map);
+    const last = link?.source.kind === "map" && link.source.id === map ? link.pick : undefined;
+    // A picture under the map stays, whatever an older pick says.
+    pick = last ? { ...stillThere(last, offered), pictures: [] } : usualPick(offered, map);
+    if (ownMap) choose({ kind: "map", content: ownMap });
+  }
   let part = $state<Own["kind"]>("character");
   let query = $state("");
   const places = [
@@ -113,6 +184,7 @@
     { value: "story", label: "Stories" },
     { value: "scene", label: "Scenes" },
     { value: "lorebook", label: "Lorebooks" },
+    { value: "map", label: "Maps" },
   ] as const;
   /** An item stays what it is. A story becomes a scene. */
   const offered = $derived(
@@ -128,8 +200,10 @@
         ? characters.map((content) => ({ kind: from, content }))
         : from === "scene"
           ? scenes.map((content) => ({ kind: from, content }))
-          : from === "story"
-            ? stories.map((story) => ({ kind: from, ...story }))
+          : from === "story" || from === "map"
+            ? stories
+                .filter(({ content }) => from !== "map" || content.map.on)
+                .map((story) => ({ kind: "story" as const, ...story }))
             : books.map((content) => ({ kind: from, content }));
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((one) => {
@@ -178,6 +252,7 @@
     ages = { ...words.ages };
     without = [...(words.without ?? [])];
     left = [];
+    withCard = true;
     made = undefined;
     sure = false;
     const offered = booksOf(next, owned.all).map(({ book }) => book.id);
@@ -203,11 +278,13 @@
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));
   const attached = $derived(own ? booksOf(own, owned.all) : []);
-  const makers = $derived(
-    own
-      ? makersOf(own, owned.all, books).filter((one) => !mine?.creators.some(({ name }) => name === one))
-      : [],
-  );
+  const makers = $derived.by(() => {
+    if (!own) return [];
+    const maps =
+      own.kind === "map" ? makersOfMaps(own.content, library.notes.taken, (item) => library.entry(item)) : [];
+    const all = new Set([...maps, ...makersOf(own, owned.all, books)]);
+    return [...all].filter((one) => !mine?.creators.some(({ name }) => name === one));
+  });
   const highest = $derived(mine?.highest_level ?? "edge");
   const mature = $derived(level === "nsfw" || level === "edge");
   /** The rule holds for the level that readers will see. */
@@ -253,12 +330,31 @@
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [mineChanged, owned.all, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [mineChanged, owned.all, own, withCard, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
     return () => clearTimeout(wait);
   });
+
+  /** Whether a small picture of the map stands on its card. */
+  let withCard = $state(true);
+  let card: { of: string; id: string } | undefined;
+  let hasNoCard = $state(false);
+  /** Adds that picture to the draft. The same one for the same map. */
+  async function withPicture(next: Draft): Promise<ReadonlyMap<string, Uint8Array<ArrayBuffer>>> {
+    const { body } = next.story;
+    if (body === "lorebook" || !("map" in body) || !withCard) return new Map();
+    // A place that is hidden now may not stay in an older drawing.
+    const of = JSON.stringify([body.map.maps, body.map.own, mapSecrets(next.story)]);
+    const bytes = card?.of === of ? drawn.get(card.id) : await cardOf(next.story);
+    hasNoCard = !bytes;
+    if (!bytes) return new Map();
+    if (card?.of !== of) card = { of, id: `card:${crypto.randomUUID()}` };
+    body.map.picture = next.pictures.length;
+    next.pictures.push(card.id);
+    return new Map([[card.id, bytes]]);
+  }
 
   async function make(run: number) {
     if (!own) return;
@@ -266,6 +362,8 @@
     try {
       const next = draft(own, owned.all, books, changedWords(), link?.numbers);
       // Whoever said that they looked, saw something else.
+      const card = await withPicture(next);
+      if (run !== runs || gone) return;
       const seen = (one?: Draft) => JSON.stringify([one?.story, one?.pictures]);
       if (seen(next) !== seen(made)) sure = false;
       made = next;
@@ -273,8 +371,9 @@
       couldNotLook = false;
       const fresh = next.pictures.filter((id) => !drawn.has(id));
       if (fresh.length) {
-        const more = await redrawAll(library.data, fresh);
+        const own = await redrawAll(library.data, fresh.filter((id) => !card.has(id)));
         if (run !== runs || gone) return;
+        const more = new Map([...own, ...[...card].filter(([id]) => !drawn.has(id))]);
         drawn = new Map([...drawn, ...more]);
         urls = new Map([
           ...urls,
@@ -352,9 +451,11 @@
       throw error;
     }
   });
+  const isMap = $derived((before?.entry.kind ?? own?.kind) === "map");
   /** What still stands in the way, in the order it is on the page. */
   const missing = $derived(
     [
+      isMap && !name.trim() && "Give it a name",
       !creator && "Pick a pen name",
       !level && "Choose a level",
       level === "edge" && !themes.length && "Name at least one theme",
@@ -394,6 +495,18 @@
   );
   const shown = $derived(!before || !made ? undefined : before.entry.kind);
   const isPerson = $derived((shown ?? own?.kind) === "character");
+  let spoiled = $state(false);
+  /** Something on the map shows only to those who ask. */
+  const hasSpoilers = $derived((isMap && made && mapSecrets(made.story)?.places.includes(true)) || false);
+  /** Places that stay with the user, and those that stay because they lie in one. */
+  const staying = $derived.by(() => {
+    if (!ownMap || !offer || !made) return [];
+    const { body } = made.story;
+    const goes = body !== "lorebook" && "map" in body ? body.map.places.length : 0;
+    const texts = new Set(parts.flatMap(({ lines }) => lines.filter(({ label }) => label === "Place").map(({ text }) => text)));
+    const all = offer.places.map(({ name }) => name || "Untitled");
+    return goes === all.length ? [] : [...new Set(all.filter((name) => !texts.has(name)))];
+  });
   const groupOf = (group: string, book?: number) =>
     parts.filter((one) => one.group === group && (book === undefined || one.book === book));
   const namesOf = (some: readonly { title: string }[]) => {
@@ -432,7 +545,7 @@
     failure = "";
     const item = ready;
     // Taken now, because the page stays open to changes while it is sent.
-    const kept = { source: sourceOf(own), books: [...books], words: changedWords() };
+    const kept = { source: sourceOf(own), books: [...books], words: changedWords(), ...(ownMap && { pick: ownMap.pick }) };
     try {
       const { id, pictures } = await sender.send(item);
       // From here on it must not look as if it could be sent again.
@@ -535,6 +648,13 @@
       <div class="search"><SearchField label="Search what you have" bind:value={query} /></div>
     </div>
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+    {#if from === "map"}
+      <p class="quiet">
+        Pick the story that the map belongs to. Who is where, where you have been and your own signs
+        never go along.
+      </p>
+      {#if openingMap}<p role="status">Opening the map…</p>{/if}
+    {/if}
     {#if from === "story"}
       <p class="quiet">
         A story is published as a scene for others to begin. What was written while playing it, whom
@@ -544,7 +664,8 @@
     {#if choices.length}
       <LongList label="What you have" items={choices} key={(one) => sourceOf(one).id} rowHeight={68}>
         {#snippet row(one)}
-          <button class="pick" type="button" onclick={() => choose(one)}>
+          <button class="pick" type="button" disabled={openingMap}
+            onclick={() => (from === "map" && one.kind === "story" ? openMaps(one.content.id) : choose(one))}>
             <span class="name">{nameOf(one) || "Untitled"}</span>
             <span class="line">{aboutOf(one)}</span>
           </button>
@@ -564,6 +685,46 @@
     {/if}
     {#if !(link && before)}
       <div><Button small onclick={() => (source = undefined)}>Pick something else</Button></div>
+    {/if}
+
+    {#if isMap && ownMaps && offer && pick}
+      <section aria-labelledby="which">
+        <h2 id="which">What goes along</h2>
+        {#if ownMaps.maps.length > 1 && !(link && before)}
+          <Select
+            label="Which map"
+            options={ownMaps.maps.map(({ id, name }) => ({ value: id, label: name }))}
+            bind:value={() => pick!.map, (map) => map && pickMap(map)}
+          />
+        {/if}
+        {#if offer.in_spoiler}
+          <Notice look="warning" title="This map lies in a place marked as a spoiler">
+            In the library it stands by itself, so everybody sees it without asking.
+          </Notice>
+        {/if}
+        {#if offer.maps.some(({ map, pictures }) => pictures.length && (map === pick!.map || pick!.inner.includes(map)))}
+          <Notice title="The picture under the map stays with you">
+            Others get the drawn map, as you see it below.
+          </Notice>
+        {/if}
+        <PickMap {offer} bind:pick written={ownMaps.written} />
+        {#if made}
+          <h3>What others will see</h3>
+          <PublicMap story={made.story} spoilers={spoiled} picture={pictureOf} />
+          {#if hasSpoilers}
+            <Switch
+              label="Show the spoilers"
+              hint="Others see them only when they ask for them. Your list below has all of them."
+              bind:checked={spoiled}
+            />
+          {/if}
+          <Switch
+            label="A small picture of the map on its card"
+            {...hasNoCard && withCard && { hint: "This browser could not draw it, so the card stays plain." }}
+            bind:checked={withCard}
+          />
+        {/if}
+      </section>
     {/if}
 
     <section aria-labelledby="front">
@@ -759,10 +920,15 @@
         {const cast = $derived(groupOf("cast"))}
         {const kinds = $derived(groupOf("kind"))}
         {#if first.length}
-          <Row icon={isPerson ? "person" : "place"} title={first[0]!.title} line={first[0]!.what} open>
+          <Row icon={isPerson ? "person" : isMap ? "map" : "place"} title={first[0]!.title} line={first[0]!.what} open>
             <StoryView parts={first} plain whole picture={pictureOf} />
           </Row>
         {/if}
+        {#each groupOf("map") as map (map.key)}
+          <Row icon="map" title={map.title} line={map.what} open>
+            <StoryView parts={[map]} plain whole picture={pictureOf} />
+          </Row>
+        {/each}
         {#if cast.length}
           <Row
             icon="people"
@@ -802,7 +968,25 @@
           />
         </div>
       {/each}
-      {#if made && (made.leftOut.length || begins)}
+      {#if made && isMap}
+        <Row
+          icon="lock"
+          title="Stays with you"
+          line={["who is where", "your signs", ...(staying.length ? [staying.length === 1 ? "1 place" : `${staying.length} places`] : [])].join(", ")}
+        >
+          <p>
+            Who is where, where people walk and live, what you took off the map, the signs you stuck on
+            it, your brushes, the picture under the map, and the story itself.
+          </p>
+          {#if staying.length}
+            <p>
+              These places, with everything on the map that belongs to them, and whatever lies inside
+              them: <Shown text={staying.join(", ")} />
+            </p>
+          {/if}
+          {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
+        </Row>
+      {:else if made && (made.leftOut.length || begins)}
         {const kept = $derived([
           made.leftOut.length === 1 && "1 section for no AI",
           made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,

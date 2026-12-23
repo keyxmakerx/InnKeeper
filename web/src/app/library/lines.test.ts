@@ -1,6 +1,13 @@
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, expect, test } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
 import { differences, partsOf, peopleOf } from "./lines";
-import { full, piece } from "./testing";
+import { full, fullMap, piece } from "./testing";
+
+beforeAll(() => {
+  initSync({ module: readFileSync(resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm")) });
+});
 
 /** Every value in it, with a function that puts another in its place. */
 function* values(at: unknown, path: string[] = []): Iterable<{ path: string[]; value: unknown }> {
@@ -8,21 +15,69 @@ function* values(at: unknown, path: string[] = []): Iterable<{ path: string[]; v
   else for (const [key, inside] of Object.entries(at)) yield* values(inside, [...path, key]);
 }
 
-test("the last look shows every field of an item", () => {
+/** Another of the ready-made words, for each that a map has. Nothing else can be read. */
+const others: Record<string, string> = {
+  far: "near", drawn: "raised", ladder: "lift", water: "paved", rock: "door", person: "thing", teal: "red",
+  everyone: "narrator", narrator: "everyone", end: "scenario", auto: "scenario", hint: "strong", standard: "minor", any: "all",
+};
+
+test.each([
+  ["a scene", full],
+  ["a map", fullMap],
+])("the last look shows every field of %s", (_, full) => {
   const before = JSON.stringify(partsOf(full()));
   let looked = 0;
   for (const { path, value } of values(full())) {
-    // A line across the page holds nothing.
-    if (value === null || value === "divider") continue;
+    // A line across the page holds nothing, and whoever takes a copy never gets the last one.
+    if (value === null || value === "divider" || path.at(-1) === "when_it_fits") continue;
     const story = full();
     const key = path.at(-1)!;
     const holder = path.slice(0, -1).reduce<any>((inside, step) => inside[step], story);
+    const text = String(value);
     holder[key] =
-      typeof value === "number" ? value + 1000 : typeof value === "boolean" ? !value : `${value} other`;
+      typeof value === "number" ? value + 1 : typeof value === "boolean" ? !value : (others[text] ?? `${text} other`);
     looked += 1;
+    expect(() => partsOf(story), path.join(".")).not.toThrow();
     expect(JSON.stringify(partsOf(story)), path.join(".")).not.toBe(before);
   }
   expect(looked).toBeGreaterThan(80);
+});
+
+test("the words on a map can be read, and a hidden place is marked", () => {
+  const lines = partsOf(fullMap()).flatMap(({ lines }) => lines);
+  const words = lines.filter(({ setting }) => !setting).map(({ text }) => text);
+  for (const word of ["Old mill", "Salt river", "murky", "flinty", "sooty", "Bone white", "Leaning lamp", "Street"]) {
+    expect(words, word).toContain(word);
+  }
+  // The app's own words say nothing about whoever made it.
+  expect(words).not.toContain("dome");
+  const places = lines.filter(({ label }) => label === "Place");
+  expect(places.map(({ text, secret }) => [text, secret])).toEqual([["Old mill", false], ["Hidden cellar", true]]);
+});
+
+test("what lies in a hidden place is marked like it, on its own map too", () => {
+  const story = fullMap();
+  if (story.body === "lorebook" || !("map" in story.body)) throw new Error("no map");
+  const { map } = story.body;
+  const [outer, inner] = [map.maps[0]!, map.maps[1]!];
+  // Below the mill lies the hidden cellar, and in that a crypt, which nobody marked.
+  map.places.push({ piece: 5 }, { named: "Bone niche" });
+  story.books[0]!.pieces.push({ ...piece(5, "Crypt"), age: null, spoiler: false });
+  outer.spots = [{ place: 0, at: [5, 6], floor: 0 }, { place: 1, at: [7, 8], floor: 1 }];
+  outer.floors.push({ name: "Under the mill" });
+  outer.within = [{ place: 2, inside: 1 }];
+  outer.shapes.push({ ...outer.shapes[0]!, name: "Black hall", form: "bony", floor: 1, belongs: 2 });
+  inner.spots = [{ place: 3, at: [5, 6], floor: 0 }];
+  inner.within = [];
+
+  const parts = partsOf(story);
+  const readable = parts.filter(({ secret }) => !secret);
+  const open = JSON.stringify(readable.map((part) => [part.title, part.lines.filter((one) => !one.secret && !one.setting)]));
+  for (const word of ["Hidden cellar", "Crypt", "Bone niche", "Black hall", "bony", "Under the mill", "The cellar"]) {
+    expect(open, word).not.toContain(word);
+    expect(JSON.stringify(parts), word).toContain(word);
+  }
+  for (const word of ["Old mill", "Street", "Salt river", "Leaning lamp"]) expect(open, word).toContain(word);
 });
 
 test("what only the narrator knows is marked as a secret", () => {

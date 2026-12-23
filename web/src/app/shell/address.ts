@@ -12,8 +12,8 @@ export type Screen =
   | { name: "play"; story: string }
   /** With an id, that entry of the story is open. */
   | { name: "write"; story: string; piece?: string }
-  /** `from` is where its way back leads, if not to playing. */
-  | { name: "map"; story: string; from?: "write" }
+  /** `from` is where its way back leads, if not to playing. With an id, that one of its maps is open. */
+  | { name: "map"; story: string; from?: "write"; map?: string }
   /** Playing a story of one's own with others: inviting them, and who is in it. */
   | { name: "together"; story: string }
   /** Somebody else's story that this person asked to join, or was in. */
@@ -36,12 +36,12 @@ export type Screen =
 
 /** Where someone is in the public library. */
 export type LibraryPage =
-  | { at: "browse" }
+  | { at: "browse"; only?: "maps" }
   | { at: "item"; id: string }
   | { at: "creator"; id: string }
   | { at: "yours" }
   /** With an id, an update of that item. */
-  | { at: "publish"; id?: string };
+  | { at: "publish"; id?: string; map?: { story: string; map: string } };
 
 export const address = {
   start: "#/",
@@ -49,7 +49,8 @@ export const address = {
   bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
   write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
-  map: (story: string, from?: "write") => `#/story/${story}/map${from ? `/${from}` : ""}`,
+  /** With the word "write" its way back leads there. With an id, that one of its maps is open. */
+  map: (story: string, at?: string) => `#/story/${story}/map${at ? `/${at}` : ""}`,
   together: (story: string) => `#/story/${story}/together`,
   joined: (place: string) => `#/together/${place}`,
   seat: (place: string) => `#/together/${place}/play`,
@@ -60,10 +61,12 @@ export const address = {
   likes: (persona: string) => `#/collection/${persona}/likes`,
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   library: "#/library",
+  libraryMaps: "#/library/maps",
   libraryItem: (item: string) => `#/library/item/${item}`,
   libraryCreator: (creator: string) => `#/library/by/${creator}`,
   libraryYours: "#/library/yours",
   libraryPublish: (item?: string) => `#/library/publish${item ? `/${item}` : ""}`,
+  libraryPublishMap: (story: string, map: string) => `#/library/publish/${story}/${map}`,
   services: "#/services",
   settings: "#/settings",
   security: "#/settings/security",
@@ -96,6 +99,7 @@ export function screenAt(hash: string): Screen {
   }
   if (start === "#" && kind === "story" && page === "map" && id && ID.test(id)) {
     if (piece === "write" && more.length === 1) return { name: "map", story: id, from: piece };
+    if (piece && ID.test(piece) && more.length === 1) return { name: "map", story: id, map: piece };
   }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
@@ -114,10 +118,14 @@ export function screenAt(hash: string): Screen {
 
 function libraryAt(hash: string): LibraryPage | undefined {
   if (hash === address.library) return { at: "browse" };
+  if (hash === address.libraryMaps) return { at: "browse", only: "maps" };
   if (hash === address.libraryYours) return { at: "yours" };
   if (hash === address.libraryPublish()) return { at: "publish" };
   const [, , at, id, ...more] = hash.split("/");
-  if (!hash.startsWith(`${address.library}/`) || !id || !ID.test(id) || more.length) return undefined;
+  if (!hash.startsWith(`${address.library}/`) || !id || !ID.test(id)) return undefined;
+  const [map, ...rest] = more;
+  if (at === "publish" && map && ID.test(map) && !rest.length) return { at, map: { story: id, map } };
+  if (more.length) return undefined;
   if (at === "item" || at === "publish") return { at, id };
   return at === "by" ? { at: "creator", id } : undefined;
 }
