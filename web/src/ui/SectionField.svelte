@@ -113,6 +113,7 @@
 <section class={{ locked: section.locked }} aria-label={named}>
   <div class="top">
     <input
+      autocomplete="off"
       class="title"
       aria-label="Section name"
       value={section.title}
@@ -151,6 +152,7 @@
       </div>
       <div class="row">
         <input
+          autocomplete="off"
           bind:this={asker}
           class="control wish"
           aria-label="What should change"
@@ -208,6 +210,7 @@
   {/if}
 
   <textarea
+    autocomplete="off"
     class="text"
     aria-label="{named}, text"
     rows="1"

@@ -15,7 +15,7 @@
 
 <Field {label} {hint} {error}>
   {#snippet control(links)}
-    <textarea rows="3" {...rest} {...links} class="control" bind:value></textarea>
+    <textarea autocomplete="off" rows="3" {...rest} {...links} class="control" bind:value></textarea>
   {/snippet}
 </Field>
 

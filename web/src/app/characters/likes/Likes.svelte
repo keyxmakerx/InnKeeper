@@ -187,6 +187,7 @@
                 {#each mine as limit, at (limit.id)}
                   <li>
                     <textarea
+                      autocomplete="off"
                       class="control"
                       rows="1"
                       aria-label="{title}, {at + 1}"
@@ -253,6 +254,7 @@
                           <li>
                             <span aria-hidden="true">{at + 1}</span>
                             <textarea
+                              autocomplete="off"
                               class="control"
                               rows="1"
                               aria-label="Hint {at + 1}"

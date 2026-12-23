@@ -62,6 +62,8 @@ written while the user is away, because only an open browser can read the chat.
   too. If it can do without `type="password"`, it gets `autocomplete="off"`. If it
   cannot, it gets `new-password`, because browsers ignore `off` there and fill in
   the saved password. Nothing calls a passkey's `toJSON`: use `passkeyFields`.
+- Every field that is typed into has an `autocomplete`, `off` for whatever a person
+  writes. `npm run check` refuses one without it.
 - No new dependency for something small. Name new ones in the pull request.
 - Privacy-related changes need a reviewer who did not write them (SIGNOFF gate
   2).

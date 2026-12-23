@@ -51,7 +51,7 @@
       <Button small look="main" onclick={() => playing?.retry(stuck)}>Try again</Button>
     </HereNow>
   {/if}
-  <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} owed={conductor?.owed} />
+  <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} owed={conductor?.owed} question={conductor?.question} />
 {/snippet}
 
 <!-- The host's own screen, with the others in it. -->
@@ -65,6 +65,7 @@
     playedBy,
     waits: (group) => conductor?.waits(group) ?? true,
     met: () => room.store.known,
+    isAsked: () => conductor?.question?.last === "here",
     map: () => map,
     goOnWithout: (records) => room.store.goOnWithout(records),
     asks: gate(room.store, { stream, decide, makePicture, speak }),

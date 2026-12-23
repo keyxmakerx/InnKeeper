@@ -112,7 +112,7 @@
         {#if naming && !mixed}
           <form onsubmit={(event) => { event.preventDefault(); keep(); }}>
             <!-- svelte-ignore a11y_autofocus -->
-            <input class="name" bind:value={name} aria-label="Name of this mix" placeholder="What is it called?" maxlength={100} autofocus />
+            <input autocomplete="off" class="name" bind:value={name} aria-label="Name of this mix" placeholder="What is it called?" maxlength={100} autofocus />
             <Button small type="submit" look="main" disabled={!name.trim()}>Keep</Button>
           </form>
         {/if}

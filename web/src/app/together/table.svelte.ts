@@ -58,6 +58,8 @@ abstract class Table {
   abstract readonly role: "host" | "player";
   people = $state.raw<readonly Seated[]>([]);
   waiting = $state<Waiting>();
+  /** What those call themselves who have just left, until the others have a new key. */
+  left = $state.raw<readonly string[]>([]);
   /** The connection to the others is down. What is written here waits. */
   alone = $state(false);
   /** The others who are writing, or were a moment ago. */
@@ -136,6 +138,11 @@ abstract class Table {
   }
 
   protected abstract look(): void;
+
+  /** Whether somebody is on the host's last list and no longer there. */
+  protected hasLeft(player: string): boolean {
+    return this.shared.member(player) !== undefined && !this.shared.info.still_in.includes(player);
+  }
 
   protected waits(state: TogetherState, isHere: (player: string) => boolean): Waiting | undefined {
     if (state === "ended") return "ended";
@@ -284,6 +291,7 @@ export class HostTable extends Table {
         here: here.has(player),
         writing: writing.has(player),
       }));
+    this.left = people.filter(({ player, gone }) => !gone && this.hasLeft(player)).map(({ name }) => name);
     this.waiting = this.waits(state, (player) => player === own);
     void this.store.unanswered().then((asked) => (this.asked = asked));
   }
@@ -381,6 +389,9 @@ export class PlayerTable extends Table {
       player === null || player === shared.player || !this.isSeated(player)
         ? []
         : [{ player, persona: id, name, called: called ?? name, host: player === shared.host, here: here.has(player), writing: writing.has(player) }],
+    );
+    this.left = this.store.cast.flatMap(({ cast: { name }, player, called }) =>
+      player !== null && this.hasLeft(player) ? [called ?? name] : [],
     );
     this.waiting = this.waits(shared.state, (player) => here.has(player));
     this.troubles = this.store.troubles;

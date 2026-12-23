@@ -51,6 +51,8 @@ pub fn story_as_text(
 
         let stamp = match held.is_empty() {
             true => message.stamp.as_ref().map(|stamp| &stamp.stamp),
+            // What is said about the story is said at no place in it.
+            false if message.out_of_character.is_some() => None,
             false => held.get(&message.id),
         };
         if let Some(stamp) = stamp.filter(|_| roleplay.stamps == Stamps::Shown) {
@@ -356,6 +358,13 @@ mod tests {
             rest = after;
         }
         assert_eq!(text.matches('[').count(), 5);
+
+        // What is said about the story does not stand at any place in it.
+        let mut aside = branch.clone();
+        aside[5].out_of_character =
+            serde_json::from_value(json!({ "reader": "everyone", "standing": false })).unwrap();
+        let text = story_as_text(&story, &aside, &[], ALL);
+        assert!(text.contains("Gone up.\n\nSam (out"), "{text}");
 
         // What is covered names no place, and what follows it does.
         let covered = [id(11), id(12), id(15), id(16)];

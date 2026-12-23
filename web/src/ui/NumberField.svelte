@@ -15,6 +15,7 @@
 
 <!-- A whole number in the middle of a sentence. -->
 <input
+  autocomplete="off"
   class="control"
   type="number"
   inputmode="numeric"

@@ -89,7 +89,7 @@ test("an answer that waits comes after whatever has been written meanwhile", asy
 }, 15_000);
 
 test("they wait while somebody writes, and what is asked out of character waits for the host", async () => {
-  const { inn, tom, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Sam]"]);
+  const { inn, tom, table, toms, says, isRead, pause, playing, conductor } = await sit(["“Oh.” [Next: Sam]", "An hour.", "“Tired?” [Next: Sam]"]);
   toms.typing();
   await vi.waitFor(() => expect(table.quiet).toBe(false));
   playing.draft = "Sam looks up.";
@@ -106,7 +106,20 @@ test("they wait while somebody writes, and what is asked out of character waits 
   await pause();
   expect(inn.asked).toHaveLength(1);
   expect(playing.unanswered).toBe(true);
-}, 15_000);
+  expect(conductor.question).toMatchObject({ who: "Tom", ask: expect.any(Function) });
+  conductor.question!.ask!();
+  await isRead("An hour.");
+  expect(conductor.question).toBeUndefined();
+
+  // The story can go on without an answer. The host still reads that somebody asked.
+  await says("And how old is it?", true);
+  await isRead("how old");
+  await says("Tom yawns.");
+  await isRead("“Tired?”");
+  expect(conductor.question).toEqual({ who: "Tom", drop: expect.any(Function) });
+  conductor.question!.drop();
+  expect(conductor.question).toBeUndefined();
+}, 30_000);
 
 test("a wish presses the host's own buttons, and does nothing while they pause", async () => {
   const { inn, tom, toms, says, pause, playing } = await sit(["“Yes?” [Next: Sam]", "“Here.” [Next: Sam]"]);

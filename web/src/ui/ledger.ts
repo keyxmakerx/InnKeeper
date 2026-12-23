@@ -65,7 +65,7 @@ export const headingOf = (page: LedgerPage): string => {
 
 /** "4 pieces, 1 off", for the line above them. */
 export function count(pieces: readonly Garment[]): string {
-  if (!pieces.length) return "nothing";
+  if (!pieces.length) return "Not known yet";
   const off = pieces.filter(({ state }) => state === "off").length;
   return `${pieces.length} ${pieces.length === 1 ? "piece" : "pieces"}${off ? `, ${off} off` : ""}`;
 }

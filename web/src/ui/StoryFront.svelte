@@ -30,6 +30,7 @@
   <div class="over">
     <div class="change"><Button small icon="edit" onclick={onpicture}>Change picture</Button></div>
     <textarea
+      autocomplete="off"
       class="title"
       rows="1"
       aria-label="Title"
@@ -39,6 +40,7 @@
       oninput={(event) => ontitle(oneLine(event.currentTarget.value))}
     ></textarea>
     <textarea
+      autocomplete="off"
       class="line"
       rows="2"
       aria-label="In a few words"

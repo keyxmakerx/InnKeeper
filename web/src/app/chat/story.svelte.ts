@@ -41,7 +41,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
 import { calledIn, type Moment } from "./scene";
-import { isStampHere, stampAmong } from "./stamps";
+import { isStampHere, stampAmong, stampedNext } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
@@ -764,7 +764,10 @@ export class Story {
 
   /** Keeps a message out of everything an AI is sent, or lets it back in. */
   hide(id: string, hidden: boolean): Promise<boolean> {
-    return this.alter(id, (now) => (isDeleted(now) ? now : { ...now, hidden }));
+    return this.trySave(() => [
+      ...this.tree.some([id]).map((now) => (isDeleted(now) ? now : { ...now, hidden })),
+      ...(hidden ? this.nextStamped([id]) : []),
+    ]);
   }
 
   /** Marks a message as worth remembering. */
@@ -803,7 +806,10 @@ export class Story {
       if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
       return false;
     }
-    const saved = await this.trySave(() => this.tree.some(versions).map(emptyMessage));
+    const saved = await this.trySave(() => [
+      ...this.tree.some(versions).map(emptyMessage),
+      ...this.nextStamped(versions),
+    ]);
     if (saved) void this.clean(versions);
     try {
       // What was written from them in the meantime.
@@ -813,6 +819,12 @@ export class Story {
       return false;
     }
     return saved;
+  }
+
+  /** What says from now on where and when it is, once these no longer do. */
+  private nextStamped(gone: readonly string[]): SavedMessage[] {
+    const next = this.saved && stampedNext(this.saved, this.branch, gone);
+    return next ? [next] : [];
   }
 
   /** Deletes the story's own versions that began at the messages in `lost`, or that an
