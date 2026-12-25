@@ -215,7 +215,7 @@ export interface Left {
  */
 export function leftOver(draft: Draft, toAi = false): Left[] {
   const { start } = draft;
-  const fields = draft.fields.filter(({ state, kept }) => state !== "gone" && !kept);
+  const fields = draft.fields.filter(({ state, kept, voicing }) => state !== "gone" && !kept && !voicing);
   // The person's own words for a part are not told to an AI.
   const textOf = (one: Field) => (toAi && one.own ? one.before : one.text);
   const isLocked = (id?: string) => "sections" in start && start.sections.some((one) => one.id === id && one.locked);

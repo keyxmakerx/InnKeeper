@@ -173,6 +173,32 @@ test("that two places cost more is said when the group splits up, not when the s
   playing.close();
 });
 
+test("a reply that waits to be shown keeps nobody in another place waiting", async () => {
+  let say = (_: string) => {};
+  const slow = new Promise<string>((done) => (say = done));
+  const inn = await apart(["The waves are high." + YOURS]);
+  const { playing, story, answers } = inn;
+  answers.push("Osric counts the boats.", { waits: slow }, "Marta shrugs." + LENAS);
+  playing.talk(2);
+  await later(500);
+  expect(playing.coming).toBeDefined();
+  playing.draft = "Hm";
+  say("A bell rings far out.");
+  await later(500);
+  playing.answer(lenas(inn));
+  await later();
+  const texts = () => story.branch.map(({ text }) => text);
+  expect(texts()).toContain("Marta shrugs.");
+  expect(texts()).not.toContain("A bell rings far out.");
+  expect(playing.coming).toMatchObject({ text: "A bell rings far out." });
+  playing.draft = "";
+  await later();
+  const bell = story.branch.find(({ text }) => text === "A bell rings far out.")!;
+  // Whoever is elsewhere has not heard it.
+  expect(inn.known(bell)).not.toContain(inn.lena);
+  expect(playing.failure).toBeUndefined();
+});
+
 test("two places take turns, and a message in one does not cut off the other", async () => {
   const inn = await apart([
     "The waves are high." + YOURS,

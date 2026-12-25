@@ -97,6 +97,21 @@ export class Voices {
     this.change({ casts: [...others, { source, sounds: { ...this.sounds(source), ...sounds } }] });
   }
 
+  /** They have none any more, until one is given out again. */
+  take(source: Source, who: string): void {
+    const { [who]: _, ...sounds } = this.sounds(source);
+    const others = this.saved.casts.filter((one) => !sameSource(one.source, source));
+    this.change({ casts: [...others, { source, sounds }] });
+  }
+
+  /** Once everything is stored. If something was not, what is stored counts again. */
+  async settled(): Promise<boolean> {
+    await this.queue;
+    if (!this.unsaved) return this.ready;
+    await this.look();
+    return false;
+  }
+
   private sounds(source: Source): Record<string, Sound> {
     return this.saved.casts.find((one) => sameSource(one.source, source))?.sounds ?? {};
   }
