@@ -29,7 +29,7 @@ import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
-import { Voicings } from "./voicing";
+import { Voicings } from "./voicing.svelte";
 
 /** One bubble on the screen. */
 export interface Said {

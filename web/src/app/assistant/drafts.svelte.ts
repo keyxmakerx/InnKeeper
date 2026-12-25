@@ -25,7 +25,7 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
-import type { Voicings } from "./voicing";
+import type { Voicings } from "./voicing.svelte";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";

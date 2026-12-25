@@ -19,7 +19,7 @@ import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find } from "./search";
 import { NARRATOR } from "../aloud/script";
-import type { Voicings } from "./voicing";
+import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
   kindForAi,
@@ -884,9 +884,9 @@ export class Desk {
         ...(give.length ? notDrafted("This is what there is. Look at it, then give the voices again.") : {}),
         voices: all.join("\n"),
         mixes: voicings.mixes,
-        narrator: voicings.inWords(voicings.soundOf(NARRATOR)) || "none yet",
+        narrator: voicings.forAi(voicings.soundOf(NARRATOR)),
         people: home ? await this.peopleWithVoices(home, service) : [],
-        note: "Whoever is missing here you find with search.",
+        note: "Whoever is missing here you find with search. A voice with a number is one whose name only the person sees.",
       };
     }
 
@@ -991,7 +991,7 @@ export class Desk {
     for (const thing of free) this.take(thing, true);
     return free.map((thing) => ({
       ...this.lineOf(thing),
-      voice: voicings.inWords(voicings.soundOf(thing.id)) || "none yet",
+      voice: voicings.forAi(voicings.soundOf(thing.id)),
     }));
   }
 

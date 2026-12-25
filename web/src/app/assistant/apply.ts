@@ -15,7 +15,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
 import type { ThingKind } from "./things";
-import type { Voicing } from "./voicing";
+import type { Voicing } from "./voicing.svelte";
 
 export type Content = Piece | Book | Scene | SavedRoleplay;
 

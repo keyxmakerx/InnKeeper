@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import type { OwnService } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
+import { helperName } from "../aloud/helper";
 import { TRY } from "../aloud/try";
 import { type Sound, type Source, Voices } from "../aloud/voices.svelte";
 import { loadVault } from "../data/testing";
@@ -193,6 +195,58 @@ test("who is only open on the page is read first, so that no name is told by a v
   expect(answered()[1]).toEqual({ problem: expect.stringContaining("Read character-1 first.") });
   expect(JSON.stringify(answered().slice(0, 2))).not.toContain("Marta");
   expect(talk.drafts.all.map(({ id, fields }) => [id, fields.map(({ title }) => title)])).toEqual([[marta.id, ["Voice"]]]);
+});
+
+test("the name of a voice that not everybody has goes to no AI, and the person sees it", async () => {
+  const clones = [
+    { id: "ilse-clone", name: "Grandma Ilse", language: "en-US" },
+    { id: "af_sarah", name: "Ilse again", language: "ilse" },
+    { id: "am_ilse", name: "am_ilse", language: "de" },
+  ];
+  voices.give(source, {
+    narrator: { voice: "ilse-clone+af_sarah", pace: 1 },
+    [osric.id]: { voice: "typed-ilse", pace: 1 },
+    [marta.id]: { voice: "am_ilse", pace: 1 },
+  });
+  await voices.settled();
+  begin([speaker], clones);
+  const give = [
+    { who: "Marta", voice: "Voice 1" },
+    { who: "Osric", voice: "voice 1" },
+    { who: "Sam", voice: "Voice 3", mix: "Sarah" },
+    { who: "narrator", voice: "Grandma" },
+  ];
+  ai.moves = [{ voice: {} }, { voice: { give } }, "Listen."];
+  await talk.send("Give everybody a voice");
+  expect(answered()[0]).toMatchObject({
+    voices: "- Voice 1: American English\n- af_sarah: Sarah, a woman’s voice\n- Voice 3: German",
+    narrator: "Voice 1, mixed with Sarah",
+    people: expect.arrayContaining([
+      expect.objectContaining({ name: "Marta", voice: "Voice 3" }),
+      expect.objectContaining({ name: "Osric", voice: "another voice" }),
+    ]),
+  });
+  const [draft] = talk.drafts.all;
+  const field = row(draft!, "Voice of Marta");
+  expect(field).toMatchObject({ before: "am_ilse, German", text: "Grandma Ilse, American English" });
+  await talk.drafts.keep(draft!, field.id);
+  expect(has(marta.id)?.voice).toBe("ilse-clone");
+  talk.drafts.throwAway(draft!, row(draft!, "Voice of Sam").id);
+  ai.moves = [{ voice: {} }, { read: { ref: draft!.ref } }, { voice: { give: [{ who: "Osric", voice: "ilse-clone" }] } }, "Done."];
+  await talk.send("And now?");
+  expect(JSON.stringify(answered())).toContain('"voice":"Voice 1"');
+  // It typed the last one itself, and got the answer of a voice that is not there.
+  expect(answered().at(-1).problem).toContain("There is no voice ilse-clone.");
+  expect(ai.sent.replaceAll("ilse-clone", "")).not.toMatch(/ilse|again|typed/i);
+  expect(ai.asked.slice(0, -1).map((one) => JSON.stringify(one)).join()).not.toMatch(/ilse/i);
+});
+
+test("our helper's voices are known by name", () => {
+  const files = readFileSync(new URL("../../../../voice/files.sha256", import.meta.url), "utf8");
+  const ids = [...files.matchAll(/voices\/(\w+)\.bin/g)].map(([, id]) => id!);
+  expect(ids).toHaveLength(54);
+  expect(ids.filter((id) => !helperName(id))).toEqual([]);
+  expect(helperName("am_ilse")).toBeUndefined();
 });
 
 test("an AI hears nothing of the device's own voices, and has no tool without a service", async () => {
