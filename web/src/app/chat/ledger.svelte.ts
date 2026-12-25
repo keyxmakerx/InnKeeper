@@ -342,6 +342,10 @@ export class StoryLedger {
       const room = Math.min(MOST_ASKED, context - MOST_ANSWERED) * share;
       const request = core.ask(due, this.people(), Math.floor(room));
       if (!request) return;
+      const { from: first, to } = request.covers;
+      // Those of another group in between are not in it. Looked up now, because the story
+      // can be another one by the time of the answer.
+      const asked = this.known.slice(first, to).filter(({ present }) => isSamePresent(present, this.known[first]!.present));
       let noted: Noted[];
       const round = (this.round = new AbortController());
       const signal = ahead ? AbortSignal.any([round.signal, ahead]) : round.signal;
@@ -370,15 +374,10 @@ export class StoryLedger {
           this.senseless += 1;
           // Without an end they would be asked about after every reply. Later ones are
           // still read, once each, until an answer makes sense.
-          if (this.senseless >= TRIES) {
-            const { from, to } = request.covers;
-            // Those of another group in between were not in it.
-            const asked = this.known.slice(from, to).filter(({ present }) => isSamePresent(present, this.known[from]!.present));
-            this.givenUp = new Set([...this.givenUp, ...asked.map(asWorded)]);
-          }
+          if (this.senseless >= TRIES) this.givenUp = new Set([...this.givenUp, ...asked.map(asWorded)]);
         }
         isFirst = this.senseless >= TRIES;
-        from = request.covers.to;
+        from = to;
         continue;
       }
       if (this.stopping.signal.aborted) return;

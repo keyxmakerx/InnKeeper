@@ -495,3 +495,22 @@ test("whoever edits a message has it read again, also beside those that were giv
   expect(inn.read).toHaveLength(before + 2);
   expect(inn.read.at(-1)).toContain("She sits down.");
 });
+
+test("only messages as they were asked about are given up, not what an edit made of them meanwhile", async () => {
+  const inn = await playInn(["Reply.\n[Next: Sam]"]);
+  const { story, playing } = inn;
+  const { ledger } = playing;
+  inn.changes.push("Hm.", "Hm.", async () => {
+    await story.edit(story.branch.at(-1)!.id, "She sits down.");
+    // The page looks at it, which brings it up to the story as it stands.
+    void ledger.isBehind;
+    return "Hm.";
+  });
+  await say(inn, "First.");
+  while (inn.changes.length) await ledger.read(true);
+  expect(ledger.hasGivenUp).toBe(true);
+  const before = inn.read.length;
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 1);
+  expect(inn.read.at(-1)).toContain("She sits down.");
+});
