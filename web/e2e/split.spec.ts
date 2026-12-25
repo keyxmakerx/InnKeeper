@@ -124,14 +124,14 @@ test("a reply says where it is being written, while the other place is on screen
   await page.getByRole("dialog", { name: "Here" }).getByRole("button", { name: /^Greywether Pass/ }).click();
   const along = page.getByRole("button", { name: /comes along$/, pressed: true });
   while ((await along.count()) > 0) await along.first().click();
-  service.answers = [begin("The path is steep and")];
+  service.answers = [begin("The path is steep and full of loose")];
   await button(page, "Send").click();
-  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page)).toContainText("The path is steep and full of loose");
   await expect(newest(page).getByRole("paragraph").filter({ hasText: "Greywether Pass" })).toHaveCount(0);
   await button(page, "You play Lena. Change").click();
   await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
   await expect(place(page, "The common room")).toBeVisible();
-  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page)).toContainText("The path is steep and full of loose");
   await expect(newest(page).getByText("Greywether Pass", { exact: true })).toBeVisible();
 });
 
