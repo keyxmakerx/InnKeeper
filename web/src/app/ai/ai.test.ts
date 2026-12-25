@@ -771,8 +771,8 @@ test("work in the background asks for little thinking, but only where that saves
   const claude = { ...own(address, "anthropic"), model: "claude-sonnet-5-6" };
   for (const service of [claude, own(address)]) {
     const target = { own: service };
-    for (const isBackground of [true, false]) {
-      const asked = stream(target, { ...chat, isBackground }, [readerOf(target)]);
+    for (const background of ["facts", undefined] as const) {
+      const asked = stream(target, { ...chat, background }, [readerOf(target)]);
       await collect(asked).catch(() => {});
     }
   }
@@ -782,9 +782,27 @@ test("work in the background asks for little thinking, but only where that saves
     undefined,
     undefined,
   ]);
-  expect(JSON.stringify(sent)).not.toMatch(/reasoning_effort|isBackground/);
+  expect(JSON.stringify(sent)).not.toMatch(/reasoning_effort|background/);
   // What was given is not changed.
   expect(chat.params).toEqual({ max_tokens: 300 });
+});
+
+test.each([
+  ["pick", true, { no_thoughts: true }],
+  ["pick", false, { reasoning_effort: "low" }],
+  ["facts", true, { reasoning_effort: "low" }],
+] as const)("to %s, a model that can skip thinking (%s) is asked for %o", async (background, can_skip_thinking, more) => {
+  const sent: { params: unknown }[] = [];
+  await serveApi(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    sent.push(JSON.parse(body) as { params: unknown });
+    response.end();
+  });
+  const accepts = { ...offered.accepts, low_saves: true, thinks_first: true, can_skip_thinking };
+  const target = { global: { ...offered, accepts } };
+  await collect(stream(target, { ...chat, background }, [readerOf(target)])).catch(() => {});
+  expect(sent[0]?.params).toEqual({ max_tokens: 300, ...more });
 });
 
 test("streams from a model the admin offers", async () => {

@@ -345,7 +345,7 @@ export class StoryLedger {
       { role: "system" as const, content: system },
       { role: "user" as const, content: user },
     ];
-    const chat = { messages, params: { max_tokens: MOST_ANSWERED }, isBackground: true };
+    const chat = { messages, params: { max_tokens: MOST_ANSWERED }, background: "facts" as const };
     let answer = "";
     const signal = AbortSignal.any([this.stopping.signal, round]);
     for await (const event of this.options.stream(model.target, chat, readers, signal)) {

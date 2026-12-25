@@ -53,12 +53,14 @@ function answered(target: Target, use: Use = "asked"): void {
  */
 export async function* stream(
   target: Target,
-  { isBackground, ...chat }: Chat,
+  { background, ...chat }: Chat,
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  if (isBackground && (await accepts(target)).low_saves) {
-    chat.params = { ...chat.params, reasoning_effort: "low" };
+  if (background) {
+    const { can_skip_thinking, low_saves } = await accepts(target);
+    if (background === "pick" && can_skip_thinking) chat.params = { ...chat.params, no_thoughts: true };
+    else if (low_saves) chat.params = { ...chat.params, reasoning_effort: "low" };
   }
   let first = true;
   const events =

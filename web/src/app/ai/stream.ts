@@ -5,9 +5,10 @@ import { AiError } from "./problem";
 
 /** What to say, without who says it. */
 export type Chat = Omit<ChatRequest, "model" | "reader"> & {
-  /** Work in the background, such as reading for the Ledger. The model is asked to
-   * think little, where that costs less than leaving it alone. */
-  isBackground?: boolean;
+  /** Work in the background. For "facts", such as those for the Ledger, the model is
+   * asked to think little, where that costs less than leaving it alone. To "pick" one of
+   * a few answers it is told not to think at all, if it can do that. */
+  background?: "facts" | "pick" | undefined;
 };
 
 /**
