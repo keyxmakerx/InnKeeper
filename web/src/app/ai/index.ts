@@ -29,6 +29,15 @@ export { alwaysThinks, canSkipThinking, lookUpThinking, sawThinking, thinksByIts
 
 /** Tokens for the thoughts of a model that thinks by itself, in work in the background. */
 const TO_THINK = 4_000;
+/** What a model surely holds, if nobody says. */
+const SMALL_CONTEXT = 8_192;
+
+/** How much of that fits beside what is asked and answered. Some services refuse more. */
+function roomToThink({ messages }: Pick<Chat, "messages">, answer: number, context: number): number {
+  const bytes = new TextEncoder().encode(messages.map(({ content }) => content).join("")).length;
+  // A token has about four bytes, so this leaves something over.
+  return Math.max(0, Math.min(TO_THINK, Math.floor(context - answer - bytes / 3)));
+}
 
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
@@ -56,7 +65,7 @@ function answered(target: Target, use: Use = "asked"): void {
  */
 export async function* stream(
   target: Target,
-  { background, ...chat }: Chat,
+  { background, context, ...chat }: Chat,
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
@@ -66,8 +75,9 @@ export async function* stream(
     if (background === "form" && can_skip_thinking) params.no_thoughts = true;
     else {
       if (low_saves) params.reasoning_effort = "low";
-      // A service counts both together, and what is not used costs nothing.
-      if (thinks_first && params.max_tokens) params.max_tokens += TO_THINK;
+      // A service counts thoughts and answer together.
+      const answer = params.max_tokens;
+      if (thinks_first && answer) params.max_tokens = answer + roomToThink(chat, answer, context ?? SMALL_CONTEXT);
     }
     chat.params = params;
   }

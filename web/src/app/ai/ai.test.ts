@@ -788,10 +788,13 @@ test("work in the background asks for little thinking, but only where that saves
 });
 
 test.each([
-  ["form", true, { no_thoughts: true }],
-  ["form", false, { reasoning_effort: "low", max_tokens: 4_300 }],
-  ["facts", true, { reasoning_effort: "low", max_tokens: 4_300 }],
-] as const)("for %s, a model that can skip thinking (%s) is asked for %o", async (background, can_skip_thinking, more) => {
+  ["form", true, 32_000, { no_thoughts: true }],
+  ["form", false, 32_000, { reasoning_effort: "low", max_tokens: 4_300 }],
+  ["facts", true, 32_000, { reasoning_effort: "low", max_tokens: 4_300 }],
+  // What is asked takes 1,000 of these, as it is counted.
+  ["facts", true, 3_300, { reasoning_effort: "low", max_tokens: 2_300 }],
+  ["facts", true, 1_000, { reasoning_effort: "low", max_tokens: 300 }],
+] as const)("for %s, a model that can skip thinking (%s) and holds %i tokens gets %o", async (background, can_skip_thinking, context, more) => {
   const sent: { params: unknown }[] = [];
   await serveApi(async (request, response) => {
     let body = "";
@@ -799,9 +802,10 @@ test.each([
     sent.push(JSON.parse(body) as { params: unknown });
     response.end();
   });
+  const messages = [{ role: "user" as const, content: "ä".repeat(1_500) }];
   const accepts = { ...offered.accepts, low_saves: true, thinks_first: true, can_skip_thinking };
   const target = { global: { ...offered, accepts } };
-  await collect(stream(target, { ...chat, background }, [readerOf(target)])).catch(() => {});
+  await collect(stream(target, { ...chat, messages, background, context }, [readerOf(target)])).catch(() => {});
   expect(sent[0]?.params).toEqual({ max_tokens: 300, ...more });
 });
 

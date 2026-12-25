@@ -45,6 +45,7 @@ export async function describeMoment(
       ],
       params: { max_tokens: MOST_DESCRIBED },
       background: "facts" as const,
+      context: writer.context_tokens,
     };
     for await (const event of ask(writer.target, chat, moment.roleplay.readers, signal)) {
       if (event.type === "delta") answer += event.text;

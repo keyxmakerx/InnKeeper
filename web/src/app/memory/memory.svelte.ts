@@ -637,7 +637,7 @@ export class StoryMemory {
       ...(system ? [{ role: "system" as const, content: system }] : []),
       { role: "user" as const, content: user },
     ];
-    const chat = { messages, params: { max_tokens }, background: "facts" as const };
+    const chat = { messages, params: { max_tokens }, background: "facts" as const, context: model.context_tokens };
     let text = "";
     const round = (this.round = new AbortController());
     const signal = AbortSignal.any([this.stopping.signal, round.signal, ...(ahead ? [ahead] : [])]);

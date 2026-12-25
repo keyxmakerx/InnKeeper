@@ -467,3 +467,31 @@ test("messages are given up after three answers that make no sense, and later on
   expect(inn.read[5]).toContain("First.");
   expect(ledger.hasGivenUp).toBe(false);
 });
+
+test("whoever edits a message has it read again, also beside those that were given up", async () => {
+  const inn = await playInn(Array.from({ length: 12 }, (_, at) => `Reply ${at}.\n[Next: Sam]`));
+  const { story, playing } = inn;
+  const { ledger } = playing;
+  await say(inn, "First.");
+  await ledger.read(true);
+  const read = story.branch.at(-1)!;
+  inn.changes.push("Hm.", "Hm.", "Hm.", "Hm.");
+  await say(inn, "Second.");
+  for (let at = 0; at < 3; at += 1) await ledger.read(true);
+  expect(ledger.hasGivenUp).toBe(true);
+  inn.changes.length = 0;
+  const before = inn.read.length;
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before);
+
+  // It was read before them, and what was noted in it no longer counts.
+  await story.edit(read.id, "She sweeps the floor.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 1);
+  expect(inn.read.at(-1)).toContain("sweeps the floor");
+  // One of those that were given up.
+  await story.edit(story.branch.at(-1)!.id, "She sits down.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 2);
+  expect(inn.read.at(-1)).toContain("She sits down.");
+});

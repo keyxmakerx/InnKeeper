@@ -8,8 +8,10 @@ export type Chat = Omit<ChatRequest, "model" | "reader"> & {
   /** Work in the background. To remember "facts" the model is asked to think little,
    * where that costs less than leaving it alone. For a "form", such as the Ledger's or a
    * few answers to pick from, it is told not to think at all, if it can do that. One that
-   * thinks all the same gets room for it beside `max_tokens`. */
+   * thinks all the same gets room for it beside `max_tokens`, as far as `context` allows. */
   background?: "facts" | "form" | undefined;
+  /** How many tokens the model reads and writes together, if that is known. */
+  context?: number | null | undefined;
 };
 
 /**
