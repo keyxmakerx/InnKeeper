@@ -72,6 +72,35 @@ test.each([
   expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });
 
+test("thoughts whose first mark is missing go away once the second one comes", async () => {
+  const inn = await playInn([`${"MARKER, says Teodor. ".repeat(80)}\n[Next: Osric]</think>\n"Evening."\n[Next: Sam]`]);
+  await say(inn);
+  expect(inn.asked.some(asksForThoughts)).toBe(false);
+  expect(texts(inn).at(-1)).toBe("\"Evening.\"");
+  expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
+});
+
+test("what was held back when a reply is stopped is not kept, because it may be thoughts", async () => {
+  const inn = await thinking([]);
+  const inside = inn.playing as unknown as { stream: typeof stream };
+  let isWriting = false;
+  inside.stream = async function* (_target, _chat, _readers, signal) {
+    yield { type: "delta", text: "MARKER, but I must not say so." } as ReplyEvent;
+    isWriting = true;
+    await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
+  };
+  inn.playing.draft = "Hello, Marta.";
+  const sent = inn.playing.send(undefined);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(isWriting).toBe(true);
+  expect(inn.playing.writing?.text).toBe("");
+  inn.playing.stop();
+  await vi.advanceTimersByTimeAsync(3000);
+  await sent;
+  expect(texts(inn).at(-1)).toBe("Hello, Marta.");
+  expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
+});
+
 test("a model that thinks by itself gets room for it and no note", async () => {
   const inn = await thinking([]);
   let requests = 0;

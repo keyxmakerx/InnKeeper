@@ -441,12 +441,14 @@ export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(te
  * Takes our own lines out of a story reply: the time and place, and who speaks
  * next. Takes the scene and speaker that the prompt was built from. `push`
  * returns the text to show so far, and `finish` must be called when the reply
- * ends or is stopped.
+ * ends or is stopped. Ask `takesBack` after each `push`: if it is true, all that was
+ * returned before this piece were thoughts, and comes off the screen.
  */
 export function readReply(scene: Roleplay, speaker: Speaker) {
   const reader = run(() => new core.ReplyReader(json(scene), json(speaker)));
   return {
     push: (piece: string) => reader.push(piece),
+    takesBack: () => reader.takesBack(),
     finish: () => answer<ReplyEnd>(() => reader.finish()),
   };
 }

@@ -23,6 +23,10 @@ pub(crate) struct ThoughtReader {
     /// Nothing has come through yet, and what is held may be thoughts without a mark.
     unsure: bool,
     found: bool,
+    /// Something was let through that no mark stood in front of.
+    given: bool,
+    /// What was let through turned out to be thoughts.
+    late: bool,
 }
 
 /// `<think>` or `</think>`: where it starts and ends, and whether it closes.
@@ -39,12 +43,25 @@ impl ThoughtReader {
             inside: false,
             unsure: asked,
             found: false,
+            given: false,
+            late: false,
         }
     }
 
     /// Whether there were any thoughts.
     pub fn found(&self) -> bool {
         self.found
+    }
+
+    /// Whether what is held back may be thoughts whose mark was forgotten.
+    pub fn is_unsure(&self) -> bool {
+        self.unsure && !self.held.trim().is_empty()
+    }
+
+    /// Once: all that was let through before the last piece were thoughts. Some models
+    /// never write the first mark, and some name the second one in their thoughts.
+    pub fn takes_back(&mut self) -> bool {
+        std::mem::take(&mut self.late)
     }
 
     /// Takes the next piece and returns what is no thought.
@@ -54,10 +71,12 @@ impl ThoughtReader {
         while let Some(mark) = first_mark(&self.held) {
             let before = &self.held[..mark.starts];
             if mark.closes {
-                // Without a mark in front, all that came before were thoughts, unless
-                // it is on the screen already.
-                if !self.inside && !self.unsure {
-                    out.push_str(before);
+                // Without a mark in front, all that came before were thoughts, also what
+                // is on the screen already.
+                if !self.inside {
+                    out.clear();
+                    self.late |= self.given;
+                    self.given = false;
                 }
             } else if !self.inside {
                 out.push_str(before);
@@ -78,6 +97,7 @@ impl ThoughtReader {
         } else {
             out.extend(self.held.drain(..keep));
         }
+        self.given |= !out.is_empty();
         out
     }
 

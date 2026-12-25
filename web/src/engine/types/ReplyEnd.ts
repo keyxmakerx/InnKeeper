@@ -28,4 +28,9 @@ enters: string | null, leaves: string | null,
  * The model wrote down thoughts, which are gone. If there is no reply behind them,
  * ask again without [`Roleplay::think`].
  */
-thought: boolean, };
+thought: boolean, 
+/**
+ * `rest` may be thoughts whose mark was forgotten. If the reply was cut off, nobody
+ * may see it.
+ */
+unsure: boolean, };

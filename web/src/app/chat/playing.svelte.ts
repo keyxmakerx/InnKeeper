@@ -1686,7 +1686,12 @@ export class Playing {
       for await (const event of this.stream(writing.model.target, chat, readers, signal)) {
         if (event.type === "delta") {
           listen();
-          show(reader.push(event.text));
+          const words = reader.push(event.text);
+          if (reader.takesBack()) {
+            all = "";
+            writing.text = begun;
+          }
+          show(words);
         } else if (event.type === "reasoning") {
           listen();
           thought = true;
@@ -1701,9 +1706,11 @@ export class Playing {
     } finally {
       clearTimeout(timer);
     }
-    const { rest, stamp, next, enters, leaves, thought: wroteThoughts } = reader.finish();
-    thought ||= wroteThoughts;
-    show(rest);
+    const { rest, stamp, next, enters, leaves, unsure, thought: wroteThoughts } = reader.finish();
+    // Cut off before anything was shown: it may be thoughts without their mark.
+    const mayBeThoughts = unsure && ended !== "complete";
+    thought ||= wroteThoughts || mayBeThoughts;
+    if (!mayBeThoughts) show(rest);
     const text = this.tidy(all, moment, speaker).trim();
     return { text, stamp, next, enters, leaves, ended, problem, aside, thought };
   }

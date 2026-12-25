@@ -456,6 +456,11 @@ impl ReplyReader {
         self.0.push(piece)
     }
 
+    #[wasm_bindgen(js_name = takesBack)]
+    pub fn takes_back(&mut self) -> bool {
+        self.0.takes_back()
+    }
+
     pub fn finish(self) -> Answer {
         write(&self.0.finish())
     }

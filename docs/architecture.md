@@ -1416,10 +1416,12 @@ every story that was shared or received, because it costs whoever plays.
   around them. In eight scenes with a small free model this took a reply from 89 to
   141 tokens on average. The same model left to think its own way wrote 690 to 820,
   mostly about the form of its answer.
-- **Thoughts can hold secrets.** They go to nobody: not on the screen, into what is
-  stored, into another prompt, an error or a log. They are taken out before anything
-  else in the reply is read. If the mark behind them is missing, nothing after the
-  first one is shown, and the model is asked once more without the note.
+- **Thoughts can hold secrets.** Those that a model marks, or that a service sends
+  apart, go to nobody: not on the screen, into what is stored, into another prompt, an
+  error or a log. They are taken out before anything else in the reply is read. If the
+  mark behind them is missing, nothing after the first one is shown, and the model is
+  asked once more without the note. If only the mark behind them comes, all before it is
+  taken back. Thoughts without any mark can't be told from a reply.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.
