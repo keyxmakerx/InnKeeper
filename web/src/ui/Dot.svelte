@@ -1,21 +1,21 @@
 <script lang="ts">
-  /** What it means, for a screen reader. Leave it out if the button says it already. */
-  let { says }: { says?: string } = $props();
+  // Soft, so that it is seen by whoever looks and pulls nobody away. It stands still. The
+  // button or link around it says in words what it means.
 </script>
 
-<!-- Soft, so that it is seen by whoever looks and pulls nobody away. It stands still. -->
 <span class="dot" aria-hidden="true"></span>
-{#if says}<span class="unseen">. {says}</span>{/if}
 
 <style>
   .dot {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    top: var(--dot-top, 8px);
+    right: var(--dot-right, 8px);
     width: 8px;
     height: 8px;
     border-radius: 50%;
     background: var(--brass);
+    /* For where it stands on a picture. */
+    box-shadow: 0 0 0 2px #33101c80;
     opacity: 0.85;
   }
 </style>

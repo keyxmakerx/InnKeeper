@@ -132,7 +132,9 @@
   );
   const { story, ledger, memory, places, reading: shownSoFar } = playing;
   /** What the Scribe would change and asks about first. */
-  const unsure = $derived(openWith(story.own, story.branch, (story.saved?.elsewhere.length ?? 0) > 0));
+  const unsure = $derived(openWith(story, (story.saved?.elsewhere.length ?? 0) > 0));
+  /** Only in a story that is the user's alone. */
+  const noticed = $derived(others ? null : taste.waiting);
   /** Would remember and note things, and has not been allowed to read this story. */
   const scribe = $derived(memory.asking ?? ledger.asking);
   /** Why nothing is remembered or noted at the moment. */
@@ -589,7 +591,7 @@
   <IconButton
     icon="more"
     label="Turns and settings"
-    dot={isNew(taste.waiting, unsure) ? WORTH : undefined}
+    dot={isNew(noticed, unsure) ? WORTH : undefined}
     aria-haspopup="dialog"
     onclick={() => (settings = true)}
   />
@@ -1056,7 +1058,7 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
-      {#if taste.waiting || unsure.length > 0}
+      {#if noticed || unsure.length > 0}
         <div><Button icon="star" href={address.worth(story.id)}>Worth a look</Button></div>
       {/if}
       <div>

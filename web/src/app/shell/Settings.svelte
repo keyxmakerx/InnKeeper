@@ -59,6 +59,9 @@
 
 <div class="settings">
   <h1>Settings</h1>
+  {#if taste.waiting}
+    <div class="first"><Button icon="star" href={address.worth()}>Worth a look</Button></div>
+  {/if}
 
   <div class="panels">
     <Panel title="Account" icon="person">
@@ -89,10 +92,7 @@
     {#if screens.taste}
       <Panel title="Your taste" icon="heart">
         <p>What you enjoy in a story and what you are tired of, whoever you play.</p>
-        <div class="row">
-          <Button icon="heart" href={address.taste}>Your taste</Button>
-          {#if taste.waiting}<Button href={address.worth()}>Worth a look</Button>{/if}
-        </div>
+        <div><Button icon="heart" href={address.taste}>Your taste</Button></div>
       </Panel>
     {/if}
 
@@ -137,6 +137,9 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
     gap: 16px;
+  }
+  .first {
+    margin-top: 14px;
   }
   .row {
     display: flex;

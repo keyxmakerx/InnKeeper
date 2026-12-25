@@ -38,8 +38,8 @@
         {#each items as item (item.id)}
           <li>
             <a href={item.href} aria-current={item.id === current ? "page" : undefined}>
-              <Icon name={item.icon} size={20} /><span>{item.label}</span>
-              {#if item.dot}<Dot says={item.dot} />{/if}
+              <span class="icon"><Icon name={item.icon} size={20} />{#if item.dot}<Dot />{/if}</span>
+              <span>{item.label}{#if item.dot}<span class="unseen">. {item.dot}</span>{/if}</span>
             </a>
           </li>
         {/each}
@@ -119,6 +119,12 @@
   }
   li {
     position: relative;
+  }
+  .icon {
+    position: relative;
+    display: grid;
+    --dot-top: -3px;
+    --dot-right: -7px;
   }
   .side :global(:focus-visible) {
     outline-color: var(--lamplight);

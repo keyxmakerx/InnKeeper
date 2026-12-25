@@ -14,8 +14,10 @@
     models: Models;
     /** Whether there is anything, once that is known. */
     has: boolean | undefined;
+    /** Whether others are in it, once that is known. */
+    isShared: boolean | undefined;
   };
-  let { data, story: id, models, has = $bindable() }: Props = $props();
+  let { data, story: id, models, has = $bindable(), isShared = $bindable() }: Props = $props();
 
   // The page makes a new one for another story.
   // svelte-ignore state_referenced_locally
@@ -27,11 +29,15 @@
   const asked = $derived(
     page.story?.elsewhere.length === 0
       ? waitingIn(page, (one) => page.piece(one)?.name ?? page.kinds.find((kind) => kind.id === one)?.name)
+          // Somebody comes here from the middle of the story.
+          .map((one) => ({ ...one, isSurprise: page.isSurprise(one.id) }))
       : [],
   );
   $effect(() => {
+    if (!opened) return;
+    isShared = page.isShared;
     // Once it has asked, it says itself when nothing is left.
-    if (opened) has ||= asked.length > 0;
+    has ||= asked.length > 0;
   });
   let unanswered = $state(false);
   async function answer(changes: string[], yes: boolean) {

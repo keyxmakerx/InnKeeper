@@ -1,5 +1,5 @@
 import type { OwnPiece } from "../../protocol/OwnPiece";
-import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { Story } from "../chat/story.svelte";
 import type { Noticed } from "../taste/taste.svelte";
 
 const NAME = "innkeeper-worth-a-look";
@@ -37,15 +37,18 @@ export const WORTH = "Something is worth a look";
 /** What the Scribe would change in this story, and waits for a yes. While the group is at
  * several places nobody can say who would learn of it, so nothing is asked. */
 export const openWith = (
-  own: readonly OwnPiece[],
-  branch: readonly Pick<SavedMessage, "id">[],
+  story: Pick<Story, "own" | "branch" | "pieceHere">,
   isApart: boolean,
 ): readonly OwnPiece[] =>
   isApart
     ? []
-    : own.filter(
-        ({ state, now, from }) =>
-          state === "waits" && !("short" in now) && (from === null || branch.some(({ id }) => id === from)),
+    : story.own.filter(
+        ({ state, now, from, piece: of }) =>
+          state === "waits" &&
+          !("short" in now) &&
+          (from === null || story.branch.some(({ id }) => id === from)) &&
+          // Nobody can say yes to what is gone.
+          [of, ..."same_as" in now ? [now.same_as] : []].every((id) => story.pieceHere(id)),
       );
 
 /** Whether anything has come since the page was last opened. */

@@ -1,9 +1,11 @@
 import { expect, test, vi } from "vitest";
 import type { OwnPiece } from "../../protocol/OwnPiece";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
 import { isNew, openWith, seen } from "./seen.svelte";
 
 const own = (part: Partial<OwnPiece>) =>
-  ({ state: "waits", now: { piece: {} }, from: null, written: 1, ...part }) as OwnPiece;
+  ({ state: "waits", piece: "marta", now: { piece: {} }, from: null, written: 1, ...part }) as OwnPiece;
 const waiting = (at: number) => ({ code: "clues", home: true, at });
 
 test("only what waits on this branch counts, and nothing while the group is apart", () => {
@@ -11,10 +13,22 @@ test("only what waits on this branch counts, and nothing while the group is apar
     own({ from: "here" }),
     own({ from: "elsewhere" }),
     own({ state: "holds" }),
+    own({ piece: "gone" }),
+    own({ now: { same_as: "gone" } }),
     own({ now: { short: {} } as OwnPiece["now"] }),
   ];
-  expect(openWith(all, [{ id: "here" }], false)).toEqual([all[0]]);
-  expect(openWith(all, [{ id: "here" }], true)).toEqual([]);
+  const branch = [{ id: "here" }] as SavedMessage[];
+  const story = {
+    own: all,
+    branch,
+    pieces: ["marta"],
+    // As in a real story, it needs the story.
+    pieceHere(id: string) {
+      return this.pieces.includes(id) ? ({ id } as Piece) : undefined;
+    },
+  };
+  expect(openWith(story, false)).toEqual([all[0]]);
+  expect(openWith(story, true)).toEqual([]);
 });
 
 test("the dot is for what came since the page was open, and the device keeps only that time", () => {

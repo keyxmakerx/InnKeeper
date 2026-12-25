@@ -31,9 +31,9 @@
       {#if getters.length}
         With a yes, {getters.join(" and ")} can get this line.
       {:else}
-        So far no AI may have it. You choose who may under “Your taste”.
+        No AI gets this yet. You choose which ones may under “Your taste”.
       {/if}
-      {#if taste.waiting.home}It was noticed by an AI on this computer, so it stays with those.{/if}
+      {#if taste.waiting.home}Only AIs on your own computer can, because one of those noticed it.{/if}
     </p>
     <div class="do">
       <Button look="main" onclick={() => taste.answer(true)}>That’s me</Button>

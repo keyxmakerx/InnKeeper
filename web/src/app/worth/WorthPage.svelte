@@ -24,7 +24,15 @@
   seen.now();
 
   let asks = $state<boolean>();
-  const isEmpty = $derived(taste.ready && !taste.waiting && (story === undefined || asks === false));
+  /** Known once the story is open. */
+  let isShared = $state<boolean>();
+  // With others in the story, the page is about that story alone.
+  const isTaste = $derived(story === undefined || isShared === false);
+  const isEmpty = $derived(
+    story === undefined
+      ? taste.ready && !taste.waiting
+      : asks === false && taste.ready && !(isTaste && taste.waiting),
+  );
 </script>
 
 <div class="page">
@@ -33,12 +41,12 @@
   </a>
   <header>
     <h1>Worth a look</h1>
-    <p class="lead">Small things that wait for a yes or no from you. The story goes on without an answer.</p>
+    <p class="lead">Small things that wait for a yes or no from you.</p>
   </header>
   {#if isEmpty}<p role="status">Nothing waits for you here.</p>{/if}
-  <IsThisYou {taste} {models} />
-  {#if story}<ScribeAsks {data} {story} {models} bind:has={asks} />{/if}
-  <p><a href={address.taste}>Your taste</a></p>
+  {#if isTaste}<IsThisYou {taste} {models} />{/if}
+  {#if story}<ScribeAsks {data} {story} {models} bind:has={asks} bind:isShared />{/if}
+  {#if isTaste}<p><a href={address.taste}>Your taste</a></p>{/if}
 </div>
 
 <style>
