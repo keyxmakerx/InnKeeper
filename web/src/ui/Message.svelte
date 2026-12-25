@@ -90,6 +90,7 @@
     you: !who,
     [voiceClass(who?.accent ?? "gray")]: who && !who.narrator,
   }}
+  style:--said={who && !who.accent ? "var(--acc)" : undefined}
   aria-labelledby="{id}-name"
   aria-busy={writing}
   onclick={tapped}
