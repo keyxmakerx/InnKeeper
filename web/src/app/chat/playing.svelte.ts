@@ -261,7 +261,8 @@ class Stretch {
   failed: readonly Task[] = [];
   /** What wrote the last reply. */
   wrote: Choice | undefined;
-  /** While a hint waits: whether the scene director finds that this is its moment. */
+  /** What the scene director was asked about the user's message, if something waits for
+   * it: who answers, or whether this is the moment for a hint. */
   moment: Look | undefined;
 
   constructor(
@@ -740,7 +741,8 @@ export class Playing {
     if (!sent) return;
     const isDue = this.isHintDue() || this.isTasteDue();
     const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
-    this.answer(null, isDue ? look : undefined);
+    // Whoever was picked answers, and then only a hint waits for it.
+    this.answer(null, isDue || !this.here.chosen ? look : undefined);
   }
 
   /** Whether it is in the story now. */
@@ -805,7 +807,7 @@ export class Playing {
   }
 
   /** Has the last message of a group answered. `look` is what the scene director was
-   * just asked about a hint that waits. */
+   * just asked about it. */
   answer(group: string | null = null, look?: Look): void {
     const last = group === null ? this.last : this.lastIn(group);
     const aside = last?.out_of_character
@@ -1143,7 +1145,11 @@ export class Playing {
     // Only the first answer to the user's own message comes at once.
     const pauses = ids.length > 0 || talk !== null;
     let spent = 0;
-    if (stretch.moment) await this.isAnswered(stretch, stretch.moment);
+    if (stretch.moment && ids.length === 0) {
+      await this.isAnswered(stretch, stretch.moment);
+      // Without an answer the rules decide.
+      stretch.said = stretch.moment.found?.said ?? null;
+    }
     if (stretch.isNew) {
       const look = this.look(stretch, seed);
       if (look && !group.chosen) spent = await this.beDirected(stretch, look, seed);
@@ -1396,7 +1402,10 @@ export class Playing {
       const lines = taste.for(moment.roleplay.playing, model);
       if (lines.length === 0) return null;
       const due = tasteDue(storyOf(moment, seed), lines, speaker);
-      return due && stretch?.moment?.isMoment === false ? { ...due, cue: null } : due;
+      const look = stretch?.moment;
+      // Where the scene director picked the narrator, it was not asked if the scene is calm.
+      const isCalm = look?.isMoment ?? look?.found?.said !== "narrator";
+      return due && !isCalm ? { ...due, cue: null } : due;
     } catch {
       // Nobody's reply may be lost over this.
       return null;
@@ -1471,11 +1480,14 @@ export class Playing {
     }
   }
 
-  /** Gives the scene director as long as a pause, but never long. Typing on does not
-   * hold it up, because the answer to the user's message is not held either. */
+  /** Gives the scene director as long as a pause, but never long, and no time at all if
+   * it was too slow the last time. Typing on does not hold it up, because the answer to
+   * the user's message is not held either. */
   private async isAnswered(stretch: Stretch, look: Look): Promise<void> {
     const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
-    const until = Date.now() + Math.min(pause, CALM_MS);
+    const most = Math.min(pause, CALM_MS);
+    if (this.director.took > most) return;
+    const until = Date.now() + most;
     const decided = this.choices(stretch.group);
     while (look.found === undefined && Date.now() < until && this.choices(stretch.group) === decided) {
       stretch.signal.throwIfAborted();

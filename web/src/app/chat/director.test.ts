@@ -55,6 +55,100 @@ test("it picks who speaks next, and nobody else is asked", async () => {
   expect(inn.asked.length).toBeGreaterThanOrEqual(4);
 });
 
+/** The inn, where two talk already. With one alone the rules know who answers. */
+async function openTalking(pause = 3) {
+  const inn = await open(pause);
+  const { story, who } = inn;
+  for (const from of [who.Marta, who.Pim]) {
+    const said = story.message({ from, name: "", text: "It is late." }, story.branch.at(-1)!.id);
+    await story.save([said], (now) => ({ ...now, newest: said.id }));
+  }
+  return inn;
+}
+
+/** Sends something that anybody there could answer, and gives who does. */
+async function whoAnswers(inn: Inn, text = "What a night.", ms = 3500) {
+  inn.playing.draft = text;
+  const sent = inn.playing.send(undefined);
+  await later(ms);
+  await sent;
+  const first = inn.story.branch.slice(inn.story.branch.findIndex((one) => one.text === text) + 1)[0];
+  const from = first?.from ?? inn.playing.writing?.from;
+  await stop(inn);
+  return from;
+}
+
+test("it says who answers the user, where only chance would", async () => {
+  for (const name of ["Marta", "Pim"] as const) {
+    const inn = await openTalking();
+    await inn.direct({ marks: false });
+    inn.directions.push({ [NEXT]: name });
+    expect(await whoAnswers(inn)).toEqual(inn.who[name]);
+    expect(inn.directing[0]!.asks[0]).toContain(NEXT);
+    // Once for the message, and not again for who answers it.
+    expect(inn.directing.filter(({ asks }) => asks.some((ask) => ask.includes("Sam speaking")))).toHaveLength(1);
+  }
+});
+
+test("a model that only picks is asked what to remember once it has said who answers", async () => {
+  const inn = await openTalking();
+  await inn.direct({ marks: true });
+  inn.directions.push({ [NEXT]: "Pim", [PROMISE]: true }, { [NEXT]: "Marta", [PROMISE]: true });
+  expect(await whoAnswers(inn, "I promise to come back in spring.")).toEqual(inn.who.Pim);
+  const asked = inn.directing.map(({ asks }) => [NEXT, PROMISE].map((one) => asks.some((ask) => ask.startsWith(one))));
+  expect(asked.slice(0, 2)).toEqual([[true, false], [false, true]]);
+  expect(inn.story.branch.find(({ text }) => text.startsWith("I promise"))?.mark).toBe("promise");
+});
+
+test("a model that writes is asked both at once, because each request may cost money", async () => {
+  const inn = await openTalking();
+  await directByWriter(inn);
+  await whoAnswers(inn);
+  expect(inn.forms[0]).toContain(NEXT);
+  expect(inn.forms[0]).toContain(PROMISE);
+});
+
+test("it is not asked who answers when the user names somebody", async () => {
+  const inn = await openTalking();
+  await inn.direct({ marks: false });
+  inn.directions.push({ [NEXT]: "Marta" });
+  expect(await whoAnswers(inn, "Pim, what a night.", 900)).toEqual(inn.who.Pim);
+  expect(inn.directing.some(({ asks }) => asks.some((ask) => ask.includes("Sam speaking")))).toBe(false);
+});
+
+test("the answer to the user waits three seconds for it at most", async () => {
+  const inn = await openTalking(10);
+  await inn.direct({ marks: false });
+  inn.directions.push("never");
+  inn.playing.draft = "What a night.";
+  const sent = inn.playing.send(undefined);
+  await later(2500);
+  expect(inn.asked).toHaveLength(0);
+  await later(1000);
+  expect(inn.asked).toHaveLength(1);
+  await stop(inn);
+  await sent;
+});
+
+test("the user does not wait for it again and again if it is too slow", async () => {
+  const inn = await openTalking();
+  await inn.direct({ marks: false });
+  inn.directions.push("never", "never");
+  await whoAnswers(inn);
+  for (const isWaitedFor of [false, true]) {
+    const before = inn.asked.length;
+    inn.directions.length = 0;
+    // The first of them is quick again, and only the next one is given time.
+    inn.directions.push(...(isWaitedFor ? ["never" as const] : []));
+    inn.playing.draft = "What a night.";
+    const sent = inn.playing.send(undefined);
+    await later(1000);
+    expect(inn.asked.length > before).toBe(!isWaitedFor);
+    await stop(inn);
+    await sent;
+  }
+});
+
 test("an answer that takes longer than the pause is not waited for", async () => {
   const inn = await open(2);
   await inn.direct();
@@ -140,14 +234,14 @@ test("it marks a message worth remembering, and no mark of the user's is changed
   const inn = await open();
   await inn.direct({ marks: true });
   inn.directions.push({ [PROMISE]: true });
-  inn.playing.draft = "I promise to come back in spring.";
+  inn.playing.draft = "Pim, I promise to come back in spring.";
   await inn.playing.send(undefined);
   await later(1000);
-  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("Pim, I promise"))!;
   expect(mine.mark).toBe("promise");
   // The reply did not wait.
   expect(inn.asked).toHaveLength(1);
-  expect(inn.directing[0]?.asks.every((ask) => ask !== NEXT)).toBe(true);
+  expect(inn.directing[0]?.asks.some((ask) => ask.startsWith(NEXT))).toBe(false);
   await stop(inn);
 });
 
@@ -162,10 +256,10 @@ test("a message that was changed meanwhile gets no mark", async () => {
     return decide(...from);
   };
   inn.directions.push({ [PROMISE]: true });
-  inn.playing.draft = "I promise to come back in spring.";
+  inn.playing.draft = "Pim, I promise to come back in spring.";
   await inn.playing.send(undefined);
   await later(100);
-  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("Pim, I promise"))!;
   await inn.story.edit(mine.id, "I might come back.");
   answer();
   await later(1000);

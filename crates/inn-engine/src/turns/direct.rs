@@ -175,8 +175,9 @@ enum Who<'a> {
 }
 
 /// What to ask once a message is there: who is next, whether that needs a nudge,
-/// and whether the message is worth remembering. After a message of the user's it
-/// is only the last. None if there is nothing to ask.
+/// and whether the message is worth remembering. After a message of the user's it is
+/// only the last, and who answers if nothing but chance would say so. None if there is
+/// nothing to ask.
 ///
 /// `said` is what the last reply's own line said. If the model does not answer in
 /// time, that line decides, as [`super::ask_who_is_next`] describes. If it does,
@@ -201,7 +202,7 @@ pub fn ask_the_director(
     if let Some(who) = WhoIsNext::new(&choice, turns, said, &people) {
         who.ask(last, &people, &mut add);
         let near_the_end = who.left.is_some_and(Left::is_near_the_end);
-        if director.nudges && stretch.nudged.is_none() && !near_the_end {
+        if director.nudges && !who.is_first && stretch.nudged.is_none() && !near_the_end {
             let needs = NEEDS.iter().filter(|(_, _, nudge)| {
                 *nudge != Some(Nudge::LetItEnd) || (stretch.talk.is_some() && who.may_end)
             });
@@ -305,6 +306,8 @@ pub fn read_the_director(question: &DirectorQuestion, answers: &[Option<Vec<f32>
 }
 
 struct WhoIsNext {
+    /// Whether it is about the answer to the user's message.
+    is_first: bool,
     /// Whether it may say that the user is next or that the scene is over.
     may_end: bool,
     /// What stands for "it waits for the user" and for "it is over".
@@ -322,16 +325,18 @@ impl WhoIsNext {
         people: &[Person<'_>],
     ) -> Option<Self> {
         let (scene, stretch) = (choice.scene, choice.stretch);
-        let decided = stretch.replies == 0
+        let is_first = stretch.replies == 0;
+        let decided = (is_first && !choice.is_open())
             || scene.chosen.is_some()
             || turns.order == TurnOrder::Manual
             || !choice.listens();
         if decided {
             return None;
         }
-        let may_end = stretch.talk.is_none()
-            || stretch.replies >= REST_COUNTS_FROM
-            || !scene.others_to_talk_to();
+        let may_end = !is_first
+            && (stretch.talk.is_none()
+                || stretch.replies >= REST_COUNTS_FROM
+                || !scene.others_to_talk_to());
         let speakers: Vec<&str> = people
             .iter()
             .filter(|person| person.can_speak(scene))
@@ -354,6 +359,7 @@ impl WhoIsNext {
         };
         let sign = |over, sure, one| if line == Some(over) { sure } else { one };
         Some(Self {
+            is_first,
             may_end,
             waits: sign(Over::User, WAITS, "user"),
             rests: sign(Over::Rest, RESTS, "nobody"),
@@ -367,11 +373,13 @@ impl WhoIsNext {
             (Who::Member(member), _) if member.stands_by() && !self.may_end => None,
             (_, said) => said.clone(),
         };
-        // Whoever has just spoken is offered only if they may go on.
+        // Whoever has just spoken is offered only if they may go on. The user's own
+        // message is for somebody else.
         let speaker = name_of(last, people);
+        let may_go_on = |person: &Person<'_>| person.said.is_some() && !self.is_first;
         let people: Vec<&Person<'_>> = people
             .iter()
-            .filter(|person| person.name != speaker || person.said.is_some())
+            .filter(|person| person.name != speaker || may_go_on(person))
             .collect();
         let everyone: Vec<Option<String>> = people.iter().map(|person| said(person)).collect();
         let and_nobody = || {
@@ -441,7 +449,10 @@ impl Person<'_> {
 /// those who matter to this moment.
 fn people<'a>(choice: &Choice<'a>, last: &Line) -> Vec<Person<'a>> {
     let scene = choice.scene;
-    let may_speak: Vec<Uuid> = choice.may_speak().iter().map(|member| member.id).collect();
+    let mut may_speak: Vec<Uuid> = choice.may_speak().iter().map(|member| member.id).collect();
+    if choice.stretch.replies == 0 {
+        may_speak.retain(|id| choice.can_answer(Speaker::Character(*id)));
+    }
     let named = named_in(&last.text, &scene.cast);
     let quiet: Vec<Uuid> = scene.left_out().iter().map(|member| member.id).collect();
     let mut members: Vec<&Member> = scene
@@ -609,8 +620,8 @@ mod tests {
     use inn_protocol::{NarratorStyle, NarratorTurn};
 
     use super::*;
-    use crate::StopReason;
     use crate::testing::{line, member, scene};
+    use crate::{Present, StopReason};
 
     fn from(n: u128) -> Speaker {
         Speaker::Character(Uuid::from_u128(n))
@@ -684,6 +695,62 @@ mod tests {
         let over = read(&[("Who should", "Mara"), ("Has the scene", "0.6")]);
         assert_eq!(over.said.as_deref(), Some("nobody"));
         assert_eq!(over.mark, Some(MemoryMark::Rest));
+    }
+
+    #[test]
+    fn asks_who_answers_the_user_where_only_chance_would_say() {
+        let mut scene = three();
+        scene.branch.push(line(Speaker::User, "How cold is it?"));
+        let question = ask(&scene, Stretch::default(), None).unwrap();
+        let who = |question: &DirectorQuestion| {
+            let means = question.means.iter();
+            means.filter(|one| matches!(one, Means::Next(_))).count()
+        };
+        assert_eq!(who(&question), 3);
+        // It can neither end the turn nor steer the answer, and the user has just spoken.
+        let others = |one: &Means| matches!(one, Means::Ended(_) | Means::Nudge(_));
+        assert!(!question.means.iter().any(others));
+        let mut options = question.questions.iter().flat_map(|asked| &asked.options);
+        assert!(options.all(|option| option.name.expose() != "Sam"));
+        let wren = answers(&question, &[("Who should", "Wren"), ("At the", "Wren")]);
+        let said = read_the_director(&question, &wren).said;
+        assert_eq!(
+            next_turn(
+                &scene,
+                Turns::default(),
+                Stretch::default(),
+                said.as_deref()
+            ),
+            NextTurn::Speak {
+                speaker: from(3),
+                more: true,
+                left: None,
+            }
+        );
+
+        // Whoever has not heard it is there, but does not answer.
+        scene.cast.push(member(4, "Osric"));
+        scene.branch[3].present = Present::Known((1..4).map(Uuid::from_u128).collect());
+        let question = ask(&scene, Stretch::default(), None).unwrap();
+        let osric = answers(&question, &[("Who should", "Osric"), ("At the", "Osric")]);
+        let said = read_the_director(&question, &osric).said;
+        assert_ne!(said, Some(Uuid::from_u128(4).to_string()));
+
+        let marks_only = |scene: &Roleplay, turns: Turns| {
+            let director = SceneDirector::default();
+            let question = ask_the_director(scene, turns, Stretch::default(), None, &director);
+            assert_eq!(question.as_ref().map_or(0, who), 0);
+        };
+        let list = Turns {
+            order: TurnOrder::List,
+            ..Turns::default()
+        };
+        marks_only(&scene, list);
+        scene.branch[3].text = "Mara, how cold is it?".into();
+        marks_only(&scene, Turns::default());
+        scene.branch[3].text = "How cold is it?".into();
+        scene.branch[3].present = Present::Known(vec![Uuid::from_u128(2)]);
+        marks_only(&scene, Turns::default());
     }
 
     #[test]

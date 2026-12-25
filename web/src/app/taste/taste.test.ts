@@ -323,3 +323,29 @@ test("the scene director is asked if it is calm only when the narrator is next",
   await run("when_needed");
   expect(await run("first_each_round")).toBeGreaterThan(0);
 });
+
+test("a narrator whom the scene director picks makes room for nothing, for nobody asked if it is calm", async () => {
+  const inn = await atInn();
+  const { story, who, taste } = inn;
+  taste.allow(inn.model.ref.service, true);
+  await story.save([], (now) => ({
+    ...now,
+    talk: { ...now.talk, pause: 3 },
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_needed" } } },
+    cast: now.cast.map((member) => ({ ...member, place: "stage" as const })),
+  }));
+  await inn.direct({ marks: false });
+  let narrated = 0;
+  for (let at = 0; at < 16; at++) {
+    for (const from of [who.Marta, who.Pim]) {
+      const said = story.message({ from, name: "", text: `It is late, ${at}.` }, story.branch.at(-1)!.id);
+      await story.save([said], (now) => ({ ...now, newest: said.id }));
+    }
+    inn.directions.push({ "Who should speak": "Narrator" });
+    await say(inn, `What a night, ${at}.`);
+    inn.directions.length = 0;
+    if (story.branch.at(-1)!.from === "narrator") narrated++;
+  }
+  expect(narrated).toBeGreaterThan(10);
+  expect(inn.asked.join()).not.toContain(CUE);
+});

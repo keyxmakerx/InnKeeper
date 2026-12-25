@@ -871,7 +871,7 @@ they pick its model: their own, a local one, or one the admin offers. The usual 
 from "Which AI does what", their own choice or the one the admin begins with, is
 copied into each story that begins, so the story says whether one reads along. It
 still has to be allowed there. Older stories stay as they are. After each reply it decides who speaks next or whether to
-stop.
+stop. It also says who answers the user's own message, if only chance would.
 
 - **It only chooses.** It gets a numbered list, the characters on stage who can
   speak, "the user" and "nobody", and answers with one number. It never writes a
@@ -901,6 +901,18 @@ stop.
   mark, where only a chance of 0.7 or more counts. They need no labels for who
   "he" or "she" is. It seldom sees that the narrator should speak, so "when
   needed" keeps its own rule.
+- **After the user's message** the rules go first: whoever is picked, named or meant
+  by what they do or wear, whoever has just spoken to the user, the only one who talks
+  with them, and the narrator where one is called for. Only in the natural order, with
+  nobody else playing along and two or more who heard the message, is it asked who
+  answers. In a trial it was right far more often than chance, and no better than the
+  rules where the user talks with one person while others stand by.
+- That goes into the same request as everything else about the message. Only a model
+  that can do nothing but choose is asked in a second one what to remember, because
+  that costs nothing and the user waits. It may pick the narrator, never the user or
+  nobody. The answer waits for it as long as a pause, and for three seconds at most. If
+  it is later than that the rules decide, and it is not waited for again until it has
+  been quick once.
 - **It works during the pause**, so a slow computer is hardly noticed. If it has
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.

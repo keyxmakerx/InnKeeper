@@ -12,7 +12,9 @@ import {
 } from "../../engine";
 import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { Direction } from "../../engine/types/Direction";
+import type { DirectorQuestion } from "../../engine/types/DirectorQuestion";
 import type { LoreQuestion } from "../../engine/types/LoreQuestion";
+import type { Means } from "../../engine/types/Means";
 import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
 import type { HintNote } from "../../protocol/HintNote";
@@ -72,6 +74,15 @@ export interface Look {
 /** The same for the same pieces, in any order. */
 const listOf = ({ pieces }: LoreQuestion) => [...pieces].sort().join();
 
+/** Whether a question is about what to remember. */
+const isMark = (means: Means) => "mark" in means;
+
+/** Some of its questions, with what their answers mean. */
+function only(question: DirectorQuestion, isMeant: (means: Means) => boolean): DirectorQuestion {
+  const { state, questions, means } = question;
+  return { state, questions: questions.filter((_, at) => isMeant(means[at]!)), means: means.filter(isMeant) };
+}
+
 /**
  * The small AI that may watch over the open story. It picks who speaks next,
  * nudges a reply and marks what is worth remembering. All of it is help: without
@@ -82,6 +93,8 @@ export class StoryDirector {
   problem = $state<string>();
   /** The same, if only the user can do something about it. */
   private stuck = $state.raw<Stuck>();
+  /** How many milliseconds its last answer took, or how long it was waited for in vain. */
+  took = 0;
   private closed = false;
   private looking: AbortController | undefined;
   /** Ends when it has answered what it was asked last. */
@@ -152,9 +165,9 @@ export class StoryDirector {
     if (this.closed || !model || this.asking || message.out_of_character) return undefined;
     const scene = sceneOf(moment, "narrator", seed);
     const question = askTheDirector(scene, turns, stretch, said, roleplay.director);
-    const its = question?.questions ?? [];
     // Room for the one about lore is kept.
-    const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
+    const room = MOST_ASKED - (question?.questions.length ?? 0) - 1;
+    const watched = watchFor(storyOf(moment, 0), room);
     const isTooSoon = isDue && moment.branch.slice(-UNTIL_CALM).some(({ id }) => id === this.notCalm);
     // A watched event goes first. Neither may tell of the other.
     const mayAsk = !watched && !this.options.isShared();
@@ -164,6 +177,7 @@ export class StoryDirector {
     if (state === undefined) return isTooSoon ? { found: null, isMoment } : undefined;
 
     this.looking?.abort();
+    const began = Date.now();
     // Who speaks next matters more.
     this.choosing?.abort();
     const looking = (this.looking = new AbortController());
@@ -172,13 +186,21 @@ export class StoryDirector {
     // What an event waits for can be a secret, and the choice of lore could tell of it.
     const lore = watched || hints ? null : this.alsoLore(moment);
     const watching = watched?.questions ?? hints?.questions ?? [];
+    const isAsked = question?.means.some((one) => !isMark(one)) ?? false;
+    const isWaitedFor = isAsked || (isDue && hints !== null);
+    // A model that only picks takes longer with each question and costs nothing. So the
+    // user, who waits for the first answer, does not wait for what to remember too.
+    const isApart = question !== null && isWaitedFor && stretch.replies === 0 && !this.writes;
+    const now = isApart ? only(question, (one) => !isMark(one)) : question;
+    const marks = isApart ? only(question, isMark) : null;
+    const its = now?.questions ?? [];
     const questions = [...its, ...watching, ...(lore ? [lore.question] : [])];
-    this.busy = this.ask(model, state, questions, signal)
+    const first = this.ask(model, state, questions, signal)
       .then((answers) => {
         if (looking.signal.aborted) return;
         // Not asked again for the same list if it said nothing.
         if (lore) this.chose(lore, lore.joins ?? [], answers?.at(-1) ?? null);
-        const direction = question && answers ? readTheDirector(question, answers.slice(0, its.length)) : null;
+        const direction = now && answers ? readTheDirector(now, answers.slice(0, its.length)) : null;
         // Before `found`, which is what is waited for.
         const seen = answers?.slice(its.length, its.length + watching.length);
         const reached = watched && seen ? readTheWatched(watched, seen) : [];
@@ -190,9 +212,18 @@ export class StoryDirector {
         if (about?.notes.length) this.options.hinted?.(message, about.notes);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
-      .finally(() => (look.found ??= null));
-    const isWaitedFor = isDue && (isTooSoon || hints !== null);
-    return isWaitedFor || question?.means.some((one) => !("mark" in one)) ? look : undefined;
+      .finally(() => {
+        this.took = Date.now() - began;
+        look.found ??= null;
+      });
+    this.busy = first.then(async () => {
+      if (!marks?.questions.length || !look.found) return;
+      const answers = await this.ask(model, state, marks.questions, signal);
+      if (!answers || looking.signal.aborted) return;
+      const { mark } = readTheDirector(marks, answers);
+      if (mark) await this.mark(message, mark);
+    });
+    return isWaitedFor || isTooSoon ? look : undefined;
   }
 
   /**

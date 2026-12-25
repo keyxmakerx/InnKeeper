@@ -343,6 +343,14 @@ fn decide(
             None => {}
         }
     }
+    // Whoever the scene director picks to answer the user, unless they had no words.
+    if without.is_none()
+        && choice.is_open()
+        && let Some(Said::Next(speaker)) = said.and_then(|name| choice.understand(name))
+        && choice.can_answer(speaker)
+    {
+        called = Some(speaker);
+    }
     let can = |speaker: &Speaker| Some(*speaker) != without;
     let next = choice
         .narrators_place(most)
@@ -615,6 +623,50 @@ impl<'a> Choice<'a> {
         let others = self.others();
         let alone = others.is_empty() && (self.stretch.replies == 0 || self.stretch.talk.is_some());
         if alone { self.ready.clone() } else { others }
+    }
+
+    /// Whether only chance would say who answers the user's message: nobody is named or
+    /// meant, nobody spoke to them in the narrator's words, nothing calls for the narrator,
+    /// and several have heard it, of whom not just one talks with them. Then the scene
+    /// director may say who it is. Not with others who play, because their people cannot be
+    /// picked, and the message may be for them.
+    fn is_open(&self) -> bool {
+        let mut story = self.scene.story().rev().map(|(_, line)| line.from);
+        if story.next() != Some(Speaker::User)
+            || self.stretch.replies > 0
+            || self.stretch.talk.is_some()
+            || self.turns.order != TurnOrder::Natural
+            || self.scene.chosen.is_some()
+            || self.scene.one_voice()
+            || self.scene.named_players().next().is_some()
+        {
+            return false;
+        }
+        let may_speak = self.may_speak();
+        let (heard, talk) = (self.heard(&may_speak), self.talk());
+        let talks = heard.iter().filter(|member| talk.contains(&member.id));
+        heard.len() > 1
+            && talks.count() != 1
+            && self.narrators_place(self.turns.most.max(1)).is_none()
+            && self.narrator_needed().is_none()
+            && self.called_for(&may_speak).is_none()
+            && self.meant(&may_speak).is_none()
+            && self.spoke_to_the_user(&may_speak).is_none()
+    }
+
+    /// Whether they know the newest message.
+    fn can_answer(&self, speaker: Speaker) -> bool {
+        let heard = self.heard(&self.ready);
+        speaker == Speaker::Narrator || heard.into_iter().any(|member| from(member) == speaker)
+    }
+
+    /// Whoever joins with the newest message has not heard it, and could not answer it.
+    fn heard(&self, members: &[&'a Member]) -> Vec<&'a Member> {
+        let mut heard = members.to_vec();
+        if let Some((_, last)) = self.scene.story().next_back() {
+            heard.retain(|member| last.known_to(member.id));
+        }
+        heard
     }
 
     /// Whether a model may name the narrator as the next one.
@@ -892,11 +944,7 @@ impl<'a> Choice<'a> {
         if self.stretch.talk.is_some() {
             return self.by_talkativeness(members, random);
         }
-        // Whoever joins with this message has not heard it, and could not answer it.
-        let mut heard = members.to_vec();
-        if let Some((_, last)) = self.scene.story().next_back() {
-            heard.retain(|member| last.known_to(member.id));
-        }
+        let heard = self.heard(members);
         let members = if heard.is_empty() { members } else { &heard };
         let talk = self.talk();
         // Where nobody has talked yet, anybody may begin.
@@ -1354,8 +1402,8 @@ mod tests {
     use inn_protocol::NarratorStyle;
 
     use super::*;
-    use crate::Presence;
     use crate::testing::{line, member, scene};
+    use crate::{Presence, Present};
 
     fn turns(order: TurnOrder, most: u32) -> Turns {
         Turns {
@@ -1583,6 +1631,106 @@ mod tests {
         }
         scene.cast[2].card.name = "Teodor".into();
         assert_eq!(after(&scene, "Hm.", Some(" osric ")), speaks(3));
+    }
+
+    /// Three heard the user, two of them talk, and nothing says who answers.
+    fn anybody() -> Roleplay {
+        let mut scene = beside(&["Ilse", "Teodor", "Osric"], NarratorTurn::WhenNeeded);
+        scene.branch = vec![
+            line(Speaker::Character(id(2)), "What a night."),
+            line(Speaker::Character(id(1)), "Shut the door."),
+            line(Speaker::User, "Would anybody sail out in this?"),
+        ];
+        scene
+    }
+
+    fn first(scene: &Roleplay, turns: Turns, said: Option<&str>) -> Speaker {
+        match next_turn(scene, turns, Stretch::default(), said) {
+            NextTurn::Speak { speaker, .. } => speaker,
+            NextTurn::Stop(reason) => panic!("{reason:?}"),
+        }
+    }
+
+    #[test]
+    fn a_director_says_who_answers_the_user_where_only_chance_would() {
+        let scene = anybody();
+        let natural = turns(TurnOrder::Natural, 3);
+        for n in 1..=3 {
+            let said = id(n).to_string();
+            let speaker = first(&scene, natural, Some(&said));
+            assert_eq!(speaker, Speaker::Character(id(n)));
+        }
+        let narrator = first(&scene, natural, Some("narrator"));
+        assert_eq!(narrator, Speaker::Narrator);
+        // Nobody else may be waited for, and the user is not left without an answer.
+        for said in ["user", "nobody", "Mara", ""] {
+            let speaker = first(&scene, natural, Some(said));
+            assert_eq!(speaker, first(&scene, natural, None), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_director_does_not_change_who_answers_where_the_rules_know() {
+        let osric = id(3).to_string();
+        let natural = turns(TurnOrder::Natural, 3);
+        let mut named = anybody();
+        named.branch[2].text = "Teodor, would you sail out in this?".into();
+        let mut meant = anybody();
+        meant.cast[1].brief = Some("A captain with an eyepatch.".into());
+        meant.branch[2].text = "Captain, will this pass before morning?".into();
+        let mut told = anybody();
+        told.branch[1] = line(Speaker::Narrator, "Ilse looks up. \"Shut the door.\"");
+        // The others are only there.
+        let mut with_one = anybody();
+        with_one.branch[0].from = Speaker::Character(id(1));
+        let mut chosen = anybody();
+        chosen.chosen = Some(Speaker::Character(id(2)));
+        let mut played = anybody();
+        played.cast[0].player = true;
+        for scene in [&named, &meant, &told, &with_one, &chosen, &played] {
+            let speaker = first(scene, natural, Some(&osric));
+            assert_eq!(speaker, first(scene, natural, None));
+        }
+        for order in [TurnOrder::List, TurnOrder::Pooled] {
+            let speaker = first(&anybody(), turns(order, 3), Some(&osric));
+            assert_eq!(speaker, first(&anybody(), turns(order, 3), None));
+        }
+    }
+
+    #[test]
+    fn a_director_cannot_have_somebody_answer_who_did_not_hear_it() {
+        let natural = turns(TurnOrder::Natural, 3);
+        let osric = id(3).to_string();
+        let without_osric = |change: &dyn Fn(&mut Roleplay)| {
+            let mut scene = anybody();
+            change(&mut scene);
+            for seed in 0..20 {
+                scene.turn_seed = seed;
+                let speaker = first(&scene, natural, Some(&osric));
+                assert_ne!(speaker, Speaker::Character(id(3)));
+            }
+        };
+        without_osric(&|scene| scene.cast[2].place = Presence::Away);
+        without_osric(&|scene| scene.cast[2].muted = true);
+        without_osric(&|scene| scene.branch[2].present = Present::Known(vec![id(1), id(2)]));
+    }
+
+    #[test]
+    fn whoever_a_director_picks_and_has_no_words_twice_leaves_it_to_another() {
+        let scene = anybody();
+        let natural = turns(TurnOrder::Natural, 3);
+        let osric = Speaker::Character(id(3));
+        let said = id(3).to_string();
+        let next = |failed: &[Speaker]| {
+            let stretch = Stretch::default();
+            match after_empty(&scene, natural, stretch, Some(&said), failed) {
+                NextTurn::Speak { speaker, .. } => speaker,
+                NextTurn::Stop(reason) => panic!("{reason:?}"),
+            }
+        };
+        assert_eq!(next(&[]), osric);
+        assert_eq!(next(&[osric]), osric);
+        assert_ne!(next(&[osric, osric]), osric);
     }
 
     #[test]
