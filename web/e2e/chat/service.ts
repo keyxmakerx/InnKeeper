@@ -47,9 +47,9 @@ export const call =
 /** Says it after so many milliseconds. */
 export const later =
   (ms: number, answer: Answer): Answer =>
-  (response) => {
+  (response, asked) => {
     response.flushHeaders();
-    setTimeout(() => response.destroyed || answer(response), ms);
+    setTimeout(() => response.destroyed || answer(response, asked), ms);
   };
 
 /** Begins, and then says no more until the page hangs up. */
