@@ -228,6 +228,26 @@ fn a_level_counts_only_while_nobody_else_plays() {
 }
 
 #[test]
+fn a_level_does_not_count_when_the_user_plays_somebody_under_18() {
+    let mut story = story();
+    // As a scene of ours brings it along.
+    story.roleplay.level = Some(LibraryLevel::Nsfw);
+    let welcome = ["Sex and violence are a welcome part"];
+    for (age, counts) in [(None, true), (Some(18), true), (Some(17), false)] {
+        let sam = story.characters.iter_mut().find(|one| one.id == id(9));
+        sam.unwrap().age = age;
+        for voice in [wren(), Audience::Narrator] {
+            let text = sent(&story, voice);
+            if counts {
+                holds(&text, &welcome);
+            } else {
+                lacks(&text, &welcome);
+            }
+        }
+    }
+}
+
+#[test]
 fn nothing_secret_is_in_the_scene_itself() {
     let mut story = story();
     story.roleplay.playing = id(3);
