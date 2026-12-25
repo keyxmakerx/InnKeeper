@@ -41,7 +41,12 @@ async function withLena(answers: Answer[] = []) {
   const { story, store, playing, who } = inn;
   const lena = newPersona("Lena", "Quick.");
   await store.saveAll([{ id: lena.id, collection: "persona", parent: null, content: lena }]);
-  await story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  // Who answers is tried in the engine. Here one reply follows each message.
+  await story.save([], (now) => ({
+    ...now,
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_asked" as const } } },
+    map: { ...now.map, on: true, seed: 7 },
+  }));
   await playing.play(lena.id);
   await playing.play(inn.persona.id);
   await say(inn, "Good evening.");

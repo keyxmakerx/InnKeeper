@@ -11,7 +11,7 @@ import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
-import { goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, peopleIn, withIn } from "./groups";
+import { goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -108,8 +108,8 @@ export const inOneLine = (names: readonly string[]): string =>
 
 /**
  * Where the open story is on its map, and who comes and goes with it. Asks no AI
- * for anything: it follows what replies and the Ledger say. Does nothing in a
- * story without a map.
+ * for anything: it follows what replies and the Ledger say. Without a map only
+ * replies say who comes and goes.
  */
 export class StoryPlaces {
   /** Everything that the persona knows of the map. */
@@ -119,6 +119,10 @@ export class StoryPlaces {
   news = $state.raw<readonly Passing[]>([]);
 
   private readonly story: Story;
+  /** Who came and went with a reply, and in which group, while the page is open. */
+  private readonly moves = new Map<string, { group: string | null; moves: Moves }>();
+  /** Whom the user has just kept out. They don't come straight back. */
+  private readonly keptOut = new Set<string>();
   private hasSplit = false;
   /** The newest one, for the next message. A long story takes a while to go through. */
   private known: { message: string | undefined; persona: string; scene: Scene } | undefined;
@@ -140,6 +144,8 @@ export class StoryPlaces {
     this.going = undefined;
     this.news = [];
     this.known = undefined;
+    this.moves.clear();
+    this.keptOut.clear();
   }
 
   get on(): boolean {
@@ -208,6 +214,7 @@ export class StoryPlaces {
   /** The user has written on. `went` says that they went somewhere with it. */
   sent(went: boolean): void {
     this.news = [];
+    this.keptOut.clear();
     if (went) this.going = undefined;
     this.tellSplit();
   }
@@ -244,6 +251,58 @@ export class StoryPlaces {
   stampFor(group: string | null): MessageStamp | null {
     const { saved, branch } = this.story;
     return saved ? stampFor(saved, branch, group) : null;
+  }
+
+  // What a reply says about who comes and goes
+
+  /** Who comes and goes with a reply, before it is saved. In a story with others the
+   * host lets people in, because that cannot be taken back there. */
+  movesOf({ enters, leaves }: Moves, group: string | null): Moves & { waits: string | null } {
+    const { saved } = this.story;
+    const isThere = (who: string | null): who is string =>
+      !!saved && who !== null && !isPersona(saved, who) && saved.cast.some(({ piece }) => piece === who);
+    const here = saved ? peopleIn(saved, group) : [];
+    const comes = isThere(enters) && !here.includes(enters) && !this.keptOut.has(enters) ? enters : null;
+    // Whoever is with another group is there.
+    const free = comes && groupOf(saved!, comes) === null ? comes : null;
+    const waits = this.options.isShared() ? free : null;
+    return {
+      enters: waits ? null : free,
+      waits,
+      leaves: isThere(leaves) && here.includes(leaves) ? leaves : null,
+    };
+  }
+
+  /** Tells of it once the reply is saved. */
+  tell(message: string, group: string | null, { enters, waits, leaves }: ReturnType<StoryPlaces["movesOf"]>): void {
+    if (enters || leaves) this.moves.set(message, { group, moves: { enters, leaves } });
+    const isHere = group === null;
+    const about = [waits, ...(isHere ? [enters, leaves] : [])];
+    const others = this.news.filter((one) => !("who" in one) || !about.includes(one.who));
+    this.news = [
+      ...others,
+      ...(isHere && leaves ? [{ what: "left" as const, who: leaves }] : []),
+      ...(isHere && enters ? [{ what: "came" as const, who: enters, message }] : []),
+      ...(waits ? [{ what: "waits" as const, who: waits, message }] : []),
+    ];
+  }
+
+  /** The roleplay as it was before a reply that is written again. Undefined if nobody
+   * came or went with it, as far as this page knows. */
+  before(message: string): ((now: SavedRoleplay) => SavedRoleplay) | undefined {
+    const known = this.moves.get(message);
+    return known && ((now) => unmoved(now, known.group, known.moves));
+  }
+
+  /** What changes in the roleplay when another version of a message is shown. */
+  between(from: string, to: string): ((now: SavedRoleplay) => SavedRoleplay) | undefined {
+    const back = this.before(from);
+    const known = this.moves.get(to);
+    if (!back && !known) return undefined;
+    return (now) => {
+      const before = back?.(now) ?? now;
+      return known ? moved(before, known.group, known.moves) : before;
+    };
   }
 
   // Following the story
@@ -411,12 +470,27 @@ export class StoryPlaces {
   /** They have not left, or not come. */
   async notYet(one: Extract<Passing, { what: "left" | "came" | "met" }>): Promise<void> {
     if (one.what === "left") await this.options.ledger().stays(one.who);
+    if (one.what === "came") this.keptOut.add(one.who);
+    if ("message" in one || one.what === "left") this.forgetMoves(one.what === "met" ? [] : [one.who]);
+    // With a reply that let them in they have heard what it says.
+    if (one.what === "came" && !this.since(one.message).some(({ from }) => speakerId(from) === one.who)) {
+      if (await this.behind(one.message, [one.who], null)) this.drop(one);
+      return;
+    }
     const id = crypto.randomUUID();
     const change = (now: SavedRoleplay) => {
       if (one.what === "met") return splitGroup(now, one.people, id);
       return one.what === "left" ? withIn(now, null, [one.who]) : goneFrom(now, [one.who]);
     };
     if (await this.story.trySave([], change)) this.drop(one);
+  }
+
+  /** What the user has put right is no more taken back with a reply. */
+  private forgetMoves(who: readonly string[]): void {
+    for (const [message, { group, moves }] of this.moves) {
+      const keep = (one: string | null) => (one && who.includes(one) ? null : one);
+      this.moves.set(message, { group, moves: { enters: keep(moves.enters), leaves: keep(moves.leaves) } });
+    }
   }
 
   /** The host lets them into the scene. */
@@ -513,6 +587,7 @@ export class StoryPlaces {
     );
     if (!isSaved) return false;
     const ids = since.map(({ id }) => id);
+    if (ids.length === 0) return true;
     const { memory } = this.options;
     await Promise.all(who.map((one) => memory.act({ type: "unheard", who: one, messages: ids })));
     return true;

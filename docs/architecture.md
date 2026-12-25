@@ -652,7 +652,22 @@ Tapping a portrait makes that character speak next, in every order. Beside a
 cast the narrator speaks when needed (a new scene, a running event, or nobody
 present to answer), first in each round, last in each round, or only when asked.
 "When needed" is the default. It is told not to write for characters who have
-their own voice, nor for the user.
+their own voice, nor for the user. After the narrator, somebody who is part of the talk
+still answers the user's message, also if the narrator's line says that it is the user's
+turn.
+
+When a message names nobody, it can still mean somebody: "the man with the chessboard" is
+found by comparing its words with each short line and with what the persona sees of them.
+Otherwise whoever is part of the talk answers: somebody who spoke
+lately, the last one most likely. Whoever is only there stays quiet until they are named.
+Only where nobody has talked yet can it be anybody.
+
+**Coming and going.** A reply ends with a line that says who is in the scene then,
+`[Here: names]`. It is cut off like the others. The app compares it with who was there:
+one can come in with a reply and one can leave. Whoever comes must be close by and be
+named just then. Whoever leaves must be the only one missing, and be named or be the
+speaker. A line that is half there or fits nobody changes nothing. The screen says who
+came or left and offers to take it back, and in a shared story the host lets them in.
 
 A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that

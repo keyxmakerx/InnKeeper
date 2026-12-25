@@ -25,7 +25,12 @@ async function say({ playing }: Inn, text = playing.draft) {
 /** The inn, with a map, once the story has said where it is. */
 async function inTheInn(answers: Answer[] = []) {
   const inn = await playInn([at("The common room", "Marta looks up."), ...answers]);
-  await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  // Who answers is tried in the engine. Here one reply follows each message.
+  await inn.story.save([], (now) => ({
+    ...now,
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_asked" as const } } },
+    map: { ...now.map, on: true, seed: 7 },
+  }));
   await say(inn, "Good evening.");
   const { playing, story, who } = inn;
   const newest = () => story.branch.at(-1)!;

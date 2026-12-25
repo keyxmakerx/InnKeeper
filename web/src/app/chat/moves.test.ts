@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
+import { type Answer, playInn } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const YOURS = "\n[Next: Sam]";
+
+/** A story without a map, with Osric close by and not in the scene. */
+async function inn(answers: Answer[], shared = false) {
+  const it = await playInn(answers);
+  it.options.isShared = () => shared;
+  const [marta, osric] = [it.who.Marta.character, it.who.Osric.character];
+  await it.story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === osric ? { ...one, place: "nearby" as const } : one)),
+  }));
+  const { playing, story } = it;
+  const until = async (work: Promise<unknown>) => {
+    await vi.advanceTimersByTimeAsync(3000);
+    await work;
+  };
+  const say = (text: string) => {
+    playing.draft = text;
+    return until(playing.send(undefined));
+  };
+  const known = (at = -1) => (story.branch.at(at)!.present as { known: string[] }).known;
+  return { ...it, places: playing.places, until, say, known, marta, osric };
+}
+
+test("a reply brings somebody in, and they have heard it", async () => {
+  const { say, places, story, known, osric } = await inn([`Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`, `Hm.${YOURS}`]);
+  await say("Is Osric out there?");
+  expect(story.branch.at(-1)!.text).toBe("Osric opens the door.");
+  expect(story.stage).toContain(osric);
+  expect(known()).toContain(osric);
+  // What was said before they came they do not know.
+  expect(known(-2)).not.toContain(osric);
+  expect(places.news).toMatchObject([{ what: "came", who: osric }]);
+});
+
+test("being named brings nobody in", async () => {
+  const { say, places, story, osric } = await inn([`Osric is at sea.${YOURS}`]);
+  await say("Is Osric out there?");
+  expect(story.stage).not.toContain(osric);
+  expect(places.news).toEqual([]);
+});
+
+test("whoever did not come after all has heard nothing, and does not come straight back", async () => {
+  const comes = `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`;
+  const { say, places, story, known, osric } = await inn([comes, comes]);
+  await say("Is Osric out there?");
+  const [came] = places.news;
+  if (came?.what !== "came") throw new Error("nobody came");
+  await places.notYet(came);
+  expect(story.stage).not.toContain(osric);
+  expect(known()).not.toContain(osric);
+  expect(places.news).toEqual([]);
+});
+
+test("whoever leaves has heard the reply, hears no more, and can be kept", async () => {
+  const { say, places, story, known, marta, osric } = await inn([
+    `"Good night."\n[Here: Sam, Pim, Osric]${YOURS}`,
+    `The fire cracks.${YOURS}`,
+  ]);
+  await story.bring(osric);
+  await say("Sleep well, Marta.");
+  expect(known()).toContain(marta);
+  expect(story.stage).not.toContain(marta);
+  // They are close by and may come back.
+  expect(story.saved!.cast.find(({ piece }) => piece === marta)?.place).toBe("nearby");
+  const [left] = places.news;
+  if (left?.what !== "left") throw new Error("nobody left");
+  await places.notYet(left);
+  expect(story.stage).toContain(marta);
+});
+
+test("a reply that is written again has moved nobody yet", async () => {
+  const { say, playing, until, places, story, known, osric } = await inn([
+    `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`,
+    `Only the wind.${YOURS}`,
+  ]);
+  await say("Is Osric out there?");
+  await until(playing.rewrite(story.branch.at(-1)!));
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(story.branch.at(-1)!.text).toBe("Only the wind."));
+  expect(story.stage).not.toContain(osric);
+  expect(known()).not.toContain(osric);
+  expect(places.news).toEqual([]);
+  // With the first version he is there again.
+  await playing.flip(story.branch.at(-1)!, 1);
+  expect(story.branch.at(-1)!.text).toBe("Osric opens the door.");
+  expect(story.stage).toContain(osric);
+  await playing.flip(story.branch.at(-1)!, 2);
+  expect(story.stage).not.toContain(osric);
+});
+
+test("in a story with others the host lets them in", async () => {
+  const { say, places, story, known, osric } = await inn([`Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`], true);
+  await say("Is Osric out there?");
+  expect(story.stage).not.toContain(osric);
+  expect(known()).not.toContain(osric);
+  const [waits] = places.news;
+  if (waits?.what !== "waits") throw new Error("nobody waits");
+  await places.letIn(waits);
+  expect(story.stage).toContain(osric);
+});

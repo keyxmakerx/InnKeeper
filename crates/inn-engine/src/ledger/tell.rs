@@ -18,6 +18,8 @@ const JUST_NOW: usize = 3;
 /// Without it, the narrator would tell everyone.
 const SECRET: &str = "nobody else knows";
 
+const WEARING: &str = "wearing ";
+
 /// The value is AI text, and none of it may look like a mark of ours or like
 /// another line.
 fn plain(text: &str) -> String {
@@ -29,7 +31,8 @@ fn plain(text: &str) -> String {
 /// A line with a note on who knows it, if not everybody does.
 type Told<'a> = (&'a PageLine, Option<String>);
 
-/// "Doing: kneading dough; Clothing: coat (torn), boots; Wound: a cut".
+/// "kneading dough; wearing coat (torn), boots; Wound: a cut". Told as something that
+/// one sees: a character who was given a form spoke of the records that are kept.
 fn written(lines: &[&Told]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut worn: Vec<String> = Vec::new();
@@ -40,14 +43,26 @@ fn written(lines: &[&Told]) -> String {
             None if is_piece && now.eq_ignore_ascii_case("worn") => worn.push(name),
             None if is_piece => worn.push(format!("{name} ({now})")),
             Some(note) if is_piece => worn.push(format!("{name} ({now}, {note})")),
-            None => parts.push(format!("{name}: {now}")),
-            Some(note) => parts.push(format!("{name}: {now} ({note})")),
+            _ => {
+                let told = match &line.line {
+                    LedgerLine::Doing => now,
+                    LedgerLine::Heading => format!("on the way to {now}"),
+                    LedgerLine::Feeling => format!("feeling {now}"),
+                    LedgerLine::Clothing => format!("{WEARING}{now}"),
+                    _ if name.eq_ignore_ascii_case("carries") => format!("carrying {now}"),
+                    _ => format!("{name}: {now}"),
+                };
+                parts.push(match note {
+                    Some(note) => format!("{told} ({note})"),
+                    None => told,
+                });
+            }
         }
     }
     if !worn.is_empty() {
         let is_doing = |(line, _): &&Told| line.line == LedgerLine::Doing;
         let after_doing = usize::from(lines.iter().any(is_doing));
-        parts.insert(after_doing, format!("Clothing: {}", worn.join(", ")));
+        parts.insert(after_doing, format!("{WEARING}{}", worn.join(", ")));
     }
     parts.join("; ")
 }
@@ -73,7 +88,7 @@ impl LedgerPage {
             let (old, new): (Vec<_>, Vec<_>) = lines.iter().partition(is_old);
             let mut told = name.clone();
             if !new.is_empty() {
-                told += &format!(". {}", written(&new));
+                told += &format!(": {}", written(&new));
             }
             if !old.is_empty() {
                 told += &format!(". When last seen{place}: {}", written(&old));
@@ -101,7 +116,7 @@ impl Ledger {
             pieces.filter(|line| matches!(line.line, LedgerLine::Piece(_)) && !line.secret);
         let pieces: Vec<Told> = pieces.map(|line| (line, None)).collect();
         let written = written(&pieces.iter().collect::<Vec<_>>());
-        written.strip_prefix("Clothing: ").map(str::to_owned)
+        written.strip_prefix(WEARING).map(str::to_owned)
     }
 
     /// What `reader` is told before a reply: a line about each person on stage,
