@@ -100,10 +100,11 @@ pub struct StoryBook {
 
 private_debug!(Story, StoryBook, KeptBack);
 
-/// What happens in a story whose user never touched the switch.
+/// What happens in a story whose user never touched the switches.
 const SHORT_LINES: bool = true;
 const TRAITS: bool = true;
 const MOODS: bool = true;
+const SKIP_DULL: bool = true;
 
 /// What the engine needs for a turn in which a model writes as `voice`. Of pieces
 /// and the scene it holds only what this voice may read, and no prompt can be
@@ -219,6 +220,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         moods: (saved.moods.unwrap_or(MOODS) && saved.ledger.runs != LedgerRuns::Off)
             .then(Vec::new),
         short_lines: saved.short_lines.unwrap_or(SHORT_LINES),
+        skip_dull: saved.skip_dull.unwrap_or(SKIP_DULL),
         minors: story
             .characters
             .iter()

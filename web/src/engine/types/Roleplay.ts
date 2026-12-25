@@ -117,6 +117,10 @@ moods?: Array<Mood> | null,
  */
 short_lines?: boolean, 
 /**
+ * The story passes over what the user does that nobody needs to play out.
+ */
+skip_dull?: boolean, 
+/**
  * Somebody in the story is said to be under 18. Nothing then invites a sexual
  * scene, whatever the level.
  */

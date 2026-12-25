@@ -33,7 +33,7 @@ use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::talk::is_talk;
 use crate::text::{count_sentences, estimate_tokens, find_word};
-use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
+use crate::turns::{MOST_QUIET, it_passes, named_in, quiet_for_a_while};
 use crate::work::Work;
 use crate::{
     Aim, Card, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage,
@@ -165,6 +165,10 @@ const NO_NAME: &str = "Do not put a name in front.";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
+/// In its place when something passes, and right behind [`PASSES`].
+const STAMP_LATER: &str = "[Begin with one line in exactly this form, then write the reply below it:
+[Now: time | place]
+Give the time and place after it, not those of before: where they have arrived, or the same place later. A few words each. Everyone present can read that line, so it must not give away a secret.]";
 const NEXT_CUE: &str = "[First write the reply. Then end with one last line in exactly this form, to say who should speak after you:
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -209,7 +213,14 @@ const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the
 const LINE: &str = "[They are talking. Write only {{char}}'s next turn in the talk, like a line in a script: {{sentences}} that {{char}} says out loud, the way people really talk, and that answer what was just said. {{char}} may do one small thing with it, told in a few plain words. Describe nothing else. Whoever asks a question stops there and waits for the answer.]";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+/// Left out of it when something passes. Asked for the place and its sounds, a small
+/// model painted the one they were about to leave.
+const BESIDE_WHAT: &str =
+    ": the place, sounds, things, what comes from outside, what strangers say and do";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// In place of the cues for a talk, when the user does something that nobody needs to
+/// play out.
+const PASSES: &str = "[What {{user}} does now takes a while, and nothing in it needs to be played out. Say in half a sentence how it passes, and go straight on at the end of it: they have arrived, the work is done, it is morning, or what they waited for comes. Show in one to three plain sentences what is there then, and stop where {{user}} can say or do something. What was still open before is open then too.]";
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
@@ -546,7 +557,7 @@ pub fn build_prompt(
         + estimate_tokens(&build.here_cue())
         // Also when a short line takes its place, which is shorter than this and
         // the length together.
-        + estimate_tokens(&build.talk_cue())
+        + build.talk_room()
         + estimate_tokens(AGAIN)
         + 6
         + notes.iter().map(note_cost).sum::<usize>()
@@ -801,11 +812,18 @@ pub fn build_prompt(
         messages.add(ChatRole::User, &unmarked(&text));
     }
     let mut last_words = vec![unmarked(&closing)];
-    if aim == Aim::Reply {
+    let passes = aim == Aim::Reply && build.passes();
+    if passes {
+        // Here and not in the closing itself, for which room is kept above.
+        last_words[0] = last_words[0].replacen(BESIDE_WHAT, "", 1);
+        // Told first what passes, small models give the time and place after it.
+        last_words.push(build.passes_cue());
+    } else if aim == Aim::Reply {
         last_words.push(build.mood_cue());
     }
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
-        last_words.push(STAMP_CUE.to_owned());
+        let cue = if passes { STAMP_LATER } else { STAMP_CUE };
+        last_words.push(cue.to_owned());
     }
     if aim == Aim::Reply && scene.left.is_some() {
         last_words.push(build.listening());
@@ -838,7 +856,9 @@ pub fn build_prompt(
             last_words.len()
         };
         // One cue for the scene and no more, or they pull against each other.
-        if let Some(line) = build.line_cue() {
+        if passes {
+            last_words.push(build.length_cue());
+        } else if let Some(line) = build.line_cue() {
             last_words.insert(at, line);
         } else {
             last_words.insert(at, build.talk_cue());
@@ -1381,6 +1401,33 @@ impl Build<'_> {
         }
     }
 
+    /// Whether the reply goes on at the end of what the user does. A wish for this reply
+    /// goes before that, such as to slow down, and so does a version of another length.
+    fn passes(&self) -> bool {
+        let wished =
+            self.scene.nudge.is_some() || filled(self.scene.own_nudge.as_deref()).is_some();
+        !self.is_told_their_way()
+            && !wished
+            && self.scene.rewrite.is_none()
+            && self.scene.left.is_none()
+            && self.hint_cue().is_empty()
+            && self.in_the_scene()
+            && it_passes(self.scene)
+    }
+
+    /// The same whether or not something passes.
+    fn talk_room(&self) -> usize {
+        let talk = estimate_tokens(&self.talk_cue());
+        if talk == 0 || !self.scene.skip_dull {
+            return talk;
+        }
+        talk.max(estimate_tokens(&self.passes_cue()))
+    }
+
+    fn passes_cue(&self) -> String {
+        PASSES.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
     fn talk_cue(&self) -> String {
         if self.is_told_their_way() {
             return String::new();
@@ -1469,7 +1516,11 @@ impl Build<'_> {
         let now = self
             .stamp()
             .map_or(0, |now| estimate_tokens(&stamp::line(now)));
-        estimate_tokens(&line).max(now) + estimate_tokens(STAMP_CUE) + 2
+        let cue = match self.scene.skip_dull {
+            true => estimate_tokens(STAMP_CUE).max(estimate_tokens(STAMP_LATER)),
+            false => estimate_tokens(STAMP_CUE),
+        };
+        estimate_tokens(&line).max(now) + cue + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -4443,6 +4494,71 @@ mod tests {
         let prompt = build(&scene, 1, ROOMY);
         assert_eq!((prompt.first_line, prompt.passages), (Some(0), 0));
         assert!(prompt.memories > 0);
+    }
+
+    #[test]
+    fn what_passes_by_itself_is_told_from_its_end() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.skip_dull = true;
+        scene.narrator.style = beside(NarratorTurn::WhenNeeded);
+        scene.stamps = Stamps::Shown;
+        scene.branch = vec![
+            line(Speaker::User, "\"Evening.\""),
+            line(Speaker::Character(id(1)), "Ilse nods."),
+            line(Speaker::User, "We set out for Harrow."),
+        ];
+        let sent = |scene: &Roleplay, who| {
+            let prompt = build_prompt(scene, who, Aim::Reply, ROOMY).unwrap();
+            all(&prompt)
+        };
+        let passes = "What Sam does now takes a while";
+        // A mood is of the moment that is left behind.
+        scene.moods = Some(vec![feels(1, "sad")]);
+        assert!(!sent(&scene, Speaker::Character(id(1))).contains("Ilse feels"));
+        scene.moods = None;
+        for who in [Speaker::Narrator, Speaker::Character(id(1))] {
+            let now = sent(&scene, who);
+            assert!(now.contains(passes) && now.contains(STAMP_LATER));
+            assert!(!now.contains(STAMP_CUE) && !now.contains("In a talk"));
+            assert!(!now.contains(BESIDE_WHAT));
+            assert!(now.find(passes) < now.find(STAMP_LATER));
+            assert!(!now.contains(TALK_NARRATOR.split('.').next().unwrap()));
+        }
+        let mut stays = vec![scene.clone(); 7];
+        stays[6].skip_dull = false;
+        stays[0].branch[2].text = "\"Off to Harrow, then.\"".into();
+        stays[1].nudge = Some(Nudge::SlowDown);
+        stays[2].own_nudge = Some("Stay on the road".into());
+        stays[3].closing = Some("Write in verse.".into());
+        stays[3].instructions = Some("You are a poet.".into());
+        stays[4].cast[1].player = true;
+        stays[5].branch.push(line(Speaker::Narrator, "You arrive."));
+        for (at, scene) in stays.iter().enumerate() {
+            let who = if at == 3 {
+                Speaker::Character(id(1))
+            } else {
+                Speaker::Narrator
+            };
+            let now = sent(scene, who);
+            assert!(!now.contains(passes) && now.contains(STAMP_CUE), "{at}");
+            assert_eq!(now.contains(BESIDE_WHAT), at != 3, "{at}");
+        }
+        // The cut in the chat does not move with it.
+        let long = "word ".repeat(60);
+        for _ in 0..80 {
+            scene
+                .branch
+                .insert(1, line(Speaker::Character(id(2)), &long));
+        }
+        let room = Room {
+            context: 4000,
+            reply: 500,
+        };
+        let cut = |scene: &Roleplay| window(scene, Speaker::Narrator, Aim::Reply, room).unwrap();
+        let passing = cut(&scene);
+        scene.nudge = Some(Nudge::SlowDown);
+        assert_eq!(passing, cut(&scene));
+        assert!(passing.first_line > Some(0));
     }
 
     #[test]

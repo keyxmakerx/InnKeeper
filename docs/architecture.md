@@ -1068,6 +1068,24 @@ background, or off. Shown is the default **[default]**.
   that a stamp must not give away a secret.
 - It is inside the encrypted message, and so are the marks described next.
 
+### What passes by itself
+
+A journey, chores, waiting and sleep need not be played out. When the user's message only
+does such a thing, the next reply says in half a sentence how it passes and goes on at the
+end of it, with a later time and the new place in the stamp.
+
+- **The engine decides when,** without an AI (`turns/passing.rs`). A small model that was
+  asked to pass over whatever is dull passed over nothing, and one that was told to do it
+  did it in a tender or dangerous scene too.
+- **Whoever wants to talk or do something there stays.** Nothing passes if the message says
+  something aloud, asks, turns to somebody, or is on its guard, nor if the last messages
+  tell of something tender or dangerous. Over chores and while waiting, whoever has just
+  said something gets one more turn first.
+- **When in doubt it stays.** A stretch that is missed costs one more message. The words it
+  goes by are English, so in other languages nothing passes by itself.
+- Never while other people play too, in "Let them talk", with a nudge such as "slow down",
+  or where the user has main instructions of their own.
+
 ### The Ledger
 
 The owner asked for it on 2026-12-22. Everyone in the cast and the persona has a
