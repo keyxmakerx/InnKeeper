@@ -15,6 +15,7 @@ import type { Published } from "../../protocol/Published";
 import type { PublicStory } from "../../protocol/PublicStory";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Trait } from "../../protocol/Trait";
 import { cleanPicture } from "../../wasm/inn_wasm";
 import { MADE_BY } from "../characters/examples";
 import { redraw } from "../characters/pictures.svelte";
@@ -208,6 +209,12 @@ export function replaceNames(at: object, names: readonly string[]): void {
   for (const [key, value] of Object.entries(at)) {
     if (typeof value === "string" && PROSE.has(key)) {
       (at as Record<string, unknown>)[key] = names.reduce(withPlayer, value);
+    } else if (key === "traits") {
+      // Their names stand in a line of the text.
+      for (const one of value as Trait[]) {
+        one.name = names.reduce(withPlayer, one.name);
+        one.text = names.reduce(withPlayer, one.text);
+      }
     } else if (typeof value === "object" && value) replaceNames(value, names);
   }
 }

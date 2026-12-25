@@ -10,6 +10,8 @@ import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
 import { givenAway, leftOver, losesMost, tellSecrets, tidy, worthSaying } from "./tidy";
 import { Talk } from "./talk.svelte";
+import { find } from "./search";
+import type { Thing } from "./things";
 import { modelsOf, person, section, Store } from "./testing";
 
 loadVault();
@@ -1215,4 +1217,12 @@ test("what a change takes out of one part and leaves in others is said to the AI
   // Of “brown” only an AI hears, because it says little.
   expect(leftOver(draft).map(({ word }) => word)).toContain("brown");
   expect(worthSaying(draft, talk.asked).map(({ word }) => word)).not.toContain("brown");
+});
+
+test("the traits that the person picked are read by the assistant and found by their words", async () => {
+  const traits = [{ name: "Blunt", text: "Talks to sparrows." }];
+  const wren = person("Wren", { sections: [{ ...section("Personality", "Keeps to herself."), traits }] });
+  const thing = { ref: "wren", id: wren.id, collection: "character", name: "Wren", content: wren } as unknown as Thing;
+  expect(find([thing], () => "character", "sparrows")).toEqual([thing]);
+  expect(find([{ ...thing, content: { ...wren, sections: [{ ...wren.sections[0]!, reader: "nobody" }] } } as Thing], () => "character", "sparrows")).toEqual([]);
 });

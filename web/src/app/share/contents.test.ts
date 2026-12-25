@@ -45,6 +45,7 @@ async function filled(): Promise<Share> {
     "divider",
     { picture: { picture: 0, description: "" } },
   ];
+  scene.cast[0]!.piece.sections[0]!.traits = [{ name: "", text: "" }];
   scene.groups = [{ number: 900, name: "" }];
   scene.cast[0]!.group = 900;
   const stamp = { time: "", place: "" };
