@@ -83,8 +83,13 @@
     moving = false;
   }
 
+  /** Where the page was when it last moved. */
+  let last = 0;
+
   function newest() {
     pinned = true;
+    // The page can get much shorter here, which is nobody going up.
+    last = 0;
     to = items.length;
     from = Math.max(0, items.length - STEP);
     tick().then(() => (box.scrollTop = box.scrollHeight));
@@ -104,9 +109,6 @@
     if (held?.isConnected) box.scrollTop += held.getBoundingClientRect().top - was;
     moving = false;
   }
-
-  /** Where the page was when it last moved. */
-  let last = 0;
 
   function look() {
     const below = box.scrollHeight - box.scrollTop - box.clientHeight;

@@ -197,7 +197,7 @@
        },
        {
         "title": "What she wants",
-        "text": "She made that rule about midsummer because the boy was lonely. She doesn't care about the engagement at all. She'd like to see whether he can be happy, and she isn't above locking a door.",
+        "text": "She made that rule about midsummer because Lucian was lonely. She doesn't care about the engagement at all. She'd like to see whether he can be happy, and she isn't above locking a door.",
         "reader": "character",
         "place": null
        }
@@ -226,7 +226,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Honora: \"How lovely. And when was that, exactly?\"\nHonora: \"Sit by me, child.\"\nHonora: \"He takes sugar. I thought you'd know.\"\nHonora: \"I'm old, dear. I'm not deaf.\"\nHonora: \"We won't speak of it again. Tonight.\"",
+       "examples": "Honora: \"How lovely. And when was that, exactly?\"\nHonora: \"Sit by me, my dear.\"\nHonora: \"He takes sugar. I thought you'd know.\"\nHonora: \"I'm old, dear. I'm not deaf.\"\nHonora: \"We won't speak of it again. Tonight.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false

@@ -143,7 +143,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Osric: \"Salt. I sell salt.\"\nOsric: \"Your move.\"\nOsric: \"Leave the boy alone.\"\nOsric: \"Somebody's been at that shutter.\"\nOsric: \"Good evening. That chair's free.\"",
+              "examples": "Osric: \"Salt. I sell salt.\"\nOsric: \"Your move.\"\nOsric: \"Leave Pim alone.\"\nOsric: \"Somebody's been at that shutter.\"\nOsric: \"Good evening. That chair's free.\"",
               "talkativeness": 35,
               "wordiness": "few_words",
               "playable": false
