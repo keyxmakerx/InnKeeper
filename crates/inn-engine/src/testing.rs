@@ -80,6 +80,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         nudge: None,
         own_nudge: None,
         hint: None,
+        taste: None,
         left: None,
         draft: None,
     }

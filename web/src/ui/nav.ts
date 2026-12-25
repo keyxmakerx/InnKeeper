@@ -5,4 +5,6 @@ export type NavItem = {
   label: string;
   icon: IconName;
   href: string;
+  /** Something new is there. A screen reader hears these words, others see a soft dot. */
+  dot?: string;
 };

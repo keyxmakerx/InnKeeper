@@ -1,15 +1,21 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Panel from "../../ui/Panel.svelte";
   import Segments from "../../ui/Segments.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
   import { here, lock, signOut } from "../account";
+  import { Taste } from "../taste/taste.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
   import { chooseTheme, savedTheme } from "./theme";
 
   let { account, data }: Inside = $props();
+
+  // svelte-ignore state_referenced_locally
+  const taste = new Taste(data);
+  onDestroy(() => taste.close());
 
   const themes = [
     { value: "system", label: "Same as device" },
@@ -53,6 +59,9 @@
 
 <div class="settings">
   <h1>Settings</h1>
+  {#if taste.waiting}
+    <div class="first"><Button icon="star" href={address.worth()}>Worth a look</Button></div>
+  {/if}
 
   <div class="panels">
     <Panel title="Account" icon="person">
@@ -77,6 +86,13 @@
       <Panel title="AI services" icon="key">
         <p>Which AI writes with you, with your own keys or on your own computer.</p>
         <div><Button icon="key" href={address.services}>AI services</Button></div>
+      </Panel>
+    {/if}
+
+    {#if screens.taste}
+      <Panel title="Your taste" icon="heart">
+        <p>What you enjoy in a story and what you are tired of, whoever you play.</p>
+        <div><Button icon="heart" href={address.taste}>Your taste</Button></div>
       </Panel>
     {/if}
 
@@ -121,6 +137,9 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
     gap: 16px;
+  }
+  .first {
+    margin-top: 14px;
   }
   .row {
     display: flex;

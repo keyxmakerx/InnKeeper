@@ -182,6 +182,10 @@ pub struct SavedRoleplay {
     /// how openly they write. It is about no AI service and is never shared.
     #[serde(default)]
     pub level: Option<LibraryLevel>,
+    /// Whether the narrator makes room for what the user enjoys, which is in a record
+    /// of its own. None counts as yes. It is never shared.
+    #[serde(default)]
+    pub taste: Option<bool>,
     /// Whether a voice answers in a line or two while people talk. None means what
     /// the app does by itself.
     #[serde(default)]

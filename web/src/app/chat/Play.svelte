@@ -70,6 +70,8 @@
   import { headings, heldIn, saidElsewhere } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
+  import { Taste } from "../taste/taste.svelte";
+  import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { turnsOf, whyEnded } from "./turns";
   import { inWords } from "./waits";
   import { askedNarrator } from "./askedNarrator.svelte";
@@ -110,6 +112,7 @@
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
+  const taste = untrack(() => new Taste(data));
   const playing = untrack(
     () =>
       new Playing({
@@ -122,12 +125,17 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
+        ...(!others && { taste }),
         waits: (group) => others?.waits(group) ?? false,
         speed: () => pace.speed,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory, places, reading: shownSoFar } = playing;
+  /** What the Scribe would change and asks about first. */
+  const unsure = $derived(openWith(story, (story.saved?.elsewhere.length ?? 0) > 0));
+  /** Only in a story that is the user's alone. */
+  const noticed = $derived(others ? null : taste.waiting);
   /** Would remember and note things, and has not been allowed to read this story. */
   const scribe = $derived(memory.asking ?? ledger.asking);
   /** Why nothing is remembered or noted at the moment. */
@@ -158,6 +166,7 @@
   onDestroy(() => {
     forget();
     aloud.close();
+    taste.close();
     models.close();
     playing.close();
     pictures.close();
@@ -589,6 +598,7 @@
   <IconButton
     icon="more"
     label="Turns and settings"
+    dot={isNew(noticed, unsure) ? WORTH : undefined}
     aria-haspopup="dialog"
     onclick={() => (settings = true)}
   />
@@ -1056,6 +1066,9 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
+      {#if noticed || unsure.length > 0}
+        <div><Button icon="star" href={address.worth(story.id)}>Worth a look</Button></div>
+      {/if}
       <div>
         <Button
           icon="search"

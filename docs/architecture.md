@@ -1223,6 +1223,44 @@ A persona has a page, "Likes and limits", with two halves that never mix
 - The server does not learn that somebody has any. They are part of the persona's
   record.
 
+### What the user enjoys
+
+"Your taste" in the settings is a list of what the user enjoys in stories and what they
+are tired of, whoever they play (`story/taste.rs`, `web/src/app/taste/`). It is one
+encrypted `settings` record, `about: "taste"`, and nothing of it is in a story, a share or
+a published item. A line is the code of one of ours or the user's own words.
+
+- **No voice is told that somebody enjoys something.** Small models did nothing with that.
+  Instead the narrator beside a cast is asked for one concrete small thing, for one reply,
+  8 to 14 messages after the last one **[default]**. Which reply it is follows from the
+  seed and the branch, so nothing is stored, and another version of a reply is asked for
+  the same.
+- **It gives way** to a hint, a nudge, an event that waits, the user's own closing words
+  and, with a scene director, to any moment that is not calm. By the words of the last
+  messages, none comes in a tender or dangerous moment, nor in a reply that passes over a
+  dull stretch. The director is asked only
+  whether it is calm. "Long descriptions" shorten the narrator's replies instead, where
+  nobody chose a length.
+- **The app can notice something** after every twentieth message of the user's own
+  **[default]**. The model that works beside the story, if it may read it, sees the last
+  twelve moments and picks from our fixed list. One such line waits for a yes and does
+  nothing before it.
+- **One soft dot tells of what waits**, and nothing else in a story does. In a story it is
+  on "Turns and settings", elsewhere on "Settings", and it leads to "Worth a look"
+  (`web/src/app/worth/`). That page holds this line and, for a story, what the Scribe asks.
+  The dot is for what came since the page was last open. The device keeps only that time,
+  one for all stories. So whoever has looked at one story's page gets no dot for what
+  already waited in another, only the link in its settings (known limit).
+- In a story with others the page holds nothing of the taste. A question of the Scribe's
+  that would spoil something is covered until the user wants to see it.
+- **From the first hint of a secret wish on**, nothing of that branch is looked at. A line
+  that shares a word with a wish is dropped without a sign.
+- **Each AI service needs a yes** before it gets a line. What was noticed in a story that
+  only services on the user's own computer have read goes only to those, until the user
+  changes that line. A backup brings back no yes that was taken off since.
+- Nothing is used or noticed in a story that others play in, are invited to or have
+  played in, nor with anybody under 18 in it. Each story has a switch against it.
+
 ### Out of character
 
 The user can step outside the story to talk to the AI, for example to ask for a

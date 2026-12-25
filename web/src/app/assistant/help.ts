@@ -37,6 +37,8 @@ export const TOPICS = {
     "“Play it with others” under “Turns and settings” invites up to five people, each with a link that works once and ends after 7 days. Whoever opens it asks to join, compares a short code with the host, and picks whom they play. The host's AI answers for all, so the characters wait while the host is away, and everybody agrees first to each AI service that reads the story. The others get the story, the Ledger and the map as their own persona knows them. The characters' secrets, the narrator's plans, all memories and the host's notes stay with the host. What happens without one's persona is covered, for the suspense, and a tap opens it. Whoever leaves can keep a copy of what they could read. This assistant cannot look into stories that somebody else hosts.",
   splitting_up:
     "With “The group may split up” under “Turns and settings”, some can stay behind when others go to another place, and meet again later. It works alone and with others, in a story that has a map. Each character hears only what happens where they are. The AI then plays one place after the other, which costs more and takes longer. What happens where the persona is not is covered, and a tap opens it. “Always show what happens elsewhere” opens all of it.",
+  taste:
+    "“Your taste” in the settings holds what the person enjoys in stories and what they are tired of, whoever they play. Now and then the narrator beside the characters makes room for one of these, in one reply, without being told why. A character never knows it. The person says there which AI service may get the lines. While they play, the app can also notice something: it waits on that page for a yes or no. A soft dot at “Turns and settings” or at “Settings” leads to “Worth a look”, which holds this and what the Scribe is not sure about in the open story. Nothing else in the story tells of it. It does nothing with several players or with anybody under 18 in the story. “Use my taste” under “Turns and settings” switches it off for one story.",
   likes_and_limits:
     "Each persona has a page “Likes and limits”: open the persona in the collection, press “Change”, then “Open the page”. Limits are what the person does not want. Every AI that writes is told them in each request, which is a strong instruction and no guarantee. Secret wishes are what they hope for. No AI that writes the story is told a wish: now and then it gets a small hint, and never why. An AI writes the hints only after a yes, or the person does. In a story with others wishes have no effect, and one's limits do not travel into a story that somebody else hosts, so tell the host. This assistant is told neither wishes nor limits, so it cannot say what stands there.",
   reading_aloud:
@@ -90,6 +92,8 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   collection: "collection",
   change: "characters",
   likes: "likes_and_limits",
+  taste: "taste",
+  worth: "taste",
   share: "sharing",
   library: "library",
   services: "ai_services",
@@ -114,6 +118,7 @@ const WORDS: Readonly<Record<Topic, readonly string[]>> = {
   map: ["map", "3d", "place", "floor", "room"],
   together: ["friend", "together", "invite", "others", "multiplayer", "host", "join"],
   splitting_up: ["split", "elsewhere", "covered", "behind"],
+  taste: ["taste", "enjoy", "tired", "bored"],
   likes_and_limits: ["like", "limit", "wish", "hint", "want"],
   reading_aloud: ["voice", "aloud", "speak", "sound", "listen", "hear"],
   pictures: ["picture", "image", "paint", "portrait"],

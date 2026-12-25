@@ -27,6 +27,10 @@ export type Screen =
   | { name: "change"; thing: string }
   /** What the user hopes for and does not want when they play this persona. */
   | { name: "likes"; persona: string }
+  /** What the user enjoys in stories, whoever they play. */
+  | { name: "taste" }
+  /** What waits for a yes or no: of this story, and of the user's taste. */
+  | { name: "worth"; story?: string }
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
@@ -69,6 +73,8 @@ export const address = {
   libraryPublishMap: (story: string, map: string) => `#/library/publish/${story}/${map}`,
   services: "#/services",
   settings: "#/settings",
+  taste: "#/settings/taste",
+  worth: (story?: string) => (story ? `#/story/${story}/worth` : "#/worth"),
   security: "#/settings/security",
 } as const;
 
@@ -85,6 +91,8 @@ export function screenAt(hash: string): Screen {
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
+  if (hash === address.worth()) return { name: "worth" };
+  if (hash === address.taste) return { name: "taste" };
   if (hash === address.security) return { name: "security" };
   const inLibrary = libraryAt(hash);
   if (inLibrary) return { name: "library", page: inLibrary };
@@ -106,6 +114,7 @@ export function screenAt(hash: string): Screen {
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "collection" && page === "likes") return { name: "likes", persona: id };
+    if (kind === "story" && page === "worth") return { name: "worth", story: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
     if (kind === "story" && page === "map") return { name: "map", story: id };
     if (kind === "story" && page === "together") return { name: "together", story: id };

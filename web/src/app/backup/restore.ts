@@ -256,19 +256,18 @@ function addressDiffers(content: unknown, now: unknown): boolean {
 }
 
 /**
- * Who may read a story is part of it. The story can have grown since the file was
+ * Who may read a story is part of it, and so is who may get the user's taste. The story can have grown since the file was
  * saved, and somebody may have been taken off it. So only those come back that it
  * allows now as well, and InnKeeper asks about any other once.
  */
-function withReaders(content: unknown, here?: { content: unknown }) {
-  const { readers } = (here?.content ?? {}) as { readers?: unknown };
-  const allowed = new Set((Array.isArray(readers) ? readers : []).map((one) => JSON.stringify(one)));
-  const story = content as { readers?: unknown };
-  const both = (Array.isArray(story.readers) ? story.readers : []).filter((one) =>
-    allowed.has(JSON.stringify(one)),
-  );
-  const isSame = JSON.stringify({ ...story, readers }) === JSON.stringify(here?.content);
-  return isSame ? ("same" as const) : { content: { ...story, readers: both } };
+function withThose(who: "readers" | "services", content: unknown, here?: { content: unknown }) {
+  type Those = Partial<Record<typeof who, unknown>>;
+  const now = ((here?.content ?? {}) as Those)[who];
+  const allowed = new Set((Array.isArray(now) ? now : []).map((one) => JSON.stringify(one)));
+  const those = (content as Those)[who];
+  const both = (Array.isArray(those) ? those : []).filter((one) => allowed.has(JSON.stringify(one)));
+  const isSame = JSON.stringify({ ...(content as Those), [who]: now }) === JSON.stringify(here?.content);
+  return isSame ? ("same" as const) : { content: { ...(content as Those), [who]: both } };
 }
 
 /** Nothing is replaced and nothing deleted comes back, and services stay what they are. */
@@ -277,8 +276,10 @@ const LOOK = {
   deleted: false,
   fit({ collection, content }: { collection: Collection; content: unknown }, here?: { content: unknown }) {
     if (collection === "provider" && here && addressDiffers(content, here.content)) return "kept";
-    const hasReaders = typeof content === "object" && content !== null && "readers" in content;
-    return collection === "chat" && hasReaders ? withReaders(content, here) : { content };
+    if (typeof content !== "object" || content === null) return { content };
+    if (collection === "chat" && "readers" in content) return withThose("readers", content, here);
+    const isTaste = collection === "settings" && "about" in content && content.about === "taste";
+    return isTaste ? withThose("services", content, here) : { content };
   },
 } as const;
 
