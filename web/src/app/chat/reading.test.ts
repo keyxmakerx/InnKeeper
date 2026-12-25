@@ -241,3 +241,17 @@ test("“Go on” brings it at once", async () => {
   await later(300);
   expect(story.branch.at(-1)!.text).toBe(OTHER);
 });
+
+test.each(["Hm", "[Hm"])("the first letters of a reply that nobody has seen are not kept: %s", async (begins) => {
+  const slow = new Promise<string>((done) => setTimeout(() => done(SAID), 9000));
+  const { playing, story, answers, asked } = await play([{ waits: slow }, { begins }]);
+  await later(13_000);
+  expect(asked).toHaveLength(2);
+  expect(playing.coming).toBeDefined();
+  answers.push("Hush.");
+  playing.draft = "Quiet!";
+  const sent = playing.send(undefined);
+  await later(500);
+  await sent;
+  expect(story.branch.slice(-3).map(({ text }) => text)).toEqual([TEXT, "Quiet!", "Hush."]);
+});
