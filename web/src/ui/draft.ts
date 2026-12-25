@@ -9,6 +9,8 @@ export type DraftField = {
   reader?: string;
   /** Who will know of it, by name, for something that a story remembers. */
   known?: string;
+  /** It is kept or thrown away as it is, so its text cannot be changed. */
+  fixed?: boolean;
   /** Not decided yet while it is undefined. */
   state?: "kept" | "gone";
 };

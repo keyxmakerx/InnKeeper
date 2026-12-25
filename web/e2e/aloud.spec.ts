@@ -3,7 +3,7 @@ import type { SavedService } from "../src/app/ai/mine.svelte";
 import { TRY } from "../src/app/aloud/try";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
-import { PretendService, say } from "./chat/service";
+import { call, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
@@ -248,3 +248,48 @@ for (const [name, viewport] of Object.entries(sizes)) {
     }
   });
 }
+
+test("Keeper gives everybody a voice: each is heard and kept or left, and then they read", async ({ page }) => {
+  await play(page, "Marta looks up. “Boots off,” she says.");
+  await button(page, "Ask Keeper").click();
+  const keeper = page.getByRole("dialog", { name: "Keeper" });
+  const give = [
+    { who: "Marta Quill", voice: "bf_emma", mix: "af_heart", pace: 1.25 },
+    { who: "Osric Vane", voice: "am_michael" },
+    { who: "narrator", voice: "ff_siwis" },
+  ];
+  const calls = service.asked.length;
+  service.answers = [call("voice", {}), call("voice", { give }), say("Listen to them first.")];
+  await keeper.getByRole("textbox", { name: "Ask Keeper" }).fill("Give everybody here a voice");
+  await keeper.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(keeper).toContainText("Listen to them first.");
+  expect(JSON.stringify(service.asked.slice(calls))).toContain("Emma, British English, a woman’s voice");
+  const draft = keeper.getByRole("region", { name: /^Draft/ });
+  await expect(draft).toContainText("Emma, British English, mixed with Heart, pace 125%");
+  await expect(draft).toContainText("Keeper cannot hear voices");
+  // Nobody asked to hear anything yet.
+  expect(service.spoken).toEqual([]);
+  for (const [name, viewport] of Object.entries(sizes)) {
+    await page.setViewportSize(viewport);
+    await draft.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await draft.screenshot({ path: `${process.env.PICTURES}/keeper-voices-${name}.png` });
+  }
+
+  service.seconds = 20;
+  await button(page, "Hear it: Voice of Marta Quill").click();
+  await expect.poll(() => service.spoken).toMatchObject([{ voice: "bf_emma+af_heart", input: TRY, speed: 1.25 }]);
+  await button(page, "Stop: Voice of Marta Quill").click();
+  await expect(button(page, "Hear it: Voice of Marta Quill")).toBeVisible();
+
+  await draft.getByRole("button", { name: "Throw away Voice of the narrator" }).click();
+  await draft.getByRole("button", { name: "Keep the rest" }).click();
+  await expect(draft.getByRole("button", { name: "Keep the rest" })).toHaveCount(0);
+  await keeper.getByRole("button", { name: "Close" }).click();
+
+  service.seconds = 0.2;
+  service.spoken.length = 0;
+  await button(page, "Read aloud").click();
+  await expect.poll(heard).toEqual(["af_heart: Marta looks up.", "bf_emma+af_heart: Boots off,", "af_heart: she says."]);
+  expect(said.join("\n")).not.toMatch(/Marta|Boots|emma/i);
+});

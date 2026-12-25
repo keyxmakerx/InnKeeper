@@ -6,6 +6,8 @@ export interface Asked {
   max_tokens?: number;
   temperature?: number;
   messages: { role: string; content: string }[];
+  /** Only Keeper has them. */
+  tools?: unknown[];
 }
 
 interface Decision {
@@ -146,7 +148,7 @@ export class PretendService {
           service.read.push(asked);
           return void say(JSON.stringify(service.forms.shift() ?? NOTHING_NEW))(response, asked);
         }
-        if (asked.max_tokens === 2000) {
+        if (asked.max_tokens === 2000 && !asked.tools) {
           service.remembering.push(asked);
           const found = { scenes: [{ text: "They talked by the fire." }], memories: service.finds.shift() ?? [] };
           return void say(JSON.stringify(found))(response, asked);

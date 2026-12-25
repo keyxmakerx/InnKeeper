@@ -152,8 +152,8 @@ export class Aloud {
     if (this.source) this.voices.give(this.source, { [who]: sound });
   }
 
-  /** Everybody gets a voice, which stays theirs until the user picks another. */
-  async handOut(): Promise<void> {
+  /** Asks once what there is to pick from. */
+  async list(): Promise<void> {
     const { source, choice } = this;
     if (!source) return;
     const key = sourceKey(source);
@@ -168,6 +168,13 @@ export class Aloud {
       this.known = { ...this.known, [key]: found };
     }
     this.asked.add(key);
+  }
+
+  /** Everybody gets a voice, which stays theirs until the user picks another. */
+  async handOut(): Promise<void> {
+    const { source } = this;
+    if (!source) return;
+    await this.list();
     const everybody = [NARRATOR, ...this.tale.people.map(({ id }) => id)];
     const voices = this.offered?.voices ?? [];
     const language = this.options.language ?? navigator.language;

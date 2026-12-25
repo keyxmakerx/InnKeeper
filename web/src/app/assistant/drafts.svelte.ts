@@ -25,6 +25,7 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
+import type { Voicings } from "./voicing.svelte";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
@@ -143,7 +144,10 @@ export class Drafts {
   all = $state.raw<readonly Draft[]>([]);
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly data: Data) {}
+  constructor(
+    private readonly data: Data,
+    private readonly voicings?: Voicings,
+  ) {}
 
   /** Lets go of all that was not kept. */
   clear(): void {
@@ -291,7 +295,8 @@ export class Drafts {
     return problems;
   }
 
-  /** Changes to the Ledger of a story or to what it remembers. Returns what did not fit. */
+  /** Changes to what is kept beside the texts: the Ledger of a story, what it remembers,
+   * and voices. Returns what did not fit. */
   correct(draft: Draft, parts: readonly Omit<Field, "id" | "state">[]): string[] {
     const isFull = draft.fields.length + parts.length > MOST_FIELDS;
     const fields = draft.fields.filter(({ state }) => !isFull || !state);
@@ -335,6 +340,14 @@ export class Drafts {
     if (!field || field.state) return;
     // It is made under the name at the top of the draft.
     const name = draft.fields.find(({ what, state }) => what === "name" && !state);
+    if (field.voicing && !draft.exists) {
+      // There has to be somebody to give it to.
+      if (name) await this.keep(draft, name.id);
+      if (!draft.exists) {
+        draft.problem ||= "Keep the name first.";
+        return;
+      }
+    }
     const parts = !draft.exists && name && name !== field ? [name, field] : [field];
     for (const part of parts) this.set(draft, part.id, (one) => ({ ...one, state: "kept" }));
     await this.save(draft, parts, (now) => parts.reduce(keep, now));
@@ -396,6 +409,10 @@ export class Drafts {
           return content;
         };
         const [part] = parts;
+        if (part?.voicing) {
+          if (!this.voicings) throw new NotApplied("gone");
+          return await this.voicings.apply(part.voicing, otherwise === "kept");
+        }
         if (part?.kept) {
           const undo = await (part.state === undefined && otherwise === "kept" ? undoIt : doIt)(this.data, draft.id, part);
           this.set(draft, part.id, (one) => {
@@ -589,6 +606,8 @@ const isSame = (one: string, two: string) =>
 const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">): boolean =>
   one.kept && two.kept
     ? isSameKept(one.kept, two.kept)
+    : one.voicing || two.voicing
+      ? one.voicing?.who === two.voicing?.who
     : one.what === two.what &&
       ((one.target !== undefined && one.target === two.target) ||
         (one.what === "section" ? isSameTitle : isSame)(one.title, two.title));
@@ -603,6 +622,7 @@ const LABELS: Record<Field["what"], string> = {
   opening: "Opening",
   cast: "Cast",
   ledger: "Ledger",
+  voice: "Voice",
   memory: "Remembered",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
@@ -615,6 +635,7 @@ const REASONS: Record<string, string> = {
   locked: "That is locked.",
   off_the_page: "You took that line off the page. Put it back there first.",
   line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
+  other_voices: "Something else reads aloud now. Ask again for a voice of that one.",
   no_message: "The story has no message yet that could hold it.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
