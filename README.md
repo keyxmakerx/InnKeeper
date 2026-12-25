@@ -41,7 +41,7 @@ runs the server cannot read what its users write.
 
 - Write characters, lore, events and rules, with an assistant that helps when you ask.
 - Bring character cards, lorebooks and chats from SillyTavern.
-- Start with one of three stories that come with the app.
+- Start with one of twelve stories that come with the app.
 
 It runs in the browser, on computers and phones. The pictures here show made-up
 stories and models.
