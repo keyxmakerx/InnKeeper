@@ -640,6 +640,9 @@ fn compare_one(
     let theirs = theirs.map_or(read.last(), |(at, _, _)| *at);
     let fits = |text: &String| is_line(text, 1, LEDGER_LIMITS.value as usize);
 
+    if before.pending.over.contains(&whose) {
+        add(theirs, LedgerLine::Doing, None, false);
+    }
     if let Some(doing) = form.text("doing").filter(fits)
         && before.words(&Key::Doing).map(|old| words(&old)) != Some(words(&doing))
     {

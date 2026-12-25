@@ -8,14 +8,18 @@ use uuid::Uuid;
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
 use super::{LONGEST_NAME, Ledger, LedgerPerson, told_apart};
-use crate::map::whereabouts_told;
-use crate::memory::text::{Haystack, one_line};
+use crate::map::{Scene, scenes, whereabouts_told};
+use crate::memory::text::{Haystack, one_line, words};
 use crate::memory::{Limits, when_and_where};
 use crate::mood::Mood;
 use crate::stamp;
+use crate::turns::name_words;
 
 /// The newest messages in which somebody who is away counts as spoken of.
 const JUST_NOW: usize = 3;
+/// The minutes after which it counts as another time.
+const A_WHILE: u32 = 30;
+const DAY: u32 = 24 * 60;
 /// Without it, the narrator would tell everyone.
 const SECRET: &str = "nobody else knows";
 
@@ -30,6 +34,78 @@ fn plain(text: &str) -> String {
     let text = one_line(text, usize::MAX);
     let text = text.replace('[', "(").replace(']', ")");
     text.replace(';', ",").replace('|', "/")
+}
+
+/// "The kitchen" and "Old kitchen, by the fire" are the same place. One that is not known
+/// is no other.
+fn is_elsewhere(one: &str, other: &str) -> bool {
+    let (one, other) = (words(one), words(other));
+    let shared = name_words(&one).any(|word| name_words(&other).any(|also| also == word));
+    !one.is_empty() && !other.is_empty() && !shared && one != other
+}
+
+/// Many models move the clock on with every reply, and a few minutes later somebody is
+/// still at the same thing. Without a day beside it, 0:05 is ten minutes after 23:55.
+fn is_another_time(one: &str, other: &str) -> bool {
+    if let (Some((one, day)), Some((other, also))) = (clock(one), clock(other))
+        && day == also
+    {
+        let apart = one.abs_diff(other);
+        return apart.min(DAY - apart) >= A_WHILE;
+    }
+    let (one, other) = (words(one), words(other));
+    !one.is_empty() && !other.is_empty() && one != other
+}
+
+/// The first clock time in this text in minutes since midnight, and the words around it:
+/// "Tuesday, 9:05 pm" is 1265 and "tuesday".
+fn clock(text: &str) -> Option<(u32, String)> {
+    let text = text
+        .to_lowercase()
+        .replace("a.m", "am")
+        .replace("p.m", "pm");
+    let is_part = |c: char| c.is_alphanumeric() || c == ':' || c == '.';
+    let parts = text
+        .split(|c| !is_part(c))
+        .map(|part| part.trim_matches(['.', ':']));
+    let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    parts.iter().enumerate().find_map(|(at, part)| {
+        let half = |text: &str| ["am", "pm"].into_iter().find(|half| text.ends_with(half));
+        let next = parts.get(at + 1).filter(|next| ["am", "pm"].contains(next));
+        let digits = part.trim_end_matches(['a', 'p', 'm']);
+        let half = half(part).or(next.copied());
+        let minutes = minutes(digits, half)?;
+        let after = at + 1 + usize::from(next.is_some());
+        let around = [&parts[..at], &parts[after..]].concat().join(" ");
+        Some((minutes, words(&around)))
+    })
+}
+
+/// "9:05" and "21:05:30", and with "am" or "pm" also "9" and "9.05". Without those, "9" may
+/// be a day and "9.05" a date.
+fn minutes(digits: &str, half: Option<&str>) -> Option<u32> {
+    let mut numbers = match half {
+        Some(_) => digits.split([':', '.'].as_slice()),
+        None if digits.contains(':') => digits.split([':'].as_slice()),
+        None => return None,
+    };
+    let hour: u32 = numbers.next()?.parse().ok()?;
+    let minute: u32 = numbers
+        .next()
+        .map_or(Some(0), |minute| minute.parse().ok())?;
+    let hour = match half {
+        Some("am") if hour == 12 => 0,
+        Some("pm") if hour < 12 => hour + 12,
+        _ => hour,
+    };
+    (hour < 24 && minute < 60).then_some(hour * 60 + minute)
+}
+
+/// Whether what somebody was doing at the first of these scenes is over at the second,
+/// because the story has gone on to another place or time. Otherwise the page would say
+/// that they are still at the dishes, a night later.
+pub(super) fn is_over(then: Scene, now: Scene) -> bool {
+    is_elsewhere(then.place, now.place) || is_another_time(then.time, now.time)
 }
 
 /// A line with a note on who knows it, if not everybody does.
@@ -206,8 +282,17 @@ impl Ledger {
             Some(map) => whereabouts_told(self, map, people, reader),
             None => HashMap::new(),
         };
+        let scenes = scenes(&self.messages);
         for person in told {
             let mut page = self.page(person.id, reader);
+            // Of somebody away it is told when that was.
+            if is_here(person) {
+                let now = page.last_seen.map(|at| scenes[at]);
+                page.lines.retain(|line| {
+                    let stays = line.line != LedgerLine::Doing || line.locked || line.last_seen;
+                    stays || now.is_none_or(|now| !is_over(scenes[line.at], now))
+                });
+            }
             // The narrator knows everything, and must not tell it to everyone.
             let others = people.iter().filter(|other| {
                 let is_narrator = reader == LedgerReader::Narrator;

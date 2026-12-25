@@ -1118,7 +1118,10 @@ whatever else matters, such as a wound.
   removed line stays as it is.
 - **In the prompt** the pages stand just before the newest message, as the
   speaker knows them, in a tenth of the room that is always kept for them. Those
-  who are away are left out unless somebody just spoke of them.
+  who are away are left out unless somebody just spoke of them. What somebody was
+  doing is left out once the story has gone on to another place or time, on a clock from
+  30 minutes on. The request leaves it out too, because an AI repeats what it is given,
+  and the answer ends it unless it is said anew. Clothes, wounds and things carried stay.
 - It is AI text that comes back in later prompts, so it is untrusted and cleaned
   as the stamp is. Out-of-character and hidden messages are never in the request,
   and its service is a reader like any other.
