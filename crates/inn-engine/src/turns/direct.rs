@@ -879,6 +879,7 @@ mod tests {
     fn a_persona_who_stands_by_waits_for_the_user() {
         let mut scene = three();
         (scene.cast[2].persona, scene.cast[2].muted) = (true, true);
+        scene.branch[2].text = "It will take long.".into();
         let stretch = Stretch {
             replies: 1,
             ..Stretch::default()

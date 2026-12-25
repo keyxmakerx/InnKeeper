@@ -11,7 +11,7 @@ import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
-import { goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withIn } from "./groups";
+import { backWhere, goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -121,6 +121,9 @@ export class StoryPlaces {
   private readonly story: Story;
   /** Who came and went with a reply, and in which group, while the page is open. */
   private readonly moves = new Map<string, { group: string | null; moves: Moves }>();
+  /** Who came by the map, because a message brought the group to them, and what they
+   * were before. */
+  private readonly metOnTheWay = new Map<string, { group: string | null; came: SavedRoleplay["cast"] }>();
   /** Whom the user has just kept out. They don't come straight back. */
   private readonly keptOut = new Set<string>();
   private hasSplit = false;
@@ -146,6 +149,7 @@ export class StoryPlaces {
     this.news = [];
     this.known = undefined;
     this.moves.clear();
+    this.metOnTheWay.clear();
     this.keptOut.clear();
   }
 
@@ -292,7 +296,12 @@ export class StoryPlaces {
    * came or went with it, as far as this page knows. */
   before(message: string): ((now: SavedRoleplay) => SavedRoleplay) | undefined {
     const known = this.moves.get(message);
-    return known && ((now) => unmoved(now, known.group, known.moves));
+    const met = this.metOnTheWay.get(message);
+    if (!known && !met) return undefined;
+    return (now) => {
+      const without = met ? backWhere(now, met.group, met.came) : now;
+      return known ? unmoved(without, known.group, known.moves) : without;
+    };
   }
 
   /** The roleplay without whoever left with a message, as far as this page knows. */
@@ -305,10 +314,12 @@ export class StoryPlaces {
   between(from: string, to: string): ((now: SavedRoleplay) => SavedRoleplay) | undefined {
     const back = this.before(from);
     const known = this.moves.get(to);
-    if (!back && !known) return undefined;
+    const met = this.metOnTheWay.get(to);
+    if (!back && !known && !met) return undefined;
     return (now) => {
       const before = back?.(now) ?? now;
-      return known ? moved(before, known.group, known.moves) : before;
+      const after = known ? moved(before, known.group, known.moves) : before;
+      return met ? withIn(after, met.group, met.came.map(({ piece }) => piece)) : after;
     };
   }
 
@@ -397,7 +408,9 @@ export class StoryPlaces {
       this.news = [...others, ...waiting];
       return;
     }
+    const before = this.story.saved?.cast.filter(({ piece }) => came.includes(piece)) ?? [];
     if (!(await this.story.trySave([], (now) => withIn(now, group, came)))) return;
+    this.metOnTheWay.set(message.id, { group, came: before });
     if (group !== null) return;
     const others = this.news.filter((one) => !("who" in one) || !came.includes(one.who));
     const arrivals = came.map((who) => ({ what: "came" as const, who, message: message.id }));
@@ -494,6 +507,9 @@ export class StoryPlaces {
 
   /** What the user has put right is no more taken back with a reply. */
   private forgetMoves(who: readonly string[]): void {
+    for (const [message, { group, came }] of this.metOnTheWay) {
+      this.metOnTheWay.set(message, { group, came: came.filter(({ piece }) => !who.includes(piece)) });
+    }
     for (const [message, { group, moves }] of this.moves) {
       const keep = (one: string | null) => (one && who.includes(one) ? null : one);
       this.moves.set(message, { group, moves: { enters: keep(moves.enters), leaves: keep(moves.leaves) } });
