@@ -611,6 +611,16 @@ test("name, line, age and opening are never taken out of what only some may read
   });
 });
 
+test("lines that show how somebody talks are read out of a plain answer", () => {
+  const lines = `Odile: "Nah. Shut the door, will you?"\nOdile: "Who told you that?"`;
+  const wanted = (kind: string, title: string) =>
+    readDrafts(`DRAFT ${kind}\nName: Odile\n## ${title}\n${lines}\nEND`).drafts[0]!.wanted;
+  expect(wanted("character", "Example lines")).toEqual({ name: "Odile", examples: lines, sections: [] });
+  // For one reader only, or for something that does not talk, it stays a section.
+  expect(wanted("character", "Example lines (narrator)").examples).toBeUndefined();
+  expect(wanted("scene", "Example lines").examples).toBeUndefined();
+});
+
 test("a scene is not called after what only the narrator reads", async () => {
   const scene = (first: object) => ({ draft: { kind: "scene", sections: [first] } });
   ai.moves = [
