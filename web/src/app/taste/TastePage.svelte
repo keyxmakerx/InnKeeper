@@ -88,9 +88,10 @@
   const allowed = $derived(services.filter(({ ref }) => taste.mayGet(ref.service)));
 
   let clearing = $state(false);
+  /** The question stays until it is done, so that nobody leaves before that. */
   async function clear() {
-    clearing = false;
     await taste.clear();
+    clearing = false;
   }
 </script>
 

@@ -53,6 +53,7 @@ test("lines are added, stay, and go to no AI before a yes", async ({ page }) => 
 
   await button(page, "Delete all of it").click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete all of it" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Moments with animals/ })).toHaveCount(0);
   await page.reload();
   await expect(title(page)).toBeVisible();
