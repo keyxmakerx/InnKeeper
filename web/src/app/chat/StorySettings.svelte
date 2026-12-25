@@ -67,6 +67,16 @@
   onorder={(ids) => story.trySave([], (now) => ({ ...now, cast: inOrder(now.cast, ids) }))}
 />
 <TalkSettings bind:replies={most} bind:pause bind:most={limit} />
+<!-- What an AI is told about the way of talking. Each one off means none of its words. -->
+<fieldset>
+  <legend>How they talk</legend>
+  <Switch
+    label="Short lines in a talk"
+    hint="While people talk, everyone says a line or two and waits. Not in a tender moment or a fight, and not where you chose a length yourself."
+    bind:checked={() => saved.short_lines ?? true,
+    (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
+  />
+</fieldset>
 <Switch
   label="Keep a Ledger"
   hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."
@@ -104,3 +114,10 @@
 <Events {playing} />
 <DirectorSettings {playing} {deciders} {writers} />
 <StoryReaders {story} {models} />
+
+<style>
+  legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+</style>

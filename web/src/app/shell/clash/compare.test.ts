@@ -310,7 +310,7 @@ test("somebody has decided about every field that could say who reads", () => {
 const HARMLESS = [
   "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "dropped", "exact_case", "group", "known",
   "links", "locked", "lore_fits", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
-  "skips_imported",
+  "skips_imported", "short_lines", "skip_dull",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
   // Of a story's own version: whose picture it shows, and that the whole text is sent.

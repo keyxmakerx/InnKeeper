@@ -178,6 +178,14 @@ pub struct SavedRoleplay {
     /// how openly they write. It is about no AI service and is never shared.
     #[serde(default)]
     pub level: Option<LibraryLevel>,
+    /// Whether a voice answers in a line or two while people talk. None means what
+    /// the app does by itself.
+    #[serde(default)]
+    pub short_lines: Option<bool>,
+    /// Whether the story passes over a stretch in which nothing happens. None means
+    /// what the app does by itself.
+    #[serde(default)]
+    pub skip_dull: Option<bool>,
     /// The user's own main instructions, in place of the app's. Empty means the
     /// app's.
     #[serde(default)]

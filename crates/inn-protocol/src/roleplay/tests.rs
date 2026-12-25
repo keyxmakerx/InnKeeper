@@ -95,6 +95,8 @@ fn roleplay() -> SavedRoleplay {
         }],
         lore_fits: false,
         level: None,
+        short_lines: None,
+        skip_dull: None,
         may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {

@@ -30,6 +30,7 @@ use crate::memory::recall::{NEWEST, asks_something};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
+use crate::talk::is_talk;
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -199,6 +200,8 @@ const MOST_CHANGED: usize = 3;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// In place of `TALK` and of the length.
+const LINE: &str = "[They are talking. Write only {{char}}'s next turn in the talk, like a line in a script: {{sentences}} that {{char}} says out loud, the way people really talk, and that answer what was just said. {{char}} may do one small thing with it, told in a few plain words. Describe nothing else. Whoever asks a question stops there and waits for the answer.]";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
@@ -535,6 +538,8 @@ pub fn build_prompt(
         + estimate_tokens(&build.changed_cue())
         // Also while nobody can come or go, so that the cut stays.
         + estimate_tokens(&build.here_cue())
+        // Also when a short line takes its place, which is shorter than this and
+        // the length together.
         + estimate_tokens(&build.talk_cue())
         + estimate_tokens(AGAIN)
         + 6
@@ -823,8 +828,13 @@ pub fn build_prompt(
         } else {
             last_words.len()
         };
-        last_words.insert(at, build.talk_cue());
-        last_words.push(build.length_cue());
+        // One cue for the scene and no more, or they pull against each other.
+        if let Some(line) = build.line_cue() {
+            last_words.insert(at, line);
+        } else {
+            last_words.insert(at, build.talk_cue());
+            last_words.push(build.length_cue());
+        }
     }
     if aim == Aim::Reply && scene.anybody_may_move(author) {
         last_words.push(build.here_cue());
@@ -1325,6 +1335,30 @@ impl Build<'_> {
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    /// While people talk, for a voice whose length is not chosen. None if this
+    /// reply is told as usual.
+    fn line_cue(&self) -> Option<String> {
+        let speaker = self.speaker?;
+        let fits = self.scene.short_lines
+            && !self.suggests
+            && !self.is_told_their_way()
+            && !self.has_own_closing()
+            && self.length() == ReplyLength::FitsTheMoment
+            && self.scene.nudge.is_none()
+            && self.scene.own_nudge.is_none()
+            && self.scene.hint.is_none()
+            && is_talk(self.scene);
+        let sentences = match speaker.wordiness {
+            Wordiness::FewWords => "one or two short sentences",
+            Wordiness::Usual => "one to three short sentences",
+            Wordiness::Talkative => "two to five short sentences",
+        };
+        fits.then(|| {
+            LINE.replace("{{sentences}}", sentences)
+                .replace("{{char}}", &plain_name(speaker.name()))
+        })
     }
 
     fn has_own_closing(&self) -> bool {
@@ -2486,6 +2520,51 @@ mod tests {
             .map(|at| prompt.messages[at].content.expose().as_str())
             .collect::<Vec<_>>()
             .join("\n---\n")
+    }
+
+    #[test]
+    fn in_a_talk_a_voice_gets_one_cue_for_a_line_and_none_for_the_length() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.branch = vec![
+            line(Speaker::Narrator, "The kettle sings."),
+            line(Speaker::User, "\"Is there tea left?\""),
+        ];
+        const SCRIPT: &str = "like a line in a script";
+        let usual = all(&build(&scene, 1, ROOMY));
+        assert!(!usual.contains(SCRIPT) && usual.contains("[In a talk,"));
+        scene.short_lines = true;
+        let sent = all(&build(&scene, 1, ROOMY));
+        assert!(sent.contains("Write only Wren's next turn"));
+        assert!(sent.contains("one to three short sentences that Wren says"));
+        assert!(!sent.contains("[In a talk,") && !sent.contains(FITTING));
+        assert!(!sent.contains("{{"));
+        // The rest of the prompt stays, so that a service still knows it again.
+        let start = |sent: &str| sent.split("[They are talking").next().unwrap().to_owned();
+        assert!(usual.starts_with(&start(&sent)));
+
+        let is_as_usual = |change: &dyn Fn(&mut Roleplay)| {
+            let mut on = scene.clone();
+            change(&mut on);
+            let mut off = on.clone();
+            off.short_lines = false;
+            let sent = all(&build(&on, 1, ROOMY));
+            assert_eq!(sent, all(&build(&off, 1, ROOMY)));
+            assert!(!sent.contains(SCRIPT));
+        };
+        is_as_usual(&|scene| scene.length = ReplyLength::Medium);
+        is_as_usual(&|scene| scene.instructions = Some("You are Wren.".into()));
+        is_as_usual(&|scene| scene.closing = Some("In rhymes.".into()));
+        is_as_usual(&|scene| scene.nudge = Some(Nudge::TakeYourTime));
+        is_as_usual(&|scene| scene.event_waits = true);
+        is_as_usual(&|scene| {
+            scene.branch.push(line(
+                Speaker::User,
+                "I kiss them on the mouth and close my eyes.",
+            ));
+        });
+        // A narrator tells, also beside a talk.
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(!all(&build(&scene, 0, ROOMY)).contains(SCRIPT));
     }
 
     #[test]

@@ -107,6 +107,10 @@ limits: Array<PlayerLimit>,
  */
 level?: LibraryLevel | null, 
 /**
+ * A voice answers in a line or two while people talk.
+ */
+short_lines?: boolean, 
+/**
  * Somebody in the story is said to be under 18. Nothing then invites a sexual
  * scene, whatever the level.
  */

@@ -50,6 +50,8 @@ const FIELDS: Record<string, string> = {
   books: "Lorebooks",
   lore_fits: "Lore that fits the scene",
   level: "How open it is",
+  short_lines: "Short lines in a talk",
+  skip_dull: "Skipping dull parts",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",
