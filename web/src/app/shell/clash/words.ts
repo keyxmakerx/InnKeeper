@@ -49,6 +49,7 @@ const FIELDS: Record<string, string> = {
   playable: "You can play them",
   books: "Lorebooks",
   lore_fits: "Lore that fits the scene",
+  think_first: "Thinking before a reply",
   level: "How open it is",
   short_lines: "Short lines in a talk",
   skip_dull: "Skipping dull parts",

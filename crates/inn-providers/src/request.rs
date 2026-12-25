@@ -162,6 +162,14 @@ fn openai(service: &Service, chat: &Chat) -> Value {
         } else {
             set.body["reasoning_effort"] = json!(effort);
         }
+    } else if params.no_thoughts && service.can_skip_thinking() {
+        if openrouter {
+            set.body["reasoning"] = json!({ "effort": "none" });
+        } else if service.is_at("deepseek.com") {
+            set.body["thinking"] = json!({ "type": "disabled" });
+        } else {
+            set.body["reasoning_effort"] = json!("none");
+        }
     }
     set.stop("stop", if openai || openrouter { 4 } else { usize::MAX });
     body
@@ -645,6 +653,44 @@ mod tests {
     }
 
     #[test]
+    fn only_a_model_that_can_stop_thinking_is_told_to() {
+        const REDPILL: &str = "https://api.redpill.ai/v1";
+        const FLASH: &str = "phala/deepseek-v4.1-flash-1214-uncensored";
+        let sent = |url, model, reasoning_effort| {
+            let params = ChatParams {
+                no_thoughts: true,
+                reasoning_effort,
+                ..ChatParams::default()
+            };
+            let service = service(ProviderKind::OpenaiCompatible, url, model);
+            let sent = body(&chat_call(&service, &scene(), &params, &[], Caller::Server));
+            ["reasoning_effort", "reasoning", "thinking"].map(|name| sent[name].clone())
+        };
+        let nothing = Value::Null;
+        let none = [json!("none"), nothing.clone(), nothing.clone()];
+        assert_eq!(sent(REDPILL, FLASH, None), none);
+        assert_eq!(
+            sent(REDPILL, FLASH, Some(Effort::Low)),
+            [json!("low"), nothing.clone(), nothing.clone()]
+        );
+        assert_eq!(
+            sent(OPENROUTER, "deepseek/deepseek-v4-pro", None)[1],
+            json!({ "effort": "none" })
+        );
+        assert_eq!(
+            sent("https://api.deepseek.com", "deepseek-v4-pro", None),
+            [
+                nothing.clone(),
+                nothing.clone(),
+                json!({ "type": "disabled" })
+            ]
+        );
+        for (url, model) in [(REDPILL, "phala/glm-5.3-uncensored"), (LOCAL, "llama")] {
+            assert!(sent(url, model, None).iter().all(Value::is_null), "{model}");
+        }
+    }
+
+    #[test]
     fn every_setting_goes_out_under_the_name_each_service_knows() {
         let params = ChatParams {
             max_tokens: Some(300),
@@ -656,6 +702,7 @@ mod tests {
             frequency_penalty: Some(0.5),
             presence_penalty: Some(0.25),
             reasoning_effort: Some(Effort::Low),
+            no_thoughts: true,
             stop: vec!["a".to_owned().into()],
         };
         let settings = |kind, url, model, noise: &[&str]| {

@@ -113,6 +113,10 @@ pub struct SavedRoleplay {
     /// Lore also comes in when it fits the scene, although nothing calls for it.
     #[serde(default = "yes")]
     pub lore_fits: bool,
+    /// Whoever writes a reply thinks about it first. Nobody sees the thoughts, and
+    /// they are kept nowhere.
+    #[serde(default)]
+    pub think_first: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.

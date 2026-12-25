@@ -7,6 +7,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
+  import { alwaysThinks, lookUpThinking } from "../ai";
   import type { Choice } from "../ai/mine.svelte";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
@@ -54,6 +55,20 @@
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
   const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
+
+  /** The AI that writes for everybody here, if it thinks whether or not it is asked. */
+  let thinksAnyway = $state<string>();
+  $effect(() => {
+    const [first, ...others] = playing.writersOf(saved);
+    let isGone = false;
+    thinksAnyway = undefined;
+    if (first && others.length === 0) {
+      void Promise.resolve(lookUpThinking(first.target)).then(() => {
+        if (!isGone && alwaysThinks(first.target)) thinksAnyway = first.name;
+      });
+    }
+    return () => (isGone = true);
+  });
 </script>
 
 <Level
@@ -91,6 +106,14 @@
     hint="When you set out on a journey, do chores or go to sleep, the story goes on at the end of it. Say something or stay a moment, and it stays too. Not in a tender or dangerous scene."
     bind:checked={() => saved.skip_dull ?? true,
     (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
+  />
+  <Switch
+    label="Think before each reply"
+    hint={thinksAnyway
+      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
+      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
+    bind:checked={() => saved.think_first,
+    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
   />
 </fieldset>
 <Switch
