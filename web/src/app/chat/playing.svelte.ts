@@ -1554,8 +1554,8 @@ export class Playing {
     // Only now: something may have been said elsewhere or hidden during that wait.
     const { after, isLast, back, then, place, moment: before } = at();
     // It can be put right until the new version is there.
-    const putRight = (moment: Moment) => again && corrected(moment, story.find(again.id) ?? again);
-    const moment = putRight(before)?.moment ?? before;
+    const putRight = () => again && corrected(before, story.find(again.id) ?? again);
+    const moment = putRight()?.moment ?? before;
     const isOld = again !== undefined && !isLast;
     // The ids of the groups change when the user plays somebody else meanwhile.
     const placeNow = () => {
@@ -1606,8 +1606,7 @@ export class Playing {
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
         // What was hidden while the first one was written is not sent again.
         const anew = () => {
-          const now = this.moment(after, then, placeNow());
-          const moment = putRight(now)?.moment ?? now;
+          const moment = this.moment(after, then, placeNow());
           return { ...ask, moment, ...this.ready(task, moment, model, this.hintFor(task, moment, stretch)) };
         };
         got = (await this.again(stretch, signal, anew)) ?? got;
@@ -1664,7 +1663,7 @@ export class Playing {
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
-          const held = aside ? undefined : putRight(before);
+          const held = aside ? undefined : putRight();
           const made = story.message(
             {
               id,
