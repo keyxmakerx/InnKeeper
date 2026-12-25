@@ -60,6 +60,27 @@ test("a section that both changed keeps the narrower reader", () => {
   expect(merge(shut, open, shut)).toEqual(open);
 });
 
+test("a trait and a narrower reader are both kept, whichever side has which", () => {
+  const { reader: everyone, ...rest } = section("a", "Shy.");
+  const none = { ...rest, reader: everyone };
+  const blunt = { ...rest, traits: [{ name: "Blunt", text: "Says it." }], reader: everyone };
+  const calm = { ...blunt, traits: [{ name: "Calm", text: "Waits." }] };
+  const hide = <T extends object>(one: T) => ({ ...one, reader: "nobody" as Reader });
+  const merged = (base: object, mine: object, theirs: object) => JSON.stringify(merge([base], [mine], [theirs]));
+
+  // Added.
+  expect(merged(none, blunt, hide(none))).toBe(JSON.stringify([hide(blunt)]));
+  expect(merged(none, hide(none), blunt)).toBe(JSON.stringify([hide(blunt)]));
+  // The last one taken out: left out again, as the shared core does.
+  expect(merged(blunt, none, hide(blunt))).toBe(JSON.stringify([hide(none)]));
+  expect(merged(blunt, hide(blunt), none)).toBe(JSON.stringify([hide(none)]));
+  // The field may also be there without a value.
+  expect(merged(blunt, { ...none, traits: undefined }, hide(blunt))).toBe(JSON.stringify([hide(none)]));
+  // Both changed them, so ours stay.
+  expect(merged(none, blunt, hide(calm))).toBe(JSON.stringify([hide(blunt)]));
+  expect(merged(none, hide(calm), blunt)).toBe(JSON.stringify([hide(calm)]));
+});
+
 test("lists keep what either side added, took out or moved", () => {
   expect(merge(["a", "b", "c"], ["b", "c", "d"], ["a", "x", "b"])).toEqual(["x", "b", "d"]);
   expect(merge(["a", "b", "c"], ["c", "a", "b"], ["a", "b", "x", "c"])).toEqual(["c", "a", "b", "x"]);

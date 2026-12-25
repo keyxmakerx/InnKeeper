@@ -52,8 +52,23 @@ function both(base: unknown, mine: unknown, theirs: unknown): unknown {
   if (Array.isArray(base) && Array.isArray(mine) && Array.isArray(theirs)) {
     return lists(base, mine, theirs) ?? mine;
   }
-  if (isObject(base) && isObject(mine) && isObject(theirs)) return objects(base, mine, theirs);
+  if (isObject(base) && isObject(mine) && isObject(theirs)) {
+    return "reader" in mine ? sections(base, mine, theirs) : objects(base, mine, theirs);
+  }
   return mine;
+}
+
+/** A section leaves out its traits while it has none, and then has the same shape all the same. */
+function sections(base: Fields, mine: Fields, theirs: Fields): Fields {
+  const whole = [mine, theirs, base].find((one) => one.traits);
+  if (!whole) return objects(base, mine, theirs);
+  const filled = ({ traits, ...rest }: Fields): Fields => ({ ...rest, traits: traits ?? [] });
+  const ours = filled(mine);
+  const merged = objects(filled(base), ours, filled(theirs));
+  // Of another shape.
+  if (merged === ours) return mine;
+  const isLeft = (field: string) => field !== "traits" || !same(merged.traits, []);
+  return Object.fromEntries(Object.keys(whole).filter(isLeft).map((field) => [field, merged[field]]));
 }
 
 function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
