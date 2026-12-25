@@ -138,6 +138,7 @@ fn story() -> SavedRoleplay {
         instructions: private("SECRET"),
     };
     story.background_model = model();
+    story.think_first = true;
     story.readers = vec![ServiceRef::Own(id(900))];
     story.sections = vec![
         section(51, "Now", "It rains.", Reader::Everyone),
@@ -236,6 +237,7 @@ fn nothing_of_the_hosts_leaves_with_the_story() {
     .unwrap();
     shared.check().unwrap();
     let text = leaves(&shared);
+    assert!(!text.contains("think"), "what the host's AI does is theirs");
     assert!(text.contains("It rains.") && text.contains("They met.\""));
     assert_eq!(shared.stage, [WREN, TOM, HOST].map(|n| id(n + NEW)));
 
@@ -450,6 +452,7 @@ fn a_player_plays_from_what_they_got() {
     let ViewedStory { roleplay, pieces } = view_story(&views).unwrap();
     assert!(roleplay.readers.is_empty() && roleplay.voice.model.is_none());
     assert_eq!(roleplay.playing, new(TOM));
+    assert!(!roleplay.think_first);
     let kinds: Vec<_> = roleplay.personas.iter().map(|p| (p.id, p.kind)).collect();
     let (own, player) = (PersonaKind::Persona, PersonaKind::Player);
     assert_eq!(kinds, [(new(TOM), own), (new(HOST), player)]);

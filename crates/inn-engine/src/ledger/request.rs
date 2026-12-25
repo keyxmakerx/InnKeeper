@@ -11,7 +11,9 @@ use uuid::Uuid;
 use super::answer::is_named;
 use super::form::{Thing, things};
 use super::page::{Entry, Key, LedgerReader};
+use super::tell::is_over;
 use super::{Ledger, LedgerMessage, LedgerPerson, form, told_apart};
+use crate::map::scenes;
 use crate::memory::text::words;
 use crate::memory::{Limits, shorten, when_and_where};
 use crate::players::plain_line;
@@ -97,6 +99,9 @@ pub(super) struct Pending {
     /// The lines that the request holds.
     pub shown: HashSet<(Uuid, Key)>,
     pub touched: Vec<Touched>,
+    /// Who did something at another time or place. The request leaves it out, because an
+    /// AI repeats what it is given.
+    pub over: Vec<Uuid>,
 }
 
 /// A thing that not everyone there knows of, and that the new messages name. The
@@ -268,6 +273,7 @@ impl Ledger {
             has_numbers,
             shown,
             touched,
+            over,
         } = self.pages(&asked, &people, &there, due, room / 3, count);
 
         let mut left = room.saturating_sub(count(&pages) + 40);
@@ -326,6 +332,7 @@ impl Ledger {
             names,
             shown,
             touched,
+            over,
         });
         Some(LedgerRequest {
             system: format!("{TASK}{}", if has_numbers { NUMBERS } else { "" }),
@@ -375,6 +382,13 @@ impl Ledger {
         let mut pages = Pages::default();
         let new = &self.messages[due.from..due.to.min(self.messages.len())];
         let heard = |one: &&LedgerMessage| one.witnesses().is_some_and(|all| all == there);
+        let scenes = scenes(&self.messages);
+        let read = due.from..due.to.min(self.messages.len());
+        let is_heard = |at: &usize| {
+            let message = &self.messages[*at];
+            message.is_story() && message.witnesses().is_some_and(|all| all == there)
+        };
+        let last = read.rev().find(is_heard).unwrap_or(due.from);
         let new = new.iter().filter(heard);
         let new: Vec<_> = new
             .filter_map(|one| Some((one.speaker, one.story()?)))
@@ -395,6 +409,13 @@ impl Ledger {
                 if !all_know && !is_seen {
                     let is_free = !secrets.has(key) && !self.is_locked(whose, key);
                     touched.extend(is_free.then_some((key, entry)));
+                    continue;
+                }
+                if *key == Key::Doing
+                    && !self.is_locked(whose, key)
+                    && is_over(scenes[entry.at], scenes[last])
+                {
+                    pages.over.push(whose);
                     continue;
                 }
                 let (field, text) = as_field(&entry.change.line, &entry.now.to_string());
@@ -475,6 +496,7 @@ struct Pages {
     has_numbers: bool,
     shown: HashSet<(Uuid, Key)>,
     touched: Vec<Touched>,
+    over: Vec<Uuid>,
 }
 
 /// The pieces and the carried things among these lines that `said` has a word for.

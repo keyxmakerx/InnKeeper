@@ -6,4 +6,9 @@ import type { ReasoningEffort } from "./ReasoningEffort";
  * are not sent, so the service's own defaults apply. So are settings that the
  * model does not use.
  */
-export type ChatParams = { max_tokens?: number | null, temperature?: number | null, top_p?: number | null, top_k?: number | null, min_p?: number | null, repetition_penalty?: number | null, frequency_penalty?: number | null, presence_penalty?: number | null, reasoning_effort?: ReasoningEffort | null, stop?: Array<string>, };
+export type ChatParams = { max_tokens?: number | null, temperature?: number | null, top_p?: number | null, top_k?: number | null, min_p?: number | null, repetition_penalty?: number | null, frequency_penalty?: number | null, presence_penalty?: number | null, reasoning_effort?: ReasoningEffort | null, 
+/**
+ * Not to think before the answer. Left out for models that are not known to
+ * take it, and if `reasoning_effort` is set.
+ */
+no_thoughts?: boolean, stop?: Array<string>, };

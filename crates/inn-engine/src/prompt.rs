@@ -202,6 +202,13 @@ const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// Tried with free models: thoughts in a character's own terms cost about sixty
+/// tokens. Left to think as it likes, the same model wrote ten times that, mostly about
+/// the form of its answer.
+const THINK: &str = "[Before the reply, think for a moment. Write the thoughts first, between <think> and </think>, in two to four short sentences: what was just said and meant, what {{char}} feels and wants now, what {{char}} keeps to themselves, and what {{char}} will do about it. After </think>, write the reply. Nobody ever sees the thoughts, so do not refer to them.]";
+const THINK_NARRATOR: &str = "[Before the reply, think for a moment. Write the thoughts first, between <think> and </think>, in two to four short sentences: what was just said and done, what those in the scene want now, what must stay a secret, and what happens next. After </think>, write the reply. Nobody ever sees the thoughts, so do not refer to them.]";
+/// It plans only its own part, or it would write for those who speak for themselves.
+const THINK_BESIDE: &str = "[Before the reply, think for a moment. Write the thoughts first, between <think> and </think>, in two to four short sentences: what was just said and done, what must stay a secret, and what can be seen, heard or felt around them now. Leave open what anybody in the scene says or does next. After </think>, write the reply. Nobody ever sees the thoughts, so do not refer to them.]";
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
@@ -537,6 +544,7 @@ pub fn build_prompt(
         + estimate_tokens(&build.here_cue())
         + estimate_tokens(&build.talk_cue())
         + estimate_tokens(AGAIN)
+        + if scene.think { estimate_tokens(&build.think_cue()) } else { 0 }
         + 6
         + notes.iter().map(note_cost).sum::<usize>()
         // The system message, the closing one, the opening line, and the
@@ -831,6 +839,9 @@ pub fn build_prompt(
     }
     if aim == Aim::Reply && scene.more_to_come {
         last_words.push(build.next_cue());
+    }
+    if aim == Aim::Reply && scene.think {
+        last_words.push(build.think_cue());
     }
     last_words.retain(|words| !words.is_empty());
     for words in &last_words {
@@ -2005,6 +2016,14 @@ impl Build<'_> {
     /// The same with and without a hint.
     fn hint_room(&self) -> usize {
         estimate_tokens(&self.hint_cue()).max(HINT_ROOM)
+    }
+
+    fn think_cue(&self) -> String {
+        match self.speaker {
+            Some(speaker) => THINK.replace("{{char}}", &plain_name(speaker.name())),
+            None if self.is_beside() => THINK_BESIDE.to_owned(),
+            None => THINK_NARRATOR.to_owned(),
+        }
     }
 
     fn length_cue(&self) -> String {
@@ -3575,6 +3594,28 @@ mod tests {
         let again = build(&scene, 1, ROOMY);
         assert!(!all(&once).contains(AGAIN) && all(&again).contains(AGAIN));
         assert_eq!(once.window, again.window);
+    }
+
+    #[test]
+    fn a_model_is_asked_for_thoughts_only_before_a_reply() {
+        let mut scene = with_tom();
+        let room = Room::for_model(8_000);
+        let speaker = voice(&scene, 1);
+        let last = |scene: &Roleplay, aim| {
+            let prompt = build_prompt(scene, speaker, aim, room).unwrap();
+            prompt.messages.last().unwrap().content.expose().clone()
+        };
+        assert!(!last(&scene, Aim::Reply).contains("<think>"));
+        scene.think = true;
+        let words = last(&scene, Aim::Reply);
+        // Behind everything else, or the time and place would come first.
+        let at = words.rfind("\n\n[").unwrap();
+        assert!(words[at..].contains("<think>") && words[at..].contains(scene.cast[0].name()));
+        assert!(!words.contains("{{"));
+        let own = Speaker::Character(scene.persona.id);
+        let suggested = build_prompt(&scene, own, Aim::Suggest, room).unwrap();
+        assert!(!all(&suggested).contains("<think>"));
+        check(&build(&scene, 1, room), room);
     }
 
     #[test]
