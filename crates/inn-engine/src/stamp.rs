@@ -62,6 +62,7 @@ fn without<'a>(text: &'a str, label: &str) -> &'a str {
 ///
 /// Text is held back only as long as it could still be the stamp's line. A line
 /// that turns out to be something else comes out whole.
+#[derive(Clone)]
 pub struct StampReader {
     speaker: String,
     held: String,
@@ -320,7 +321,7 @@ fn closing(dressing: &str) -> String {
 
 /// Takes out a stamp that a model wrote at the end of its reply, and never one with
 /// more of the story behind it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct LastLine {
     held: String,
 }

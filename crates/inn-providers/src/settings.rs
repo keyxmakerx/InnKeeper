@@ -23,6 +23,21 @@ const SET_IT_THERE_TOO: &str = "This decides how much is sent. A program such as
 
 const NO_TOOLS: &str = "This model cannot run the assistant when its maker is asked directly.";
 
+/// GLM since 5.3 cannot be told not to think, and GLM since 4.7 does it by itself:
+/// <https://docs.z.ai/guides/capabilities/thinking-mode.md>. The lists of RedPill and
+/// OpenRouter say the same of these Kimi (25 December 2026).
+const ALWAYS_THINK: [&str; 9] = [
+    "glm-4.7",
+    "glm-5",
+    "glm-latest",
+    "glm-flash-latest",
+    "glm-uncensored-latest",
+    "kimi-k2.",
+    "kimi-k3",
+    "kimi-latest",
+    "kimi-pro-latest",
+];
+
 /// Who made the rules for this model.
 enum Family {
     OpenAi {
@@ -52,6 +67,8 @@ impl Service {
             tools,
             tools_note: (!tools).then(|| NO_TOOLS.into()),
             low_saves: self.low_saves(),
+            thinks_first: self.thinks_first(),
+            can_skip_thinking: self.can_skip_thinking(),
         }
     }
 
@@ -78,6 +95,50 @@ impl Service {
                 }
                 Family::OpenRouter | Family::AnyOpenAiCompatible | Family::AnyAnthropic => false,
             }
+    }
+
+    /// The same sources as for `low_saves` (25 December 2026). Claude 4 thinks only when
+    /// asked in a way that we do not use:
+    /// <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>.
+    fn thinks_first(&self) -> bool {
+        let model = self.model.expose().trim();
+        match self.family() {
+            Family::OpenAi { older: false } => {
+                !["gpt-5.1", "gpt-5.2", "gpt-5.4"]
+                    .iter()
+                    .any(|name| model.starts_with(name))
+                    || model.contains("-pro")
+            }
+            Family::Grok { model } => !model.starts_with("grok-2") && !model.starts_with("grok-3"),
+            Family::Claude { .. } => claude_4(model).is_none(),
+            Family::Gemini { version } => {
+                version.is_none_or(|version| version >= (2, 5)) && !model.contains("-lite")
+            }
+            Family::OpenRouter | Family::AnyOpenAiCompatible => {
+                self.can_skip_thinking() || self.open_model(&ALWAYS_THINK)
+            }
+            Family::OpenAi { older: true } | Family::AnyAnthropic => false,
+        }
+    }
+
+    /// DeepSeek's since V4 think unless told not to, and then ignore the temperature:
+    /// <https://api-docs.deepseek.com/guides/thinking_mode.md>. RedPill and OpenRouter
+    /// list "none" among what they pass on for them (`reasoning` in
+    /// <https://api.redpill.ai/v1/models>, 25 December 2026).
+    pub(crate) fn can_skip_thinking(&self) -> bool {
+        self.open_model(&["deepseek-v4", "deepseek-flash", "deepseek-pro"])
+    }
+
+    /// Whether the model's name begins with one of these, at a service that names
+    /// models the way their makers do. A program at home may have changed how a model
+    /// thinks.
+    fn open_model(&self, names: &[&str]) -> bool {
+        let known = ["redpill.ai", "openrouter.ai", "deepseek.com", "z.ai"];
+        let model = self.model.expose().trim().to_ascii_lowercase();
+        let name = model.rsplit('/').next().unwrap_or_default();
+        self.kind == ProviderKind::OpenaiCompatible
+            && known.iter().any(|host| self.is_at(host))
+            && names.iter().any(|start| name.starts_with(start))
     }
 
     /// OpenAI offers tools for these only in its Responses format, which we do
@@ -380,6 +441,46 @@ mod tests {
                 saves,
                 "{model}"
             );
+        }
+    }
+
+    #[test]
+    fn it_is_known_who_thinks_without_being_asked() {
+        use ProviderKind::{Anthropic, Gemini, OpenaiCompatible};
+        const OPENAI: &str = "https://api.openai.com/v1";
+        const GROK: &str = "https://api.x.ai/v1";
+        const REDPILL: &str = "https://api.redpill.ai/v1";
+        const ROUTER: &str = "https://openrouter.ai/api/v1";
+        const HOME: &str = "http://localhost:11434/v1";
+        for (kind, url, model, thinks) in [
+            (OpenaiCompatible, OPENAI, "gpt-6-luna", true),
+            (OpenaiCompatible, OPENAI, "gpt-5.4", false),
+            (OpenaiCompatible, OPENAI, "gpt-4o", false),
+            (OpenaiCompatible, GROK, "grok-4.7", true),
+            (OpenaiCompatible, GROK, "grok-3-mini", false),
+            (Anthropic, "", "claude-sonnet-5-6", true),
+            (Anthropic, "", "claude-opus-4-8", false),
+            (Anthropic, "", "claude-haiku-4-5", false),
+            (Gemini, "", "gemini-2.5-pro", true),
+            (Gemini, "", "gemini-3.5-flash-lite", false),
+            (OpenaiCompatible, REDPILL, "phala/glm-5.3-uncensored", true),
+            (OpenaiCompatible, REDPILL, "z-ai/glm-4.6", false),
+            (OpenaiCompatible, ROUTER, "~moonshotai/kimi-latest", true),
+            (OpenaiCompatible, HOME, "deepseek-v4.1-flash", false),
+            (OpenaiCompatible, HOME, "llama", false),
+        ] {
+            let accepts = service(kind, url, model).accepts();
+            assert_eq!(accepts.thinks_first, thinks, "{model}");
+            assert!(!accepts.can_skip_thinking, "{model}");
+        }
+        for (url, model) in [
+            (REDPILL, "phala/deepseek-v4.1-flash-1214-uncensored"),
+            (REDPILL, "phala/deepseek-flash-uncensored-latest"),
+            (ROUTER, "~deepseek/deepseek-pro-latest:tee"),
+            ("https://api.deepseek.com", "deepseek-v4-pro"),
+        ] {
+            let accepts = service(OpenaiCompatible, url, model).accepts();
+            assert!(accepts.thinks_first && accepts.can_skip_thinking, "{model}");
         }
     }
 

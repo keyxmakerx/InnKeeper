@@ -119,6 +119,10 @@ pub struct ChatParams {
     pub frequency_penalty: Option<f32>,
     pub presence_penalty: Option<f32>,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Not to think before the answer. Left out for models that are not known to
+    /// take it, and if `reasoning_effort` is set.
+    #[ts(as = "Option<bool>", optional)]
+    pub no_thoughts: bool,
     #[ts(as = "Option<Vec<String>>", optional)]
     pub stop: Vec<Private<String>>,
 }

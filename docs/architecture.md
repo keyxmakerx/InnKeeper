@@ -1420,8 +1420,34 @@ because models imitate what came before.
   length stays.
 - On a reply, "Shorter" and "Longer" write it again as another version.
 - The limit on tokens is only a safety stop: 1,500 **[default]**, or a quarter
-  of the model's context if that is less. A model's thinking does not count
-  towards it. A reply that reaches it stays, and the screen offers to finish it.
+  of the model's context if that is less. A model that thinks by itself gets up to
+  4,000 tokens more **[default]**, or 8,000 when it is set to think a lot, because
+  services count both together. A limit that the user sets holds for both. A reply
+  that reaches it stays, and the screen offers to finish it.
+
+### Thinking before a reply
+
+A story can have "Think before each reply" switched on. It is off at first, and in
+every story that was shared or received, because it costs whoever plays.
+
+- A model that thinks by itself goes on in its own way. We know of one by what its
+  maker says, or once it has sent thoughts apart from a reply. The switch says so if
+  it writes for everybody in the story.
+- One that thinks unless it is told not to, as DeepSeek's do, is told not to while the
+  switch is off, unless the user has set how long it thinks. That is known only for
+  RedPill, OpenRouter and DeepSeek's own service.
+- Every other model is asked, as the last note of all, for two to four short
+  sentences between `<think>` and `</think>` in front of the reply: what a character
+  feels, wants, hides and will do. A narrator beside a cast plans only what is
+  around them. In eight scenes with a small free model this took a reply from 89 to
+  141 tokens on average. The same model left to think its own way wrote 690 to 820,
+  mostly about the form of its answer.
+- **Thoughts can hold secrets.** Those that a model marks, or that a service sends
+  apart, go to nobody: not on the screen, into what is stored, into another prompt, an
+  error or a log. They are taken out before anything else in the reply is read. If the
+  mark behind them is missing, nothing after the first one is shown, and the model is
+  asked once more without the note. If only the mark behind them comes, all before it is
+  taken back. Thoughts without any mark can't be told from a reply.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.

@@ -161,6 +161,8 @@ test("our own lines come out of a streamed reply", () => {
     next: "Sam",
     enters: null,
     leaves: null,
+    thought: false,
+    unsure: false,
   });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();
