@@ -201,6 +201,11 @@ const MOST_CHANGED: usize = 3;
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most. Only a confession, an explanation or a story takes as many spoken sentences as it needs. Nothing comes after the words, and a question ends the reply.]";
+const LINE_2: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
+const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
+/// After a line with a gesture, or every line gets one.
+const NO_GESTURE: &str = "This time leave out every gesture and look: begin with the first word said, and tell nothing else. Only if {{char}} now hands something over or goes somewhere, that goes before the words in *stars*, in six words at most.";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
@@ -1320,11 +1325,41 @@ impl Build<'_> {
             return String::new();
         }
         let cue = match self.speaker {
+            Some(speaker) if self.in_lines() => {
+                let sentences = match speaker.wordiness {
+                    Wordiness::FewWords => "one or two short sentences",
+                    Wordiness::Usual => "one to three short sentences",
+                    Wordiness::Talkative => "two to five short sentences",
+                };
+                let gestured = (self.scene.story().map(|(_, line)| line))
+                    .filter(|line| line.from == Speaker::Character(speaker.id))
+                    .last()
+                    .is_some_and(|line| outside_quotes(&line.text).contains(char::is_alphanumeric));
+                let gesture = if gestured { NO_GESTURE } else { GESTURE };
+                let line = if std::env::var("INN_LINE").is_ok_and(|on| on == "2") {
+                    LINE_2.replace("{{gesture}}", gesture)
+                } else {
+                    LINE.to_owned()
+                };
+                line.replace("{{char}}", &plain_name(speaker.name()))
+                    .replace("{{sentences}}", sentences)
+            }
             Some(speaker) => TALK.replace("{{char}}", &plain_name(speaker.name())),
             None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    /// Whether this reply is one line of a talk.
+    fn in_lines(&self) -> bool {
+        std::env::var("INN_LINE").is_ok_and(|on| on != "0")
+            && self.speaker.is_some()
+            && !self.suggests
+            && !self.is_told_their_way()
+            && self.length() == ReplyLength::FitsTheMoment
+            && self.scene.nudge.is_none()
+            && crate::talk::is_talk(self.scene)
     }
 
     fn has_own_closing(&self) -> bool {
@@ -2016,6 +2051,9 @@ impl Build<'_> {
     }
 
     fn usual_length(&self) -> String {
+        if self.in_lines() {
+            return String::new();
+        }
         let length = match (self.length(), self.speaker) {
             (ReplyLength::Short, _) => SHORT.to_owned(),
             (ReplyLength::Medium, _) => MEDIUM.to_owned(),
