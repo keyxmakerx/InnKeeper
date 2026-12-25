@@ -55,6 +55,71 @@ test("it picks who speaks next, and nobody else is asked", async () => {
   expect(inn.asked.length).toBeGreaterThanOrEqual(4);
 });
 
+/** Sends something that anybody there could answer, and gives who does. */
+async function whoAnswers(inn: Inn, text = "What a night.", ms = 3500) {
+  inn.playing.draft = text;
+  const sent = inn.playing.send(undefined);
+  await later(ms);
+  await sent;
+  const first = inn.story.branch.slice(inn.story.branch.findIndex((one) => one.text === text) + 1)[0];
+  const from = first?.from ?? inn.playing.writing?.from;
+  await stop(inn);
+  return from;
+}
+
+test("it says who answers the user, where only chance would", async () => {
+  for (const name of ["Marta", "Pim"] as const) {
+    const inn = await open();
+    await inn.direct({ marks: false });
+    inn.directions.push({ [NEXT]: name });
+    expect(await whoAnswers(inn)).toEqual(inn.who[name]);
+    expect(inn.directing[0]!.asks[0]).toContain(NEXT);
+    // Once for the message, and not again for who answers it.
+    expect(inn.directing.filter(({ asks }) => asks.some((ask) => ask.includes("Sam speaking")))).toHaveLength(1);
+  }
+});
+
+test("it is not asked who answers when the user names somebody", async () => {
+  const inn = await open();
+  await inn.direct({ marks: false });
+  inn.directions.push({ [NEXT]: "Marta" });
+  expect(await whoAnswers(inn, "Pim, what a night.", 900)).toEqual(inn.who.Pim);
+  expect(inn.directing.some(({ asks }) => asks.some((ask) => ask.includes("Sam speaking")))).toBe(false);
+});
+
+test("the answer to the user waits three seconds for it at most", async () => {
+  const inn = await open(10);
+  await inn.direct({ marks: false });
+  inn.directions.push("never");
+  inn.playing.draft = "What a night.";
+  const sent = inn.playing.send(undefined);
+  await later(2500);
+  expect(inn.asked).toHaveLength(0);
+  await later(1000);
+  expect(inn.asked).toHaveLength(1);
+  await stop(inn);
+  await sent;
+});
+
+test("the user does not wait for it again and again if it is too slow", async () => {
+  const inn = await open();
+  await inn.direct({ marks: false });
+  inn.directions.push("never", "never");
+  await whoAnswers(inn);
+  for (const isWaitedFor of [false, true]) {
+    const before = inn.asked.length;
+    inn.directions.length = 0;
+    // The first of them is quick again, and only the next one is given time.
+    inn.directions.push(...(isWaitedFor ? ["never" as const] : []));
+    inn.playing.draft = "What a night.";
+    const sent = inn.playing.send(undefined);
+    await later(1000);
+    expect(inn.asked.length > before).toBe(!isWaitedFor);
+    await stop(inn);
+    await sent;
+  }
+});
+
 test("an answer that takes longer than the pause is not waited for", async () => {
   const inn = await open(2);
   await inn.direct();

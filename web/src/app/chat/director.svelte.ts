@@ -82,6 +82,8 @@ export class StoryDirector {
   problem = $state<string>();
   /** The same, if only the user can do something about it. */
   private stuck = $state.raw<Stuck>();
+  /** How many milliseconds its last answer took, or how long it was waited for in vain. */
+  took = 0;
   private closed = false;
   private looking: AbortController | undefined;
   /** Ends when it has answered what it was asked last. */
@@ -164,6 +166,7 @@ export class StoryDirector {
     if (state === undefined) return isTooSoon ? { found: null, isMoment } : undefined;
 
     this.looking?.abort();
+    const began = Date.now();
     // Who speaks next matters more.
     this.choosing?.abort();
     const looking = (this.looking = new AbortController());
@@ -190,7 +193,10 @@ export class StoryDirector {
         if (about?.notes.length) this.options.hinted?.(message, about.notes);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
-      .finally(() => (look.found ??= null));
+      .finally(() => {
+        this.took = Date.now() - began;
+        look.found ??= null;
+      });
     const isWaitedFor = isDue && (isTooSoon || hints !== null);
     return isWaitedFor || question?.means.some((one) => !("mark" in one)) ? look : undefined;
   }

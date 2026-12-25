@@ -38,7 +38,7 @@
     {#if all.length > 0 || chosen}
       <Select
         label="Scene director"
-        hint="A quick AI that writes none of the story. In the pause before each reply it picks who speaks next. With no pause it has no time to."
+        hint="A quick AI that writes none of the story. In the pause before each reply it picks who speaks next, and if you name nobody, who answers you. With no pause it has no time to."
         {options}
         bind:value={() => chosen,
         (key) => {
@@ -55,9 +55,9 @@
     {/if}
     {#if director.writes}
       <p>
-        {director.model?.name} also writes, so each reply costs one small request more: about 400 to
-        1,000 tokens, and a line or two of answer. A small, quick model that does not think first suits
-        this best.
+        {director.model?.name} also writes, so each reply and most of your messages cost one small
+        request more: about 400 to 1,000 tokens, and a line or two of answer. A small, quick model that
+        does not think first suits this best.
       </p>
     {/if}
     {#if director.asking}
