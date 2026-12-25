@@ -108,6 +108,14 @@
     (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
   />
   <Switch
+    label="Think before each reply"
+    hint={thinksAnyway
+      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
+      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
+    bind:checked={() => saved.think_first,
+    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
+  />
+  <Switch
     label="Traits"
     hint="The traits that you picked for the characters. Off, an AI gets only the text beside them."
     bind:checked={() => saved.traits ?? true,
@@ -120,14 +128,6 @@
       : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 30 tokens for each reply."}
     bind:checked={() => saved.moods ?? true,
     (moods) => void story.trySave([], (now) => ({ ...now, moods }))}
-  />
-  <Switch
-    label="Think before each reply"
-    hint={thinksAnyway
-      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
-      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
-    bind:checked={() => saved.think_first,
-    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
   />
 </fieldset>
 <Switch
