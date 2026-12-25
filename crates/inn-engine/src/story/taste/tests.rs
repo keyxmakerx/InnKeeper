@@ -171,6 +171,21 @@ fn switched_off_the_request_is_the_same_word_for_word() {
 }
 
 #[test]
+fn it_says_that_the_limits_go_first() {
+    let story = with_a_cue();
+    let due = || taste_due(&story, &[likes("animals")], Audience::Narrator);
+    assert!(!sent(&story, due(), |_| {}).contains("limits above"));
+    let with = sent(&story, due(), |scene| {
+        scene.limits = vec![inn_protocol::PlayerLimit {
+            id: id(3),
+            text: "spiders".to_owned().into(),
+            firmness: inn_protocol::Firmness::Never,
+        }];
+    });
+    assert!(with.contains("The limits above go first.]"));
+}
+
+#[test]
 fn nothing_goes_with_a_push_a_hint_or_an_event_or_the_users_own_words() {
     let story = with_a_cue();
     let due = || taste_due(&story, &[likes("animals")], Audience::Narrator);
@@ -228,13 +243,15 @@ fn nothing_is_used_or_looked_for_with_somebody_under_18() {
 /// Privacy, fifth: somebody else was in it and has left.
 #[test]
 fn nothing_is_used_or_looked_for_once_somebody_else_has_played() {
-    let mut shared = story(LOOK_AFTER);
-    shared
-        .roleplay
-        .personas
-        .push(serde_json::from_value(json!({ "id": id(77), "kind": "player" })).unwrap());
-    assert!(taste_due(&shared, &[likes("long_descriptions")], Audience::Narrator).is_none());
-    assert!(ask_about_taste(&shared, &[]).is_none());
+    // "left" is what they are in the user's own copy, and once the story is over.
+    for kind in ["player", "left"] {
+        let mut shared = story(LOOK_AFTER);
+        let other = json!({ "id": id(77), "kind": kind });
+        let personas = &mut shared.roleplay.personas;
+        personas.push(serde_json::from_value(other).unwrap());
+        assert!(taste_due(&shared, &[likes("long_descriptions")], Audience::Narrator).is_none());
+        assert!(ask_about_taste(&shared, &[]).is_none());
+    }
 }
 
 /// Privacy, first: a wish shows in what is played after its first hint.

@@ -2038,7 +2038,13 @@ impl Build<'_> {
             || scene.event_waits;
         match cue {
             Some(cue) if self.has_taste() && !is_taken => {
-                format!("[{}]", self.shared_opening(cue.expose()))
+                // It stands far behind the limits.
+                let first = if scene.limits.is_empty() {
+                    ""
+                } else {
+                    " The limits above go first."
+                };
+                format!("[{}{first}]", self.shared_opening(cue.expose()))
             }
             _ => String::new(),
         }

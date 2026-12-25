@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { HTMLButtonAttributes } from "svelte/elements";
+  import Dot from "./Dot.svelte";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
 
@@ -9,17 +10,21 @@
     label: string;
     /** Give this only to a button that stays on or off. */
     pressed?: boolean;
+    /** Something new is there. A screen reader hears these words, others see a soft dot. */
+    dot?: string;
   } & Omit<HTMLButtonAttributes, "aria-label" | "title" | "class" | "children">;
 
-  let { icon, label, pressed, type = "button", ...rest }: Props = $props();
+  let { icon, label, pressed, dot, type = "button", ...rest }: Props = $props();
 </script>
 
-<button {...rest} {type} aria-label={label} title={label} aria-pressed={pressed}>
+<button {...rest} {type} aria-label={dot ? `${label}. ${dot}` : label} title={label} aria-pressed={pressed}>
   <Icon name={icon} />
+  {#if dot}<Dot />{/if}
 </button>
 
 <style>
   button {
+    position: relative;
     display: inline-grid;
     flex: none;
     place-items: center;

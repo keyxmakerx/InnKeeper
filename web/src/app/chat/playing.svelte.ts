@@ -1290,6 +1290,8 @@ export class Playing {
     try {
       const moment = this.now(this.here);
       const { models, fallback } = this.options;
+      const turn = this.whoIsNext(new Stretch(this.here, null, null), newSeed());
+      if ("stop" in turn || turn.speak.speaker !== "narrator") return false;
       const narrator = modelFor(moment.roleplay, "narrator", models(), fallback());
       const task = this.task({ speaker: "narrator", aim: "reply" });
       return narrator !== undefined && Boolean(this.tasteFor(task, moment, narrator.model)?.cue);
@@ -1306,6 +1308,8 @@ export class Playing {
     const { taste, models, fallback, background } = this.options;
     const { story } = this;
     if (!taste?.looksForMore || this.options.isShared() || !story.saved || story.unsure) return;
+    const before = this.noticedAt;
+    let signal: AbortSignal | undefined;
     try {
       const moment = this.now(this.here);
       const own = moment.branch.filter(({ from }) => isPerson(from)).map(({ id }) => id);
@@ -1317,7 +1321,9 @@ export class Playing {
       const question = askAboutTaste(told, again.map(({ id }) => id));
       const model = question && backgroundModel(story.saved, models(), fallback(), background?.());
       if (!model || !mayRead(story.saved, model.ref)) return;
-      const { signal } = (this.noticing = new AbortController());
+      // From here on, so that a quick player or a service that fails brings no second question.
+      this.noticedAt = own.at(-1);
+      signal = (this.noticing = new AbortController()).signal;
       const messages = [
         { role: "system" as const, content: question.instructions },
         { role: "user" as const, content: question.question },
@@ -1327,7 +1333,6 @@ export class Playing {
       for await (const event of this.stream(model.target, chat, story.saved.readers, signal)) {
         if (event.type === "delta") written += event.text;
       }
-      this.noticedAt = own.at(-1);
       const code = readAboutTaste(told, written);
       // Meanwhile it can have been opened to others, or closed.
       if (code === null || signal.aborted || this.options.isShared() || !story.saved) return;
@@ -1339,6 +1344,9 @@ export class Playing {
       taste.notice({ code, home: areHome });
     } catch {
       // It is only help. The next time will do.
+    } finally {
+      // It had to make way, so it was not asked.
+      if (signal?.aborted) this.noticedAt = before;
     }
   }
 

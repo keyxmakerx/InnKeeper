@@ -133,7 +133,7 @@ export class Talk {
   /** The story whose page is open. */
   openStory = (): Thing | undefined => {
     const screen = this.options.screen();
-    return "story" in screen ? this.things.get(screen.story) : undefined;
+    return "story" in screen && screen.story ? this.things.get(screen.story) : undefined;
   };
   /** Whether the person already has one with the name of something new. Not a
    * word about one that would spoil a story for them. */

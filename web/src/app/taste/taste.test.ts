@@ -5,6 +5,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Choice } from "../ai/mine.svelte";
 import { quiet } from "../chat/athome";
+import { MOST_NOTICED, Playing } from "../chat/playing.svelte";
 import { playInn, pretendData } from "../chat/testing";
 import { allOffers, Taste } from "./taste.svelte";
 
@@ -113,7 +114,7 @@ test("a record that somebody else made cannot bring anything odd in", async () =
 // While playing
 
 /** The narrator beside the cast answers everything that Sam says, for all have gone out. */
-async function playing(replies = 40) {
+async function atInn(replies = 40) {
   const inn = await playInn(Array.from({ length: replies }, (_, at) => `Snow falls on roof ${at}.`), { limit: 5, pause: 0 });
   const taste = new Taste(inn.data);
   await taste.loaded;
@@ -128,7 +129,7 @@ async function playing(replies = 40) {
   taste.add({ kind: "enjoyed", code: "animals" });
   return { ...inn, taste };
 }
-type Inn = Awaited<ReturnType<typeof playing>>;
+type Inn = Awaited<ReturnType<typeof atInn>>;
 async function say({ playing }: Pick<Inn, "playing">, text: string) {
   playing.draft = text;
   const sent = playing.send(undefined);
@@ -148,12 +149,12 @@ async function told({ story, persona }: Inn, many: number, change: Partial<Saved
 }
 
 test("the narrator is asked for it now and then, once its service may get it", async () => {
-  const inn = await playing();
+  const inn = await atInn();
   for (let at = 0; at < 8; at++) await say(inn, `Hello ${at}.`);
   expect(inn.asked).toHaveLength(8);
   expect(inn.asked.join()).not.toContain(CUE);
   inn.taste.allow(inn.model.ref.service, true);
-  for (let at = 0; at < 14; at++) await say(inn, `Hello again ${at}.`);
+  for (let at = 0; at < 20; at++) await say(inn, `Hello again ${at}.`);
   const given = inn.asked.filter((asked) => asked.includes(CUE));
   expect(given.length).toBeGreaterThanOrEqual(2);
   expect(given.length).toBeLessThanOrEqual(5);
@@ -165,7 +166,7 @@ test("the narrator is asked for it now and then, once its service may get it", a
 });
 
 test("what it noticed waits on its page, and nothing shows in the story", async () => {
-  const inn = await playing();
+  const inn = await atInn();
   inn.noticed.push("M4: 2, 5");
   await told(inn, 19);
   expect(inn.noticing).toEqual([]);
@@ -178,7 +179,7 @@ test("what it noticed waits on its page, and nothing shows in the story", async 
   inn.taste.answer(false);
   await say(inn, "I turn it over.");
   expect(inn.noticing).toHaveLength(1);
-  expect(waiting).toEqual({ code: "clues", home: expect.any(Boolean) as boolean });
+  expect(waiting).toMatchObject({ code: "clues" });
   expect(inn.asked.join()).not.toMatch(/riddle|clue/i);
   const { failure, ended } = inn.playing.groupAt(null);
   expect(failure).toBeUndefined();
@@ -194,13 +195,13 @@ test("nothing is looked for after a hint, with others, switched off, or while on
     (inn) => inn.story.save([], (now) => ({ ...now, readers: [] })),
   ];
   for (const change of cases) {
-    const inn = await playing();
+    const inn = await atInn();
     await told(inn, 19);
     await change(inn);
     await say(inn, "I look at the odd key.");
     expect(inn.noticing).toEqual([]);
   }
-  const inn = await playing();
+  const inn = await atInn();
   await told(inn, 19, { hints: [{ hint: crypto.randomUUID(), what: "given" }] });
   await say(inn, "I look at the odd key.");
   expect(inn.noticing).toEqual([]);
@@ -212,7 +213,7 @@ test("every line has words", () => {
 });
 
 test("the list is in its own record alone, and only the narrator's service is sent a line", async () => {
-  const inn = await playing();
+  const inn = await atInn();
   inn.taste.allow(inn.model.ref.service, true);
   inn.taste.add({ kind: "enjoyed", text: "marked_line" });
   inn.noticed.push("M4: 2, 5");
@@ -228,4 +229,68 @@ test("the list is in its own record alone, and only the narrator's service is se
   expect(holding.map(({ collection }) => collection)).toEqual(["settings"]);
   const beside = [inn.noticing, inn.read, inn.remembering, inn.questions, inn.directing, inn.forms];
   expect(JSON.stringify(beside)).not.toContain("marked_line");
+});
+
+/** Plays with a service elsewhere that is slow to say what the user enjoys, or fails. */
+async function slowly(isBad: boolean) {
+  const inn = await atInn(60);
+  Object.assign(inn.model.target, away.target);
+  let asked = 0;
+  const { stream } = inn.options;
+  const slow: typeof stream = async function* (target, chat, readers, signal) {
+    if (chat.params?.max_tokens === MOST_NOTICED) {
+      asked++;
+      await new Promise((done) => setTimeout(done, 6000));
+      if (isBad) throw new Error("no");
+    }
+    yield* stream(target, chat, readers, signal);
+  };
+  Object.assign(inn.options, { stream: slow });
+  // It takes the stream when it is made.
+  inn.playing.close();
+  const playing = new Playing(inn.options);
+  await playing.open();
+  const { story } = playing;
+  await told({ ...inn, story }, 19);
+  return { playing, asked: () => asked };
+}
+
+test.each([
+  { isBad: false, gap: 1500 },
+  { isBad: true, gap: 9000 },
+])("it asks once, however quick the user is and whether it fails: $isBad", async ({ isBad, gap }) => {
+  const { playing, asked } = await slowly(isBad);
+  for (let at = 0; at < 6; at++) {
+    playing.draft = `I look ${at}.`;
+    const sent = playing.send(undefined);
+    await later(gap);
+    await sent;
+  }
+  await later(20_000);
+  expect(asked()).toBe(1);
+});
+
+test("the scene director is asked if it is calm only when the narrator is next", async () => {
+  const run = async (speaks: "first_each_round" | "when_needed") => {
+    const inn = await atInn(60);
+    inn.taste.allow(inn.model.ref.service, true);
+    const place = speaks === "when_needed" ? ("stage" as const) : ("nearby" as const);
+    await inn.story.save([], (now) => ({
+      ...now,
+      narrator: { ...now.narrator, style: { beside_cast: { speaks } } },
+      cast: now.cast.map((member) => ({ ...member, place })),
+    }));
+    await inn.direct({ marks: false });
+    let calm = 0;
+    for (let at = 0; at < 14; at++) {
+      const before = inn.directing.length;
+      await say(inn, `Marta, how are you ${at}?`);
+      if (!inn.directing.slice(before).some(({ asks }) => asks.some((one) => /calm/i.test(one)))) continue;
+      calm++;
+      expect(inn.story.branch.at(-1)!.from).toBe("narrator");
+    }
+    return calm;
+  };
+  await run("when_needed");
+  expect(await run("first_each_round")).toBeGreaterThan(0);
 });

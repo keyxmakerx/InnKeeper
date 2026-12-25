@@ -70,6 +70,7 @@
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { Taste } from "../taste/taste.svelte";
+  import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { turnsOf, whyEnded } from "./turns";
   import { askedNarrator } from "./askedNarrator.svelte";
   import { besideCast } from "./begin";
@@ -128,6 +129,8 @@
       }),
   );
   const { story, ledger, memory, places } = playing;
+  /** What the Scribe would change and asks about first. */
+  const unsure = $derived(openWith(story.own, story.branch, (story.saved?.elsewhere.length ?? 0) > 0));
   /** Would remember and note things, and has not been allowed to read this story. */
   const scribe = $derived(memory.asking ?? ledger.asking);
   /** Why nothing is remembered or noted at the moment. */
@@ -575,6 +578,7 @@
   <IconButton
     icon="more"
     label="Turns and settings"
+    dot={isNew(taste.waiting, unsure) ? WORTH : undefined}
     aria-haspopup="dialog"
     onclick={() => (settings = true)}
   />
@@ -1037,6 +1041,9 @@
   <DeleteMessage {playing} bind:message={deleting} />
   <Dialog title="Turns and settings" side bind:open={settings}>
     {#if saved}
+      {#if taste.waiting || unsure.length > 0}
+        <div><Button icon="star" href={address.worth(story.id)}>Worth a look</Button></div>
+      {/if}
       <div>
         <Button
           icon="search"

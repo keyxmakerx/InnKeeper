@@ -43,6 +43,8 @@ export async function keepCopy(
   // Nobody else is in it any more. An AI may play the others once the user says so.
   let told = renamed(shown);
   told = { ...told, personas: told.personas.map((one) => (one.id === told.playing ? one : { ...one, kind: "left" })) };
+  // It would take the others' words for the user's own, once the user plays one of them.
+  told = { ...told, taste: false };
   // Its map draws itself anew from where they were. The places on the host's stay there.
   told = { ...told, books: [], map: { on: told.map.on, seed: told.map.seed, everyone: false, homes: [] } };
   for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "stands_by");
@@ -110,7 +112,7 @@ export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<vo
       }
     }
     const personas = item.content.personas.map((one) => (one.kind === "player" ? { ...one, kind: "left" as const } : one));
-    await data.save({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...item.content, personas })) });
+    await data.save({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...item.content, personas, taste: false })) });
   }
   await data.remove(book.id);
 }

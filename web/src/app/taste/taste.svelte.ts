@@ -25,6 +25,8 @@ export interface Noticed {
   code: string;
   /** Only services on the user's own computer have read the story it was noticed in. */
   home: boolean;
+  /** Milliseconds since 1970. */
+  at: number;
 }
 
 /**
@@ -150,9 +152,11 @@ export class Taste {
   }
 
   /** Something that a model said it noticed. Nothing on the screen moves for it. */
-  notice(noticed: Noticed): void {
+  notice(noticed: Omit<Noticed, "at">): void {
     const isKnown = this.has(noticed.code) || this.saved.refused.includes(noticed.code);
-    if (this.looksForMore && !isKnown && offerOf(noticed.code)) this.change({ waiting: noticed });
+    if (this.looksForMore && !isKnown && offerOf(noticed.code)) {
+      this.change({ waiting: { ...noticed, at: Date.now() } });
+    }
   }
   /** The user's answer to what waits. */
   answer(isThem: boolean): void {
@@ -257,7 +261,9 @@ function tidy(content: Partial<Saved> | null): Saved {
     services: list(services).filter(isService),
     notices: notices !== false,
     waiting:
-      typeof waiting?.code === "string" ? { code: waiting.code, home: waiting.home !== false } : null,
+      typeof waiting?.code === "string"
+        ? { code: waiting.code, home: waiting.home !== false, at: Number(waiting.at) || 0 }
+        : null,
     refused: list(refused).filter((one) => typeof one === "string"),
   };
 }

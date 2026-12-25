@@ -442,6 +442,18 @@ test("a service that was taken off a story does not read it again", async () => 
   expect(await back(gone)).toEqual({ name: "The inn", readers: [], page: 1 });
 });
 
+test("a service that was taken off the user's taste does not get it again", async () => {
+  const [kitchen, away] = [{ own: "kitchen" }, { global: "far away" }];
+  const taste = (services: unknown[], text: string, id?: string) =>
+    phone.data.save({ ...(id && { id }), collection: "settings", content: { about: "taste", lines: [{ text }], services } });
+  const now = await taste([kitchen, away], "old machines");
+  const { file } = await saveCopy(phone, person);
+  await taste([kitchen], "snow", now);
+  const copy = await open(file, person.recovery, person);
+  await copy.bringBack(phone.data, { ...HERE, over: true }, nobody, signal);
+  expect(content(await phone.data.get(now))).toEqual({ about: "taste", lines: [{ text: "old machines" }], services: [kitchen] });
+});
+
 test("a service that was deleted here stays deleted", async () => {
   const { provider } = await fill(phone);
   const { file } = await saveCopy(phone, person);

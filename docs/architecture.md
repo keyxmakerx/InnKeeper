@@ -1182,13 +1182,17 @@ a published item. A line is the code of one of ours or the user's own words.
   nobody chose a length.
 - **The app can notice something** after every twentieth message of the user's own
   **[default]**. The model that works beside the story, if it may read it, sees the last
-  twelve moments and picks from our fixed list. One such line waits on the page for a yes
-  and does nothing before it. The story shows nothing of this.
+  twelve moments and picks from our fixed list. One such line waits for a yes and does
+  nothing before it.
+- **One soft dot tells of what waits**, and nothing else in a story does. In a story it is
+  on "Turns and settings", elsewhere on "Settings", and it leads to "Worth a look"
+  (`web/src/app/worth/`). That page holds this line and, for a story, what the Scribe asks.
+  The dot is for what came since the page was last open. The device keeps only that time.
 - **From the first hint of a secret wish on**, nothing of that branch is looked at. A line
   that shares a word with a wish is dropped without a sign.
 - **Each AI service needs a yes** before it gets a line. What was noticed in a story that
   only services on the user's own computer have read goes only to those, until the user
-  changes that line.
+  changes that line. A backup brings back no yes that was taken off since.
 - Nothing is used or noticed in a story that others play in, are invited to or have
   played in, nor with anybody under 18 in it. Each story has a switch against it.
 

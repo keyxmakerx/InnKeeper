@@ -15,7 +15,8 @@
   import { type Choice, Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
-  import { allOffers, isHome, type Line, LONGEST_TEXT, MOST_LINES, offerOf, Taste, wordsOf } from "./taste.svelte";
+  import IsThisYou from "./IsThisYou.svelte";
+  import { allOffers, type Line, LONGEST_TEXT, MOST_LINES, Taste, wordsOf } from "./taste.svelte";
 
   let { data }: Inside = $props();
 
@@ -85,9 +86,6 @@
   });
   const keyOf = (service: ServiceRef) => JSON.stringify(service);
   const allowed = $derived(services.filter(({ ref }) => taste.mayGet(ref.service)));
-  const waiting = $derived(taste.waiting && offerOf(taste.waiting.code));
-  /** Those that would get what was noticed. */
-  const getters = $derived(allowed.filter((one) => !taste.waiting?.home || isHome(one)));
 
   let clearing = $state(false);
   async function clear() {
@@ -110,26 +108,7 @@
       <Notice look="problem">The last change could not be saved. It is gone when you leave.</Notice>
     {/if}
 
-    {#if taste.waiting && waiting}
-      <Panel icon="star" title="Is this you?" line="Noticed while you played. It does nothing until you say yes.">
-        <p class="noticed">
-          {waiting.kind === "enjoyed" ? "You seem to enjoy:" : "You seem to be tired of:"}
-          <b>{waiting.words}</b>
-        </p>
-        <p class="small">
-          {#if getters.length}
-            With a yes, {getters.map(({ service }) => service).join(" and ")} can get this line.
-          {:else}
-            So far no AI may have your list. You choose further down who may.
-          {/if}
-          {#if taste.waiting.home}It was noticed by an AI on this computer, so it stays with those.{/if}
-        </p>
-        <div class="do">
-          <Button look="main" onclick={() => taste.answer(true)}>That’s me</Button>
-          <Button onclick={() => taste.answer(false)}>Not me</Button>
-        </div>
-      </Panel>
-    {/if}
+    <IsThisYou {taste} {models} />
 
     {#each kinds as { kind, title, line, add: more } (kind)}
       {const mine = $derived(taste.lines.filter((one) => one.kind === kind && wordsOf(one) !== undefined))}
@@ -251,7 +230,6 @@
   .page { display: grid; gap: 22px; max-width: 760px; }
   .back { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 44px; margin-bottom: -14px; color: var(--ink); font-weight: 600; text-decoration: none; }
   .lead { max-width: 56ch; margin-top: 6px; color: var(--mut); }
-  .noticed b { display: block; font: 700 21px/1.3 var(--head); }
   .small, .facts { color: var(--mut); font-size: 15px; line-height: 1.45; }
   .facts { display: grid; gap: 6px; margin: 4px 0 0; padding-left: 18px; }
   .one, .new { display: grid; gap: 14px; }

@@ -260,7 +260,7 @@ fn counts(story: &Story) -> bool {
     let mut people = story.characters.iter();
     saved.taste != Some(false)
         && story.user.is_none()
-        && !personas.any(|one| one.kind == PersonaKind::Player)
+        && !personas.any(|one| matches!(one.kind, PersonaKind::Player | PersonaKind::Left))
         && !people.any(|piece| piece.age.is_some_and(|age| age < 18))
 }
 
