@@ -113,6 +113,10 @@ pub struct SavedRoleplay {
     /// Lore also comes in when it fits the scene, although nothing calls for it.
     #[serde(default = "yes")]
     pub lore_fits: bool,
+    /// Whoever writes a reply thinks about it first. Nobody sees the thoughts, and
+    /// they are kept nowhere.
+    #[serde(default)]
+    pub think_first: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.
@@ -182,6 +186,14 @@ pub struct SavedRoleplay {
     /// of its own. None counts as yes. It is never shared.
     #[serde(default)]
     pub taste: Option<bool>,
+    /// Whether a voice answers in a line or two while people talk. None means what
+    /// the app does by itself.
+    #[serde(default)]
+    pub short_lines: Option<bool>,
+    /// Whether the story passes over a stretch in which nothing happens. None means
+    /// what the app does by itself.
+    #[serde(default)]
+    pub skip_dull: Option<bool>,
     /// The user's own main instructions, in place of the app's. Empty means the
     /// app's.
     #[serde(default)]

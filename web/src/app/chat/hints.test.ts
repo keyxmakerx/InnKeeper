@@ -124,7 +124,7 @@ test("another version of a reply is given the same hint, and one that had none g
 });
 
 test("while they talk among themselves, and when a reply is finished, nobody is given one", async () => {
-  const inn = await wishing([{ begins: "The snow falls and" }, ...REPLIES]);
+  const inn = await wishing([{ begins: "The snow falls on the yard and on the roof and" }, ...REPLIES]);
   const { playing, asked } = inn;
   // The user has the last word before the talk.
   const from = { persona: inn.persona.id };

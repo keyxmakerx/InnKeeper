@@ -98,6 +98,14 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub level: Option<LibraryLevel>,
+    /// A voice answers in a line or two while people talk.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub short_lines: bool,
+    /// The story passes over what the user does that nobody needs to play out.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub skip_dull: bool,
     /// Somebody in the story is said to be under 18. Nothing then invites a sexual
     /// scene, whatever the level.
     #[serde(default)]
@@ -144,6 +152,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub again: bool,
+    /// For this turn: whether the model is asked to write down thoughts before the
+    /// reply, which [`crate::ReplyReader`] takes out. Not for a model that thinks by
+    /// itself.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub think: bool,
     /// For this turn: the reply that the user wants shorter or longer. What is
     /// written now becomes another version of it, so leave it out of `branch`.
     /// Not for [`Aim::Continue`].

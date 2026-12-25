@@ -243,6 +243,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         books,
         // With the messages, apart from the scene.
         lore_fits: _,
+        // It costs whoever plays, so they decide.
+        think_first: _,
         // Already in the pieces.
         adjusted: _,
         // Those that messages name go along by themselves.
@@ -270,6 +272,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         wishes: _,
         level: _,
         taste: _,
+        short_lines: _,
+        skip_dull: _,
         // It can show places that the receiver does not get.
         map: _,
         // Only if they are ticked, apart from the scene.
@@ -676,6 +680,7 @@ fn copy_play(
             .collect(),
         books: scene.books.clone(),
         lore_fits: *lore_fits,
+        think_first: false,
         adjusted: Vec::new(),
         personas: own,
         playing: me.id,
@@ -683,6 +688,8 @@ fn copy_play(
         may_split: true,
         level: None,
         taste: None,
+        short_lines: None,
+        skip_dull: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
         outside_voice: VoiceSettings::default(),
@@ -898,6 +905,7 @@ mod tests {
             groups: Vec::new(),
             books: vec![id(40)],
             lore_fits: false,
+            think_first: true,
             adjusted: vec![
                 AdjustedPiece {
                     piece: id(WREN),
@@ -925,6 +933,8 @@ mod tests {
             may_split: true,
             level: None,
             taste: Some(false),
+            short_lines: None,
+            skip_dull: None,
             narrator: Narrator::default(),
             narrator_voice: VoiceSettings {
                 model: model(),
@@ -999,13 +1009,21 @@ mod tests {
     }
 
     #[test]
+    fn whoever_adds_a_published_story_decides_about_thinking_themselves() {
+        let story = example().story;
+        assert!(story.think_first);
+        let scene = serde_json::to_string(&scene_of(&story)).unwrap();
+        assert!(!scene.contains("think"), "{scene}");
+    }
+
+    #[test]
     fn a_shared_story_holds_what_was_ticked_and_nothing_private() {
         let example = example();
         let share = make(&example, ShareChoice::default());
         share.check().unwrap();
         let json = serde_json::to_string(&share).unwrap();
         for left in [
-            "SECRET", "Sam", "Short.", "Slow.", "sees it", "1234567", "\u{200b}", "taste",
+            "SECRET", "Sam", "Short.", "Slow.", "sees it", "1234567", "\u{200b}", "taste", "think",
         ] {
             assert!(!json.contains(left), "{left} in {json}");
         }
@@ -1209,6 +1227,7 @@ mod tests {
         assert_eq!(play.story.playing, id(500));
         assert!(play.story.readers.is_empty() && play.story.background_model.is_none());
         assert_eq!(play.story.newest, Some(play.messages[3].id));
+        assert!(example.story.think_first && !play.story.think_first);
 
         let mut before = None;
         for (message, written) in play.messages.iter().zip(1000..) {

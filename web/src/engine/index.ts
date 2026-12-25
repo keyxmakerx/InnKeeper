@@ -79,6 +79,7 @@ import type { Section } from "../protocol/Section";
 import type { SectionEdit } from "./types/SectionEdit";
 import type { Share } from "../protocol/Share";
 import type { ShareStatement } from "../protocol/ShareStatement";
+import type { Thinks } from "./types/Thinks";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
@@ -166,16 +167,18 @@ export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelR
  * Temperature and the like for a turn, how much to send, and where each comes from.
  * `own` are the user's settings for the chosen model, `context` how much it reads,
  * or null if it does not say. Put the prompt's stop words behind those in `params`,
- * because a service may take only the first few.
+ * because a service may take only the first few. Thoughts get room of their own,
+ * so say how the model `thinks`.
  */
 export const settingsFor = (
   roleplay: SavedRoleplay,
   voice: Audience,
   own: Tuning | null,
   context: number | null,
+  thinks: Thinks = "no",
 ) =>
   answer<TurnSettings>(() =>
-    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined),
+    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined, json(thinks)),
   );
 
 /**
@@ -467,12 +470,14 @@ export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(te
  * Takes our own lines out of a story reply: the time and place, and who speaks
  * next. Takes the scene and speaker that the prompt was built from. `push`
  * returns the text to show so far, and `finish` must be called when the reply
- * ends or is stopped.
+ * ends or is stopped. Ask `takesBack` after each `push`: if it is true, all that was
+ * returned before this piece were thoughts, and comes off the screen.
  */
 export function readReply(scene: Roleplay, speaker: Speaker) {
   const reader = run(() => new core.ReplyReader(json(scene), json(speaker)));
   return {
     push: (piece: string) => reader.push(piece),
+    takesBack: () => reader.takesBack(),
     finish: () => answer<ReplyEnd>(() => reader.finish()),
   };
 }

@@ -720,6 +720,16 @@ goes out only after the pause, so cutting in during it costs nothing. The first
 answer to the user's own message has no such wait. With reduced motion the sign
 is plain text, and a screen reader hears it once for each speaker.
 
+**After the user's own message** there is nothing else to read, so their message
+stays on the stage until the answer has words. Whoever answers is lit, and below
+it stands how long that usually takes. We say so once a model was measured twice,
+by whether it thinks first, from 4 seconds on and rounded, and there is no
+countdown. After twice that time, and at least 5 seconds more, it says that this
+takes longer than usual. Typing and Pause do not hold this answer. Picking
+somebody else drops it while it has no words, except an answer from outside the
+story. The times are the same for all stories, are never stored, and are gone once
+the vault locks (`chat/waits.ts`). Nothing is sent to an AI while the user types.
+
 **A pace to read at.** A quick AI says everything before anyone can read it. So
 the words of a reply appear at one and a half times the speed at which the user
 reads, by default 230 words a minute **[default]**, and the pause grows until
@@ -1068,6 +1078,24 @@ background, or off. Shown is the default **[default]**.
   that a stamp must not give away a secret.
 - It is inside the encrypted message, and so are the marks described next.
 
+### What passes by itself
+
+A journey, chores, waiting and sleep need not be played out. When the user's message only
+does such a thing, the next reply says in half a sentence how it passes and goes on at the
+end of it, with a later time and the new place in the stamp.
+
+- **The engine decides when,** without an AI (`turns/passing.rs`). A small model that was
+  asked to pass over whatever is dull passed over nothing, and one that was told to do it
+  did it in a tender or dangerous scene too.
+- **Whoever wants to talk or do something there stays.** Nothing passes if the message says
+  something aloud, asks, turns to somebody, or is on its guard, nor if the last messages
+  tell of something tender or dangerous. Over chores and while waiting, whoever has just
+  said something gets one more turn first.
+- **When in doubt it stays.** A stretch that is missed costs one more message. The words it
+  goes by are English, so in other languages nothing passes by itself.
+- Never while other people play too, in "Let them talk", with a nudge such as "slow down",
+  or where the user has main instructions of their own.
+
 ### The Ledger
 
 The owner asked for it on 2026-12-22. Everyone in the cast and the persona has a
@@ -1100,7 +1128,10 @@ whatever else matters, such as a wound.
   removed line stays as it is.
 - **In the prompt** the pages stand just before the newest message, as the
   speaker knows them, in a tenth of the room that is always kept for them. Those
-  who are away are left out unless somebody just spoke of them.
+  who are away are left out unless somebody just spoke of them. What somebody was
+  doing is left out once the story has gone on to another place or time, on a clock from
+  30 minutes on. The request leaves it out too, because an AI repeats what it is given,
+  and the answer ends it unless it is said anew. Clothes, wounds and things carried stay.
 - It is AI text that comes back in later prompts, so it is untrusted and cleaned
   as the stamp is. Out-of-character and hidden messages are never in the request,
   and its service is a reader like any other.
@@ -1203,7 +1234,9 @@ a published item. A line is the code of one of ours or the user's own words.
   seed and the branch, so nothing is stored, and another version of a reply is asked for
   the same.
 - **It gives way** to a hint, a nudge, an event that waits, the user's own closing words
-  and, with a scene director, to any moment that is not calm. The director is asked only
+  and, with a scene director, to any moment that is not calm. By the words of the last
+  messages, none comes in a tender or dangerous moment, nor in a reply that passes over a
+  dull stretch. The director is asked only
   whether it is calm. "Long descriptions" shorten the narrator's replies instead, where
   nobody chose a length.
 - **The app can notice something** after every twentieth message of the user's own
@@ -1456,8 +1489,34 @@ because models imitate what came before.
   length stays.
 - On a reply, "Shorter" and "Longer" write it again as another version.
 - The limit on tokens is only a safety stop: 1,500 **[default]**, or a quarter
-  of the model's context if that is less. A model's thinking does not count
-  towards it. A reply that reaches it stays, and the screen offers to finish it.
+  of the model's context if that is less. A model that thinks by itself gets up to
+  4,000 tokens more **[default]**, or 8,000 when it is set to think a lot, because
+  services count both together. A limit that the user sets holds for both. A reply
+  that reaches it stays, and the screen offers to finish it.
+
+### Thinking before a reply
+
+A story can have "Think before each reply" switched on. It is off at first, and in
+every story that was shared or received, because it costs whoever plays.
+
+- A model that thinks by itself goes on in its own way. We know of one by what its
+  maker says, or once it has sent thoughts apart from a reply. The switch says so if
+  it writes for everybody in the story.
+- One that thinks unless it is told not to, as DeepSeek's do, is told not to while the
+  switch is off, unless the user has set how long it thinks. That is known only for
+  RedPill, OpenRouter and DeepSeek's own service.
+- Every other model is asked, as the last note of all, for two to four short
+  sentences between `<think>` and `</think>` in front of the reply: what a character
+  feels, wants, hides and will do. A narrator beside a cast plans only what is
+  around them. In eight scenes with a small free model this took a reply from 89 to
+  141 tokens on average. The same model left to think its own way wrote 690 to 820,
+  mostly about the form of its answer.
+- **Thoughts can hold secrets.** Those that a model marks, or that a service sends
+  apart, go to nobody: not on the screen, into what is stored, into another prompt, an
+  error or a log. They are taken out before anything else in the reply is read. If the
+  mark behind them is missing, nothing after the first one is shown, and the model is
+  asked once more without the note. If only the mark behind them comes, all before it is
+  taken back. Thoughts without any mark can't be told from a reply.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.

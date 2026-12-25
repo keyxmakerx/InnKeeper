@@ -108,6 +108,14 @@ limits: Array<PlayerLimit>,
  */
 level?: LibraryLevel | null, 
 /**
+ * A voice answers in a line or two while people talk.
+ */
+short_lines?: boolean, 
+/**
+ * The story passes over what the user does that nobody needs to play out.
+ */
+skip_dull?: boolean, 
+/**
  * Somebody in the story is said to be under 18. Nothing then invites a sexual
  * scene, whatever the level.
  */
@@ -151,6 +159,12 @@ more_to_come?: boolean,
  * again, see [`crate::says_it_again`].
  */
 again?: boolean, 
+/**
+ * For this turn: whether the model is asked to write down thoughts before the
+ * reply, which [`crate::ReplyReader`] takes out. Not for a model that thinks by
+ * itself.
+ */
+think?: boolean, 
 /**
  * For this turn: the reply that the user wants shorter or longer. What is
  * written now becomes another version of it, so leave it out of `branch`.

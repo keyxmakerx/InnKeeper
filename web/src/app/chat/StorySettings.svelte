@@ -7,6 +7,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
+  import { alwaysThinks, lookUpThinking } from "../ai";
   import type { Choice } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import DirectorSettings from "./DirectorSettings.svelte";
@@ -55,6 +56,20 @@
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
   const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
+
+  /** The AI that writes for everybody here, if it thinks whether or not it is asked. */
+  let thinksAnyway = $state<string>();
+  $effect(() => {
+    const [first, ...others] = playing.writersOf(saved);
+    let isGone = false;
+    thinksAnyway = undefined;
+    if (first && others.length === 0) {
+      void Promise.resolve(lookUpThinking(first.target)).then(() => {
+        if (!isGone && alwaysThinks(first.target)) thinksAnyway = first.name;
+      });
+    }
+    return () => (isGone = true);
+  });
 </script>
 
 <Level
@@ -78,6 +93,38 @@
   format={(at) => paces[at]!.name}
   bind:value={pace.at}
 />
+<!-- What an AI is told about the way of talking. Each one off means none of its words. -->
+<fieldset>
+  <legend>How they talk</legend>
+  <Switch
+    label="Short lines in a talk"
+    hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
+    bind:checked={() => saved.short_lines ?? false,
+    (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
+  />
+  <Switch
+    label="Skip dull parts"
+    hint="When you set out on a journey, do chores or go to sleep, the story goes on at the end of it. Say something or stay a moment, and it stays too. Not in a tender or dangerous scene."
+    bind:checked={() => saved.skip_dull ?? true,
+    (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
+  />
+  <Switch
+    label="Think before each reply"
+    hint={thinksAnyway
+      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
+      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
+    bind:checked={() => saved.think_first,
+    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
+  />
+  {#if !shared && !minors}
+    <Switch
+      label="Use my taste"
+      hint="Now and then the narrator makes room for something you enjoy. No extra AI request for that. About every twentieth message of yours, one request looks for what you like."
+      bind:checked={() => saved.taste !== false, (taste) => void story.trySave([], (now) => ({ ...now, taste }))}
+    />
+    <p><a href={address.taste}>Your taste</a></p>
+  {/if}
+</fieldset>
 <Switch
   label="Keep a Ledger"
   hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."
@@ -93,14 +140,6 @@
   hint="Also when nobody says one of its words. No extra AI request, and at most about 300 words more in a reply's request. A scene director, if this story has one, helps to choose."
   bind:checked={() => saved.lore_fits, (lore_fits) => void story.trySave([], (now) => ({ ...now, lore_fits }))}
 />
-{#if !shared && !minors}
-  <Switch
-    label="Use my taste"
-    hint="Now and then the narrator makes room for something you enjoy. No extra AI request for that. About every twentieth message of yours, one request looks for what you like."
-    bind:checked={() => saved.taste !== false, (taste) => void story.trySave([], (now) => ({ ...now, taste }))}
-  />
-  <p><a href={address.taste}>Your taste</a></p>
-{/if}
 <Switch
   label="Show time and place"
   bind:checked={() => saved.stamps === "shown",
@@ -123,3 +162,10 @@
 <Events {playing} />
 <DirectorSettings {playing} {deciders} {writers} />
 <StoryReaders {story} {models} />
+
+<style>
+  legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+</style>

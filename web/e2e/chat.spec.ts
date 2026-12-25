@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { Data } from "../src/app/data";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
-import { begin, breakOff, fail, PretendService, refuse, say, silence } from "./chat/service";
+import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
@@ -827,4 +827,32 @@ test("a quick reply can be read before the next one comes", async ({ page }) => 
   await page.reload();
   await button(page, "Turns and settings").click();
   await expect(pace).toHaveAttribute("aria-valuetext", "All at once");
+});
+
+test("the user's message stays until the answer has words, and says how long that takes", async ({ page }) => {
+  await play(page);
+  const slow = (text: string) => later(5000, say(text, YOURS));
+  service.answers = [
+    slow("Marta wipes the bar and thinks of the old mill."),
+    slow("Marta nods at the clock, which has stopped again."),
+    slow("“Tomorrow, if the snow lets us,” says Marta at last."),
+  ];
+  await write(page, "Marta, what do you see out there?");
+  await allow(page);
+  const thinking = page.getByText("Marta Quill is thinking…", { exact: true });
+  await expect(newest(page)).toContainText("what do you see out there?");
+  await expect(thinking).toBeVisible();
+  await expect(newest(page)).toContainText("old mill", { timeout: 10_000 });
+  await quiet(page);
+  await write(page, "Marta, how late is it?");
+  await expect(thinking).toBeVisible();
+  await expect(page.getByText("Usually about")).toHaveCount(0);
+  await expect(newest(page)).toContainText("stopped again", { timeout: 10_000 });
+  await quiet(page);
+  await write(page, "Marta, when do we go?");
+  await expect(newest(page)).toContainText("when do we go?");
+  await expect(page.getByText("Usually about 5 seconds.", { exact: true })).toBeVisible();
+  await expectAccessible(page);
+  await expect(newest(page)).toContainText("“Tomorrow,", { timeout: 10_000 });
+  await expect(page.getByText("Usually about")).toHaveCount(0);
 });

@@ -71,7 +71,12 @@ groups: Array<RoleplayGroup>,
 /**
  * Lore also comes in when it fits the scene, although nothing calls for it.
  */
-lore_fits: boolean, books: Array<string>, 
+lore_fits: boolean, 
+/**
+ * Whoever writes a reply thinks about it first. Nobody sees the thoughts, and
+ * they are kept nowhere.
+ */
+think_first: boolean, books: Array<string>, 
 /**
  * Settings of characters and lore that differ here from the piece's own.
  */
@@ -139,6 +144,16 @@ level: LibraryLevel | null,
  * of its own. None counts as yes. It is never shared.
  */
 taste: boolean | null, 
+/**
+ * Whether a voice answers in a line or two while people talk. None means what
+ * the app does by itself.
+ */
+short_lines: boolean | null, 
+/**
+ * Whether the story passes over a stretch in which nothing happens. None means
+ * what the app does by itself.
+ */
+skip_dull: boolean | null, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

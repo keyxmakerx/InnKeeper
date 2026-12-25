@@ -524,6 +524,176 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
 }
 
 #[test]
+fn what_somebody_did_is_not_told_at_another_time_or_place() {
+    let at = |n: u128, time: &str, place: &str| {
+        let mut message = message(n, &ALL);
+        message.stamp = Some(Stamp {
+            time: time.to_owned().into(),
+            place: place.to_owned().into(),
+        });
+        message
+    };
+    let mut ledger = Ledger::default();
+    ledger.set_chat(0, vec![at(0, "Evening", "The kitchen")]);
+    let read = |ledger: &mut Ledger, from: usize, changes: Value| {
+        let due = ledger.due(from, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        let answer = json!({"changes": changes}).to_string();
+        ledger.answer(&answer).unwrap();
+    };
+    let changes = json!([
+        said(1, "Mara Venn", "Doing", json!("drying plates")),
+        wears(1, "Mara Venn", "coat", json!("torn")),
+        said(1, "Mara Venn", "Wound", json!("a cut")),
+        said(1, "Teodor", "Doing", json!("cooking")),
+    ]);
+    read(&mut ledger, 0, changes);
+    let told = |ledger: &Ledger| ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
+    let all = "Mara Venn: drying plates; wearing coat (torn); Wound: a cut.";
+    let lasts = "Mara Venn: wearing coat (torn); Wound: a cut.";
+
+    for (time, place, still) in [
+        ("Evening", "The kitchen", true),
+        ("evening", "Old kitchen, by the fire", true),
+        ("", "The kitchen", true),
+        ("Evening", "", true),
+        ("Next morning", "The kitchen", false),
+        ("Evening", "Greywether Pass", false),
+        ("Next morning", "Greywether Pass", false),
+    ] {
+        ledger.set_chat(1, vec![at(1, time, place), message(2, &ALL)]);
+        let want: &[&str] = if still {
+            &[all, "Teodor: cooking."]
+        } else {
+            &[lasts]
+        };
+        assert_eq!(told(&ledger), want, "{time} {place}");
+    }
+    // The page of the user keeps it, and so does whoever was seen last then.
+    assert!(shown(&ledger, TEO, NARRATOR).contains(&"Doing: cooking".to_owned()));
+    let mut gone = at(1, "Next morning", "Greywether Pass");
+    gone.present = Present::Known(vec![ROBIN, MARA]);
+    gone.text = "Where is Teodor?".to_owned();
+    ledger.set_chat(1, vec![gone]);
+    let away = ledger.tell(eyes(MARA), &[ROBIN, MARA], &people(), &[], PLENTY);
+    assert!(away.iter().any(|line| line.contains("cooking")), "{away:?}");
+
+    // Read again at the new time or place, it does not come back by itself.
+    ledger.set_chat(1, vec![at(1, "Late evening", "The kitchen")]);
+    assert_eq!(told(&ledger), [lasts]);
+    read(&mut ledger, 1, json!([]));
+    assert_eq!(told(&ledger), [lasts]);
+    ledger.set_chat(1, vec![at(1, "Evening", "Greywether Pass")]);
+    read(&mut ledger, 1, json!([]));
+    assert_eq!(told(&ledger), [lasts]);
+
+    // What the user locked stays.
+    keep(&mut ledger, LedgerLine::Doing, Kept::Locked);
+    assert_eq!(told(&ledger), [all]);
+}
+
+#[test]
+fn a_few_minutes_later_somebody_is_still_at_it() {
+    let at = |n: u128, time: &str| LedgerMessage {
+        stamp: Some(Stamp {
+            time: time.to_owned().into(),
+            place: "The kitchen".to_owned().into(),
+        }),
+        ..message(n, &ALL)
+    };
+    for (then, now, still) in [
+        ("9:05 pm", "9:12 pm", true),
+        ("9:05 pm", "9:34 p.m.", true),
+        ("9:05 pm", "9:35 pm", false),
+        ("9:05 pm", "9:05 am", false),
+        ("9:05PM", "21:10", true),
+        ("9 pm", "9.10 pm", true),
+        ("21:05", "21:20:30", true),
+        ("21:05", "21:50", false),
+        ("11:55 pm", "0:05 am", true),
+        ("23:55", "12:05 am", true),
+        ("11:55 am", "12:05 pm", true),
+        ("11:55 pm", "0:25 am", false),
+        ("Tuesday, 9:05 pm", "Tuesday 9:07 pm", true),
+        ("Tuesday, 9:05 pm", "Wednesday, 9:07 pm", false),
+        ("Day 3, 21:05", "Day 3, 21:10", true),
+        ("Day 3, 21:05", "Day 4, 21:10", false),
+        ("Day 3", "Day 4", false),
+        ("9:05 pm", "Next morning", false),
+        ("9:05", "25:70", false),
+    ] {
+        let mut ledger = Ledger::default();
+        ledger.set_chat(0, vec![at(0, then)]);
+        let due = ledger.due(0, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        let forms = json!({"Mara Venn": {"doing": "drying plates"}});
+        ledger.answer(&forms.to_string()).unwrap();
+
+        ledger.set_chat(1, vec![at(1, now)]);
+        let told = ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
+        assert_eq!(!told.is_empty(), still, "{then} and {now}");
+        let due = ledger.due(1, 1).unwrap();
+        let asked = ledger.ask(due, &people(), PLENTY).unwrap().user;
+        assert_eq!(asked.contains("drying plates"), still, "{then} and {now}");
+    }
+}
+
+#[test]
+fn what_is_over_is_not_repeated_by_the_ai() {
+    let at = |n: u128, time: &str, there: &[Uuid]| LedgerMessage {
+        stamp: Some(Stamp {
+            time: time.to_owned().into(),
+            place: "The kitchen".to_owned().into(),
+        }),
+        ..message(n, there)
+    };
+    let read = |ledger: &mut Ledger, from: usize, doing: &str| {
+        let due = ledger.due(from, 1).unwrap();
+        let request = ledger.ask(due, &people(), PLENTY).unwrap();
+        let forms = json!({"Mara Venn": {"doing": doing}, "Teodor": {"doing": ""}});
+        ledger.answer(&forms.to_string()).unwrap();
+        request.user
+    };
+    let told = |ledger: &Ledger| ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
+    let evening = || {
+        let mut ledger = Ledger::default();
+        ledger.set_chat(0, vec![at(0, "Evening", &ALL)]);
+        read(&mut ledger, 0, "drying plates");
+        ledger
+    };
+    let drying = ["Mara Venn: drying plates."];
+
+    // At the same time it is asked about, and stands if nothing is said of it.
+    let mut ledger = evening();
+    ledger.set_chat(1, vec![at(1, "Evening", &ALL)]);
+    assert!(read(&mut ledger, 1, "").contains("doing: drying plates"));
+    assert_eq!(told(&ledger), drying);
+
+    // A night later it is not in the request, and ends unless the messages say it anew.
+    for (doing, want) in [("", &[][..]), ("drying plates", &drying[..])] {
+        let mut ledger = evening();
+        ledger.set_chat(1, vec![at(1, "Next morning", &ALL)]);
+        assert!(told(&ledger).is_empty());
+        assert!(!read(&mut ledger, 1, doing).contains("drying plates"));
+        assert_eq!(told(&ledger), want);
+    }
+
+    // Read without her, the morning says nothing of her.
+    let mut ledger = evening();
+    ledger.set_chat(1, vec![at(1, "Next morning", &[TEO, ROBIN])]);
+    read(&mut ledger, 1, "");
+    ledger.set_chat(2, vec![at(2, "Next morning", &ALL)]);
+    assert!(told(&ledger).is_empty());
+
+    // What the user locked is asked about and stays.
+    let mut ledger = evening();
+    keep(&mut ledger, LedgerLine::Doing, Kept::Locked);
+    ledger.set_chat(1, vec![at(1, "Next morning", &ALL)]);
+    assert!(read(&mut ledger, 1, "").contains("doing: drying plates"));
+    assert_eq!(told(&ledger), drying);
+}
+
+#[test]
 fn only_the_newest_messages_are_read_and_only_when_enough_wait() {
     let mut ledger = Ledger::default();
     let wordy = |n| LedgerMessage {

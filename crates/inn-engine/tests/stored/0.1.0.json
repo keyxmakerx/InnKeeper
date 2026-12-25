@@ -807,6 +807,7 @@
     }
    ],
    "lore_fits": false,
+   "think_first": true,
    "books": [
     "00000000-0000-4000-8000-000000000018"
    ],
@@ -1032,6 +1033,8 @@
    "stamps": "background",
    "level": "edge",
    "taste": false,
+   "short_lines": true,
+   "skip_dull": false,
    "instructions": "Stay in the harbour.",
    "closing": "One paragraph.",
    "note": {

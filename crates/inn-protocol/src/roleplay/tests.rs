@@ -94,8 +94,11 @@ fn roleplay() -> SavedRoleplay {
             people: vec![id(40)],
         }],
         lore_fits: false,
+        think_first: true,
         level: None,
         taste: None,
+        short_lines: None,
+        skip_dull: None,
         may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {

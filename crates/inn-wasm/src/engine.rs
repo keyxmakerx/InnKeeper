@@ -124,10 +124,22 @@ pub fn named_in_a_description(description: &str, people: &str) -> Answer {
 }
 
 #[wasm_bindgen(js_name = settingsFor)]
-pub fn settings_for(roleplay: &str, voice: &str, own: &str, context: Option<u32>) -> Answer {
+pub fn settings_for(
+    roleplay: &str,
+    voice: &str,
+    own: &str,
+    context: Option<u32>,
+    thinks: &str,
+) -> Answer {
     let own: Option<Tuning> = read(own)?;
     let roleplay = read::<SavedRoleplay>(roleplay)?;
-    let settings = inn_engine::settings_for(&roleplay, read(voice)?, own.as_ref(), context);
+    let settings = inn_engine::settings_for(
+        &roleplay,
+        read(voice)?,
+        own.as_ref(),
+        context,
+        read(thinks)?,
+    );
     write(&settings)
 }
 
@@ -470,6 +482,11 @@ impl ReplyReader {
 
     pub fn push(&mut self, piece: &str) -> String {
         self.0.push(piece)
+    }
+
+    #[wasm_bindgen(js_name = takesBack)]
+    pub fn takes_back(&mut self) -> bool {
+        self.0.takes_back()
     }
 
     pub fn finish(self) -> Answer {

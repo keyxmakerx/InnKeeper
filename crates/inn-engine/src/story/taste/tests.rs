@@ -210,6 +210,34 @@ fn nothing_goes_with_a_push_a_hint_or_an_event_or_the_users_own_words() {
     }
 }
 
+/// What Sam's newest message says instead.
+fn newest(scene: &mut crate::Roleplay, text: &str) {
+    scene.branch.last_mut().unwrap().text = text.to_owned();
+}
+
+#[test]
+fn a_tender_or_dangerous_moment_is_left_alone() {
+    let story = with_a_cue();
+    let due = || taste_due(&story, &[likes("animals")], Audience::Narrator);
+    for text in ["*I kiss Wren.*", "*I draw my dagger.*", "*I touch Wren.*"] {
+        assert!(!sent(&story, due(), |scene| newest(scene, text)).contains("animal"));
+    }
+    assert!(sent(&story, due(), |scene| newest(scene, "*I sit down.*")).contains("animal"));
+}
+
+#[test]
+fn a_reply_that_passes_over_a_dull_stretch_is_left_alone() {
+    let story = with_a_cue();
+    let due = || taste_due(&story, &[likes("animals")], Audience::Narrator);
+    for skip_dull in [true, false] {
+        let all = sent(&story, due(), |scene| {
+            newest(scene, "*I go to sleep.*");
+            scene.skip_dull = skip_dull;
+        });
+        assert_eq!(all.contains("animal"), !skip_dull);
+    }
+}
+
 #[test]
 fn long_descriptions_shorten_every_reply_unless_a_length_was_chosen() {
     let mut one = story(1);
