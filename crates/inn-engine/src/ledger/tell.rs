@@ -8,10 +8,11 @@ use uuid::Uuid;
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
 use super::{LONGEST_NAME, Ledger, LedgerPerson, told_apart};
-use crate::map::whereabouts_told;
-use crate::memory::text::{Haystack, one_line};
+use crate::map::{Scene, scenes, whereabouts_told};
+use crate::memory::text::{Haystack, one_line, words};
 use crate::memory::{Limits, when_and_where};
 use crate::stamp;
+use crate::turns::name_words;
 
 /// The newest messages in which somebody who is away counts as spoken of.
 const JUST_NOW: usize = 3;
@@ -26,6 +27,19 @@ fn plain(text: &str) -> String {
     let text = one_line(text, usize::MAX);
     let text = text.replace('[', "(").replace(']', ")");
     text.replace(';', ",").replace('|', "/")
+}
+
+/// "The kitchen" and "Old kitchen, by the fire" are the same place. One that is not known
+/// is no other.
+fn is_elsewhere(one: &str, other: &str) -> bool {
+    let (one, other) = (words(one), words(other));
+    let shared = name_words(&one).any(|word| name_words(&other).any(|also| also == word));
+    !one.is_empty() && !other.is_empty() && !shared && one != other
+}
+
+fn is_another_time(one: &str, other: &str) -> bool {
+    let (one, other) = (words(one), words(other));
+    !one.is_empty() && !other.is_empty() && one != other
 }
 
 /// A line with a note on who knows it, if not everybody does.
@@ -139,6 +153,27 @@ impl Ledger {
         ledger.tell_all(reader, stage, people, limits)
     }
 
+    /// Whether what somebody was doing is over, because the story has gone on to another
+    /// place or time since. The messages say what they do now, and until the next round is
+    /// read, the page would say that they are still at the dishes, a night later.
+    ///
+    /// If a round of the new time was read, the line is as it was found then. An AI says
+    /// nothing about a line that still holds, so no change would show it.
+    fn is_over(&self, line: &PageLine, last_seen: Option<usize>, scenes: &[Scene]) -> bool {
+        let Some(now) = last_seen.filter(|_| line.line == LedgerLine::Doing && !line.locked) else {
+            return false;
+        };
+        if is_elsewhere(scenes[line.at].place, scenes[now].place) {
+            return true;
+        }
+        let read = (line.at..=now).rev().find(|at| {
+            let message = &self.messages[*at];
+            message.is_story() && message.notes.read == Some(message.revision)
+        });
+        let known = read.unwrap_or(line.at);
+        is_another_time(scenes[known].time, scenes[now].time)
+    }
+
     fn tell_all(
         &self,
         reader: LedgerReader,
@@ -175,8 +210,15 @@ impl Ledger {
             Some(map) => whereabouts_told(self, map, people, reader),
             None => HashMap::new(),
         };
+        let scenes = scenes(&self.messages);
         for person in told {
             let mut page = self.page(person.id, reader);
+            // Of somebody away it is told when that was.
+            if is_here(person) {
+                let last_seen = page.last_seen;
+                page.lines
+                    .retain(|line| line.last_seen || !self.is_over(line, last_seen, &scenes));
+            }
             // The narrator knows everything, and must not tell it to everyone.
             let others = people.iter().filter(|other| {
                 let is_narrator = reader == LedgerReader::Narrator;

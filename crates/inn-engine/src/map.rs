@@ -919,14 +919,14 @@ fn is_seen(message: &LedgerMessage, who: Uuid) -> bool {
 
 /// When and where a message was written. Empty is not known.
 #[derive(Clone, Copy, Default)]
-struct Scene<'a> {
-    time: &'a str,
-    place: &'a str,
+pub(crate) struct Scene<'a> {
+    pub time: &'a str,
+    pub place: &'a str,
 }
 
 /// For each message. A stamp that leaves time or place out says nothing about it, so
 /// what held for these people before goes on.
-fn scenes(messages: &[LedgerMessage]) -> Vec<Scene<'_>> {
+pub(crate) fn scenes(messages: &[LedgerMessage]) -> Vec<Scene<'_>> {
     let mut scenes: Vec<Scene> = Vec::with_capacity(messages.len());
     for (at, message) in messages.iter().enumerate() {
         let mut scene = Scene::default();
