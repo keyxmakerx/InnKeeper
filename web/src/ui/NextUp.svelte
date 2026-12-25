@@ -36,7 +36,8 @@
   {#if who.model}<ModelTag model={who.model} who={who.name} />{/if}
   {#if ongo && !held && !paused && !yours}<button type="button" onclick={ongo}>Go on</button>{/if}
   {#if onundo}<button type="button" onclick={onundo}>Undo</button>{/if}
-  {#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}
+  <!-- Nobody knows how long they think, and a full line would look like "ready". -->
+  {#if !thinking}{#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}{/if}
 </div>
 
 <style>
@@ -86,6 +87,13 @@
     }
   }
   @media (max-width: 640px) {
+    /* As high with a button as without. The button needs the room of the model. */
+    .next {
+      min-height: 44px;
+    }
+    .next:has(button) > :global(.still) {
+      display: none;
+    }
     button {
       min-height: 44px;
     }
