@@ -62,6 +62,7 @@
   import { inOneLine, type Passing, placeInWords } from "./places.svelte";
   import WaysToBegin from "./WaysToBegin.svelte";
   import { Playing } from "./playing.svelte";
+  import { pace } from "./reading.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
   import { labelOf } from "./nudges";
@@ -125,10 +126,11 @@
         isShared: () => others !== undefined,
         ...(!others && { taste }),
         waits: (group) => others?.waits(group) ?? false,
+        speed: () => pace.speed,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
-  const { story, ledger, memory, places } = playing;
+  const { story, ledger, memory, places, reading: shownSoFar } = playing;
   /** What the Scribe would change and asks about first. */
   const unsure = $derived(openWith(story.own, story.branch, (story.saved?.elsewhere.length ?? 0) > 0));
   /** Would remember and note things, and has not been allowed to read this story. */
@@ -324,7 +326,7 @@
     const stays = from < 0 || isThere ? story.branch : story.branch.slice(0, from);
     // What no AI is sent is not part of what is played, but can be found again.
     const kept = stays.filter((message) => !(reading ? isDeleted(message) : message.hidden));
-    if (!now || isThere) return kept;
+    if (!now || now.coming || isThere) return kept;
     const { id, aside, model, present } = now;
     const line = { id, from: now.from, name: "", text: "", out_of_character: aside, model: model.ref, present };
     return [...kept, line as SavedMessage];
@@ -350,8 +352,16 @@
   );
   /** Whether a message is covered on the screen right now. */
   const isHidden = (line: SavedMessage) => isElsewhere(line) && !openedLines.has(line.id);
-  const textOf = (line: SavedMessage) =>
-    [playing.writing, playing.unkept?.writing].find((one) => one?.id === line.id)?.text ?? line.text;
+  const textOf = (line: SavedMessage) => {
+    const now = [playing.writing, playing.unkept?.writing].find((one) => one?.id === line.id);
+    return shownSoFar.textOf(line.id, now?.text ?? line.text);
+  };
+  /** Its words are still coming, from the AI or onto the screen. */
+  const isArriving = ({ id }: SavedMessage) => id === playing.writing?.id || shownSoFar.isAppearing(id);
+  /** What came of the newest reply is not told before its words. */
+  const isTold = $derived(newest === undefined || !shownSoFar.isAppearing(newest.id));
+  const showAll = (line: SavedMessage) =>
+    shownSoFar.isAppearing(line.id) ? () => shownSoFar.all() : undefined;
 
   // On stage: the story, and what was last said about it until it goes on.
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
@@ -407,7 +417,8 @@
   const called = $derived(playing.chosen && speakerId(playing.chosen));
   /** The number beside Stop, for more than one reply. */
   const counted = $derived.by(() => {
-    const { stretch, writing, paused, mine, usual } = playing;
+    const { stretch, paused, mine, usual } = playing;
+    const writing = playing.writing ?? playing.coming;
     if (!stretch || stretch.talk === 1 || (stretch.talk === null && usual === 1)) return undefined;
     return {
       at: stretch.ids.length + (writing || paused || mine ? 0 : 1),
@@ -601,7 +612,7 @@
       action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
     />
   {/if}
-  {#each places.news as one (one)}
+  {#each isTold ? places.news : [] as one (one)}
     {#if one.what === "moved"}
       <StoryNote
         text={passed(one)}
@@ -627,11 +638,11 @@
       />
     {/if}
   {/each}
-  {#if happened}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
-  {#each called_for as { id, name } (id)}
+  {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each isTold ? called_for : [] as { id, name } (id)}
     <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
   {/each}
-  {#if ledger.news.length > 0}
+  {#if ledger.news.length > 0 && isTold}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
       onopen={() => openLedger(ledger.news[0]?.whose)}
@@ -642,12 +653,14 @@
       text="Remembering what happened so far."
       action={{ label: "Answer first", onclick: () => playing.answerFirst() }}
     />
-  {:else if playing.soon}
+  {:else if playing.upNext && isTold && !playing.coming?.slow}
     {const { chosen } = $derived(playing)}
     <NextUp
-      who={shown(playing.soon)}
-      seconds={saved?.talk.pause ?? 0}
+      who={shown(playing.upNext)}
+      seconds={playing.here.soonIn}
+      thinking={!playing.soon && !playing.coming?.text}
       held={playing.draft.trim() !== ""}
+      ongo={playing.soon || playing.coming?.text ? () => playing.goAhead() : undefined}
       paused={playing.paused || playing.covered}
       yours={playing.mine}
       onundo={chosen ? () => playing.call(chosen) : undefined}
@@ -666,7 +679,7 @@
       also={task && { label: "Use another model", onclick: () => (choosing = task.speaker) }}
     />
     {#if detail}<StoryNote text="The service said: {detail}" />{/if}
-  {:else if playing.ended && saved}
+  {:else if playing.ended && saved && isTold}
     {const { ids, talk: talked } = $derived(playing.ended)}
     <StoryNote
       text={whyEnded(playing.ended, saved.turns.order, nameById)}
@@ -791,7 +804,8 @@
     mark={markText(line.mark)}
     hidden={line.hidden}
     picture={pictureOf(line)}
-    writing={line.id === playing.writing?.id}
+    writing={isArriving(line)}
+    onall={showAll(line)}
     active={line.id === (active ?? lines.at(-1)?.id)}
     onpick={() => (active = line.id)}
     onmodel={who && (() => (choosing = voiceOf(who.id)))}
@@ -825,11 +839,11 @@
 {/snippet}
 
 {#snippet again()}
-  {#if beat && !isPerson(beat.from) && beat.id !== playing.writing?.id}
+  {#if beat && !isPerson(beat.from) && !isArriving(beat)}
     <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
   {/if}
   {#if at === front}{@render nudge()}{/if}
-  {#if beat && beat.id !== playing.writing?.id}
+  {#if beat && !isArriving(beat)}
     {const { id } = $derived(beat)}
     <ReadAloud {aloud} line={lineOf(beat)} />
     <IconButton
@@ -946,7 +960,7 @@
         {cast}
         {menu}
         {lit}
-        soon={playing.soon && speakerId(playing.soon)}
+        soon={playing.upNext && speakerId(playing.upNext)}
         {called}
         order={byTurns}
         oncall={call}
@@ -979,7 +993,8 @@
             where={saidAt}
             text={textOf(beat)}
             aside={beat.out_of_character ? reads(beat.out_of_character.reader) : undefined}
-            writing={beat.id === playing.writing?.id}
+            writing={isArriving(beat)}
+            onall={showAll(beat)}
             at={at + 1}
             count={beats.length}
             onat={(to) => turnTo(to - 1)}

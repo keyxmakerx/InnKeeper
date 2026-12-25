@@ -83,8 +83,13 @@
     moving = false;
   }
 
+  /** Where the page was when it last moved. */
+  let last = 0;
+
   function newest() {
     pinned = true;
+    // The page can get much shorter here, which is nobody going up.
+    last = 0;
     to = items.length;
     from = Math.max(0, items.length - STEP);
     tick().then(() => (box.scrollTop = box.scrollHeight));
@@ -107,7 +112,10 @@
 
   function look() {
     const below = box.scrollHeight - box.scrollTop - box.clientHeight;
-    pinned = below < 40 && to >= items.length;
+    // A picture that has just arrived makes the page longer below. Only going up leaves the end.
+    const stays = below < 40 || (pinned && box.scrollTop >= last);
+    pinned = stays && to >= items.length;
+    last = box.scrollTop;
     // What has the focus is never taken away.
     const most = inside.contains(document.activeElement) ? Infinity : MOST;
     if (box.scrollTop < NEAR && from > 0) {

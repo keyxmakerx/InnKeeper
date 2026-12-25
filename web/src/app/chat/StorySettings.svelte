@@ -3,6 +3,7 @@
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import type { TurnOrder as Order } from "../../protocol/TurnOrder";
   import type { Speaker } from "../../ui/cast";
+  import Slider from "../../ui/Slider.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
@@ -12,6 +13,7 @@
   import Events from "./Events.svelte";
   import Level from "./Level.svelte";
   import type { Playing } from "./playing.svelte";
+  import { pace, paces } from "./reading.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
   import { uncovered } from "./uncovered.svelte";
@@ -68,6 +70,14 @@
   onorder={(ids) => story.trySave([], (now) => ({ ...now, cast: inOrder(now.cast, ids) }))}
 />
 <TalkSettings bind:replies={most} bind:pause bind:most={limit} />
+<Slider
+  label="How fast replies appear"
+  hint="The next one waits until you have had time to read. Only for you, on this device and in every story."
+  min={0}
+  max={paces.length - 1}
+  format={(at) => paces[at]!.name}
+  bind:value={pace.at}
+/>
 <Switch
   label="Keep a Ledger"
   hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."

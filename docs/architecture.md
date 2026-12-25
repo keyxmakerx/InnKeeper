@@ -715,17 +715,43 @@ Characters answer each other without the user, and always stop by themselves.
 
 **A pause before each next reply** gives the user time to read and to cut in.
 The next speaker is shown as typing for 3 seconds **[default]**, which the user
-can set from 0 to 15. The request goes out only after the pause, so cutting in
-during it costs nothing. The first answer to the user's own message has no such
-wait. With reduced motion the sign is plain text, and a screen reader hears it
-once for each speaker.
+can set from 0 to 15. It is the least they wait: see the pace below. The request
+goes out only after the pause, so cutting in during it costs nothing. The first
+answer to the user's own message has no such wait. With reduced motion the sign
+is plain text, and a screen reader hears it once for each speaker.
+
+**A pace to read at.** A quick AI says everything before anyone can read it. So
+the words of a reply appear at one and a half times the speed at which the user
+reads, by default 230 words a minute **[default]**, and the pause grows until
+the reply has had time to be read. An AI that writes slower than that is shown
+as it writes, and waits only for the pause. "Show all" puts the whole reply on
+the screen, and "Go on" lets the next one speak at once. The speed belongs to
+the person and the device, and "All at once" switches this off
+(`chat/reading.svelte.ts`).
+
+- This is about the screen alone. A reply is saved as soon as it is there.
+- We measure how long each model took to its first word. The next request goes
+  out so much earlier, but never before the pause is over, so a model that thinks
+  for long does so while the user reads. The last reply stays on the stage until
+  the next one has words.
+- If the user cuts in while the AI still writes, the reply ends with what was on
+  their screen. One that is finished and still appearing is saved already, and
+  stays whole. One of which nothing was shown yet is dropped. It has been paid
+  for all the same.
+- Pause, typing and whatever covers the story hold a reply that is not shown yet.
+  Picking somebody else drops it, and they speak in its place. A change to
+  who is there, who is muted or how they take turns drops it too. It was written
+  for how things were before, so it is decided anew who speaks.
+- It keeps nobody waiting in another place: once the AI has finished, those there
+  are answered.
+- What happens where the user plays nobody has no such pace.
 
 **Cutting in.** When the user starts to write during a pause, it waits with
 them. If they send the message, the characters answer that. If they empty the
 box, it carries on. When they start to write while a reply is coming in, that
 reply finishes and the next pause waits. If they send before it has finished,
 the reply ends there, as if the character had been interrupted, and what was
-written stays.
+on the screen stays.
 
 **Pause and Continue.** A Pause button does the same without typing. A reply
 that is being written is finished, and then nothing goes out until the user

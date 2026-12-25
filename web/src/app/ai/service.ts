@@ -110,6 +110,9 @@ function isAt(address: string, hosts: string[]): boolean {
   return hosts.some((name) => host.endsWith(`.${name}`));
 }
 
+/** Whether whoever uses this service gets the same voices, so that no name of one is private. */
+export const hasPublicVoices = (address: string): boolean => isAt(address, ["openrouter.ai"]);
+
 /** What the models of the service at this address can be for. The first is usual. */
 export function purposesAt(kind: ProviderKind, address: string): readonly ModelPurpose[] {
   const text = isAt(address, ONLY_TEXT);

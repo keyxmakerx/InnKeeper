@@ -30,7 +30,7 @@ test("a scene shows all of it, is changed, and the next story begins from that",
   await expect(dialog(page)).toContainText("The Lantern is the last inn below Greywether Pass.");
   await expect(dialog(page)).toContainText("[your name] came in out of the storm an hour ago");
   await expect(dialog(page)).not.toContainText("{{");
-  await expect(dialog(page)).toContainText("The wind takes the door out of your hand");
+  await expect(dialog(page)).toContainText("The wind slams the door behind you");
   await dialog(page).getByRole("link", { name: "Change" }).click();
   await page.getByRole("textbox", { name: "Title" }).fill("Snowed Out");
 

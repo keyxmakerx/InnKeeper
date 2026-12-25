@@ -310,6 +310,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
             accent: Accent::default(),
             blocks: Vec::new(),
         },
+        level: None,
         drafted_from_private: false,
     }
 }

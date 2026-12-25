@@ -75,6 +75,7 @@ export function beginFrom(
     turns: scene.turns,
     seed,
     map: { on: true, seed: newSeed(), everyone: false, homes: [] },
+    level: scene.level,
     drafted_from_private: scene.drafted_from_private,
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);

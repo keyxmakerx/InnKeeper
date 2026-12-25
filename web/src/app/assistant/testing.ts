@@ -66,12 +66,13 @@ export const person = (name: string, part: Partial<Piece> = {}): Piece => ({
   ...part,
 });
 
-export const modelsOf = (choices: Choice[]): Models => {
+export const modelsOf = (choices: Choice[], speakers: Choice[] = []): Models => {
   const picked = new SvelteMap<"keeper", ModelRef | null>();
   return {
     choices,
     services: [],
     offered: [],
+    speakers,
     get keeper() {
       return picked.get("keeper") ?? null;
     },

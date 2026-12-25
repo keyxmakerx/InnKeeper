@@ -62,7 +62,7 @@ test("a story opens with everything in it, and a change is saved and undone", as
   const [data] = await twoDevices();
   const id = await begin(data);
   const page = await openPage(data, id);
-  expect(page.cast.map(({ piece }) => piece.name)).toEqual(examples[0]!.cast);
+  expect(page.cast.map(({ piece }) => piece.name)).toEqual(examples[0]!.cast.map(({ name }) => name));
   expect(page.lore.length).toBeGreaterThan(3);
   expect(page.personas.map((one) => one.name)).toEqual(["Robin"]);
 
