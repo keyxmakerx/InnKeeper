@@ -65,6 +65,8 @@ const marksIn = (text: string) => [...new Set(text.match(MARKS) ?? [])];
 
 test.each([1, 2, 3, 4])("nobody gets what their persona did not hear, wherever they go: %i", async (seed) => {
   const roll = chance(seed);
+  // How many replies there are depends on who speaks, and must not change where they go.
+  const next = chance(seed + 100);
   let replies = 0;
   /** What each request held, and how the groups stood then. */
   const asked: { marks: string[]; groups: Set<string>[] }[] = [];
@@ -73,7 +75,7 @@ test.each([1, 2, 3, 4])("nobody gets what their persona did not hear, wherever t
   const inn = await gathered(
     Array.from({ length: 80 }, () => (request: string) => {
       asked.push({ marks: marksIn(request), groups: world.groups.map(({ people }) => new Set(people)) });
-      return `REPLY${++replies}X, somebody hums. [Next: ${roll.of(["Sam", "Tom", "Una"])}]`;
+      return `REPLY${++replies}X, somebody hums. [Next: ${next.of(["Sam", "Tom", "Una"])}]`;
     }),
     // Osric has left before the others come, and they have never met him.
     async (own) => {

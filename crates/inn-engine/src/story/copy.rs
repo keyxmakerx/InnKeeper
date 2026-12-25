@@ -457,6 +457,8 @@ impl Copier<'_> {
                 accent: page.accent,
                 blocks,
             },
+            // The receiver's own choice.
+            level: None,
             drafted_from_private: false,
         };
         (scene, pieces)

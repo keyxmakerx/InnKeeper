@@ -1,3 +1,4 @@
+import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 
@@ -60,6 +61,43 @@ export function goneFrom(now: SavedRoleplay, who: readonly string[]): SavedRolep
   return { ...now, elsewhere: left, cast: placed(now, who, "away") };
 }
 
+/** Who came and who went with one message. */
+export interface Moves {
+  enters: string | null;
+  leaves: string | null;
+}
+
+/** The roleplay after them. Whoever left is close by, and may come back. */
+export function moved(now: SavedRoleplay, group: string | null, { enters, leaves }: Moves): SavedRoleplay {
+  const without = leaves ? goneFrom(now, [leaves]) : now;
+  const rest = leaves ? { ...without, cast: placed(without, [leaves], "nearby") } : now;
+  return enters ? withIn(rest, group, [enters]) : rest;
+}
+
+/** Whoever comes in with a message has heard it. */
+export const withArrival = (present: Present, who: string | null): Present =>
+  who === null || present === "unknown" ? present : { known: [...present.known, who] };
+
+/** The roleplay as if they had not come or gone. */
+export const unmoved = (now: SavedRoleplay, group: string | null, { enters, leaves }: Moves): SavedRoleplay => {
+  const without = enters ? goneFrom(now, [enters]) : now;
+  const rest = enters ? { ...without, cast: placed(without, [enters], "nearby") } : now;
+  return leaves ? withIn(rest, group, [leaves]) : rest;
+};
+
+/** The roleplay with these again where they were before they came to a group. */
+export function backWhere(now: SavedRoleplay, group: string | null, came: SavedRoleplay["cast"]): SavedRoleplay {
+  const isHere = ({ piece }: { piece: string }) =>
+    group === null
+      ? now.cast.some((one) => one.piece === piece && one.place === "stage")
+      : now.elsewhere.some(({ id, people }) => id === group && people.includes(piece));
+  // Somebody else may have moved them since.
+  return came.filter(isHere).reduce((then, one) => {
+    const without = goneFrom(then, [one.piece]);
+    return { ...without, cast: placed(without, [one.piece], one.place) };
+  }, now);
+}
+
 /** The roleplay with these in a group. */
 export function withIn(now: SavedRoleplay, group: string | null, who: readonly string[]): SavedRoleplay {
   if (group === null) return { ...now, cast: placed(now, who, "stage") };
@@ -69,7 +107,7 @@ export function withIn(now: SavedRoleplay, group: string | null, who: readonly s
   return { ...now, elsewhere };
 }
 
-const placed = ({ cast, playing }: SavedRoleplay, who: readonly string[], place: "stage" | "away") =>
+const placed = ({ cast, playing }: SavedRoleplay, who: readonly string[], place: "stage" | "nearby" | "away") =>
   cast.map((one) => (who.includes(one.piece) && one.piece !== playing ? { ...one, place } : one));
 
 /**

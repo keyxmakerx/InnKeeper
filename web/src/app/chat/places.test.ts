@@ -25,7 +25,12 @@ async function say({ playing }: Inn, text = playing.draft) {
 /** The inn, with a map, once the story has said where it is. */
 async function inTheInn(answers: Answer[] = []) {
   const inn = await playInn([at("The common room", "Marta looks up."), ...answers]);
-  await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  // Who answers is tried in the engine. Here one reply follows each message.
+  await inn.story.save([], (now) => ({
+    ...now,
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_asked" as const } } },
+    map: { ...now.map, on: true, seed: 7 },
+  }));
   await say(inn, "Good evening.");
   const { playing, story, who } = inn;
   const newest = () => story.branch.at(-1)!;
@@ -59,6 +64,25 @@ test("going somewhere is sent with the message, without whoever stays", async ()
   expect(story.stage).toContain(marta);
   expect(places.news).toMatchObject([{ what: "came", who: marta }]);
   expect(inn.known()).toContain(marta);
+});
+
+test("taking back a talk leaves out whom the group met on the way", async () => {
+  const inn = await inTheInn([
+    "Snow.\n[Next: Sam]",
+    "Cold.\n[Next: Osric]",
+    "[Now: Day 1, night | The common room]\nBack in the warmth.\n[Next: Osric]",
+    "Ah.\n[Next: nobody]",
+  ]);
+  const { playing, places, story, marta } = inn;
+  playing.draft = places.goTo("The harbour", "");
+  places.take(marta, false);
+  await say(inn);
+  const { place } = story.saved!.cast.find(({ piece }) => piece === marta)!;
+  playing.talk(5);
+  for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(1000);
+  expect(story.stage).toContain(marta);
+  await playing.takeBack();
+  expect(story.saved!.cast.find(({ piece }) => piece === marta)?.place).toBe(place);
 });
 
 test("a place with the longest name can be gone to, and the story is there", async () => {

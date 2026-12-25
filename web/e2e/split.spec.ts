@@ -124,14 +124,14 @@ test("a reply says where it is being written, while the other place is on screen
   await page.getByRole("dialog", { name: "Here" }).getByRole("button", { name: /^Greywether Pass/ }).click();
   const along = page.getByRole("button", { name: /comes along$/, pressed: true });
   while ((await along.count()) > 0) await along.first().click();
-  service.answers = [begin("The path is steep and")];
+  service.answers = [begin("The path is steep and full of loose")];
   await button(page, "Send").click();
-  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page)).toContainText("The path is steep and full of loose");
   await expect(newest(page).getByRole("paragraph").filter({ hasText: "Greywether Pass" })).toHaveCount(0);
   await button(page, "You play Lena. Change").click();
   await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
   await expect(place(page, "The common room")).toBeVisible();
-  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page)).toContainText("The path is steep and full of loose");
   await expect(newest(page).getByText("Greywether Pass", { exact: true })).toBeVisible();
 });
 
@@ -161,6 +161,40 @@ test("what is covered is not read aloud, also when it is covered meanwhile", asy
   await expect(page.getByText(/ is heard\.$/)).toHaveCount(0);
   await expect(button(page, "Stop reading aloud")).toHaveCount(0);
   expect(service.spoken.map(({ input }) => input).join("\n")).toContain("old beacon");
+});
+
+test("what somebody says is coloured too when nobody chose a colour for them", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Marta nods.", YOURS), say("Marta nods again.", "\n[Next: Lena]")];
+  await write(page, "“Good evening.” *I sit down.*");
+  await expect(newest(page)).toContainText("Marta nods.");
+  await page.getByRole("button", { name: "You play Sam" }).click();
+  await button(page, "Bring in another of yours").click();
+  await button(page, "Add a persona").click();
+  await page.getByLabel("Name").fill("Lena");
+  await button(page, "Add").click();
+  await expect(button(page, "You play Lena. Change")).toBeVisible();
+  await write(page, "* shuts the door * “What a night.”");
+  await expect(newest(page)).toContainText("Marta nods again.");
+  await button(page, "You play Lena. Change").click();
+  await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
+
+  const inkOf = async (words: string) => {
+    const speech = page.getByRole("article").getByText(words, { exact: true });
+    return speech.evaluate((one) => [getComputedStyle(one).color, getComputedStyle(one.parentElement!).color]);
+  };
+  const seen = async () => {
+    const [hers, around] = await inkOf("“What a night.”");
+    expect(hers).not.toBe(around);
+    await expect(page.locator("em").filter({ hasText: "shuts the door" })).toBeVisible();
+    return hers;
+  };
+  await button(page, "Earlier").click();
+  const onStage = await seen();
+  await button(page, "Read back").click();
+  expect(await seen()).toBe(onStage);
+  expect((await inkOf("“Good evening.”"))[0]).toBe(onStage);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/speech.png` });
 });
 
 test("two of one's own are in two places, and meet again", async ({ page }) => {

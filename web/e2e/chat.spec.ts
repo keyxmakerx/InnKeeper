@@ -56,7 +56,7 @@ async function play(page: Page) {
   await button(page, "Begin the story").click();
   // Its first words can be read before the story is saved, the message box cannot.
   await expect(box(page)).toBeVisible();
-  await expect(page.getByText("The wind takes the door")).toBeVisible();
+  await expect(page.getByText("The wind slams the door")).toBeVisible();
 }
 
 async function write(page: Page, text: string) {
@@ -125,10 +125,10 @@ test("stopping keeps what was written, and so does sending", async ({ page }) =>
 
 test("a reload in the middle of a reply loses only the reply", async ({ page }) => {
   await play(page);
-  service.answers = [begin("Half a")];
+  service.answers = [begin("Half a sentence, and then the lights")];
   await write(page, "Is anyone there?");
   await allow(page);
-  await expect(newest(page)).toContainText("Half a");
+  await expect(newest(page)).toContainText("Half a sentence, and then the lights");
   await page.reload();
   await expect(newest(page)).toContainText("Is anyone there?");
   await button(page, "Ask for a reply").click();
@@ -199,7 +199,7 @@ test("out of character is answered from outside the story", async ({ page }) => 
 
 test("they answer each other, wait while the user writes, and can be taken back", async ({ page }) => {
   await play(page);
-  service.answers = [say("“Soup?”", "\n[Next: Osric Vane]"), say("Osric grunts.", YOURS)];
+  service.answers = [say("“Soup’s hot.”", "\n[Next: Osric Vane]"), say("Osric grunts.", YOURS)];
   // To Marta, or chance decides who answers first.
   await write(page, "Marta, I sit down by the fire.");
   await allow(page);
@@ -416,7 +416,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Add").click();
       await look("begin");
       await button(page, "Begin the story").click();
-      await expect(newest(page)).toContainText("The wind takes the door");
+      await expect(newest(page)).toContainText("The wind slams the door");
       service.answers = [
         say("Marta looks you over. “Boots off. Then you can tell me how cold it is out there, as if I’d not noticed.”", "\n[Next: Osric Vane]"),
       ];

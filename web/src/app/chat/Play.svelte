@@ -70,6 +70,8 @@
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
+  import { askedNarrator } from "./askedNarrator.svelte";
+  import { besideCast } from "./begin";
   import { uncovered } from "./uncovered.svelte";
 
   /** Other people in the story, who play along from their own browsers. */
@@ -217,6 +219,15 @@
   let toldOverflow = $state(false);
 
   const saved = $derived(story.saved);
+  /** Stories from the first test version began this way, and nobody had chosen it. */
+  const narratorPlaysAll = $derived(
+    saved?.narrator.style === "voices_everyone" &&
+      saved.cast.some(({ piece }) => piece !== saved.playing) &&
+      story.branch.some(({ from }) => from === "narrator") &&
+      !askedNarrator.has(story.id),
+  );
+  const letThemSpeak = () =>
+    story.trySave([], (now) => ({ ...now, narrator: { ...now.narrator, style: besideCast().style } }));
   const hasNarrator = $derived(saved !== undefined && saved.narrator.style !== "none");
   const back = { label: "Your stories", href: address.start };
 
@@ -487,7 +498,12 @@
     }
     if (one.what === "went") return `${nameIn(one.who)} leaves.`;
     if (one.what === "stayed") return `${nameIn(one.who)} stays behind.`;
-    if (one.what === "came") return `${nameIn(one.who)} is here.`;
+    if (one.what === "came") {
+      const present = story.find(one.message)?.present;
+      // Whoever came in with a reply has heard the whole of it, also what was said before.
+      const heard = typeof present === "object" && present.known.includes(one.who);
+      return `${nameIn(one.who)} is here${heard ? " and has heard this reply" : ""}.`;
+    }
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
     }
@@ -720,6 +736,15 @@
       text="This story has grown long. Its oldest messages are no longer sent to the AI."
       action={{ label: "All right", onclick: () => (toldOverflow = true) }}
     />
+  {/if}
+  {#if narratorPlaysAll}
+    <Notice title="The narrator plays everyone in this story">
+      <p>The characters don't answer for themselves. You can change this later on the story's page.</p>
+      <div class="answers">
+        <Button small onclick={letThemSpeak}>Let them speak for themselves</Button>
+        <Button small look="plain" onclick={() => askedNarrator.add(story.id)}>Keep it this way</Button>
+      </div>
+    </Notice>
   {/if}
   <SyncNotice {data} {problem} />
   {#if story.damaged.length > 0}
@@ -1164,6 +1189,12 @@
 {/if}
 
 <style>
+  .answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
   .unsaid {
     color: var(--ink);
     width: 100%;

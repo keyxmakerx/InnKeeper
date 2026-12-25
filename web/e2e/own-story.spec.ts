@@ -109,6 +109,42 @@ test("without anybody else the narrator answers", async ({ page }) => {
   await expect(page.getByText("Rain falls on the empty quay.")).toBeVisible();
 });
 
+test("a story whose narrator plays everyone offers once to let them speak", async ({ page }) => {
+  test.slow();
+  await join(page);
+  await addService(page);
+  await page.goto("/#/");
+  await button(page, "Write a story of your own").click();
+  await addPersona(page, "Sam");
+  await button(page, "Make the story").click();
+  await button(page, "New character").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Tobias Fenn");
+  await button(page, "Done").click();
+  await page.getByRole("radio", { name: "The narrator plays everyone" }).check();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Start the story" }).click();
+  const offer = page.getByText("The narrator plays everyone in this story");
+  await expect(box(page)).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  service.answers = [say("Tobias ties the rope."), say("“I do,” says Tobias.")];
+  await box(page).fill("Tobias, who steers?");
+  await button(page, "Send").click();
+  await button(page, "Allow for this story").click();
+  await expect(offer).toBeVisible();
+  await looksRight(page, "narrator-offer");
+  await button(page, "Let them speak for themselves").click();
+  await expect(offer).toHaveCount(0);
+  await box(page).fill("Tobias, are you sure?");
+  await button(page, "Send").click();
+  await expect(page.getByText("“I do,” says Tobias.")).toBeVisible();
+  // The character was asked, and not the narrator.
+  expect(service.asked.at(-1)!.messages[0]!.content).toContain("You play Tobias Fenn");
+  await expect(button(page, "Stop")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("“I do,” says Tobias.")).toBeVisible();
+  await expect(offer).toHaveCount(0);
+});
+
 test("a character that was brought in begins a story with their own greeting", async ({ page }) => {
   await join(page);
   await page.goto("/#/collection");

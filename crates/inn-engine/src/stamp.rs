@@ -240,7 +240,7 @@ impl StampReader {
     /// line. Anything else in brackets is story.
     fn look_without_mark(&self, bare: &str, dressing: &str) -> Found {
         let Some(body) = bare.strip_prefix('[') else {
-            return Found::Story;
+            return self.look_without_brackets(bare);
         };
         let end = body.find([']', '\n']);
         let text = &body[..end.unwrap_or(body.len())];
@@ -272,6 +272,43 @@ impl StampReader {
         Found::Line {
             stamp: Some(stamp),
             ends: self.held.len() - after.len() + line.len(),
+        }
+    }
+}
+
+impl StampReader {
+    /// `Now: Evening | Kitchen`, or without its first word, alone on the first line.
+    fn look_without_brackets(&self, bare: &str) -> Found {
+        /// A time is short. Story is not held back for longer.
+        const TIME: usize = 30;
+        const WORD: &str = "now:";
+        let small = bare.to_ascii_lowercase();
+        if WORD.starts_with(&small) {
+            return Found::Unsure(false);
+        }
+        let is_named = small.starts_with(WORD);
+        let line = bare.split('\n').next().unwrap_or_default();
+        let text = if is_named { &line[WORD.len()..] } else { line };
+        let is_whole = line.len() < bare.len();
+        let bars = text.matches('|').count();
+        let long = if bars == 0 && !is_named {
+            TIME
+        } else {
+            LONGEST
+        };
+        if bars > 1 || text.contains(['"', '\u{201c}', '\u{201e}']) || text.chars().count() > long {
+            return Found::Story;
+        }
+        if !is_whole {
+            return Found::Unsure(false);
+        }
+        let text = text.trim_matches(|c: char| c.is_whitespace() || DRESSING.contains(&c));
+        match parse(text).filter(|_| bars == 1) {
+            Some(stamp) => Found::Line {
+                stamp: Some(stamp),
+                ends: self.held.len() - bare.len() + line.len(),
+            },
+            None => Found::Story,
         }
     }
 }
@@ -492,6 +529,26 @@ mod tests {
             let (rest, stamp) = reader.finish();
             assert_eq!(seen + &rest, story);
             assert!(stamp.is_none(), "{story}");
+        }
+        // Without its brackets too, alone on the first line.
+        for (line, stamp) in [
+            ("Now: Nine a.m. | Pell's Books", true),
+            ("**Now: Evening | Kitchen**", true),
+            ("Midnight | Dining car", true),
+            ("Now: she runs.", false),
+            ("Nobody knows.", false),
+            ("\"Tea | or not?\"", false),
+        ] {
+            let reply = format!("{line}\nHm.");
+            for at in 0..=reply.len() {
+                let mut reader = StampReader::new("Ilse").loosely(true, None);
+                let mut story = reader.push(&reply[..at]);
+                story.push_str(&reader.push(&reply[at..]));
+                let (rest, found) = reader.finish();
+                story.push_str(&rest);
+                assert_eq!(story, if stamp { "Hm." } else { &reply }, "{line} at {at}");
+                assert_eq!(found.is_some(), stamp, "{line} at {at}");
+            }
         }
         // With a colon, only if one half of it holds already.
         let now = Some(Stamp {

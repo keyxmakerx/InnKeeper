@@ -106,6 +106,7 @@ export function readDrafts(answer: string, asked = ""): { said: string; drafts: 
     isShort = true;
     usual = isNewKind(kind) ? usualSections(kind).map(({ title }) => title) : [];
     if (hasOpening(kind)) usual.push(OPENING);
+    if (kind === "character") usual.push(EXAMPLES);
     drafts.push({ kind, wanted: { sections } });
   };
   for (const [at, line] of lines.entries()) {
@@ -163,6 +164,9 @@ function inOrder({ kind, wanted }: Written): Written {
   const isOpening = (one: { title: string; reader?: string }) =>
     hasOpening(kind) && isSameTitle(one.title, OPENING) && isForAll(one);
   const opening = all.find(isOpening);
+  const isExamples = (one: { title: string; reader?: string }) =>
+    kind === "character" && isSameTitle(one.title, EXAMPLES) && isForAll(one);
+  const examples = all.find(isExamples);
   return {
     kind,
     wanted: {
@@ -170,12 +174,14 @@ function inOrder({ kind, wanted }: Written): Written {
       ...(typeof wanted.words === "string" ? { words: wanted.words.split(",") } : {}),
       ...(typeof wanted.cast === "string" ? { cast: wanted.cast.split(",").map((one) => one.trim()) } : {}),
       ...(opening ? { opening: { title: "", text: opening.text } } : {}),
-      sections: all.filter((one) => !isOpening(one)),
+      ...(examples ? { examples: examples.text } : {}),
+      sections: all.filter((one) => !isOpening(one) && !isExamples(one)),
     },
   };
 }
 
 const OPENING = "Opening";
+const EXAMPLES = "Example lines";
 const hasOpening = (kind: string) => kind === "character" || kind === "scene";
 
 const LOOKS = ["Appearance", "Personality", OPENING];

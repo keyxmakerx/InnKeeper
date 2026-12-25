@@ -18,12 +18,13 @@ Below, `inn.example` stands for your own name.
 3. [Limit password guessing](#limit-password-guessing)
 4. [Connect an AI](#connect-an-ai)
 5. [Send email](#send-email)
-6. [Back up](#back-up)
-7. [Update](#update)
-8. [Somebody forgot their password](#somebody-forgot-their-password)
-9. [An admin cannot get in any more](#an-admin-cannot-get-in-any-more)
-10. [With commands](#with-commands)
-11. [If something does not work](#if-something-does-not-work)
+6. [Let people sign up by themselves](#let-people-sign-up-by-themselves)
+7. [Back up](#back-up)
+8. [Update](#update)
+9. [Somebody forgot their password](#somebody-forgot-their-password)
+10. [An admin cannot get in any more](#an-admin-cannot-get-in-any-more)
+11. [With commands](#with-commands)
+12. [If something does not work](#if-something-does-not-work)
 
 ## First start
 
@@ -46,6 +47,10 @@ Below, `inn.example` stands for your own name.
 In `/admin` you then invite people, connect an AI and switch on
 [backups](#back-up). **Your admin account cannot play.** To play, invite yourself
 and make an ordinary account.
+
+**On a phone,** people can put the app on their home screen: "Add to Home screen" in the
+menu of Chrome, or in the Share menu of Safari. It then opens without the browser's bars.
+An iPhone may ask them to sign in once more there.
 
 The address where you do the setup becomes the app's address. To move to another
 one later, fill in `INNKEEPER_ORIGIN`, such as `https://inn.example`. Passkeys
@@ -359,7 +364,7 @@ your account. This does not work on a phone.
 ## Send email
 
 InnKeeper works without email. With it, people who forget their password can choose a
-new one by themselves.
+new one by themselves, and you can [open the sign-up](#let-people-sign-up-by-themselves).
 
 1. Look up "SMTP" in the help of your email provider. It lists a server, a port and a
    user name. Many providers want an app password in place of your own.
@@ -368,6 +373,32 @@ new one by themselves.
 
 These links go only to addresses that their owner has confirmed. Whoever joined before email
 was set up is asked to do that in the app.
+
+## Let people sign up by themselves
+
+At first, people join only with an invite from you. To let in anybody who finds the
+address, connect [email](#send-email), then switch on "Anyone can sign up" in `/admin`
+under Sign-up. Whoever signs up gets a link by email, which shows that the address is
+theirs.
+
+These people are **visitors**. Under Sign-up you choose what they get:
+
+| | At first |
+|---|---|
+| Your shared AI | No, they bring their own. In a story that a member hosts, the member's AI answers them too |
+| Publishing in the library | No, they only read it, also what members published before |
+| How many visitors | 50, then the sign-up closes by itself |
+| Space for each | 250 MB |
+
+If you open your shared AI to them, you also set how much each may use in a day. To give
+one person what the people you invited have, open People, press Manage beside their name,
+then "Make them a member".
+
+If you switch the sign-up off again, the visitors who are there stay.
+
+Set `INNKEEPER_TRUSTED_PROXY` as in [Limit password guessing](#limit-password-guessing)
+before you open the sign-up, so that InnKeeper can slow down a single visitor who asks
+again and again.
 
 ## Back up
 

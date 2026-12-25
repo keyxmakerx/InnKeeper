@@ -713,6 +713,10 @@ export class Story {
     if (last) await this.goTo(this.tree.end(last.id));
   }
 
+  /** The roleplay without whoever left with this message. They heard it, so that they
+   * were there does not say so. */
+  withoutLeavers = (now: SavedRoleplay, _message: string): SavedRoleplay => now;
+
   /** Makes `newest` the last message, with whoever was there on stage. What
    * came after it stays. */
   async goTo(newest: string): Promise<boolean> {
@@ -721,7 +725,7 @@ export class Story {
     // Between versions of the last message nobody comes or goes.
     const beside = target !== undefined && target.after === ahead;
     const { messages } = this.tree.branch(newest);
-    return this.trySave([], (now) => ({ ...(beside ? now : asOf(now, messages)), newest }));
+    return this.trySave([], (now) => ({ ...(beside ? now : this.withoutLeavers(asOf(now, messages), newest)), newest }));
   }
 
   versions(message: Pick<SavedMessage, "after">): readonly SavedMessage[] {
@@ -998,8 +1002,8 @@ export class Story {
 
   /** Makes `newest` the last message on screen. What came after it is kept as
    * another version. */
-  async rewind(newest: string | null): Promise<void> {
-    await this.trySave([], (now) => ({ ...now, newest }));
+  async rewind(newest: string | null, change = (now: SavedRoleplay) => now): Promise<void> {
+    await this.trySave([], (now) => ({ ...change(now), newest }));
   }
 
   message(

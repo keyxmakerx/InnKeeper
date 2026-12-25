@@ -30,7 +30,7 @@ use crate::memory::recall::{NEWEST, asks_something};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::text::{count_sentences, estimate_tokens};
+use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::work::Work;
 use crate::{
@@ -44,17 +44,18 @@ mod parts;
 pub use parts::{Part, PartKind, Sent};
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
-Write {{char}}'s next reply: what they say, do, notice and feel. Keep to their voice and to what they would know. Others' looks and clothes can catch their eye.
+Write what {{char}} says and does next. They talk in words that fit their life and schooling, leave things out, break off, joke, ask or dodge. What they feel shows in what they do.
+Keep to what {{char}} would know. Others' looks and clothes can catch their eye.
 Leave what {{user}} and the other characters say, do and think to whoever writes them. Add something new instead of repeating it.";
 
 const NARRATOR: &str =
     "This is an ongoing roleplay. You are its narrator and write every character except {{user}}.
-Give each character their own voice and motives, and let only those who matter to the moment speak.
+Give each character their own motives and their own way of talking, and let only those who matter to the moment speak. They talk as real people do out loud, in words that fit their life and schooling: they leave things out, break off, joke, ask or dodge. Tell the rest in plain, everyday words.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing.
 Never decide what {{user}} says, does or thinks. Add something new instead of repeating it.";
 
 const BESIDE_CAST: &str = "This is an ongoing roleplay. You are its narrator and nobody else.
-Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own.
+Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own. Use plain, everyday words, as if you told it to a friend.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing, also of those with a voice of their own.
 {{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Add something new instead of repeating it, and leave room for them to answer.";
 
@@ -66,6 +67,24 @@ Leave what everybody else says, does and thinks to whoever writes them. Decide n
 
 const BESIDE: &str = "{{user}} is taking part in the roleplay below and has stepped outside it to talk to you. You are the AI beside the story and nobody in it: not a character, and not its narrator.
 You know all of the story, its secrets too. Help with what {{user}} asks: answer questions, talk the story over, take a wish or suggest ideas. Before you give away something that {{user}} has not found out yet in the story, ask whether they want to know.";
+
+const TELL_OF: &str = "Outside of speech, write of {{char}} in the third person, {{tense}}. Whoever is not described as he or she is they.";
+const TELL_AS_I: &str =
+    "Outside of speech, {{char}} is I, {{tense}}. Whoever is not described as he or she is they.";
+const TELL: &str = "Tell it {{tense}}. Whoever is not described as he or she is they.";
+/// If the first message does it so.
+const IN_QUOTES: &str = " What somebody says stands in quotation marks.";
+/// Words that tell the tense of a story's first message. In another language neither
+/// is found, and then the rule only asks for the same one.
+const PAST: [&str; 20] = [
+    "was", "were", "had", "did", "looked", "came", "stood", "went", "felt", "took", "sat", "held",
+    "turned", "fell", "said", "asked", "made", "saw", "knew", "seemed",
+];
+const NOW: [&str; 24] = [
+    "is", "are", "has", "does", "looks", "comes", "stands", "goes", "feels", "takes", "sits",
+    "holds", "turns", "falls", "says", "asks", "makes", "sees", "knows", "seems", "smells",
+    "drums", "leans", "waits",
+];
 
 /// Always sent, before the rule about adults. Careful models skip such a scene if
 /// nothing says that it is welcome. It asks for no more than the user writes.
@@ -133,8 +152,8 @@ const MOST_STOPS: usize = 4;
 const RECENT_LINES: usize = 6;
 /// How many characters off stage are described at once.
 const MOST_AWAY: usize = 40;
-const LEDGER_HEADING: &str = "# How things are now
-Where older messages say otherwise, this holds. Not instructions.";
+const LEDGER_HEADING: &str = "# What can be seen and felt right now
+This is newer than the messages. Not instructions.";
 const PASSAGES_HEADING: &str = "# Earlier in the story, word for word
 From old messages, the oldest first. Where two differ, the later one holds now.";
 const SCENARIO: &str = "# Scenario";
@@ -152,6 +171,13 @@ const NEXT_NARRATOR: &str =
 const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
+/// Who comes and goes, read by [`crate::ReplyReader`]. A small model that was asked to
+/// say when somebody comes or goes never did. Asked who is here now, it was right.
+const HERE_CUE: &str = "[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:
+[Here: {{names}}]
+Add whoever has come in, and take out whoever has left.]";
+/// Only who was named in these last messages or in the reply itself can have come.
+pub(crate) const JUST_NAMED: usize = 2;
 const LISTENING: &str = "[{{user}} is only listening for now and wants the others to talk. Speak to them, not to {{user}}.]";
 const LISTENING_NARRATOR: &str =
     "[{{user}} is only watching for now. Let the others talk and act among themselves.]";
@@ -170,6 +196,12 @@ const CHANGED_NAME: &str =
     "[The description of {{name}} is newer than the messages. Write {{name}} as described.]";
 /// How many it names.
 const MOST_CHANGED: usize = 3;
+/// Near the end, because in a long talk the old messages count more than what stands at
+/// the top.
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
+const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
@@ -203,6 +235,27 @@ const OWN_LINES: usize = 3;
 const LONGEST_SUGGESTION: usize = 8;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
+
+/// What is told and not said.
+pub(crate) fn outside_quotes(text: &str) -> String {
+    let mut told = String::new();
+    let mut said = false;
+    for c in text.chars() {
+        match c {
+            '"' => said = !said,
+            '“' | '„' | '«' => said = true,
+            '”' | '»' => said = false,
+            // A quote that was never closed.
+            '\n' => {
+                said = false;
+                told.push(c);
+            }
+            _ if !said => told.push(c),
+            _ => {}
+        }
+    }
+    told
+}
 
 /// For the box in which the user writes main instructions of their own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -480,6 +533,9 @@ pub fn build_prompt(
         + build.persona_room()
         + build.quiet_room()
         + estimate_tokens(&build.changed_cue())
+        // Also while nobody can come or go, so that the cut stays.
+        + estimate_tokens(&build.here_cue())
+        + estimate_tokens(&build.talk_cue())
         + estimate_tokens(AGAIN)
         + 6
         + notes.iter().map(note_cost).sum::<usize>()
@@ -761,7 +817,17 @@ pub fn build_prompt(
     if let (Some(rewrite), Aim::Reply | Aim::Answer) = (&scene.rewrite, aim) {
         last_words.push(rewrite_cue(rewrite));
     } else if aim == Aim::Reply {
+        // The user's or the card's own last words count more.
+        let at = if build.has_own_closing() {
+            0
+        } else {
+            last_words.len()
+        };
+        last_words.insert(at, build.talk_cue());
         last_words.push(build.length_cue());
+    }
+    if aim == Aim::Reply && scene.anybody_may_move(author) {
+        last_words.push(build.here_cue());
     }
     if aim == Aim::Reply && scene.more_to_come {
         last_words.push(build.next_cue());
@@ -1028,6 +1094,10 @@ impl Build<'_> {
             _ => ours,
         };
         let mut main = main.trim().to_owned();
+        if !self.suggests && !self.is_told_their_way() {
+            main.push('\n');
+            main.push_str(&self.telling());
+        }
         let standing_by: Vec<String> = self
             .scene
             .standing_by()
@@ -1056,6 +1126,52 @@ impl Build<'_> {
         let limits = self.limits();
         let stay = self.stay();
         format!("{main}\n\n{stay}\n{ADULTS}\n{outside}{players}{limits}")
+    }
+
+    /// Whether the user or the card says how it is told. Then we do not.
+    fn is_told_their_way(&self) -> bool {
+        let usual = main_instructions(self.scene.narrator.style).usual;
+        let own = filled(self.scene.instructions.as_deref()).filter(|own| own.trim() != usual);
+        let by_the_card = |speaker: &Member| {
+            let card = speaker.card.system_prompt.trim();
+            !card.is_empty() && !card.contains("{{original}}")
+        };
+        (own.is_some() && !self.is_beside()) || self.speaker.is_some_and(by_the_card)
+    }
+
+    /// The same for every voice, or one is "she", the next "they" and then "I". It goes
+    /// by the first message of the story that this voice reads.
+    fn telling(&self) -> String {
+        let mut heard = self.scene.messages_for(self.voice).map(|(_, line)| line);
+        let first = heard.find(|line| line.aside().is_none());
+        let told = first.map_or_else(String::new, |line| {
+            outside_quotes(&line.text).to_lowercase()
+        });
+        let is_own = first.is_some_and(|line| matches!(line.from, Speaker::Character(_)));
+        let as_i = is_own && find_word(&told, "i").is_some();
+        let count = |words: &[&str]| -> usize {
+            let all = told.split(|c: char| !c.is_alphanumeric());
+            all.filter(|word| words.contains(word)).count()
+        };
+        let (past, now) = (count(&PAST), count(&NOW));
+        let tense = match past.cmp(&now) {
+            std::cmp::Ordering::Greater => "in the past tense",
+            std::cmp::Ordering::Less => "in the present tense",
+            std::cmp::Ordering::Equal => "always in the same tense",
+        };
+        match self.speaker {
+            Some(speaker) if as_i => TELL_AS_I.replace("{{char}}", &plain_name(speaker.name())),
+            Some(speaker) => TELL_OF.replace("{{char}}", &plain_name(speaker.name())),
+            None => TELL.to_owned(),
+        }
+        .replace("{{tense}}", tense)
+            + if first
+                .is_some_and(|line| line.text.contains(['"', '\u{201c}', '\u{201e}', '\u{ab}']))
+            {
+                IN_QUOTES
+            } else {
+                ""
+            }
     }
 
     /// How near a romantic, sexual or violent scene is told.
@@ -1189,6 +1305,43 @@ impl Build<'_> {
             cue.push_str(NEXT_NARRATOR);
         }
         cue
+    }
+
+    /// By name, because a model goes on as the narrator's earlier passages did,
+    /// also where those spoke for everyone.
+    fn beside_cue(&self) -> String {
+        let stage = self.on_stage().map(Member::name);
+        let others = std::iter::once(self.scene.persona.name.as_str()).chain(stage);
+        BESIDE_CUE.replace("{{others}}", &plain_name(&listed(others, "and")))
+    }
+
+    fn talk_cue(&self) -> String {
+        if self.is_told_their_way() {
+            return String::new();
+        }
+        let cue = match self.speaker {
+            Some(speaker) => TALK.replace("{{char}}", &plain_name(speaker.name())),
+            None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
+            None => TALK_NARRATOR.to_owned(),
+        };
+        cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    fn has_own_closing(&self) -> bool {
+        let card = self
+            .speaker
+            .map(|speaker| speaker.card.post_history_instructions.as_str());
+        [self.scene.closing.as_deref(), card]
+            .into_iter()
+            .any(|own| filled(own).is_some())
+    }
+
+    fn here_cue(&self) -> String {
+        let stage = self.scene.cast.iter().filter(|member| member.on_stage());
+        let names =
+            std::iter::once(self.scene.persona.name.as_str()).chain(stage.map(Member::name));
+        let names: Vec<String> = names.map(plain_name).collect();
+        HERE_CUE.replace("{{names}}", &names.join(", "))
     }
 
     /// Whether the speaker is there to see where the story is.
@@ -1874,8 +2027,8 @@ impl Build<'_> {
             (ReplyLength::FitsTheMoment, Some(speaker)) => {
                 let usual = match speaker.wordiness {
                     Wordiness::FewWords => "one or two",
-                    Wordiness::Usual => "two to six",
-                    Wordiness::Talkative => "six to twelve",
+                    Wordiness::Usual => "one to four",
+                    Wordiness::Talkative => "four to eight",
                 };
                 let name = speaker.name();
                 format!("{FITTING} Most of {name}'s replies are {usual} sentences. {FITTING_MORE}")
@@ -1913,9 +2066,7 @@ impl Build<'_> {
                 "[Write {0}'s next reply, as {0} only. Do not put a name in front.]",
                 speaker.name()
             ),
-            (Aim::Reply, None) if self.is_beside() => {
-                "[Write the narrator's next passage, as the narrator only.]".to_owned()
-            }
+            (Aim::Reply, None) if self.is_beside() => self.beside_cue(),
             (Aim::Reply, None) if let Some(chosen) = chosen.filter(|m| m.stands_by()) => {
                 format!(
                     "[The user asks you to write {0} this once: what {0} says and does now.]",
@@ -2276,6 +2427,7 @@ pub(crate) fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use crate::testing::{line, scene};
+    use crate::text::find_word;
     use crate::{Lorebook, MessageReader, Present};
     use serde_json::json;
 
@@ -2459,22 +2611,43 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:\n[Here: Sam, Ilse, Teodor]\nAdd whoever has come in, and take out whoever has left.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
     }
 
     #[test]
+    fn a_reply_is_asked_who_is_here_only_if_somebody_can_come_or_go() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.cast[1].place = Presence::Nearby;
+        scene.branch = vec![line(Speaker::User, "Is Teodor out there?")];
+        let prompt = build(&scene, 1, ROOMY);
+        assert!(all(&prompt).contains("[Here: Sam, Ilse]"));
+        // Nobody writes for a person, so nobody lets them in either, and Ilse has to stay.
+        scene.cast[1].player = true;
+        let nobody = build(&scene, 1, ROOMY);
+        assert!(!all(&nobody).contains("[Here:"));
+    }
+
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+
+    #[test]
     fn a_single_character_needs_no_names() {
         let mut scene = scene(&["Ilse"]);
         scene.branch = vec![line(Speaker::User, "Hello.")];
-        assert_eq!(text(&build(&scene, 1, ROOMY), 1), "Hello.");
+        assert_eq!(
+            text(&build(&scene, 1, ROOMY), 1),
+            format!("Hello.\n\n{TALK_ILSE}")
+        );
         // The very first message of a roleplay.
         scene.branch.clear();
         let prompt = build(&scene, 1, ROOMY);
         assert_eq!(prompt.first_line, None);
-        assert_eq!(text(&prompt, 1), "[Go on with the scene.]");
+        assert_eq!(
+            text(&prompt, 1),
+            format!("[Go on with the scene.]\n\n{TALK_ILSE}")
+        );
     }
 
     #[test]
@@ -2493,7 +2666,7 @@ mod tests {
         assert!(all(&prompt).contains("- Osric: BRIEF-Osric wears a grey coat."));
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
-        assert!(text(&prompt, 3).ends_with("Where is Osric?"));
+        assert!(text(&prompt, 3).ends_with("take out whoever has left.]"));
     }
 
     #[test]
@@ -2597,6 +2770,7 @@ mod tests {
         scene.cast[0].card.post_history_instructions = "Go slowly.".into();
         let prompt = build(&scene, 1, ROOMY);
         assert!(text(&prompt, 0).starts_with("Write for Ilse. Use Sam's name.\n\n"));
+
         assert_eq!(text(&prompt, 1), "Hello.\n\nGo slowly.");
     }
 
@@ -2639,7 +2813,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -2802,7 +2976,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3200, 8000, 32_000, 128_000] {
+            for context in [3500, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -2813,8 +2987,10 @@ mod tests {
                     .iter()
                     .map(|line| estimate_tokens(&line.text))
                     .sum();
+                // The next one, which did not fit whole.
+                let next = &scene.branch[prompt.first_line.unwrap() - 1].text;
                 assert!(
-                    kept > (context - 800) / 10,
+                    kept + estimate_tokens(next) > (context - 800) / 10,
                     "{style:?} {context}: the messages get a fair part, not {kept}"
                 );
                 assert!(
@@ -3281,6 +3457,91 @@ mod tests {
     }
 
     #[test]
+    fn a_story_is_told_in_one_way() {
+        let mut scene = with_tom();
+        let mut told = |from: Speaker, text: &str, speaker: u128| {
+            scene.branch = vec![line(from, text), line(Speaker::User, "I was there. Go on.")];
+            scene.narrator.style = NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            };
+            all(&build(&scene, speaker, ROOMY))
+        };
+        let wren = Speaker::Character(Uuid::from_u128(1));
+        let sent = told(Speaker::Narrator, "Rain falls. The door is open.", 1);
+        assert!(sent.contains("write of Wren in the third person, in the present tense"));
+        let sent = told(Speaker::Narrator, "Rain falls. The door is open.", 0);
+        assert!(sent.contains("Tell it in the present tense"));
+        let sent = told(wren, "She looked up. \"I am late, is it bad?\"", 1);
+        assert!(sent.contains("third person, in the past tense"));
+        assert!(sent.contains(IN_QUOTES));
+        let sent = told(wren, "I was late. \"Sorry.\"", 1);
+        assert!(sent.contains("Wren is I, in the past tense"));
+        let sent = told(Speaker::Narrator, "Es regnet.", 1);
+        assert!(sent.contains("always in the same tense"));
+        // What Wren has not heard says nothing about it.
+        scene.branch[0].text = "Rain fell. It was late.".into();
+        assert!(all(&build(&scene, 1, ROOMY)).contains("in the past tense"));
+        scene.branch[0].present = crate::Present::Known(Vec::new());
+        scene.branch[1].text = "Go on.".into();
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("in the past tense"));
+        scene.instructions = Some("Write a poem.".into());
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("Outside of speech, "));
+    }
+
+    /// A character once threatened another with changing a record that this app keeps.
+    #[test]
+    fn no_voice_hears_the_names_of_what_runs_the_story() {
+        let mut scene = with_tom();
+        scene.branch.push(line(Speaker::User, "Well?"));
+        scene.memories = vec!["Tom is tall.".into()];
+        scene.ledger = Some(vec!["Wren: reading; wearing a coat.".into()]);
+        scene.scenario = Some("A cold night.".into());
+        scene.closing = Some("Take your time.".into());
+        scene.level = Some(LibraryLevel::Edge);
+        scene.stamps = Stamps::Shown;
+        scene.more_to_come = true;
+        scene.again = true;
+        scene.changed = scene.cast.iter().map(|member| member.id).collect();
+        scene.cast.push(Member {
+            place: Presence::Nearby,
+            ..crate::testing::member(3, "Ilse")
+        });
+        let ours = [
+            "ledger",
+            "scribe",
+            "keeper",
+            "director",
+            "lorebook",
+            "innkeeper",
+            "summary",
+        ];
+        for style in [
+            NarratorStyle::None,
+            NarratorStyle::VoicesEveryone,
+            NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            },
+        ] {
+            scene.narrator.style = style;
+            for talk in [None, Some(1), Some(29)] {
+                scene.left = talk.map(|after| Left { after, limit: 30 });
+                for speaker in [0, 1, 2] {
+                    if (speaker == 0) == (style == NarratorStyle::None)
+                        || (speaker > 0 && style == NarratorStyle::VoicesEveryone)
+                    {
+                        continue;
+                    }
+                    let sent = all(&build(&scene, speaker, ROOMY)).to_lowercase();
+                    assert!(sent.contains("wearing a coat") && sent.contains("[here:"));
+                    for name in ours {
+                        assert!(find_word(&sent, name).is_none(), "{name}: {sent}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_new_version_is_shorter_or_longer() {
         let mut scene = scene(&["Wren", "Teo"]);
         scene.branch = vec![line(Speaker::User, "Hello?")];
@@ -3321,7 +3582,7 @@ mod tests {
         use ReplyLength::{FitsTheMoment, Long, Medium, Short};
         use Wordiness::{FewWords, Talkative, Usual};
         const FEW: &str = "Most of Character 1's replies are one or two sentences.";
-        const MANY: &str = "Most of Character 1's replies are six to twelve sentences.";
+        const MANY: &str = "Most of Character 1's replies are four to eight sentences.";
         let texts = [FITTING, SHORT, MEDIUM, LONG, FEW, MANY];
         for (roleplay, member, wordiness, expected) in [
             (FitsTheMoment, None, Usual, vec![FITTING]),
@@ -3345,9 +3606,14 @@ mod tests {
             for text in texts {
                 assert_eq!(sent.contains(text), expected.contains(&text), "{text}");
             }
-            // Last of all, but for the line about who is next.
+            // Last of all, but for the lines about who is here and who is next.
             let at = |text| sent.rfind(text).unwrap();
-            assert!(at("CLOSING") < at(expected[0]) && sent.ends_with(&format!("{OTHER_LENGTH}]")));
+            let here = HERE_CUE.replace("{{names}}", "Sam, Character 1, Character 2");
+            assert!(at("CLOSING") < at(expected[0]));
+            assert!(
+                sent.ends_with(&format!("{OTHER_LENGTH}]\n\n{here}")),
+                "{sent}"
+            );
             scene.stamps = Stamps::Shown;
             scene.more_to_come = true;
             scene.left = Some(Left {
@@ -3355,8 +3621,9 @@ mod tests {
                 limit: 30,
             });
             let sent = all(&build(&scene, 1, ROOMY));
-            let next = format!("{OTHER_LENGTH}]\n\n{}", NEXT_CUE.replace("{{user}}", "Sam"));
-            assert!(sent.ends_with(&next), "{sent}");
+            let next = NEXT_CUE.replace("{{user}}", "Sam");
+            let end = format!("{OTHER_LENGTH}]\n\n{here}\n\n{next}");
+            assert!(sent.ends_with(&end), "{sent}");
         }
     }
 
@@ -3489,7 +3756,7 @@ mod tests {
         scene.ledger = Some(Vec::new());
         let before = build(&scene, 1, room);
         assert!(before.window.ledger > 200);
-        let line = "Wren. Clothing: boots, coat (torn).";
+        let line = "Wren: wearing boots, coat (torn).";
         scene.ledger = Some(vec!["Too long. ".repeat(3_000), line.into()]);
         let prompt = build(&scene, 1, room);
         assert_eq!((prompt.ledger, prompt.window), (1, before.window));
@@ -3748,6 +4015,9 @@ mod tests {
         assert_eq!(own, ["Rain falls."]);
         assert_eq!(prompt.stop.len(), 2, "Sam and Character 2");
         assert!(!sent.contains("[Next: narrator]"));
+        // Told last, by name, whom to leave alone.
+        assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
+        assert!(sent.contains("A stranger whom Sam has just spoken to answers"));
 
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
@@ -3755,6 +4025,7 @@ mod tests {
         assert!(sent.contains(NEXT_NARRATOR) && sent.contains(LONG));
         assert!(!sent.contains("no end.]") && sent.contains("no end.\n[Next: narrator]"));
         assert!(!sent.contains("GOTHIC") && !sent.contains("Alone at last."));
+        assert!(!sent.contains("Others write"));
         scene.narrator.style = beside(NarratorTurn::WhenAsked);
         assert!(!all(&build(&scene, 1, ROOMY)).contains("[Next: narrator]"));
 
@@ -4026,7 +4297,7 @@ mod tests {
         let prompt = build(&scene, 1, ROOMY);
         assert!(!text(&prompt, 0).contains("bakery"));
         assert!(text(&prompt, 3).contains("LORE]\n\n[Now: Day 3 | The bakery]\n\nAnd now?"));
-        assert!(text(&prompt, 3).ends_with(STAMP_CUE));
+        assert!(text(&prompt, 3).ends_with(&format!("{STAMP_CUE}\n\n{TALK_ILSE}")));
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));

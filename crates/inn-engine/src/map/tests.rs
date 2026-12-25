@@ -802,7 +802,7 @@ fn the_prompt_says_what_the_map_shows() {
     question.say("", &[TOM, ILSE], "Where is Mara Venn?");
     let text = told(&question, tom);
     assert!(
-        text.contains("Heading to: the harbour (at Harbour by now)"),
+        text.contains("on the way to the harbour (at Harbour by now)"),
         "{text}"
     );
     // Ilse was not there when Mara said it.
@@ -867,13 +867,13 @@ fn a_character_hears_no_name_of_a_place_that_the_line_does_not_say() {
     let mut question = off_to("the pier");
     let text = told(&question, tom);
     assert!(
-        text.contains("Heading to: the pier (there by now)"),
+        text.contains("on the way to the pier (there by now)"),
         "{text}"
     );
     question.maps[0].distance = MapDistance::Far;
     let text = told(&question, tom);
     assert!(
-        text.contains("Heading to: the pier (on the way there)"),
+        text.contains("on the way to the pier (on the way there)"),
         "{text}"
     );
     let text = told(&question, LedgerReader::Narrator);

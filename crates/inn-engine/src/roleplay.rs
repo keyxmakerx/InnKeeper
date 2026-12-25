@@ -449,6 +449,53 @@ impl Roleplay {
         stage.any(|member| member.id == id)
     }
 
+    /// Whom a reply of this speaker may bring into the scene: those of the cast whom
+    /// an AI plays. Nobody comes back at once who was sent out just now.
+    pub(crate) fn may_enter(&self, speaker: Speaker) -> impl Iterator<Item = &Member> {
+        let last = self.story().next_back().map(|(_, line)| &line.present);
+        let was_here =
+            move |id: Uuid| matches!(last, Some(Present::Known(all)) if all.contains(&id));
+        self.may_move(speaker)
+            .filter(move |member| !member.on_stage() && !was_here(member.id))
+    }
+
+    /// Whom it may let leave. A character speaks only for themselves, and somebody has
+    /// to stay who can answer.
+    pub(crate) fn may_leave(&self, speaker: Speaker) -> impl Iterator<Item = &Member> {
+        let answers = self.has_narrator() || self.who_can_speak().nth(1).is_some();
+        self.may_move(speaker)
+            .filter(move |_| answers)
+            .filter(move |member| match speaker {
+                Speaker::Character(id) => member.id == id,
+                _ => true,
+            })
+            .filter(|member| member.on_stage())
+    }
+
+    pub(crate) fn anybody_may_move(&self, speaker: Speaker) -> bool {
+        self.may_enter(speaker).next().is_some() || self.may_leave(speaker).next().is_some()
+    }
+
+    fn may_move(&self, speaker: Speaker) -> impl Iterator<Item = &Member> {
+        let tells = matches!(speaker, Speaker::Character(_) | Speaker::Narrator);
+        let cast = self.cast.iter().filter(move |_| tells);
+        cast.filter(|member| !member.persona && !member.player)
+    }
+
+    /// Somebody of the cast is on stage who was not there for the last two messages.
+    pub(crate) fn somebody_came(&self) -> bool {
+        let mut lines = self.story().rev().map(|(_, line)| &line.present);
+        let (Some(Present::Known(last)), before) = (lines.next(), lines.next()) else {
+            return false;
+        };
+        let was_there = |id: &Uuid| match before {
+            Some(Present::Known(before)) => before.contains(id) && last.contains(id),
+            _ => last.contains(id),
+        };
+        let mut cast = self.may_move(Speaker::Narrator);
+        cast.any(|member| member.on_stage() && !was_there(&member.id))
+    }
+
     /// Whether this speaker is asked to say where and when the story is. Someone
     /// off stage is not, because everyone in the scene can read the answer.
     pub(crate) fn asks_for_a_stamp(&self, speaker: Speaker) -> bool {
@@ -641,7 +688,7 @@ impl Line {
         }
     }
 
-    fn known_to(&self, character: Uuid) -> bool {
+    pub(crate) fn known_to(&self, character: Uuid) -> bool {
         self.is_by(character)
             || match &self.present {
                 Present::Known(ids) => ids.contains(&character),

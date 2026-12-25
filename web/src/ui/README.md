@@ -115,7 +115,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
-| `Speech` | A message's words. Colours what is said aloud, and never makes a link or HTML |
+| `Speech` | A message's words. Colours what is said aloud, also for whoever has no colour of their own, and never makes a link or HTML |
 | `StoryShelf` | The newest stories, under the navigation on a computer |
 
 ## Screens around the stories
@@ -172,5 +172,8 @@ beside them in `fonts/`.
 
 The lantern in `mark/` is the icon of the app and of `/admin`: `tab.svg` in a
 browser tab, `home.png` on a phone's home screen. The second is the first at 180
-by 180 without the round corners, which phones cut themselves. The development
-server does not show them, the built pages do.
+by 180 without the round corners, which phones cut themselves. The three named
+`app-` are for the app alone, when somebody adds it to a home screen
+(`vite.home-screen.ts`): in `app-cut.png` the lantern is smaller, so that a phone
+can cut a circle out of it. The development server does not show them, the built
+pages do.

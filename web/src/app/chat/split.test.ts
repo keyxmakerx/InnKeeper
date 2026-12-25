@@ -41,7 +41,12 @@ async function withLena(answers: Answer[] = []) {
   const { story, store, playing, who } = inn;
   const lena = newPersona("Lena", "Quick.");
   await store.saveAll([{ id: lena.id, collection: "persona", parent: null, content: lena }]);
-  await story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  // Who answers is tried in the engine. Here one reply follows each message.
+  await story.save([], (now) => ({
+    ...now,
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_asked" as const } } },
+    map: { ...now.map, on: true, seed: 7 },
+  }));
   await playing.play(lena.id);
   await playing.play(inn.persona.id);
   await say(inn, "Good evening.");
@@ -171,13 +176,13 @@ test("that two places cost more is said when the group splits up, not when the s
 test("two places take turns, and a message in one does not cut off the other", async () => {
   const inn = await apart([
     "The waves are high." + YOURS,
-    { begins: "Marta begins to tell" },
+    { begins: "Marta begins to tell what she knows of him" },
     "A gull cries." + YOURS,
   ]);
   const { playing, story, sam, lena, asked } = inn;
   await playing.play(lena);
   await say(inn, "Tell me about him.");
-  expect(playing.writing?.text).toContain("Marta begins to tell");
+  expect(playing.writing?.text).toContain("Marta begins to tell what she knows of him");
   await playing.play(sam);
   expect(playing.stretch).toBeUndefined();
   await say(inn, "Look at that.");
@@ -185,17 +190,17 @@ test("two places take turns, and a message in one does not cut off the other", a
   // One reply at a time. This one waits.
   expect(playing.stretch).toBeDefined();
   expect(asked.filter((one) => one.includes("Look at that."))).toHaveLength(0);
-  expect(playing.writing?.text).toContain("Marta begins to tell");
+  expect(playing.writing?.text).toContain("Marta begins to tell what she knows of him");
 
   await playing.play(lena);
   const stopped = playing.stop();
   await later();
   await stopped;
   const texts = story.branch.slice(-4).map(({ text }) => text);
-  expect(texts).toEqual(["Tell me about him.", "Look at that.", "Marta begins to tell", "A gull cries."]);
+  expect(texts).toEqual(["Tell me about him.", "Look at that.", "Marta begins to tell what she knows of him", "A gull cries."]);
   // They hang together in one line.
   expect(story.branch.at(-1)?.after).toBe(story.branch.at(-2)?.id);
-  expect(asked.at(-1)).not.toContain("Marta begins to tell");
+  expect(asked.at(-1)).not.toContain("Marta begins to tell what she knows of him");
 });
 
 test("what is typed in one place holds nobody in another", async () => {

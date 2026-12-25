@@ -444,9 +444,14 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     // He goes after them, and they are together again.
     await here("Kelder Jetty").click();
     await dialog(ada, "Here").getByRole("button", { name: /^Far Lighthouse/ }).click();
-    service.answers = [say("Mirelle holds the door for him.\n[Next: Quillon]")];
+    // The narrator says where they are now, and then one of them answers.
+    service.answers = [
+      say("Mirelle holds the door for him.\n[Next: Quillon]"),
+      say("Mirelle points up the stairs.\n[Next: Quillon]"),
+    ];
     await button(ada, "Send").click();
     await expect(ada.getByText("Mirelle holds the door for him.")).toBeVisible();
+    await expect(ada.getByText("Mirelle points up the stairs.")).toBeVisible();
     await expect(here("Far Lighthouse")).toBeVisible();
     await expect(button(ada, "Stop")).toHaveCount(0);
   });
@@ -575,14 +580,14 @@ test("from an empty server to a second device, and whoever runs it reads nothing
 
   await test.step("Ada stops a reply, and has it finished", async () => {
     await ada.getByRole("link", { name: "The Long Ferry" }).click();
-    service.answers = [begin("Tobias opens the")];
+    service.answers = [begin("Tobias hangs up his lantern and opens the")];
     await box(ada).fill("Is anybody below?");
     await button(ada, "Send").click();
-    await expect(ada.getByText("Tobias opens the")).toBeVisible();
+    await expect(ada.getByText("Tobias hangs up his lantern and opens the")).toBeVisible();
     await button(ada, "Stop").click();
     service.answers = [say("lowest hatch.\n[Next: Quillon]")];
     await button(ada, "Finish this reply").click();
-    await expect(ada.getByText("Tobias opens the lowest hatch.")).toBeVisible();
+    await expect(ada.getByText("Tobias hangs up his lantern and opens the lowest hatch.")).toBeVisible();
     await expect(button(ada, "Stop")).toHaveCount(0);
   });
 
@@ -629,7 +634,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     const phone = await device(browser, sizes.phone);
     await signIn(phone, "ada@inn.example");
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();
-    await expect(phone.getByText("Tobias opens the lowest hatch.")).toBeVisible();
+    await expect(phone.getByText("Tobias hangs up his lantern and opens the lowest hatch.")).toBeVisible();
     await button(phone, "Read back").click();
     await expect(phone.getByText("“Then I will,”")).toBeVisible();
     await expect(phone.getByText("Tobias, who is steering?")).toBeVisible();
