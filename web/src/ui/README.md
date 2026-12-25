@@ -115,7 +115,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
-| `Speech` | A message's words. Colours what is said aloud, and never makes a link or HTML |
+| `Speech` | A message's words. Colours what is said aloud, also for whoever has no colour of their own, and never makes a link or HTML |
 | `StoryShelf` | The newest stories, under the navigation on a computer |
 
 ## Screens around the stories

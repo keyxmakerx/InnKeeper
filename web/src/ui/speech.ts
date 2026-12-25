@@ -25,6 +25,14 @@ export function readSpeech(message: string): Run[][] {
     .filter((runs) => runs.length > 0);
 }
 
+/** Whether a star that begins a line has a partner in it. In a list it has none. */
+function holdsLine(text: string, at: number): boolean {
+  if (at > 0 && text[at - 1] !== "\n") return false;
+  const end = text.indexOf("\n", at);
+  const next = text.indexOf("*", at + 1);
+  return next > 0 && (end < 0 || next < end) && !letter.test(text[next + 1] ?? " ");
+}
+
 function readParagraph(text: string): Run[] {
   const runs: Run[] = [];
   let speech = false;
@@ -55,9 +63,11 @@ function readParagraph(text: string): Run[] {
       const marker = (double ? char + char : char) as keyof typeof last;
       const after = text[at + marker.length] ?? " ";
       const on: boolean = double ? strong : em;
+      // Many write their actions as "* sits down *", with room inside the stars.
+      const isRoomy: boolean = marker === "*" && !letter.test(on ? after : before);
       const opens: boolean =
-        !on && last[marker] > at && /\S/.test(after) && !(char === "_" && letter.test(before));
-      const closes = on && /\S/.test(before) && !(char === "_" && letter.test(after));
+        !on && last[marker] > at && (/\S/.test(after) || (isRoomy && holdsLine(text, at))) && !(char === "_" && letter.test(before));
+      const closes = on && (/\S/.test(before) || isRoomy) && !(char === "_" && letter.test(after));
       if (opens || closes) {
         flush();
         if (double) strong = opens;

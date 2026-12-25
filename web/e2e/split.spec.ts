@@ -163,6 +163,40 @@ test("what is covered is not read aloud, also when it is covered meanwhile", asy
   expect(service.spoken.map(({ input }) => input).join("\n")).toContain("old beacon");
 });
 
+test("what somebody says is coloured too when nobody chose a colour for them", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Marta nods.", YOURS), say("Marta nods again.", "\n[Next: Lena]")];
+  await write(page, "“Good evening.” *I sit down.*");
+  await expect(newest(page)).toContainText("Marta nods.");
+  await page.getByRole("button", { name: "You play Sam" }).click();
+  await button(page, "Bring in another of yours").click();
+  await button(page, "Add a persona").click();
+  await page.getByLabel("Name").fill("Lena");
+  await button(page, "Add").click();
+  await expect(button(page, "You play Lena. Change")).toBeVisible();
+  await write(page, "* shuts the door * “What a night.”");
+  await expect(newest(page)).toContainText("Marta nods again.");
+  await button(page, "You play Lena. Change").click();
+  await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
+
+  const inkOf = async (words: string) => {
+    const speech = page.getByRole("article").getByText(words, { exact: true });
+    return speech.evaluate((one) => [getComputedStyle(one).color, getComputedStyle(one.parentElement!).color]);
+  };
+  const seen = async () => {
+    const [hers, around] = await inkOf("“What a night.”");
+    expect(hers).not.toBe(around);
+    await expect(page.locator("em").filter({ hasText: "shuts the door" })).toBeVisible();
+    return hers;
+  };
+  await button(page, "Earlier").click();
+  const onStage = await seen();
+  await button(page, "Read back").click();
+  expect(await seen()).toBe(onStage);
+  expect((await inkOf("“Good evening.”"))[0]).toBe(onStage);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/speech.png` });
+});
+
 test("two of one's own are in two places, and meet again", async ({ page }) => {
   await play(page);
   await button(page, "You play Sam").click();
