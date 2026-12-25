@@ -85,6 +85,19 @@ export const unmoved = (now: SavedRoleplay, group: string | null, { enters, leav
   return leaves ? withIn(rest, group, [leaves]) : rest;
 };
 
+/** The roleplay with these again where they were before they came to a group. */
+export function backWhere(now: SavedRoleplay, group: string | null, came: SavedRoleplay["cast"]): SavedRoleplay {
+  const isHere = ({ piece }: { piece: string }) =>
+    group === null
+      ? now.cast.some((one) => one.piece === piece && one.place === "stage")
+      : now.elsewhere.some(({ id, people }) => id === group && people.includes(piece));
+  // Somebody else may have moved them since.
+  return came.filter(isHere).reduce((then, one) => {
+    const without = goneFrom(then, [one.piece]);
+    return { ...without, cast: placed(without, [one.piece], one.place) };
+  }, now);
+}
+
 /** The roleplay with these in a group. */
 export function withIn(now: SavedRoleplay, group: string | null, who: readonly string[]): SavedRoleplay {
   if (group === null) return { ...now, cast: placed(now, who, "stage") };
