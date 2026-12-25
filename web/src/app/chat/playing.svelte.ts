@@ -1437,7 +1437,7 @@ export class Playing {
     const late = new AbortController();
     const timer = setTimeout(() => late.abort(), QUESTION_MS);
     const signal = AbortSignal.any([stretch.signal, late.signal]);
-    const chat = { messages, params: { max_tokens: MOST_PICKED }, isBackground: true };
+    const chat = { messages, params: { max_tokens: MOST_PICKED }, background: "form" as const, context: model.context_tokens };
     try {
       checkWorks(model.target);
       let answer = "";

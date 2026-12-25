@@ -168,7 +168,7 @@ export async function askOnce(
       { role: "user", content: question },
     ],
     params: {},
-    isBackground,
+    background: isBackground ? "facts" : undefined,
   };
   let reply = "";
   try {

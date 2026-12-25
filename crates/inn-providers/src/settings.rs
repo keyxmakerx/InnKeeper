@@ -38,6 +38,19 @@ const ALWAYS_THINK: [&str; 9] = [
     "kimi-pro-latest",
 ];
 
+/// The lists of RedPill and OpenRouter have "low" for these, and "high" or "max" as
+/// what they do by themselves (25 December 2026). Older GLM have no "low".
+const TAKE_LOW: [&str; 8] = [
+    "glm-5.3",
+    "glm-5.4",
+    "glm-latest",
+    "glm-flash-latest",
+    "glm-uncensored-latest",
+    "kimi-k3",
+    "kimi-latest",
+    "kimi-pro-latest",
+];
+
 /// Who made the rules for this model.
 enum Family {
     OpenAi {
@@ -78,7 +91,7 @@ impl Service {
     /// <https://docs.grok.com/developers/model-capabilities/text/reasoning> has "high".
     /// <https://platform.claude.com/docs/en/build-with-claude/effort> has "medium" or
     /// "high". <https://ai.google.dev/gemini-api/docs/generate-content/thinking> has
-    /// the same, but "minimal" for Flash-Lite.
+    /// the same, but "minimal" for Flash-Lite. For open models see [`TAKE_LOW`].
     fn low_saves(&self) -> bool {
         let is_one_of =
             |model: &str, names: &[&str]| names.iter().any(|name| model.starts_with(name));
@@ -93,7 +106,14 @@ impl Service {
                 Family::Gemini { version } => {
                     version.is_some() && !model.contains("-lite") && !model.contains("-image")
                 }
-                Family::OpenRouter | Family::AnyOpenAiCompatible | Family::AnyAnthropic => false,
+                Family::OpenRouter | Family::AnyOpenAiCompatible => {
+                    self.can_skip_thinking()
+                        || ["redpill.ai", "openrouter.ai"]
+                            .iter()
+                            .any(|host| self.is_at(host))
+                            && self.open_model(&TAKE_LOW)
+                }
+                Family::AnyAnthropic => false,
             }
     }
 
@@ -433,6 +453,24 @@ mod tests {
                 OpenaiCompatible,
                 "http://localhost:11434/v1",
                 "llama",
+                false,
+            ),
+            (
+                OpenaiCompatible,
+                "https://api.redpill.ai/v1",
+                "phala/glm-5.3-uncensored",
+                true,
+            ),
+            (
+                OpenaiCompatible,
+                "https://api.redpill.ai/v1",
+                "phala/deepseek-v4.1-flash-1214-uncensored",
+                true,
+            ),
+            (
+                OpenaiCompatible,
+                "https://openrouter.ai/api/v1",
+                "z-ai/glm-5.2",
                 false,
             ),
         ] {
