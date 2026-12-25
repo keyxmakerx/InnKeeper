@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import type { Accent } from "../../protocol/Accent";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
@@ -7,12 +8,15 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, explain, lasts, readerOf, stream } from "../ai";
 import { type Choice, type Models, sameModel } from "../ai/mine.svelte";
+import { Aloud } from "../aloud/aloud.svelte";
+import { TRY } from "../aloud/try";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "../library/api";
 import { explain as explainLibrary } from "../library/words";
 import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
+import type { Field } from "./apply";
 import { Desk, type Found, type Link, type Question } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
@@ -25,6 +29,7 @@ import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
+import { Voicings } from "./voicing";
 
 /** One bubble on the screen. */
 export interface Said {
@@ -69,6 +74,8 @@ export interface TalkOptions {
   /** The session with our server ended. */
   onsignedout: () => void;
   library?: Pick<LibraryApi, "catalogue">;
+  /** How the voices are asked. */
+  speech?: Pick<ConstructorParameters<typeof Aloud>[0], "list" | "askTry">;
 }
 
 /**
@@ -93,6 +100,8 @@ export class Talk {
   private readonly things: Things;
   private readonly published: Published;
   readonly drafts: Drafts;
+  private readonly aloud: Aloud;
+  readonly voicings: Voicings;
   private desk: Desk;
   private stopper: AbortController | undefined;
   private answer: ((yes: boolean) => void) | undefined;
@@ -154,6 +163,18 @@ export class Talk {
   };
   /** How many stories use a lorebook, beside this one. */
   storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
+  /** Says one made-up sentence as somebody would sound, or stops. Only on a press. */
+  hear({ id, voicing }: Field): void {
+    if (!voicing || !this.canHear({ voicing })) return;
+    if (this.isHeard(id)) this.aloud.stop();
+    else this.aloud.try(id, voicing.sound);
+  }
+  /** Another service would not know that voice. */
+  canHear = ({ voicing }: Pick<Field, "voicing">): boolean => !!voicing && this.voicings.reads(voicing);
+  isHeard = (id: string): boolean => this.aloud.now === `${TRY} ${id}`;
+  get soundProblem(): string | undefined {
+    return this.aloud.problem;
+  }
   /** What the person asked for in this conversation. */
   get asked(): string {
     return this.said.flatMap(({ from, text }) => (from === "person" ? [text] : [])).join("\n");
@@ -165,7 +186,11 @@ export class Talk {
     const { data } = options;
     this.things = new Things(data, (service) => describe(options.models, service));
     this.published = new Published(data, options.library);
-    this.drafts = new Drafts(data);
+    // It reads no story, so it has nobody in it.
+    const nothing = { id: "", readers: [], people: [], find: () => undefined };
+    this.aloud = untrack(() => new Aloud({ records: data, models: () => options.models, tale: () => nothing, ...options.speech }));
+    this.voicings = new Voicings(this.aloud);
+    this.drafts = new Drafts(data, this.voicings);
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return this.close();
@@ -183,6 +208,7 @@ export class Talk {
     const desk: Desk = new Desk({
       things: this.things,
       drafts: this.drafts,
+      voicings: this.voicings,
       published: this.published,
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
@@ -218,12 +244,14 @@ export class Talk {
     this.unsubscribe();
     this.startOver();
     this.things.close();
+    this.aloud.close();
     this.published.close();
   }
 
   /** Forgets the conversation, and with it what was read and allowed for it. */
   startOver(): void {
     this.stop();
+    this.aloud.stop();
     this.stopper = undefined;
     this.busy = false;
     this.running = undefined;

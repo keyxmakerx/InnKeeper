@@ -6,6 +6,7 @@
   import Slider from "../../ui/Slider.svelte";
   import TextField from "../../ui/TextField.svelte";
   import type { Sound } from "./voices.svelte";
+  import { languageOf, paceInWords } from "./words";
 
   type Props = {
     name: string;
@@ -26,16 +27,8 @@
   // svelte-ignore state_referenced_locally
   let pace = $state(sound?.pace ?? 1);
 
-  const languages = new Intl.DisplayNames(["en"], { type: "language", fallback: "code" });
-  function spoken(language: string | null): string {
-    try {
-      return language ? `, ${languages.of(language.replace("_", "-"))}` : "";
-    } catch {
-      return "";
-    }
-  }
   const options = $derived(
-    voices.map(({ id, name, language }) => ({ value: id, label: `${name}${spoken(language)}` })),
+    voices.map((one) => ({ value: one.id, label: [one.name, languageOf(one)].filter(Boolean).join(", ") })),
   );
   const change = (part: Partial<Sound>) => onchange({ voice: "", pace, ...sound, ...part });
 </script>
@@ -79,7 +72,7 @@
         min={0.5}
         max={2}
         step={0.05}
-        format={(value) => (value === 1 ? "As it is" : `${Math.round(value * 100)}%`)}
+        format={paceInWords}
         bind:value={pace}
         onchange={() => change({ pace })}
       />

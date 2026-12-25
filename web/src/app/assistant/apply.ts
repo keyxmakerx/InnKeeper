@@ -15,13 +15,14 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
 import type { ThingKind } from "./things";
+import type { Voicing } from "./voicing";
 
 export type Content = Piece | Book | Scene | SavedRoleplay;
 
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "ledger" | "memory";
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "ledger" | "memory" | "voice";
   /** Of a section or an opening. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -37,6 +38,8 @@ export interface Field {
   kept?: Kept;
   /** What it takes to undo that. */
   undo?: Undo;
+  /** Whose voice for reading aloud it is, and how they sound then. */
+  voicing?: Voicing;
   /** Who will know a new memory, by name. */
   known?: string;
   /** Who joins the cast. `text` has their names. */
@@ -61,7 +64,8 @@ export class NotApplied extends Error {
       | "locked"
       | "off_the_page"
       | "line_is_a_number"
-      | "no_message",
+      | "no_message"
+      | "other_voices",
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
   ) {
@@ -105,6 +109,7 @@ export function standing(content: Content, { what, target }: Field): string | un
       return "";
     case "ledger":
     case "memory":
+    case "voice":
       return undefined;
   }
 }
@@ -178,6 +183,7 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     }
     case "ledger":
     case "memory":
+    case "voice":
       throw new NotApplied("does_not_fit");
   }
 }
