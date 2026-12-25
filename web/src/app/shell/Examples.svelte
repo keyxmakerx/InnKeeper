@@ -29,13 +29,29 @@
   let seen = $state(START);
   const offered = $derived(examples.filter(({ level }) => !level || seen[level]));
   onMount(() => {
-    readNotes(data).then(
-      ({ choices }) => (seen = choices),
-      () => {},
-    );
     // Everybody's browser asks for all of them. Otherwise a proxy's log would tell who turned
-    // on what is for adults.
-    for (const url of pictures) new Image().src = url;
+    // on what is for adults. A browser asks first for what it shows, so that is shown once all
+    // have arrived: the order of the requests would tell it too.
+    const asked = Promise.all(
+      pictures.map(
+        (url) =>
+          new Promise<unknown>((done) => {
+            const picture = new Image();
+            picture.onload = picture.onerror = done;
+            picture.src = url;
+          }),
+      ),
+    );
+    const read = () =>
+      Promise.all([readNotes(data), asked]).then(
+        ([{ choices }]) => (seen = choices),
+        () => {},
+      );
+    void read();
+    // In a new browser the choice arrives after this page.
+    return data.subscribe((changes) => {
+      if (changes.some(({ collection }) => collection === "settings")) void read();
+    });
   });
   let opening = $state<string>();
   let failed = $state(false);

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { examples } from "../characters/examples";
 import type { NewRecord } from "../characters/records";
@@ -14,12 +14,31 @@ beforeAll(() => {
   initSync({ module: new Uint8Array(readFileSync(file)) });
 });
 
+/** Pictures that a browser was asked for and that have not arrived. */
+let coming: (() => void)[] = [];
+let slow = false;
+class Picture {
+  onload = () => {};
+  set src(_url: string) {
+    if (slow) coming.push(() => this.onload());
+    else queueMicrotask(() => this.onload());
+  }
+}
+
 let stop = () => {};
-afterEach(() => stop());
+beforeEach(() => {
+  coming = [];
+  slow = false;
+  vi.stubGlobal("Image", Picture);
+});
+afterEach(() => {
+  stop();
+  vi.unstubAllGlobals();
+});
 
 function show(saveAll: (records: NewRecord[]) => Promise<string[]>, more: object = {}) {
   location.hash = "";
-  const data = { list: async () => [], saveAll, ...more };
+  const data = { list: async () => [], saveAll, subscribe: () => () => {}, ...more };
   const page = mount(Examples, {
     target: document.body,
     props: { data } as unknown as Inside,
@@ -140,4 +159,42 @@ test("what is for adults is shown to whoever turned it on, and has its badge", a
     expect(shown()).toEqual(examples.map(({ name }) => name));
   });
   expect(document.querySelectorAll("li .level.nsfw")).toHaveLength(2);
+});
+
+test("what is for adults waits until every picture has arrived, so that their order tells nothing", async () => {
+  slow = true;
+  const everybody = examples.filter(({ level }) => !level).length;
+  show(async () => [], chose(true));
+  const settled = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    flushSync();
+  };
+  const last = coming.pop()!;
+  for (const arrive of coming) arrive();
+  await settled();
+  expect(shown()).toHaveLength(everybody);
+  last();
+  await settled();
+  expect(shown()).toHaveLength(examples.length);
+});
+
+test("a choice that arrives after the page counts", async () => {
+  let records: object = {};
+  let tell = (_changes: object[]) => {};
+  show(async () => [], {
+    list: async (collection: string) => (records as ReturnType<typeof chose>).list?.(collection) ?? [],
+    subscribe: (listener: typeof tell) => {
+      tell = listener;
+      return () => {};
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve));
+  flushSync();
+  expect(shown()).toHaveLength(examples.length - 2);
+  records = chose(true);
+  tell([{ id: "1", collection: "settings", parent: null }]);
+  await vi.waitFor(() => {
+    flushSync();
+    expect(shown()).toHaveLength(examples.length);
+  });
 });
