@@ -15,7 +15,7 @@ import type { Draft } from "./drafts.svelte";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf } from "./testing";
+import { answerOf, modelsOf } from "./testing";
 
 loadVault();
 
@@ -203,7 +203,7 @@ test("a search on the page of a story does not find who is hidden there", async 
     const sent = talk.send("Look for Marta");
     if (await Promise.race([sent.then(() => false), vi.waitFor(() => expect(talk.question).not.toBeNull()).then(() => true)])) talk.reply(true);
     await sent;
-    return { told: JSON.stringify(ai.results), shown: talk.said.at(-1)!.found.map(({ thing }) => thing.id) };
+    return { told: JSON.stringify(ai.results), shown: answerOf(talk).found.map(({ thing }) => thing.id) };
   };
   await story.changeHere(marta, (now) => ({ ...now, summary: "Limps." }));
   expect((await search()).shown).toContain(marta);
@@ -488,7 +488,7 @@ test("a line that counts stays a number, and what is locked or heading somewhere
   );
   expect(draft!.fields).toHaveLength(1);
   expect(answer.problems!.join(" ")).toMatch(/number.*locked.*heading/s);
-  expect(talk.said.at(-1)!.links).toEqual([expect.objectContaining({ href: `#/story/${story.id}/map` })]);
+  expect(answerOf(talk).links).toEqual([expect.objectContaining({ href: `#/story/${story.id}/map` })]);
   await press(draft!, draft!.fields[0]!.title);
   await vi.waitFor(() => expect(lineOf(story, marta, "Health")).toMatchObject({ now: 20, most: 50 }));
   await press(draft!, draft!.fields[0]!.title, "undo");

@@ -7,6 +7,7 @@ import type { Section } from "../../protocol/Section";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Choice, Models } from "../ai/mine.svelte";
 import type { Change, Data, Draft, Item } from "../data";
+import type { Said, Talk } from "./talk.svelte";
 
 /** The parts of `Data` that the assistant uses, without a server or locks. */
 export class Store {
@@ -82,3 +83,14 @@ export const modelsOf = (choices: Choice[], speakers: Choice[] = []): Models => 
     find: (ref: ModelRef) => choices.find((one) => JSON.stringify(one.ref) === JSON.stringify(ref)),
   } as unknown as Models;
 };
+
+/** The whole answer to what the person wrote last, whichever bubble its parts stand in. */
+export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "links" | "drafts"> {
+  const all = said.slice(said.findLastIndex(({ from }) => from === "person") + 1);
+  return {
+    found: all.flatMap(({ found }) => found),
+    published: all.flatMap(({ published }) => published),
+    links: all.flatMap(({ links }) => links),
+    drafts: all.flatMap(({ drafts }) => drafts),
+  };
+}

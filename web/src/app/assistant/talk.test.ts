@@ -14,7 +14,7 @@ import { NAME } from "./name";
 import { PretendAi } from "./pretendAi";
 import { Things } from "./things";
 import { Talk } from "./talk.svelte";
-import { modelsOf, person, section, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store } from "./testing";
 
 loadVault();
 
@@ -115,7 +115,8 @@ test("it finds and reads what is the person's own, without asking", async () => 
   const talk = begin();
   ai.moves = [{ search: { words: "ferry" } }, { read: { ref: "character-1" } }, "Wren fears deep water."];
   await talk.send("Who sails?");
-  expect(talk.said.map(({ text }) => text)).toEqual(["Who sails?", "Wren fears deep water."]);
+  // The words came last, so they stand below what was found and push nothing away.
+  expect(talk.said.map(({ text }) => text)).toEqual(["Who sails?", "", "Wren fears deep water."]);
   expect(talk.said[1]!.found.map(({ thing }) => thing.name)).toEqual(["Wren"]);
   expect(ai.asked[1]!.messages.at(-1)!.content).toContain("A ferry pilot.");
   expect(ai.results[0]).toMatchObject({ name: "Wren", text: expect.stringContaining("Deep water.") });
@@ -677,7 +678,7 @@ test("an answer that the person ends sends nothing more, and leaves what it has 
     await sending;
     expect(ai.asked).toHaveLength(length);
     expect(talk).toMatchObject({ taken: null, busy: false });
-    expect(talk.said.at(-1)!.found.length).toBeGreaterThan(0);
+    expect(answerOf(talk).found.length).toBeGreaterThan(0);
     talk.startOver();
     greedy();
   }
@@ -689,7 +690,7 @@ test("asking for the same again and again ends the answer with what is on the sc
   await talk.send("Make Odile");
   expect(ai.asked).toHaveLength(3);
   expect(ai.results).toEqual([{ problem: "You did exactly that already. Answer the person now." }]);
-  expect(talk.said.at(-1)!.drafts).toHaveLength(1);
+  expect(answerOf(talk).drafts).toHaveLength(1);
   expect(talk.problem).toBe("");
   ai.moves = Array.from({ length: 20 }, () => ({ explain: { topic: "lore" } }));
   await talk.send("And lore?");

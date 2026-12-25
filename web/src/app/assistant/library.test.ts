@@ -10,7 +10,7 @@ import type { Data } from "../data";
 import type { Screen } from "../shell/address";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf, person, Store } from "./testing";
+import { answerOf, modelsOf, person, Store } from "./testing";
 
 loadVault();
 
@@ -65,7 +65,7 @@ afterEach(() => {
   ai.stop();
 });
 
-const names = () => talk.said.at(-1)!.published.map(({ name }) => name);
+const names = () => answerOf(talk).published.map(({ name }) => name);
 
 test("it finds what is published, and asks our server only for the whole catalogue", async () => {
   const fetch = vi.spyOn(globalThis, "fetch");
@@ -168,7 +168,7 @@ test("it opens the library and an item it found, and nothing it made up", async 
     "There.",
   ];
   await talk.send("Where is Ilse?");
-  expect(talk.said.at(-1)!.links).toEqual([
+  expect(answerOf(talk).links).toEqual([
     { label: "Look at Captain Ilse", href: "#/library/item/a" },
     { label: "The library", href: "#/library" },
   ]);
