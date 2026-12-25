@@ -64,7 +64,7 @@
       <Notice title="Not directing yet">
         <p>
           {director.asking.name}, run by {director.asking.service}, would read the newest messages of
-          this story after each reply. You have not allowed that.
+          this story after each reply and after your own messages. You have not allowed that.
         </p>
         <Button onclick={() => story.allow(director.asking!.ref)}>Allow for this story</Button>
       </Notice>

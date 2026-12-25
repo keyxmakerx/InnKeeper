@@ -79,6 +79,24 @@ test("it says who answers the user, where only chance would", async () => {
   }
 });
 
+test("a model that only picks is asked what to remember once it has said who answers", async () => {
+  const inn = await open();
+  await inn.direct({ marks: true });
+  inn.directions.push({ [NEXT]: "Pim", [PROMISE]: true }, { [NEXT]: "Marta", [PROMISE]: true });
+  expect(await whoAnswers(inn, "I promise to come back in spring.")).toEqual(inn.who.Pim);
+  const asked = inn.directing.map(({ asks }) => [NEXT, PROMISE].map((one) => asks.some((ask) => ask.startsWith(one))));
+  expect(asked.slice(0, 2)).toEqual([[true, false], [false, true]]);
+  expect(inn.story.branch.find(({ text }) => text.startsWith("I promise"))?.mark).toBe("promise");
+});
+
+test("a model that writes is asked both at once, because each request may cost money", async () => {
+  const inn = await open();
+  await directByWriter(inn);
+  await whoAnswers(inn);
+  expect(inn.forms[0]).toContain(NEXT);
+  expect(inn.forms[0]).toContain(PROMISE);
+});
+
 test("it is not asked who answers when the user names somebody", async () => {
   const inn = await open();
   await inn.direct({ marks: false });
@@ -205,14 +223,14 @@ test("it marks a message worth remembering, and no mark of the user's is changed
   const inn = await open();
   await inn.direct({ marks: true });
   inn.directions.push({ [PROMISE]: true });
-  inn.playing.draft = "I promise to come back in spring.";
+  inn.playing.draft = "Pim, I promise to come back in spring.";
   await inn.playing.send(undefined);
   await later(1000);
-  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("Pim, I promise"))!;
   expect(mine.mark).toBe("promise");
   // The reply did not wait.
   expect(inn.asked).toHaveLength(1);
-  expect(inn.directing[0]?.asks.every((ask) => ask !== NEXT)).toBe(true);
+  expect(inn.directing[0]?.asks.some((ask) => ask.startsWith(NEXT))).toBe(false);
   await stop(inn);
 });
 
@@ -227,10 +245,10 @@ test("a message that was changed meanwhile gets no mark", async () => {
     return decide(...from);
   };
   inn.directions.push({ [PROMISE]: true });
-  inn.playing.draft = "I promise to come back in spring.";
+  inn.playing.draft = "Pim, I promise to come back in spring.";
   await inn.playing.send(undefined);
   await later(100);
-  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("Pim, I promise"))!;
   await inn.story.edit(mine.id, "I might come back.");
   answer();
   await later(1000);

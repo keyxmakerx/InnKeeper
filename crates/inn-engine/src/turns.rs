@@ -629,7 +629,8 @@ impl<'a> Choice<'a> {
     }
 
     /// Whether only chance would say who answers the user's message: nobody is named or
-    /// meant, nothing calls for the narrator, and several have heard it. Then the scene
+    /// meant, nobody spoke to them in the narrator's words, nothing calls for the narrator,
+    /// and several have heard it, of whom not just one talks with them. Then the scene
     /// director may say who it is. Not with others who play, because their people cannot be
     /// picked, and the message may be for them.
     fn is_open(&self) -> bool {
@@ -645,11 +646,15 @@ impl<'a> Choice<'a> {
             return false;
         }
         let may_speak = self.may_speak();
-        self.heard(&may_speak).len() > 1
+        let (heard, talk) = (self.heard(&may_speak), self.talk());
+        let talks = heard.iter().filter(|member| talk.contains(&member.id));
+        heard.len() > 1
+            && talks.count() != 1
             && self.narrators_place(self.turns.most.max(1)).is_none()
             && self.narrator_needed().is_none()
             && self.called_for(&may_speak).is_none()
             && self.meant(&may_speak).is_none()
+            && self.spoke_to_the_user(&may_speak).is_none()
     }
 
     /// Whether they know the newest message.
@@ -1613,10 +1618,11 @@ mod tests {
         assert_eq!(after(&scene, "Hm.", Some(" osric ")), speaks(3));
     }
 
-    /// Three heard the user, and nothing says who of them answers.
+    /// Three heard the user, two of them talk, and nothing says who answers.
     fn anybody() -> Roleplay {
         let mut scene = beside(&["Ilse", "Teodor", "Osric"], NarratorTurn::WhenNeeded);
         scene.branch = vec![
+            line(Speaker::Character(id(2)), "What a night."),
             line(Speaker::Character(id(1)), "Shut the door."),
             line(Speaker::User, "Would anybody sail out in this?"),
         ];
@@ -1653,15 +1659,20 @@ mod tests {
         let osric = id(3).to_string();
         let natural = turns(TurnOrder::Natural, 3);
         let mut named = anybody();
-        named.branch[1].text = "Teodor, would you sail out in this?".into();
+        named.branch[2].text = "Teodor, would you sail out in this?".into();
         let mut meant = anybody();
         meant.cast[1].brief = Some("A captain with an eyepatch.".into());
-        meant.branch[1].text = "Captain, will this pass before morning?".into();
+        meant.branch[2].text = "Captain, will this pass before morning?".into();
+        let mut told = anybody();
+        told.branch[1] = line(Speaker::Narrator, "Ilse looks up. \"Shut the door.\"");
+        // The others are only there.
+        let mut with_one = anybody();
+        with_one.branch[0].from = Speaker::Character(id(1));
         let mut chosen = anybody();
         chosen.chosen = Some(Speaker::Character(id(2)));
         let mut played = anybody();
         played.cast[0].player = true;
-        for scene in [&named, &meant, &chosen, &played] {
+        for scene in [&named, &meant, &told, &with_one, &chosen, &played] {
             let speaker = first(scene, natural, Some(&osric));
             assert_eq!(speaker, first(scene, natural, None));
         }
@@ -1686,7 +1697,7 @@ mod tests {
         };
         without_osric(&|scene| scene.cast[2].place = Presence::Away);
         without_osric(&|scene| scene.cast[2].muted = true);
-        without_osric(&|scene| scene.branch[1].present = Present::Known(vec![id(1), id(2)]));
+        without_osric(&|scene| scene.branch[2].present = Present::Known(vec![id(1), id(2)]));
     }
 
     #[test]

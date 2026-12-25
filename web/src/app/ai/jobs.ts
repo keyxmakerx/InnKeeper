@@ -32,7 +32,7 @@ export const JOBS: readonly Job[] = [
     job: "director",
     title: "Scene director",
     about:
-      "Picks who speaks next, in stories that begin from now on. One small request more after each reply, about 400 to 1,000 tokens.",
+      "Picks who speaks next, in stories that begin from now on. One small request more after each reply and most of your messages, about 400 to 1,000 tokens.",
     purposes: ["decisions", "chat"],
     without: "None",
   },
