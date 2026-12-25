@@ -51,6 +51,10 @@ In `/admin` you then invite people, connect an AI and switch on
 [backups](#back-up). **Your admin account cannot play.** To play, invite yourself
 and make an ordinary account.
 
+**On a phone,** people can put the app on their home screen: "Add to Home screen" in the
+menu of Chrome, or in the Share menu of Safari. It then opens without the browser's bars.
+An iPhone may ask them to sign in once more there.
+
 The address where you do the setup becomes the app's address. To move to another
 one later, fill in `INNKEEPER_ORIGIN`, such as `https://inn.example`. Passkeys
 belong to one address and must then be added again.
