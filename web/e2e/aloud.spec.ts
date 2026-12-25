@@ -143,6 +143,8 @@ for (const how of ["Hide from the AI", "Delete"]) {
     await play(page, boots.join(" "));
     await button(page, "Read back").first().click();
     await newest(page).click();
+    // It would take half a minute to appear.
+    await button(page, "Show all").click();
     await button(page, "Read aloud").last().click();
     await expect.poll(() => service.spoken.length).toBeGreaterThan(1);
     await button(page, how).last().click();

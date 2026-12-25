@@ -838,3 +838,36 @@ test("a suggestion for one's own message goes into the box and is never sent", a
   await button(page, "Earlier").click();
   await expect(newest(page)).toContainText("I ask for soup, and sit down.");
 });
+
+test("a quick reply can be read before the next one comes", async ({ page }) => {
+  await play(page);
+  const long = (who: string) => `${who} looks at the snow on the window and counts the lamps along the harbour wall. `.repeat(6).trim();
+  service.answers = [say(long("Marta"), "\n[Next: Osric Vane]"), say(long("Osric"), YOURS)];
+  await write(page, "Marta, what do you see out there?");
+  await allow(page);
+  await expect(newest(page)).toContainText("Marta looks");
+  await expect(newest(page)).not.toContainText("wall. Marta");
+  await expect(button(page, "Show all")).toBeVisible();
+  await expectAccessible(page);
+  await button(page, "Show all").click();
+  // The AI has long said all of it, and nobody else has been asked.
+  await expect(page.getByText("Osric Vane is about to write", { exact: true })).toBeVisible();
+  await expect(newest(page)).toContainText(long("Marta"));
+  await page.waitForTimeout(3500);
+  await expect(newest(page)).toContainText(long("Marta"));
+  expect(service.asked).toHaveLength(1);
+  await button(page, "Go on").click();
+  await expect(newest(page)).toContainText("Osric looks");
+
+  // Whoever wants everything at once gets that, also in the next story.
+  await button(page, "Turns and settings").click();
+  const pace = page.getByRole("slider", { name: "How fast replies appear" });
+  await expect(pace).toHaveAttribute("aria-valuetext", "At reading speed");
+  await pace.fill("3");
+  await expect(pace).toHaveAttribute("aria-valuetext", "All at once");
+  await page.keyboard.press("Escape");
+  await expect(newest(page)).toContainText(long("Osric"));
+  await page.reload();
+  await button(page, "Turns and settings").click();
+  await expect(pace).toHaveAttribute("aria-valuetext", "All at once");
+});

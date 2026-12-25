@@ -50,6 +50,7 @@ import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, 
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { playAs } from "./personas";
 import { StoryPlaces } from "./places.svelte";
+import { Reading } from "./reading.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, reworded, saveProblem, speakerId, Story } from "./story.svelte";
@@ -90,6 +91,8 @@ export interface PlayingOptions {
   /** Whether other people in the story are still writing. No reply begins before
    * they are done. */
   waits?: (group: string | null) => boolean;
+  /** How fast the user reads, in letters a second. Without it nothing waits for that. */
+  speed?: () => number;
   /** Whom other people in the story have met. An answer to them tells of nobody else. */
   met?: () => readonly string[];
   /** What the map of a story with other people needs. */
@@ -112,6 +115,9 @@ export interface Writing {
   aside: SavedMessage["out_of_character"];
   /** Nothing has come for a while. */
   slow: boolean;
+  /** The reply before it is still on the screen, until that has been read and this one
+   * has words. */
+  coming: boolean;
 }
 
 /** One reply to write: whose, and after which message. */
@@ -137,6 +143,11 @@ interface Task {
 interface Reply {
   task: Task;
   stopping: AbortController;
+  /** Lets the replies of other groups be written. */
+  leave: () => void;
+  /** Before any of it was on the screen, the user picked somebody else, or somebody
+   * came or went. */
+  dropped?: boolean;
 }
 
 export interface Failure {
@@ -165,6 +176,8 @@ interface Ask {
   params: TurnSettings["params"];
   signal: AbortSignal;
   writing: Writing;
+  /** Called for all words that come. */
+  onwords: () => void;
   /** What is there already, when a reply is being finished. */
   begun: string;
 }
@@ -240,6 +253,10 @@ export interface Ended {
 export class Group {
   /** Who is about to write. There is still time to cut in. */
   soon = $state.raw<Audience>();
+  /** How long that takes, in seconds. */
+  soonIn = $state.raw(0);
+  /** The user does not want to wait any longer. */
+  hurried = $state(false);
   /** Whom the user picked to speak next, once. */
   chosen = $state.raw<Audience>();
   /** What the user pressed for the next reply, once. */
@@ -272,7 +289,7 @@ export class Group {
   clear(): void {
     this.failure = this.asking = this.modelless = this.standIn = this.ended = undefined;
     this.waiting = undefined;
-    this.paused = this.mine = false;
+    this.paused = this.mine = this.hurried = false;
   }
 }
 
@@ -317,6 +334,8 @@ export class Playing {
   readonly memory: StoryMemory;
   readonly director: StoryDirector;
   readonly places: StoryPlaces;
+  /** How much of the newest reply the user has seen. */
+  readonly reading: Reading;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
   /** What is in it is about the story, and not part of it. */
@@ -324,6 +343,8 @@ export class Playing {
   /** Who else reads that, once the user has picked. */
   picked = $state<string>();
   writing = $state<Writing>();
+  /** A reply that is finished and waits for the user to read the one before it. */
+  private unshown = $state.raw<Writing>();
   /** The user's own message is being saved. */
   isSending = $state(false);
   /** Something lies over the story. */
@@ -343,6 +364,8 @@ export class Playing {
   /** The same for the Ledger. */
   private sinceNoted = BETWEEN_NOTING;
   private readonly line = new Line();
+  /** How long each model last took to its first word, in milliseconds. */
+  private readonly firstWords = new Map<string, number>();
   /** Whose reply is being written. */
   private atWork: Group | undefined;
   /** Made when they are first asked for, also while the screen is worked out. */
@@ -354,6 +377,7 @@ export class Playing {
 
   constructor(private readonly options: PlayingOptions) {
     this.stream = options.stream ?? stream;
+    this.reading = new Reading(options.speed ?? (() => Infinity));
     this.story = new Story(options.data, options.id, () => this.letGo());
     const { fallback, background } = options;
     const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
@@ -440,7 +464,8 @@ export class Playing {
     this.memory.close();
     this.director.close();
     this.places.close();
-    this.writing = this.unkept = undefined;
+    this.reading.close();
+    this.writing = this.unshown = this.unkept = undefined;
     this.draft = "";
     this.aside = false;
     this.picked = undefined;
@@ -526,6 +551,14 @@ export class Playing {
 
   get soon(): Audience | undefined {
     return this.here.soon;
+  }
+  /** The reply that is asked for, and not on the screen yet. */
+  get coming(): Writing | undefined {
+    return [this.writing, this.unshown].find((one) => one?.coming);
+  }
+  /** Who comes on the screen next, also while they write already. */
+  get upNext(): Audience | undefined {
+    return this.soon ?? this.coming?.from;
   }
   get chosen(): Audience | undefined {
     return this.here.chosen;
@@ -760,6 +793,15 @@ export class Playing {
     const { chosen, stretch } = there;
     const back = chosen !== undefined && speakerId(chosen) === speakerId(who);
     there.chosen = back ? undefined : who;
+    const { coming } = this;
+    if (coming && stretch && there === this.here && there.reply && !back) {
+      // They are next already.
+      if (speakerId(coming.from) === speakerId(who)) there.chosen = undefined;
+      else {
+        there.reply.dropped = true;
+        there.reply.stopping.abort();
+      }
+    }
     // Somebody who was asked for with nobody talking gives that one reply.
     if (!stretch) {
       if (!back) this.begin(new Stretch(there, 1, this.newest));
@@ -773,9 +815,17 @@ export class Playing {
     here.mine = false;
   }
 
+  /** The user has read the last reply, and wants the next one now. */
+  goAhead(): void {
+    const { here } = this;
+    if (here.soon) here.hurried = true;
+    this.reading.end();
+  }
+
   /** Nobody is looking any more. They do not go on by themselves. Where only other
    * people play, those are looking. */
   away(): void {
+    this.reading.all();
     for (const group of this.groups) if (group.stretch && this.isOurs(group)) group.paused = true;
   }
 
@@ -790,6 +840,7 @@ export class Playing {
     const { stretch } = there;
     if (!stretch) return;
     await this.halt(there);
+    if (there === this.here) this.reading.end();
     there.chosen = undefined;
     if (stretch.ids.length > 0) this.finish(stretch, "stopped");
   }
@@ -943,6 +994,7 @@ export class Playing {
     const { group } = stretch;
     if (group.stretch || !this.story.saved) return;
     this.clear(group);
+    if (group === this.here) this.reading.end();
     this.run(stretch, first);
   }
 
@@ -1017,14 +1069,19 @@ export class Playing {
       if (isWaiting()) await this.until(stretch, Infinity, () => !isWaiting());
       task ??= await this.next(stretch);
       if (!task) return;
-      const reply = (stretch.group.reply = { task, stopping: new AbortController() });
+      let isIn = true;
+      const leave = () => {
+        if (!isIn) return;
+        isIn = false;
+        this.atWork = undefined;
+        this.line.leave();
+      };
+      const reply: Reply = { task, stopping: new AbortController(), leave };
+      stretch.group.reply = reply;
       const turn = this.line.enter(stretch.signal);
       if (turn) await turn;
       this.atWork = stretch.group;
-      const written = await this.write(stretch, reply).finally(() => {
-        this.atWork = undefined;
-        this.line.leave();
-      });
+      const written = await this.write(stretch, reply).finally(leave);
       if (written === "stop" || task.speaker === "outside") return;
       if (written === "saved") void this.read();
       stretch.group.reply = task = undefined;
@@ -1073,17 +1130,19 @@ export class Playing {
       if (pauses) {
         const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
         // Whoever has been on the screen for the whole pause need not wait again.
-        const isKnown = group.soon && speakerId(group.soon) === speakerId(speaker as Audience);
-        group.soon = speaker as Audience;
+        const isKnown = this.expect(group, speaker as Audience);
         const decided = this.choices(group);
         // They have been waited for already.
         const again = stretch.failed.length === 1 && !group.chosen;
-        const wait = again ? 0 : Math.max(pause - spent, isKnown ? 0 : Math.min(pause, 1000));
+        const least = Math.max(pause - spent, isKnown ? 0 : Math.min(pause, 1000));
+        const wait = again ? 0 : Math.max(least, this.unread(group, speaker as Audience));
         spent = 0;
         // Whoever was just picked goes first instead.
-        const left = await this.until(stretch, wait, () => this.choices(group) !== decided);
-        if (left !== undefined) continue;
+        const isOther = () => this.choices(group) !== decided;
+        await this.until(stretch, wait, () => group.hurried || isOther());
+        if (isOther()) continue;
         group.soon = undefined;
+        group.hurried = false;
       }
       const { chosen, push } = group;
       if (chosen) stretch.failed = [];
@@ -1093,6 +1152,29 @@ export class Playing {
       const before = stretch.failed.at(-1)?.push;
       return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
     }
+  }
+
+  /** Shows who is next. Whether that was on the screen already. */
+  private expect(group: Group, who: Audience): boolean {
+    if (group.soon && speakerId(group.soon) === speakerId(who)) return true;
+    const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+    group.soonIn = Math.max(pause, this.restOf(group)) / 1000;
+    group.soon = who;
+    return false;
+  }
+
+  /** How long the user still reads the last reply. Nobody reads along elsewhere. */
+  private restOf(group: Group): number {
+    return group === this.here ? this.reading.rest : 0;
+  }
+
+  /** How long to wait for that before `who` is asked. A model that thinks for long is
+   * asked earlier, and thinks while the user reads. */
+  private unread(group: Group, who: Audience): number {
+    const { roleplay } = this.story;
+    const { models, fallback } = this.options;
+    const model = roleplay && modelFor(roleplay, who, models(), fallback())?.model;
+    return this.restOf(group) - ((model && this.firstWords.get(keyOf(model))) ?? 0);
   }
 
   /**
@@ -1144,6 +1226,15 @@ export class Playing {
   private choices({ chosen }: Group): string {
     const { turns, cast } = this.story.roleplay ?? {};
     return JSON.stringify([chosen, turns, cast]);
+  }
+
+  /** Who is there and may speak, and how they take turns. */
+  private company(group: Group): string {
+    const { saved } = this.story;
+    if (!saved) return "";
+    const there = new Set(peopleIn(saved, this.idOf(group)));
+    const muted = saved.cast.filter((one) => one.muted && there.has(one.piece)).map(({ piece }) => piece);
+    return JSON.stringify([[...there].sort(), muted.sort(), saved.turns]);
   }
 
   /** Waits for so long, not counting the time in which it is held. If something
@@ -1269,13 +1360,18 @@ export class Playing {
    * it if that was not enough. Gives how much of the pause that took.
    */
   private async beDirected(stretch: Stretch, look: Look, seed: number): Promise<number> {
-    const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+    const { group } = stretch;
+    let most = (this.story.saved?.talk.pause ?? 0) * 1000;
     const turn = this.whoIsNext(stretch, seed);
     // The likeliest, so that the user can cut in as early as without a director.
-    if ("speak" in turn) stretch.group.soon = turn.speak.speaker as Audience;
-    const decided = this.choices(stretch.group);
-    const isOver = () => look.found !== undefined || this.choices(stretch.group) !== decided;
-    const left = await this.until(stretch, pause, isOver);
+    if ("speak" in turn) {
+      const who = turn.speak.speaker as Audience;
+      this.expect(group, who);
+      most = Math.max(most, this.unread(group, who));
+    }
+    const decided = this.choices(group);
+    const isOver = () => group.hurried || look.found !== undefined || this.choices(group) !== decided;
+    const left = await this.until(stretch, most, isOver);
     const { found } = look;
     if (found) {
       stretch.nudge = found.nudge ?? undefined;
@@ -1285,7 +1381,7 @@ export class Playing {
         stretch.isNew = false;
       }
     }
-    return pause - (left ?? 0);
+    return most - (left ?? 0);
   }
 
   /**
@@ -1433,8 +1529,9 @@ export class Playing {
   /** Writes and saves one reply. "stop" if the stretch has to wait or is over. */
   private async write(
     stretch: Stretch,
-    { task, stopping }: Reply,
-  ): Promise<"saved" | "empty" | "stop"> {
+    reply: Reply,
+  ): Promise<"saved" | "empty" | "dropped" | "stop"> {
+    const { task, stopping } = reply;
     const { speaker, again, finishes } = task;
     const { group } = stretch;
     const { story } = this;
@@ -1481,9 +1578,24 @@ export class Playing {
     const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
-    const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false };
+    const isHere = group === this.here;
+    // One that the user has just asked for comes at once.
+    const coming = isHere && stretch.ids.length > 0 && !again && !finishes;
+    const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false, coming };
+    if (isHere && !coming) this.reading.show(id, begun);
     this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
-    const ask = { moment, scene, turn, params, signal, writing: this.writing, begun };
+    const { writing } = this;
+    const company = this.company(group);
+    const show = () => {
+      // It was written for those who were there, so somebody else may be next now.
+      if (writing.coming && this.company(group) !== company) {
+        reply.dropped = true;
+        stopping.abort();
+      } else this.turn(group, writing);
+    };
+    const ask = { moment, scene, turn, params, signal, writing, begun, onwords: show };
+    let isOver = false;
+    const turned = this.turned(writing, signal, show, () => isOver);
     try {
       let got = await this.attempt(ask);
       const { talk } = stretch;
@@ -1496,7 +1608,24 @@ export class Playing {
         };
         got = (await this.again(stretch, signal, anew)) ?? got;
       }
+      isOver = true;
+      const isRefused = got.problem instanceof AiError && got.problem.problem === "refused";
+      if (writing.coming && hasWords(got.text) && !isRefused && !signal.aborted) {
+        writing.text = got.text;
+        // Those in another place need not wait until the user has read.
+        this.unshown = writing;
+        this.writing = undefined;
+        reply.leave();
+        await turned;
+      }
       if (this.story.state !== "open") return "stop";
+      // Nobody has seen any of it.
+      if (writing.coming && signal.aborted) {
+        if (!reply.dropped || stretch.signal.aborted) return "stop";
+        group.push ??= task.push;
+        group.chosen ??= task.chosen;
+        return "dropped";
+      }
       this.settle();
       // Nobody would hear it.
       if (this.isOver(group)) return "stop";
@@ -1510,7 +1639,7 @@ export class Playing {
         const keep = () => this.story.save(...change);
         await keep().catch((error: unknown) => {
           const why = saveProblem(error, "");
-          this.unkept = { writing: { ...this.writing!, text: finishes ? seam(begun, text) : text }, why, keep };
+          this.unkept = { writing: { ...writing, text: finishes ? seam(begun, text) : text }, why, keep };
           throw error;
         });
       };
@@ -1582,7 +1711,9 @@ export class Playing {
       stretch.wrote = model;
       return signal.aborted ? "stop" : "saved";
     } finally {
-      this.writing = undefined;
+      isOver = true;
+      if (this.writing?.id === id) this.writing = undefined;
+      if (this.unshown?.id === id) this.unshown = undefined;
     }
   }
 
@@ -1609,7 +1740,7 @@ export class Playing {
   }
 
   /** One request, and what came of it. The words are on screen as they come. */
-  private async attempt({ moment, scene, turn, params, signal, writing, begun }: Ask): Promise<Got> {
+  private async attempt({ moment, scene, turn, params, signal, writing, begun, onwords }: Ask): Promise<Got> {
     const { speaker } = turn;
     const prompt = this.prompt(scene, turn);
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
@@ -1624,9 +1755,15 @@ export class Playing {
 
     // The words of a try before this one stay until there are new ones.
     let all = "";
+    const asked = Date.now();
     const show = (words: string) => {
+      if (!all.trim() && (all + words).trim()) this.firstWords.set(keyOf(writing.model), Date.now() - asked);
       all += words;
-      if (all.trim()) writing.text = seam(begun, all);
+      if (!all.trim()) return;
+      const text = seam(begun, all);
+      this.reading.come(writing.id, text);
+      writing.text = text;
+      onwords();
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const listen = () => {
@@ -1654,9 +1791,45 @@ export class Playing {
       clearTimeout(timer);
     }
     const { rest, stamp, next, enters, leaves } = reader.finish();
-    show(rest);
+    if (!signal.aborted) show(rest);
+    // Whoever cuts in has heard what is on their screen, and no more.
+    const heard = writing.coming ? "" : this.reading.textOf(writing.id, writing.text);
+    const unheard = signal.aborted ? writing.text.length - heard.length : 0;
+    if (unheard > 0) {
+      ended = "interrupted";
+      all = all.slice(0, Math.max(all.length - unheard, 0));
+    } else if (signal.aborted) all += rest;
     const text = this.tidy(all, moment, speaker).trim();
+    this.reading.come(writing.id, seam(begun, text));
+    if (unheard > 0) return { text, stamp, next: null, enters: null, leaves: null, ended, problem, aside };
     return { text, stamp, next, enters, leaves, ended, problem, aside };
+  }
+
+  /** Puts a reply on the screen once the one before it has been read. Not while they
+   * are held: the user may be about to cut in, and has not seen it. */
+  private turn(group: Group, writing: Writing): void {
+    if (!writing.coming || !writing.text) return;
+    // The user has gone on somewhere else.
+    if (group !== this.here) return void (writing.coming = false);
+    if (this.reading.rest > 0 || this.isHeld(group)) return;
+    writing.coming = false;
+    this.reading.show(writing.id);
+    this.reading.come(writing.id, writing.text);
+  }
+
+  /** Until it is on the screen, or nothing came that could be. */
+  private async turned(
+    writing: Writing,
+    signal: AbortSignal,
+    show: () => void,
+    isOver: () => boolean,
+  ): Promise<void> {
+    for (;;) {
+      if (signal.aborted) return;
+      show();
+      if (!writing.coming || (isOver() && !writing.text)) return;
+      await new Promise((done) => setTimeout(done, TICK_MS));
+    }
   }
 
   /** Who may read the story at this very moment. Look for every request: the user
@@ -1682,6 +1855,8 @@ export class Playing {
     return tidyReply(text, this.story.nameOf(speaker), others);
   }
 }
+
+const keyOf = ({ ref }: Choice): string => JSON.stringify(ref);
 
 /** The reply that something stands in the way of. */
 const taskOf = ({ modelless, asking, failure }: Group): Task | undefined =>
