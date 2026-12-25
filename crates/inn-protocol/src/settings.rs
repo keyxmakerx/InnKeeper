@@ -97,6 +97,9 @@ pub struct Accepts {
     /// where we do not know that. Its thoughts then show in the stream, if at all.
     #[serde(default)]
     pub thinks_first: bool,
+    /// It stops doing that when it is told so, see [`ChatParams::no_thoughts`](crate::ChatParams::no_thoughts).
+    #[serde(default)]
+    pub can_skip_thinking: bool,
 }
 
 /// Whether one model uses one setting.

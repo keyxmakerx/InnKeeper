@@ -119,6 +119,8 @@ pub fn settings_for(
         frequency_penalty: look.number(SettingKey::FrequencyPenalty, |s| s.frequency_penalty),
         presence_penalty: look.number(SettingKey::PresencePenalty, |s| s.presence_penalty),
         reasoning_effort: effort,
+        // The app knows what the model can do.
+        no_thoughts: false,
         stop: look
             .find(SettingKey::Stop, |s| s.stop.as_ref())
             .cloned()

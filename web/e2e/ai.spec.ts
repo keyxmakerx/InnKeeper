@@ -143,7 +143,7 @@ const offered = {
   purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
-  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false },
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false },
   starts_as: [],
 };
 

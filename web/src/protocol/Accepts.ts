@@ -27,4 +27,8 @@ low_saves: boolean,
  * It thinks before its answers without being asked, and its maker says so. False
  * where we do not know that. Its thoughts then show in the stream, if at all.
  */
-thinks_first: boolean, };
+thinks_first: boolean, 
+/**
+ * It stops doing that when it is told so, see [`ChatParams::no_thoughts`](crate::ChatParams::no_thoughts).
+ */
+can_skip_thinking: boolean, };

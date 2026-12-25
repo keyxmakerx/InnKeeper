@@ -1405,13 +1405,17 @@ A story can have "Think before each reply" switched on. It is off at first, and 
 every story that was shared or received, because it costs whoever plays.
 
 - A model that thinks by itself goes on in its own way. We know of one by what its
-  maker says, or once it has sent thoughts apart from a reply.
+  maker says, or once it has sent thoughts apart from a reply. The switch says so if
+  it writes for everybody in the story.
+- One that thinks unless it is told not to, as DeepSeek's do, is told not to while the
+  switch is off, unless the user has set how long it thinks. That is known only for
+  RedPill, OpenRouter and DeepSeek's own service.
 - Every other model is asked, as the last note of all, for two to four short
   sentences between `<think>` and `</think>` in front of the reply: what a character
   feels, wants, hides and will do. A narrator beside a cast plans only what is
-  around them. Tried with free models, this costs about as many tokens as the reply
-  itself. The same model left to think its own way wrote ten times that, mostly about
-  the form of its answer.
+  around them. In eight scenes with a small free model this took a reply from 89 to
+  141 tokens on average. The same model left to think its own way wrote 690 to 820,
+  mostly about the form of its answer.
 - **Thoughts can hold secrets.** They go to nobody: not on the screen, into what is
   stored, into another prompt, an error or a log. They are taken out before anything
   else in the reply is read. If the mark behind them is missing, nothing after the

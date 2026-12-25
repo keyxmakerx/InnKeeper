@@ -95,3 +95,21 @@ test("a model that thinks by itself gets room for it and no note", async () => {
   expect(texts(inn).at(-1)).toBe("\"Evening.\"");
   expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });
+
+test.each([
+  ["phala/deepseek-v4.1-flash-1214-uncensored", false, true, 1_500],
+  ["phala/deepseek-v4.1-flash-1214-uncensored", true, undefined, 5_500],
+  ["phala/glm-5.3-uncensored", false, undefined, 5_500],
+  ["phala/glm-5.3-uncensored", true, undefined, 5_500],
+])("%s is told not to think only if it can stop and nobody asked for it: %s", async (name, think_first, no, room) => {
+  const inn = await thinking(["\"Evening.\"\n[Next: Sam]"]);
+  const at = { kind: "openai_compatible", base_url: "https://api.redpill.ai/v1", key: null, no_retention: true };
+  const own = { ...at, id: `redpill-${models}`, model: name };
+  Object.assign(inn.model.target, { own });
+  Object.assign(inn.model, { context_tokens: 100_000 });
+  await inn.story.save([], (now) => ({ ...now, think_first }));
+  await say(inn);
+  expect(inn.asked.some(asksForThoughts)).toBe(false);
+  expect(inn.params[0]!.no_thoughts || undefined).toBe(no);
+  expect(inn.params[0]!.max_tokens).toBe(room);
+});

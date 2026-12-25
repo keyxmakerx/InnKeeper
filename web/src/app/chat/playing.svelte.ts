@@ -33,6 +33,7 @@ import type { Nudge } from "../../protocol/Nudge";
 import type { Present } from "../../protocol/Present";
 import type { ReplyEnd } from "../../protocol/ReplyEnd";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
@@ -43,13 +44,14 @@ import {
   checkWorks,
   decide,
   explain,
+  canSkipThinking,
   lookUpThinking,
   type Problem,
   sawThinking,
   stream,
   thinksByItself,
 } from "../ai";
-import type { Choice } from "../ai/mine.svelte";
+import { type Choice, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
@@ -1422,9 +1424,13 @@ export class Playing {
     const { roleplay } = moment;
     const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, model.context_tokens, thinks);
     const effort = settings("no").params.reasoning_effort ?? null;
-    const think = roleplay.think_first && mayThink && aim === "reply" && !thinksByItself(model.target, effort);
-    const thinks = think ? "when_asked" : thinksByItself(model.target, effort) ? "by_itself" : "no";
+    const { target } = model;
+    const isWanted = roleplay.think_first && aim === "reply";
+    const own_way = thinksByItself(target, effort, isWanted);
+    const think = isWanted && mayThink && !own_way;
+    const thinks = own_way ? "by_itself" : think ? "when_asked" : "no";
     const { params, room } = settings(thinks);
+    if (canSkipThinking(target) && effort === null && !isWanted) params.no_thoughts = true;
     const rewrite = again && length ? { text: again.text, length } : undefined;
     const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
@@ -1435,6 +1441,14 @@ export class Playing {
     if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params, thinks };
+  }
+
+  /** Every model that writes replies in this story, once each. */
+  writersOf(saved: SavedRoleplay): Choice[] {
+    const { models, fallback } = this.options;
+    const voices: Audience[] = ["narrator", ...saved.cast.map(({ piece }) => ({ character: piece }))];
+    const all = voices.flatMap((voice) => modelFor(saved, voice, models(), fallback())?.model ?? []);
+    return all.filter((one, at) => all.findIndex(({ ref }) => sameModel(ref, one.ref)) === at);
   }
 
   /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
@@ -1676,7 +1690,7 @@ export class Playing {
         } else if (event.type === "reasoning") {
           listen();
           thought = true;
-          sawThinking(writing.model.target);
+          sawThinking(writing.model.target, params.no_thoughts);
         } else if (event.type === "done" && event.reason === "length") {
           ended = "too_long";
         }

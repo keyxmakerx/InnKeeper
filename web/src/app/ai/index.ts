@@ -25,7 +25,7 @@ export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
 export { askAgain, checkWorks, lasts } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
-export { lookUpThinking, sawThinking, thinksByItself } from "./thinks";
+export { alwaysThinks, canSkipThinking, lookUpThinking, sawThinking, thinksByItself } from "./thinks";
 
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
