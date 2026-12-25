@@ -192,6 +192,53 @@ const SLEEP: [&str; 9] = [
     "call it a night",
     "called it a night",
 ];
+/// How "I sleep" goes on when it is about the time that passes.
+const SLEEPS_ON: [&str; 13] = [
+    "until",
+    "till",
+    "through the night",
+    "through the day",
+    "through to",
+    "the night",
+    "all night",
+    "the whole night",
+    "for",
+    "soundly",
+    "deeply",
+    "late",
+    "like a log",
+];
+/// Whoever writes this wants the night played out, or isn't asleep at all.
+const RESTLESS: [&str; 24] = [
+    "pretend",
+    "pretended",
+    "pretending",
+    "try",
+    "tried",
+    "trying",
+    "can't",
+    "cannot",
+    "couldn't",
+    "don't",
+    "didn't",
+    "won't",
+    "not",
+    "never",
+    "unable",
+    "badly",
+    "poorly",
+    "restlessly",
+    "fitfully",
+    "nightmare",
+    "nightmares",
+    "dream",
+    "dreams",
+    "while",
+];
+/// To sleep beside somebody can be the opposite of dull.
+const TOGETHER: [&str; 8] = [
+    "with", "beside", "next to", "together", "we", "us", "our", "their",
+];
 const CHORES: [&str; 40] = [
     "clean",
     "cleaned",
@@ -303,7 +350,9 @@ pub(crate) fn it_passes(scene: &Roleplay) -> bool {
         return false;
     }
     // Whoever goes away or to sleep leaves the talk.
-    if is_a_way(&text) || goes_to_a_name(&message.text) || (alone && holds(&text, &SLEEP)) {
+    let is_on_their_own = alone && text == small;
+    if is_a_way(&text) || goes_to_a_name(&message.text) || (is_on_their_own && goes_to_sleep(&text))
+    {
         return true;
     }
     // Over the dishes people talk. Whoever has just said something gets a chance to, until
@@ -370,6 +419,38 @@ fn goes_to_a_name(text: &str) -> bool {
                 })
             })
     })
+}
+
+fn goes_to_sleep(text: &str) -> bool {
+    let text = text.replace('\u{2019}', "'");
+    (holds(&text, &SLEEP) || sleeps_on(&text))
+        && !holds(&text, &RESTLESS)
+        && !holds(&text, &TOGETHER)
+}
+
+/// As in "I sleep until morning" and "I lie down and sleep". "Sleep until morning." is
+/// said to somebody else, and "I let the boy sleep" is about somebody else.
+fn sleeps_on(text: &str) -> bool {
+    const OWN: [&str; 6] = [
+        "i sleep",
+        "i slept",
+        "and sleep",
+        "and slept",
+        "then sleep",
+        "then slept",
+    ];
+    text.split(['.', ';', '!', '*', '\n', '\u{2026}', '\u{2014}'])
+        .map(str::trim)
+        .any(|sentence| {
+            let own = OWN.iter().find_map(|own| {
+                let at = find_word(sentence, own)?;
+                let is_theirs = own.starts_with("i ") || find_word(&sentence[..at], "i").is_some();
+                is_theirs.then(|| &sentence[at + own.len()..])
+            });
+            own.or_else(|| sentence.strip_prefix("sleeps"))
+                .and_then(|after| clauses(after).next())
+                .is_some_and(|after| after.is_empty() || holds(after, &SLEEPS_ON))
+        })
 }
 
 fn is_a_chore(text: &str) -> bool {
@@ -440,6 +521,17 @@ mod tests {
             "We walk to the Lantern Inn.",
             "*heads for the door* I travel to Vell.",
             "I go upstairs and lie down to sleep.",
+            "I sleep.",
+            "I sleep until morning.",
+            "*I sleep till dawn.*",
+            "*sleeps until morning*",
+            "I sleep through the night.",
+            "I sleep for a few hours.",
+            "I slept until noon.",
+            "I sleep in the hay until the sun is up.",
+            "I bar the shutters, lie down and sleep until morning.",
+            "*I go to bed and sleep.*",
+            "I sleep and get up at dawn.",
         ] {
             let scene = after("\"Safe travels.\"", does);
             assert!(it_passes(&scene), "{does}");
@@ -468,6 +560,24 @@ mod tests {
             "I go to Ilse.",
             "I open the door at the top of the stairs.",
             "We go to bed.",
+            "I go to bed with Ilse.",
+            "Ilse and I go to bed.",
+            "I sleep with Ilse.",
+            "I sleep with her until morning.",
+            "I lie down beside her and go to sleep.",
+            "I fall asleep in your arms.",
+            "I sleep badly.",
+            "I sleep badly until morning.",
+            "I go to bed, but I can\u{2019}t sleep.",
+            "I pretend to sleep.",
+            "I try to sleep.",
+            "I sleep while the others talk.",
+            "I sleep through the speech.",
+            "I sleep and dream of the sea.",
+            "I let the boy sleep until noon.",
+            "I nod and let the boy sleep until noon.",
+            "*I nod.* Sleep until morning.",
+            "I sleep in the hay.",
             "I set out the plates.",
             "I set out some bread on the table.",
             "I set off the alarm.",
