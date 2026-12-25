@@ -104,7 +104,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
-| `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet |
+| `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet. `wait` says how long that usually takes |
 | `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
 | `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |

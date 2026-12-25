@@ -44,6 +44,14 @@ export const call =
     response.end("data: [DONE]\n\n");
   };
 
+/** Says it after so many milliseconds. */
+export const later =
+  (ms: number, answer: Answer): Answer =>
+  (response) => {
+    response.flushHeaders();
+    setTimeout(() => response.destroyed || answer(response), ms);
+  };
+
 /** Begins, and then says no more until the page hangs up. */
 export const begin =
   (words: string): Answer =>

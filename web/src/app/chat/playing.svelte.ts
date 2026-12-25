@@ -69,9 +69,14 @@ import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 import { unsentIn } from "./unsent";
+import { type Waits, waitsIn } from "./waits";
 
 /** After this long without a word, the screen says that the AI is still busy. */
 const SLOW_MS = 15_000;
+/** A first word that takes so many times as long as usual is late, */
+const LATE = 2;
+/** but not before this much more. */
+const LEAST_LATE_MS = 5000;
 /** The most that the question about who is next may take. */
 const QUESTION_MS = 5_000;
 /** Enough for a number, also from a model that thinks first. */
@@ -129,9 +134,15 @@ export interface Writing {
   aside: SavedMessage["out_of_character"];
   /** Nothing has come for a while. */
   slow: boolean;
-  /** The reply before it is still on the screen, until that has been read and this one
+  /** What was said last is still on the screen, until that has been read and this one
    * has words. */
   coming: boolean;
+  /** Nothing holds it, because the user has just asked for it. */
+  first: boolean;
+  /** How long this model usually takes to its first word, in milliseconds, once that is known. */
+  usual?: number;
+  /** It has taken much longer than that. */
+  late?: boolean;
 }
 
 /** One reply to write: whose, and after which message. */
@@ -381,8 +392,7 @@ export class Playing {
   /** The same for the Ledger. */
   private sinceNoted = BETWEEN_NOTING;
   private readonly line = new Line();
-  /** How long each model last took to its first word, in milliseconds. */
-  private readonly firstWords = new Map<string, number>();
+  private readonly waits: Waits;
   /** Whose reply is being written. */
   private atWork: Group | undefined;
   /** Made when they are first asked for, also while the screen is worked out. */
@@ -394,6 +404,7 @@ export class Playing {
 
   constructor(private readonly options: PlayingOptions) {
     this.stream = options.stream ?? stream;
+    this.waits = waitsIn(options.data);
     this.reading = new Reading(options.speed ?? (() => Infinity));
     this.story = new Story(options.data, options.id, () => this.letGo());
     const { fallback, background } = options;
@@ -811,7 +822,8 @@ export class Playing {
     const back = chosen !== undefined && speakerId(chosen) === speakerId(who);
     there.chosen = back ? undefined : who;
     const { coming } = this;
-    if (coming && stretch && there === this.here && there.reply && !back) {
+    // What the user asked outside the story is answered in any case.
+    if (coming && coming.from !== "outside" && stretch && there === this.here && there.reply && !back) {
       // They are next already.
       if (speakerId(coming.from) === speakerId(who)) there.chosen = undefined;
       else {
@@ -1191,7 +1203,7 @@ export class Playing {
     const { roleplay } = this.story;
     const { models, fallback } = this.options;
     const model = roleplay && modelFor(roleplay, who, models(), fallback())?.model;
-    return this.restOf(group) - ((model && this.firstWords.get(keyOf(model))) ?? 0);
+    return this.restOf(group) - (model ? this.waits.last(model.ref) : 0);
   }
 
   /**
@@ -1617,16 +1629,18 @@ export class Playing {
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const isHere = group === this.here;
-    // One that the user has just asked for comes at once.
-    const coming = isHere && stretch.ids.length > 0 && !again && !finishes;
-    const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false, coming };
+    const first = stretch.ids.length === 0;
+    // Before the first message of all there is nothing that could stay.
+    const coming = isHere && !again && !finishes && this.last !== undefined;
+    const usual = first ? this.waits.usual(model.ref, thinks) : undefined;
+    const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false, coming, first, usual };
     if (isHere && !coming) this.reading.show(id, begun);
     this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
     const { writing } = this;
     const company = this.company(group);
     const show = () => {
       // It was written for those who were there, so somebody else may be next now.
-      if (writing.coming && this.company(group) !== company) {
+      if (writing.coming && !first && this.company(group) !== company) {
         reply.dropped = true;
         stopping.abort();
       } else this.turn(group, writing);
@@ -1638,6 +1652,7 @@ export class Playing {
       const hint = this.hintFor(task, moment, stretch);
       return { ...ask, moment, ...this.ready(task, moment, model, hint, mayThink) };
     };
+    const late = usual && setTimeout(() => (writing.late = true), Math.max(usual * LATE, usual + LEAST_LATE_MS));
     let isOver = false;
     const turned = this.turned(writing, signal, show, () => isOver);
     try {
@@ -1755,6 +1770,7 @@ export class Playing {
       return signal.aborted ? "stop" : "saved";
     } finally {
       isOver = true;
+      clearTimeout(late);
       if (this.writing?.id === id) this.writing = undefined;
       if (this.unshown?.id === id) this.unshown = undefined;
     }
@@ -1783,7 +1799,7 @@ export class Playing {
   }
 
   /** One request, and what came of it. The words are on screen as they come. */
-  private async attempt({ moment, scene, turn, params, signal, writing, begun, onwords }: Ask): Promise<Got> {
+  private async attempt({ moment, scene, turn, params, thinks, signal, writing, begun, onwords }: Ask): Promise<Got> {
     const { speaker } = turn;
     const prompt = this.prompt(scene, turn);
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
@@ -1800,7 +1816,9 @@ export class Playing {
     let all = "";
     const asked = Date.now();
     const show = (words: string) => {
-      if (!all.trim() && (all + words).trim()) this.firstWords.set(keyOf(writing.model), Date.now() - asked);
+      if (!all.trim() && (all + words).trim()) {
+        this.waits.add(writing.model.ref, thinks, Date.now() - asked);
+      }
       all += words;
       if (!all.trim()) return;
       const text = seam(begun, all);
@@ -1809,10 +1827,12 @@ export class Playing {
       onwords();
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Some services say nothing while the model thinks.
+    const most = Math.max(SLOW_MS, (writing.usual ?? 0) * LATE);
     const listen = () => {
       clearTimeout(timer);
       writing.slow = false;
-      timer = setTimeout(() => (writing.slow = true), SLOW_MS);
+      timer = setTimeout(() => (writing.slow = true), most);
     };
     listen();
     let ended: ReplyEnd = "complete";
@@ -1869,7 +1889,7 @@ export class Playing {
     if (!writing.coming || !writing.text) return;
     // The user has gone on somewhere else.
     if (group !== this.here) return void (writing.coming = false);
-    if (this.reading.rest > 0 || this.isHeld(group)) return;
+    if (!writing.first && (this.reading.rest > 0 || this.isHeld(group))) return;
     writing.coming = false;
     this.reading.show(writing.id);
     this.reading.come(writing.id, writing.text);
@@ -1913,8 +1933,6 @@ export class Playing {
     return tidyReply(text, this.story.nameOf(speaker), others);
   }
 }
-
-const keyOf = ({ ref }: Choice): string => JSON.stringify(ref);
 
 /** The reply that something stands in the way of. */
 const taskOf = ({ modelless, asking, failure }: Group): Task | undefined =>

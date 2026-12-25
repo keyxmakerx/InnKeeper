@@ -17,13 +17,15 @@
     yours?: boolean;
     /** They have begun, and what they say is not there yet. */
     thinking?: boolean;
+    /** How long that takes, in words. */
+    wait?: string;
     /** Given while there is something to wait for. Lets them speak now. */
     ongo?: () => void;
     /** Given when the person asked for them. Lets someone else go first after all. */
     onundo?: () => void;
   };
 
-  let { who, seconds, held = false, paused = false, yours = false, thinking = false, ongo, onundo }: Props = $props();
+  let { who, seconds, held = false, paused = false, yours = false, thinking = false, wait, ongo, onundo }: Props = $props();
 </script>
 
 <!-- Who speaks next, while there is still time to cut in. -->
@@ -37,6 +39,7 @@
   {#if ongo && !held && !paused && !yours}<button type="button" onclick={ongo}>Go on</button>{/if}
   {#if onundo}<button type="button" onclick={onundo}>Undo</button>{/if}
   <!-- Nobody knows how long they think, and a full line would look like "ready". -->
+  {#if thinking && wait && !held && !paused && !yours}<p role="status">{wait}</p>{/if}
   {#if !thinking}{#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}{/if}
 </div>
 
@@ -49,6 +52,10 @@
     color: var(--mut);
     font-size: 15px;
     font-weight: 600;
+  }
+  p {
+    flex: 1 0 100%;
+    font-weight: 400;
   }
   .narrator {
     --voice: var(--gold);
