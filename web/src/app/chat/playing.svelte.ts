@@ -62,6 +62,7 @@ import { StoryMemory } from "../memory/memory.svelte";
 import { sameService } from "../ai/stream";
 import { isHome, type Taste } from "../taste/taste.svelte";
 import { isAtHome, quiet } from "./athome";
+import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
@@ -1710,8 +1711,16 @@ export class Playing {
     if (lookingUp) await lookingUp;
     if (signal.aborted || story.state !== "open") return "stop";
     // Only now: something may have been said elsewhere or hidden during that wait.
-    const { after, isLast, back, then, place, moment } = at();
+    const { after, isLast, back, then, place, moment: before } = at();
     const isOld = again !== undefined && !isLast;
+    // Whoever comes in while it is being written has not heard how it began.
+    const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
+    // It can be put right until the new version is there.
+    const putRight = (moment: Moment, there: Present = present) => {
+      const old = again && story.find(again.id);
+      return old && corrected(moment, old, (who) => there === "unknown" || there.known.includes(who));
+    };
+    const moment = putRight(before)?.moment ?? before;
     // The ids of the groups change when the user plays somebody else meanwhile.
     const placeNow = () => {
       if (isOld) return place;
@@ -1732,8 +1741,6 @@ export class Playing {
     group.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const hint = this.hintFor(task, moment, stretch);
     const { scene, turn, params, thinks } = this.ready(task, moment, model, hint, this.tasteFor(task, moment, model, stretch));
-    // Whoever comes in while it is being written has not heard how it began.
-    const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const isHere = group === this.here;
@@ -1756,7 +1763,8 @@ export class Playing {
     const ask = { moment, scene, turn, params, thinks, signal, writing, begun, onwords: show };
     // What was hidden while the first one was written is not sent again.
     const anew = (mayThink = true) => {
-      const moment = this.moment(after, then, placeNow());
+      const now = this.moment(after, then, placeNow());
+      const moment = putRight(now)?.moment ?? now;
       const [hint, taste] = [this.hintFor(task, moment, stretch), this.tasteFor(task, moment, model, stretch)];
       return { ...ask, moment, ...this.ready(task, moment, model, hint, taste, mayThink) };
     };
@@ -1826,6 +1834,8 @@ export class Playing {
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
+          const heardBy = withArrival(present, moves.enters);
+          const held = aside ? undefined : putRight(before, heardBy);
           const made = story.message(
             {
               id,
@@ -1833,10 +1843,13 @@ export class Playing {
               name: typeof speaker === "object" ? story.nameOf(speaker) : "",
               text,
               out_of_character: aside,
-              stamp: stamp ? { stamp, by_hand: false } : aside ? null : this.places.stampFor(placeNow()),
+              stamp:
+                held?.stamp ??
+                (stamp ? { stamp, by_hand: false } : aside ? null : this.places.stampFor(placeNow())),
+              ...(held ? { ledger: held.ledger } : {}),
               model: model.ref,
               ended,
-              present: withArrival(present, moves.enters),
+              present: heardBy,
               begins_stretch:
                 again?.begins_stretch ?? (talk !== null && stretch.ids.length === 0),
             },
