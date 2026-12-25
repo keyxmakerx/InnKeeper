@@ -27,7 +27,7 @@ use crate::lore::{
     lore_cost,
 };
 use crate::memory::recall::{NEWEST, asks_something};
-use crate::mood::told;
+use crate::mood::{is_courting, told};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -205,7 +205,7 @@ const MOST_CHANGED: usize = 3;
 /// Whose mood is told while one voice plays them all.
 const MOST_MOODS: usize = 3;
 /// Kept free for each, so that the cut stays while a mood comes and goes.
-const MOOD_ROOM: usize = 25;
+const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
@@ -1365,6 +1365,9 @@ impl Build<'_> {
         }
         let told = |member: &Member| {
             let mood = moods.iter().find(|mood| mood.who == member.id)?;
+            if self.scene.minors && is_courting(mood) {
+                return None;
+            }
             told(&plain_name(member.name()), mood)
         };
         if let Some(speaker) = self.speaker {
@@ -2619,6 +2622,7 @@ mod tests {
             who: id(who),
             now: now.to_owned(),
             by_hand: false,
+            secret: false,
         }
     }
 
@@ -2649,6 +2653,16 @@ mod tests {
         // Words of the user's own stand alone.
         scene.closing = Some("Write in verse.".into());
         assert_eq!(feeling(&scene, 1), [""; 0]);
+    }
+
+    #[test]
+    fn nobody_is_told_to_court_where_somebody_is_under_18() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.moods = Some(vec![feels(1, "flirtatious"), feels(2, "sad")]);
+        assert_eq!(feeling(&scene, 1).len(), 1);
+        scene.minors = true;
+        assert_eq!(feeling(&scene, 1), [""; 0]);
+        assert_eq!(feeling(&scene, 2).len(), 1);
     }
 
     #[test]

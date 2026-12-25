@@ -144,6 +144,7 @@ impl Ledger {
                 who: *who,
                 now: line.now,
                 by_hand: line.by_hand,
+                secret: line.secret,
             })
         };
         people.iter().filter_map(mood).collect()

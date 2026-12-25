@@ -7,4 +7,8 @@ export type Mood = { who: string, now: string,
 /**
  * The user wrote it, so it is told even if no template fits.
  */
-by_hand: boolean, };
+by_hand: boolean, 
+/**
+ * Nobody else in the story knows it.
+ */
+secret: boolean, };

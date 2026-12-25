@@ -16,6 +16,8 @@ pub struct Mood {
     pub now: String,
     /// The user wrote it, so it is told even if no template fits.
     pub by_hand: bool,
+    /// Nobody else in the story knows it.
+    pub secret: bool,
 }
 
 private_debug!(Mood);
@@ -160,7 +162,7 @@ pub const MOODS: &[MoodTemplate] = &[
     mood(
         "guilty",
         &["remorseful", "regretful", "sorry"],
-        "looks away, too helpful, close to owning up",
+        "looks away, and is far too helpful",
     ),
     mood(
         "embarrassed",
@@ -260,7 +262,7 @@ pub const MOODS: &[MoodTemplate] = &[
     mood(
         "drunk",
         &["tipsy", "intoxicated"],
-        "louder, more honest, and loses the end of a thought",
+        "louder, and loses the end of a thought",
     ),
     mood(
         "ill",
@@ -301,6 +303,13 @@ pub fn template_for(now: &str) -> Option<&'static MoodTemplate> {
         })
 }
 
+/// Not told in a story with somebody under 18: they say how to court somebody.
+const COURTING: [&str; 2] = ["smitten", "flirty"];
+
+pub(crate) fn is_courting(mood: &Mood) -> bool {
+    template_for(&mood.now).is_some_and(|one| COURTING.contains(&one.name))
+}
+
 /// The note for whoever writes `name`. None if it would say no more than the Ledger.
 pub(crate) fn told(name: &str, mood: &Mood) -> Option<String> {
     let template = template_for(&mood.now);
@@ -323,9 +332,15 @@ pub(crate) fn told(name: &str, mood: &Mood) -> Option<String> {
     if words.is_empty() {
         return None;
     }
+    // It stands last, and without this it would weigh more than the Ledger's own note.
+    let secret = if mood.secret {
+        ", which nobody else knows"
+    } else {
+        ""
+    };
     Some(match template {
-        Some(template) => format!("[{name} feels {words}: {}.]", template.shows),
-        None => format!("[{name} feels {words}.]"),
+        Some(template) => format!("[{name} feels {words}{secret}: {}.]", template.shows),
+        None => format!("[{name} feels {words}{secret}.]"),
     })
 }
 
@@ -342,6 +357,7 @@ mod tests {
                 who,
                 now: now.into(),
                 by_hand,
+                secret: false,
             },
         )
     }
@@ -359,6 +375,22 @@ mod tests {
                 estimate_tokens(&said)
             );
         }
+    }
+
+    #[test]
+    fn a_secret_one_says_that_it_is() {
+        let mood = |now: &str| Mood {
+            who: Uuid::nil(),
+            now: now.into(),
+            by_hand: true,
+            secret: true,
+        };
+        assert_eq!(
+            told("Wren", &mood("guilty about the key")).unwrap(),
+            "[Wren feels guilty about the key, which nobody else knows: looks away, and is far too helpful.]"
+        );
+        let own = told("Wren", &mood("like a cat")).unwrap();
+        assert_eq!(own, "[Wren feels like a cat, which nobody else knows.]");
     }
 
     #[test]

@@ -730,7 +730,7 @@ test("what went into the original stays hidden on every other branch", async () 
   const id = await begin(data);
   const start = await openPage(data, id);
   const marta = start.cast[0]!.piece;
-  const everyone = marta.sections.map((one) => ({ ...one, reader: "everyone" as const }));
+  const everyone = marta.sections.map((one) => ({ ...one, reader: "everyone" as const, traits: [{ name: "Blunt", text: "Talks to sparrows." }] }));
   start.close();
   await data.save({ id: marta.id, collection: "character", content: { ...marta, sections: everyone } });
   const first = said(null);
@@ -763,6 +763,10 @@ test("what went into the original stays hidden on every other branch", async () 
   expect(page.isOwn(marta.id)).toBe(false);
   expect(readers(page)).toEqual(["nobody", "nobody"]);
   expect(page.unsure).toBe(false);
+  // What only says who may read has no words.
+  const word = (await versions(data, id)).filter((one) => one.state === "open" && (one.content as OwnPiece).from === one.id);
+  expect(word).toHaveLength(1);
+  expect(JSON.stringify(word)).not.toMatch(/Blunt|sparrows/);
   page.close();
   await goTo(one.id);
   page = await openPage(data, id);

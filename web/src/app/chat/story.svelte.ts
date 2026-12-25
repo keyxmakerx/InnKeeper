@@ -859,7 +859,7 @@ export class Story {
           originals.find(({ id }) => id === piece) ?? others.flatMap(({ now }) => ("piece" in now ? [now.piece] : []))[0];
         // Nothing of it is left that somebody could read.
         if (!base) return [];
-        const sections = now.piece.sections.map((section) => ({ ...section, title: "", text: "" }));
+        const sections = now.piece.sections.map((section) => ({ ...section, title: "", text: "", traits: undefined }));
         // No version holds what a persona wishes for.
         const rest = { ...base, picture: null, limits: [], wishes: [], spoiler: now.piece.spoiler, sections };
         const content = saveOwn({ ...one, id: crypto.randomUUID(), own_picture: false, original: null, now: { piece: rest } });

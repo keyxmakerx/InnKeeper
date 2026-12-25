@@ -524,6 +524,16 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
 }
 
 #[test]
+fn a_mood_that_nobody_knows_is_marked() {
+    let mut ledger = Ledger::default();
+    let hidden = json!({"message": 1, "who": "Mara Venn", "line": "Feeling", "now": "guilty about the key", "secret": true});
+    round(&mut ledger, &ALL, 1, vec![hidden]);
+    let moods = ledger.moods(&ALL, &[]);
+    let told: Vec<_> = moods.iter().map(|one| (one.who, one.secret)).collect();
+    assert_eq!(told, [(MARA, true)]);
+}
+
+#[test]
 fn a_mood_is_told_to_its_own_voice_and_wears_off() {
     let mut ledger = Ledger::default();
     let here = [MARA, TEO];
