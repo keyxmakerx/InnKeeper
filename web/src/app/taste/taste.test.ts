@@ -111,6 +111,31 @@ test("a record that somebody else made cannot bring anything odd in", async () =
   expect(taste.waiting).toBeNull();
 });
 
+test("the lines stay in sight until they are deleted, and if that fails", async () => {
+  const { taste, store, stored } = await mine();
+  taste.add({ kind: "enjoyed", code: "jokes" });
+  await vi.waitFor(() => expect(stored()).toHaveLength(1));
+  await saved(taste);
+  const { remove } = store;
+  store.remove = async () => {
+    throw new Error("the disk is full");
+  };
+  await taste.clear();
+  expect([taste.lines.length, taste.unsaved]).toEqual([1, true]);
+
+  let go: (() => void) | undefined;
+  store.remove = async (id) => {
+    await new Promise<void>((done) => (go = done));
+    await remove(id);
+  };
+  const cleared = taste.clear();
+  await vi.waitFor(() => expect(go).toBeDefined());
+  expect(taste.lines).toHaveLength(1);
+  go!();
+  await cleared;
+  expect([taste.lines.length, taste.unsaved, stored().length]).toEqual([0, false, 0]);
+});
+
 // While playing
 
 /** The narrator beside the cast answers everything that Sam says, for all have gone out. */

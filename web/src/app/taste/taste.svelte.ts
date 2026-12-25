@@ -68,6 +68,7 @@ export class Taste {
   ready = $state(false);
   unsaved = $state(false);
   private saved: Saved = $state.raw(NOTHING);
+  private clearing = false;
   private id: string | undefined;
   private changes = 0;
   /** One after the other, or an earlier state could replace a later one. */
@@ -169,26 +170,33 @@ export class Taste {
     this.change({ waiting: null, lines: [...lines, line] });
   }
 
-  /** Everything, with what the user said no to. */
+  /** Everything, with what the user said no to. It stays in sight until it is deleted. */
   async clear(): Promise<void> {
-    if (!this.ready) return;
+    if (!this.ready || this.clearing) return;
+    this.clearing = true;
     this.changes += 1;
-    this.saved = NOTHING;
     this.queue = this.queue
       .then(async () => {
         const { id } = this;
         this.id = undefined;
-        if (id) await this.records.remove(id);
+        try {
+          if (id) await this.records.remove(id);
+        } catch (error) {
+          this.id = id;
+          throw error;
+        }
+        this.saved = NOTHING;
         this.unsaved = false;
       })
       .catch(() => {
         this.unsaved = true;
       });
     await this.queue;
+    this.clearing = false;
   }
 
   private change(part: Partial<Saved>): void {
-    if (!this.ready) return;
+    if (!this.ready || this.clearing) return;
     this.changes += 1;
     this.unsaved = false;
     this.saved = { ...this.saved, ...part };
