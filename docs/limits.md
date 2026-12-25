@@ -31,7 +31,7 @@ person who runs the server can and cannot see is in the
   the original in your collection, it is not.
 - **Small models often miss that somebody comes or goes.** In our made-up trials one saw
   three of nine, and moved nobody for nothing. You can always bring in or send away
-  somebody by hand.
+  somebody by hand. Whoever comes or leaves with a reply has heard all of it.
 - **Going back to a reply with which somebody left** puts them into the scene again if the
   page was reloaded since.
 - **Reading aloud has no feelings to act with** in the voices that come with InnKeeper,

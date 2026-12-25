@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::lore::{LoreSource, mentions};
+use crate::prompt::outside_quotes;
 use crate::random::Random;
 use crate::text::find_word;
 use crate::work::Work;
@@ -301,7 +302,21 @@ fn decide(
         let too_soon = stretch.talk.is_some()
             && stretch.replies < REST_COUNTS_FROM
             && scene.others_to_talk_to();
-        match said.and_then(|name| choice.understand(name)) {
+        let said_so = said.and_then(|name| choice.understand(name));
+        let asked = choice.asked().filter(|_| stretch.talk.is_none());
+        match said_so {
+            // Whoever is asked something answers, whatever the line says.
+            _ if let Some(Asked::Member(speaker)) = asked => called = Some(speaker),
+            Some(Said::Next(_)) | None if let Some(Asked::User(whom)) = asked => {
+                return NextTurn::Stop(whom);
+            }
+            None | Some(Said::Next(_))
+                if asked == Some(Asked::Openly)
+                    && !choice.others_are_named()
+                    && !matches!(said_so, Some(Said::Next(next)) if choice.turned_to(next)) =>
+            {
+                return NextTurn::Stop(StopReason::User);
+            }
             Some(Said::Over(_, _)) if too_soon || only_told => {}
             Some(Said::Over(over, sure)) if sure || choice.is_borne_out(over) => {
                 return NextTurn::Stop(match over {
@@ -344,6 +359,16 @@ enum Said {
     /// And whether two signs say so already.
     Over(Over, bool),
     Next(Speaker),
+}
+
+/// Whom the last thing said in the newest reply asks something.
+#[derive(Clone, Copy, PartialEq)]
+enum Asked {
+    Member(Speaker),
+    /// The user, or somebody of theirs who stands by.
+    User(StopReason),
+    /// Nobody by name, in a reply to the user's message.
+    Openly,
 }
 
 struct Choice<'a> {
@@ -487,10 +512,46 @@ impl<'a> Choice<'a> {
         let needed = (alone && goes_on)
             || (when_needed
                 && (self.scene.is_new_scene()
+                    || self.the_user_only_does()
                     || self.scene.somebody_came()
                     || self.scene.event_waits));
         let again = self.last_speaker == Some(Speaker::Narrator) && !self.ready.is_empty();
         (needed && !again).then_some(Speaker::Narrator)
+    }
+
+    /// Whether the user has done something and spoken to nobody, as in "I go to the
+    /// window". Then it is for the narrator to say what they find. It is a guess, so
+    /// not again within a few messages, not while they are busy with somebody, and not
+    /// after a question: whoever is asked and nods has answered. Many write what they
+    /// say without quotation marks, and that is no doing.
+    fn the_user_only_does(&self) -> bool {
+        const FREE: usize = 5;
+        let mut story = self.scene.story().rev().map(|(_, line)| line);
+        let Some(message) = story.next().filter(|line| line.from == Speaker::User) else {
+            return false;
+        };
+        if self.stretch.replies > 0 || story.take(FREE).any(|line| line.from == Speaker::Narrator) {
+            return false;
+        }
+        let text = message.text.trim().to_lowercase();
+        let text = text.as_str();
+        let speaks = text.contains(['"', '“', '”', '„', '«', '»', '「', '?', '？']);
+        let before = || self.scene.story().rev().skip(1).map(|(_, line)| line);
+        if before()
+            .next()
+            .is_some_and(|line| last_question(&line.text).is_some())
+        {
+            return false;
+        }
+        let in_quotes =
+            before().any(|line| line.from == Speaker::User && line.text.contains(QUOTES));
+        let does = text.starts_with('*') || (in_quotes && find_word(text, "i").is_some());
+        const SOMEBODY: [&str; 9] = [
+            "you", "your", "he", "him", "his", "she", "her", "they", "them",
+        ];
+        let with_somebody = SOMEBODY.iter().any(|word| find_word(text, word).is_some())
+            || !named_in(text, &self.scene.cast).is_empty();
+        does && !speaks && !with_somebody
     }
 
     /// Whether what the last reply says about going on counts now. In a strict
@@ -605,6 +666,7 @@ impl<'a> Choice<'a> {
             TurnOrder::Natural => self
                 .called_for(&may_speak)
                 .or_else(|| self.meant(&may_speak))
+                .or_else(|| self.spoke_to_the_user(&may_speak))
                 .or_else(|| self.of_the_talk(&may_speak, &mut random)),
             TurnOrder::List | TurnOrder::Pooled if over => None,
             TurnOrder::List => {
@@ -678,6 +740,80 @@ impl<'a> Choice<'a> {
             && names_another();
         let mut random = Random::new(self.scene.turn_seed);
         (!is_asked).then(|| from(quiet[random.below(quiet.len())]))
+    }
+
+    /// Who said the last thing in the narrator's words that the user answers, as in
+    /// every opening: whoever is named beside the last quotation.
+    fn spoke_to_the_user(&self, members: &[&'a Member]) -> Option<&'a Member> {
+        if self.stretch.replies > 0 {
+            return None;
+        }
+        let mut story = self.scene.story().rev().map(|(_, line)| line);
+        story.next().filter(|line| line.from == Speaker::User)?;
+        let told = story.next().filter(|line| line.from == Speaker::Narrator)?;
+        let text = &told.text;
+        let end = text.rfind(QUOTES)?;
+        let quote = text[..end].rfind(QUOTES)?;
+        let after = text[end..].lines().next().unwrap_or_default();
+        let named = |text: &str| -> Vec<Uuid> {
+            let mut named = named_in(text, &self.scene.cast);
+            named.retain(|id| self.ready.iter().any(|member| member.id == *id));
+            named
+        };
+        // "Sit," says Marta. Or else: Marta looks up. "Sit."
+        let speaker = named(after).first().copied().or_else(|| {
+            let before = text[..quote].lines().rev();
+            let mut outside = before.map(|line| named(&outside_quotes(line)));
+            outside.find_map(|named| named.last().copied())
+        })?;
+        members.iter().copied().find(|member| member.id == speaker)
+    }
+
+    /// Whether the newest reply names them: Ilse looks at Teodor. "What do we do?"
+    fn turned_to(&self, next: Speaker) -> bool {
+        let reply = self.scene.story().next_back();
+        let named = reply.map_or_else(Vec::new, |(_, line)| named_in(&line.text, &self.scene.cast));
+        named.into_iter().any(|id| Speaker::Character(id) == next)
+    }
+
+    /// Whether the user's message named somebody who has not answered yet.
+    fn others_are_named(&self) -> bool {
+        let mut story = self.scene.story().rev();
+        let message = story.nth(self.stretch.replies as usize);
+        let named =
+            message.map_or_else(Vec::new, |(_, line)| named_in(&line.text, &self.scene.cast));
+        self.ready
+            .iter()
+            .any(|member| named.contains(&member.id) && !self.spoken.contains(&from(member)))
+    }
+
+    /// Whether the newest reply ends in a question, and for whom it is. What somebody
+    /// does while they wait may still follow.
+    fn asked(&self) -> Option<Asked> {
+        if self.strict || self.scene.one_voice() {
+            return None;
+        }
+        let mut story = self.scene.story().rev().map(|(_, line)| line);
+        let reply = story.next()?;
+        if !matches!(reply.from, Speaker::Character(_)) {
+            return None;
+        }
+        let question = last_question(&reply.text)?.to_lowercase();
+        let is_called = |member: &&Member| {
+            let name = member.name().trim().to_lowercase();
+            let mut names = std::iter::once(name.as_str()).chain(name_words(&name));
+            names.any(|name| calls(&question, name))
+        };
+        let others = self.others();
+        let mut called = others.iter().copied().filter(|one| !reply.is_by(one.id));
+        if let Some(member) = called.find(is_called) {
+            return Some(Asked::Member(from(member)));
+        }
+        if let Some(whom) = asks_the_user(self.scene) {
+            return Some(Asked::User(whom));
+        }
+        let answers_the_user = story.next().is_some_and(|line| line.from == Speaker::User);
+        answers_the_user.then_some(Asked::Openly)
     }
 
     /// The first one named who has not spoken since. Looks at the replies of
@@ -962,6 +1098,33 @@ impl Roleplay {
         });
         quiet
     }
+}
+
+const QUOTES: [char; 6] = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{ab}', '\u{bb}'];
+
+/// The question that is the last thing somebody says.
+fn last_question(text: &str) -> Option<&str> {
+    let at = text.rfind(['?', '\u{ff1f}', '\u{61f}'])?;
+    let (before, rest) = text.split_at(at);
+    let rest = rest.trim_start_matches(['?', '\u{ff1f}', '\u{61f}', '!', '.', '*', '_', ')']);
+    let told = rest.trim_start_matches(QUOTES);
+    // Only after a quote that ends here can it be told and not said.
+    if told.contains(QUOTES) || (told.len() == rest.len() && !told.trim().is_empty()) {
+        return None;
+    }
+    let begins = |c: char| QUOTES.contains(&c) || matches!(c, '.' | '!' | '?' | '\n');
+    Some(before.rsplit(begins).next().unwrap_or(before))
+}
+
+/// Whether somebody is spoken to by this name: "Teodor, is it?", "Is it, Teodor?"
+fn calls(question: &str, name: &str) -> bool {
+    let Some(at) = find_word(question, name) else {
+        return false;
+    };
+    let before = question[..at].trim_end();
+    let after = question[at + name.len()..].trim_start();
+    (before.is_empty() && (after.is_empty() || after.starts_with(',')))
+        || (before.ends_with(',') && (after.is_empty() || after.starts_with(',')))
 }
 
 /// Whom of the user's own the last question of the last paragraph is for: they
@@ -2085,6 +2248,125 @@ mod tests {
     }
 
     #[test]
+    fn the_narrator_says_what_somebody_finds_who_only_does_something() {
+        let mut scene = beside(&["Ilse", "Teodor"], NarratorTurn::WhenNeeded);
+        let natural = turns(TurnOrder::Natural, 3);
+        let first = |scene: &Roleplay| run(scene, natural, None).0[0];
+        let talk = |before: &str, last: &str, text: &str| {
+            vec![
+                line(Speaker::User, before),
+                line(Speaker::Character(id(1)), last),
+                line(Speaker::User, text),
+            ]
+        };
+        for (before, last, text, narrator) in [
+            // Without quotation marks nobody can tell it from talk, except in asterisks.
+            ("Hello.", "A long day.", "I know. I'm tired too.", false),
+            ("Hello.", "Evening.", "*opens the old chest*", true),
+            // Whoever is asked and nods has answered.
+            ("\"Hello.\"", "\"Hungry?\" She waits.", "I nod.", false),
+            ("\"Hello.\"", "What happened?", "*shrugs*", false),
+        ] {
+            scene.branch = talk(before, last, text);
+            assert_eq!(first(&scene) == 0, narrator, "{text}");
+        }
+        scene.branch = talk("\"Hello.\"", "Evening.", "");
+        for (text, narrator) in [
+            ("I go to the window and watch the snow.", true),
+            ("*opens the old chest*", true),
+            ("I kiss her.", false),
+            ("I sit down beside Teodor.", false),
+            ("I shrug. \"No idea.\"", false),
+            ("Shall I open it?", false),
+            ("No idea.", false),
+        ] {
+            scene.branch[2].text = text.into();
+            assert_eq!(first(&scene) == 0, narrator, "{text}");
+        }
+        // Then somebody else answers too, and the narrator is not first again at once.
+        scene.branch[2].text = "I go to the window.".into();
+        assert!(run(&scene, natural, None).0.contains(&1));
+        scene
+            .branch
+            .insert(1, line(Speaker::Narrator, "Snow falls."));
+        assert_ne!(first(&scene), 0);
+    }
+
+    #[test]
+    fn whoever_spoke_last_in_an_opening_answers() {
+        let mut scene = beside(&["Ilse Marr", "Teodor", "Osric"], NarratorTurn::WhenNeeded);
+        for opening in [
+            "Teodor waves. Osric sleeps.\n\n\"You are late. Hungry?\" says Ilse, and nods at Teodor.",
+            "\"Hm,\" says Osric.\n\nIlse turns round. \"Hungry?\"",
+            "Ilse turns round.\n\n\"Teodor said you would come. Hungry?\"",
+        ] {
+            scene.branch = vec![
+                line(Speaker::Narrator, opening),
+                line(Speaker::User, "A bit, yes."),
+            ];
+            for seed in 0..20 {
+                scene.turn_seed = seed;
+                let first = run(&scene, turns(TurnOrder::Natural, 3), None).0[0];
+                assert_eq!(first, 1, "{opening}");
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_is_asked_something_answers() {
+        let mut scene = beside(&["Ilse", "Teodor"], NarratorTurn::WhenNeeded);
+        let user = NextTurn::Stop(StopReason::User);
+        scene.branch = vec![
+            line(Speaker::Character(id(2)), "Evening."),
+            line(Speaker::User, "I lost the key."),
+        ];
+        // The user, whether the reply says so in its last line or not.
+        for reply in [
+            "Which one?",
+            "\"Which one?\"",
+            "\"Which one?\" She holds out her hand.",
+            "\"Teodor has one. Where did you look?\"",
+            "\"Did Teodor see it?\"",
+        ] {
+            for said in [None, Some("user"), Some("narrator")] {
+                assert_eq!(after(&scene, reply, said), user, "{reply} {said:?}");
+            }
+        }
+        // Somebody else, whatever it says.
+        for reply in [
+            "Teodor, did you see it?",
+            "\"Hm. Did you see it, Teodor?\" She waits.",
+        ] {
+            for said in [None, Some("user"), Some("narrator"), Some("Teodor")] {
+                let NextTurn::Speak { speaker, .. } = after(&scene, reply, said) else {
+                    panic!("{reply} {said:?}");
+                };
+                assert_eq!(speaker, Speaker::Character(id(2)), "{reply} {said:?}");
+            }
+        }
+        // Small models name just anybody. It counts if the reply is turned to them too.
+        assert_eq!(after(&scene, "Who from?", Some("Teodor")), user);
+        let turned = after(
+            &scene,
+            "Ilse looks at Teodor. \"What do we do?\"",
+            Some("Teodor"),
+        );
+        assert!(
+            matches!(turned, NextTurn::Speak { speaker, .. } if speaker == from(&scene.cast[1]))
+        );
+        // The user by name, even if the line says somebody else.
+        assert_eq!(
+            after(&scene, "Are you all right, Sam?", Some("Teodor")),
+            user
+        );
+        assert_eq!(last_question("\"Why? No matter.\""), None);
+        assert_eq!(last_question("Why? No matter."), None);
+        // Both were spoken to, so the other one still answers.
+        scene.branch[1].text = "Ilse, Teodor, I lost the key.".into();
+        assert_ne!(after(&scene, "Which one?", None), user);
+    }
+
+    #[test]
     fn whoever_is_only_there_does_not_speak_up() {
         let mut scene = scene(&["Ilse", "Teodor", "Wren"]);
         let natural = turns(TurnOrder::Natural, 3);
@@ -2246,14 +2528,15 @@ mod tests {
             "\"Coming, Sam?\"\n\nShe leaves.",
             "\"Coming, Teodor?\"",
             "Sam nods.",
+            // The user has said nothing yet that this could answer.
             "The same?",
-            "\"Teodor, did Sam pay for the room?\"",
             "\"Why not?\" Sam nods.",
+            "\"Teodor, did Sam pay for the room?\"",
         ] {
             assert_eq!(after(&scene, reply, None), speaks(2), "{reply}");
         }
-        // The model knows better.
-        assert_eq!(after(&scene, "\"Sam?\"", Some("Teodor")), speaks(2));
+        // Small models often name just anybody.
+        assert_eq!(after(&scene, "\"Sam?\"", Some("Teodor")), stop);
         // "Let them talk" asks the model instead of guessing.
         scene.branch = [1, 2, 1]
             .map(|n| line(Speaker::Character(id(n)), "\"Coming, Sam?\""))

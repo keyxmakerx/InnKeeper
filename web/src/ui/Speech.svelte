@@ -11,7 +11,7 @@
   };
 
   let { text, oncopy, arriving = false }: Props = $props();
-  const paragraphs = $derived(readSpeech(text));
+  const paragraphs = $derived(readSpeech(text, arriving));
 </script>
 
 {#snippet ink(text: string)}{#if arriving}{#each text.split(/(?<=\s)/) as word, index (index)}<span class="ink">{word}</span>{/each}{:else}{text}{/if}{/snippet}
@@ -50,7 +50,8 @@
     animation: fade 0.45s ease-out;
   }
   .speech {
-    color: var(--voice, var(--acc));
+    /* Whoever has no colour of their own is still told apart from what is not said. */
+    color: var(--said, var(--voice, var(--acc)));
     font-weight: 560;
   }
   strong {

@@ -210,7 +210,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         }),
       },
       words: { type: "array", items: TEXT, description: "For lore: words in the chat that bring it up." },
-      examples: { type: "string", description: "For a character: a few lines that show how they talk." },
+      examples: { type: "string", description: "For a character: three to five short lines that they say out loud, their name in front of each." },
       opening: { ...titled(), description: "For a character or scene: a first message that begins the story." },
       cast: { type: "array", items: TEXT, description: "For a scene: refs of the characters in it, and names of new ones, whom you draft as well." },
       book: { type: "string", description: "For new lore: the ref of the lorebook it goes into." },
@@ -1183,7 +1183,7 @@ export class Desk {
     if ("tags" in content && content.tags.length) parts.unshift(`Tags: ${content.tags.join(", ")}`);
     if ("voice" in content && "kind" in content) {
       if (content.age !== null) parts.unshift(`Age: ${content.age}`);
-      if (content.voice?.examples) parts.push(`## Example lines\n${content.voice.examples}`);
+      if (content.voice) parts.push(`## Example lines\n${content.voice.examples || "None yet."}`);
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
       }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::prompt::JUST_NAMED;
 use crate::stamp::{LastLine, StampReader};
 use crate::story::Audience;
-use crate::turns::named_in;
+use crate::turns::{name_words, named_in};
 use crate::{Member, Roleplay, Speaker, private_debug};
 
 const MARKS: [(Line, &str); 2] = [(Line::Next, "[next:"), (Line::Here, "[here:")];
@@ -75,7 +75,7 @@ impl ReplyReader {
             stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             keeps_stamp: asked,
             who: Who::new(scene, speaker),
-            next: LineReader::default(),
+            next: LineReader::new(scene),
             last: LastLine::default(),
         }
     }
@@ -197,10 +197,13 @@ impl Told {
     }
 }
 
-#[derive(Default)]
 struct LineReader {
     held: String,
     told: Told,
+    /// Whether what is held begins a line of the reply.
+    fresh: bool,
+    /// Whom a line without its brackets can name, in small letters.
+    names: Vec<String>,
 }
 
 enum Found {
@@ -225,11 +228,117 @@ enum Found {
 }
 
 impl LineReader {
+    fn new(scene: &Roleplay) -> Self {
+        let cast = scene
+            .cast
+            .iter()
+            .flat_map(|member| [member.name(), &member.card.name]);
+        let whole = cast.chain([scene.persona.name.as_str()]);
+        let mut names: Vec<String> = whole.map(|name| name.trim().to_lowercase()).collect();
+        let words: Vec<String> = names
+            .iter()
+            .flat_map(|name| name_words(name))
+            .map(str::to_owned)
+            .collect();
+        names.extend(words);
+        names.extend(["user", "nobody", "narrator"].map(str::to_owned));
+        names.retain(|name| !name.is_empty());
+        Self {
+            held: String::new(),
+            told: Told::default(),
+            fresh: true,
+            names,
+        }
+    }
+
+    /// The first line, with its brackets or without.
+    fn look(&self) -> Found {
+        let starts = |found: &Found| match found {
+            Found::No => usize::MAX,
+            Found::Unsure(starts) | Found::Last { starts, .. } | Found::Passed { starts, .. } => {
+                *starts
+            }
+        };
+        let (marked, bare) = (look(&self.held), self.look_bare());
+        if starts(&bare) < starts(&marked) {
+            bare
+        } else {
+            marked
+        }
+    }
+
+    /// Some models leave the brackets out: "Next: Sam". It counts only if it stands
+    /// alone on its line and names nobody but people we know, so no story is lost.
+    fn look_bare(&self) -> Found {
+        let mut at = 0;
+        for text in self.held.split_inclusive('\n') {
+            let starts = at;
+            at += text.len();
+            if starts == 0 && !self.fresh {
+                continue;
+            }
+            let is_whole = text.ends_with('\n');
+            let opening = |c: char| c.is_whitespace() || is_dressing(c) || c == '(';
+            let body = text.trim_start_matches(opening);
+            let small = body.to_ascii_lowercase();
+            if !is_whole && small.is_empty() && text.contains('(') {
+                return Found::Unsure(starts);
+            }
+            if !is_whole && !small.is_empty() && small.len() < 5 {
+                if "next:".starts_with(&small) || "here:".starts_with(&small) {
+                    return Found::Unsure(starts);
+                }
+                continue;
+            }
+            let line = match small.get(..5) {
+                Some("next:") => Line::Next,
+                Some("here:") => Line::Here,
+                _ => continue,
+            };
+            let closing =
+                |c: char| c.is_whitespace() || is_dressing(c) || matches!(c, ')' | ']' | '.');
+            let name = body[5..].trim_matches(closing);
+            let known = |name: &str| {
+                self.names
+                    .iter()
+                    .any(|one| *one == name.trim().to_lowercase())
+            };
+            let begins = |name: &str| {
+                let name = name.trim_start().to_lowercase();
+                self.names.iter().any(|one| one.starts_with(&name))
+            };
+            let mut all: Vec<&str> = match line {
+                Line::Next => vec![name],
+                Line::Here => name.split(',').collect(),
+            };
+            let last = all.pop().unwrap_or_default();
+            if !all.iter().all(|name| known(name)) {
+                continue;
+            }
+            if known(last) {
+                let name = name.to_owned();
+                if self.held[at..].trim().is_empty() {
+                    return Found::Last { starts, line, name };
+                }
+                return Found::Passed {
+                    starts,
+                    ends: at,
+                    line,
+                    name,
+                };
+            }
+            if !is_whole && begins(last) {
+                return Found::Unsure(starts);
+            }
+        }
+        Found::No
+    }
+
     fn push(&mut self, piece: &str) -> String {
         self.held.push_str(piece);
         let mut story = String::new();
         loop {
-            let keep_from = match look(&self.held) {
+            let keep_from = match self.look() {
                 Found::Passed {
                     starts,
                     ends,
@@ -239,6 +348,7 @@ impl LineReader {
                     self.tell(starts, &mut story);
                     self.held.drain(..ends - starts);
                     self.told.add(line, name);
+                    self.fresh = true;
                     continue;
                 }
                 Found::No => self.held.len(),
@@ -254,11 +364,14 @@ impl LineReader {
         if self.held[..until].contains(char::is_alphanumeric) {
             self.told.next = None;
         }
+        if until > 0 {
+            self.fresh = self.held[..until].ends_with('\n');
+        }
         story.extend(self.held.drain(..until));
     }
 
     fn finish(mut self) -> (String, Told) {
-        let (starts, line) = match look(&self.held) {
+        let (starts, line) = match self.look() {
             Found::Unsure(starts) => (starts, None),
             Found::Last { starts, line, name } => (starts, Some((line, name))),
             _ => (self.held.len(), None),
@@ -440,6 +553,55 @@ mod tests {
     }
 
     #[test]
+    fn a_line_without_brackets_counts_only_with_names_that_we_know() {
+        let scene = at_the_inn();
+        let speaker = Speaker::Character(scene.cast[0].id);
+        let user = scene.persona.name.clone();
+        let read = |reply: &str| {
+            let mut whole = ReplyReader::new(&scene, speaker);
+            let mut story = whole.push(reply);
+            let end = whole.finish();
+            story.push_str(&end.rest);
+            let mut split = ReplyReader::new(&scene, speaker);
+            let mut slowly: String = letters(reply).iter().map(|one| split.push(one)).collect();
+            let slow = split.finish();
+            slowly.push_str(&slow.rest);
+            assert_eq!(
+                (slowly, slow.next),
+                (story.clone(), end.next.clone()),
+                "{reply}"
+            );
+            (story.trim_end().to_owned(), end.next)
+        };
+        let everybody: Vec<&str> = scene.cast.iter().map(Member::name).collect();
+        let here = format!("Here: {user}, {}", everybody.join(", "));
+        for next in [
+            format!("Next: {user}"),
+            format!("(Next: {user})"),
+            format!("**next: {user}**\n"),
+            format!("[{here}]\nNext: {user}"),
+            format!("[{here}] Next: {user}"),
+            format!("{here}\nNext: {user}"),
+        ] {
+            let (story, said) = read(&format!("She nods.\n\n{next}"));
+            assert_eq!(
+                (story.as_str(), said),
+                ("She nods.", Some(user.clone())),
+                "{next}"
+            );
+        }
+        for story in [
+            format!("Next: {user} runs."),
+            "Here: a coin. Next: the bill.".to_owned(),
+            "She nods.\nNext: the harbour".to_owned(),
+            "He nods.\nHere\nNe".to_owned() + "w snow.",
+            format!("What is next: {user}"),
+        ] {
+            assert_eq!(read(&story), (story.clone(), None));
+        }
+    }
+
+    #[test]
     fn story_text_is_never_swallowed() {
         let long = format!("[Next: {}", "she waits. ".repeat(40));
         for story in [
@@ -569,7 +731,9 @@ mod tests {
     #[test]
     fn text_is_shown_as_soon_as_it_cannot_be_a_line() {
         let mut reader = ilse();
-        assert_eq!(reader.push("She nods"), "She nods");
+        // A time and place without brackets would show itself by now.
+        let opening = "She nods, and looks at the door";
+        assert_eq!(reader.push(opening), opening);
         assert_eq!(reader.push(". [N"), ".");
         assert_eq!(reader.push("ot now]"), " [Not now]");
     }
