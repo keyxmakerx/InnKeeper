@@ -27,7 +27,7 @@ use crate::lore::{
     lore_cost,
 };
 use crate::memory::recall::{NEWEST, asks_something};
-use crate::mood::told;
+use crate::mood::{Mood, told};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -204,6 +204,8 @@ const CHANGED_NAME: &str =
 const MOST_CHANGED: usize = 3;
 /// Whose mood is told while one voice plays them all.
 const MOST_MOODS: usize = 3;
+/// Told at every so many replies of theirs. In each one, a model plays nothing else.
+const MOOD_EVERY: usize = 3;
 /// Kept free for each, so that the cut stays while a mood comes and goes.
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
@@ -1383,8 +1385,15 @@ impl Build<'_> {
         let Some(moods) = self.scene.moods.as_ref().filter(|_| most > 0) else {
             return Vec::new();
         };
+        // A tender or dangerous moment has a mood of its own.
+        if is_close(self.scene) {
+            return Vec::new();
+        }
         let told = |member: &Member| {
             let mood = moods.iter().find(|mood| mood.who == member.id)?;
+            if !self.is_due(mood) {
+                return None;
+            }
             told(&plain_name(member.name()), mood, self.scene.minors)
         };
         if let Some(speaker) = self.speaker {
@@ -1402,6 +1411,19 @@ impl Build<'_> {
             Reverse((is_asked, story.iter().rposition(by_them)))
         });
         here.into_iter().filter_map(told).take(most).collect()
+    }
+
+    /// Counted from where the user set it, so that it shows at once. The AI may note the same
+    /// one again and again, so there all replies count.
+    fn is_due(&self, mood: &Mood) -> bool {
+        let is_theirs = |line: &Line| match self.speaker {
+            Some(speaker) => line.from == Speaker::Character(speaker.id),
+            None => line.from != Speaker::User,
+        };
+        let after = if mood.by_hand { mood.since } else { usize::MAX };
+        let after = self.scene.story().rev().take(after);
+        let replies = after.filter(|(_, line)| is_theirs(line)).count();
+        replies.is_multiple_of(MOOD_EVERY)
     }
 
     /// Of how many people this voice can be told the mood in this story.
@@ -2648,7 +2670,6 @@ pub(crate) fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mood::Mood;
     use crate::testing::{line, scene};
     use crate::text::find_word;
     use crate::{Lorebook, MessageReader, Present};
@@ -2701,12 +2722,15 @@ mod tests {
             now: now.to_owned(),
             by_hand: false,
             secret: false,
+            since: 0,
         }
     }
 
     fn feeling(scene: &Roleplay, speaker: u128) -> Vec<String> {
         let last = all(&build(scene, speaker, ROOMY));
-        let cues = last.lines().filter(|line| line.contains(" feels "));
+        let cues = last
+            .lines()
+            .filter(|line| line.contains(" feels ") || line.contains(" today: "));
         cues.map(str::to_owned).collect()
     }
 
@@ -2720,7 +2744,7 @@ mod tests {
         scene.branch = vec![line(Speaker::User, "Good morning.")];
         let without = all(&build(&scene, 1, ROOMY));
         scene.moods = Some(vec![feels(1, "sad"), feels(2, "angry"), feels(3, "odd")]);
-        let ilse = "[Ilse feels sad: sighs, answers late and short, no smile reaches the eyes.]";
+        let ilse = "[Ilse today: turns down what is meant to cheer, and makes no plans.]";
         assert_eq!(feeling(&scene, 1), [ilse]);
         assert_eq!(feeling(&scene, 3), [""; 0]);
         assert_eq!(feeling(&scene, 0), [""; 0]);
@@ -2752,6 +2776,7 @@ mod tests {
         scene.narrator.style = NarratorStyle::VoicesEveryone;
         scene.moods = Some((1..=4).map(|who| feels(who, "sad")).collect());
         scene.branch = vec![
+            line(Speaker::Character(id(2)), "Good morning."),
             line(Speaker::Character(id(2)), "Morning."),
             line(Speaker::Character(id(3)), "Morning."),
             line(Speaker::User, "Wren, how are you?"),
@@ -2764,8 +2789,53 @@ mod tests {
         assert_eq!(names, ["[Wren", "[Osric", "[Teodor"]);
         // Also by one of their names.
         scene.cast[0].card.name = "Ilse Marr".into();
-        scene.branch[2].text = "Ilse, how are you?".into();
+        scene.branch[3].text = "Ilse, how are you?".into();
         assert!(feeling(&scene, 0)[0].starts_with("[Ilse Marr"));
+    }
+
+    #[test]
+    fn a_mood_is_told_at_every_third_reply_and_at_once_if_the_user_set_it() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        let told = |scene: &Roleplay, now: Mood| {
+            let moods = Some(vec![now]);
+            let scene = Roleplay {
+                moods,
+                ..scene.clone()
+            };
+            !feeling(&scene, 1).is_empty()
+        };
+        let mut seen = Vec::new();
+        for replies in 0..7 {
+            let by_hand = Mood {
+                by_hand: true,
+                // It was set after the first reply.
+                since: 3 * replies - 3 * usize::from(replies > 0),
+                ..feels(1, "sad")
+            };
+            seen.push((told(&scene, feels(1, "sad")), told(&scene, by_hand)));
+            scene.branch.extend([
+                line(Speaker::Character(id(1)), "Morning."),
+                // Somebody else's reply does not count.
+                line(Speaker::Character(id(2)), "Morning."),
+                line(Speaker::User, "Morning."),
+            ]);
+        }
+        let (by_ai, by_hand): (Vec<_>, Vec<_>) = seen.into_iter().unzip();
+        assert_eq!(by_ai, [true, false, false, true, false, false, true]);
+        assert_eq!(by_hand, [true, true, false, false, true, false, false]);
+    }
+
+    #[test]
+    fn no_mood_is_told_in_a_tender_or_dangerous_moment() {
+        let mut scene = scene(&["Ilse"]);
+        scene.moods = Some(vec![feels(1, "tired")]);
+        assert_eq!(feeling(&scene, 1).len(), 1);
+        let calm = std::mem::take(&mut scene.branch);
+        for text in ["He draws his sword.", "I kiss her."] {
+            scene.branch = calm.clone();
+            scene.branch.push(line(Speaker::User, text));
+            assert_eq!(feeling(&scene, 1), [""; 0], "{text}");
+        }
     }
 
     #[test]
@@ -4691,7 +4761,7 @@ mod tests {
         let passes = "What Sam does now takes a while";
         // A mood is of the moment that is left behind.
         scene.moods = Some(vec![feels(1, "sad")]);
-        assert!(!sent(&scene, Speaker::Character(id(1))).contains("Ilse feels"));
+        assert!(!sent(&scene, Speaker::Character(id(1))).contains("Ilse today"));
         scene.moods = None;
         for who in [Speaker::Narrator, Speaker::Character(id(1))] {
             let now = sent(&scene, who);

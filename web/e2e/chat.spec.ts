@@ -312,7 +312,7 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   await expect(ledger.getByRole("button", { name: /^Feeling/ })).toContainText("angry");
   await page.keyboard.press("Escape");
   await expect(ledger).toBeHidden();
-  const cue = "[Marta Quill feels angry, which nobody else knows: ";
+  const cue = "[Marta Quill today: ";
   await write(page, "Marta, a word?");
   await allow(page);
   await expect(newest(page)).toContainText("Hm.");

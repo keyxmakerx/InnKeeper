@@ -1174,12 +1174,20 @@ templates that can be changed and added to.
   box are those of the person's other characters, so nothing else is stored.
 - **A mood** is the Ledger's "Feeling", and nothing new is stored. A word alone mostly
   gets lost, so whoever writes that person gets one line right after "write only as":
-  the feeling and how it shows, from `mood.rs`. If the user wrote words that fit no
-  template, it says them as they are. Nobody else is told, and of those whom one
+  how it shows, from `mood.rs`, without the name of the feeling: with it, 7 of 72 replies
+  of a small model said the word aloud ("a tired smile"), without it 1. If the user wrote
+  words that fit no template, it says them as they are. Nobody else is told, and of those whom one
   voice plays, three at most.
 - **A mood wears off** after eight messages of the story. Without that, one who was
   angry once stayed so through six exchanges of small talk. The word stays in the Ledger.
-- No template names a thing. "Keeps an eye on the door" put a door into 11 of 18 replies.
+- **It is told at every third reply of theirs**, and never in a tender or dangerous moment
+  (`is_close`). Told each time, a model played nothing else. In between, only the Ledger's
+  word is there.
+- **How the ready-made ones are written:** what somebody does, seen from outside, and a
+  choice they make because of it. No template names a thing: "keeps an eye on the door" put
+  a door into 11 of 18 replies. None says anything about sentences, words or pauses, and
+  none is a small gesture: with "drops sentences halfway", Gemma 4 26B broke off sentences
+  in 6 of 6 replies. The same goes for the traits.
 - Both have a switch in a story (`SavedRoleplay.traits` and `.moods`). Off, the prompt is
   word for word what it is without them. **Moods start switched off.** The same scenes were
   played with moods, traits and skipping, and with none of them, and read by somebody who
@@ -1193,8 +1201,9 @@ templates that can be changed and added to.
   18%, with eight in 13%, where 4 to 6% is chance. One sentence did as much as a whole
   paragraph. So the page advises two and says from the third on what they cost.
   Of 48 replies with one of twelve moods, a reader who did not know which it was named
-  the right one in 27. A template that says what one sees ("asks too casually who else
-  was there") worked, and one that says what somebody is like inside did not.
+  the right one in 27, with the templates as they were first. One that says what one sees
+  ("asks too casually who else was there") worked, and one that says what somebody is
+  like inside did not.
 
 ### Bringing a chat in, and taking one out
 
