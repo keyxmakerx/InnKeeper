@@ -210,6 +210,7 @@
       <TraitPicker
         of={title.trim() || "Untitled section"}
         traits={traitsOf(at)}
+        age={piece.age}
         others={() => page.traitsOfOthers(id)}
         onchange={(traits, typing) => setSection(at, { traits: traits.length ? traits : undefined }, typing)}
       />
@@ -248,6 +249,7 @@
       <Starting
         who={{ id, name: piece.voice?.called || piece.name, src: line.src, accent: line.accent }}
         start={voice.ledger}
+        age={piece.age}
         onchange={(ledger, where) => edit(where, { voice: { ...voice, ledger } })}
         undo={back}
       />

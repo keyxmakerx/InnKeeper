@@ -301,7 +301,7 @@ test("a mood is set by typing, tells its own voice how it shows, and can be swit
   await expect(ledger.getByRole("button", { name: /^Feeling/ })).toContainText("angry");
   await page.keyboard.press("Escape");
   await expect(ledger).toBeHidden();
-  const cue = "[Marta Quill feels angry: ";
+  const cue = "[Marta Quill feels angry, which nobody else knows: ";
   await write(page, "Marta, a word?");
   await allow(page);
   await expect(newest(page)).toContainText("Hm.");

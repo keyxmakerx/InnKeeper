@@ -33,7 +33,7 @@ use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::talk::is_talk;
 use crate::text::{count_sentences, estimate_tokens, find_word};
-use crate::turns::{MOST_QUIET, it_passes, named_in, quiet_for_a_while};
+use crate::turns::{MOST_QUIET, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
 use crate::{
     Aim, Card, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage,
@@ -1357,12 +1357,10 @@ impl Build<'_> {
     /// How those feel whom this voice writes. Nobody else's mood, or they would act on
     /// what they cannot know.
     fn moods(&self) -> Vec<String> {
-        let Some(moods) = &self.scene.moods else {
+        let most = self.most_moods();
+        let Some(moods) = self.scene.moods.as_ref().filter(|_| most > 0) else {
             return Vec::new();
         };
-        if self.suggests || self.is_told_their_way() || self.has_own_closing() {
-            return Vec::new();
-        }
         let told = |member: &Member| {
             let mood = moods.iter().find(|mood| mood.who == member.id)?;
             if self.scene.minors && is_courting(mood) {
@@ -1373,19 +1371,32 @@ impl Build<'_> {
         if let Some(speaker) = self.speaker {
             return told(speaker).into_iter().collect();
         }
-        if !self.scene.one_voice() {
-            return Vec::new();
-        }
         // Whoever was spoken to, and then whoever spoke last.
         let story: Vec<&Line> = self.scene.story().map(|(_, line)| line).collect();
         let asked = story.last().filter(|line| line.from == Speaker::User);
         let mut here: Vec<&Member> = self.scene.who_can_speak().collect();
         here.sort_by_key(|member| {
-            let is_asked = asked.is_some_and(|line| find_word(&line.text, member.name()).is_some());
+            let mut names = std::iter::once(member.name()).chain(name_words(member.name()));
+            let is_asked =
+                asked.is_some_and(|line| names.any(|name| find_word(&line.text, name).is_some()));
             let by_them = |line: &&Line| line.from == Speaker::Character(member.id);
             Reverse((is_asked, story.iter().rposition(by_them)))
         });
-        here.into_iter().filter_map(told).take(MOST_MOODS).collect()
+        here.into_iter().filter_map(told).take(most).collect()
+    }
+
+    /// Of how many people this voice can be told the mood in this story.
+    fn most_moods(&self) -> usize {
+        let is_told = self.scene.moods.is_some()
+            && !self.suggests
+            && !self.is_told_their_way()
+            && !self.has_own_closing();
+        match self.speaker {
+            _ if !is_told => 0,
+            Some(_) => 1,
+            None if self.scene.one_voice() => MOST_MOODS,
+            None => 0,
+        }
     }
 
     fn mood_cue(&self) -> String {
@@ -1393,15 +1404,7 @@ impl Build<'_> {
     }
 
     fn mood_room(&self) -> usize {
-        let each = if self.speaker.is_none() {
-            MOST_MOODS
-        } else {
-            1
-        };
-        match self.scene.moods {
-            Some(_) => estimate_tokens(&self.mood_cue()).max(MOOD_ROOM * each),
-            None => 0,
-        }
+        estimate_tokens(&self.mood_cue()).max(MOOD_ROOM * self.most_moods())
     }
 
     /// Whether the reply goes on at the end of what the user does. A wish for this reply
@@ -2681,6 +2684,40 @@ mod tests {
             .map(|one| one.split(' ').next().unwrap())
             .collect();
         assert_eq!(names, ["[Wren", "[Osric", "[Teodor"]);
+        // Also by one of their names.
+        scene.cast[0].card.name = "Ilse Marr".into();
+        scene.branch[2].text = "Ilse, how are you?".into();
+        assert!(feeling(&scene, 0)[0].starts_with("[Ilse Marr"));
+    }
+
+    #[test]
+    fn no_room_is_kept_for_a_mood_that_is_never_told() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.narrator.style = beside(NarratorTurn::WhenNeeded);
+        scene.branch = (0..300)
+            .map(|n| line(Speaker::User, &format!("{n}. Rain.")))
+            .collect();
+        let first = |scene: &Roleplay, speaker, moods, room| {
+            let scene = Roleplay {
+                moods,
+                ..scene.clone()
+            };
+            build(&scene, speaker, room).first_line
+        };
+        let on = || Some(Vec::new());
+        // The cut goes in steps, so it does not move at every size.
+        let differs = |scene: &Roleplay, speaker| {
+            (0..40).any(|more| {
+                let room = Room {
+                    context: 3_000 + more * 20,
+                    reply: 500,
+                };
+                first(scene, speaker, on(), room) != first(scene, speaker, None, room)
+            })
+        };
+        assert!(!differs(&scene, 0) && differs(&scene, 1));
+        scene.closing = Some("Write in verse.".into());
+        assert!(!differs(&scene, 1));
     }
 
     #[test]

@@ -12,15 +12,17 @@
     /** The section's name, for those who cannot see where this stands. */
     of: string;
     traits: readonly Trait[];
+    /** Theirs, if it is stated. */
+    age: number | null;
     /** The ones that the person's other characters have. */
     others: () => Promise<readonly Trait[]>;
     onchange: (traits: Trait[], typing?: boolean) => void;
   };
-  let { of, traits, others, onchange }: Props = $props();
+  let { of, traits, age, others, onchange }: Props = $props();
 
   let mine = $state.raw<readonly Trait[]>([]);
   let box: HTMLElement;
-  const options = $derived(offered(mine, traits));
+  const options = $derived(offered(mine, traits, age));
   const cost = $derived(costOf(traits, estimateTokens));
 
   /** Read when the box is used, and not with every page. */

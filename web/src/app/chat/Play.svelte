@@ -1148,7 +1148,7 @@
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
       <Ledger
         pages={ledger.pages(face)}
-        moods={story.saved?.moods === false ? [] : moodSuggestions()}
+        moods={(who) => (story.saved?.moods === false ? [] : moodSuggestions(story.pieces.get(who === YOU ? story.saved!.playing : who)?.age))}
         bind:open={whose}
         onchange={(who, line) => ledger.change(who, line)}
         onremove={(who, line) => {

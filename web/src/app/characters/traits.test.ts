@@ -62,3 +62,10 @@ test("every ready-made trait is one short sentence that fits anybody", () => {
     expect(text, name).not.toMatch(/\b(she|he|her|his|him|door|window|mirror)\b/i);
   }
 });
+
+test("flirting is not suggested for somebody under 18", () => {
+  const names = (age: number | null) => offered([{ name: "Flirtatious", text: "Winks." }], [], age).map(({ name }) => name);
+  expect(names(17)).not.toContain("Flirtatious");
+  expect(names(18)).toContain("Flirtatious");
+  expect(names(null)).toContain("Flirtatious");
+});

@@ -36,15 +36,19 @@ export const asksFor = (section: SectionValue): string | undefined =>
     ? "How are they most of the time? What brings out the other side, and who gets the softer one?"
     : undefined;
 
+const FLIRTING = "Flirtatious";
+const isYoung = (age: number | null) => age !== null && age < 18;
+
 /** What the box suggests: the person's own first, without those that are there already. */
-export function offered(mine: readonly Trait[], taken: readonly Trait[]): Suggestion[] {
+export function offered(mine: readonly Trait[], taken: readonly Trait[], age: number | null = null): Suggestion[] {
   const own: Suggestion[] = [];
   for (const { name, text } of mine) {
     const known = traitList.find((one) => isNamed(one, name));
     if (known?.text === text || own.some((one) => isNamed(one, name))) continue;
+    if (isYoung(age) && known?.name === FLIRTING) continue;
     own.push({ name, text, also: known?.also ?? [], from: "Yours" });
   }
-  const ready = traitList.filter(({ name }) => !own.some((one) => isNamed(one, name)));
+  const ready = traitList.filter(({ name }) => !(isYoung(age) && name === FLIRTING) && !own.some((one) => isNamed(one, name)));
   return [...own, ...ready].filter((one) => !taken.some((other) => isNamed(one, other.name)));
 }
 
