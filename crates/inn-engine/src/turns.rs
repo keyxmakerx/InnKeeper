@@ -310,8 +310,10 @@ fn decide(
             Some(Said::Next(_)) | None if let Some(Asked::User(whom)) = asked => {
                 return NextTurn::Stop(whom);
             }
-            None | Some(Said::Next(Speaker::Narrator))
-                if asked == Some(Asked::Openly) && !choice.others_are_named() =>
+            None | Some(Said::Next(_))
+                if asked == Some(Asked::Openly)
+                    && !choice.others_are_named()
+                    && !matches!(said_so, Some(Said::Next(next)) if choice.turned_to(next)) =>
             {
                 return NextTurn::Stop(StopReason::User);
             }
@@ -519,7 +521,9 @@ impl<'a> Choice<'a> {
 
     /// Whether the user has done something and spoken to nobody, as in "I go to the
     /// window". Then it is for the narrator to say what they find. It is a guess, so
-    /// not again within a few messages, and not while they are busy with somebody.
+    /// not again within a few messages, not while they are busy with somebody, and not
+    /// after a question: whoever is asked and nods has answered. Many write what they
+    /// say without quotation marks, and that is no doing.
     fn the_user_only_does(&self) -> bool {
         const FREE: usize = 5;
         let mut story = self.scene.story().rev().map(|(_, line)| line);
@@ -532,7 +536,16 @@ impl<'a> Choice<'a> {
         let text = message.text.trim().to_lowercase();
         let text = text.as_str();
         let speaks = text.contains(['"', '“', '”', '„', '«', '»', '「', '?', '？']);
-        let does = text.starts_with('*') || find_word(text, "i").is_some();
+        let before = || self.scene.story().rev().skip(1).map(|(_, line)| line);
+        if before()
+            .next()
+            .is_some_and(|line| last_question(&line.text).is_some())
+        {
+            return false;
+        }
+        let in_quotes =
+            before().any(|line| line.from == Speaker::User && line.text.contains(QUOTES));
+        let does = text.starts_with('*') || (in_quotes && find_word(text, "i").is_some());
         const SOMEBODY: [&str; 9] = [
             "you", "your", "he", "him", "his", "she", "her", "they", "them",
         ];
@@ -754,6 +767,13 @@ impl<'a> Choice<'a> {
             outside.find_map(|named| named.last().copied())
         })?;
         members.iter().copied().find(|member| member.id == speaker)
+    }
+
+    /// Whether the newest reply names them: Ilse looks at Teodor. "What do we do?"
+    fn turned_to(&self, next: Speaker) -> bool {
+        let reply = self.scene.story().next_back();
+        let named = reply.map_or_else(Vec::new, |(_, line)| named_in(&line.text, &self.scene.cast));
+        named.into_iter().any(|id| Speaker::Character(id) == next)
     }
 
     /// Whether the user's message named somebody who has not answered yet.
@@ -2232,10 +2252,25 @@ mod tests {
         let mut scene = beside(&["Ilse", "Teodor"], NarratorTurn::WhenNeeded);
         let natural = turns(TurnOrder::Natural, 3);
         let first = |scene: &Roleplay| run(scene, natural, None).0[0];
-        scene.branch = vec![
-            line(Speaker::Character(id(1)), "Evening."),
-            line(Speaker::User, ""),
-        ];
+        let talk = |before: &str, last: &str, text: &str| {
+            vec![
+                line(Speaker::User, before),
+                line(Speaker::Character(id(1)), last),
+                line(Speaker::User, text),
+            ]
+        };
+        for (before, last, text, narrator) in [
+            // Without quotation marks nobody can tell it from talk, except in asterisks.
+            ("Hello.", "A long day.", "I know. I'm tired too.", false),
+            ("Hello.", "Evening.", "*opens the old chest*", true),
+            // Whoever is asked and nods has answered.
+            ("\"Hello.\"", "\"Hungry?\" She waits.", "I nod.", false),
+            ("\"Hello.\"", "What happened?", "*shrugs*", false),
+        ] {
+            scene.branch = talk(before, last, text);
+            assert_eq!(first(&scene) == 0, narrator, "{text}");
+        }
+        scene.branch = talk("\"Hello.\"", "Evening.", "");
         for (text, narrator) in [
             ("I go to the window and watch the snow.", true),
             ("*opens the old chest*", true),
@@ -2245,16 +2280,15 @@ mod tests {
             ("Shall I open it?", false),
             ("No idea.", false),
         ] {
-            scene.branch[1].text = text.into();
+            scene.branch[2].text = text.into();
             assert_eq!(first(&scene) == 0, narrator, "{text}");
         }
         // Then somebody else answers too, and the narrator is not first again at once.
-        scene.branch[1].text = "I go to the window.".into();
+        scene.branch[2].text = "I go to the window.".into();
         assert!(run(&scene, natural, None).0.contains(&1));
-        scene.branch[0].from = Speaker::Narrator;
         scene
             .branch
-            .insert(1, line(Speaker::Character(id(1)), "Evening."));
+            .insert(1, line(Speaker::Narrator, "Snow falls."));
         assert_ne!(first(&scene), 0);
     }
 
@@ -2310,6 +2344,16 @@ mod tests {
                 assert_eq!(speaker, Speaker::Character(id(2)), "{reply} {said:?}");
             }
         }
+        // Small models name just anybody. It counts if the reply is turned to them too.
+        assert_eq!(after(&scene, "Who from?", Some("Teodor")), user);
+        let turned = after(
+            &scene,
+            "Ilse looks at Teodor. \"What do we do?\"",
+            Some("Teodor"),
+        );
+        assert!(
+            matches!(turned, NextTurn::Speak { speaker, .. } if speaker == from(&scene.cast[1]))
+        );
         // The user by name, even if the line says somebody else.
         assert_eq!(
             after(&scene, "Are you all right, Sam?", Some("Teodor")),

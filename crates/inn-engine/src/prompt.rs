@@ -1140,9 +1140,10 @@ impl Build<'_> {
     }
 
     /// The same for every voice, or one is "she", the next "they" and then "I". It goes
-    /// by the story's first message.
+    /// by the first message of the story that this voice reads.
     fn telling(&self) -> String {
-        let first = self.scene.story().next().map(|(_, line)| line);
+        let mut heard = self.scene.messages_for(self.voice).map(|(_, line)| line);
+        let first = heard.find(|line| line.aside().is_none());
         let told = first.map_or_else(String::new, |line| {
             outside_quotes(&line.text).to_lowercase()
         });
@@ -3471,6 +3472,12 @@ mod tests {
         assert!(sent.contains("Wren is I, in the past tense"));
         let sent = told(Speaker::Narrator, "Es regnet.", 1);
         assert!(sent.contains("always in the same tense"));
+        // What Wren has not heard says nothing about it.
+        scene.branch[0].text = "Rain fell. It was late.".into();
+        assert!(all(&build(&scene, 1, ROOMY)).contains("in the past tense"));
+        scene.branch[0].present = crate::Present::Known(Vec::new());
+        scene.branch[1].text = "Go on.".into();
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("in the past tense"));
         scene.instructions = Some("Write a poem.".into());
         assert!(!all(&build(&scene, 1, ROOMY)).contains("Outside of speech, "));
     }

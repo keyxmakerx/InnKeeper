@@ -650,8 +650,8 @@ There are four turn orders:
 
 Tapping a portrait makes that character speak next, in every order. Beside a
 cast the narrator speaks when needed (a new scene, a running event, nobody
-present to answer, or a message in which the user only does something, as in "I go to the
-window"), first in each round, last in each round, or only when asked.
+present to answer, or a message in which the user only does something: in asterisks, or
+outside of quotation marks if they use them, and not after a question), first in each round, last in each round, or only when asked.
 "When needed" is the default. It is told not to write for characters who have
 their own voice, nor for the user. After the narrator, somebody who is part of the talk
 still answers the user's message, also if the narrator's line says that it is the user's
@@ -667,14 +667,15 @@ named beside the last thing that is said in it.
 Whoever ends a reply with a question is told to stop there, and whoever was asked is
 next: the one who is called by name, or else the user whose message the reply answers.
 That counts more than what the reply's last line says, because small models often name
-just anybody. "Let them talk" goes on as before.
+just anybody. Without a name in the question, the line counts only if the reply names
+the same one. "Let them talk" goes on as before.
 
 **How it is told.** Every voice is asked to let people talk as they would out loud and
 to tell the rest in everyday words, at the top and once more near the end, because there
 it counts most. Lines that show how somebody talks do more than any rule, so the
 assistant writes some for each new character. All voices are told the same tense, and
-whether characters tell of themselves as "I". Both are taken from the story's first
-message, by a few English words. In another language they are only asked for one tense.
+whether characters tell of themselves as "I". Both are taken from the first
+message that the voice reads, by a few English words. In another language they are only asked for one tense.
 A first message with quotation marks also asks for them. None of this is sent to a voice with main instructions of the user's or the card's own.
 
 **Coming and going.** A reply ends with a line that says who is in the scene then,
