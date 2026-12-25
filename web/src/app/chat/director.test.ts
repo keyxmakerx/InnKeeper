@@ -55,6 +55,17 @@ test("it picks who speaks next, and nobody else is asked", async () => {
   expect(inn.asked.length).toBeGreaterThanOrEqual(4);
 });
 
+/** The inn, where two talk already. With one alone the rules know who answers. */
+async function openTalking(pause = 3) {
+  const inn = await open(pause);
+  const { story, who } = inn;
+  for (const from of [who.Marta, who.Pim]) {
+    const said = story.message({ from, name: "", text: "It is late." }, story.branch.at(-1)!.id);
+    await story.save([said], (now) => ({ ...now, newest: said.id }));
+  }
+  return inn;
+}
+
 /** Sends something that anybody there could answer, and gives who does. */
 async function whoAnswers(inn: Inn, text = "What a night.", ms = 3500) {
   inn.playing.draft = text;
@@ -69,7 +80,7 @@ async function whoAnswers(inn: Inn, text = "What a night.", ms = 3500) {
 
 test("it says who answers the user, where only chance would", async () => {
   for (const name of ["Marta", "Pim"] as const) {
-    const inn = await open();
+    const inn = await openTalking();
     await inn.direct({ marks: false });
     inn.directions.push({ [NEXT]: name });
     expect(await whoAnswers(inn)).toEqual(inn.who[name]);
@@ -80,7 +91,7 @@ test("it says who answers the user, where only chance would", async () => {
 });
 
 test("a model that only picks is asked what to remember once it has said who answers", async () => {
-  const inn = await open();
+  const inn = await openTalking();
   await inn.direct({ marks: true });
   inn.directions.push({ [NEXT]: "Pim", [PROMISE]: true }, { [NEXT]: "Marta", [PROMISE]: true });
   expect(await whoAnswers(inn, "I promise to come back in spring.")).toEqual(inn.who.Pim);
@@ -90,7 +101,7 @@ test("a model that only picks is asked what to remember once it has said who ans
 });
 
 test("a model that writes is asked both at once, because each request may cost money", async () => {
-  const inn = await open();
+  const inn = await openTalking();
   await directByWriter(inn);
   await whoAnswers(inn);
   expect(inn.forms[0]).toContain(NEXT);
@@ -98,7 +109,7 @@ test("a model that writes is asked both at once, because each request may cost m
 });
 
 test("it is not asked who answers when the user names somebody", async () => {
-  const inn = await open();
+  const inn = await openTalking();
   await inn.direct({ marks: false });
   inn.directions.push({ [NEXT]: "Marta" });
   expect(await whoAnswers(inn, "Pim, what a night.", 900)).toEqual(inn.who.Pim);
@@ -106,7 +117,7 @@ test("it is not asked who answers when the user names somebody", async () => {
 });
 
 test("the answer to the user waits three seconds for it at most", async () => {
-  const inn = await open(10);
+  const inn = await openTalking(10);
   await inn.direct({ marks: false });
   inn.directions.push("never");
   inn.playing.draft = "What a night.";
@@ -120,7 +131,7 @@ test("the answer to the user waits three seconds for it at most", async () => {
 });
 
 test("the user does not wait for it again and again if it is too slow", async () => {
-  const inn = await open();
+  const inn = await openTalking();
   await inn.direct({ marks: false });
   inn.directions.push("never", "never");
   await whoAnswers(inn);
