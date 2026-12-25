@@ -97,8 +97,11 @@ test("an opening can be written again too", async () => {
   expect(inn.story.versions(opening)).toHaveLength(2);
 });
 
+/** Long enough to be shown at once: no time and place begins like this. */
+const BEGUN = "She looks along the whole shelf and takes the";
+
 test("a reply that was stopped is finished in its place", async () => {
-  const inn = await evening({ begins: "She takes the" }, "She takes the key from its hook.");
+  const inn = await evening({ begins: BEGUN }, `${BEGUN} key from its hook.`);
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
   await later();
@@ -110,7 +113,7 @@ test("a reply that was stopped is finished in its place", async () => {
   expect(inn.asked.at(-1)).toContain("Continue your last message");
   expect(story.branch.at(-1)).toMatchObject({
     id,
-    text: "She takes the key from its hook.",
+    text: `${BEGUN} key from its hook.`,
     ended: "complete",
     revision: 1,
   });
@@ -119,7 +122,7 @@ test("a reply that was stopped is finished in its place", async () => {
 });
 
 test("a reply that is deleted while it is being finished stays empty", async () => {
-  const inn = await evening({ begins: "She takes the" }, { begins: "key from its hook and weighs it." });
+  const inn = await evening({ begins: BEGUN }, { begins: "key from its hook and weighs it." });
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
   await later();
@@ -138,7 +141,7 @@ test("a reply that is deleted while it is being finished stays empty", async () 
 
 test("if finishing it fails or is stopped, no word is lost", async () => {
   const KEY = "key from its hook and weighs it";
-  const inn = await evening({ begins: "She takes the" }, new AiError("unreachable"), { begins: KEY });
+  const inn = await evening({ begins: BEGUN }, new AiError("unreachable"), { begins: KEY });
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
   await later();
@@ -146,19 +149,21 @@ test("if finishing it fails or is stopped, no word is lost", async () => {
   playing.finishReply();
   await later();
   expect(playing.failure?.problem).toBe("unreachable");
-  expect(story.branch.at(-1)?.text).toBe("She takes the");
+  expect(story.branch.at(-1)?.text).toBe(BEGUN);
   playing.retry();
   await later();
-  expect(playing.writing?.text).toBe(`She takes the ${KEY}`);
+  expect(playing.writing?.text).toBe(`${BEGUN} ${KEY}`);
   await done(playing.stop());
-  expect(story.branch.at(-1)).toMatchObject({ text: `She takes the ${KEY}`, ended: "interrupted" });
+  expect(story.branch.at(-1)).toMatchObject({ text: `${BEGUN} ${KEY}`, ended: "interrupted" });
 });
 
-test("a reply stopped before its first words are shown loses none of them", async () => {
+test("another version that is stopped before its first words are shown loses none of them", async () => {
   // So short a beginning could still become a time and place.
-  const inn = await evening({ begins: "She takes the" }, { begins: "key" });
+  const inn = await evening("Yes.", { begins: "She takes the" }, { begins: "key" });
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
+  await later();
+  void playing.rewrite(story.branch.at(-1)!);
   await later();
   expect(playing.writing?.text).toBe("");
   await done(playing.stop());

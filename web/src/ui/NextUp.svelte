@@ -17,13 +17,16 @@
     yours?: boolean;
     /** They have begun, and what they say is not there yet. */
     thinking?: boolean;
+    /** How long that takes, in words. */
+    wait?: string;
     /** Given while there is something to wait for. Lets them speak now. */
     ongo?: () => void;
     /** Given when the person asked for them. Lets someone else go first after all. */
     onundo?: () => void;
   };
 
-  let { who, seconds, held = false, paused = false, yours = false, thinking = false, ongo, onundo }: Props = $props();
+  let { who, seconds, held = false, paused = false, yours = false, thinking = false, wait, ongo, onundo }: Props = $props();
+  const told = $derived(thinking && !held && !paused && !yours ? wait : undefined);
 </script>
 
 <!-- Who speaks next, while there is still time to cut in. -->
@@ -31,12 +34,13 @@
   {#if !who.narrator}<Portrait name={who.name} src={who.src} accent={who.accent} size="tiny" />
   {:else}<Icon name="quill" size={20} />{/if}
   <!-- Read aloud once for each speaker. Holding is not news to whoever is typing. -->
-  <span class="unseen" role="status">{paused || yours ? "" : `${who.name} is about to write.`}</span>
+  <span class="unseen" role="status">{paused || yours ? "" : `${who.name} is about to write.`}{told ? ` ${told}` : ""}</span>
   <span aria-hidden="true">{yours ? `Your turn. ${who.name} waits.` : held && !paused ? `${who.name} waits while you write` : thinking ? `${who.name} is thinking…` : paused || onundo ? `${who.name} speaks next` : `${who.name} is about to write`}</span>
   {#if who.model}<ModelTag model={who.model} who={who.name} />{/if}
   {#if ongo && !held && !paused && !yours}<button type="button" onclick={ongo}>Go on</button>{/if}
   {#if onundo}<button type="button" onclick={onundo}>Undo</button>{/if}
   <!-- Nobody knows how long they think, and a full line would look like "ready". -->
+  {#if told}<p aria-hidden="true">{told}</p>{/if}
   {#if !thinking}{#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}{/if}
 </div>
 
@@ -49,6 +53,10 @@
     color: var(--mut);
     font-size: 15px;
     font-weight: 600;
+  }
+  p {
+    flex: 1 0 100%;
+    font-weight: 400;
   }
   .narrator {
     --voice: var(--gold);
