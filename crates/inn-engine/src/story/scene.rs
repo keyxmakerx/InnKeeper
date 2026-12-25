@@ -100,8 +100,9 @@ pub struct StoryBook {
 
 private_debug!(Story, StoryBook, KeptBack);
 
-/// What happens in a story whose user never touched the switches.
-const SHORT_LINES: bool = true;
+/// What happens in a story whose user never touched the switches. The page shows the
+/// same. Short lines have more speech in them, but readers did not like them better.
+const SHORT_LINES: bool = false;
 const TRAITS: bool = true;
 const MOODS: bool = true;
 const SKIP_DULL: bool = true;
@@ -241,6 +242,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         chosen: None,
         more_to_come: false,
         again: false,
+        think: false,
         rewrite: None,
         nudge: None,
         own_nudge: None,

@@ -41,7 +41,7 @@ export type Undo =
 
 /** The person decides about these as they are. Their words are not what is saved. */
 export const isFixed = ({ what, kept }: Pick<Field, "what" | "kept">): boolean =>
-  what === "cast" || kept?.does === "end" || kept?.does === "forget" || kept?.does === "tell";
+  what === "cast" || what === "voice" || kept?.does === "end" || kept?.does === "forget" || kept?.does === "tell";
 
 /** Two that would change the same. New memories are each their own. */
 export const isSameKept = (one: Kept, two: Kept): boolean => {

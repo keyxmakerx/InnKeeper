@@ -166,8 +166,10 @@ export class Suggesting {
     let text = "";
     let whole = true;
     for await (const event of playing.stream(model.target, chat, moment.roleplay.readers, signal)) {
-      if (event.type === "delta") text += reader.push(event.text);
-      else if (event.type === "done" && event.reason === "length") whole = false;
+      if (event.type === "delta") {
+        const words = reader.push(event.text);
+        text = reader.takesBack() ? words : text + words;
+      } else if (event.type === "done" && event.reason === "length") whole = false;
       if (text.length > MOST_SIGNS) {
         whole = false;
         break;

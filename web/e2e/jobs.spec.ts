@@ -15,7 +15,7 @@ const JOBS = ["Writes the story", "Scene director", "Scribe", "Keeper", "Makes p
 test("a model for explicit stories says so where it is picked, and one without the tick says nothing", async ({
   page,
 }) => {
-  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false };
+  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false };
   const model = { reader: "r1", local: false, purpose: "chat", service_name: "Attic", context_tokens: null, accepts, starts_as: [] };
   const models = [
     { ...model, id: "m1", name: "Candle", explicit_allowed: false, accepts: { ...accepts, tools: false } },

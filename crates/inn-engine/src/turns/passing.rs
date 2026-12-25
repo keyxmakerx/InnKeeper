@@ -6,19 +6,18 @@
 //! message, and a moment that is lost was what they came for. It knows English only.
 
 use super::{QUOTES, SPEAKS, last_question, name_words, quotes_what_they_say, with_somebody};
+use crate::talk::is_close;
 use crate::text::find_word;
 use crate::{Line, Member, Roleplay, Speaker};
 
 /// Each of these, followed by one of `WHERE`, is a way of some length.
-const TRAVEL: [&str; 14] = [
+const TRAVEL: [&str; 12] = [
     "ride",
     "rode",
     "drive",
     "drove",
     "sail",
     "sailed",
-    "march",
-    "marched",
     "hike",
     "hiked",
     "travel",
@@ -30,24 +29,7 @@ const WHERE: [&str; 12] = [
     "for", "to", "home", "back", "on", "onward", "down", "along", "through", "towards", "north",
     "south",
 ];
-/// "I walk to the window" is none.
-const GOING: [&str; 31] = [
-    "set out",
-    "set off",
-    "sets out",
-    "sets off",
-    "head for",
-    "headed for",
-    "head home",
-    "headed home",
-    "head back",
-    "headed back",
-    "walk home",
-    "walked home",
-    "walk back",
-    "walked back",
-    "walk on",
-    "walked on",
+const GOING: [&str; 13] = [
     "walk all the way",
     "keep walking",
     "keep riding",
@@ -61,8 +43,142 @@ const GOING: [&str; 31] = [
     "catch the train",
     "take the bus",
     "took the bus",
+];
+/// What follows when somebody goes, and not when they set out plates or set off an
+/// alarm.
+const SETTING_OUT: [&str; 4] = ["set out", "set off", "sets out", "sets off"];
+const AFTER_SETTING_OUT: [&str; 21] = [
+    "for", "to", "at", "on", "with", "early", "before", "after", "through", "along", "across",
+    "toward", "towards", "into", "in", "from", "north", "south", "east", "west", "together",
+];
+/// These can also be a few steps. So they count only on the way home, to a name, or to
+/// one of `FAR`.
+const PERHAPS_FAR: [&str; 23] = [
+    "head for",
+    "heads for",
+    "headed for",
+    "head to",
+    "heads to",
+    "headed to",
+    "head back to",
+    "headed back to",
+    "head back for",
+    "walk back to",
+    "walked back to",
+    "go back to",
+    "went back to",
     "fly to",
     "flew to",
+    "fly back to",
+    "flew back to",
+    "march for",
+    "marched for",
+    "march to",
+    "marched to",
+    "march back to",
+    "marched back to",
+];
+const HOME: [&str; 12] = [
+    "head home",
+    "heads home",
+    "headed home",
+    "head back home",
+    "headed back home",
+    "walk home",
+    "walked home",
+    "march home",
+    "fly home",
+    "flew home",
+    "go home",
+    "went home",
+];
+const FAR: [&str; 40] = [
+    "inn",
+    "town",
+    "village",
+    "city",
+    "capital",
+    "castle",
+    "fortress",
+    "palace",
+    "temple",
+    "monastery",
+    "camp",
+    "farm",
+    "cabin",
+    "cottage",
+    "station",
+    "airport",
+    "harbour",
+    "harbor",
+    "port",
+    "docks",
+    "ship",
+    "market",
+    "mill",
+    "mine",
+    "border",
+    "coast",
+    "shore",
+    "beach",
+    "island",
+    "river",
+    "lake",
+    "sea",
+    "forest",
+    "woods",
+    "mountains",
+    "hills",
+    "valley",
+    "pass",
+    "desert",
+    "hotel",
+];
+/// A way that leads to one of these is a few steps, whatever the verb says.
+const INDOORS: [&str; 43] = [
+    "door",
+    "doors",
+    "doorway",
+    "window",
+    "windows",
+    "table",
+    "tables",
+    "bar",
+    "counter",
+    "stairs",
+    "staircase",
+    "steps",
+    "bed",
+    "bedroom",
+    "bathroom",
+    "room",
+    "rooms",
+    "kitchen",
+    "hall",
+    "hallway",
+    "corridor",
+    "exit",
+    "entrance",
+    "chair",
+    "bench",
+    "couch",
+    "sofa",
+    "desk",
+    "shelf",
+    "fire",
+    "fireplace",
+    "hearth",
+    "cellar",
+    "basement",
+    "attic",
+    "balcony",
+    "porch",
+    "corner",
+    "stage",
+    "inside",
+    "outside",
+    "upstairs",
+    "downstairs",
 ];
 /// Only of the user alone: "we go to bed" can be the opposite of dull.
 const SLEEP: [&str; 9] = [
@@ -119,7 +235,17 @@ const CHORES: [&str; 40] = [
     "kill time",
 ];
 /// Somebody is on their guard, or lingers.
-const ALERT: [&str; 17] = [
+const ALERT: [&str; 27] = [
+    "guard",
+    "guards",
+    "footsteps",
+    "tiptoe",
+    "drawn",
+    "creep",
+    "crept",
+    "silently",
+    "warily",
+    "weapon",
     "watch",
     "watching",
     "eye",
@@ -138,63 +264,12 @@ const ALERT: [&str; 17] = [
     "follow them",
     "alone with",
 ];
-/// In one of the last messages, these mean a tender or a dangerous scene.
-const CLOSE: [&str; 53] = [
-    "kiss",
-    "kisses",
-    "kissed",
-    "kissing",
-    "embrace",
-    "embraces",
-    "caress",
-    "caresses",
-    "moan",
-    "moans",
-    "naked",
-    "undress",
-    "undresses",
-    "skin",
-    "touch",
-    "touches",
-    "hips",
-    "breasts",
-    "thrust",
-    "thrusts",
-    "straddle",
-    "straddles",
-    "make love",
-    "lips",
-    "thigh",
-    "thighs",
-    "in love",
-    "love you",
-    "cry",
-    "cries",
-    "crying",
-    "tears",
-    "sob",
-    "sobs",
-    "blood",
-    "bleeding",
-    "wound",
-    "wounded",
-    "knife",
-    "blade",
-    "gun",
-    "shot",
-    "scream",
-    "screams",
-    "attack",
-    "attacks",
-    "danger",
-    "chase",
-    "chasing",
-    "hunted",
-    "run!",
-    "dead",
-    "dying",
+/// Whoever washes these is soon done, and may be watched.
+const NO_CHORE: [&str; 15] = [
+    "hand", "hands", "face", "hair", "teeth", "mouth", "neck", "arms", "feet", "body", "myself",
+    "glasses", "cut", "cheek", "fingers",
 ];
-/// How many messages before the user's are looked at for them.
+/// How many messages before the user's say whether somebody was talking.
 const LATELY: usize = 4;
 
 fn holds(text: &str, words: &[&str]) -> bool {
@@ -228,7 +303,7 @@ pub(crate) fn it_passes(scene: &Roleplay) -> bool {
         return false;
     }
     // Whoever goes away or to sleep leaves the talk.
-    if is_a_way(&text) || (alone && holds(&text, &SLEEP)) {
+    if is_a_way(&text) || goes_to_a_name(&message.text) || (alone && holds(&text, &SLEEP)) {
         return true;
     }
     // Over the dishes people talk. Whoever has just said something gets a chance to, until
@@ -240,25 +315,65 @@ pub(crate) fn it_passes(scene: &Roleplay) -> bool {
     });
     let own = before.iter().find(|line| line.from == Speaker::User);
     let was_quiet = own.is_some_and(|line| !line.text.contains(SPEAKS));
-    (was_quiet || !talking) && holds(&text, &CHORES)
+    (was_quiet || !talking) && is_a_chore(&text)
 }
 
-/// Whether the scene is tender or dangerous now, as far as the words tell.
-pub(crate) fn is_close(scene: &Roleplay) -> bool {
-    let lately = scene.story().rev().map(|(_, line)| line).take(LATELY + 1);
-    lately
-        .into_iter()
-        .any(|line| holds(&line.text.to_lowercase(), &CLOSE))
+/// What stands between two of these is looked at by itself, so that "I leave by the door
+/// and ride home" is a journey.
+fn clauses(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['.', ',', ';', '!', '*', '\n', '\u{2026}', '\u{2014}'])
+        .flat_map(|part| part.split(" and "))
+        .flat_map(|part| part.split(" then "))
+        .map(str::trim)
 }
 
 fn is_a_way(text: &str) -> bool {
-    // Plates, and no journey.
-    let text = &text.replace("set out the ", "");
-    let far = |verb: &&str| {
-        let mut links = WHERE.iter();
-        links.any(|link| find_word(text, &format!("{verb} {link}")).is_some())
-    };
-    holds(text, &GOING) || TRAVEL.iter().any(far)
+    clauses(text).any(|clause| {
+        let far = |verb: &&str| {
+            let mut links = WHERE.iter();
+            links.any(|link| find_word(clause, &format!("{verb} {link}")).is_some())
+        };
+        let sets_out = SETTING_OUT.iter().any(|way| {
+            find_word(clause, way).is_some_and(|at| {
+                let next = clause[at + way.len()..].split_whitespace().next();
+                next.is_none_or(|word| AFTER_SETTING_OUT.contains(&word))
+            })
+        });
+        let perhaps = PERHAPS_FAR.iter().any(|way| {
+            find_word(clause, way).is_some_and(|at| holds(&clause[at + way.len()..], &FAR))
+        });
+        let walks_on = ["walk on", "walked on", "march on", "marched on"]
+            .iter()
+            .any(|way| clause.ends_with(way));
+        !holds(clause, &INDOORS)
+            && (sets_out
+                || perhaps
+                || walks_on
+                || holds(clause, &HOME)
+                || holds(clause, &GOING)
+                || TRAVEL.iter().any(far))
+    })
+}
+
+/// As in "I go to Greywether Pass", which "Go there" on the map writes. "I go to the
+/// window" is no journey, so the place has to begin with a capital letter.
+fn goes_to_a_name(text: &str) -> bool {
+    const TO: [&str; 4] = ["go to", "went to", "walk to", "walked to"];
+    clauses(text).any(|clause| {
+        let mut ways = TO.iter().chain(&PERHAPS_FAR);
+        !holds(&clause.to_lowercase(), &INDOORS)
+            && ways.any(|way| {
+                find_word(clause, way).is_some_and(|at| {
+                    let place = clause[at + way.len()..].trim_start();
+                    let place = place.strip_prefix("the ").unwrap_or(place);
+                    place.starts_with(char::is_uppercase)
+                })
+            })
+    })
+}
+
+fn is_a_chore(text: &str) -> bool {
+    clauses(text).any(|clause| holds(clause, &CHORES) && !holds(clause, &NO_CHORE))
 }
 
 /// Without those who only come along, as in "Tam and I set out" and "I ride home with Tam".
@@ -315,6 +430,14 @@ mod tests {
             "I ride home with Ilse.",
             "I take the train to Leeds.",
             "We walk on.",
+            "I head for Harrow.",
+            "I head back to the inn.",
+            "We walk back to town.",
+            "I head home.",
+            "We set out.",
+            "I slip out by the door and ride home.",
+            "I go to Greywether Pass.",
+            "We walk to the Lantern Inn.",
             "*heads for the door* I travel to Vell.",
             "I go upstairs and lie down to sleep.",
         ] {
@@ -341,9 +464,31 @@ mod tests {
             "I ride on through the pass and keep an eye on the ridge.",
             "We set out slowly and listen for riders.",
             "I walk to the window.",
+            "I go to the common room.",
+            "I go to Ilse.",
             "I open the door at the top of the stairs.",
             "We go to bed.",
             "I set out the plates.",
+            "I set out some bread on the table.",
+            "I set off the alarm.",
+            "I set off the fireworks.",
+            "*I head for the door.*",
+            "I head for the bar and sit down.",
+            "*I head for the stairs.*",
+            "I walk back to the table and sit down.",
+            "I walk back to the piano.",
+            "I head back inside.",
+            "I march to the window and throw it open.",
+            "I fly to the door.",
+            "I walk on tiptoe to the door.",
+            "I travel down the corridor.",
+            "I get up and walk back to bed.",
+            "I ride past the guards and on to Harrow.",
+            "I hear footsteps, and we walk on.",
+            "I walk on, sword drawn.",
+            "I ride on, moaning.",
+            "I wash my hands.",
+            "I clean my glasses.",
             "Shall we set out?",
         ] {
             assert!(!passes("\"Safe travels.\"", does), "{does}");
@@ -357,8 +502,18 @@ mod tests {
             "\"I'm in love with you,\" says Ilse.",
             "Blood runs down the blade.",
             "Ilse is crying.",
+            "Ilse is undressing in front of you.",
+            "He draws his sword.",
+            "Ilse points a pistol at you.",
+            "The wolves circle closer.",
+            "Something growls in the dark.",
+            "The alarm goes off.",
         ] {
-            for does in ["I set out for Harrow.", "I go to bed.", "I wash the plate."] {
+            for does in [
+                "I set out for Harrow.",
+                "I go to bed.",
+                "I wash the plates.",
+            ] {
                 assert!(!passes(said, does), "{said} {does}");
             }
         }

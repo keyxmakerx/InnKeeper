@@ -7,6 +7,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
+  import { alwaysThinks, lookUpThinking } from "../ai";
   import type { Choice } from "../ai/mine.svelte";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
@@ -54,6 +55,20 @@
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
   const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
+
+  /** The AI that writes for everybody here, if it thinks whether or not it is asked. */
+  let thinksAnyway = $state<string>();
+  $effect(() => {
+    const [first, ...others] = playing.writersOf(saved);
+    let isGone = false;
+    thinksAnyway = undefined;
+    if (first && others.length === 0) {
+      void Promise.resolve(lookUpThinking(first.target)).then(() => {
+        if (!isGone && alwaysThinks(first.target)) thinksAnyway = first.name;
+      });
+    }
+    return () => (isGone = true);
+  });
 </script>
 
 <Level
@@ -82,8 +97,8 @@
   <legend>How they talk</legend>
   <Switch
     label="Short lines in a talk"
-    hint="While people talk, everyone says a line or two and waits. Not in a tender moment or a fight, and not where you chose a length yourself."
-    bind:checked={() => saved.short_lines ?? true,
+    hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
+    bind:checked={() => saved.short_lines ?? false,
     (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
   />
   <Switch
@@ -105,6 +120,14 @@
       : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 30 tokens for each reply."}
     bind:checked={() => saved.moods ?? true,
     (moods) => void story.trySave([], (now) => ({ ...now, moods }))}
+  />
+  <Switch
+    label="Think before each reply"
+    hint={thinksAnyway
+      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
+      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
+    bind:checked={() => saved.think_first,
+    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
   />
 </fieldset>
 <Switch

@@ -33,6 +33,7 @@ mod talk;
 mod testing;
 mod text;
 mod text_file;
+mod thoughts;
 mod tuning;
 mod turns;
 mod work;
@@ -68,7 +69,7 @@ pub use story::{
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
-pub use tuning::{SettingFrom, TurnSettings, settings_for};
+pub use tuning::{SettingFrom, Thinks, TurnSettings, settings_for};
 pub use turns::{
     Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
     StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,

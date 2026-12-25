@@ -1,5 +1,6 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
@@ -18,6 +19,8 @@ import { mapLines } from "../../engine/map";
 import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find } from "./search";
+import { NARRATOR } from "../aloud/script";
+import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
   kindForAi,
@@ -57,6 +60,7 @@ export interface Link {
 export interface DeskOptions {
   things: Things;
   drafts: Drafts;
+  voicings: Voicings;
   published: Published;
   /** The screens this app has. */
   has: (screen: Screen["name"]) => boolean;
@@ -73,6 +77,8 @@ export interface DeskOptions {
   asked: () => string;
 }
 
+/** Whoever has a voice in one draft. */
+const MOST_VOICES = 30;
 /** The most things that one search names. */
 const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
@@ -265,6 +271,28 @@ export const CORRECT_TOOL: ToolDefinition = tool(
   [],
 );
 
+/** Only offered while something reads aloud whose voices an AI may be told of. */
+export const VOICE_TOOL: ToolDefinition = tool(
+  "voice",
+  "Voices for reading aloud. Without anything it tells you which voices there are, and who has which. When the person asks for voices, give all of them at once: they see one draft, hear each voice and keep or leave it. You cannot hear them, so choose by what you know of each character.",
+  {
+    give: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          who: { type: "string", description: "The ref of a character or persona, or narrator." },
+          voice: TEXT,
+          mix: { type: "string", description: "A second voice mixed in, if voices can be mixed." },
+          pace: { type: "number", description: "From 0.5 to 2. 1 is as the voice speaks by itself." },
+        },
+        required: ["who", "voice"],
+      },
+    },
+  },
+  [],
+);
+
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
@@ -407,6 +435,8 @@ export class Desk {
         return this.map(wanted, service);
       case "correct":
         return this.correct(wanted, service);
+      case "voice":
+        return this.voice(wanted, service);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
@@ -421,6 +451,7 @@ export class Desk {
       ...TOOLS,
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
+      ...(this.options.voicings.source ? [VOICE_TOOL] : []),
     ];
   }
 
@@ -818,6 +849,153 @@ export class Desk {
     };
   }
 
+  // Voices for reading aloud
+
+  /** The AI was told what there is. */
+  private knowsVoices = false;
+
+  /** Tells what there is, or drafts who gets which. Of a story nothing goes to what reads aloud. */
+  private async voice(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things, drafts, voicings, showDraft } = this.options;
+    const give = (Array.isArray(wanted.give) ? wanted.give : [])
+      .slice(0, MOST_VOICES)
+      .filter((one): one is Record<string, unknown> => typeof one === "object" && one !== null);
+    try {
+      await voicings.load();
+    } catch {
+      return notDrafted("The voices cannot be listed right now.");
+    }
+    await things.ready();
+    const story = this.home === undefined ? undefined : things.get(this.home);
+    const home = story?.collection === "chat" ? story : undefined;
+    const toPage = () => {
+      const link = home && linkTo("play", home, undefined);
+      if (link && this.options.has(link.screen)) this.options.showLink({ label: link.label, href: link.href });
+    };
+    const { source } = voicings;
+    if (!source) return notDrafted("Nothing that you may choose for reads aloud. The person picks it on the page “Voices” of a story.");
+    const all = voicings.told();
+    if (!all.length) {
+      toPage();
+      return notDrafted("What reads aloud does not say which voices it has. The person can type one on the page “Voices” of a story.");
+    }
+    if (!give.length || !this.knowsVoices) {
+      this.knowsVoices = true;
+      return {
+        ...(give.length ? notDrafted("This is what there is. Look at it, then give the voices again.") : {}),
+        voices: all.join("\n"),
+        mixes: voicings.mixes,
+        narrator: voicings.forAi(voicings.soundOf(NARRATOR)),
+        people: home ? await this.peopleWithVoices(home, service) : [],
+        note: "Whoever is missing here you find with search. A voice with a number is one whose name only the person sees.",
+      };
+    }
+
+    const problems: string[] = [];
+    const isHidden = await this.hiddenHere();
+    const asked = give.flatMap((one) => {
+      const ref = textIn(one.who)?.trim() ?? "";
+      const isNarrator = ref.toLowerCase() === NARRATOR;
+      const draft = drafts.byRef(ref);
+      const id = isNarrator ? undefined : (this.refs.get(ref) ?? draft?.id ?? this.called(ref));
+      const thing = id ? things.get(id) : undefined;
+      const isPerson = thing
+        ? (thing.collection === "character" || thing.collection === "persona") && !isHidden(thing)
+        : draft && !draft.exists && (draft.collection === "character" || draft.collection === "persona");
+      if (isNarrator && !home) {
+        problems.push("The narrator’s voice is chosen while a story is open.");
+        return [];
+      }
+      if (!isNarrator && !isPerson) {
+        problems.push(`No character ${ref.slice(0, 40)}. Search first.`);
+        return [];
+      }
+      // The page that is open gives a ref to somebody whose name was not told, and what the
+      // person decides is told with the names.
+      if (thing && !this.sources.has(thing.id)) {
+        problems.push(`Read ${ref} first.`);
+        return [];
+      }
+      const [voice, second] = [voicings.find(one.voice), one.mix ? voicings.find(one.mix) : undefined];
+      if (!voice || (one.mix && !second)) {
+        problems.push(`There is no voice ${String(voice ? one.mix : one.voice).slice(0, 40)}.`);
+        return [];
+      }
+      if (second && !voicings.mixes) problems.push("These voices cannot be mixed.");
+      const who = isNarrator ? NARRATOR : id!;
+      const before = voicings.soundOf(who);
+      const pace = one.pace === undefined ? (before?.pace ?? 1) : voicings.paceIn(one.pace);
+      if (pace === undefined) {
+        problems.push("A pace goes from 0.5 to 2.");
+        return [];
+      }
+      const sound = { voice: second && second !== voice && voicings.mixes ? `${voice}+${second}` : voice, pace };
+      const name = isNarrator ? "the narrator" : (thing?.name ?? draft!.title);
+      return [{ who, name, sound, before, thing, draft: thing || isNarrator ? undefined : draft }];
+    });
+
+    // Two who sound the same are hard to tell apart. Of somebody the AI was not told of it hears nothing.
+    const others = home ? this.toldIn(home).filter((id) => !asked.some(({ who }) => who === id)) : [];
+    const taken = new Map(others.flatMap((id) => {
+      const sound = voicings.soundOf(id);
+      return sound ? [[sound.voice, things.get(id)!.name] as const] : [];
+    }));
+    const shown = new Set<Draft>();
+    for (const { who, name, sound, before, thing, draft: fresh } of asked) {
+      const other = taken.get(sound.voice);
+      if (other !== undefined && taken.size < voicings.count) {
+        problems.push(`${name} would sound like ${other}. Give another voice, or mix two.`);
+        continue;
+      }
+      taken.set(sound.voice, name);
+      if (before?.voice === sound.voice && before.pace === sound.pace) continue;
+      // Everybody in one card, and somebody who is not kept yet with the rest of them.
+      const draft = fresh ?? drafts.beginFor(home ?? thing!);
+      const part = {
+        what: "voice" as const,
+        title: draft.id === who ? "Voice" : `Voice of ${name}`,
+        target: who,
+        before: voicings.inWords(before),
+        text: voicings.inWords(sound),
+        voicing: { who, source, sound, before },
+      };
+      problems.push(...drafts.correct(draft, [part]));
+      shown.add(draft);
+    }
+    if (!shown.size) return notDrafted(problems.join(" ") || "They have these voices already.");
+    for (const draft of shown) {
+      draft.careful ||= this.outside;
+      showDraft(draft);
+    }
+    return {
+      drafts: [...shown].map(({ ref }) => ref),
+      note: "The person can hear each voice and decides about it. Nothing is saved yet. It counts in all their stories.",
+      ...(problems.length ? { problems } : {}),
+    };
+  }
+
+  /** The people of the open story whom the AI was told of. */
+  private toldIn({ content }: Thing & { collection: "chat" }): string[] {
+    return peopleOf(content).filter((id) => this.sources.has(id));
+  }
+
+  /** Like a search for everybody in the open story. */
+  private async peopleWithVoices(home: Thing & { collection: "chat" }, service: ServiceRef): Promise<object[]> {
+    const { things, voicings, showFound } = this.options;
+    const isHidden = await this.hiddenHere();
+    const all = peopleOf(home.content).flatMap((id) => things.get(id) ?? []).filter((one) => !isHidden(one));
+    const free = all.filter((one) => this.mayGoTo(one, service)).slice(0, MOST_VOICES);
+    // The person sees who is missing, and the AI hears nothing of it.
+    const back = all.filter((one) => !this.mayGoTo(one, service)).slice(0, MOST_KEPT_BACK);
+    if (back.length) showFound(back.map((thing) => ({ thing, keptBack: true })));
+    if (!free.length || (this.outside && !(await this.askFor(free, service, true)))) return [];
+    for (const thing of free) this.take(thing, true);
+    return free.map((thing) => ({
+      ...this.lineOf(thing),
+      voice: voicings.forAi(voicings.soundOf(thing.id)),
+    }));
+  }
+
   /** A draft of a change, for the open story alone if this is something in it. */
   private async beginFor(thing: Thing, home = this.homeOf(thing)): Promise<Draft | undefined> {
     if (!home) return this.options.drafts.beginFor(thing);
@@ -919,23 +1097,24 @@ export class Desk {
     };
   }
 
+  /** Small models give names. Only what they were told of counts, and not what has a ref
+   * because it is open. */
+  private called = (name: string): string | undefined =>
+    [...this.sources.keys()].find(
+      (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
+    );
+
   /** `fresh` are the names of people for a scene who are not there yet. */
   private castOf(
     refs: unknown,
     isScene: boolean,
   ): { cast: { id: string; name: string }[]; unknown: string[]; fresh: string[] } {
     const cast = new Map<string, { id: string; name: string }>();
-    // Small models give names. Only what they were told of counts, and not what has a ref
-    // because it is open.
-    const called = (name: string) =>
-      [...this.sources.keys()].find(
-        (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
-      );
     const unknown: string[] = [];
     const fresh: string[] = [];
     for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
       const { things, drafts } = this.options;
-      const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? called(ref)) : undefined;
+      const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? this.called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
       if (thing?.collection === "character" && !things.isSpoiler(thing)) {
         cast.set(thing.id, { id: thing.id, name: thing.name });
@@ -1203,3 +1382,7 @@ function newestFirst(messages: readonly string[]): string[] {
   }
   return page.length ? [...pages, page.reverse().join("\n\n")] : pages;
 }
+
+const peopleOf = ({ playing, cast }: SavedRoleplay): string[] => [
+  ...new Set([playing, ...cast.map(({ piece }) => piece)]),
+];

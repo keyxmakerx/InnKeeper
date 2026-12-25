@@ -95,6 +95,7 @@ fn roleplay() -> SavedRoleplay {
             people: vec![id(40)],
         }],
         lore_fits: false,
+        think_first: true,
         level: None,
         short_lines: None,
         skip_dull: None,

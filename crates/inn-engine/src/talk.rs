@@ -1,23 +1,72 @@
 //! Whether people are talking, or something happens that wants to be told.
 
 use crate::prompt::outside_quotes;
+use crate::text::find_word;
 use crate::{Line, Present, Roleplay, Speaker};
 
 /// So many of the user's messages count.
 const LOOK_BACK: usize = 3;
 /// Words told that never make a message with speech in it a moment.
 const FREE: usize = 8;
+/// So few words with an exclamation mark are a shout.
+const SHOUT: usize = 3;
 const QUOTES: [char; 6] = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{ab}', '\u{bb}'];
 
-/// Beginnings of words of a tender, intimate or violent moment. In another language
-/// only what is said against what is done counts.
-const MOMENT: [&str; 44] = [
-    "kiss", "embrac", "caress", "undress", "unbutton", "moan", "gasp", "naked", "thigh", "breast",
-    "nuzzl", "straddl", "trembl", "lips", "skin", "sword", "blade", "knife", "dagger", "punch",
-    "stab", "slash", "lung", "parr", "strike", "struck", "bleed", "blood", "wound", "dodg",
-    "tackl", "shoot", "shot", "gun", "axe", "scream", "attack", "fists", "bullet", "explo", "sobs",
-    "sobbing", "weep", "collaps",
+/// Beginnings of words that hardly come up outside a tender or violent moment. In
+/// another language only what is said against what is done counts.
+const MOMENT: [&str; 30] = [
+    "kiss", "embrac", "caress", "undress", "unbutton", "moan", "naked", "thigh", "breast", "nuzzl",
+    "straddl", "sword", "dagger", "punch", "stab", "slash", "lunge", "lunging", "parry", "parrie",
+    "bleed", "blood", "dodg", "tackl", "fists", "bullet", "sobs", "sobbing", "weep", "collaps",
 ];
+/// These also come up in a plain talk, so one alone is not enough.
+const PERHAPS: [&str; 24] = [
+    "pistol", "rifle", "alarm", "growl", "snarl", "circl", "wolves", "monster", "ambush", "gasp",
+    "trembl", "lips", "skin", "blade", "knife", "strike", "struck", "wound", "shoot", "shot",
+    "gun", "axe", "scream", "attack",
+];
+/// More of them, as whole words. In a talk they say nothing, but a story must not pass
+/// over the scene they stand in.
+const CLOSE: [&str; 33] = [
+    "touch",
+    "touches",
+    "touched",
+    "hips",
+    "thrust",
+    "thrusts",
+    "make love",
+    "in love",
+    "love you",
+    "embrace",
+    "cry",
+    "cries",
+    "cried",
+    "crying",
+    "sob",
+    "tears",
+    "danger",
+    "dangerous",
+    "chase",
+    "chased",
+    "chasing",
+    "hunted",
+    "hunting us",
+    "run!",
+    "dead",
+    "dying",
+    "die",
+    "fight",
+    "fighting",
+    "wolf",
+    "enemy",
+    "enemies",
+    "threatens",
+];
+/// How many of the last messages are looked at for all of these.
+const LATELY: usize = 5;
+/// So much marks a moment. A word of the first kind counts twice, and once if it is
+/// only spoken of. One of the second kind counts once, and only if it is told.
+const ENOUGH: usize = 2;
 
 fn words(text: &str) -> usize {
     text.split_whitespace()
@@ -59,10 +108,35 @@ fn does(text: &str) -> bool {
     is_us && !second.is_empty() && !SAYS.contains(&second.to_lowercase().as_str())
 }
 
-fn is_a_moment(text: &str) -> bool {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphabetic())
-        .any(|word| MOMENT.iter().any(|one| word.starts_with(one)))
+/// `is_said`: all of it is speech, without quotation marks.
+fn marks_of_a_moment(text: &str, is_said: bool) -> usize {
+    let all = text.to_lowercase();
+    let told = if is_said {
+        String::new()
+    } else {
+        outside_quotes(&all)
+    };
+    let count = |text: &str, beginnings: &[&str]| {
+        text.split(|c: char| !c.is_alphabetic())
+            .filter(|word| beginnings.iter().any(|one| word.starts_with(one)))
+            .count()
+    };
+    count(&all, &MOMENT) + count(&told, &MOMENT) + count(&told, &PERHAPS)
+}
+
+/// Whether the scene is tender or dangerous now, as far as the words tell. One of them is
+/// enough, also if it is only spoken of, because this leans to "yes".
+pub(crate) fn is_close(scene: &Roleplay) -> bool {
+    let begins_so = |word: &str| {
+        let mut beginnings = MOMENT.iter().chain(&PERHAPS);
+        beginnings.any(|one| word.starts_with(one))
+    };
+    let lately = scene.story().rev().map(|(_, line)| line).take(LATELY);
+    lately.into_iter().any(|line| {
+        let text = line.text.to_lowercase();
+        text.split(|c: char| !c.is_alphabetic()).any(begins_so)
+            || CLOSE.iter().any(|word| find_word(&text, word).is_some())
+    })
 }
 
 fn has_come_in(newest: &Line, before: &Line) -> bool {
@@ -122,5 +196,14 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     {
         return false;
     }
-    !(story.iter().rev().take(LOOK_BACK)).any(|line| is_a_moment(&line.text))
+    let marks: usize = (story.iter().rev().take(LOOK_BACK))
+        .map(|line| {
+            let is_said =
+                line.from == Speaker::User && said_and_told(&line.text, uses_quotes).1 == 0;
+            marks_of_a_moment(&line.text, is_said)
+        })
+        .sum();
+    // "Now!" next to a single word of the second kind.
+    let is_shouted = *said <= SHOUT && of_the_user[0].contains('!');
+    marks + usize::from(is_shouted) < ENOUGH
 }

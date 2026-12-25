@@ -18,7 +18,7 @@ use crate::{Member, Roleplay, Speaker};
 mod ask;
 pub(crate) mod direct;
 mod ordinary;
-mod passing;
+pub(crate) mod passing;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
