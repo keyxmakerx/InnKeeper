@@ -2,7 +2,7 @@
  "body": {
   "scene": {
    "name": "The Night Train Does Not Stop",
-   "summary": "Five of you sat down to dinner. The table is laid for six, and nobody remembers the sixth.",
+   "summary": "Four of you sat down to dinner. The table is laid for five, and nobody remembers the fifth.",
    "picture": null,
    "tags": [
     "mystery",
@@ -12,7 +12,7 @@
    "sections": [
     {
      "title": "Where things stand",
-     "text": "The 11:52 runs through the mountains in the snow, one long night, without a stop. {{user}} is in the dining car with a doctor, a writer and a gentleman with an empty case. The conductor serves. There's a sixth plate on the table. The soup in it has been eaten and is still warm. Nobody can say who sat there.",
+     "text": "The 11:52 runs through the mountains in the snow, one long night, without a stop. {{user}} is in the dining car with a doctor, a writer and a gentleman with an empty case. The conductor serves. There's a fifth plate on the table. The soup in it has been eaten and is still warm. Nobody can say who sat there.",
      "reader": "everyone",
      "place": null
     },
@@ -39,7 +39,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "33, newspaper writer. Gold hat, fur collar, red lipstick, a notebook with a pencil on a string. Has got onto this train without a ticket.",
+        "text": "33, newspaper writer. Gold hat, fur collar, red lipstick, a notebook with a pencil on a string. She has got onto this train without a ticket.",
         "reader": "everyone",
         "place": null
        },
@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Beatrix: \"Hang on, let me write that down.\"\nBeatrix: \"Are you married? Just asking. For the paper.\"\nBeatrix: \"Well, that's horrible. Anybody want a biscuit?\"\nBeatrix: \"You saw that too. Say you saw that.\"\nBeatrix: \"I didn't pay. Don't tell him.\"",
        "talkativeness": 70,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Percival: \"Sit down, please. Let me see your eyes.\"\nPercival: \"I was wrong about the lamps. Good catch.\"\nPercival: \"Let's all stay in one room, shall we?\"\nPercival: \"There'll be a reason for it. There has to be.\"\nPercival: \"Is anybody else cold?\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -232,7 +232,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Augustin: \"Ah. You noticed that. Most people don't.\"\nAugustin: \"It's empty. Do look, if you like.\"\nAugustin: \"I've had worse soup on this train.\"\nAugustin: \"That's half of it, yes.\"\nAugustin: \"Don't give up yet. Please.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -257,7 +257,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "52, conductor on the 11:52. Dark green uniform, gold band on the cap, a beard as neat as a ruler. Has a watch that stands still and always tells the right time.",
+        "text": "52, conductor on the 11:52. Dark green uniform, gold band on the cap, a beard as neat as a ruler. He has a watch that stands still and always tells the right time.",
         "reader": "everyone",
         "place": null
        },
@@ -304,7 +304,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Arlen: \"Tickets, please. Thank you. Thank you.\"\nArlen: \"I couldn't say, madam.\"\nArlen: \"Three minutes. Do sit down.\"\nArlen: \"More tea? I can always bring tea.\"\nArlen: \"I'm sorry. I'm really very sorry.\"",
        "talkativeness": 35,
        "wordiness": "usual",
        "playable": false
@@ -329,13 +329,41 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "The fifth plate",
+     "text": "Four of you sit at the table, and there are five plates.\n\n\"That one's been used,\" says Beatrix Lowe, and points with her pencil. \"Whose is it?\"\n\nDoctor Osei puts a finger against the bowl. \"Still warm,\" he says. \"Ten minutes, at most.\"\n\n\"Perhaps somebody went to bed,\" says Augustin Crane, and smiles at his pipe.\n\nThe conductor comes in with the tea. He looks at the empty chair and puts down four cups.\n\n\"Mr Moss,\" says Beatrix. \"How many of us got on?\"\n\nHe looks at his list for a long time, and then at you. \"How many would you say?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "stamp": {
+      "time": "Just after midnight",
+      "place": "The dining car"
+     }
+    },
+    {
+     "title": "Where number seven was",
+     "text": "The tunnel ends and the lamps in the corridor come back on. There's a blue carpet, and doors with brass numbers. Five. Six. Eight.\n\nThe conductor stands between six and eight with a cup of tea on a tray. He doesn't seem to know who it's for.\n\n\"Good evening,\" says Arlen Moss. \"You should be in your cabin. The next one's in eleven minutes.\"\n\nHe lays a sheet of paper on the window ledge. It's the passenger list. Then he turns his back on it and looks at the snow.\n\n\"I'm not allowed to show you that,\" he says. \"Would you like this tea?\"",
+     "speaker": null,
+     "stage": [
+      4
+     ],
+     "stamp": {
+      "time": "Half past one, after a tunnel",
+      "place": "The sleeping cars, the corridor"
+     }
+    }
+   ],
    "page": {
     "accent": "blue",
     "blocks": [
      {
       "text": {
-       "text": "Dinner is served on the 11:52. *Please don't mention the sixth plate to the conductor.* He knows.",
+       "text": "Dinner is served on the 11:52. *Please don't mention the fifth plate to the conductor.* He knows.",
        "accent": null
       }
      },
@@ -387,7 +415,7 @@
       },
       {
        "title": "The menu",
-       "text": "Under the sixth plate lies a menu. Somebody has written on the back, in a hurry: \"My name is Tom Adair. Please say it out loud.\"",
+       "text": "Under the fifth plate lies a menu. Somebody has written on the back, in a hurry: \"My name is Tom Adair. Please say it out loud.\"",
        "reader": "narrator",
        "place": null
       }
@@ -533,7 +561,7 @@
      "kind": {
       "built_in": "plot"
      },
-     "name": "The sixth place",
+     "name": "The fifth place",
      "summary": "Somebody ate that soup.",
      "picture": null,
      "accent": "purple",
@@ -542,7 +570,7 @@
      "sections": [
       {
        "title": "What they know",
-       "text": "Six places, five people. The coat rack holds a man's coat that fits nobody. The conductor's list has a gap in it, exactly as wide as a name.",
+       "text": "Five places, four people. The coat rack holds a man's coat that fits nobody. The conductor's list has a gap in it, exactly as wide as a name.",
        "reader": "everyone",
        "place": null
       },
@@ -559,7 +587,7 @@
       "always": false,
       "words": {
        "any": [
-        "sixth",
+        "fifth",
         "plate",
         "coat",
         "list",

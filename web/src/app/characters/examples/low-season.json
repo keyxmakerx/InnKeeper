@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Rona: \"Hold that. No, the other end.\"\nRona: \"Nearly done. I said nearly.\"\nRona: \"You came in those shoes?\"\nRona: \"What? I'm working. I can listen and work.\"\nRona: \"You all right? You've gone quiet.\"",
        "talkativeness": 70,
        "wordiness": "usual",
        "playable": false
@@ -162,7 +162,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Jonah: \"Roof's leaking.\"\nJonah: \"It's no trouble. I was passing.\"\nJonah: \"Mm.\"\nJonah: \"Mind that step. I'll fix it tomorrow.\"\nJonah: \"She'd have liked you. Maud.\"",
        "talkativeness": 35,
        "wordiness": "few_words",
        "playable": false
@@ -179,7 +179,7 @@
        "built_in": "person"
       },
       "name": "Bettany Crewe",
-      "summary": "Runs the shop and the post. Has read your postcards.",
+      "summary": "Runs the shop and the post. She has read your postcards.",
       "picture": null,
       "accent": "gold",
       "tags": [],
@@ -228,7 +228,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Bettany: \"There you are! I've put a cake by for you.\"\nBettany: \"I didn't read it, love. It fell open.\"\nBettany: \"Oh, don't mind me. I'm not even here.\"\nBettany: \"So? Did he say anything? What did he say?\"\nBettany: \"Sit down before you drop. Go on.\"",
        "talkativeness": 65,
        "wordiness": "talkative",
        "playable": false
@@ -253,7 +253,33 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "No boat today",
+     "text": "The ferry is still tied to the pier. The engine cover is open, and two legs in green waterproofs stick out of it.\n\nSomething drops. Somebody swears. Then Rona Teague climbs out backwards with oil on her chin.\n\n\"Before you ask,\" she says, \"it's nearly done.\"\n\nBettany Crewe leans on the wall with a cup of tea. \"She said that yesterday.\"\n\n\"Thanks, Bettany.\" Rona wipes her hands and looks at your suitcase. \"So. No boat today. Have you seen any of the island yet, or just that kitchen?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      3
+     ],
+     "stamp": {
+      "time": "Sunday, ten in the morning",
+      "place": "The harbour, the pier"
+     }
+    },
+    {
+     "title": "Somebody on the roof",
+     "text": "It's raining into the kitchen. There's a pot under the leak, and it's nearly full.\n\nThen there are steps overhead. Somebody is walking about on the roof. A hammer knocks four times, and the dripping stops.\n\nA minute later there's a man at the back door, wet through, with a bag of tools and a brown dog.\n\n\"That'll hold till morning,\" says Jonah Pike. He stays on the mat. \"I knew your aunt. I've got a key, but I didn't like to use it.\" He holds it out. \"The dog's not mine. Can he come in?\"",
+     "speaker": null,
+     "stage": [
+      2
+     ],
+     "stamp": {
+      "time": "Sunday evening, raining",
+      "place": "Aunt Maud's house, the kitchen"
+     }
+    }
+   ],
    "page": {
     "accent": "teal",
     "blocks": [

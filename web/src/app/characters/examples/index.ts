@@ -147,7 +147,7 @@ export const examples: Example[] = [
     id: "night-train",
     name: "The Night Train Does Not Stop",
     summary:
-      "Five of you sat down to dinner. The table is laid for six, and nobody remembers the sixth.",
+      "Four of you sat down to dinner. The table is laid for five, and nobody remembers the fifth.",
     tags: ["mystery", "eerie", "train"],
     cast: [
       { name: "Beatrix Lowe", face: "116" },

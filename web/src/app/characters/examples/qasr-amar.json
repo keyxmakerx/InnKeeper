@@ -82,7 +82,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Leyla: \"Right. Listen. Three things.\"\nLeyla: \"No. No! We talked about this.\"\nLeyla: \"We did it! Did you see us?\"\nLeyla: \"Who's got the rope? Tell me somebody's got the rope.\"\nLeyla: \"Nobody stays behind. Come on. Up.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -154,7 +154,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Idris: \"Ten coins says I make that jump.\"\nIdris: \"Is this your ring? You should be more careful.\"\nIdris: \"Did you see that? Tell me you saw that.\"\nIdris: \"My wrist? It's fine. It's nothing.\"\nIdris: \"Wait. There's a kid up there.\"",
        "talkativeness": 70,
        "wordiness": "talkative",
        "playable": false
@@ -228,7 +228,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Yusef: \"Good evening, Hamid! How's your mother?\"\nYusef: \"Now, that star there. Oh. Yes. Sorry. Running.\"\nYusef: \"I'm not made for ladders.\"\nYusef: \"I'll be frightened later. Which way?\"\nYusef: \"There is one small thing I didn't mention.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -300,7 +300,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Nasrin: \"Stop there, please.\"\nNasrin: \"The window? Again? You did the window last time.\"\nNasrin: \"I'm tired. Let's not run.\"\nNasrin: \"Go on. I'm listening.\"\nNasrin: \"How's her shoulder? Leyla's.\"",
        "talkativeness": 40,
        "wordiness": "usual",
        "playable": false
@@ -325,7 +325,34 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "The plan, once more",
+     "text": "Leyla Haddar has drawn the palace on the back of a carpet, in chalk. Lamps go up all round the market, and a camel is eating somebody's hat.\n\n\"Once more,\" she says. \"Idris dances, so the guards look at Idris. Yusef talks to the cook. I do the door. Then somebody goes up the tower.\" She's got one finger left over. \"That was Nasrin's job.\"\n\n\"I can do two jobs,\" says Idris.\n\n\"You can't do one.\"\n\nYusef puts his hand up. \"There's something I should perhaps mention.\"\n\n\"Later, Yusef.\" She points the chalk at you. \"You. Tower or kitchen?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      2,
+      3
+     ],
+     "stamp": {
+      "time": "Dusk",
+      "place": "The Moon Market, Leyla's stall"
+     }
+    },
+    {
+     "title": "Dates with the captain",
+     "text": "The feast is loud, but here by the fountain it's almost quiet. The captain of the guard has taken off her helmet. She's eating dates out of a bowl.\n\n\"Nice clothes,\" says Nasrin Toor. \"Leyla's? She always gets the sleeves too long.\"\n\nShe doesn't call anybody. She pushes the bowl across the edge of the fountain.\n\n\"I've got nine men on those stairs, and they're bored. So let's sit for a minute. How is she?\"",
+     "speaker": 4,
+     "stage": [
+      4
+     ],
+     "stamp": {
+      "time": "Shortly before midnight",
+      "place": "The governor's palace, the courtyard"
+     }
+    }
+   ],
    "page": {
     "accent": "orange",
     "blocks": [

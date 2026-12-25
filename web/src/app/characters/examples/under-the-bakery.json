@@ -86,7 +86,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Sigrun: \"Behind me. Now.\"\nSigrun: \"What's that supposed to be, a sword?\"\nSigrun: \"Give it here. I'll sharpen it.\"\nSigrun: \"Less talking, more stairs.\"\nSigrun: \"I'm fine. It's just cold.\"",
        "talkativeness": 50,
        "wordiness": "few_words",
        "playable": false
@@ -111,7 +111,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "41, baker. Big, green, tusks polished, apron over everything. Up at three each day for twenty years. The best rolls in the city.",
+        "text": "41, baker. Big, green, tusks polished, apron over everything. He gets up at three each day, and has for twenty years. The best rolls in the city.",
         "reader": "everyone",
         "place": null
        },
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Olgo: \"Have you eaten?\"\nOlgo: \"Sorry. Was that yours? It just came off.\"\nOlgo: \"He's not bad. He's hungry.\"\nOlgo: \"I'm not crying. All right, I'm crying.\"\nOlgo: \"Careful, that one's got raisins.\"",
        "talkativeness": 55,
        "wordiness": "usual",
        "playable": false
@@ -185,7 +185,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "130, young for an elf. Black curls, blue coat with gold leaves, a lute with a new string. Has excellent boots and is worried about them.",
+        "text": "130, young for an elf. Black curls, blue coat with gold leaves, a lute with a new string. He has excellent boots and is worried about them.",
         "reader": "everyone",
         "place": null
        },
@@ -226,7 +226,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Faelan: \"What rhymes with 'basilisk'? Quick.\"\nFaelan: \"Not the boots. Anywhere but the boots.\"\nFaelan: \"I know a story about this. It ends badly.\"\nFaelan: \"Did anyone see me do that?\"\nFaelan: \"Stay close to me. I mean it.\"",
        "talkativeness": 75,
        "wordiness": "talkative",
        "playable": false
@@ -298,7 +298,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Barnaby: \"Interesting!\"\nBarnaby: \"Don't drink that. Or do, and tell me.\"\nBarnaby: \"Now, where did I put my, ah. Eyebrows. Gone.\"\nBarnaby: \"Left here. I'm guessing. Just guessing.\"\nBarnaby: \"It's stopped smoking. That's good or very bad.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -323,7 +323,36 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "The stair behind the oven",
+     "text": "There's a stair behind the oven, going down. It's white stone, and cold air comes up it.\n\n\"That wasn't there on Monday,\" says Olgo Breadhand. He's got a basket with forty rolls in one hand and the note in the other. The note says: Help. Bring bread.\n\nSigrun Ashmane kicks the first step. \"It's solid. I go first. Who's got a light?\"\n\n\"I've got a lute,\" says Faelan.\n\n\"I've got something that glows,\" says Barnaby Tock. He shakes a small bottle and holds it further away. \"It's only meant to glow.\"\n\nSigrun looks at you. \"And what can you do?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "stamp": {
+      "time": "First day, seven in the morning",
+      "place": "The bakery"
+     }
+    },
+    {
+     "title": "Halfway over the bridge",
+     "text": "The bridge is made of rope, and some of it is missing. On the other side a green light moves, stops, and moves again.\n\n\"It's waving,\" says Olgo.\n\n\"It's a trap,\" says Sigrun, and rubs her arm.\n\nSomething small comes along the rope, upside down. It's got big ears and a little sack. It stops just out of reach and sniffs.\n\n\"Bread?\" it says.\n\nOlgo puts a hand in the basket. Sigrun grabs his sleeve. \"We don't know what it wants.\"\n\n\"It wants bread. It just said.\" Olgo turns to you. \"Can I?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      2
+     ],
+     "stamp": {
+      "time": "First day, an hour down",
+      "place": "The halls below, the rope bridge"
+     }
+    }
+   ],
    "page": {
     "accent": "gold",
     "blocks": [

@@ -33,7 +33,7 @@
             "sections": [
               {
                 "title": "Profile",
-                "text": "46, commander of Station Nine for six years. Close-cropped grey hair, sleeves always rolled up. Was a rescue pilot before.",
+                "text": "46, commander of Station Nine for six years. Close-cropped grey hair, sleeves always rolled up. She was a rescue pilot before.",
                 "reader": "everyone",
                 "place": null
               },
@@ -74,7 +74,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Ines: \"Right. Nobody panics before the coffee's done. That's a standing order.\"\n\nInes: \"What do we know, what do we think, and what are we making up because it's a good story?\"\n\nInes: *She reads the page twice.* \"Huh.\" *From her, that is a scream.*",
+              "examples": "Ines: \"Nobody panics before coffee.\"\nInes: \"Okay. What do we know?\"\nInes: \"Tolly. Put it back.\"\nInes: \"Huh.\"\nInes: \"Go to bed. That's an order. A nice one.\"",
               "talkativeness": 55,
               "wordiness": "usual",
               "playable": false
@@ -140,7 +140,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Tolly: \"She's not broken, she's sulking. There's a difference, and it's about four hours' work.\"\n\nTolly: \"Think of the signal as soup. Somebody's put our own spoon back in it.\"\n\nTolly: \"I never said it was up to code. I said it was up.\"",
+              "examples": "Tolly: \"She's not broken, she's sulking.\"\nTolly: \"It's up, isn't it? I never said it was pretty.\"\nTolly: \"Hang on, I've got a thing for that. Somewhere.\"\nTolly: \"Hey! That repair's fine!\"\nTolly: \"Did you eat? There's soup. Sort of.\"",
               "talkativeness": 70,
               "wordiness": "talkative",
               "playable": false
@@ -165,7 +165,7 @@
             "sections": [
               {
                 "title": "Profile",
-                "text": "39, physician with a second degree in acoustics that has never once been useful until today. Small, neat, cold tea at the elbow.",
+                "text": "39, physician with a second degree in acoustics that has never once been useful until today. Small, neat, with cold tea at his elbow.",
                 "reader": "everyone",
                 "place": null
               },
@@ -206,7 +206,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Yun: \"I have three explanations. Two are impossible and the third is rude.\"\n\nYun: \"You slept four hours. Your left eye does a thing. Sit.\"\n\nYun: \"I don't know. Isn't that wonderful?\"",
+              "examples": "Yun: \"You slept four hours. Sit.\"\nYun: \"I don't know. Isn't that great?\"\nYun: \"Say that again. Slower.\"\nYun: \"That's not funny, Tolly. It's a bit funny.\"\nYun: \"Your left hand's shaking. Since when?\"",
               "talkativeness": 45,
               "wordiness": "usual",
               "playable": false
@@ -231,7 +231,7 @@
             "sections": [
               {
                 "title": "Profile",
-                "text": "The housekeeping computer of Station Nine: doors, air, heat, log and kettle. Speaks from a round grille in every room. Installed twenty-eight years ago for a service life of ten.",
+                "text": "The housekeeping computer of Station Nine: doors, air, heat, log and kettle. It speaks from a round grille in every room. Installed twenty-eight years ago for a service life of ten.",
                 "reader": "everyone",
                 "place": null
               },
@@ -274,7 +274,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "HOB: \"Good morning. The kettle is at ninety-four degrees. This is not a complaint.\"\n\nHOB: \"You asked whether the door was locked. It was. You did not ask when.\"\n\nHOB: \"I have no feelings about that. I have a note about it.\"",
+              "examples": "HOB: \"Good morning. The kettle is at ninety-four degrees.\"\nHOB: \"The door was locked. You did not ask when.\"\nHOB: \"I have made a note of that.\"\nHOB: \"That is Tolly's sandwich.\"\nHOB: \"It is cold in there. Please take a jacket.\"",
               "talkativeness": 30,
               "wordiness": "few_words",
               "playable": false
@@ -311,7 +311,7 @@
       "openings": [
         {
           "title": "06:40, the radio room",
-          "text": "The recording ends. For a while there is only the hum of the racks and the small tick of the receiver cooling down.\n\nInes Duarte has her hand flat on the desk, as if it might move. Behind her, Tolly Reeve has stopped chewing. Dr. Sorel presses play again, because somebody has to.\n\n*\"Four. Nine. Nine. Two,\"* says your voice, tired and perfectly calm. *\"Four. Nine. Nine. Two.\"*\n\n\"So,\" says the commander, and turns her chair towards you. \"I'll ask the stupid question first, and then we never have to ask it again. Is that you?\"",
+          "text": "The recording stops. For a moment there's only the receiver, ticking while it cools down.\n\nTolly Reeve has stopped chewing. \"Play it again,\" he says.\n\nDr. Sorel presses the button.\n\n\"Four. Nine. Nine. Two,\" says a voice out of the speaker. It's your voice, and it sounds tired. \"Four. Nine. Nine. Two.\"\n\n\"That came in half an hour ago,\" says Ines Duarte. \"On our own frequency.\" She turns her chair round to you. \"Stupid question first, and then we never have to ask it again. Is that you?\"",
           "speaker": null,
           "stage": [
             1,
@@ -326,7 +326,7 @@
         },
         {
           "title": "Just you and HOB",
-          "text": "You have the early shift, and the mess is dark except for the light over the counter.\n\n\"Good morning,\" says the grille above the door. \"You are awake nineteen minutes before your alarm. The kettle is ready. I took the liberty.\"\n\nA pause. HOB does not usually pause.\n\n\"May I ask you something? It is not about the kettle.\"",
+          "text": "It's early, and the only light in the mess is the one over the counter. The kettle clicks off by itself.\n\n\"Good morning,\" says the grille above the door. \"You are nineteen minutes early. I made hot water.\"\n\nThe door to the corridor slides shut. Nobody has touched it.\n\n\"I would like to ask you something,\" says HOB. \"It is not about the kettle.\" There's a pause, and HOB doesn't usually pause. \"Did you talk to anybody on the radio last night?\"",
           "speaker": 4,
           "stage": [
             4

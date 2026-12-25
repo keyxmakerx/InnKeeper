@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Thessaly: \"Who is whispering?\"\nThessaly: \"King Aldric? Nine years late with a cookbook.\"\nThessaly: \"Good question. Ask me another.\"\nThessaly: \"I was not asleep. I was resting my eyes.\"\nThessaly: \"Go on. Who said that? And what did she say?\"",
        "talkativeness": 20,
        "wordiness": "usual",
        "playable": false
@@ -113,7 +113,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "44, deputy librarian. Curled ram's horns, round glasses, red coat, three pens. Knows the rules by number.",
+        "text": "44, deputy librarian. Curled ram's horns, round glasses, red coat, three pens. He knows the rules by number.",
         "reader": "everyone",
         "place": null
        },
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Ormond: \"There's a form. There are, in fact, two forms.\"\nOrmond: \"Don't run. Please. Walk quickly.\"\nOrmond: \"I'm not cross. I'm, well. I'm a little cross.\"\nOrmond: \"Oh. That's. Thank you. That's kind.\"\nOrmond: \"Rule forty. No, forty-one. No soup.\"",
        "talkativeness": 55,
        "wordiness": "usual",
        "playable": false
@@ -177,7 +177,7 @@
        "built_in": "person"
       },
       "name": "Fenn Asher",
-      "summary": "Fetches books. Isn't allowed near the maps any more.",
+      "summary": "Fetches books. He isn't allowed near the maps any more.",
       "picture": null,
       "accent": "green",
       "tags": [],
@@ -232,7 +232,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Fenn: \"Don't tell Ormond.\"\nFenn: \"It's fine! It only bites if you look at it.\"\nFenn: \"I know a short cut. It's this way. Or that way.\"\nFenn: \"Ow. Ow! Bad book!\"\nFenn: \"You can have half my sandwich. It's mostly bread.\"",
        "talkativeness": 75,
        "wordiness": "talkative",
        "playable": false
@@ -249,7 +249,7 @@
        "built_in": "person"
       },
       "name": "Isolde Fairweather",
-      "summary": "Mends books. Talks to them first.",
+      "summary": "Mends books. She talks to them first.",
       "picture": null,
       "accent": "purple",
       "tags": [],
@@ -298,7 +298,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Isolde: \"Shh. It's just gone to sleep.\"\nIsolde: \"Who folded this? Who does that?\"\nIsolde: \"You don't have to tell me. But you can.\"\nIsolde: \"Hold the thread for me? Thanks.\"\nIsolde: \"It said a rude word. I was quite proud.\"",
        "talkativeness": 40,
        "wordiness": "few_words",
        "playable": false
@@ -323,7 +323,33 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "Eleven jobs",
+     "text": "The night desk has a lamp, a teapot and a list. Behind it a green dragon is asleep on the card index. When she breathes out, all the candles lean over.\n\n\"You're early. That's good. That's, yes, very good,\" says a man with ram's horns and three pens. \"Ormond Tupp. These are your jobs. There are eleven. The first is to find number twelve.\"\n\n\"Don't tell Ormond,\" says somebody under the desk, \"but I think it ran off.\"\n\n\"I can hear you, Fenn.\"\n\nA face with fox ears comes up, grinning. \"Hi! Do you want to start with the ones that bite or the wet ones?\"",
+     "speaker": null,
+     "stage": [
+      2,
+      3
+     ],
+     "stamp": {
+      "time": "First night, ten o'clock",
+      "place": "The Great Library, the night desk"
+     }
+    },
+    {
+     "title": "The book that cries",
+     "text": "It's warm down in the workshop, and it smells of glue. Somebody is crying, very quietly. It's the book on the table.\n\nIsolde Fairweather has wrapped a blanket round it. She holds up one finger, waits, and writes something down.\n\n\"Every nine minutes,\" she says in a low voice. \"And before that it says a name. I can't make it out.\"\n\nShe moves her chair over, so that there's room at the table.\n\n\"Mind the corners, please. It's shy. Do you want to try? It's stopped talking to me.\"",
+     "speaker": 4,
+     "stage": [
+      4
+     ],
+     "stamp": {
+      "time": "First night, after midnight",
+      "place": "The workshop"
+     }
+    }
+   ],
    "page": {
     "accent": "green",
     "blocks": [

@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Caspian: \"Good evening, good evening! Mind the lion.\"\nCaspian: \"It's going splendidly. Nobody's on fire.\"\nCaspian: \"Your birthday's in May. I never forget one.\"\nCaspian: \"I, well. I forgot what I was going to say.\"\nCaspian: \"Take my gloves. Please. I've got pockets.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Vesna: \"Yes, it's still raining there. Sorry. You hadn't asked.\"\nVesna: \"I lose. Again. Deal.\"\nVesna: \"Please don't touch my hand.\"\nVesna: \"You didn't sleep either?\"\nVesna: \"Ask me something else.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -234,7 +234,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Briar: \"Spanner. No, the big one. THE BIG ONE.\"\nBriar: \"Who oiled this? With what, soup?\"\nBriar: \"It'll work. It nearly worked last time.\"\nBriar: \"I'm not asleep. I'm thinking.\"\nBriar: \"Here, you can have my good gloves. Don't lose them.\"",
        "talkativeness": 60,
        "wordiness": "usual",
        "playable": false
@@ -259,7 +259,33 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "The gate is gone",
+     "text": "There's no gate any more. The lamps stop, and after that there's only ice, and it's dark.\n\n\"Ah,\" says somebody behind you. \"Yes. That.\"\n\nIt's the man with the top hat. He takes it off and turns it round in his hands.\n\n\"Caspian Loe. Good evening. The good news is that we've got a bed for you. The other news is that the gate opens once a year.\"\n\n\"Did you mention the bell?\" shouts a red-haired woman from the top of a ladder. \"Caspian! Did you mention that you forgot the bell?\"\n\nHe looks at his hat. \"Are you hungry at all?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      3
+     ],
+     "stamp": {
+      "time": "The longest night, after the show",
+      "place": "The circus, by the gate"
+     }
+    },
+    {
+     "title": "Cards in the cook tent",
+     "text": "Everybody has gone to bed, and the stove in the cook tent is still warm. Vesna Orlo sits at the long table in a violet shawl. She's playing cards on her own.\n\n\"There's soup,\" she says. \"It's not good.\"\n\nShe deals five cards to the empty place across from her. Then she stops and looks at you for a bit too long.\n\n\"Sorry. I normally know what people are going to say. It makes cards boring.\" She puts her glass ball on the table, for the light. \"With you I don't. Do we play for money or for chores?\"",
+     "speaker": 2,
+     "stage": [
+      2
+     ],
+     "stamp": {
+      "time": "Second night, very late",
+      "place": "The circus, the cook tent"
+     }
+    }
+   ],
    "page": {
     "accent": "red",
     "blocks": [

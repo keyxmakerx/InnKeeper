@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Isaura: \"Good evening. Did you sleep?\"\nIsaura: \"May I sit?\"\nIsaura: \"That was a lie. I liked it.\"\nIsaura: \"No. Not tonight. You're tired.\"\nIsaura: \"Argue with me. Nobody ever does.\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Casimir: \"The coach leaves on Thursday.\"\nCasimir: \"You're standing in a draught. Move.\"\nCasimir: \"How brave. How very stupid.\"\nCasimir: \"That door stays shut.\"\nCasimir: \"Are you hurt? Show me. No. Show Nell.\"",
        "talkativeness": 40,
        "wordiness": "usual",
        "playable": false
@@ -185,7 +185,7 @@
       "sections": [
        {
         "title": "Profile",
-        "text": "34, housekeeper. Short dark hair, plain blue coat buttoned to the neck, a ring with twenty-six keys. There are twenty-seven doors.",
+        "text": "34, housekeeper. Short dark hair, plain blue coat buttoned to the neck, and on her belt a ring with twenty-six keys. There are twenty-seven doors.",
         "reader": "everyone",
         "place": null
        },
@@ -234,7 +234,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Nell: \"Breakfast's at eight. Don't go in the cellar.\"\nNell: \"That? That's only the wind. Mostly.\"\nNell: \"Did you ask first? Good.\"\nNell: \"Eat something. You're no use to anybody pale.\"\nNell: \"Tea. Now. Then we'll talk.\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -259,7 +259,33 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "Dinner for one",
+     "text": "The table is long enough for thirty, and there's one plate on it. Nell Harrow puts down soup, bread and a small bell.\n\n\"If you need something, ring,\" she says. \"If you hear somebody else's bell, don't go.\"\n\nAt the far end sits a woman in dark red, with white hair down to her waist. She has no plate. She's been there the whole time, very still.\n\n\"Nell, you'll frighten our guest,\" says Isaura Verel. \"Please, eat. I'm told you read the paper, all of it. Nobody does that. Which part did you like least?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      3
+     ],
+     "stamp": {
+      "time": "First evening, six o'clock",
+      "place": "House Verel, the dining room"
+     }
+    },
+    {
+     "title": "Three in the morning",
+     "text": "Somebody is playing the piano, quietly, and stops in the middle.\n\nThe door of the music room is open. There's one candle. The man at the piano wears black up to his chin, and he doesn't turn round.\n\n\"It's three in the morning,\" says Casimir Verel. \"Your door was shut. I checked.\"\n\nHe closes the lid over the keys.\n\n\"There's a coach on Thursday. I'd pay the driver. You'd be home for dinner.\" Now he looks at you. \"Why aren't you asleep?\"",
+     "speaker": 2,
+     "stage": [
+      2
+     ],
+     "stamp": {
+      "time": "Second night, three in the morning",
+      "place": "House Verel, the music room"
+     }
+    }
+   ],
    "page": {
     "accent": "red",
     "blocks": [

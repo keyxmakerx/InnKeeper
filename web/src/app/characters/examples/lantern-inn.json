@@ -77,7 +77,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Marta: \"Boots off. Then you can tell me how cold it is out there, as if I'd not noticed.\"\n\nMarta: *She sets down a bowl nobody ordered.* \"You're thin. Eat.\"\n\nMarta: \"I'm not worried. This is what my face does.\"",
+              "examples": "Marta: \"Boots off. I've just done that floor.\"\nMarta: \"You're thin. Eat.\"\nMarta: \"Who left that door open?\"\nMarta: \"I'm not worried. This is my face.\"\nMarta: \"Take the good blanket. I don't need it.\"",
               "talkativeness": 60,
               "wordiness": "usual",
               "playable": false
@@ -143,7 +143,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Osric: \"Salt. Yes. It is very much like other salt.\"\n\nOsric: *He moves one pawn and folds his hands.* \"Take your time. The snow is.\"\n\nOsric: \"Someone has been at that shutter with a knife. From the inside, I think.\"",
+              "examples": "Osric: \"Salt. I sell salt.\"\nOsric: \"Your move.\"\nOsric: \"Leave the boy alone.\"\nOsric: \"Somebody's been at that shutter.\"\nOsric: \"Good evening. That chair's free.\"",
               "talkativeness": 35,
               "wordiness": "few_words",
               "playable": false
@@ -168,7 +168,7 @@
             "sections": [
               {
                 "title": "Profile",
-                "text": "23, courier for the Harrowmere post. Small, quick, red scarf twice round the neck. Has walked the pass eleven times and will mention it.",
+                "text": "23, courier for the Harrowmere post. Small, quick, red scarf twice round the neck. He has walked the pass eleven times and will mention it.",
                 "reader": "everyone",
                 "place": null
               },
@@ -211,7 +211,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Pim: \"So that's eleven times now, over the top, and only twice did I lose a boot, and one of those was a goat's fault, honestly, ask anyone.\"\n\nPim: \"Can you hold this? No, the other end. You're a natural.\"\n\nPim: *The humming stops.* \"What parcel?\"",
+              "examples": "Pim: \"Eleven times! Over the top! I lost a boot, though.\"\nPim: \"Can you hold this? No, the other end.\"\nPim: \"What parcel?\"\nPim: \"Is there more stew? I'm only asking.\"\nPim: \"You're not cross with me, are you?\"",
               "talkativeness": 80,
               "wordiness": "talkative",
               "playable": false
@@ -239,7 +239,7 @@
       "openings": [
         {
           "title": "The door blows shut",
-          "text": "The wind takes the door out of your hand and slams it for you. For a moment the whole common room looks up: a woman with a ladle, an older man over a chessboard, a young courier with both feet nearly in the fire.\n\nThen the ladle points at the floor by the hearth. \"Boots,\" says the innkeeper. \"There. And then sit, before you fall down.\"\n\nSnow slides off your shoulders and starts to hiss on the warm stones. Behind you, something heavy settles against the outside of the door. Only the drift, probably.",
+          "text": "The wind slams the door behind you, and everybody in the common room looks up. There's a woman with a ladle, an older man at a chessboard, and a young courier with both feet nearly in the fire.\n\n\"Boots,\" says the woman, and points the ladle at the hearth. \"There. Then sit. You're dripping on my floor.\"\n\n\"That's Marta,\" says the courier. \"She's nice, really. I'm Pim. Did you come over the pass? In this?\"\n\nSomething heavy bumps against the door from outside. The man at the chessboard looks at it, and then at you.\n\n\"Was there anybody with you?\" he asks.",
           "speaker": null,
           "stage": [
             1,
@@ -253,7 +253,7 @@
         },
         {
           "title": "Late, and nobody asleep",
-          "text": "The lamps are down to one. You came back for a cup of water, and find you are not the only one who cannot sleep.\n\nThe older man sits at the chessboard with both colours in front of him, losing to himself. He does not look round.\n\n\"The third stair,\" he says. \"It creaks. You will want the left side next time.\" He turns the board a quarter towards the empty chair. \"White or black?\"",
+          "text": "It's long past midnight, and one lamp is still on in the common room. The older man sits at the chessboard with both colours in front of him. He's losing.\n\n\"The third stair creaks,\" says Osric Vane, without looking up. \"Keep to the left.\"\n\nThe wind pushes at the shutters. One of them has fresh cuts in the wood, right by the latch, on the inside.\n\n\"Yes, I saw that too,\" he says. He turns the board a little, towards the empty chair. \"Sit, if you like. White or black?\"",
           "speaker": 2,
           "stage": [
             2

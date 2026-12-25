@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Lucian: \"Must you chew so loudly?\"\nLucian: \"I wasn't worried. I was bored.\"\nLucian: \"Smile. The countess is looking.\"\nLucian: \"Is that a question or an insult?\"\nLucian: \"You're cold. Take the coat. Don't make a thing of it.\"",
        "talkativeness": 60,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Amarante: \"You two are terrible at this!\"\nAmarante: \"Oh, come on. One dance.\"\nAmarante: \"He likes you. He's being an idiot about it.\"\nAmarante: \"I'm starving. Is that yours?\"\nAmarante: \"No, really. Are you happy?\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -226,7 +226,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "",
+       "examples": "Honora: \"How lovely. And when was that, exactly?\"\nHonora: \"Sit by me, child.\"\nHonora: \"He takes sugar. I thought you'd know.\"\nHonora: \"I'm old, dear. I'm not deaf.\"\nHonora: \"We won't speak of it again. Tonight.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -251,7 +251,33 @@
     "most": 3,
     "repeat": false
    },
-   "openings": [],
+   "openings": [
+    {
+     "title": "The first ball",
+     "text": "The doors open, and two hundred people stop talking. Up in the gallery somebody tunes a violin.\n\nLucian Ashby stands beside you in black, with too much lace. He smiles at the room and hardly moves his lips.\n\n\"They all know we fought at the opera,\" he says. \"So I said it was about where to live. What did we decide? My grandmother's going to ask.\"\n\nShe's already on her way. People step aside for Honora Ashby.\n\n\"He's nervous,\" she says to you. \"How sweet. Tell me, how did he ask you?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      3
+     ],
+     "stamp": {
+      "time": "First evening, nine o'clock",
+      "place": "Ashby House, the ballroom"
+     }
+    },
+    {
+     "title": "Out on the terrace",
+     "text": "It's cooler out on the terrace. The first violin sits on the wall with her shoes off, eating a chicken leg.\n\n\"Ah, the other half,\" says Amarante Bell. \"Don't worry, I won't tell. Lucian didn't either. I guessed, and he went red.\"\n\nShe moves her violin case, so that there's room on the wall.\n\n\"You two were awful in there. Nobody stands that far apart if they're in love.\" She holds out the plate. \"So. Do you want help, or do you want chicken?\"",
+     "speaker": 2,
+     "stage": [
+      2
+     ],
+     "stamp": {
+      "time": "First evening, after midnight",
+      "place": "Ashby House, the terrace"
+     }
+    }
+   ],
    "page": {
     "accent": "purple",
     "blocks": [
