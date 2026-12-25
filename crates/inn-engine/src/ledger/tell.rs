@@ -42,6 +42,13 @@ fn is_another_time(one: &str, other: &str) -> bool {
     !one.is_empty() && !other.is_empty() && one != other
 }
 
+/// Whether what somebody was doing at the first of these scenes is over at the second,
+/// because the story has gone on to another place or time. Otherwise the page would say
+/// that they are still at the dishes, a night later.
+pub(super) fn is_over(then: Scene, now: Scene) -> bool {
+    is_elsewhere(then.place, now.place) || is_another_time(then.time, now.time)
+}
+
 /// A line with a note on who knows it, if not everybody does.
 type Told<'a> = (&'a PageLine, Option<String>);
 
@@ -153,27 +160,6 @@ impl Ledger {
         ledger.tell_all(reader, stage, people, limits)
     }
 
-    /// Whether what somebody was doing is over, because the story has gone on to another
-    /// place or time since. The messages say what they do now, and until the next round is
-    /// read, the page would say that they are still at the dishes, a night later.
-    ///
-    /// If a round of the new time was read, the line is as it was found then. An AI says
-    /// nothing about a line that still holds, so no change would show it.
-    fn is_over(&self, line: &PageLine, last_seen: Option<usize>, scenes: &[Scene]) -> bool {
-        let Some(now) = last_seen.filter(|_| line.line == LedgerLine::Doing && !line.locked) else {
-            return false;
-        };
-        if is_elsewhere(scenes[line.at].place, scenes[now].place) {
-            return true;
-        }
-        let read = (line.at..=now).rev().find(|at| {
-            let message = &self.messages[*at];
-            message.is_story() && message.notes.read == Some(message.revision)
-        });
-        let known = read.unwrap_or(line.at);
-        is_another_time(scenes[known].time, scenes[now].time)
-    }
-
     fn tell_all(
         &self,
         reader: LedgerReader,
@@ -215,9 +201,11 @@ impl Ledger {
             let mut page = self.page(person.id, reader);
             // Of somebody away it is told when that was.
             if is_here(person) {
-                let last_seen = page.last_seen;
-                page.lines
-                    .retain(|line| line.last_seen || !self.is_over(line, last_seen, &scenes));
+                let now = page.last_seen.map(|at| scenes[at]);
+                page.lines.retain(|line| {
+                    let stays = line.line != LedgerLine::Doing || line.locked || line.last_seen;
+                    stays || now.is_none_or(|now| !is_over(scenes[line.at], now))
+                });
             }
             // The narrator knows everything, and must not tell it to everyone.
             let others = people.iter().filter(|other| {
