@@ -1160,7 +1160,7 @@ templates that can be changed and added to.
   18%, with eight in 13%, where 4 to 6% is chance. One sentence did as much as a whole
   paragraph. So the page advises two and says from the third on what they cost.
   Of 48 replies with one of twelve moods, a reader who did not know which it was named
-  the right one in 28. A template that says what one sees ("asks too casually who else
+  the right one in 27. A template that says what one sees ("asks too casually who else
   was there") worked, and one that says what somebody is like inside did not.
 
 ### Bringing a chat in, and taking one out
