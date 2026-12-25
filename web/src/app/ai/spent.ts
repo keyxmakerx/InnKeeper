@@ -17,7 +17,7 @@ export const lasts = (thrown: unknown): thrown is AiError =>
 /** By model and not by service, because a plan can leave out a single model. */
 const spent = new Map<string, Problem>();
 
-const keyOf = (target: Target) =>
+export const keyOf = (target: Target) =>
   "own" in target ? `${target.own.id} ${target.own.model}` : target.global.id;
 
 export const nameOf = (target: Target) =>
