@@ -7,6 +7,7 @@ import { storyMap } from "../../../engine/map";
 import type { PublicStory } from "../../../protocol/PublicStory";
 import { initSync } from "../../../wasm/inn_wasm";
 import { beginFrom } from "../../chat/begin";
+import { faceOf, faces } from "../faces";
 import { newPersona } from "../personas";
 import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
@@ -37,7 +38,9 @@ describe.each(examples)("$name", (example) => {
       summary: scene.summary,
       tags: scene.tags,
     });
-    expect(cast).toEqual(scene.cast.map((member) => member.piece.name));
+    expect(cast.map((one) => one.name)).toEqual(scene.cast.map((member) => member.piece.name));
+    // Each of them exists.
+    for (const { face } of cast) if (face) expect(faceOf(face)).toBeTruthy();
   });
 
   test("shows what a story can hold", async () => {
@@ -65,6 +68,7 @@ describe.each(examples)("$name", (example) => {
     if (typeof one.subject === "string" || !("scene" in one.subject)) throw new Error("a scene");
     const [scene, cast] = one.subject.scene;
     expect(scene.name).toBe(example.name);
+    expect(scene.level).toBe(example.level ?? null);
     expect(scene.cast.map((member) => member.piece)).toEqual(cast.map((piece) => piece.id));
     expect(scene.books).toEqual(one.books.map(({ book }) => book.id));
     const ids = (copied: typeof one) =>
@@ -92,6 +96,15 @@ const rooms: Record<string, string[]> = {
   "lantern-inn": ["The common room", "Marta's kitchen"],
   "station-nine": ["The radio room", "The mess", "Workshop"],
   "marrow-street": ["The shop", "The back of the shop"],
+  "low-season": ["The kitchen", "The pub"],
+  engagement: ["The ballroom", "The terrace"],
+  circus: ["The big tent", "The cook tent"],
+  "winter-guest": ["The dining room", "The music room"],
+  "halcyon-deck": ["The bar", "The store room"],
+  "qasr-amar": ["The square", "Leyla's stall"],
+  "night-train": ["The bar", "The corridor"],
+  "dragon-library": ["The night desk", "The gallery"],
+  "under-the-bakery": ["The shop", "The bridge"],
 };
 
 test.each(examples)("the map of $name has one place where the story begins", async (example) => {
@@ -122,6 +135,31 @@ test.each(examples)("the map of $name has one place where the story begins", asy
     expect(names.filter((name) => !own.includes(name)), opening.title).toEqual([]);
     expect(names.length).toBeGreaterThan(0);
   }
+});
+
+test("a story takes the level over once, and what is for adults has only adults in it", async () => {
+  const levels = examples.filter(({ level }) => level).map(({ id, level }) => [id, level]);
+  expect(levels).toEqual([["winter-guest", "nsfw"], ["halcyon-deck", "nsfw"]]);
+  for (const example of examples.filter(({ level }) => level)) {
+    for (const piece of all(await readExample(example))) {
+      const isPerson = "built_in" in piece.kind && piece.kind.built_in === "person";
+      if (isPerson) expect(piece.age, piece.name).toBeGreaterThanOrEqual(18);
+    }
+    const { subject } = await copyExample(example, []);
+    if (typeof subject === "string" || !("scene" in subject)) throw new Error("a scene");
+    const [scene, cast] = subject.scene;
+    const people = new Map(cast.map((one) => [one.id, one]));
+    const begin = () => beginFrom(scene, newPersona("Sam", ""), undefined, people).roleplay;
+    const story = begin();
+    expect(story.level).toBe("nsfw");
+    scene.level = null;
+    expect(story.level).toBe("nsfw");
+    expect(begin().level).toBeNull();
+  }
+});
+
+test("there are 128 faces to choose from", () => {
+  expect(new Set(faces).size).toBe(128);
 });
 
 test("an item that breaks a rule is refused with a code", async () => {

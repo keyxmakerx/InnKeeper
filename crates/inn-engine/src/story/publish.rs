@@ -391,6 +391,8 @@ impl Publisher<'_> {
             turns,
             openings,
             page,
+            // The item has a label of its own for that.
+            level: _,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
         } = scene;
@@ -816,6 +818,7 @@ mod tests {
                     },
                 ],
             },
+            level: Some(LibraryLevel::Edge),
             drafted_from_private: false,
         };
         Example {
@@ -896,6 +899,19 @@ mod tests {
         });
         assert_eq!(plain, marked);
         assert!(!marked.contains("drafted_from_private"));
+    }
+
+    #[test]
+    fn the_level_of_a_scene_stays_behind_and_a_copy_has_none() {
+        let example = example();
+        assert!(example.scene.level.is_some());
+        let Published { story, .. } = publish_scene(&example, &mut Numbers::default());
+        assert!(!serde_json::to_string(&story).unwrap().contains("level"));
+        let copied = copy_story(&story, "Somebody", &[], &mut counter());
+        let CopiedSubject::Scene(scene, _) = copied.subject else {
+            panic!("a scene");
+        };
+        assert_eq!(scene.level, None);
     }
 
     #[test]

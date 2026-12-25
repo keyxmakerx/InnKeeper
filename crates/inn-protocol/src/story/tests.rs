@@ -152,6 +152,7 @@ fn scene() -> Scene {
                 },
             ],
         },
+        level: Some(LibraryLevel::Nsfw),
         drafted_from_private: false,
     }
 }

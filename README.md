@@ -128,5 +128,8 @@ change and share it. If you let others use a changed InnKeeper, also over
 a network, you must offer them its source code under the same licence:
 [how to set the link](docs/install.md#licence). It comes without any warranty.
 
+The painted scenes and faces in the app were made for InnKeeper with an AI,
+Google's Gemini.
+
 What others made keeps its own licence. The image lists all of it in
 `/usr/share/doc/innkeeper/licences.txt`.

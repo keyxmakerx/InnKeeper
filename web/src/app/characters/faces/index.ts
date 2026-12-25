@@ -1,0 +1,21 @@
+/**
+ * Painted faces that come with the app. This knows their addresses only, and a browser
+ * fetches one when it is shown. A choice shows all of them, so that a proxy's log does not
+ * tell which one was taken.
+ */
+const files = import.meta.glob<string>("./*.webp", { eager: true, query: "?url", import: "default" });
+
+const nameOf = (path: string) => path.slice("./".length, -".webp".length);
+const all = new Map(Object.entries(files).map(([path, url]) => [nameOf(path), url]));
+
+export function faceOf(name: string): string {
+  const url = all.get(name);
+  if (!url) throw new RangeError("There is no such face");
+  return url;
+}
+
+/** To choose from. Those with a word for a name were cut for one of our stories. */
+export const faces: readonly string[] = [...all.keys()]
+  .filter((name) => /^\d+$/.test(name))
+  .sort((a, b) => Number(a) - Number(b))
+  .map(faceOf);

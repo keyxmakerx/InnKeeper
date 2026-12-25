@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import type { ReplyEvent, stream } from "../ai";
+import { Playing } from "./playing.svelte";
 import { playInn } from "./testing";
 
 type Inn = Awaited<ReturnType<typeof playInn>>;
@@ -141,4 +142,36 @@ test.each([
   expect(inn.asked.some(asksForThoughts)).toBe(false);
   expect(inn.params[0]!.no_thoughts || undefined).toBe(no);
   expect(inn.params[0]!.max_tokens).toBe(room);
+});
+
+test("thoughts that appeared at reading speed are gone from the screen, also for whoever stops then", async () => {
+  const inn = await playInn([]);
+  inn.playing.close();
+  const playing = new Playing({ ...inn.options, speed: () => 20 });
+  await playing.open();
+  let goOn = () => {};
+  const inside = playing as unknown as { stream: typeof stream };
+  inside.stream = async function* (_target, _chat, _readers, signal) {
+    yield { type: "delta", text: "MARKER, says nobody. ".repeat(20) } as ReplyEvent;
+    await new Promise<void>((done) => (goOn = done));
+    yield { type: "delta", text: "</think>\n\"Evening, stranger. Sit down by the fire and dry your boots.\" She smiles" } as ReplyEvent;
+    await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
+  };
+  const seen = () => playing.reading.textOf(playing.writing!.id, playing.writing!.text);
+  playing.draft = "Hello, Marta.";
+  const sent = playing.send(undefined);
+  await vi.advanceTimersByTimeAsync(3000);
+  // Nothing tells them from a reply until the mark comes.
+  expect(seen()).toContain("MARKER");
+  goOn();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(playing.writing!.text).not.toContain("MARKER");
+  expect(seen().trim()).toMatch(/^"Evening/);
+  playing.stop();
+  await vi.advanceTimersByTimeAsync(3000);
+  await sent;
+  const { text, ended } = playing.story.branch.at(-1)!;
+  expect(text).toMatch(/^"Evening/);
+  expect([text.includes("smiles"), ended]).toEqual([false, "interrupted"]);
+  expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });

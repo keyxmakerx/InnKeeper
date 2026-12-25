@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{LedgerStart, Private};
+use crate::{LedgerStart, LibraryLevel, Private};
 
 mod limits;
 mod public;
@@ -711,6 +711,11 @@ pub struct Scene {
     pub openings: Vec<SceneOpening>,
     #[serde(default)]
     pub page: Page<Uuid>,
+    /// How openly a story that begins here is told, see [`SavedRoleplay::level`]. The
+    /// story takes it over once. It says something about whoever chose it, so it is
+    /// never shared, published or exported, and no AI sets it.
+    #[serde(default)]
+    pub level: Option<LibraryLevel>,
     /// See [`Piece::drafted_from_private`].
     #[serde(default)]
     pub drafted_from_private: bool,
