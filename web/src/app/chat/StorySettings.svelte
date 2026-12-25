@@ -72,8 +72,8 @@
   <legend>How they talk</legend>
   <Switch
     label="Short lines in a talk"
-    hint="While people talk, everyone says a line or two and waits. Not in a tender moment or a fight, and not where you chose a length yourself."
-    bind:checked={() => saved.short_lines ?? true,
+    hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
+    bind:checked={() => saved.short_lines ?? false,
     (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
   />
   <Switch

@@ -205,7 +205,7 @@ const MOST_CHANGED: usize = 3;
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 /// In place of `TALK` and of the length.
-const LINE: &str = "[They are talking. Write only {{char}}'s next turn in the talk, like a line in a script: {{sentences}} that {{char}} says out loud, the way people really talk, and that answer what was just said. {{char}} may do one small thing with it, told in a few plain words. Describe nothing else. Whoever asks a question stops there and waits for the answer.]";
+const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most. Only a confession, an explanation or a story takes as many spoken sentences as it needs. Nothing comes after the words, and a question ends the reply.]";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 /// Left out of it when something passes. Asked for the place and its sounds, a small
@@ -2581,17 +2581,16 @@ mod tests {
             line(Speaker::Narrator, "The kettle sings."),
             line(Speaker::User, "\"Is there tea left?\""),
         ];
-        const SCRIPT: &str = "like a line in a script";
+        const SCRIPT: &str = "Answer as in a script";
         let usual = all(&build(&scene, 1, ROOMY));
         assert!(!usual.contains(SCRIPT) && usual.contains("[In a talk,"));
         scene.short_lines = true;
         let sent = all(&build(&scene, 1, ROOMY));
-        assert!(sent.contains("Write only Wren's next turn"));
-        assert!(sent.contains("one to three short sentences that Wren says"));
+        assert!(sent.contains("Wren says one to three short sentences out loud"));
         assert!(!sent.contains("[In a talk,") && !sent.contains(FITTING));
         assert!(!sent.contains("{{"));
         // The rest of the prompt stays, so that a service still knows it again.
-        let start = |sent: &str| sent.split("[They are talking").next().unwrap().to_owned();
+        let start = |sent: &str| sent.split("[This is a talk.").next().unwrap().to_owned();
         assert!(usual.starts_with(&start(&sent)));
 
         let is_as_usual = |change: &dyn Fn(&mut Roleplay)| {
