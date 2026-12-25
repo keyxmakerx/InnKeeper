@@ -1553,10 +1553,15 @@ export class Playing {
     if (signal.aborted || story.state !== "open") return "stop";
     // Only now: something may have been said elsewhere or hidden during that wait.
     const { after, isLast, back, then, place, moment: before } = at();
-    // It can be put right until the new version is there.
-    const putRight = () => again && corrected(before, story.find(again.id) ?? again);
-    const moment = putRight()?.moment ?? before;
     const isOld = again !== undefined && !isLast;
+    // Whoever comes in while it is being written has not heard how it began.
+    const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
+    // It can be put right until the new version is there.
+    const putRight = (there: Present = present) => {
+      const old = again && story.find(again.id);
+      return old && corrected(before, old, (who) => there === "unknown" || there.known.includes(who));
+    };
+    const moment = putRight()?.moment ?? before;
     // The ids of the groups change when the user plays somebody else meanwhile.
     const placeNow = () => {
       if (isOld) return place;
@@ -1577,8 +1582,6 @@ export class Playing {
     group.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const hint = this.hintFor(task, moment, stretch);
     const { scene, turn, params } = this.ready(task, moment, model, hint);
-    // Whoever comes in while it is being written has not heard how it began.
-    const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const isHere = group === this.here;
@@ -1663,7 +1666,8 @@ export class Playing {
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
-          const held = aside ? undefined : putRight();
+          const heardBy = withArrival(present, moves.enters);
+          const held = aside ? undefined : putRight(heardBy);
           const made = story.message(
             {
               id,
@@ -1677,7 +1681,7 @@ export class Playing {
               ...(held ? { ledger: held.ledger } : {}),
               model: model.ref,
               ended,
-              present: withArrival(present, moves.enters),
+              present: heardBy,
               begins_stretch:
                 again?.begins_stretch ?? (talk !== null && stretch.ids.length === 0),
             },
