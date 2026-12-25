@@ -318,16 +318,32 @@ fn closing(dressing: &str) -> String {
     dressing.chars().rev().collect()
 }
 
-/// Takes out a stamp that a model wrote at the end of its reply, and never one with
-/// more of the story behind it.
+/// Takes out a stamp that a model wrote at the end of its reply, and one on a line of
+/// its own in the middle if it was asked for a stamp.
 #[derive(Default)]
 pub(crate) struct LastLine {
     held: String,
+    asked: bool,
+    /// The one from the middle.
+    stamp: Option<Stamp>,
 }
 
 impl LastLine {
+    pub(crate) fn new(asked: bool) -> Self {
+        Self {
+            asked,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn push(&mut self, piece: &str) -> String {
         self.held.push_str(piece);
+        if self.asked {
+            while let Some((from, to, stamp)) = in_the_middle(&self.held) {
+                self.held.replace_range(from..to, "\n\n");
+                self.stamp = Some(stamp);
+            }
+        }
         let starts = self.starts().unwrap_or(self.held.len());
         let blank = |c: char| c.is_whitespace() || DRESSING.contains(&c);
         let keep_from = self.held[..starts].trim_end_matches(blank).len();
@@ -337,7 +353,7 @@ impl LastLine {
     /// The story text still held back, and the stamp.
     pub(crate) fn finish(self) -> (String, Option<Stamp>) {
         let Some(starts) = self.starts() else {
-            return (self.held, None);
+            return (self.held, self.stamp);
         };
         let (story, line) = self.held.split_at(starts);
         let body = line.get(MARK.len()..).unwrap_or_default();
@@ -345,7 +361,7 @@ impl LastLine {
         let stamp = body.contains(']').then(|| parse(text)).flatten();
         let story = story.trim_end();
         let story = story.strip_suffix(&closing(after.trim())).unwrap_or(story);
-        (story.trim_end().to_owned(), stamp)
+        (story.trim_end().to_owned(), stamp.or(self.stamp))
     }
 
     /// Where the line begins, or what could still become it.
@@ -370,6 +386,35 @@ impl LastLine {
                 && !body[end.unwrap_or(0)..].starts_with('\n')
         })
     }
+}
+
+/// A stamp on a line of its own with story before and behind it, and the blank around
+/// it. The story before it may have been shown already.
+fn in_the_middle(text: &str) -> Option<(usize, usize, Stamp)> {
+    text.match_indices('[').find_map(|(at, _)| {
+        let line = text[at..].get(MARK.len()..)?;
+        if !text[at..at + MARK.len()].eq_ignore_ascii_case(MARK) {
+            return None;
+        }
+        let end = line
+            .find([']', '\n'])
+            .filter(|end| line[*end..].starts_with(']'))?;
+        if line[..end].chars().count() > LONGEST {
+            return None;
+        }
+        let stamp = parse(&line[..end])?;
+        // `**[Now: ...]**`, but not the star that ends the story before it.
+        let before = text[..at].trim_end_matches(DRESSING);
+        let after = &line[end + 1..];
+        let after = after
+            .strip_prefix(&closing(&text[before.len()..at]))
+            .unwrap_or(after);
+        let from = before.trim_end().len();
+        let rest = after.trim_start();
+        let is_alone =
+            before[from..].contains('\n') && after[..after.len() - rest.len()].contains('\n');
+        (is_alone && !rest.is_empty()).then(|| (from, text.len() - rest.len(), stamp))
+    })
 }
 
 #[cfg(test)]
@@ -602,6 +647,7 @@ mod tests {
             "",
             "She nods. \n",
             &format!("She stops.\n{LINE}\nHe goes."),
+            &format!("She reads {LINE} and nods."),
             "[Now: she runs.\nThe door slams.",
             "A [bracket], and [Nowhere].",
         ] {
@@ -610,5 +656,37 @@ mod tests {
             assert!(last(&[story]).1.is_none());
         }
         assert_eq!(last(&["She nods.\n[Now: Day"]).0, "She nods.");
+    }
+
+    #[test]
+    fn a_stamp_in_the_middle_is_taken_out_if_it_was_asked_for() {
+        for (reply, story) in [
+            (
+                format!("*She stops.*\n\n{LINE}\n*He goes.*"),
+                "*She stops.*\n\n*He goes.*",
+            ),
+            (
+                format!("She stops.\n**{LINE}**\n\nHe goes."),
+                "She stops.\n\nHe goes.",
+            ),
+            (
+                format!("She stops.\n{LINE}\nHe goes.\n{LINE}"),
+                "She stops.\n\nHe goes.",
+            ),
+        ] {
+            for at in 0..=reply.len() {
+                let mut reader = LastLine::new(true);
+                let mut read = reader.push(&reply[..at]);
+                read.push_str(&reader.push(&reply[at..]));
+                let (rest, stamp) = reader.finish();
+                read.push_str(&rest);
+                assert_eq!(read, story, "{reply} at {at}");
+                assert!(stamp == bakery());
+            }
+        }
+        let mut reader = LastLine::new(true);
+        let inside = format!("She reads {LINE} and nods.");
+        let read = reader.push(&inside) + &reader.finish().0;
+        assert_eq!(read, inside);
     }
 }

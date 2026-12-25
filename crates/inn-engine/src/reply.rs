@@ -76,7 +76,7 @@ impl ReplyReader {
             keeps_stamp: asked,
             who: Who::new(scene, speaker),
             next: LineReader::new(scene),
-            last: LastLine::default(),
+            last: LastLine::new(asked),
         }
     }
 
