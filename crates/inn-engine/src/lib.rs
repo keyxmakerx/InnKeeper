@@ -27,6 +27,7 @@ mod reply;
 mod roleplay;
 mod stamp;
 pub mod story;
+mod talk;
 #[cfg(test)]
 mod testing;
 mod text;

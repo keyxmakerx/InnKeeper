@@ -93,7 +93,7 @@ impl ReplyReader {
             stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             who: Who::new(scene, speaker),
             next: LineReader::new(scene),
-            last: LastLine::default(),
+            last: LastLine::new(asked),
         };
         Self {
             thoughts: ThoughtReader::new(scene.think),
@@ -132,9 +132,10 @@ impl ReplyReader {
         story.push_str(&left);
         lines.who.said.push_str(&story);
         let mut rest = held + &lines.last.push(&story);
-        let (left, at_the_end) = lines.last.finish();
+        let (left, later) = lines.last.finish();
         rest.push_str(&left);
-        let stamp = stamp.or(at_the_end);
+        // The story may have moved on inside the reply.
+        let stamp = later.or(stamp);
         let (enters, leaves) = lines.who.moves(said.here.as_deref());
         ReplyEnd {
             rest,

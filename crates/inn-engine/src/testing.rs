@@ -61,6 +61,8 @@ pub fn scene(names: &[&str]) -> Roleplay {
         passages: Vec::new(),
         limits: Vec::new(),
         level: None,
+        short_lines: false,
+        skip_dull: false,
         minors: false,
         changed: Vec::new(),
         instructions: None,

@@ -30,8 +30,9 @@ use crate::memory::recall::{NEWEST, asks_something};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
+use crate::talk::is_talk;
 use crate::text::{count_sentences, estimate_tokens, find_word};
-use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
+use crate::turns::{MOST_QUIET, it_passes, named_in, quiet_for_a_while};
 use crate::work::Work;
 use crate::{
     Aim, Card, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage,
@@ -163,6 +164,10 @@ const NO_NAME: &str = "Do not put a name in front.";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
+/// In its place when something passes, and right behind [`PASSES`].
+const STAMP_LATER: &str = "[Begin with one line in exactly this form, then write the reply below it:
+[Now: time | place]
+Give the time and place after it, not those of before: where they have arrived, or the same place later. A few words each. Everyone present can read that line, so it must not give away a secret.]";
 const NEXT_CUE: &str = "[First write the reply. Then end with one last line in exactly this form, to say who should speak after you:
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -199,9 +204,18 @@ const MOST_CHANGED: usize = 3;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// In place of `TALK` and of the length.
+const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most. Only a confession, an explanation or a story takes as many spoken sentences as it needs. Nothing comes after the words, and a question ends the reply.]";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+/// Left out of it when something passes. Asked for the place and its sounds, a small
+/// model painted the one they were about to leave.
+const BESIDE_WHAT: &str =
+    ": the place, sounds, things, what comes from outside, what strangers say and do";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// In place of the cues for a talk, when the user does something that nobody needs to
+/// play out.
+const PASSES: &str = "[What {{user}} does now takes a while, and nothing in it needs to be played out. Say in half a sentence how it passes, and go straight on at the end of it: they have arrived, the work is done, it is morning, or what they waited for comes. Show in one to three plain sentences what is there then, and stop where {{user}} can say or do something. What was still open before is open then too.]";
 /// Tried with free models: thoughts in a character's own terms cost about sixty
 /// tokens. Left to think as it likes, the same model wrote ten times that, mostly about
 /// the form of its answer.
@@ -542,7 +556,9 @@ pub fn build_prompt(
         + estimate_tokens(&build.changed_cue())
         // Also while nobody can come or go, so that the cut stays.
         + estimate_tokens(&build.here_cue())
-        + estimate_tokens(&build.talk_cue())
+        // Also when a short line takes its place, which is shorter than this and
+        // the length together.
+        + build.talk_room()
         + estimate_tokens(AGAIN)
         + if scene.think { estimate_tokens(&build.think_cue()) } else { 0 }
         + 6
@@ -798,8 +814,16 @@ pub fn build_prompt(
         messages.add(ChatRole::User, &unmarked(&text));
     }
     let mut last_words = vec![unmarked(&closing)];
+    let passes = aim == Aim::Reply && build.passes();
+    if passes {
+        // Here and not in the closing itself, for which room is kept above.
+        last_words[0] = last_words[0].replacen(BESIDE_WHAT, "", 1);
+        // Told first what passes, small models give the time and place after it.
+        last_words.push(build.passes_cue());
+    }
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
-        last_words.push(STAMP_CUE.to_owned());
+        let cue = if passes { STAMP_LATER } else { STAMP_CUE };
+        last_words.push(cue.to_owned());
     }
     if aim == Aim::Reply && scene.left.is_some() {
         last_words.push(build.listening());
@@ -831,8 +855,15 @@ pub fn build_prompt(
         } else {
             last_words.len()
         };
-        last_words.insert(at, build.talk_cue());
-        last_words.push(build.length_cue());
+        // One cue for the scene and no more, or they pull against each other.
+        if passes {
+            last_words.push(build.length_cue());
+        } else if let Some(line) = build.line_cue() {
+            last_words.insert(at, line);
+        } else {
+            last_words.insert(at, build.talk_cue());
+            last_words.push(build.length_cue());
+        }
     }
     if aim == Aim::Reply && scene.anybody_may_move(author) {
         last_words.push(build.here_cue());
@@ -1326,6 +1357,33 @@ impl Build<'_> {
         BESIDE_CUE.replace("{{others}}", &plain_name(&listed(others, "and")))
     }
 
+    /// Whether the reply goes on at the end of what the user does. A wish for this reply
+    /// goes before that, such as to slow down, and so does a version of another length.
+    fn passes(&self) -> bool {
+        let wished =
+            self.scene.nudge.is_some() || filled(self.scene.own_nudge.as_deref()).is_some();
+        !self.is_told_their_way()
+            && !wished
+            && self.scene.rewrite.is_none()
+            && self.scene.left.is_none()
+            && self.hint_cue().is_empty()
+            && self.in_the_scene()
+            && it_passes(self.scene)
+    }
+
+    /// The same whether or not something passes.
+    fn talk_room(&self) -> usize {
+        let talk = estimate_tokens(&self.talk_cue());
+        if talk == 0 || !self.scene.skip_dull {
+            return talk;
+        }
+        talk.max(estimate_tokens(&self.passes_cue()))
+    }
+
+    fn passes_cue(&self) -> String {
+        PASSES.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
     fn talk_cue(&self) -> String {
         if self.is_told_their_way() {
             return String::new();
@@ -1336,6 +1394,30 @@ impl Build<'_> {
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    /// While people talk, for a voice whose length is not chosen. None if this
+    /// reply is told as usual.
+    fn line_cue(&self) -> Option<String> {
+        let speaker = self.speaker?;
+        let fits = self.scene.short_lines
+            && !self.suggests
+            && !self.is_told_their_way()
+            && !self.has_own_closing()
+            && self.length() == ReplyLength::FitsTheMoment
+            && self.scene.nudge.is_none()
+            && self.scene.own_nudge.is_none()
+            && self.scene.hint.is_none()
+            && is_talk(self.scene);
+        let sentences = match speaker.wordiness {
+            Wordiness::FewWords => "one or two short sentences",
+            Wordiness::Usual => "one to three short sentences",
+            Wordiness::Talkative => "two to five short sentences",
+        };
+        fits.then(|| {
+            LINE.replace("{{sentences}}", sentences)
+                .replace("{{char}}", &plain_name(speaker.name()))
+        })
     }
 
     fn has_own_closing(&self) -> bool {
@@ -1390,7 +1472,11 @@ impl Build<'_> {
         let now = self
             .stamp()
             .map_or(0, |now| estimate_tokens(&stamp::line(now)));
-        estimate_tokens(&line).max(now) + estimate_tokens(STAMP_CUE) + 2
+        let cue = match self.scene.skip_dull {
+            true => estimate_tokens(STAMP_CUE).max(estimate_tokens(STAMP_LATER)),
+            false => estimate_tokens(STAMP_CUE),
+        };
+        estimate_tokens(&line).max(now) + cue + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -2505,6 +2591,50 @@ mod tests {
             .map(|at| prompt.messages[at].content.expose().as_str())
             .collect::<Vec<_>>()
             .join("\n---\n")
+    }
+
+    #[test]
+    fn in_a_talk_a_voice_gets_one_cue_for_a_line_and_none_for_the_length() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.branch = vec![
+            line(Speaker::Narrator, "The kettle sings."),
+            line(Speaker::User, "\"Is there tea left?\""),
+        ];
+        const SCRIPT: &str = "Answer as in a script";
+        let usual = all(&build(&scene, 1, ROOMY));
+        assert!(!usual.contains(SCRIPT) && usual.contains("[In a talk,"));
+        scene.short_lines = true;
+        let sent = all(&build(&scene, 1, ROOMY));
+        assert!(sent.contains("Wren says one to three short sentences out loud"));
+        assert!(!sent.contains("[In a talk,") && !sent.contains(FITTING));
+        assert!(!sent.contains("{{"));
+        // The rest of the prompt stays, so that a service still knows it again.
+        let start = |sent: &str| sent.split("[This is a talk.").next().unwrap().to_owned();
+        assert!(usual.starts_with(&start(&sent)));
+
+        let is_as_usual = |change: &dyn Fn(&mut Roleplay)| {
+            let mut on = scene.clone();
+            change(&mut on);
+            let mut off = on.clone();
+            off.short_lines = false;
+            let sent = all(&build(&on, 1, ROOMY));
+            assert_eq!(sent, all(&build(&off, 1, ROOMY)));
+            assert!(!sent.contains(SCRIPT));
+        };
+        is_as_usual(&|scene| scene.length = ReplyLength::Medium);
+        is_as_usual(&|scene| scene.instructions = Some("You are Wren.".into()));
+        is_as_usual(&|scene| scene.closing = Some("In rhymes.".into()));
+        is_as_usual(&|scene| scene.nudge = Some(Nudge::TakeYourTime));
+        is_as_usual(&|scene| scene.event_waits = true);
+        is_as_usual(&|scene| {
+            scene.branch.push(line(
+                Speaker::User,
+                "I kiss them on the mouth and close my eyes.",
+            ));
+        });
+        // A narrator tells, also beside a talk.
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(!all(&build(&scene, 0, ROOMY)).contains(SCRIPT));
     }
 
     #[test]
@@ -4276,6 +4406,67 @@ mod tests {
         let prompt = build(&scene, 1, ROOMY);
         assert_eq!((prompt.first_line, prompt.passages), (Some(0), 0));
         assert!(prompt.memories > 0);
+    }
+
+    #[test]
+    fn what_passes_by_itself_is_told_from_its_end() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.skip_dull = true;
+        scene.narrator.style = beside(NarratorTurn::WhenNeeded);
+        scene.stamps = Stamps::Shown;
+        scene.branch = vec![
+            line(Speaker::User, "\"Evening.\""),
+            line(Speaker::Character(id(1)), "Ilse nods."),
+            line(Speaker::User, "We set out for Harrow."),
+        ];
+        let sent = |scene: &Roleplay, who| {
+            let prompt = build_prompt(scene, who, Aim::Reply, ROOMY).unwrap();
+            all(&prompt)
+        };
+        let passes = "What Sam does now takes a while";
+        for who in [Speaker::Narrator, Speaker::Character(id(1))] {
+            let now = sent(&scene, who);
+            assert!(now.contains(passes) && now.contains(STAMP_LATER));
+            assert!(!now.contains(STAMP_CUE) && !now.contains("In a talk"));
+            assert!(!now.contains(BESIDE_WHAT));
+            assert!(now.find(passes) < now.find(STAMP_LATER));
+            assert!(!now.contains(TALK_NARRATOR.split('.').next().unwrap()));
+        }
+        let mut stays = vec![scene.clone(); 7];
+        stays[6].skip_dull = false;
+        stays[0].branch[2].text = "\"Off to Harrow, then.\"".into();
+        stays[1].nudge = Some(Nudge::SlowDown);
+        stays[2].own_nudge = Some("Stay on the road".into());
+        stays[3].closing = Some("Write in verse.".into());
+        stays[3].instructions = Some("You are a poet.".into());
+        stays[4].cast[1].player = true;
+        stays[5].branch.push(line(Speaker::Narrator, "You arrive."));
+        for (at, scene) in stays.iter().enumerate() {
+            let who = if at == 3 {
+                Speaker::Character(id(1))
+            } else {
+                Speaker::Narrator
+            };
+            let now = sent(scene, who);
+            assert!(!now.contains(passes) && now.contains(STAMP_CUE), "{at}");
+            assert_eq!(now.contains(BESIDE_WHAT), at != 3, "{at}");
+        }
+        // The cut in the chat does not move with it.
+        let long = "word ".repeat(60);
+        for _ in 0..80 {
+            scene
+                .branch
+                .insert(1, line(Speaker::Character(id(2)), &long));
+        }
+        let room = Room {
+            context: 4000,
+            reply: 500,
+        };
+        let cut = |scene: &Roleplay| window(scene, Speaker::Narrator, Aim::Reply, room).unwrap();
+        let passing = cut(&scene);
+        scene.nudge = Some(Nudge::SlowDown);
+        assert_eq!(passing, cut(&scene));
+        assert!(passing.first_line > Some(0));
     }
 
     #[test]

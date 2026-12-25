@@ -100,6 +100,11 @@ pub struct StoryBook {
 
 private_debug!(Story, StoryBook, KeptBack);
 
+/// What happens in a story whose user never touched the switches. The page shows the
+/// same. Short lines have more speech in them, but readers did not like them better.
+const SHORT_LINES: bool = false;
+const SKIP_DULL: bool = true;
+
 /// What the engine needs for a turn in which a model writes as `voice`. Of pieces
 /// and the scene it holds only what this voice may read, and no prompt can be
 /// built from it for another. The branch still holds messages that they did not
@@ -210,6 +215,8 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
             let mut personas = saved.personas.iter();
             !personas.any(|one| one.kind == PersonaKind::Player)
         }),
+        short_lines: saved.short_lines.unwrap_or(SHORT_LINES),
+        skip_dull: saved.skip_dull.unwrap_or(SKIP_DULL),
         minors: story
             .characters
             .iter()

@@ -140,6 +140,16 @@ map: MapSettings, stamps: Stamps,
  */
 level: LibraryLevel | null, 
 /**
+ * Whether a voice answers in a line or two while people talk. None means what
+ * the app does by itself.
+ */
+short_lines: boolean | null, 
+/**
+ * Whether the story passes over a stretch in which nothing happens. None means
+ * what the app does by itself.
+ */
+skip_dull: boolean | null, 
+/**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.
  */
