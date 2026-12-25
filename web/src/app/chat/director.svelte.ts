@@ -295,7 +295,7 @@ export class StoryDirector {
         { role: "user" as const, content: form.question },
       ];
       const params = { max_tokens: form.answer + TO_THINK };
-      const chat = { messages, params, background: "pick" as const };
+      const chat = { messages, params, background: "form" as const };
       let written = "";
       for await (const event of this.options.stream(model.target, chat, readers, signal)) {
         if (event.type === "delta") written += event.text;

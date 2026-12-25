@@ -27,6 +27,9 @@ export { askAgain, checkWorks, lasts } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 export { alwaysThinks, canSkipThinking, lookUpThinking, sawThinking, thinksByItself } from "./thinks";
 
+/** Tokens for the thoughts of a model that thinks by itself, in work in the background. */
+const TO_THINK = 4_000;
+
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
 
@@ -58,9 +61,15 @@ export async function* stream(
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
   if (background) {
-    const { can_skip_thinking, low_saves } = await accepts(target);
-    if (background === "pick" && can_skip_thinking) chat.params = { ...chat.params, no_thoughts: true };
-    else if (low_saves) chat.params = { ...chat.params, reasoning_effort: "low" };
+    const { can_skip_thinking, low_saves, thinks_first } = await accepts(target);
+    const params = { ...chat.params };
+    if (background === "form" && can_skip_thinking) params.no_thoughts = true;
+    else {
+      if (low_saves) params.reasoning_effort = "low";
+      // A service counts both together, and what is not used costs nothing.
+      if (thinks_first && params.max_tokens) params.max_tokens += TO_THINK;
+    }
+    chat.params = params;
   }
   let first = true;
   const events =

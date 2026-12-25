@@ -788,10 +788,10 @@ test("work in the background asks for little thinking, but only where that saves
 });
 
 test.each([
-  ["pick", true, { no_thoughts: true }],
-  ["pick", false, { reasoning_effort: "low" }],
-  ["facts", true, { reasoning_effort: "low" }],
-] as const)("to %s, a model that can skip thinking (%s) is asked for %o", async (background, can_skip_thinking, more) => {
+  ["form", true, { no_thoughts: true }],
+  ["form", false, { reasoning_effort: "low", max_tokens: 4_300 }],
+  ["facts", true, { reasoning_effort: "low", max_tokens: 4_300 }],
+] as const)("for %s, a model that can skip thinking (%s) is asked for %o", async (background, can_skip_thinking, more) => {
   const sent: { params: unknown }[] = [];
   await serveApi(async (request, response) => {
     let body = "";

@@ -1,4 +1,5 @@
 import { leftOut, roomForModel } from "../../engine";
+import { EngineError } from "../../engine/call";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
 import { mapsHere } from "../../engine/map";
 import type { LedgerMap } from "../../engine/types/LedgerMap";
@@ -35,6 +36,10 @@ const TOGETHER = 4;
 /** From here on the next reply waits for them. The engine reads the newest 20, so what
  * waits for longer is never noted. */
 const TOO_MANY = 15;
+/** The engine reads no older ones. */
+const NEWEST = 20;
+/** So often the same messages are read, if no answer makes sense. As with memory. */
+const TRIES = 3;
 /** `LEDGER_LIMITS.outfits` in inn-protocol. */
 const MOST_OUTFITS = 30;
 
@@ -116,6 +121,10 @@ export class StoryLedger {
     return stillStuck(this.stuck, own ?? backgroundModel(saved, models(), fallback())?.ref);
   }
   private stuck = $state.raw<Stuck>();
+  /** How many answers in a row made no sense, each about the oldest messages that wait. */
+  private senseless = 0;
+  /** The last message of those that were given up. */
+  private givenUp = $state.raw<string>();
   /** Why the user's last change was not taken. */
   problem = $state<string>();
 
@@ -153,7 +162,8 @@ export class StoryLedger {
     this.hushed = {};
     this.ids.clear();
     this.waiting.clear();
-    this.asking = this.problem = this.stuck = this.settings = undefined;
+    this.asking = this.problem = this.stuck = this.settings = this.givenUp = undefined;
+    this.senseless = 0;
   }
 
   /** Ends the round that is running. A reply goes first. Its messages wait. */
@@ -242,12 +252,31 @@ export class StoryLedger {
 
   // Reading the story
 
+  /** Where the messages begin that may still be read. */
+  private get start(): number {
+    const { givenUp } = this;
+    return givenUp ? this.options.story.told.findLastIndex(({ id }) => id === givenUp) + 1 : 0;
+  }
+
+  /** Whether messages were given up that could still be read. */
+  get hasGivenUp(): boolean {
+    const { start } = this;
+    return start > 0 && this.options.story.told.length - start < NEWEST;
+  }
+
+  /** Reads those again, because the user wants to. */
+  readAgain(): Promise<void> {
+    this.givenUp = undefined;
+    this.senseless = 0;
+    return this.read(true);
+  }
+
   /** Reads what is new, once a few messages have come together or somebody came, left
    * or went elsewhere. With `all`, however little it is. */
   read(all = false): Promise<void> {
     if (this.options.story.saved?.ledger.runs !== "by_itself") return Promise.resolve();
     this.queue = this.queue.then(() => {
-      const atOnce = all || this.current()?.hasMoved(0);
+      const atOnce = all || this.current()?.hasMoved(this.start);
       return this.readAll(atOnce ? 1 : TOGETHER);
     });
     return this.queue;
@@ -261,7 +290,7 @@ export class StoryLedger {
     if (saved?.ledger.runs !== "by_itself" || story.unsure) return false;
     const model = backgroundModel(saved, models(), fallback(), background?.());
     if (!model || !mayRead(saved, model.ref)) return false;
-    return (this.current()?.due(0, TOO_MANY) ?? null) !== null;
+    return (this.current()?.due(this.start, TOO_MANY) ?? null) !== null;
   }
 
   /** Reads them, although a reply is waiting for it. */
@@ -283,7 +312,7 @@ export class StoryLedger {
   private async readAll(atLeast: number, ahead?: AbortSignal): Promise<void> {
     const { story, models, fallback, background } = this.options;
     const done = new Set<string>();
-    for (let from = 0; ; ) {
+    for (let from = this.start; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
       if (!core || !due || !story.saved || story.unsure) return;
@@ -302,6 +331,7 @@ export class StoryLedger {
       const room = Math.min(MOST_ASKED, context - MOST_ANSWERED) * share;
       const request = core.ask(due, this.people(), Math.floor(room));
       if (!request) return;
+      const isFirst = from === this.start;
       let noted: Noted[];
       const round = (this.round = new AbortController());
       const signal = ahead ? AbortSignal.any([round.signal, ahead]) : round.signal;
@@ -310,6 +340,7 @@ export class StoryLedger {
         // Edited or taken back in the meantime: the engine then says so.
         noted = this.current()?.answer(answer) ?? [];
         this.interrupted = 0;
+        if (isFirst) this.senseless = 0;
       } catch (error) {
         if (signal.aborted) {
           this.interrupted += 1;
@@ -324,6 +355,14 @@ export class StoryLedger {
         const goesOn = !(error instanceof AiError) || error.problem === "refused";
         if (this.stopping.signal.aborted || !goesOn) return;
         from = request.covers.to;
+        // Edited in the meantime, so the answer was about something else.
+        const isLate = error instanceof EngineError && error.problem === "outdated";
+        if (isFirst && !isLate) {
+          this.senseless += 1;
+          // Without an end they would be asked about after every reply. Later ones are
+          // still read, once each, until an answer makes sense.
+          if (this.senseless >= TRIES) this.givenUp = this.known[from - 1]?.id;
+        }
         continue;
       }
       if (this.stopping.signal.aborted) return;
@@ -345,7 +384,7 @@ export class StoryLedger {
       { role: "system" as const, content: system },
       { role: "user" as const, content: user },
     ];
-    const chat = { messages, params: { max_tokens: MOST_ANSWERED }, background: "facts" as const };
+    const chat = { messages, params: { max_tokens: MOST_ANSWERED }, background: "form" as const };
     let answer = "";
     const signal = AbortSignal.any([this.stopping.signal, round]);
     for await (const event of this.options.stream(model.target, chat, readers, signal)) {

@@ -432,3 +432,38 @@ test("the list says where somebody is, and beside it where they are heading", as
   expect(told).toEqual([place, "Heading to The mill"]);
   await unmount(screen);
 });
+
+test("messages are given up after three answers that make no sense, and later ones are read", async () => {
+  const inn = await playInn(Array.from({ length: 12 }, (_, at) => `Reply ${at}.\n[Next: Sam]`));
+  const { ledger } = inn.playing;
+  inn.changes.push("Hm.", "", "I can't say.");
+  await say(inn, "First.");
+  // Once with the user's message, and once with the reply.
+  expect([inn.read.length, ledger.hasGivenUp]).toEqual([2, false]);
+  await say(inn, "Second.");
+  expect([inn.read.length, ledger.hasGivenUp]).toEqual([3, true]);
+  // Nothing new, so nothing is asked.
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(3);
+
+  // One try for what comes then, as long as nothing makes sense.
+  inn.changes.push("Hm.");
+  await say(inn, "Third.");
+  await say(inn, "Fourth.");
+  expect(inn.read).toHaveLength(4);
+  expect(inn.read[3]).toContain("Third.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(4);
+
+  inn.changes.push([{ ...apron, message: 2 }]);
+  await say(inn, "Fifth.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(5);
+  expect(garments(inn, inn.who.Marta.character)).toMatchObject([{ name: "apron", state: "torn" }]);
+  expect(ledger.isBehind).toBe(false);
+
+  // The user can have the others read again.
+  await ledger.readAgain();
+  expect(inn.read[5]).toContain("First.");
+  expect(ledger.hasGivenUp).toBe(false);
+});
