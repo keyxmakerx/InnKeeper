@@ -109,7 +109,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** What the Ledger asks goes by itself, and is answered from `changes`. A function
    * gives the forms for what it is asked. */
   const read: string[] = [];
-  const changes: (object[] | Error | ((asked: string) => object))[] = [];
+  const changes: (object[] | string | Error | ((asked: string) => object | Promise<object | string>))[] = [];
   /** What memory asks goes by itself, and is answered from `finds`. */
   const remembering: string[] = [];
   const finds: (object | string | Error)[] = [];
@@ -129,7 +129,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       read.push(text);
       const found = changes.shift() ?? [];
       if (found instanceof Error) throw found;
-      yield { type: "delta", text: JSON.stringify(typeof found === "function" ? found(text) : { changes: found }) } as ReplyEvent;
+      const says = typeof found === "function" ? await found(text) : { changes: found };
+      yield { type: "delta", text: typeof found === "string" ? found : JSON.stringify(says) } as ReplyEvent;
       return;
     }
     if (chat.params?.max_tokens === MOST_REMEMBERED) {

@@ -236,10 +236,13 @@ async function slowly(isBad: boolean) {
   const inn = await atInn(60);
   Object.assign(inn.model.target, away.target);
   let asked = 0;
+  const kinds: unknown[] = [];
   const { stream } = inn.options;
   const slow: typeof stream = async function* (target, chat, readers, signal) {
     if (chat.params?.max_tokens === MOST_NOTICED) {
       asked++;
+      // Not to think about it, where the model can leave that.
+      kinds.push(chat.background);
       await new Promise((done) => setTimeout(done, 6000));
       if (isBad) throw new Error("no");
     }
@@ -252,14 +255,14 @@ async function slowly(isBad: boolean) {
   await playing.open();
   const { story } = playing;
   await told({ ...inn, story }, 19);
-  return { playing, asked: () => asked };
+  return { playing, asked: () => asked, kinds };
 }
 
 test.each([
   { isBad: false, gap: 1500 },
   { isBad: true, gap: 9000 },
 ])("it asks once, however quick the user is and whether it fails: $isBad", async ({ isBad, gap }) => {
-  const { playing, asked } = await slowly(isBad);
+  const { playing, asked, kinds } = await slowly(isBad);
   for (let at = 0; at < 6; at++) {
     playing.draft = `I look ${at}.`;
     const sent = playing.send(undefined);
@@ -268,6 +271,7 @@ test.each([
   }
   await later(20_000);
   expect(asked()).toBe(1);
+  expect(kinds).toEqual(["form"]);
 });
 
 test("the scene director is asked if it is calm only when the narrator is next", async () => {

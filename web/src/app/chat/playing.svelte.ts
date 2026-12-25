@@ -1448,7 +1448,7 @@ export class Playing {
         { role: "system" as const, content: question.instructions },
         { role: "user" as const, content: question.question },
       ];
-      const chat = { messages, params: { max_tokens: MOST_NOTICED }, isBackground: true };
+      const chat = { messages, params: { max_tokens: MOST_NOTICED }, background: "form" as const, context: model.context_tokens };
       let written = "";
       for await (const event of this.stream(model.target, chat, story.saved.readers, signal)) {
         if (event.type === "delta") written += event.text;
@@ -1544,7 +1544,7 @@ export class Playing {
     const late = new AbortController();
     const timer = setTimeout(() => late.abort(), QUESTION_MS);
     const signal = AbortSignal.any([stretch.signal, late.signal]);
-    const chat = { messages, params: { max_tokens: MOST_PICKED }, isBackground: true };
+    const chat = { messages, params: { max_tokens: MOST_PICKED }, background: "form" as const, context: model.context_tokens };
     try {
       checkWorks(model.target);
       let answer = "";

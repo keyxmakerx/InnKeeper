@@ -1165,6 +1165,12 @@
           <Button onclick={() => ledger.allow()}>Allow for this story</Button>
         </Notice>
       {/if}
+      {#if ledger.hasGivenUp}
+        <Notice look="warning" title="One part could not be read">
+          <p>{SCRIBE} got no answer that makes sense from its AI. Nothing in the story is lost, only not noted here.</p>
+          <Button small onclick={() => ledger.readAgain()}>Read it again</Button>
+        </Notice>
+      {/if}
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
       <Ledger
         pages={ledger.pages(face)}
