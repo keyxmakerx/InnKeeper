@@ -14,7 +14,7 @@ import type { Change, Conflict, Data, Draft, Item } from "../data";
 import { beginFrom, draftsOf } from "./begin";
 import { MOST_REMEMBERED } from "../memory/memory.svelte";
 import { MOST_ANSWERED } from "./ledger.svelte";
-import { MOST_PICKED, Playing } from "./playing.svelte";
+import { MOST_NOTICED, MOST_PICKED, Playing } from "./playing.svelte";
 
 /** The question about lore. */
 const LORE =
@@ -113,6 +113,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** What memory asks goes by itself, and is answered from `finds`. */
   const remembering: string[] = [];
   const finds: (object | string | Error)[] = [];
+  /** The questions what the user enjoys, and what is said to them. */
+  const noticing: string[] = [];
+  const noticed: string[] = [];
   /** The questions who is next, and what is said to them. */
   const questions: string[] = [];
   const picks: Answer[] = [];
@@ -136,6 +139,11 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       if (found instanceof Error) throw found;
       const answer = typeof found === "string" ? found : JSON.stringify(found);
       yield { type: "delta", text: answer } as ReplyEvent;
+      return;
+    }
+    if (chat.params?.max_tokens === MOST_NOTICED) {
+      noticing.push(text);
+      yield { type: "delta", text: noticed.shift() ?? "NONE" } as ReplyEvent;
       return;
     }
     if (chat.messages[0]!.content.startsWith("You help run an interactive story. You never")) {
@@ -217,5 +225,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { options, model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { options, model, params, tuning, usual, direct, decider, directing, directions, loreAsked, lore, forms, fills, playing, story, store, asked, answers, questions, picks, read, remembering, finds, noticing, noticed, data, changes, who, scene, persona, pieces: cast };
 }

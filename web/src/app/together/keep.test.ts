@@ -77,6 +77,8 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   expect(new TextDecoder().decode(pictures.get(toms!.content.picture!)).trim()).toBe("Tom");
   // He stands by until Una has an AI play him.
   expect(copy!.content.personas.find(({ id }) => id === toms!.content.id)?.kind).toBe("left");
+  // Nor does what Tom's player wrote count as what Una enjoys, also once she plays him.
+  expect(copy!.content.taste).toBe(false);
   expect(copy!.content.cast.find(({ piece }) => piece === toms!.content.id)?.muted).toBe(true);
   // What Una missed stays covered, until she plays him.
   expect(isCovered(copy!.content)(last!.content)).toBe(true);

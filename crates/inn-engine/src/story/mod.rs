@@ -27,6 +27,7 @@ mod scene;
 pub(crate) mod share;
 mod shorter;
 mod since;
+mod taste;
 mod together;
 mod which;
 mod wishes;
@@ -70,6 +71,10 @@ pub use shorter::{ShortQuestion, ask_for_short, read_short};
 pub use since::{
     LoreCheck, LorePair, NewFact, PairAnswer, Writing, ask_about_lore, check_lore, lore_since,
     lore_that_stands,
+};
+pub use taste::{
+    DueTaste, TasteKind, TasteLine, TasteOffer, ask_about_taste, read_about_taste, taste_due,
+    taste_offers,
 };
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,

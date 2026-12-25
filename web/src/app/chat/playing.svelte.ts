@@ -1,5 +1,6 @@
 import {
   afterEmpty,
+  askAboutTaste,
   askWhoIsNext,
   buildPrompt,
   cameOut,
@@ -8,16 +9,19 @@ import {
   hintDue,
   nextTurn,
   promptWindow,
+  readAboutTaste,
   readReply,
   readWhoIsNext,
   settingsFor,
   saysItAgain,
+  tasteDue,
   tidyReply,
   typedOutOfCharacter,
 } from "../../engine";
 import type { EventChange } from "../../protocol/EventChange";
 import type { Aim } from "../../engine/types/Aim";
 import type { DueHint } from "../../engine/types/DueHint";
+import type { DueTaste } from "../../engine/types/DueTaste";
 import type { Left } from "../../engine/types/Left";
 import type { NewLength } from "../../engine/types/NewLength";
 import type { Over } from "../../engine/types/Over";
@@ -55,6 +59,8 @@ import { type Choice, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
+import { sameService } from "../ai/stream";
+import { isHome, type Taste } from "../taste/taste.svelte";
 import { isAtHome, quiet } from "./athome";
 import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
@@ -82,6 +88,10 @@ const LEAST_LATE_MS = 5000;
 const QUESTION_MS = 5_000;
 /** Enough for a number, also from a model that thinks first. */
 export const MOST_PICKED = 500;
+/** So many of the user's messages long it stays due to look for what they enjoy. */
+const NOTICED_FOR = 10;
+/** The most that this may take, also from a model that thinks first. */
+export const MOST_NOTICED = 520;
 const TICK_MS = 100;
 /** The most that the first answer to the user's message waits for the scene director. */
 const CALM_MS = 3000;
@@ -115,6 +125,8 @@ export interface PlayingOptions {
   speed?: () => number;
   /** Whom other people in the story have met. An answer to them tells of nobody else. */
   met?: () => readonly string[];
+  /** What the user enjoys, whoever they play. Without it, nothing is used or noticed. */
+  taste?: Pick<Taste, "for" | "looksForMore" | "notice">;
   /** What the map of a story with other people needs. */
   mapOthers?: () => MapOthers | undefined;
 }
@@ -401,6 +413,9 @@ export class Playing {
   private groups: Group[] = [];
   /** Goes up when one of them is gone. */
   private changes = $state(0);
+  /** The last message of the user's own after which it was looked for what they enjoy. */
+  private noticedAt: string | undefined;
+  private noticing: AbortController | undefined;
   /** Runs out once it has been quiet for long enough. */
   private later: ReturnType<typeof setTimeout> | undefined;
 
@@ -493,6 +508,7 @@ export class Playing {
     this.maps.close();
     this.memory.close();
     this.director.close();
+    this.noticing?.abort();
     this.places.close();
     this.reading.close();
     this.writing = this.unshown = this.unkept = undefined;
@@ -723,7 +739,7 @@ export class Playing {
     this.isSending = true;
     const sent = await this.saveDraft(aside).finally(() => (this.isSending = false));
     if (!sent) return;
-    const isDue = this.isHintDue();
+    const isDue = this.isHintDue() || this.isTasteDue();
     const look = this.look(new Stretch(this.here, null, null), newSeed(), isDue);
     // Whoever was picked answers, and then only a hint waits for it.
     this.answer(null, isDue || !this.here.chosen ? look : undefined);
@@ -1077,6 +1093,7 @@ export class Playing {
   private async readNow(): Promise<void> {
     await this.ledger.read();
     await this.memory.read();
+    await this.noticeTaste();
   }
 
   /** Ends what is being done beside the story, if a reply would wait for it. */
@@ -1085,6 +1102,7 @@ export class Playing {
     if (!this.isOneAtATime) return;
     this.ledger.interrupt();
     this.memory.interrupt();
+    this.noticing?.abort();
   }
 
   private async halt(...groups: readonly Group[]): Promise<void> {
@@ -1370,6 +1388,95 @@ export class Playing {
     }
   }
 
+  // What the user enjoys
+
+  /**
+   * What the narrator's reply makes room for, if anything. Never in a story that is open
+   * to others, and only what the user lets the service of this model have.
+   */
+  private tasteFor(task: Task, moment: Moment, model: Choice, stretch?: Stretch): DueTaste | null {
+    const { speaker, aim, seed } = task;
+    const { taste } = this.options;
+    if (!taste || this.options.isShared() || aim !== "reply" || speaker !== "narrator") return null;
+    try {
+      const lines = taste.for(moment.roleplay.playing, model);
+      if (lines.length === 0) return null;
+      const due = tasteDue(storyOf(moment, seed), lines, speaker);
+      return due && stretch?.moment?.isMoment === false ? { ...due, cue: null } : due;
+    } catch {
+      // Nobody's reply may be lost over this.
+      return null;
+    }
+  }
+
+  /** Whether the narrator's next reply would make room for something. Then the scene
+   * director is asked whether the scene is calm, and nothing more. */
+  private isTasteDue(): boolean {
+    const { model, asking } = this.director;
+    if (!this.options.taste || !model || asking || this.last?.out_of_character) return false;
+    try {
+      const moment = this.now(this.here);
+      const { models, fallback } = this.options;
+      const turn = this.whoIsNext(new Stretch(this.here, null, null), newSeed());
+      if ("stop" in turn || turn.speak.speaker !== "narrator") return false;
+      const narrator = modelFor(moment.roleplay, "narrator", models(), fallback());
+      const task = this.task({ speaker: "narrator", aim: "reply" });
+      return narrator !== undefined && Boolean(this.tasteFor(task, moment, narrator.model)?.cue);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Now and then, asks the model that works beside the story what the user seems to
+   * enjoy. What it says waits on a page of its own, and nothing here tells of it.
+   */
+  private async noticeTaste(): Promise<void> {
+    const { taste, models, fallback, background } = this.options;
+    const { story } = this;
+    if (!taste?.looksForMore || this.options.isShared() || !story.saved || story.unsure) return;
+    const before = this.noticedAt;
+    let signal: AbortSignal | undefined;
+    try {
+      const moment = this.now(this.here);
+      const own = moment.branch.filter(({ from }) => isPerson(from)).map(({ id }) => id);
+      // Once for each time that it is due, which lasts for some messages.
+      const at = own.indexOf(this.noticedAt ?? "");
+      if (at >= 0 && own.length - at <= NOTICED_FOR) return;
+      const again = moment.branch.filter((one) => !isPerson(one.from) && story.versions(one).length > 1);
+      const told = storyOf(moment, 0);
+      const question = askAboutTaste(told, again.map(({ id }) => id));
+      const model = question && backgroundModel(story.saved, models(), fallback(), background?.());
+      if (!model || !mayRead(story.saved, model.ref)) return;
+      // From here on, so that a quick player or a service that fails brings no second question.
+      this.noticedAt = own.at(-1);
+      signal = (this.noticing = new AbortController()).signal;
+      const messages = [
+        { role: "system" as const, content: question.instructions },
+        { role: "user" as const, content: question.question },
+      ];
+      const chat = { messages, params: { max_tokens: MOST_NOTICED }, background: "form" as const, context: model.context_tokens };
+      let written = "";
+      for await (const event of this.stream(model.target, chat, story.saved.readers, signal)) {
+        if (event.type === "delta") written += event.text;
+      }
+      const code = readAboutTaste(told, written);
+      // Meanwhile it can have been opened to others, or closed.
+      if (code === null || signal.aborted || this.options.isShared() || !story.saved) return;
+      const all = models();
+      const areHome = story.saved.readers.every((service) => {
+        const reader = all.find(({ ref }) => sameService(ref.service, service));
+        return reader !== undefined && isHome(reader);
+      });
+      taste.notice({ code, home: areHome });
+    } catch {
+      // It is only help. The next time will do.
+    } finally {
+      // It had to make way, so it was not asked.
+      if (signal?.aborted) this.noticedAt = before;
+    }
+  }
+
   /** Gives the scene director as long as a pause, but never long, and no time at all if
    * it was too slow the last time. Typing on does not hold it up, because the answer to
    * the user's message is not held either. */
@@ -1535,6 +1642,7 @@ export class Playing {
     moment: Moment,
     model: Choice,
     hint: DueHint | null,
+    taste: DueTaste | null,
     mayThink = true,
   ): Pick<Ask, "scene" | "turn" | "params" | "thinks"> {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
@@ -1553,7 +1661,7 @@ export class Playing {
     const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
     const own_nudge = push && "own" in push ? push.own : undefined;
-    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge, hint, think };
+    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge, hint, taste, think };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
     if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
@@ -1578,7 +1686,7 @@ export class Playing {
     if (!found) return "no_model";
     const { model } = found;
     const task = this.task({ speaker, aim: speaker === "outside" ? "answer" : "reply", push: this.push });
-    const { scene, turn } = this.ready(task, moment, model, this.hintFor(task, moment));
+    const { scene, turn } = this.ready(task, moment, model, this.hintFor(task, moment), this.tasteFor(task, moment, model));
     return { moment, model, prompt: this.prompt(scene, turn), room: turn.room.context };
   }
 
@@ -1641,7 +1749,7 @@ export class Playing {
     }
     group.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const hint = this.hintFor(task, moment, stretch);
-    const { scene, turn, params, thinks } = this.ready(task, moment, model, hint);
+    const { scene, turn, params, thinks } = this.ready(task, moment, model, hint, this.tasteFor(task, moment, model, stretch));
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const isHere = group === this.here;
@@ -1666,8 +1774,8 @@ export class Playing {
     const anew = (mayThink = true) => {
       const now = this.moment(after, then, placeNow());
       const moment = putRight(now)?.moment ?? now;
-      const hint = this.hintFor(task, moment, stretch);
-      return { ...ask, moment, ...this.ready(task, moment, model, hint, mayThink) };
+      const [hint, taste] = [this.hintFor(task, moment, stretch), this.tasteFor(task, moment, model, stretch)];
+      return { ...ask, moment, ...this.ready(task, moment, model, hint, taste, mayThink) };
     };
     const late = usual && setTimeout(() => (writing.late = true), Math.max(usual * LATE, usual + LEAST_LATE_MS));
     let isOver = false;

@@ -15,6 +15,8 @@
     no: string;
     /** What else a yes does, or why there is none. */
     note?: string;
+    /** It would spoil something, so it is covered until they want to see it. */
+    isSurprise?: boolean;
   };
   type Props = {
     /** Give it also when it is empty, so that it can say so after the last answer. */
@@ -29,6 +31,17 @@
   const uid = $props.id();
   let answered = $state(false);
   let lead = $state<HTMLElement>();
+  /** Surprises that they chose to look at. */
+  let seen = $state<string[]>([]);
+  const titles: Record<string, HTMLElement | undefined> = {};
+
+  const isCovered = (id: string, isSurprise = false) => isSurprise && !seen.includes(id);
+
+  async function show(id: string) {
+    seen = [...seen, id];
+    await tick();
+    titles[id]?.focus();
+  }
 
   /** The pressed button goes away with its question, so the keyboard needs a place to stand. */
   async function settle(act: () => void) {
@@ -43,15 +56,20 @@
 {#if items.length}
   <Fold title="The Scribe wasn’t sure" level={2} count={items.length} bind:open>
     <p class="lead" bind:this={lead} tabindex="-1">Nothing was changed. Leave these as long as you like, the story goes on without an answer.</p>
-    {#each items as { id, ask, texts, yes, no, note } (id)}
+    {#each items as { id, ask, texts, yes, no, note, isSurprise } (id)}
       <article aria-labelledby="{uid}-{id}">
-        <h3 id="{uid}-{id}">{ask}</h3>
+        <h3 id="{uid}-{id}" bind:this={titles[id]} tabindex="-1">{isCovered(id, isSurprise) ? "A surprise" : ask}</h3>
+        {#if isCovered(id, isSurprise)}
+          <p class="note">It would tell you something that is to be found out by playing.</p>
+          <div class="do"><Button small icon="show" onclick={() => show(id)}>Show it anyway</Button></div>
+        {:else}
         <div class="texts">{#each texts as { label, text, before }, place (place)}<p><small>{label}</small>{#each differing(text, before ?? text) as run, at (at)}{#if run.only}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</p>{/each}</div>
         {#if note}<p class="note">{note}</p>{/if}
         <div class="do">
           {#if yes}<Button small onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>{/if}
           <Button small onclick={() => settle(() => onanswer(id, false))}>{no}</Button>
         </div>
+        {/if}
       </article>
     {/each}
     <button type="button" onclick={() => settle(onleave)}>Leave them all as they are</button>

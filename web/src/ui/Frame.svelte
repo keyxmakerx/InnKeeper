@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Brand from "./Brand.svelte";
+  import Dot from "./Dot.svelte";
   import Icon from "./Icon.svelte";
   import type { NavItem } from "./nav";
   import SkipLink from "./SkipLink.svelte";
@@ -37,7 +38,8 @@
         {#each items as item (item.id)}
           <li>
             <a href={item.href} aria-current={item.id === current ? "page" : undefined}>
-              <Icon name={item.icon} size={20} /><span>{item.label}</span>
+              <span class="icon"><Icon name={item.icon} size={20} />{#if item.dot}<Dot />{/if}</span>
+              <span>{item.label}{#if item.dot}<span class="unseen">. {item.dot}</span>{/if}</span>
             </a>
           </li>
         {/each}
@@ -117,6 +119,12 @@
   }
   li {
     position: relative;
+  }
+  .icon {
+    position: relative;
+    display: grid;
+    --dot-top: -3px;
+    --dot-right: -7px;
   }
   .side :global(:focus-visible) {
     outline-color: var(--lamplight);

@@ -58,6 +58,8 @@ pub enum PartKind {
     LastWords,
     /// From the user's hidden wishes. The screen covers it until they want to look.
     Hint,
+    /// Room for something that the user enjoys, for this reply.
+    Taste,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

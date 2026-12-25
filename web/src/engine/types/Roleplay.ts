@@ -8,6 +8,7 @@ import type { ReplyLength } from "../../protocol/ReplyLength";
 import type { Stamps } from "../../protocol/Stamps";
 import type { DepthNote } from "./DepthNote";
 import type { DueHint } from "./DueHint";
+import type { DueTaste } from "./DueTaste";
 import type { Left } from "./Left";
 import type { Line } from "./Line";
 import type { LorePiece } from "./LorePiece";
@@ -185,6 +186,11 @@ own_nudge?: string | null,
  * Only a reply is given it.
  */
 hint?: DueHint | null, 
+/**
+ * For this turn: from [`crate::story::taste_due`]. Only the narrator beside a cast
+ * is given it, and only for a reply.
+ */
+taste?: DueTaste | null, 
 /**
  * For this turn: how close "Let them talk" is to its limit. Near the end,
  * the model is asked to bring the scene to a close.

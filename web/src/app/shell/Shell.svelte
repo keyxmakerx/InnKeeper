@@ -12,6 +12,8 @@
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
   import { invited, isInvited, putInviteAside } from "../together/link.svelte";
+  import { Taste } from "../taste/taste.svelte";
+  import { isNew, WORTH } from "../worth/seen.svelte";
   import { address, screenAt } from "./address";
   import Changed from "./clash/Changed.svelte";
   import { Conflicts } from "./clash/conflicts.svelte";
@@ -76,6 +78,8 @@
     collection: Collection,
     change: Change,
     likes: Likes,
+    taste: TastePage,
+    worth: WorthPage,
     followed: Followed,
     library: Library,
     map: StoryMap,
@@ -109,6 +113,18 @@
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
 
+  // In a story it has a dot of its own, and there is never more than one.
+  const taste = $derived(data && new Taste(data));
+  $effect(() => {
+    const now = taste;
+    return () => now?.close();
+  });
+  const dotted = $derived(
+    items.map((item) =>
+      item.id === "settings" && !full && taste && isNew(taste.waiting) ? { ...item, dot: WORTH } : item,
+    ),
+  );
+
   /** No story's title, because the browser keeps page titles in its history. */
   const titles = {
     start: "Your stories",
@@ -124,6 +140,8 @@
     collection: "Your collection",
     change: "Your collection",
     likes: "Your collection",
+    taste: "Your taste",
+    worth: "Worth a look",
     share: "Share with one person",
     library: "Library",
     services: "AI services",
@@ -143,10 +161,11 @@
   const current = $derived.by(() => {
     if (arrived) return "";
     if (screen.name === "change" || screen.name === "likes") return "collection";
+    if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
-    return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
+    return ["security", "services", "taste", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
 
   const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
@@ -180,7 +199,7 @@
 <svelte:head><title>{asked ? "Invited to play" : arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
 <svelte:window onhashchange={moved} onbeforeunload={closing} />
 
-<Frame {items} {current} slim={full} bare={full} alone={playing || mapping}>
+<Frame items={dotted} {current} slim={full} bare={full} alone={playing || mapping}>
   <!-- A screen that fills the window says it in its own way. -->
   {#if data && !full}
     <div class="notices">
@@ -220,6 +239,9 @@
     {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
   {:else if screen.name === "likes" && Likes}
     {#key screen.persona}<Likes {...inside} persona={screen.persona} />{/key}
+  {:else if screen.name === "taste" && TastePage}<TastePage {...inside} />
+  {:else if screen.name === "worth" && WorthPage}
+    {#key screen.story}<WorthPage {...inside} {...(screen.story && { story: screen.story })} />{/key}
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}

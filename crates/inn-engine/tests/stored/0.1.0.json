@@ -1032,6 +1032,7 @@
    },
    "stamps": "background",
    "level": "edge",
+   "taste": false,
    "short_lines": true,
    "skip_dull": false,
    "instructions": "Stay in the harbour.",

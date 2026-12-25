@@ -162,3 +162,27 @@ test("what the Scribe changed is marked and taken back, and what it asks waits",
   await page.getByRole("button", { name: /^Bring back: / }).click();
   await expect(button(page, "Back to the original")).toBeVisible();
 });
+
+test("a soft dot leads from the story to what the Scribe asks, and goes once it was seen", async ({ page }) => {
+  await twoStories(page);
+  await page.goto("/#/");
+  await button(page, "Let the Scribe write").click();
+  await expect(page.getByRole("button", { name: /The Scribe wasn’t sure/ })).toBeVisible();
+  await page.goto(page.url().replace(/\/write.*$/, ""));
+  await button(page, "Turns and settings. Something is worth a look").click();
+  await dialog(page).getByRole("link", { name: "Worth a look" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Worth a look" })).toBeVisible();
+  await expect(page.getByText("Osric Vane does not know this yet, and will with your yes.")).toBeVisible();
+  await looksRight(page, "worth-a-look");
+  const back = page.getByRole("link", { name: "Back to the story" });
+  await back.click();
+  // It still waits, but it is not new any more.
+  await button(page, "Turns and settings").click();
+  await dialog(page).getByRole("link", { name: "Worth a look" }).click();
+  await button(page, "Take it").click();
+  await expect(page.getByText("Nothing is open with the Scribe any more.")).toBeVisible();
+  await expect(page.getByText("Nothing waits for you here.")).toHaveCount(0);
+  await back.click();
+  await button(page, "Turns and settings").click();
+  await expect(dialog(page).getByRole("link", { name: "Worth a look" })).toHaveCount(0);
+});
