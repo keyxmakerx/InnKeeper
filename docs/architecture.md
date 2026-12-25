@@ -720,6 +720,16 @@ goes out only after the pause, so cutting in during it costs nothing. The first
 answer to the user's own message has no such wait. With reduced motion the sign
 is plain text, and a screen reader hears it once for each speaker.
 
+**After the user's own message** there is nothing else to read, so their message
+stays on the stage until the answer has words. Whoever answers is lit, and below
+it stands how long that usually takes. We say so once a model was measured twice,
+by whether it thinks first, from 4 seconds on and rounded, and there is no
+countdown. After twice that time, and at least 5 seconds more, it says that this
+takes longer than usual. Typing and Pause do not hold this answer. Picking
+somebody else drops it while it has no words, except an answer from outside the
+story. The times are the same for all stories, are never stored, and are gone once
+the vault locks (`chat/waits.ts`). Nothing is sent to an AI while the user types.
+
 **A pace to read at.** A quick AI says everything before anyone can read it. So
 the words of a reply appear at one and a half times the speed at which the user
 reads, by default 230 words a minute **[default]**, and the pause grows until
