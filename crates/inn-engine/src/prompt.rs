@@ -199,8 +199,8 @@ const MOST_CHANGED: usize = 3;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
-const TALK_NARRATOR: &str =
-    "[Tell it in a few plain, everyday words, and stop where somebody can answer.]";
+const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
+const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
 const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
@@ -1307,6 +1307,14 @@ impl Build<'_> {
         cue
     }
 
+    /// By name, because a model goes on as the narrator's earlier passages did,
+    /// also where those spoke for everyone.
+    fn beside_cue(&self) -> String {
+        let stage = self.on_stage().map(Member::name);
+        let others = std::iter::once(self.scene.persona.name.as_str()).chain(stage);
+        BESIDE_CUE.replace("{{others}}", &plain_name(&listed(others, "and")))
+    }
+
     fn talk_cue(&self) -> String {
         if self.is_told_their_way() {
             return String::new();
@@ -2058,9 +2066,7 @@ impl Build<'_> {
                 "[Write {0}'s next reply, as {0} only. Do not put a name in front.]",
                 speaker.name()
             ),
-            (Aim::Reply, None) if self.is_beside() => {
-                "[Write the narrator's next passage, as the narrator only.]".to_owned()
-            }
+            (Aim::Reply, None) if self.is_beside() => self.beside_cue(),
             (Aim::Reply, None) if let Some(chosen) = chosen.filter(|m| m.stands_by()) => {
                 format!(
                     "[The user asks you to write {0} this once: what {0} says and does now.]",
@@ -4009,6 +4015,9 @@ mod tests {
         assert_eq!(own, ["Rain falls."]);
         assert_eq!(prompt.stop.len(), 2, "Sam and Character 2");
         assert!(!sent.contains("[Next: narrator]"));
+        // Told last, by name, whom to leave alone.
+        assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
+        assert!(sent.contains("A stranger whom Sam has just spoken to answers"));
 
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
@@ -4016,6 +4025,7 @@ mod tests {
         assert!(sent.contains(NEXT_NARRATOR) && sent.contains(LONG));
         assert!(!sent.contains("no end.]") && sent.contains("no end.\n[Next: narrator]"));
         assert!(!sent.contains("GOTHIC") && !sent.contains("Alone at last."));
+        assert!(!sent.contains("Others write"));
         scene.narrator.style = beside(NarratorTurn::WhenAsked);
         assert!(!all(&build(&scene, 1, ROOMY)).contains("[Next: narrator]"));
 
