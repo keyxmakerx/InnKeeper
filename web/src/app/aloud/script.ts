@@ -159,7 +159,8 @@ function playedInStars(lines: readonly string[]): boolean {
 
 /** The pieces that are said and those that are told. Emphasis alone changes nothing. */
 function turnsOf(line: string, acted: boolean, labelled: boolean): Turn[] {
-  const runs = readSpeech(line).flat();
+  // Speech can go on in the next line.
+  const runs = readSpeech(line, true).flat();
   // After a name and a colon, everything is said, unless marks show what is.
   const plain = labelled && !/[“”]/.test(line) && !runs.some(({ em }) => em);
   const turns: Turn[] = [];

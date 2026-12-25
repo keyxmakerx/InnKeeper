@@ -119,7 +119,7 @@ test("a reply that was stopped is finished in its place", async () => {
 });
 
 test("a reply that is deleted while it is being finished stays empty", async () => {
-  const inn = await evening({ begins: "She takes the" }, { begins: "key from its hook." });
+  const inn = await evening({ begins: "She takes the" }, { begins: "key from its hook and weighs it." });
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
   await later();
@@ -137,7 +137,8 @@ test("a reply that is deleted while it is being finished stays empty", async () 
 });
 
 test("if finishing it fails or is stopped, no word is lost", async () => {
-  const inn = await evening({ begins: "She takes the" }, new AiError("unreachable"), { begins: "key" });
+  const KEY = "key from its hook and weighs it";
+  const inn = await evening({ begins: "She takes the" }, new AiError("unreachable"), { begins: KEY });
   const { playing, story } = inn;
   playing.call(inn.who.Marta);
   await later();
@@ -148,7 +149,23 @@ test("if finishing it fails or is stopped, no word is lost", async () => {
   expect(story.branch.at(-1)?.text).toBe("She takes the");
   playing.retry();
   await later();
-  expect(playing.writing?.text).toBe("She takes the key");
+  expect(playing.writing?.text).toBe(`She takes the ${KEY}`);
+  await done(playing.stop());
+  expect(story.branch.at(-1)).toMatchObject({ text: `She takes the ${KEY}`, ended: "interrupted" });
+});
+
+test("a reply stopped before its first words are shown loses none of them", async () => {
+  // So short a beginning could still become a time and place.
+  const inn = await evening({ begins: "She takes the" }, { begins: "key" });
+  const { playing, story } = inn;
+  playing.call(inn.who.Marta);
+  await later();
+  expect(playing.writing?.text).toBe("");
+  await done(playing.stop());
+  expect(story.branch.at(-1)).toMatchObject({ text: "She takes the", ended: "interrupted" });
+  playing.finishReply();
+  await later();
+  expect(playing.writing?.text).not.toContain("key");
   await done(playing.stop());
   expect(story.branch.at(-1)).toMatchObject({ text: "She takes the key", ended: "interrupted" });
 });

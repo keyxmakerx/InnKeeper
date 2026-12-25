@@ -60,6 +60,7 @@
 <!-- One moment of the story, under whoever says it. -->
 <article
   class={[{ aside }, who ? !who.narrator && voiceClass(who.accent ?? "gray") : "you"]}
+  style:--said={who && !who.accent ? "var(--acc)" : undefined}
   aria-label="{who?.name ?? 'You'}, {at} of {count}"
   aria-busy={writing}
 >
