@@ -1402,7 +1402,10 @@ export class Playing {
       const lines = taste.for(moment.roleplay.playing, model);
       if (lines.length === 0) return null;
       const due = tasteDue(storyOf(moment, seed), lines, speaker);
-      return due && stretch?.moment?.isMoment === false ? { ...due, cue: null } : due;
+      const look = stretch?.moment;
+      // Where the scene director picked the narrator, it was not asked if the scene is calm.
+      const isCalm = look?.isMoment ?? look?.found?.said !== "narrator";
+      return due && !isCalm ? { ...due, cue: null } : due;
     } catch {
       // Nobody's reply may be lost over this.
       return null;
