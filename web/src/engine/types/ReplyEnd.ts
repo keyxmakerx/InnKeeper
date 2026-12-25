@@ -18,4 +18,9 @@ stamp: Stamp | null,
  * Who the model says should speak next, for [`crate::next_turn`]. Not to be
  * shown or stored.
  */
-next: string | null, };
+next: string | null, 
+/**
+ * Who comes into the scene with this reply, and who leaves it. One at most, so
+ * that a scene does not fill up at once. Whoever comes in is `present` at it.
+ */
+enters: string | null, leaves: string | null, };

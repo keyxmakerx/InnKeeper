@@ -65,7 +65,7 @@ test("a change of the map or of a place counts from the next reply on", async ()
   await expect.poll(told).toContain("Greywether Pass (there by now)");
   // Without a map it is the bare line.
   await change({ map: { ...story.map, on: false } });
-  await expect.poll(told).toContain("Heading to: Greywether Pass");
+  await expect.poll(told).toContain("on the way to Greywether Pass");
   expect(told()).not.toContain("by now");
 });
 

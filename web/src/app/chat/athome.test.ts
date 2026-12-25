@@ -108,6 +108,11 @@ function holdMemory({ playing }: Awaited<ReturnType<typeof playInn>>) {
 async function busyEvening() {
   const inn = await playInn(Array.from({ length: 100 }, (_, one) => `Hm ${one}.\n[Next: Sam]`));
   Object.assign(inn.model.target, { own: home });
+  // One reply follows each message, whoever writes it.
+  await inn.story.save([], (now) => ({
+    ...now,
+    narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_asked" as const } } },
+  }));
   const letGo = holdMemory(inn);
   return { inn, letGo };
 }

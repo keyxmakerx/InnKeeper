@@ -46,7 +46,7 @@ import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
-import { groupOf, groupThatHeard, isHeardIn, isPersona, ownOf, peopleIn } from "./groups";
+import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival } from "./groups";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { playAs } from "./personas";
 import { StoryPlaces } from "./places.svelte";
@@ -169,11 +169,17 @@ interface Ask {
   begun: string;
 }
 
+/** Tokens of what can be seen of everybody, to find out who is meant. Nothing of it is sent. */
+const SEEN = 1_000;
+const NOBODY = { enters: null, leaves: null, waits: null };
+
 /** What came of it. */
 interface Got {
   text: string;
   stamp: Stamp | null;
   next: string | null;
+  enters: string | null;
+  leaves: string | null;
   ended: ReplyEnd;
   problem: unknown;
   aside: SavedMessage["out_of_character"];
@@ -803,7 +809,10 @@ export class Playing {
     const { ended } = this;
     if (!ended || !this.canTakeBack) return;
     await this.leave();
-    await this.story.rewind(ended.from);
+    const { branch } = this.story;
+    const since = branch.slice(branch.findIndex(({ id }) => id === ended.from) + 1).reverse();
+    const back = since.flatMap(({ id }) => this.places.before(id) ?? []);
+    await this.story.rewind(ended.from, (now) => back.reduce((then, change) => change(then), now));
   }
 
   // Changing the past. What was written after the place that changes stays, as
@@ -812,7 +821,13 @@ export class Playing {
   /** Shows another version of a message. */
   async flip(message: SavedMessage, at: number): Promise<void> {
     await this.leave();
-    await this.story.flip(message, at);
+    const { story } = this;
+    const from = this.newest;
+    await story.flip(message, at);
+    const to = this.newest;
+    if (!from || !to || story.find(to)?.after !== message.after || from !== message.id) return;
+    const change = this.places.between(from, to);
+    if (change) await story.trySave([], change);
   }
 
   /** Has a reply written again, as another version of it. */
@@ -1160,6 +1175,8 @@ export class Playing {
     const { failed, said } = stretch;
     const turns = this.turns(stretch, moment.roleplay.turns);
     const scene = sceneOf(moment, "narrator", seed);
+    // Somebody can be meant by what they do or wear. No more than the user's own persona sees.
+    if (scene.ledger) scene.ledger = this.ledger.tell({ character: moment.roleplay.playing }, SEEN, moment);
     if (stretch.group.chosen || failed.length === 0) {
       return nextTurn({ ...scene, chosen: stretch.group.chosen }, turns, this.count(stretch), said);
     }
@@ -1427,19 +1444,21 @@ export class Playing {
       // Another version of the last reply is for whoever is here now, and one of
       // an earlier reply for those who were there.
       const isLast = again?.id === this.newest;
-      const back = again && !isLast ? story.before(again) : undefined;
+      // Whoever came or went with the last one has not yet, when it is written again.
+      const back = again && (isLast ? this.places.before(again.id) : story.before(again));
       const then = back?.(story.saved!);
       const place = again ? groupThatHeard(then ?? story.saved!, again) : this.idOf(group);
-      return { after, back, then, place, moment: this.moment(after, then, place) };
+      return { after, isLast, back, then, place, moment: this.moment(after, then, place) };
     };
     const signal = AbortSignal.any([stretch.signal, stopping.signal]);
     await this.memory.prepare(speaker, at().moment);
     if (signal.aborted || story.state !== "open") return "stop";
     // Only now: something may have been said elsewhere or hidden during that wait.
-    const { after, back, then, place, moment } = at();
+    const { after, isLast, back, then, place, moment } = at();
+    const isOld = again !== undefined && !isLast;
     // The ids of the groups change when the user plays somebody else meanwhile.
     const placeNow = () => {
-      if (back) return place;
+      if (isOld) return place;
       return again ? groupThatHeard(story.saved!, again) : this.idOf(group);
     };
     const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
@@ -1458,7 +1477,7 @@ export class Playing {
     const hint = this.hintFor(task, moment, stretch);
     const { scene, turn, params } = this.ready(task, moment, model, hint);
     // Whoever comes in while it is being written has not heard how it began.
-    const present = back ? again!.present : story.presentIn(place);
+    const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false };
@@ -1481,6 +1500,8 @@ export class Playing {
       // Nobody would hear it.
       if (this.isOver(group)) return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
+      // An old reply that is written again moves nobody: the story goes on after it.
+      const moves = isOld || aside ? NOBODY : this.places.movesOf(got, placeNow());
       // The service marked it as a refusal, so these are nobody's words.
       if (problem instanceof AiError && problem.problem === "refused") throw problem;
       const spoken = hasWords(text);
@@ -1498,11 +1519,14 @@ export class Playing {
           [this.story.find(finishes)].flatMap((now) => {
             // It may have been deleted meanwhile, on another device too.
             if (!now || isDeleted(now)) return [];
-            const whole = { ...reworded(now, seam(now.text, text)), model: model.ref, ended };
+            const words = reworded(now, seam(now.text, text));
+            const whole = { ...words, present: withArrival(now.present, moves.enters), model: model.ref, ended };
             more = eventsOf(moment, whole);
             return [{ ...whole, events: [...whole.events, ...more] }];
           }),
+          (now) => moved(now, placeNow(), moves),
         );
+        this.places.tell(finishes, placeNow(), moves);
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
@@ -1516,7 +1540,7 @@ export class Playing {
               stamp: stamp ? { stamp, by_hand: false } : aside ? null : this.places.stampFor(placeNow()),
               model: model.ref,
               ended,
-              present,
+              present: withArrival(present, moves.enters),
               begins_stretch:
                 again?.begins_stretch ?? (talk !== null && stretch.ids.length === 0),
             },
@@ -1527,8 +1551,9 @@ export class Playing {
         };
         await save(
           () => [message()],
-          (now) => ({ ...(back?.(now) ?? now), newest: id }),
+          (now) => ({ ...moved(back?.(now) ?? now, placeNow(), moves), newest: id }),
         );
+        this.places.tell(id, placeNow(), moves);
         void rememberEnds(this, id, story.find(id)?.events ?? []);
         // Whoever is where the scene goes hears what comes next.
         await this.places.follow(story.find(id)!);
@@ -1627,10 +1652,10 @@ export class Playing {
     } finally {
       clearTimeout(timer);
     }
-    const { rest, stamp, next } = reader.finish();
+    const { rest, stamp, next, enters, leaves } = reader.finish();
     show(rest);
     const text = this.tidy(all, moment, speaker).trim();
-    return { text, stamp, next, ended, problem, aside };
+    return { text, stamp, next, enters, leaves, ended, problem, aside };
   }
 
   /** Who may read the story at this very moment. Look for every request: the user

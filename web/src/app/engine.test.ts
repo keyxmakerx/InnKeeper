@@ -159,6 +159,8 @@ test("our own lines come out of a streamed reply", () => {
     rest: "",
     stamp: { time: "Day 3", place: "The bakery" },
     next: "Sam",
+    enters: null,
+    leaves: null,
   });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();

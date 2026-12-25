@@ -474,17 +474,17 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
             said(1, "Teodor", "Doing", json!("cooking")),
         ],
     );
-    let mara = "Mara Venn. Doing: reading, (Now: Day 9 / here); Clothing: boots, coat (torn); Wound: a cut";
+    let mara = "Mara Venn: reading, (Now: Day 9 / here); wearing boots, coat (torn); Wound: a cut";
     assert_eq!(
         ledger.tell(eyes(ROBIN), &ALL, &people(), &[], PLENTY),
-        [format!("{mara}."), "Teodor. Doing: cooking.".to_owned()]
+        [format!("{mara}."), "Teodor: cooking.".to_owned()]
     );
     let told = ledger.tell(eyes(TEO), &ALL, &people(), &[], PLENTY);
     assert!(told[0].starts_with("Teodor") && told[1].starts_with("Mara"));
     let told = ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
     assert_eq!(
         told[0],
-        format!("{mara}; Feeling: calm (nobody else knows).")
+        format!("{mara}; feeling calm (nobody else knows).")
     );
 
     // With little room, the most important come first and lose their last lines.
@@ -493,7 +493,7 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
         ..PLENTY
     };
     let told = ledger.tell(NARRATOR, &ALL, &people(), &[], little);
-    assert!(told[0].starts_with("Mara Venn. Doing") && !told[0].contains("calm"));
+    assert!(told[0].starts_with("Mara Venn: reading") && !told[0].contains("calm"));
 
     // Whoever left is told of only when somebody speaks of them.
     let mut later = message(1, &[ROBIN, MARA]);
@@ -508,7 +508,7 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
     ledger.set_chat(1, vec![later]);
     assert_eq!(
         has_teo(&ledger).unwrap(),
-        "Teodor. When last seen: Doing: cooking."
+        "Teodor. When last seen: cooking."
     );
 
     ledger.set_settings(LedgerSettings {
@@ -686,7 +686,7 @@ fn the_user_can_make_an_open_line_secret() {
     assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
     let told = |reader| ledger.tell(reader, &ALL, &people(), &[], PLENTY);
     assert!(told(eyes(TEO)).is_empty());
-    let secret = ["Mara Venn. Carries: a stolen ring (nobody else knows)."];
+    let secret = ["Mara Venn: carrying a stolen ring (nobody else knows)."];
     assert_eq!(told(NARRATOR), secret);
     assert_eq!(told(eyes(MARA)), secret);
 }
@@ -837,13 +837,13 @@ fn the_narrator_is_told_who_knows() {
     assert_eq!(
         told(&ALL),
         [
-            "Mara Venn. Doing: resting; Clothing: ring (worn, nobody else here knows); \
+            "Mara Venn: resting; wearing ring (worn, nobody else here knows); \
           Wound: a bite (of the others here, only known to Robin)."
         ]
     );
     assert_eq!(
         told(&[MARA]),
-        ["Mara Venn. Doing: resting; Clothing: ring; Wound: a bite."]
+        ["Mara Venn: resting; wearing ring; Wound: a bite."]
     );
 }
 
@@ -959,7 +959,7 @@ fn the_ai_says_how_much_and_the_sum_is_done_here() {
     let stored = serde_json::to_value(&noted[0].notes.changes[0].now).unwrap();
     assert_eq!(stored, json!({"by": -10}));
     let told = ledger.tell(eyes(ROBIN), &both, &people(), &[], PLENTY);
-    assert_eq!(told, ["Mara Venn. Health: 30 of 50."]);
+    assert_eq!(told, ["Mara Venn: Health: 30 of 50."]);
 
     // A message that is taken out takes its blow back, and the others still count.
     ledger.messages[1].hidden = true;

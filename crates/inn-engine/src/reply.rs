@@ -1,15 +1,18 @@
 //! Takes the engine's own lines out of a reply while it streams: the time and
-//! place on the first, and who speaks next on the last.
+//! place on the first, who comes and goes, and who speaks next on the last.
 
 use inn_protocol::{STORY_LIMITS, Stamp};
 use serde::Serialize;
 use ts_rs::TS;
+use uuid::Uuid;
 
+use crate::prompt::JUST_NAMED;
 use crate::stamp::{LastLine, StampReader};
 use crate::story::Audience;
+use crate::turns::named_in;
 use crate::{Member, Roleplay, Speaker, private_debug};
 
-const MARK: &str = "[next:";
+const MARKS: [(Line, &str); 2] = [(Line::Next, "[next:"), (Line::Here, "[here:")];
 const MOST: usize = STORY_LIMITS.name as usize;
 
 /// What is left when a reply has ended.
@@ -24,6 +27,24 @@ pub struct ReplyEnd {
     /// Who the model says should speak next, for [`crate::next_turn`]. Not to be
     /// shown or stored.
     pub next: Option<String>,
+    /// Who comes into the scene with this reply, and who leaves it. One at most, so
+    /// that a scene does not fill up at once. Whoever comes in is `present` at it.
+    pub enters: Option<Uuid>,
+    pub leaves: Option<Uuid>,
+}
+
+/// What tells who comes and who goes with a reply.
+struct Who {
+    /// Those who may come in, and those who may leave.
+    outside: Vec<Member>,
+    inside: Vec<Member>,
+    /// Everybody whom the line can name.
+    cast: Vec<Member>,
+    stage: Vec<Uuid>,
+    /// The last messages and this reply. Whoever comes or goes is named there.
+    said: String,
+    /// Speaks for themselves when they leave.
+    speaker: Option<Uuid>,
 }
 
 /// Reads one reply to the story. Not for answers out of character.
@@ -32,7 +53,8 @@ pub struct ReplyEnd {
 pub struct ReplyReader {
     stamp: StampReader,
     keeps_stamp: bool,
-    next: NextReader,
+    who: Who,
+    next: LineReader,
     last: LastLine,
 }
 
@@ -52,7 +74,8 @@ impl ReplyReader {
         Self {
             stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             keeps_stamp: asked,
-            next: NextReader::default(),
+            who: Who::new(scene, speaker),
+            next: LineReader::default(),
             last: LastLine::default(),
         }
     }
@@ -60,6 +83,7 @@ impl ReplyReader {
     /// Takes the next piece of the reply and returns the story text to show.
     pub fn push(&mut self, piece: &str) -> String {
         let story = self.next.push(&self.stamp.push(piece));
+        self.who.said.push_str(&story);
         self.last.push(&story)
     }
 
@@ -67,23 +91,116 @@ impl ReplyReader {
     pub fn finish(mut self) -> ReplyEnd {
         let (left, stamp) = self.stamp.finish();
         let mut story = self.next.push(&left);
-        let (left, next) = self.next.finish();
+        let (left, said) = self.next.finish();
         story.push_str(&left);
+        self.who.said.push_str(&story);
         let mut rest = self.last.push(&story);
         let (left, at_the_end) = self.last.finish();
         rest.push_str(&left);
         let stamp = stamp.or(at_the_end);
+        let (enters, leaves) = self.who.moves(said.here.as_deref());
         ReplyEnd {
             rest,
             stamp: stamp.filter(|_| self.keeps_stamp),
-            next,
+            next: said.next,
+            enters,
+            leaves,
+        }
+    }
+}
+
+impl Who {
+    fn new(scene: &Roleplay, speaker: Speaker) -> Self {
+        Self {
+            outside: scene.may_enter(speaker).cloned().collect(),
+            inside: scene.may_leave(speaker).cloned().collect(),
+            cast: scene.cast.clone(),
+            stage: scene
+                .cast
+                .iter()
+                .filter(|member| member.on_stage())
+                .map(|member| member.id)
+                .collect(),
+            said: last_said(scene, speaker),
+            speaker: match speaker {
+                Speaker::Character(id) => Some(id),
+                _ => None,
+            },
+        }
+    }
+
+    /// Who came and who left, by who is said to be here now.
+    fn moves(&self, here: Option<&str>) -> (Option<Uuid>, Option<Uuid>) {
+        let Some(here) = here else {
+            return (None, None);
+        };
+        let here = named_in(here, &self.cast);
+        let named = named_in(&self.said, &self.cast);
+        let mut came = self.outside.iter().map(|member| member.id);
+        let enters = came.find(|id| here.contains(id) && named.contains(id));
+        // Small models forget somebody. If it is more than one, or nobody is left whom
+        // we know, it was no list of those who are here.
+        let missing: Vec<Uuid> = self
+            .stage
+            .iter()
+            .copied()
+            .filter(|id| !here.contains(id))
+            .collect();
+        let left = match missing[..] {
+            [id] if self.stage.len() == 1 || here.iter().any(|one| self.stage.contains(one)) => {
+                Some(id)
+            }
+            _ => None,
+        };
+        let leaves = left.filter(|id| {
+            let may = self.inside.iter().any(|member| member.id == *id);
+            // Whoever tells of somebody else coming in easily forgets themselves.
+            let of_themselves = self.speaker == Some(*id) && enters.is_none();
+            may && (of_themselves || named.contains(id))
+        });
+        (enters, leaves)
+    }
+}
+
+/// What this speaker has heard last.
+fn last_said(scene: &Roleplay, speaker: Speaker) -> String {
+    let voice = match speaker {
+        Speaker::Character(id) => Audience::Character(id),
+        _ => Audience::Narrator,
+    };
+    let lines = scene.messages_for(voice).rev().take(JUST_NAMED);
+    let mut lines: Vec<&str> = lines.map(|(_, line)| line.text.as_str()).collect();
+    lines.reverse();
+    lines.join("\n") + "\n"
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Line {
+    Next,
+    /// Everybody who is in the scene after the reply.
+    Here,
+}
+
+/// What the lines said.
+#[derive(Default)]
+struct Told {
+    next: Option<String>,
+    here: Option<String>,
+}
+
+impl Told {
+    fn add(&mut self, line: Line, name: String) {
+        match line {
+            Line::Next => self.next = (!name.is_empty()).then_some(name),
+            Line::Here => self.here = Some(name),
         }
     }
 }
 
 #[derive(Default)]
-struct NextReader {
+struct LineReader {
     held: String,
+    told: Told,
 }
 
 enum Found {
@@ -93,40 +210,69 @@ enum Found {
     /// Could still become the line, which would start here.
     Unsure(usize),
     /// A whole line, with nothing after it yet.
-    Last { starts: usize, name: String },
+    Last {
+        starts: usize,
+        line: Line,
+        name: String,
+    },
     /// A whole line that the reply went on after.
-    Passed { starts: usize, ends: usize },
+    Passed {
+        starts: usize,
+        ends: usize,
+        line: Line,
+        name: String,
+    },
 }
 
-impl NextReader {
+impl LineReader {
     fn push(&mut self, piece: &str) -> String {
         self.held.push_str(piece);
         let mut story = String::new();
         loop {
             let keep_from = match look(&self.held) {
-                Found::Passed { starts, ends } => {
-                    // Not the last line after all, but not story either.
-                    story.push_str(&self.held[..starts]);
-                    self.held.drain(..ends);
+                Found::Passed {
+                    starts,
+                    ends,
+                    line,
+                    name,
+                } => {
+                    self.tell(starts, &mut story);
+                    self.held.drain(..ends - starts);
+                    self.told.add(line, name);
                     continue;
                 }
                 Found::No => self.held.len(),
                 Found::Unsure(starts) | Found::Last { starts, .. } => starts,
             };
-            let keep_from = trimmed(&self.held[..keep_from]);
-            story.extend(self.held.drain(..keep_from));
+            self.tell(trimmed(&self.held[..keep_from]), &mut story);
             return story;
         }
     }
 
-    fn finish(self) -> (String, Option<String>) {
-        let (starts, next) = match look(&self.held) {
+    /// Moves story out of what is held. A line about who is next was then not the last.
+    fn tell(&mut self, until: usize, story: &mut String) {
+        if self.held[..until].contains(char::is_alphanumeric) {
+            self.told.next = None;
+        }
+        story.extend(self.held.drain(..until));
+    }
+
+    fn finish(mut self) -> (String, Told) {
+        let (starts, line) = match look(&self.held) {
             Found::Unsure(starts) => (starts, None),
-            Found::Last { starts, name } => (starts, Some(name)),
-            _ => return (self.held, None),
+            Found::Last { starts, line, name } => (starts, Some((line, name))),
+            _ => (self.held.len(), None),
         };
-        let story = self.held[..starts].trim_end().to_owned();
-        (story, next.filter(|name| !name.is_empty()))
+        let whole = starts == self.held.len();
+        let mut story = String::new();
+        self.tell(starts, &mut story);
+        if let Some((line, name)) = line {
+            self.told.add(line, name);
+        }
+        if !whole {
+            story.truncate(story.trim_end().len());
+        }
+        (story, self.told)
     }
 }
 
@@ -143,25 +289,30 @@ fn is_dressing(c: char) -> bool {
 fn look(text: &str) -> Found {
     for (at, _) in text.match_indices('[') {
         let rest = &text[at..];
-        let marked = rest
-            .chars()
-            .zip(MARK.chars())
-            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
-            .count();
+        let begins = |mark: &str| {
+            let pairs = rest.bytes().zip(mark.bytes());
+            pairs.take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count()
+        };
         // Some models set the line in bold or as code.
         let bare = text[..at].trim_end_matches(is_dressing).len();
         let dressing = &text[bare..at];
-        if marked < MARK.len() {
-            // Matched characters are ASCII, so this counts bytes too.
-            if marked == rest.len() {
+        let marked = MARKS.iter().find(|(_, mark)| begins(mark) == mark.len());
+        let Some((line, mark)) = marked else {
+            if MARKS.iter().any(|(_, mark)| begins(mark) == rest.len()) {
                 return Found::Unsure(bare);
             }
             continue;
-        }
-        let body = &rest[MARK.len()..];
+        };
+        let line = *line;
+        let body = &rest[mark.len()..];
         let end = body.find([']', '\n']);
         let name = &body[..end.unwrap_or(body.len())];
-        if name.chars().count() > MOST + 20 {
+        let most = match line {
+            Line::Next => MOST + 20,
+            // A crowd.
+            Line::Here => 5 * MOST,
+        };
+        if name.chars().count() > most {
             continue;
         }
         let Some(end) = end else {
@@ -189,12 +340,15 @@ fn look(text: &str) -> Found {
                 } else {
                     starts
                 },
+                line,
                 name: name.trim().to_owned(),
             };
         }
         return Found::Passed {
             starts,
             ends: text.len() - after.len(),
+            line,
+            name: name.trim().to_owned(),
         };
     }
     Found::No
@@ -204,7 +358,8 @@ fn look(text: &str) -> Found {
 mod tests {
     use super::*;
     use crate::testing::scene;
-    use crate::{Presence, Stamps};
+    use crate::{Presence, Present, Stamps};
+    use inn_protocol::NarratorStyle;
 
     fn ilse() -> ReplyReader {
         let mut scene = scene(&["Ilse"]);
@@ -316,6 +471,99 @@ mod tests {
             ("One.", Some("user"))
         );
         assert_eq!(read(&["One.\n[Next: ]"]).1.next, None);
+    }
+
+    /// Ilse and Marta are in the scene, Teodor could walk in, and Sam's friend Osric is
+    /// played by another person.
+    fn at_the_inn() -> Roleplay {
+        let mut scene = scene(&["Ilse", "Marta Vale", "Teodor", "Osric"]);
+        scene.cast[2].place = Presence::Nearby;
+        scene.cast[3].player = true;
+        scene
+    }
+
+    fn moves(scene: &Roleplay, speaker: Speaker, reply: &str) -> (String, ReplyEnd) {
+        let mut found = Vec::new();
+        for pieces in [vec![reply], letters(reply)] {
+            let mut reader = ReplyReader::new(scene, speaker);
+            let mut story: String = pieces.iter().map(|piece| reader.push(piece)).collect();
+            let end = reader.finish();
+            story.push_str(&end.rest);
+            found.push((story.trim().to_owned(), end.next, end.enters, end.leaves));
+        }
+        assert_eq!(found[0], found[1], "{reply}");
+        let (story, next, enters, leaves) = found.remove(0);
+        let end = ReplyEnd {
+            rest: String::new(),
+            stamp: None,
+            next,
+            enters,
+            leaves,
+        };
+        (story, end)
+    }
+
+    #[test]
+    fn a_reply_says_who_comes_and_who_goes() {
+        let scene = at_the_inn();
+        let [ilse, marta, teodor] = [0, 1, 2].map(|at: usize| scene.cast[at].id);
+        for reply in [
+            "Teodor comes in, and Marta leaves.\n[Here: Sam, Ilse, Osric, Teodor]\n[Next: Teodor]",
+            "Teodor comes in, and Marta leaves.\n[Next: Teodor]\n**[here: Ilse, Teodor and Osric ]**",
+            "Teodor comes in, and Marta leaves. [Here: Ilse, Teodor, Osric] [Next: Teodor]",
+        ] {
+            let (story, end) = moves(&scene, Speaker::Narrator, reply);
+            assert_eq!(story, "Teodor comes in, and Marta leaves.", "{reply}");
+            assert_eq!(end.next.as_deref(), Some("Teodor"), "{reply}");
+            assert_eq!(
+                (end.enters, end.leaves),
+                (Some(teodor), Some(marta)),
+                "{reply}"
+            );
+        }
+        // A character says only of themselves that they leave.
+        let by = Speaker::Character(ilse);
+        let (_, end) = moves(&scene, by, "Bye, Marta.\n[Here: Sam, Ilse, Osric]");
+        assert_eq!(end.leaves, None);
+        let (_, end) = moves(&scene, by, "\"Bye.\"\n[Here: Sam, Marta, Osric]");
+        assert_eq!(end.leaves, Some(ilse));
+        let (_, end) = moves(&scene, by, "Teodor!\n[Here: Sam, Marta, Osric, Teodor]");
+        assert_eq!((end.enters, end.leaves), (Some(teodor), None));
+    }
+
+    #[test]
+    fn nobody_comes_or_goes_without_need() {
+        let mut scene = at_the_inn();
+        for reply in [
+            // All as it was, several forgotten, no list at all, and cut short.
+            "Marta nods.\n[Here: Sam, Ilse, Marta, Osric]",
+            "Marta nods to Ilse.\n[Here: Sam, Osric]",
+            "Marta nods.\n[Here: the inn]",
+            "Marta nods.\n[Here: ]",
+            "Marta nods.\n[Here: Sam, Ilse",
+            // Not told of: a slip of the model.
+            "They talk.\n[Here: Sam, Ilse, Osric]",
+            "They talk.\n[Here: Sam, Ilse, Marta, Osric, Teodor]",
+            // A person plays them.
+            "Osric nods.\n[Here: Sam, Ilse, Marta]",
+        ] {
+            let (story, end) = moves(&scene, Speaker::Narrator, reply);
+            assert!(!story.contains('['), "{reply}");
+            assert_eq!((end.enters, end.leaves), (None, None), "{reply}");
+        }
+        // Without a narrator somebody has to stay who can answer.
+        scene.cast.pop();
+        let ilse = Speaker::Character(scene.cast[0].id);
+        let leaves = |scene: &Roleplay, here| moves(scene, ilse, here).1.leaves;
+        scene.narrator.style = NarratorStyle::None;
+        assert!(leaves(&scene, "Bye.\n[Here: Sam, Marta]").is_some());
+        scene.cast[1].place = Presence::Away;
+        assert_eq!(leaves(&scene, "Bye.\n[Here: Sam]"), None);
+        // Whoever was in the last message and is gone was sent out just now.
+        scene.branch = vec![crate::testing::line(Speaker::User, "Out, Teodor!")];
+        scene.branch[0].present = Present::Known(vec![scene.persona.id, scene.cast[2].id]);
+        let (_, end) = moves(&scene, Speaker::Narrator, "Hm.\n[Here: Ilse, Teodor]");
+        assert_eq!(end.enters, None);
     }
 
     #[test]
