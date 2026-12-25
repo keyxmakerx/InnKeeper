@@ -42,6 +42,7 @@ import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
+import { corrected } from "./corrected";
 import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
@@ -1551,7 +1552,10 @@ export class Playing {
     await this.memory.prepare(speaker, at().moment);
     if (signal.aborted || story.state !== "open") return "stop";
     // Only now: something may have been said elsewhere or hidden during that wait.
-    const { after, isLast, back, then, place, moment } = at();
+    const { after, isLast, back, then, place, moment: before } = at();
+    // It can be put right until the new version is there.
+    const putRight = (moment: Moment) => again && corrected(moment, story.find(again.id) ?? again);
+    const moment = putRight(before)?.moment ?? before;
     const isOld = again !== undefined && !isLast;
     // The ids of the groups change when the user plays somebody else meanwhile.
     const placeNow = () => {
@@ -1602,7 +1606,8 @@ export class Playing {
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
         // What was hidden while the first one was written is not sent again.
         const anew = () => {
-          const moment = this.moment(after, then, placeNow());
+          const now = this.moment(after, then, placeNow());
+          const moment = putRight(now)?.moment ?? now;
           return { ...ask, moment, ...this.ready(task, moment, model, this.hintFor(task, moment, stretch)) };
         };
         got = (await this.again(stretch, signal, anew)) ?? got;
@@ -1659,6 +1664,7 @@ export class Playing {
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
+          const held = aside ? undefined : putRight(before);
           const made = story.message(
             {
               id,
@@ -1666,7 +1672,10 @@ export class Playing {
               name: typeof speaker === "object" ? story.nameOf(speaker) : "",
               text,
               out_of_character: aside,
-              stamp: stamp ? { stamp, by_hand: false } : aside ? null : this.places.stampFor(placeNow()),
+              stamp:
+                held?.stamp ??
+                (stamp ? { stamp, by_hand: false } : aside ? null : this.places.stampFor(placeNow())),
+              ...(held ? { ledger: held.ledger } : {}),
               model: model.ref,
               ended,
               present: withArrival(present, moves.enters),

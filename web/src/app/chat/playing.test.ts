@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { forLedger, RoleplayLedger } from "../../engine/ledger";
+import type { LedgerLine } from "../../protocol/LedgerLine";
 import { AiError } from "../ai";
 import { type Answer, playInn } from "./testing";
 
@@ -422,6 +424,86 @@ test("another try is told nothing of the Ledger that came from the try before", 
   expect(inn.read.join()).toContain("drops the kettle");
   expect(inn.asked).toHaveLength(2);
   expect(inn.asked[1]).not.toContain("mopping up");
+});
+
+test("what was put right by hand holds when the reply is written again, and is told to it", async () => {
+  const inn = await playInn([
+    "She ties her apron.\n[Next: Sam]",
+    "She hums.\n[Time: noon]\n[Place: The cellar]\n[Next: Sam]",
+    "She sits down.\n[Next: Sam]",
+  ]);
+  const { playing, story, asked } = inn;
+  const marta = inn.who.Marta.character;
+  playing.draft = "Hello.";
+  const sent = playing.send(undefined);
+  await later();
+  await sent;
+  const first = story.branch.at(-1)!;
+  const core = () => {
+    const made = new RoleplayLedger(story.saved!.ledger);
+    made.setChat(0, story.told.map(forLedger));
+    return made;
+  };
+  // The Ledger has read that she tied her apron, and that she has a key.
+  const noted = (line: LedgerLine, now: string | null, by_hand = false) =>
+    ({ whose: marta, line, now, secret: by_hand && now === "a key", by_hand });
+  await story.alter(first.id, (now) => ({
+    ...now,
+    ledger: {
+      read: now.revision,
+      changes: [
+        noted({ piece: "apron" }, "tied"),
+        noted({ other: "Carries" }, "a key"),
+        noted({ other: "Wound" }, "a burn"),
+        noted({ piece: "Apron" }, "torn", true),
+        noted({ other: "Hair" }, "short", true),
+        // These two are only about what the reply said.
+        noted({ other: "Carries" }, "a key", true),
+        noted({ other: "Wound" }, null, true),
+      ],
+    },
+  }));
+  await story.correctStamp({ time: "midnight", place: "The attic" });
+
+  void playing.rewrite(story.branch.at(-1)!);
+  await later();
+  expect(asked).toHaveLength(2);
+  for (const words of ["torn", "short", "midnight", "The attic"]) expect(asked[1]).toContain(words);
+  for (const words of ["a key", "tied", "ties her apron"]) expect(asked[1]).not.toContain(words);
+  const second = story.branch.at(-1)!;
+  expect(second.text).toContain("She hums");
+  expect(second.ledger.changes).toEqual([
+    noted({ piece: "Apron" }, "torn", true),
+    noted({ other: "Hair" }, "short", true),
+  ]);
+  expect(second.stamp).toEqual({ stamp: { time: "midnight", place: "The attic" }, by_hand: true });
+  // Nothing of it goes into the messages before, or into the version that was replaced.
+  expect(story.branch.slice(0, -1).flatMap(({ ledger }) => ledger.changes)).toEqual([]);
+  expect(story.branch.slice(0, -1).some(({ stamp }) => stamp?.by_hand)).toBe(false);
+  expect(story.find(first.id)?.ledger.changes).toHaveLength(7);
+
+  // It holds for the version after that as well.
+  void playing.rewrite(second);
+  await later();
+  expect(asked[2]).toContain("torn");
+  expect(story.branch.at(-1)?.ledger.changes).toHaveLength(2);
+  expect(core().page(marta, "narrator").lines.map(({ now }) => now).sort()).toEqual(["short", "torn"]);
+});
+
+test("a secret that was written by hand stays one in another version", async () => {
+  const inn = await playInn(["She nods.\n[Next: Sam]", "She hums.\n[Next: Sam]", "He nods.\n[Next: Sam]"]);
+  const { playing, story, asked, who } = inn;
+  playing.call(who.Marta);
+  await later();
+  const secret = { whose: who.Marta.character, line: { other: "Carries" }, now: "a stolen ring", secret: true, by_hand: true };
+  await story.alter(story.branch.at(-1)!.id, (now) => ({ ...now, ledger: { read: null, changes: [secret] } }));
+  void playing.rewrite(story.branch.at(-1)!);
+  await later();
+  expect(asked[1]).toContain("a stolen ring");
+  playing.call(who.Osric);
+  await later();
+  expect(asked[2]).not.toContain("a stolen ring");
+  expect(story.branch.some(({ ledger }) => ledger.changes.some((one) => one.secret))).toBe(true);
 });
 
 test("a service that lost its permission is asked about before it reads more", async () => {
