@@ -279,12 +279,23 @@ test("the Ledger notes what changed, and takes a correction", async ({ page }) =
   expect(said.join("\n")).not.toMatch(/apron|nail/);
 });
 
-test("a mood is set by typing, tells its own voice how it shows, and can be switched off", async ({ page }) => {
+test("moods start off, and one that is set tells its own voice how it shows until they are off again", async ({ page }) => {
   await play(page);
   service.answers = [say("“Hm.”", YOURS), say("“Yes?”", YOURS), say("“Well.”", YOURS)];
-  await button(page, "Ledger").click();
   const ledger = page.getByRole("dialog", { name: "Ledger" });
   const marta = ledger.getByRole("button", { name: /Marta Quill/ });
+  await button(page, "Ledger").click();
+  await marta.click();
+  await expect(ledger.getByRole("textbox", { name: "Add a line" })).toBeVisible();
+  await expect(ledger.getByRole("button", { name: "Set a mood" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(ledger).toBeHidden();
+  await button(page, "Turns and settings").click();
+  const moods = page.getByRole("switch", { name: "Moods" });
+  await expect(moods).not.toBeChecked();
+  await moods.check();
+  await page.keyboard.press("Escape");
+  await button(page, "Ledger").click();
   await marta.click();
   await ledger.getByRole("button", { name: "Set a mood" }).click();
   const mood = ledger.getByRole("combobox", { name: "Feeling" });
@@ -313,7 +324,7 @@ test("a mood is set by typing, tells its own voice how it shows, and can be swit
   await quiet(page);
 
   await button(page, "Turns and settings").click();
-  await page.getByRole("switch", { name: "Moods" }).uncheck();
+  await moods.uncheck();
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/switches.png` });
   await page.keyboard.press("Escape");
   await write(page, "Marta, still here?");

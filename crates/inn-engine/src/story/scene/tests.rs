@@ -1539,11 +1539,11 @@ fn a_story_without_traits_is_told_word_for_word_as_before() {
 fn moods_are_asked_for_only_where_they_are_on_and_there_is_a_ledger() {
     let mut story = story();
     let asked = |story: &Story| scene_for(story, wren()).unwrap().moods.is_some();
-    story.roleplay.ledger.runs = LedgerRuns::Off;
-    assert!(!asked(&story));
     story.roleplay.ledger.runs = LedgerRuns::ByItself;
+    assert!(!asked(&story));
+    story.roleplay.moods = Some(true);
     assert!(asked(&story));
-    story.roleplay.moods = Some(false);
+    story.roleplay.ledger.runs = LedgerRuns::Off;
     assert!(!asked(&story));
 }
 

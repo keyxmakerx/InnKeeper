@@ -1181,7 +1181,13 @@ templates that can be changed and added to.
   angry once stayed so through six exchanges of small talk. The word stays in the Ledger.
 - No template names a thing. "Keeps an eye on the door" put a door into 11 of 18 replies.
 - Both have a switch in a story (`SavedRoleplay.traits` and `.moods`). Off, the prompt is
-  word for word what it is without them.
+  word for word what it is without them. **Moods start switched off.** The same scenes were
+  played with moods, traits and skipping, and with none of them, and read by somebody who
+  did not know which was which. With them the talk was preferred in 3 of 12 scenes on
+  Gemma 4 E4B and 2 of 7 on Gemma 4 26B, without them in 8 and 5. One feeling played at
+  full strength in every reply was what spoiled it most. "Set a mood" is only there while
+  they are on. What each switch starts as is in `chat/talk-starts.ts` for the page and in
+  `story/scene.rs` for the engine.
 - **How much is too much**, measured with one small model only (Gemma 4 E4B, 336
   replies): with one trait it showed in 46% of the replies, with two in 29%, with three in
   18%, with eight in 13%, where 4 to 6% is chance. One sentence did as much as a whole
