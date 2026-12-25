@@ -226,6 +226,41 @@ test("whoever is picked speaks in its place, and picking the same one changes no
   expect(playing.chosen).toBeUndefined();
 });
 
+test.each(["speaker", "listener"])("it is dropped if the %s leaves while it is held", async (who) => {
+  const { playing, story, answers, asked } = await early();
+  const { character } = playing.coming!.from as { character: string };
+  const isGone = (piece: string) => (piece === character) === (who === "speaker");
+  const gone = story.saved!.cast.map(({ piece }) => piece).filter(isGone);
+  expect(gone.length).toBeGreaterThan(0);
+  answers.push("The wind howls.");
+  playing.covered = true;
+  await story.trySave([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (isGone(one.piece) ? { ...one, place: "away" } : one)),
+  }));
+  await later(20_000);
+  // Nobody else is asked while it is held.
+  expect([playing.coming, asked.length]).toEqual([undefined, 2]);
+  playing.covered = false;
+  await later(20_000);
+  const since = story.branch.slice(story.branch.findIndex(({ text }) => text === TEXT) + 1);
+  expect(since.map(({ text }) => text)).not.toContain(OTHER);
+  for (const { from, present } of since) {
+    expect(gone).not.toContain((from as { character?: string }).character);
+    expect(gone.filter((one) => (present as { known: string[] }).known.includes(one))).toEqual([]);
+  }
+});
+
+test("a change that is neither about who is there nor about turns costs no reply", async () => {
+  const { playing, story } = await early();
+  playing.covered = true;
+  await story.trySave([], (now) => ({ ...now, talk: { ...now.talk, limit: now.talk.limit + 1 } }));
+  await later(500);
+  playing.covered = false;
+  await later(8000);
+  expect(story.branch.map(({ text }) => text)).toContain(OTHER);
+});
+
 test("Stop drops it and ends the talk", async () => {
   const { playing, story } = await early();
   const stopped = playing.stop();

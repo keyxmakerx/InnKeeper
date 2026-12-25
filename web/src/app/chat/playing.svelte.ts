@@ -145,7 +145,8 @@ interface Reply {
   stopping: AbortController;
   /** Lets the replies of other groups be written. */
   leave: () => void;
-  /** The user picked somebody else before any of it was on the screen. */
+  /** Before any of it was on the screen, the user picked somebody else, or somebody
+   * came or went. */
   dropped?: boolean;
 }
 
@@ -1227,6 +1228,15 @@ export class Playing {
     return JSON.stringify([chosen, turns, cast]);
   }
 
+  /** Who is there and may speak, and how they take turns. */
+  private company(group: Group): string {
+    const { saved } = this.story;
+    if (!saved) return "";
+    const there = new Set(peopleIn(saved, this.idOf(group)));
+    const muted = saved.cast.filter((one) => one.muted && there.has(one.piece)).map(({ piece }) => piece);
+    return JSON.stringify([[...there].sort(), muted.sort(), saved.turns]);
+  }
+
   /** Waits for so long, not counting the time in which it is held. If something
    * changed first, gives how much of it was left. */
   private async until(
@@ -1574,9 +1584,17 @@ export class Playing {
     if (isHere && !coming) this.reading.show(id, begun);
     this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
     const { writing } = this;
-    const ask = { moment, scene, turn, params, signal, writing, begun, onwords: () => this.turn(group, writing) };
+    const company = this.company(group);
+    const show = () => {
+      // It was written for those who were there, so somebody else may be next now.
+      if (writing.coming && this.company(group) !== company) {
+        reply.dropped = true;
+        stopping.abort();
+      } else this.turn(group, writing);
+    };
+    const ask = { moment, scene, turn, params, signal, writing, begun, onwords: show };
     let isOver = false;
-    const turned = this.turned(group, writing, signal, () => isOver);
+    const turned = this.turned(writing, signal, show, () => isOver);
     try {
       let got = await this.attempt(ask);
       const { talk } = stretch;
@@ -1604,6 +1622,7 @@ export class Playing {
       if (writing.coming && signal.aborted) {
         if (!reply.dropped || stretch.signal.aborted) return "stop";
         group.push ??= task.push;
+        group.chosen ??= task.chosen;
         return "dropped";
       }
       this.settle();
@@ -1799,14 +1818,14 @@ export class Playing {
 
   /** Until it is on the screen, or nothing came that could be. */
   private async turned(
-    group: Group,
     writing: Writing,
     signal: AbortSignal,
+    show: () => void,
     isOver: () => boolean,
   ): Promise<void> {
     for (;;) {
       if (signal.aborted) return;
-      this.turn(group, writing);
+      show();
       if (!writing.coming || (isOver() && !writing.text)) return;
       await new Promise((done) => setTimeout(done, TICK_MS));
     }

@@ -723,7 +723,9 @@ the person and the device, and "All at once" switches this off
   stays whole. One of which nothing was shown yet is dropped. It has been paid
   for all the same.
 - Pause, typing and whatever covers the story hold a reply that is not shown yet.
-  Picking somebody else drops it, and they speak in its place.
+  Picking somebody else drops it, and they speak in its place. A change to
+  who is there, who is muted or how they take turns drops it too. It was written
+  for how things were before, so it is decided anew who speaks.
 - It keeps nobody waiting in another place: once the AI has finished, those there
   are answered.
 - What happens where the user plays nobody has no such pace.
