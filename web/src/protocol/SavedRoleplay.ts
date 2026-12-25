@@ -155,6 +155,16 @@ short_lines: boolean | null,
  */
 skip_dull: boolean | null, 
 /**
+ * Whether an AI reads the traits of the pieces. None means what the app does by
+ * itself.
+ */
+traits: boolean | null, 
+/**
+ * Whether a voice is told how the mood that the Ledger notes shows. None means what
+ * the app does by itself.
+ */
+moods: boolean | null, 
+/**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.
  */

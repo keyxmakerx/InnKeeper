@@ -79,6 +79,9 @@ pub struct PublicSection {
     pub place: Option<PromptPlace>,
     #[serde(default)]
     pub shows: Option<Shows>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Trait>>", optional)]
+    pub traits: Vec<Trait>,
 }
 
 /// [`Reader`] without `nobody`. Such a section is never published.
@@ -352,7 +355,8 @@ impl Check<'_> {
         count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
         sections.iter().try_for_each(|s| {
             place(s.place.unwrap_or_default())?;
-            self.meter.titled(StoryPart::Sections, &s.title, &s.text)
+            self.meter.titled(StoryPart::Sections, &s.title, &s.text)?;
+            self.meter.traits(&s.traits)
         })
     }
 

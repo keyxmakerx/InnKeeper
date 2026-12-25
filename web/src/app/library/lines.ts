@@ -25,6 +25,7 @@ import type { Shows } from "../../protocol/Shows";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Usage } from "../../protocol/Usage";
+import { wholeText } from "../characters/whole";
 import { isAppLook } from "./looks";
 
 export interface Line {
@@ -147,12 +148,12 @@ const shownAs: Record<Shows, string> = { hint: "A hint", noticeable: "Noticeable
 
 /** What a character knows alone is a secret from whoever plays in the scene, but not from someone who looks at the character. */
 function sections(out: Lines, all: readonly PublicSection[], inScene: boolean, own?: string) {
-  for (const { title, text, reader, place: at, shows, ...rest } of all) {
+  for (const { title, text, reader, place: at, shows, traits, ...rest } of all) {
     nothingElse(rest);
     const label = title || "Untitled";
     const who = reader === "character" && own ? own : readers[reader];
-    out.prose(label, text || "Empty", who, reader === "narrator" || (inScene && reader === "character"), title);
-    if (!text) out.all.at(-1)!.empty = true;
+    out.prose(label, wholeText({ text, traits }) || "Empty", who, reader === "narrator" || (inScene && reader === "character"), title);
+    if (!text && !traits?.length) out.all.at(-1)!.empty = true;
     if (at !== null) out.setting(`Where "${label}" stands`, place(at));
     if (shows) out.setting(`How strongly "${label}" shows`, shownAs[shows]);
   }

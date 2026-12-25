@@ -259,7 +259,7 @@ async function hidden(answers: string[] = []) {
   await story.writeOwn([version(story, now, id, "character")]);
   const hide = (piece: Piece): Piece => ({
     ...piece,
-    sections: piece.sections.map((one) => ({ ...one, reader: "nobody" })),
+    sections: piece.sections.map((one) => ({ ...one, reader: "nobody", traits: [{ name: "Blunt", text: "Talks to sparrows." }] })),
   });
   await story.changeHere(id, hide);
   const readers = () => new Set(story.pieces.get(id)!.sections.map(({ reader }) => reader));
@@ -300,7 +300,7 @@ test("what the person hid stays hidden when they go back, and when the message i
   // The limit is left, without a word of the version.
   const left = [...store.items.values()].filter(({ collection }) => collection === "own");
   expect(left).toHaveLength(1);
-  expect(JSON.stringify(left)).not.toMatch(/the Bold|night walk|lamps are low|spiders/);
+  expect(JSON.stringify(left)).not.toMatch(/the Bold|night walk|lamps are low|spiders|Blunt|sparrows/);
   expect(story.pieces.get(id)).toMatchObject({ limits, wishes });
   expect(JSON.stringify(left)).not.toContain(marta.sections.find(({ text }) => text)!.text);
   expect(story.unsure).toBe(false);

@@ -61,6 +61,8 @@ const FIELDS: Record<string, string> = {
   services: "AI services that may get it",
   short_lines: "Short lines in a talk",
   skip_dull: "Skipping dull parts",
+  traits: "Traits",
+  moods: "Moods",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",

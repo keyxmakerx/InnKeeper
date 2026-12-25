@@ -1,3 +1,4 @@
+import { wholeText } from "../characters/whole";
 import { lineForAi, sectionsForAi, type Thing } from "./things";
 
 /** Without accents or capitals, so that “jose” finds “José”. */
@@ -46,6 +47,6 @@ export function find(
     [8, thing.name],
     [4, [kindOf(thing), ...("tags" in thing.content ? thing.content.tags : [])].join(" ")],
     [3, lineForAi(thing)],
-    [1, sectionsForAi(thing).map(({ title, text }) => `${title} ${text}`).join(" ")],
+    [1, sectionsForAi(thing).map((one) => `${one.title} ${wholeText(one)}`).join(" ")],
   ]);
 }

@@ -162,6 +162,7 @@ pub(crate) mod testing {
             locked: false,
             place: None,
             shows: None,
+            traits: Vec::new(),
         }
     }
 }

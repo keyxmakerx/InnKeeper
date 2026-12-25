@@ -55,6 +55,9 @@ pub struct StoryLimits {
     /// The hints of one wish, and the letters in one.
     pub hints: u32,
     pub hint: u32,
+    /// The traits of one section, and the letters in the text of one.
+    pub traits: u32,
+    pub trait_text: u32,
 
     /// All texts of one piece, lorebook or scene together, in bytes of UTF-8.
     /// Leaves room for the rest within the 1 MB a record can hold.
@@ -93,6 +96,8 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     wishes: 50,
     hints: 6,
     hint: 300,
+    traits: 12,
+    trait_text: 500,
 
     record_bytes: 600_000,
     public_bytes: 4_000_000,
@@ -108,6 +113,7 @@ pub enum StoryPart {
     Creator,
     Tags,
     Sections,
+    Traits,
     Triggers,
     Links,
     Openings,
@@ -348,7 +354,16 @@ impl Meter {
         unique(StoryPart::Sections, sections.iter().map(|s| &s.id))?;
         sections.iter().try_for_each(|s| {
             place(s.place.unwrap_or_default())?;
-            self.titled(StoryPart::Sections, &s.title, &s.text)
+            self.titled(StoryPart::Sections, &s.title, &s.text)?;
+            self.traits(&s.traits)
+        })
+    }
+
+    pub fn traits(&mut self, traits: &[Trait]) -> Checked {
+        count(StoryPart::Traits, traits.len(), STORY_LIMITS.traits)?;
+        traits.iter().try_for_each(|one| {
+            self.text(StoryPart::Traits, &one.name, STORY_LIMITS.title)?;
+            self.text(StoryPart::Traits, &one.text, STORY_LIMITS.trait_text)
         })
     }
 

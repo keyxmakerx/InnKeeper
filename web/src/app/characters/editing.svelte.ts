@@ -10,6 +10,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Trait } from "../../protocol/Trait";
 import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
 import { changedHere } from "../chat/sources";
@@ -177,6 +178,14 @@ export abstract class Editing {
     return held && !["chat", "scene", "lorebook"].includes(held.collection)
       ? (held.content as Piece)
       : undefined;
+  }
+
+  /** What the person has picked or written for their other characters, the newest first. */
+  async traitsOfOthers(id: string): Promise<Trait[]> {
+    if (this.isClosed()) return [];
+    const all = await this.data.list<Piece>("character");
+    const open = all.flatMap((item) => (item.state === "open" && item.id !== id ? [item.content] : []));
+    return open.flatMap(({ sections }) => sections.flatMap(({ traits = [] }) => traits));
   }
 
   /** Whether the server lacks a change to this record, or to any. */

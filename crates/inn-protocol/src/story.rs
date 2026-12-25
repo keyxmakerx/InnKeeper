@@ -8,6 +8,8 @@
 //! they could carry something the user never saw. In a private one they mean
 //! that the page is older than the record, and saving it would lose them.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -182,6 +184,50 @@ pub struct Section {
     /// is. Counts only for a piece with a voice.
     #[serde(default)]
     pub shows: Option<Shows>,
+    /// Read by whoever reads the section, after its text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Trait>>", optional)]
+    pub traits: Vec<Trait>,
+}
+
+/// One side of somebody. From a template or not, the words are the person's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Trait {
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// How it shows, in a sentence or two.
+    #[ts(as = "String")]
+    pub text: Private<String>,
+}
+
+impl Section {
+    /// The text and the traits below it, as an AI and other people read them.
+    pub fn whole(&self) -> Cow<'_, str> {
+        with_traits(self.text.expose(), &self.traits)
+    }
+}
+
+/// The traits as lines below a text.
+pub fn with_traits<'a>(text: &'a str, traits: &[Trait]) -> Cow<'a, str> {
+    let lines = traits.iter().filter_map(|one| {
+        let (name, text) = (one.name.expose().trim(), one.text.expose().trim());
+        let name = name.trim_end_matches('.');
+        match (name.is_empty(), text.is_empty()) {
+            (true, true) => None,
+            (true, false) => Some(format!("- {text}")),
+            (false, true) => Some(format!("- {name}.")),
+            (false, false) => Some(format!("- {name}. {text}")),
+        }
+    });
+    let lines: Vec<String> = lines.collect();
+    if lines.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    let text = text.trim_end();
+    let between = if text.is_empty() { "" } else { "\n" };
+    Cow::Owned(format!("{text}{between}{}", lines.join("\n")))
 }
 
 /// So that a short temper does not become the whole character.

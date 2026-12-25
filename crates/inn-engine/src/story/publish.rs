@@ -501,6 +501,7 @@ fn sections(sections: &[Section]) -> Vec<PublicSection> {
             locked: _,
             place,
             shows,
+            traits,
         } = section;
         let reader = match reader {
             Reader::Everyone => PublicReader::Everyone,
@@ -514,6 +515,13 @@ fn sections(sections: &[Section]) -> Vec<PublicSection> {
             reader,
             place: *place,
             shows: *shows,
+            traits: traits
+                .iter()
+                .map(|one| Trait {
+                    name: text(&one.name),
+                    text: text(&one.text),
+                })
+                .collect(),
         })
     };
     sections.iter().filter_map(public).collect()

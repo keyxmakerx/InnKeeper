@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::mood::Mood;
 use crate::prompt::Sent;
 use crate::stamp::is_valid;
 use crate::story::{Audience, DueHint, DueTaste};
@@ -98,6 +99,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub level: Option<LibraryLevel>,
+    /// How those on stage feel. Fill it from the Ledger. None if nobody is to be told how
+    /// a mood shows.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub moods: Option<Vec<Mood>>,
     /// A voice answers in a line or two while people talk.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]

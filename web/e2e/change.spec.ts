@@ -202,8 +202,8 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await saved(page);
   await starts.getByRole("textbox", { name: "Add a line" }).fill("feeling");
   await starts.getByRole("textbox", { name: "Add a line" }).press("Enter");
-  await starts.getByRole("textbox", { name: "feeling" }).fill("Homesick");
-  await starts.getByRole("textbox", { name: "feeling" }).press("Tab");
+  await starts.getByRole("combobox", { name: "feeling" }).fill("Homesick");
+  await starts.getByRole("combobox", { name: "feeling" }).press("Tab");
   await starts.getByRole("button", { name: "Outfits" }).click();
   await starts.getByRole("textbox", { name: /^Save what/ }).fill("Working day");
   await starts.getByRole("button", { name: "Save", exact: true }).click();
@@ -223,6 +223,55 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
   await expect(page.getByText("is there twice")).toBeVisible();
   await starts.getByRole("button", { name: "Remove green dress" }).click();
   await expect(page.getByText("is there twice")).toHaveCount(0);
+});
+
+test("traits are picked by typing, changed, and offered to the next character", async ({ page }) => {
+  await collection(page);
+  await button(page, "New character").click();
+  await nameField(page).fill("Wren");
+  const one = page.getByRole("region", { name: "Personality" });
+  const typed = one.getByRole("combobox", { name: /^Add a/ });
+  const suggested = one.getByRole("option");
+  await typed.click();
+  expect(await suggested.count()).toBeGreaterThan(60);
+  await typed.fill("joking");
+  await expect(suggested.first()).toContainText("Dry humour");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/traits-typing.png` });
+  await typed.press("Enter");
+  const picked = one.getByRole("list", { name: "Traits in Personality" }).getByRole("listitem");
+  await expect(picked).toHaveCount(1);
+  await one.getByRole("textbox", { name: "What Dry humour means" }).fill("Jokes only when it is serious.");
+
+  // What is not on the list becomes one of their own, and asks what it means.
+  await typed.fill("hums");
+  await one.getByRole("option", { name: /Use “hums” as your own/ }).click();
+  const hums = one.getByRole("textbox", { name: "What Hums means" });
+  await expect(hums).toBeFocused();
+  await hums.fill("Hums while thinking.");
+  await expect(one.getByText(/tokens to every reply/)).toHaveCount(0);
+  await typed.fill("blunt");
+  await typed.press("Enter");
+  await expect(one.getByText(/^3 traits\. .* tokens to every reply\.$/)).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) {
+    for (const [size, width, height] of [["phone", 411, 801], ["computer", 1280, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await typed.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/traits-${size}.png` });
+    }
+  }
+  await one.getByRole("button", { name: "Take off Blunt" }).click();
+  await expect(picked).toHaveCount(2);
+  await saved(page);
+  await page.reload();
+  await expect(one.getByRole("textbox", { name: "What Dry humour means" })).toHaveValue("Jokes only when it is serious.");
+
+  await page.goto("/#/collection");
+  await button(page, "New character").click();
+  await nameField(page).fill("Teodor");
+  await typed.fill("hum");
+  await expect(suggested.first()).toContainText(/Hums.*Yours.*Hums while thinking\./s);
 });
 
 test("a personality shows as a hint until the user says otherwise", async ({ page }) => {

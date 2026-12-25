@@ -5,6 +5,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
 import { sameService } from "../ai";
+import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
 import { fold, hasAll, wordsIn } from "../search/words";
 import { address, type Screen } from "../shell/address";
@@ -1173,7 +1174,8 @@ export class Desk {
     const story = thing.collection === "chat" ? await things.inStory(thing.content) : undefined;
     if (thing.collection === "chat" && !story) return undefined;
     const parts: string[] = sectionsForAi(thing).map(
-      ({ title, text, locked }) => `## ${title}${locked ? " (locked)" : ""}\n${text}`,
+      ({ title, text, locked, traits }) =>
+        `## ${title}${locked ? " (locked)" : ""}\n${text}${traits?.length ? `\n(Traits that the person picked. They stand beside this text and stay, so never repeat them in it.)\n${traitLines(traits)}` : ""}`,
     );
     const list = (title: string, ids: readonly string[]) => {
       const names = this.named(ids, service, story);

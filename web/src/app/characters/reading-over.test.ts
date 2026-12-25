@@ -21,7 +21,7 @@ const stamp = () => ({ time: next(), place: next() });
 const sections = () =>
   [next(), ""].map((text, at) => ({
     id: `section ${at}`, title: next(), text, reader: "nobody" as const, locked: false, place: null,
-    shows: null,
+    shows: null, traits: [{ name: next(), text: next() }],
   }));
 const triggers = (): Triggers => ({
   any: [next()], also: [next()], also_rule: "any", exact_case: false, whole_words: true, patterns: false,

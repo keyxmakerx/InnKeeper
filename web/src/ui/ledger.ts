@@ -48,7 +48,7 @@ export const isFresh = (page: LedgerPage) =>
   page.lines.some((line) => line.fresh || ("pieces" in line && line.pieces.some(({ fresh }) => fresh)));
 
 /** The names of the lines that a list of people reads. */
-export const lineNames = { doing: "Doing", heading: "Heading to" } as const;
+export const lineNames = { doing: "Doing", heading: "Heading to", feeling: "Feeling" } as const;
 
 const textOf = (page: LedgerPage, name: string): string => {
   const line = page.lines.find((one) => one.name === name);

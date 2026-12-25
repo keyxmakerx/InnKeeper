@@ -12,7 +12,7 @@ export const FIELDS = new Set(
   outcome outcomes own owner page patterns people percent person picture pictures piece
   pieces place places plan play playable point present reached reader repeat scene
   sections speaker speaks spoiler stage stamp starts story style summary tags
-  talkativeness text themes time title turns unnoticed usage voice watched when_it_fits
+  talkativeness text themes time title traits turns unnoticed usage voice watched when_it_fits
   when_linked whole_words wordiness words changes creator day
   app at belongs bends cells colour colours distance drawn floor floors form forms
   ground height high inside laid left line look made main many map maps mask mix named

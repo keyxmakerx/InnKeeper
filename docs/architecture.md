@@ -1149,6 +1149,35 @@ so.
 The user can add numbers such as health, where the AI says "10 less" and the app does
 the sum, and outfits with a name, which are put on as a whole.
 
+### Traits and moods
+
+The owner asked for them on 2026-12-25: what somebody is like and how they feel, from
+templates that can be changed and added to.
+
+- **A trait** is a name and a sentence that belong to a section (`Section.traits`, at
+  most 12). It has the section's reader and goes wherever the section's text goes. The
+  prompt gets it as a line below the text, in the sheet. Everything that reads a
+  section's text has to read `Section::whole()` (`wholeText` in the browser).
+- The ready-made ones (`trait-list.ts`) are copied into the character. "Yours" in the
+  box are those of the person's other characters, so nothing else is stored.
+- **A mood** is the Ledger's "Feeling", and nothing new is stored. A word alone mostly
+  gets lost, so whoever writes that person gets one line right after "write only as":
+  the feeling and how it shows, from `mood.rs`. If the user wrote words that fit no
+  template, it says them as they are. Nobody else is told, and of those whom one
+  voice plays, three at most.
+- **A mood wears off** after eight messages of the story. Without that, one who was
+  angry once stayed so through six exchanges of small talk. The word stays in the Ledger.
+- No template names a thing. "Keeps an eye on the door" put a door into 11 of 18 replies.
+- Both have a switch in a story (`SavedRoleplay.traits` and `.moods`). Off, the prompt is
+  word for word what it is without them.
+- **How much is too much**, measured with one small model only (Gemma 4 E4B, 336
+  replies): with one trait it showed in 46% of the replies, with two in 29%, with three in
+  18%, with eight in 13%, where 4 to 6% is chance. One sentence did as much as a whole
+  paragraph. So the page advises two and says from the third on what they cost.
+  Of 48 replies with one of twelve moods, a reader who did not know which it was named
+  the right one in 27. A template that says what one sees ("asks too casually who else
+  was there") worked, and one that says what somebody is like inside did not.
+
 ### Bringing a chat in, and taking one out
 
 Both happen in the browser (`web/src/app/files`). Of a chat brought in the server gets

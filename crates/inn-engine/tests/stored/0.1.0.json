@@ -31,7 +31,13 @@
      "reader": "character",
      "locked": true,
      "place": "auto",
-     "shows": "hint"
+     "shows": "hint",
+     "traits": [
+      {
+       "name": "Dry humour",
+       "text": "Jokes when things go wrong."
+      }
+     ]
     },
     {
      "id": "00000000-0000-4000-8000-000000000009",
@@ -1035,6 +1041,8 @@
    "taste": false,
    "short_lines": true,
    "skip_dull": false,
+   "traits": true,
+   "moods": false,
    "instructions": "Stay in the harbour.",
    "closing": "One paragraph.",
    "note": {
@@ -2180,7 +2188,13 @@
            "text": "Tall.",
            "reader": "everyone",
            "place": "scenario",
-           "shows": "hint"
+           "shows": "hint",
+           "traits": [
+            {
+             "name": "Dry humour",
+             "text": "Jokes when things go wrong."
+            }
+           ]
           },
           {
            "title": "Looks",
@@ -2537,7 +2551,13 @@
        "text": "Tall.",
        "reader": "everyone",
        "place": "scenario",
-       "shows": "hint"
+       "shows": "hint",
+       "traits": [
+        {
+         "name": "Dry humour",
+         "text": "Jokes when things go wrong."
+        }
+       ]
       },
       {
        "title": "Looks",

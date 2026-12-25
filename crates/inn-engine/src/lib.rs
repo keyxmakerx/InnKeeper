@@ -18,6 +18,7 @@ mod macros;
 pub mod map;
 pub mod memory;
 mod model;
+mod mood;
 mod picture;
 mod players;
 mod png;
@@ -47,6 +48,7 @@ pub use macros::Macros;
 pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
+pub use mood::{MOODS, Mood, MoodTemplate, template_for};
 pub use picture::{
     PictureError, PictureQuestion, named_in_a_description, picture_of_a_piece,
     picture_of_the_moment, picture_of_the_place, read_description,

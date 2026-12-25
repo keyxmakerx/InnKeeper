@@ -103,6 +103,8 @@ private_debug!(Story, StoryBook, KeptBack);
 /// What happens in a story whose user never touched the switches. The page shows the
 /// same. Short lines have more speech in them, but readers did not like them better.
 const SHORT_LINES: bool = false;
+const TRAITS: bool = true;
+const MOODS: bool = true;
 const SKIP_DULL: bool = true;
 
 /// What the engine needs for a turn in which a model writes as `voice`. Of pieces
@@ -119,6 +121,7 @@ const SKIP_DULL: bool = true;
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let story = &*as_seen(story, voice);
     let story = &*in_short(story, voice);
+    let story = &*in_whole(story);
     let story = &*with_plain_players(story);
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
@@ -215,6 +218,8 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
             let mut personas = saved.personas.iter();
             !personas.any(|one| one.kind == PersonaKind::Player)
         }),
+        moods: (saved.moods.unwrap_or(MOODS) && saved.ledger.runs != LedgerRuns::Off)
+            .then(Vec::new),
         short_lines: saved.short_lines.unwrap_or(SHORT_LINES),
         skip_dull: saved.skip_dull.unwrap_or(SKIP_DULL),
         minors: story
@@ -294,6 +299,7 @@ pub enum WhyKept {
 /// in the prompt's `parts`. Only for the user, who may see all of it.
 pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
     let story = &*as_seen(story, voice);
+    let story = &*in_whole(story);
     let saved = &story.roleplay;
     let (telling, ..) = Telling::begin(story, voice);
     let voice = telling.voice;
@@ -375,6 +381,27 @@ pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
         }
     }
     kept
+}
+
+/// The story with the traits of its pieces in their texts, or without them where they
+/// are switched off. After [`in_short`], which goes by the text alone.
+fn in_whole(story: &Story) -> Cow<'_, Story> {
+    let has_traits = |piece: &Piece| piece.sections.iter().any(|one| !one.traits.is_empty());
+    let books = || story.books.iter().flat_map(|book| &book.pieces);
+    if !story.characters.iter().chain(books()).any(has_traits) {
+        return Cow::Borrowed(story);
+    }
+    let is_on = story.roleplay.traits.unwrap_or(TRAITS);
+    let mut story = story.clone();
+    let books = story.books.iter_mut().flat_map(|book| &mut book.pieces);
+    let pieces = story.characters.iter_mut().chain(books);
+    for section in pieces.flat_map(|piece| &mut piece.sections) {
+        if is_on {
+            section.text = section.whole().into_owned().into();
+        }
+        section.traits.clear();
+    }
+    Cow::Owned(story)
 }
 
 fn states(story: &Story) -> HashMap<Uuid, EventState> {

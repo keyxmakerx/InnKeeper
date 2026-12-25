@@ -465,7 +465,7 @@ export class StoryPage extends Editing {
     const edit = { piece, what, book, own_picture: false, original: before, id, change, now };
     const said = editOwn(this.branch, [...all], edit);
     if (!said) throw new ApiError("closed");
-    const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
+    const sections = original.sections.map((section) => ({ ...section, title: "", text: "", traits: undefined }));
     return saveOwn({ ...said, id, from: id, own_picture: false, original: null, now: { piece: { ...piece, summary: "", sections } } });
   }
 

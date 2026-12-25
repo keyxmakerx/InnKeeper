@@ -6,16 +6,19 @@
   import LedgerSheet from "../../ui/LedgerSheet.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Wardrobe from "../../ui/Wardrobe.svelte";
+  import { moodSuggestions } from "../chat/moods";
   import { asBefore, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy } from "./starting";
   import { same } from "./story/merge";
 
   type Props = {
     who: Speaker;
     start: LedgerStart;
+    /** Theirs, if it is stated. */
+    age: number | null;
     onchange: (start: LedgerStart, where: "outfits" | "starts") => void;
     undo: (where: "outfits" | "starts", what: string) => ReturnType<Snippet>;
   };
-  let { who, start, onchange, undo }: Props = $props();
+  let { who, start, age, onchange, undo }: Props = $props();
 
   // What is on the screen can hold a piece without a name, or a line that is not
   // filled in, and those cannot be stored. It counts until the stored one is
@@ -81,6 +84,7 @@
   </p>
   {@render notSaved(left.lines)}
   <LedgerSheet
+    moods={moodSuggestions(age)}
     begins
     page={{ who, place: "", lines: [...lines], outfits: [...outfits] }}
     onchange={(line) => setLines(put(lines, withSecrecy(line)))}

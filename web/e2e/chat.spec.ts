@@ -279,6 +279,49 @@ test("the Ledger notes what changed, and takes a correction", async ({ page }) =
   expect(said.join("\n")).not.toMatch(/apron|nail/);
 });
 
+test("a mood is set by typing, tells its own voice how it shows, and can be switched off", async ({ page }) => {
+  await play(page);
+  service.answers = [say("“Hm.”", YOURS), say("“Yes?”", YOURS), say("“Well.”", YOURS)];
+  await button(page, "Ledger").click();
+  const ledger = page.getByRole("dialog", { name: "Ledger" });
+  const marta = ledger.getByRole("button", { name: /Marta Quill/ });
+  await marta.click();
+  await ledger.getByRole("button", { name: "Set a mood" }).click();
+  const mood = ledger.getByRole("combobox", { name: "Feeling" });
+  await mood.fill("furi");
+  await expect(ledger.getByRole("option")).toContainText("angry");
+  await expectAccessible(page);
+  if (process.env.PICTURES) {
+    for (const [size, width, height] of [["phone", 411, 801], ["computer", 1280, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: `${process.env.PICTURES}/mood-${size}.png` });
+    }
+  }
+  await ledger.getByRole("option").click();
+  await expect(ledger.getByRole("button", { name: /^Feeling/ })).toContainText("angry");
+  await page.keyboard.press("Escape");
+  await expect(ledger).toBeHidden();
+  const cue = "[Marta Quill feels angry, which nobody else knows: ";
+  await write(page, "Marta, a word?");
+  await allow(page);
+  await expect(newest(page)).toContainText("Hm.");
+  expect(JSON.stringify(service.asked.at(-1)!.messages)).toContain(cue);
+  await quiet(page);
+  await write(page, "Pim, what is it?");
+  await expect(newest(page)).toContainText("Yes?");
+  expect(JSON.stringify(service.asked.at(-1)!.messages)).not.toContain(cue);
+  await quiet(page);
+
+  await button(page, "Turns and settings").click();
+  await page.getByRole("switch", { name: "Moods" }).uncheck();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/switches.png` });
+  await page.keyboard.press("Escape");
+  await write(page, "Marta, still here?");
+  await expect(newest(page)).toContainText("Well.");
+  expect(JSON.stringify(service.asked.at(-1)!.messages)).not.toContain(cue);
+  expect(said.join("\n")).not.toMatch(/angry/);
+});
+
 test("a number is added to the Ledger, and an outfit is saved and put on again", async ({ page }) => {
   await play(page);
   await button(page, "Ledger").click();

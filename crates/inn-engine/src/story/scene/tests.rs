@@ -1476,6 +1476,77 @@ fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
     lacks(&text, &["the first thing anybody notices"]);
 }
 
+fn one_trait() -> Vec<inn_protocol::Trait> {
+    vec![inn_protocol::Trait {
+        name: "Blunt".to_owned().into(),
+        text: "{{char}} says what others think.".to_owned().into(),
+    }]
+}
+
+#[test]
+fn a_trait_is_read_by_whoever_reads_its_section() {
+    let mut story = story();
+    let voices = [Audience::Narrator, wren(), Audience::Character(id(2))];
+    let without = voices.map(|voice| sent(&story, voice));
+    let line = "\n- Blunt. Wren says what others think.";
+    for (at, reads) in [
+        [true; 3],
+        [true, true, false],
+        [true, false, false],
+        [false; 3],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        story.characters[0].sections = sections("Wren");
+        story.characters[0].sections[at].traits = one_trait();
+        for ((voice, reads), before) in voices.into_iter().zip(reads).zip(&without) {
+            let text = sent(&story, voice);
+            assert_eq!(text.contains("Blunt"), reads, "{at} {voice:?}: {text}");
+            // Nothing else changes.
+            assert_eq!(&text.replace(line, ""), before);
+        }
+    }
+    // One without a text of its own is still told.
+    story.characters[0].sections = sections("Wren");
+    story.characters[0].sections[1].text = " ".to_owned().into();
+    story.characters[0].sections[1].traits = one_trait();
+    story.characters[0].sections[1].shows = Some(Shows::Hint);
+    holds(
+        &sent(&story, wren()),
+        &["Seldom seen, only when something really brings it out:\n- Blunt."],
+    );
+}
+
+#[test]
+fn a_story_without_traits_is_told_word_for_word_as_before() {
+    let mut story = story();
+    let voices = [Audience::Narrator, wren(), Audience::Character(id(2))];
+    let without = voices.map(|voice| sent(&story, voice));
+    for section in &mut story.characters[0].sections {
+        section.traits = one_trait();
+    }
+    story.roleplay.traits = Some(false);
+    assert_eq!(voices.map(|voice| sent(&story, voice)), without);
+    story.roleplay.traits = Some(true);
+    let with = voices.map(|voice| sent(&story, voice));
+    story.roleplay.traits = None;
+    assert_eq!(voices.map(|voice| sent(&story, voice)), with);
+    assert_ne!(with, without);
+}
+
+#[test]
+fn moods_are_asked_for_only_where_they_are_on_and_there_is_a_ledger() {
+    let mut story = story();
+    let asked = |story: &Story| scene_for(story, wren()).unwrap().moods.is_some();
+    story.roleplay.ledger.runs = LedgerRuns::Off;
+    assert!(!asked(&story));
+    story.roleplay.ledger.runs = LedgerRuns::ByItself;
+    assert!(asked(&story));
+    story.roleplay.moods = Some(false);
+    assert!(!asked(&story));
+}
+
 #[test]
 fn a_part_of_the_scene_beside_the_characters_has_its_title() {
     let mut story = story();

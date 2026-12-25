@@ -4,6 +4,7 @@
  */
 import { builtInKind } from "../../engine";
 import type { Reader } from "../../protocol/Reader";
+import { traitLines, wholeText } from "../characters/whole";
 import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 
@@ -157,7 +158,7 @@ export function givenAway(draft: Draft, toAi = false): string | undefined {
   const line = fields.find(({ what, state }) => what === "line" && state !== "gone");
   if (!line) return undefined;
   const drafted = fields.filter(({ what, state }) => what === "section" && state !== "gone");
-  const others = "sections" in start ? start.sections : [];
+  const others = "sections" in start ? start.sections.map((one) => ({ ...one, text: wholeText(one) })) : [];
   const sections = [
     ...drafted,
     ...others.filter(({ id }) => !drafted.some(({ target }) => target === id)),
@@ -230,8 +231,13 @@ export function leftOver(draft: Draft, toAi = false): Left[] {
   const parts = [
     ...(drafted("name") ? [] : [as(undefined, THE_NAME, start.name)]),
     ...(drafted("line") || draft.collection === "chat" ? [] : [as(undefined, THE_LINE, start.summary)]),
-    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, reader, locked }) =>
-      reader === "nobody" || drafted("section", id) ? [] : [as(undefined, `“${title}”`, text, locked)],
+    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, traits, reader, locked }) =>
+      reader === "nobody"
+        ? []
+        : drafted("section", id)
+          // A draft changes only the text of a section.
+          ? traits?.length ? [as(undefined, `the traits in “${title}”`, traitLines(traits), locked)] : []
+          : [as(undefined, `“${title}”`, wholeText({ text, traits }), locked)],
     ),
     ...(drafted("examples") ? [] : [as(undefined, "the example lines", pieceOf(start)?.voice?.examples ?? "")]),
     // An AI is not shown these, so it could not write them again.

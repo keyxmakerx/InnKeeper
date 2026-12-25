@@ -2,6 +2,7 @@
 import type { PromptPlace } from "./PromptPlace";
 import type { Reader } from "./Reader";
 import type { Shows } from "./Shows";
+import type { Trait } from "./Trait";
 
 /**
  * One titled part of a piece. Changing one never touches another.
@@ -27,4 +28,8 @@ place: PromptPlace | null,
  * How strongly a trait shows in what they say and do. None sends the text as it
  * is. Counts only for a piece with a voice.
  */
-shows: Shows | null, };
+shows: Shows | null, 
+/**
+ * Read by whoever reads the section, after its text.
+ */
+traits?: Array<Trait>, };

@@ -50,6 +50,12 @@ pub fn built_in_kind(kind: &str) -> Answer {
     write(&story::built_in_kind(read::<BuiltInKind>(kind)?))
 }
 
+/// The moods that the AI is told how to show.
+#[wasm_bindgen(js_name = moodList)]
+pub fn mood_list() -> Answer {
+    write(&inn_engine::MOODS)
+}
+
 /// `new_id` as in `copyStory`.
 #[wasm_bindgen(js_name = newPiece)]
 pub fn new_piece(kind: &str, kinds: &str, new_id: &js_sys::Function) -> Answer {

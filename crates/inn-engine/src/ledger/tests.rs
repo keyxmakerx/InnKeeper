@@ -524,6 +524,44 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
 }
 
 #[test]
+fn a_mood_that_nobody_knows_is_marked() {
+    let mut ledger = Ledger::default();
+    let hidden = json!({"message": 1, "who": "Mara Venn", "line": "Feeling", "now": "guilty about the key", "secret": true});
+    round(&mut ledger, &ALL, 1, vec![hidden]);
+    let moods = ledger.moods(&ALL, &[]);
+    let told: Vec<_> = moods.iter().map(|one| (one.who, one.secret)).collect();
+    assert_eq!(told, [(MARA, true)]);
+}
+
+#[test]
+fn a_mood_is_told_to_its_own_voice_and_wears_off() {
+    let mut ledger = Ledger::default();
+    let here = [MARA, TEO];
+    let angry = said(1, "Mara", "Feeling", json!("angry at Teo"));
+    round(&mut ledger, &here, 1, vec![angry]);
+    let now = |ledger: &Ledger| {
+        let moods = ledger.moods(&here, &[]);
+        moods
+            .into_iter()
+            .map(|one| (one.who, one.now, one.by_hand))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(now(&ledger), [(MARA, "angry at Teo".to_owned(), false)]);
+    round(&mut ledger, &here, 7, vec![]);
+    assert_eq!(now(&ledger).len(), 1);
+    round(&mut ledger, &here, 1, vec![]);
+    assert_eq!(now(&ledger), []);
+    // The word itself stays, and noted anew it counts anew.
+    let page = shown(&ledger, MARA, eyes(MARA));
+    assert_eq!(page, ["Feeling: angry at Teo"]);
+    let sad = said(1, "Mara", "Feeling", json!("sad"));
+    round(&mut ledger, &here, 1, vec![sad]);
+    assert_eq!(now(&ledger), [(MARA, "sad".to_owned(), false)]);
+    ledger.settings.runs = LedgerRuns::Off;
+    assert_eq!(now(&ledger), []);
+}
+
+#[test]
 fn what_somebody_did_is_not_told_at_another_time_or_place() {
     let at = |n: u128, time: &str, place: &str| {
         let mut message = message(n, &ALL);

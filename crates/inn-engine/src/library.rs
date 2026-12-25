@@ -160,6 +160,7 @@ mod tests {
             reader: Reader::Nobody,
             place: None,
             shows: None,
+            traits: Vec::new(),
             locked: false,
         });
         let made = prepare(

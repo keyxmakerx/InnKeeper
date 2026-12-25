@@ -43,6 +43,9 @@ test.each([
   expect(looked).toBeGreaterThan(80);
 });
 
+/** With the trait below it. */
+const SECRET = "Wren hid the lamp\n- Guilty. Looks away from lamps";
+
 test("the words on a map can be read, and a hidden place is marked", () => {
   const lines = partsOf(fullMap()).flatMap(({ lines }) => lines);
   const words = lines.filter(({ setting }) => !setting).map(({ text }) => text);
@@ -83,7 +86,7 @@ test("what lies in a hidden place is marked like it, on its own map too", () => 
 test("what only the narrator knows is marked as a secret", () => {
   const parts = partsOf(full());
   const secrets = parts.flatMap(({ lines }) => lines.filter(({ secret }) => secret).map(({ text }) => text));
-  expect(secrets).toContain("Wren hid the lamp");
+  expect(secrets).toContain(SECRET);
   expect(secrets).toContain("Keep it calm");
   expect(secrets).not.toContain("Wren wears a green coat");
   expect(parts.find(({ title }) => title === "The flood")?.secret).toBe(true);
@@ -107,7 +110,7 @@ test("what only a character knows is a secret in a scene, not on its own page", 
       .find(({ text }) => text === "Fears the sea")?.secret;
   const wren = () => {
     const one = piece(1, "Wren");
-    Object.assign(one.sections[1]!, { text: "Fears the sea", reader: "character" });
+    Object.assign(one.sections[1]!, { text: "Fears the sea", reader: "character", traits: [] });
     return one;
   };
   const scene = full();
@@ -134,10 +137,10 @@ test("an update shows what is new, different and gone", () => {
   const found = differences(old, { parts: next, pictures: [] });
   expect(found.map(({ label, before, now }) => [label, before, now])).toEqual([
     ["Looks", "Wren wears a green coat", "A blue coat"],
-    ["Rumour", undefined, "Wren hid the lamp"],
+    ["Rumour", undefined, SECRET],
     ['Where "Rumour" stands', undefined, "End"],
     ["Age", "40", undefined],
-    ["Secret", "Wren hid the lamp", undefined],
+    ["Secret", SECRET, undefined],
     ['Where "Secret" stands', "End", undefined],
   ]);
 });
