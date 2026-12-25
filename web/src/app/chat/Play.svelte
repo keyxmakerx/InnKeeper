@@ -410,7 +410,8 @@
   const called = $derived(playing.chosen && speakerId(playing.chosen));
   /** The number beside Stop, for more than one reply. */
   const counted = $derived.by(() => {
-    const { stretch, writing, paused, mine, usual } = playing;
+    const { stretch, paused, mine, usual } = playing;
+    const writing = playing.writing ?? playing.coming;
     if (!stretch || stretch.talk === 1 || (stretch.talk === null && usual === 1)) return undefined;
     return {
       at: stretch.ids.length + (writing || paused || mine ? 0 : 1),
@@ -644,14 +645,14 @@
       text="Remembering what happened so far."
       action={{ label: "Answer first", onclick: () => playing.answerFirst() }}
     />
-  {:else if playing.upNext && isTold && !playing.writing?.slow}
+  {:else if playing.upNext && isTold && !playing.coming?.slow}
     {const { chosen } = $derived(playing)}
     <NextUp
       who={shown(playing.upNext)}
       seconds={playing.here.soonIn}
-      thinking={!playing.soon && !playing.writing?.text}
+      thinking={!playing.soon && !playing.coming?.text}
       held={playing.draft.trim() !== ""}
-      ongo={playing.soon || playing.writing?.text ? () => playing.goAhead() : undefined}
+      ongo={playing.soon || playing.coming?.text ? () => playing.goAhead() : undefined}
       paused={playing.paused || playing.covered}
       yours={playing.mine}
       onundo={chosen ? () => playing.call(chosen) : undefined}

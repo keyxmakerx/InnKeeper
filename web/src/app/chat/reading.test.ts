@@ -172,23 +172,72 @@ test("whoever cuts in has heard what was on the screen, and nothing that was not
   expect([reply.text, reply.ended]).toEqual([heard.trim(), "interrupted"]);
 });
 
+/** Marta took long, so the next is asked early. It is quick, and there before she has been read. */
+async function early() {
+  const slow = new Promise<string>((done) => setTimeout(() => done(SAID), 9000));
+  const inn = await play([{ waits: slow }, OTHER]);
+  await later(13_000);
+  expect(inn.asked).toHaveLength(2);
+  expect(inn.playing.coming).toMatchObject({ coming: true, text: OTHER });
+  expect(inn.story.branch.at(-1)!.text).toBe(TEXT);
+  return inn;
+}
+
 test("a reply that waits for the last one to be read is dropped if the user speaks first", async () => {
-  const { playing, story, answers, asked } = await play([
-    { waits: new Promise<string>((done) => setTimeout(() => done(SAID), 9000)) },
-    "I was about to say something.",
-  ]);
-  await later(9000);
-  // It took long before, so it is asked early, and is quick this time.
-  await later(4000);
-  expect(asked).toHaveLength(2);
-  expect(playing.writing).toMatchObject({ coming: true, text: "I was about to say something." });
+  const { playing, story, answers } = await early();
   playing.draft = "Quiet!";
   await later(20_000);
-  expect(playing.writing?.coming).toBe(true);
+  expect(playing.coming).toBeDefined();
   answers.push("Hush.");
   const sent = playing.send(undefined);
   await later(500);
   await sent;
-  expect(story.branch.map(({ text }) => text)).not.toContain("I was about to say something.");
+  expect(playing.coming).toBeUndefined();
+  expect(story.branch.map(({ text }) => text)).not.toContain(OTHER);
   expect(story.branch.at(-1)!.text).toBe("Hush.");
+});
+
+test("Pause holds it, and so does what covers the story", async () => {
+  const { playing, story } = await early();
+  playing.hold();
+  await later(20_000);
+  expect(story.branch.at(-1)!.text).toBe(TEXT);
+  playing.covered = true;
+  playing.hold();
+  await later(5000);
+  expect(story.branch.at(-1)!.text).toBe(TEXT);
+  playing.covered = false;
+  await later(500);
+  expect(story.branch.at(-1)!.text).toBe(OTHER);
+});
+
+test("whoever is picked speaks in its place, and picking the same one changes nothing", async () => {
+  const { playing, story, answers, asked } = await early();
+  playing.call(playing.coming!.from);
+  expect(playing.chosen).toBeUndefined();
+  expect(playing.coming).toBeDefined();
+  answers.push("The wind howls.");
+  playing.call("narrator");
+  await later(12_000);
+  expect(asked.length).toBeGreaterThan(2);
+  expect(story.branch.map(({ text }) => text)).not.toContain(OTHER);
+  const after = story.branch.findIndex(({ text }) => text === TEXT) + 1;
+  expect(story.branch[after]).toMatchObject({ from: "narrator", text: "The wind howls." });
+  expect(playing.chosen).toBeUndefined();
+});
+
+test("Stop drops it and ends the talk", async () => {
+  const { playing, story } = await early();
+  const stopped = playing.stop();
+  await later(500);
+  await stopped;
+  expect([playing.stretch, playing.coming, playing.writing]).toEqual([undefined, undefined, undefined]);
+  expect(story.branch.at(-1)!.text).toBe(TEXT);
+});
+
+test("“Go on” brings it at once", async () => {
+  const { playing, story } = await early();
+  playing.goAhead();
+  await later(300);
+  expect(story.branch.at(-1)!.text).toBe(OTHER);
 });

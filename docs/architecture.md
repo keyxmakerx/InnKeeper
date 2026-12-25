@@ -722,6 +722,10 @@ the person and the device, and "All at once" switches this off
   their screen. One that is finished and still appearing is saved already, and
   stays whole. One of which nothing was shown yet is dropped. It has been paid
   for all the same.
+- Pause, typing and whatever covers the story hold a reply that is not shown yet.
+  Picking somebody else drops it, and they speak in its place.
+- It keeps nobody waiting in another place: once the AI has finished, those there
+  are answered.
 - What happens where the user plays nobody has no such pace.
 
 **Cutting in.** When the user starts to write during a pause, it waits with
