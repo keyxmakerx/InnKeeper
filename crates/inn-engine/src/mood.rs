@@ -306,18 +306,20 @@ pub fn template_for(now: &str) -> Option<&'static MoodTemplate> {
 /// Not told in a story with somebody under 18: they say how to court somebody.
 const COURTING: [&str; 2] = ["smitten", "flirty"];
 
-pub(crate) fn is_courting(mood: &Mood) -> bool {
-    template_for(&mood.now).is_some_and(|one| COURTING.contains(&one.name))
-}
-
 /// The note for whoever writes `name`. None if it would say no more than the Ledger.
-pub(crate) fn told(name: &str, mood: &Mood) -> Option<String> {
+/// With `minors` in the story it says only words of ours, since the others are not known.
+pub(crate) fn told(name: &str, mood: &Mood, minors: bool) -> Option<String> {
     let template = template_for(&mood.now);
-    if template.is_none() && !mood.by_hand {
+    let is_courting = template.is_some_and(|one| COURTING.contains(&one.name));
+    if (minors && is_courting) || (template.is_none() && (minors || !mood.by_hand)) {
         return None;
     }
     let most = if template.is_some() { MOST } else { MOST_OWN };
-    let now = mood.now.replace(['[', ']', '\u{ff3b}', '\u{ff3d}'], " ");
+    let now = match template {
+        Some(template) if minors => template.name,
+        _ => &mood.now,
+    };
+    let now = now.replace(['[', ']', '\u{ff3b}', '\u{ff3d}'], " ");
     let mut words = String::new();
     for word in now.split_whitespace() {
         if words.chars().count() + word.chars().count() >= most {
@@ -359,6 +361,7 @@ mod tests {
                 by_hand,
                 secret: false,
             },
+            false,
         )
     }
 
@@ -386,11 +389,32 @@ mod tests {
             secret: true,
         };
         assert_eq!(
-            told("Wren", &mood("guilty about the key")).unwrap(),
+            told("Wren", &mood("guilty about the key"), false).unwrap(),
             "[Wren feels guilty about the key, which nobody else knows: looks away, and is far too helpful.]"
         );
-        let own = told("Wren", &mood("like a cat")).unwrap();
+        let own = told("Wren", &mood("like a cat"), false).unwrap();
         assert_eq!(own, "[Wren feels like a cat, which nobody else knows.]");
+    }
+
+    #[test]
+    fn with_somebody_under_18_only_our_own_words_are_told() {
+        let young = |now: &str, by_hand| {
+            let mood = Mood {
+                who: Uuid::nil(),
+                now: now.into(),
+                by_hand,
+                secret: false,
+            };
+            told("Wren", &mood, true)
+        };
+        let sad = say("sad", false);
+        assert!(sad.is_some());
+        for by_hand in [false, true] {
+            assert_eq!(young("sad, and seductive", by_hand), sad);
+            assert_eq!(young("seductive as ever", by_hand), None);
+            assert_eq!(young("like a cat in the sun", by_hand), None);
+            assert_eq!(young("flirtatious, a little sad", by_hand), None);
+        }
     }
 
     #[test]

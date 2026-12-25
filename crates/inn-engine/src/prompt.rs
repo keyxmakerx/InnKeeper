@@ -27,7 +27,7 @@ use crate::lore::{
     lore_cost,
 };
 use crate::memory::recall::{NEWEST, asks_something};
-use crate::mood::{is_courting, told};
+use crate::mood::told;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -1374,10 +1374,7 @@ impl Build<'_> {
         };
         let told = |member: &Member| {
             let mood = moods.iter().find(|mood| mood.who == member.id)?;
-            if self.scene.minors && is_courting(mood) {
-                return None;
-            }
-            told(&plain_name(member.name()), mood)
+            told(&plain_name(member.name()), mood, self.scene.minors)
         };
         if let Some(speaker) = self.speaker {
             return told(speaker).into_iter().collect();
@@ -2684,7 +2681,10 @@ mod tests {
         assert_eq!(feeling(&scene, 1).len(), 1);
         scene.minors = true;
         assert_eq!(feeling(&scene, 1), [""; 0]);
-        assert_eq!(feeling(&scene, 2).len(), 1);
+        let sad = feeling(&scene, 2);
+        assert_eq!(sad.len(), 1);
+        scene.moods = Some(vec![feels(2, "sad, and seductive")]);
+        assert_eq!(feeling(&scene, 2), sad);
     }
 
     #[test]
