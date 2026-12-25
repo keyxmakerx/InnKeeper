@@ -8,8 +8,11 @@ import type { EventChange } from "../protocol/EventChange";
 import type { EventState } from "../protocol/EventState";
 import type { NarratorStyle } from "../protocol/NarratorStyle";
 import type { MainInstructions } from "./types/MainInstructions";
+import type { TasteLine } from "./types/TasteLine";
+import type { TasteOffer } from "./types/TasteOffer";
 import type { TextLength } from "./types/TextLength";
 import type { DueHint } from "./types/DueHint";
+import type { DueTaste } from "./types/DueTaste";
 import type { WishState } from "./types/WishState";
 import type { HintNote } from "../protocol/HintNote";
 import type { Reached } from "./types/Reached";
@@ -313,6 +316,32 @@ export const hintDue = (story: Story, voice: Audience) =>
 /** The same for a reply that is written again, from the notes of the one before. */
 export const hintAgain = (story: Story, notes: readonly HintNote[]) =>
   answer<DueHint | null>(() => core.hintAgain(json(story), json(notes)));
+
+/** Every line about their taste that the user can pick, or that the app can notice. */
+export const tasteOffers = () => answer<TasteOffer[]>(() => core.tasteOffers());
+
+/**
+ * What the reply that `voice` is about to write makes room for, or null. `lines` are
+ * those that count for whom the user plays, and that the service of this voice may get.
+ * Set it as `taste` of the scene, without its `cue` if the scene is not calm. Never ask
+ * in a story that others play in or are invited to.
+ */
+export const tasteDue = (story: Story, lines: readonly TasteLine[], voice: Audience) =>
+  answer<DueTaste | null>(() => core.tasteDue(json(story), json(lines), json(voice)));
+
+/**
+ * What to send to learn what the user enjoys, or null if it is not time to look. Ask
+ * once, after the reply to one of their messages, and never in a story that others play
+ * in or are invited to. `again` are the replies that they have had written again.
+ */
+export const askAboutTaste = (story: Story, again: readonly string[]) =>
+  answer<{ instructions: string; question: string } | null>(() =>
+    core.askAboutTaste(json(story), json(again)),
+  );
+
+/** The code of the one line that fits, or null. Only the user can make it count. */
+export const readAboutTaste = (story: Story, reply: string) =>
+  answer<string | null>(() => core.readAboutTaste(json(story), reply));
 
 /** How each wish of a persona stands in one story. Only for the user's screen. */
 export const whereWishesStand = (

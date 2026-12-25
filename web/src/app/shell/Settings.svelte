@@ -80,6 +80,13 @@
       </Panel>
     {/if}
 
+    {#if screens.taste}
+      <Panel title="Your taste" icon="heart">
+        <p>What you enjoy in a story and what you are tired of, whoever you play.</p>
+        <div><Button icon="heart" href={address.taste}>Your taste</Button></div>
+      </Panel>
+    {/if}
+
     <Panel title="Security" icon="shield">
       <p>What opens your stories, codes from your phone and where you are signed in.</p>
       <div><Button icon="shield" href={address.security}>Security settings</Button></div>

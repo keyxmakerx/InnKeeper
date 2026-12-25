@@ -9,6 +9,7 @@ import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
 import Collection from "../characters/collection/Collection.svelte";
 import Likes from "../characters/likes/Likes.svelte";
+import TastePage from "../taste/TastePage.svelte";
 import MapOwn from "../together/MapOwn.svelte";
 import Bring from "../files/Bring.svelte";
 import Library from "../library/Library.svelte";
@@ -60,6 +61,8 @@ interface Screens {
   change?: Component<Inside & { thing: string }>;
   /** What the user hopes for and does not want when they play a persona. */
   likes?: Component<Inside & { persona: string }>;
+  /** What the user enjoys in stories, whoever they play. */
+  taste?: Component<Inside>;
   /** Shares one thing with one person. */
   share?: Component<Inside & { what: Shareable; id: string }>;
   /** In place of any screen, while `isFollowed` says that a private link was opened. */
@@ -89,6 +92,7 @@ export const screens: Screens = {
   write: Write,
   change: Change,
   likes: Likes,
+  taste: TastePage,
   collection: Collection,
   followed: Followed,
   library: Library,

@@ -27,6 +27,8 @@ export type Screen =
   | { name: "change"; thing: string }
   /** What the user hopes for and does not want when they play this persona. */
   | { name: "likes"; persona: string }
+  /** What the user enjoys in stories, whoever they play. */
+  | { name: "taste" }
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
@@ -69,6 +71,7 @@ export const address = {
   libraryPublishMap: (story: string, map: string) => `#/library/publish/${story}/${map}`,
   services: "#/services",
   settings: "#/settings",
+  taste: "#/settings/taste",
   security: "#/settings/security",
 } as const;
 
@@ -85,6 +88,7 @@ export function screenAt(hash: string): Screen {
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
+  if (hash === address.taste) return { name: "taste" };
   if (hash === address.security) return { name: "security" };
   const inLibrary = libraryAt(hash);
   if (inLibrary) return { name: "library", page: inLibrary };

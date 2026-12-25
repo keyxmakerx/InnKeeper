@@ -7,6 +7,7 @@
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
   import type { Choice } from "../ai/mine.svelte";
+  import { address } from "../shell/address";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
   import Level from "./Level.svelte";
@@ -82,6 +83,14 @@
   hint="Also when nobody says one of its words. No extra AI request, and at most about 300 words more in a reply's request. A scene director, if this story has one, helps to choose."
   bind:checked={() => saved.lore_fits, (lore_fits) => void story.trySave([], (now) => ({ ...now, lore_fits }))}
 />
+{#if !shared && !minors}
+  <Switch
+    label="Use my taste"
+    hint="Now and then the narrator makes room for something you enjoy. No extra AI request for that. About every twentieth message of yours, one request looks for what you like."
+    bind:checked={() => saved.taste !== false, (taste) => void story.trySave([], (now) => ({ ...now, taste }))}
+  />
+  <p><a href={address.taste}>Your taste</a></p>
+{/if}
 <Switch
   label="Show time and place"
   bind:checked={() => saved.stamps === "shown",

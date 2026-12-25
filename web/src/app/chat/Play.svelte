@@ -69,6 +69,7 @@
   import { headings, heldIn, saidElsewhere } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
+  import { Taste } from "../taste/taste.svelte";
   import { turnsOf, whyEnded } from "./turns";
   import { askedNarrator } from "./askedNarrator.svelte";
   import { besideCast } from "./begin";
@@ -108,6 +109,7 @@
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
+  const taste = untrack(() => new Taste(data));
   const playing = untrack(
     () =>
       new Playing({
@@ -120,6 +122,7 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
+        ...(!others && { taste }),
         waits: (group) => others?.waits(group) ?? false,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
@@ -155,6 +158,7 @@
   onDestroy(() => {
     forget();
     aloud.close();
+    taste.close();
     models.close();
     playing.close();
     pictures.close();

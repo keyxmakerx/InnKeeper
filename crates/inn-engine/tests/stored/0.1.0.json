@@ -1030,6 +1030,7 @@
    },
    "stamps": "background",
    "level": "edge",
+   "taste": false,
    "instructions": "Stay in the harbour.",
    "closing": "One paragraph.",
    "note": {

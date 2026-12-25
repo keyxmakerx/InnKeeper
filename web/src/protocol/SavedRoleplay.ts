@@ -135,6 +135,11 @@ map: MapSettings, stamps: Stamps,
  */
 level: LibraryLevel | null, 
 /**
+ * Whether the narrator makes room for what the user enjoys, which is in a record
+ * of its own. None counts as yes. It is never shared.
+ */
+taste: boolean | null, 
+/**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.
  */

@@ -23,6 +23,7 @@ const NAMES: Record<PartKind, string> = {
   messages: "Messages",
   notes: "Notes between the messages",
   last_words: "Last words before the reply",
+  taste: "What you enjoy",
   hint: "A hint from your secret wishes",
 };
 /** Those of which there can be many, one and more. */

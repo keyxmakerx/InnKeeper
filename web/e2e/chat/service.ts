@@ -98,6 +98,9 @@ export class PretendService {
   /** What memory asked, and what it is told to remember, one for each request. */
   readonly remembering: Asked[] = [];
   finds: object[][] = [];
+  /** What was asked about the user's taste, and what it says it noticed. */
+  readonly noticing: Asked[] = [];
+  noticed = "NONE";
   /** The small questions who is next. They get no usable answer. */
   readonly questions: Asked[] = [];
   /** What the scene director was asked, and who it says is next, by name. */
@@ -153,6 +156,10 @@ export class PretendService {
         }
         if (asked.max_tokens === 1200) {
           return void say("A low room by lamp light, with snow on the floor.")(response, asked);
+        }
+        if (asked.max_tokens === 520) {
+          service.noticing.push(asked);
+          return void say(service.noticed)(response, asked);
         }
         if (asked.max_tokens === 500) {
           service.questions.push(asked);

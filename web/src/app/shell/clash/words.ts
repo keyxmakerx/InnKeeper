@@ -50,6 +50,14 @@ const FIELDS: Record<string, string> = {
   books: "Lorebooks",
   lore_fits: "Lore that fits the scene",
   level: "How open it is",
+  taste: "Uses your taste",
+  lines: "What you enjoy or are tired of",
+  only: "Only when you play",
+  home: "Only for an AI on this computer",
+  notices: "Looks for what you enjoy",
+  waiting: "What was noticed",
+  refused: "What is not you",
+  services: "AI services that may get it",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",
@@ -151,6 +159,7 @@ export function titleOf(collection: Collection, content: unknown): string {
   if (collection === "message") return `A message${text(content.name) && ` from ${text(content.name)}`}`;
   if (collection === "settings") {
     if (content.about === "ai") return "Your usual AI model";
+    if (content.about === "taste") return "Your taste";
     if (content.about === "name") return "The name of a device or passkey";
     return THINGS.settings;
   }

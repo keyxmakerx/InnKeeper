@@ -76,6 +76,7 @@
     collection: Collection,
     change: Change,
     likes: Likes,
+    taste: TastePage,
     followed: Followed,
     library: Library,
     map: StoryMap,
@@ -124,6 +125,7 @@
     collection: "Your collection",
     change: "Your collection",
     likes: "Your collection",
+    taste: "Your taste",
     share: "Share with one person",
     library: "Library",
     services: "AI services",
@@ -146,7 +148,7 @@
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
-    return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
+    return ["security", "services", "taste"].includes(screen.name) ? "settings" : screen.name;
   });
 
   const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
@@ -220,6 +222,7 @@
     {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
   {:else if screen.name === "likes" && Likes}
     {#key screen.persona}<Likes {...inside} persona={screen.persona} />{/key}
+  {:else if screen.name === "taste" && TastePage}<TastePage {...inside} />
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}

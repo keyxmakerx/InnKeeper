@@ -286,6 +286,19 @@ test("what is on a map is told apart by what it is about", () => {
   expect(sowed.joined).toEqual(sown(["rock", "leafy_tree"], "B"));
 });
 
+test("the user's taste goes to no more AIs than both devices let it", () => {
+  // Both changed something, or nobody would have to put them together.
+  const story = (taste: boolean | null, name = "Inn") => ({ taste, name });
+  expect(compare(story(null), story(false), story(null, "Mill"))).toMatchObject({ joined: story(false, "Mill"), clashes: [] });
+  expect(compare(story(false), story(true), story(false, "Mill")).clashes).toHaveLength(1);
+  const line = (home: boolean, text = "Songs") => ({ lines: [{ id: "a", home, text }] });
+  expect(compare(line(false), line(true), line(false, "Tea"))).toMatchObject({ joined: line(true, "Tea"), clashes: [] });
+  expect(compare(line(true), line(false), line(true, "Tea")).clashes).toHaveLength(1);
+  // Together they could let a service have it again that one side took off.
+  const services = (...own: string[]) => ({ services: own.map((id) => ({ own: id })) });
+  expect(compare(undefined, services("a"), services("b")).clashes).toHaveLength(1);
+});
+
 test("somebody has decided about every field that could say who reads", () => {
   const folder = join(import.meta.dirname, "../../../protocol");
   const known = new Set([...Object.keys(GUARDS), ...WHOLE.flat(), ...HARMLESS]);
