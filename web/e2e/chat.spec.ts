@@ -851,7 +851,7 @@ test("the user's message stays until the answer has words, and says how long tha
   await quiet(page);
   await write(page, "Marta, when do we go?");
   await expect(newest(page)).toContainText("when do we go?");
-  await expect(page.getByText("Usually about 5 seconds.")).toBeVisible();
+  await expect(page.getByText("Usually about 5 seconds.", { exact: true })).toBeVisible();
   await expectAccessible(page);
   await expect(newest(page)).toContainText("“Tomorrow,", { timeout: 10_000 });
   await expect(page.getByText("Usually about")).toHaveCount(0);

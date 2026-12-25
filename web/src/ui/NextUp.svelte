@@ -26,6 +26,7 @@
   };
 
   let { who, seconds, held = false, paused = false, yours = false, thinking = false, wait, ongo, onundo }: Props = $props();
+  const told = $derived(thinking && !held && !paused && !yours ? wait : undefined);
 </script>
 
 <!-- Who speaks next, while there is still time to cut in. -->
@@ -33,13 +34,13 @@
   {#if !who.narrator}<Portrait name={who.name} src={who.src} accent={who.accent} size="tiny" />
   {:else}<Icon name="quill" size={20} />{/if}
   <!-- Read aloud once for each speaker. Holding is not news to whoever is typing. -->
-  <span class="unseen" role="status">{paused || yours ? "" : `${who.name} is about to write.`}</span>
+  <span class="unseen" role="status">{paused || yours ? "" : `${who.name} is about to write.`}{told ? ` ${told}` : ""}</span>
   <span aria-hidden="true">{yours ? `Your turn. ${who.name} waits.` : held && !paused ? `${who.name} waits while you write` : thinking ? `${who.name} is thinking…` : paused || onundo ? `${who.name} speaks next` : `${who.name} is about to write`}</span>
   {#if who.model}<ModelTag model={who.model} who={who.name} />{/if}
   {#if ongo && !held && !paused && !yours}<button type="button" onclick={ongo}>Go on</button>{/if}
   {#if onundo}<button type="button" onclick={onundo}>Undo</button>{/if}
   <!-- Nobody knows how long they think, and a full line would look like "ready". -->
-  {#if thinking && wait && !held && !paused && !yours}<p role="status">{wait}</p>{/if}
+  {#if told}<p aria-hidden="true">{told}</p>{/if}
   {#if !thinking}{#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}{/if}
 </div>
 
