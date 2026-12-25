@@ -97,6 +97,7 @@ fn roleplay() -> SavedRoleplay {
         lore_fits: false,
         think_first: true,
         level: None,
+        taste: None,
         short_lines: None,
         skip_dull: None,
         traits: None,

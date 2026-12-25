@@ -14,6 +14,7 @@ import { type Here, type Held as Remembered, ownId, unplaced, versionsIn } from 
 import { isAdded, type Learners, learnersOf } from "../../chat/standing";
 import { Tree } from "../../chat/tree";
 import { ApiError, type Data, type Item } from "../../data";
+import { isCovered as isCoveredIn } from "../../chat/groups";
 import { acceptLore } from "../../memory/accept";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
@@ -226,6 +227,23 @@ export class StoryPage extends Editing {
    * they do. Null if that memory is gone, undefined if nobody can say. */
   learnersOf(change: string): readonly string[] | null | undefined {
     return this.learners.get(change);
+  }
+
+  /** Whether what a change says would spoil something for whoever plays: it is about a
+   * spoiler, or comes from where nobody whom they play was. */
+  isSurprise(change: string): boolean {
+    if (!this.story) return true;
+    const isCovered = isCoveredIn(this.story);
+    return this.ofOwn.some(({ change: of, piece, now, from, because }) => {
+      if (of !== change) return false;
+      const pieces = [this.piece(piece), "piece" in now ? now.piece : undefined, "same_as" in now ? this.piece(now.same_as) : undefined];
+      const messages = [...(from === null ? [] : [from]), ...because.map(({ message }) => message)];
+      const isAway = (id: string) => {
+        const message = this.tree.get(id);
+        return !message || isCovered(message);
+      };
+      return pieces.some((one) => one?.spoiler) || messages.some(isAway);
+    });
   }
 
   /** What a message says. */

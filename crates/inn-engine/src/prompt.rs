@@ -31,7 +31,7 @@ use crate::mood::told;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::is_talk;
+use crate::talk::{is_close, is_talk};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -847,6 +847,10 @@ pub fn build_prompt(
         Aim::Reply => build.hint_cue(),
         _ => String::new(),
     };
+    let taste = match aim {
+        Aim::Reply => build.taste_cue(),
+        _ => String::new(),
+    };
     if aim == Aim::Reply && scene.more_to_come {
         last_words.push(build.quiet());
     }
@@ -890,6 +894,7 @@ pub fn build_prompt(
         messages.add(ChatRole::User, words);
     }
     messages.add(ChatRole::User, &hint);
+    messages.add(ChatRole::User, &taste);
     last_words.insert(0, stamp);
     let last_words = last_words.join("\n\n");
     let last_words = last_words.trim();
@@ -898,6 +903,9 @@ pub fn build_prompt(
     }
     if !hint.is_empty() {
         parts.push(Part::text(PartKind::Hint, &hint));
+    }
+    if !taste.is_empty() {
+        parts.push(Part::text(PartKind::Taste, &taste));
     }
     for part in &mut parts {
         // These have been looked at one by one, and may hold our own mark.
@@ -2168,7 +2176,43 @@ impl Build<'_> {
 
     /// The same with and without a hint.
     fn hint_room(&self) -> usize {
-        estimate_tokens(&self.hint_cue()).max(HINT_ROOM)
+        let taste = estimate_tokens(&self.taste_cue());
+        estimate_tokens(&self.hint_cue()).max(taste).max(HINT_ROOM)
+    }
+
+    /// Whether what the user enjoys counts for this voice at all: only for the narrator
+    /// beside a cast, told in our way, and with nobody else or under 18 in the story.
+    fn has_taste(&self) -> bool {
+        self.is_beside()
+            && !self.suggests
+            && !self.scene.minors
+            && self.scene.named_players().next().is_none()
+            && !self.is_told_their_way()
+            && !self.has_own_closing()
+    }
+
+    /// Nothing beside a hint, a push or an event, which come first, in a tender or dangerous
+    /// moment, or in a reply that passes over a dull stretch.
+    fn taste_cue(&self) -> String {
+        let scene = self.scene;
+        let cue = scene.taste.as_ref().and_then(|taste| taste.cue.as_ref());
+        let is_taken = scene.hint.is_some()
+            || scene.nudge.is_some()
+            || scene.own_nudge.is_some()
+            || scene.rewrite.is_some()
+            || scene.event_waits;
+        match cue {
+            Some(cue) if self.has_taste() && !is_taken && !is_close(scene) && !it_passes(scene) => {
+                // It stands far behind the limits.
+                let first = if scene.limits.is_empty() {
+                    ""
+                } else {
+                    " The limits above go first."
+                };
+                format!("[{}{first}]", self.shared_opening(cue.expose()))
+            }
+            _ => String::new(),
+        }
     }
 
     fn think_cue(&self) -> String {
@@ -2188,7 +2232,13 @@ impl Build<'_> {
     }
 
     fn usual_length(&self) -> String {
+        let is_brief = self
+            .scene
+            .taste
+            .as_ref()
+            .is_some_and(|taste| taste.is_brief);
         let length = match (self.length(), self.speaker) {
+            (ReplyLength::FitsTheMoment, None) if is_brief && self.has_taste() => SHORT.to_owned(),
             (ReplyLength::Short, _) => SHORT.to_owned(),
             (ReplyLength::Medium, _) => MEDIUM.to_owned(),
             (ReplyLength::Long, _) => LONG.to_owned(),

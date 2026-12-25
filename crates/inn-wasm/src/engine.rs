@@ -1,7 +1,7 @@
 //! The roleplay engine. Values cross as JSON text, and `web/src/engine` gives
 //! them types. A failure throws the error as JSON text.
 
-use inn_engine::story::{self as hints, Audience};
+use inn_engine::story::{self as hints, Audience, TasteLine};
 use inn_engine::{
     Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Reached, Roleplay,
     Room, Speaker, Story, Stretch, Turns,
@@ -284,6 +284,34 @@ pub fn hint_due(story: &str, voice: &str) -> Answer {
 pub fn hint_again(story: &str, notes: &str) -> Answer {
     let notes: Vec<HintNote> = read(notes)?;
     write(&hints::hint_again(&read::<Story>(story)?, &notes))
+}
+
+#[wasm_bindgen(js_name = tasteOffers)]
+pub fn taste_offers() -> Answer {
+    write(&inn_engine::story::taste_offers())
+}
+
+/// Null if the reply of `voice` makes room for nothing.
+#[wasm_bindgen(js_name = tasteDue)]
+pub fn taste_due(story: &str, lines: &str, voice: &str) -> Answer {
+    let lines: Vec<TasteLine> = read(lines)?;
+    let story: Story = read(story)?;
+    write(&inn_engine::story::taste_due(&story, &lines, read(voice)?))
+}
+
+/// Null if there is nothing to look at now. `again` are ids of replies.
+#[wasm_bindgen(js_name = askAboutTaste)]
+pub fn ask_about_taste(story: &str, again: &str) -> Answer {
+    let again: Vec<uuid::Uuid> = read(again)?;
+    let story: Story = read(story)?;
+    write(&inn_engine::story::ask_about_taste(&story, &again))
+}
+
+/// A code of [`taste_offers`], or null.
+#[wasm_bindgen(js_name = readAboutTaste)]
+pub fn read_about_taste(story: &str, answer: &str) -> Answer {
+    let story: Story = read(story)?;
+    write(&inn_engine::story::read_about_taste(&story, answer))
 }
 
 /// Pairs of the id of a wish and how it stands.

@@ -140,6 +140,11 @@ map: MapSettings, stamps: Stamps,
  */
 level: LibraryLevel | null, 
 /**
+ * Whether the narrator makes room for what the user enjoys, which is in a record
+ * of its own. None counts as yes. It is never shared.
+ */
+taste: boolean | null, 
+/**
  * Whether a voice answers in a line or two while people talk. None means what
  * the app does by itself.
  */

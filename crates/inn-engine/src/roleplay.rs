@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::mood::Mood;
 use crate::prompt::Sent;
 use crate::stamp::is_valid;
-use crate::story::{Audience, DueHint};
+use crate::story::{Audience, DueHint, DueTaste};
 use crate::turns::name_words;
 use crate::{Card, DepthNote, Left, LorePiece, Lorebook, Macros, private_debug};
 
@@ -185,6 +185,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub hint: Option<DueHint>,
+    /// For this turn: from [`crate::story::taste_due`]. Only the narrator beside a cast
+    /// is given it, and only for a reply.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub taste: Option<DueTaste>,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]

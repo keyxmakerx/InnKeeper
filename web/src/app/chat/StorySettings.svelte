@@ -9,6 +9,7 @@
   import TurnOrder from "../../ui/TurnOrder.svelte";
   import { alwaysThinks, lookUpThinking } from "../ai";
   import type { Choice } from "../ai/mine.svelte";
+  import { address } from "../shell/address";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
   import Level from "./Level.svelte";
@@ -115,6 +116,14 @@
     bind:checked={() => saved.think_first,
     (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
   />
+  {#if !shared && !minors}
+    <Switch
+      label="Use my taste"
+      hint="Now and then the narrator makes room for something you enjoy. No extra AI request for that. About every twentieth message of yours, one request looks for what you like."
+      bind:checked={() => saved.taste !== false, (taste) => void story.trySave([], (now) => ({ ...now, taste }))}
+    />
+    <p><a href={address.taste}>Your taste</a></p>
+  {/if}
   <Switch
     label="Traits"
     hint="The traits that you picked for the characters. Off, an AI gets only the text beside them."

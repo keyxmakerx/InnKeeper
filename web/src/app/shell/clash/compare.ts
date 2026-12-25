@@ -48,6 +48,10 @@ export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> 
   // Off is never sent at all.
   enabled: (now) => now === false,
   secret: (now) => now === true,
+  // Of what the user enjoys: whether a story uses it, and whether a line stays with an
+  // AI on the user's own computer.
+  taste: (now) => now === false,
+  home: (now) => now === true,
   // Of the map: it shows where people are that the persona cannot see.
   everyone: (now) => now === false,
   // Of a memory: who is never told it, and who was told it all the same.
@@ -146,7 +150,7 @@ function both(
   // What an import left over. Nobody sees it, and nothing of it gets lost.
   if (last === "kept" && isFields(here) && isFields(there)) return { ...there, ...here };
   // Together they could let a service read again that one side took off.
-  const unsure = last === "readers" && was === undefined;
+  const unsure = (last === "readers" || last === "services") && was === undefined;
   if (!unsure && Array.isArray(here) && Array.isArray(there)) {
     const list = lists(found, path, Array.isArray(was) ? was : undefined, here, there);
     if (list) return list;

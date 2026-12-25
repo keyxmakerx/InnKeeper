@@ -271,6 +271,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         nudges: _,
         wishes: _,
         level: _,
+        taste: _,
         short_lines: _,
         skip_dull: _,
         traits: _,
@@ -688,6 +689,7 @@ fn copy_play(
         elsewhere: Vec::new(),
         may_split: true,
         level: None,
+        taste: None,
         short_lines: None,
         skip_dull: None,
         traits: None,
@@ -934,6 +936,7 @@ mod tests {
             elsewhere: Vec::new(),
             may_split: true,
             level: None,
+            taste: Some(false),
             short_lines: None,
             skip_dull: None,
             traits: None,
@@ -1026,7 +1029,7 @@ mod tests {
         share.check().unwrap();
         let json = serde_json::to_string(&share).unwrap();
         for left in [
-            "SECRET", "Sam", "Short.", "Slow.", "sees it", "1234567", "\u{200b}", "think",
+            "SECRET", "Sam", "Short.", "Slow.", "sees it", "1234567", "\u{200b}", "taste", "think",
         ] {
             assert!(!json.contains(left), "{left} in {json}");
         }

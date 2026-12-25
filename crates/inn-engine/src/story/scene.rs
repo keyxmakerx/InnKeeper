@@ -247,6 +247,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         nudge: None,
         own_nudge: None,
         hint: None,
+        taste: None,
         left: None,
         draft: None,
     };

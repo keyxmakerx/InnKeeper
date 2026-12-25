@@ -1038,6 +1038,7 @@
    },
    "stamps": "background",
    "level": "edge",
+   "taste": false,
    "short_lines": true,
    "skip_dull": false,
    "traits": true,
