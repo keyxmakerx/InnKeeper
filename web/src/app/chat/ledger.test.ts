@@ -432,3 +432,85 @@ test("the list says where somebody is, and beside it where they are heading", as
   expect(told).toEqual([place, "Heading to The mill"]);
   await unmount(screen);
 });
+
+test("messages are given up after three answers that make no sense, and later ones are read", async () => {
+  const inn = await playInn(Array.from({ length: 12 }, (_, at) => `Reply ${at}.\n[Next: Sam]`));
+  const { ledger } = inn.playing;
+  inn.changes.push("Hm.", "", "I can't say.");
+  await say(inn, "First.");
+  // Once with the user's message, and once with the reply.
+  expect([inn.read.length, ledger.hasGivenUp]).toEqual([2, false]);
+  await say(inn, "Second.");
+  expect([inn.read.length, ledger.hasGivenUp]).toEqual([3, true]);
+  // Nothing new, so nothing is asked.
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(3);
+
+  // One try for what comes then, as long as nothing makes sense.
+  inn.changes.push("Hm.");
+  await say(inn, "Third.");
+  await say(inn, "Fourth.");
+  expect(inn.read).toHaveLength(4);
+  expect(inn.read[3]).toContain("Third.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(4);
+
+  inn.changes.push([{ ...apron, message: 2 }]);
+  await say(inn, "Fifth.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(5);
+  expect(garments(inn, inn.who.Marta.character)).toMatchObject([{ name: "apron", state: "torn" }]);
+  expect(ledger.isBehind).toBe(false);
+
+  // The user can have the others read again.
+  await ledger.readAgain();
+  expect(inn.read[5]).toContain("First.");
+  expect(ledger.hasGivenUp).toBe(false);
+});
+
+test("whoever edits a message has it read again, also beside those that were given up", async () => {
+  const inn = await playInn(Array.from({ length: 12 }, (_, at) => `Reply ${at}.\n[Next: Sam]`));
+  const { story, playing } = inn;
+  const { ledger } = playing;
+  await say(inn, "First.");
+  await ledger.read(true);
+  const read = story.branch.at(-1)!;
+  inn.changes.push("Hm.", "Hm.", "Hm.", "Hm.");
+  await say(inn, "Second.");
+  for (let at = 0; at < 3; at += 1) await ledger.read(true);
+  expect(ledger.hasGivenUp).toBe(true);
+  inn.changes.length = 0;
+  const before = inn.read.length;
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before);
+
+  // It was read before them, and what was noted in it no longer counts.
+  await story.edit(read.id, "She sweeps the floor.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 1);
+  expect(inn.read.at(-1)).toContain("sweeps the floor");
+  // One of those that were given up.
+  await story.edit(story.branch.at(-1)!.id, "She sits down.");
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 2);
+  expect(inn.read.at(-1)).toContain("She sits down.");
+});
+
+test("only messages as they were asked about are given up, not what an edit made of them meanwhile", async () => {
+  const inn = await playInn(["Reply.\n[Next: Sam]"]);
+  const { story, playing } = inn;
+  const { ledger } = playing;
+  inn.changes.push("Hm.", "Hm.", async () => {
+    await story.edit(story.branch.at(-1)!.id, "She sits down.");
+    // The page looks at it, which brings it up to the story as it stands.
+    void ledger.isBehind;
+    return "Hm.";
+  });
+  await say(inn, "First.");
+  while (inn.changes.length) await ledger.read(true);
+  expect(ledger.hasGivenUp).toBe(true);
+  const before = inn.read.length;
+  await ledger.read(true);
+  expect(inn.read).toHaveLength(before + 1);
+  expect(inn.read.at(-1)).toContain("She sits down.");
+});

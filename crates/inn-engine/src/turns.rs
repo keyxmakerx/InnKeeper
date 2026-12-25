@@ -18,11 +18,13 @@ use crate::{Member, Roleplay, Speaker};
 mod ask;
 pub(crate) mod direct;
 mod ordinary;
+pub(crate) mod passing;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
 pub use direct::{Direction, DirectorQuestion, ask_the_director, read_the_director};
 pub use ordinary::{Form, as_a_form, read_the_form};
+pub(crate) use passing::it_passes;
 
 /// The limits that a user can set for "Let them talk".
 const SHORTEST_TALK: u32 = 5;
@@ -521,6 +523,7 @@ impl<'a> Choice<'a> {
             || (when_needed
                 && (self.scene.is_new_scene()
                     || self.the_user_only_does()
+                    || (self.stretch.replies == 0 && it_passes(self.scene))
                     || self.scene.somebody_came()
                     || self.scene.event_waits));
         let again = self.last_speaker == Some(Speaker::Narrator) && !self.ready.is_empty();
@@ -543,7 +546,7 @@ impl<'a> Choice<'a> {
         }
         let text = message.text.trim().to_lowercase();
         let text = text.as_str();
-        let speaks = text.contains(['"', '“', '”', '„', '«', '»', '「', '?', '？']);
+        let speaks = text.contains(SPEAKS);
         let before = || self.scene.story().rev().skip(1).map(|(_, line)| line);
         if before()
             .next()
@@ -551,15 +554,9 @@ impl<'a> Choice<'a> {
         {
             return false;
         }
-        let in_quotes =
-            before().any(|line| line.from == Speaker::User && line.text.contains(QUOTES));
+        let in_quotes = quotes_what_they_say(self.scene);
         let does = text.starts_with('*') || (in_quotes && find_word(text, "i").is_some());
-        const SOMEBODY: [&str; 9] = [
-            "you", "your", "he", "him", "his", "she", "her", "they", "them",
-        ];
-        let with_somebody = SOMEBODY.iter().any(|word| find_word(text, word).is_some())
-            || !named_in(text, &self.scene.cast).is_empty();
-        does && !speaks && !with_somebody
+        does && !speaks && !with_somebody(text, &self.scene.cast)
     }
 
     /// Whether what the last reply says about going on counts now. In a strict
@@ -1146,6 +1143,24 @@ impl Roleplay {
         });
         quiet
     }
+}
+
+/// What a message holds in which somebody speaks or asks.
+const SPEAKS: [char; 9] = ['"', '“', '”', '„', '«', '»', '「', '?', '？'];
+
+/// Whether the user sets what they say in quotation marks. Without them nobody can
+/// tell it from what they do.
+fn quotes_what_they_say(scene: &Roleplay) -> bool {
+    let mut before = scene.story().rev().skip(1).map(|(_, line)| line);
+    before.any(|line| line.from == Speaker::User && line.text.contains(QUOTES))
+}
+
+/// Whether what the user does, in small letters, has to do with somebody.
+fn with_somebody(text: &str, cast: &[Member]) -> bool {
+    const SOMEBODY: [&str; 9] = [
+        "you", "your", "he", "him", "his", "she", "her", "they", "them",
+    ];
+    SOMEBODY.iter().any(|word| find_word(text, word).is_some()) || !named_in(text, cast).is_empty()
 }
 
 const QUOTES: [char; 6] = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{ab}', '\u{bb}'];

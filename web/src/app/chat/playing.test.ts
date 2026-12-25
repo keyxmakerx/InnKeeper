@@ -376,7 +376,7 @@ test("closing the store lets go of every word, also in the middle of a reply", a
 });
 
 test("whoever comes in during a reply has not heard it", async () => {
-  const inn = await playInn([{ begins: "The key is under the stone." }]);
+  const inn = await playInn([{ begins: "The key is under the stone, behind the well." }]);
   const { story, playing } = inn;
   const pim = inn.who.Pim.character;
   const place = (where: "nearby" | "stage") =>
@@ -401,7 +401,7 @@ test("whoever comes in during a reply has not heard it", async () => {
 });
 
 test("another try is told nothing of the Ledger that came from the try before", async () => {
-  const inn = await playInn([{ begins: "She drops the kettle." }, "She nods.\n[Next: Sam]"]);
+  const inn = await playInn([{ begins: "She drops the kettle, and it rolls under the table." }, "She nods.\n[Next: Sam]"]);
   const { playing } = inn;
   playing.draft = "Hello.";
   void playing.send(undefined);

@@ -92,14 +92,30 @@
   format={(at) => paces[at]!.name}
   bind:value={pace.at}
 />
-<Switch
-  label="Think before each reply"
-  hint={thinksAnyway
-    ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
-    : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
-  bind:checked={() => saved.think_first,
-  (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
-/>
+<!-- What an AI is told about the way of talking. Each one off means none of its words. -->
+<fieldset>
+  <legend>How they talk</legend>
+  <Switch
+    label="Short lines in a talk"
+    hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
+    bind:checked={() => saved.short_lines ?? false,
+    (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
+  />
+  <Switch
+    label="Skip dull parts"
+    hint="When you set out on a journey, do chores or go to sleep, the story goes on at the end of it. Say something or stay a moment, and it stays too. Not in a tender or dangerous scene."
+    bind:checked={() => saved.skip_dull ?? true,
+    (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
+  />
+  <Switch
+    label="Think before each reply"
+    hint={thinksAnyway
+      ? `${thinksAnyway} thinks before every reply anyway, and InnKeeper can’t switch that off. Nobody sees its thoughts, but they cost tokens like the reply.`
+      : "Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens, with some AIs many more."}
+    bind:checked={() => saved.think_first,
+    (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
+  />
+</fieldset>
 <Switch
   label="Keep a Ledger"
   hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."
@@ -137,3 +153,10 @@
 <Events {playing} />
 <DirectorSettings {playing} {deciders} {writers} />
 <StoryReaders {story} {models} />
+
+<style>
+  legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+</style>

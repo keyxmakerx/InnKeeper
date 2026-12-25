@@ -98,6 +98,14 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub level: Option<LibraryLevel>,
+    /// A voice answers in a line or two while people talk.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub short_lines: bool,
+    /// The story passes over what the user does that nobody needs to play out.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub skip_dull: bool,
     /// Somebody in the story is said to be under 18. Nothing then invites a sexual
     /// scene, whatever the level.
     #[serde(default)]

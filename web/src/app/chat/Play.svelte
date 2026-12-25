@@ -71,6 +71,7 @@
   import StorySettings from "./StorySettings.svelte";
   import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
+  import { inWords } from "./waits";
   import { askedNarrator } from "./askedNarrator.svelte";
   import { besideCast } from "./begin";
   import { uncovered } from "./uncovered.svelte";
@@ -420,6 +421,12 @@
       busy: writing !== undefined,
     };
   });
+  /** What to say while the user waits for the answer to what they wrote. */
+  function waitOf(now: Playing["coming"]): string | undefined {
+    if (!now?.usual || now.text) return undefined;
+    const usually = inWords(now.usual);
+    return now.late ? "This takes longer than usual." : usually && `Usually about ${usually}.`;
+  }
   const byTurns = $derived(saved?.turns.order === "list" ? story.stage : undefined);
 
   const usual = $derived(readerKey(story.usualReader));
@@ -651,10 +658,11 @@
       who={shown(playing.upNext)}
       seconds={playing.here.soonIn}
       thinking={!playing.soon && !playing.coming?.text}
-      held={playing.draft.trim() !== ""}
+      held={!playing.coming?.first && playing.draft.trim() !== ""}
       ongo={playing.soon || playing.coming?.text ? () => playing.goAhead() : undefined}
-      paused={playing.paused || playing.covered}
-      yours={playing.mine}
+      paused={!playing.coming?.first && (playing.paused || playing.covered)}
+      yours={!playing.coming?.first && playing.mine}
+      wait={waitOf(playing.coming)}
       onundo={chosen ? () => playing.call(chosen) : undefined}
     />
   {:else if playing.writing?.slow}
@@ -1142,6 +1150,12 @@
             keep this. You have not allowed that.
           </p>
           <Button onclick={() => ledger.allow()}>Allow for this story</Button>
+        </Notice>
+      {/if}
+      {#if ledger.hasGivenUp}
+        <Notice look="warning" title="One part could not be read">
+          <p>{SCRIBE} got no answer that makes sense from its AI. Nothing in the story is lost, only not noted here.</p>
+          <Button small onclick={() => ledger.readAgain()}>Read it again</Button>
         </Notice>
       {/if}
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
