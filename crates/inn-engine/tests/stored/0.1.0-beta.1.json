@@ -1,0 +1,4037 @@
+{
+ "character": [
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Wren",
+   "summary": "A ferry pilot who knows every current.",
+   "picture": "00000000-0000-4000-8000-000000000006",
+   "accent": "gold",
+   "tags": [
+    "harbour"
+   ],
+   "creator": "A made-up name",
+   "age": 34,
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000007",
+     "title": "Looks",
+     "text": "Words about looks.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000008",
+     "title": "Fears",
+     "text": "Words about fears.",
+     "reader": "character",
+     "locked": true,
+     "place": "auto",
+     "shows": "hint"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000009",
+     "title": "Twist",
+     "text": "Words about twist.",
+     "reader": "narrator",
+     "locked": false,
+     "place": "end",
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000010",
+     "title": "Note",
+     "text": "Words about note.",
+     "reader": "nobody",
+     "locked": false,
+     "place": null,
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000011",
+     "title": "Place 0",
+     "text": "Words about place 0.",
+     "reader": "everyone",
+     "locked": false,
+     "place": "instructions",
+     "shows": "noticeable"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000012",
+     "title": "Place 1",
+     "text": "Words about place 1.",
+     "reader": "everyone",
+     "locked": false,
+     "place": "before_characters",
+     "shows": "strong"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000013",
+     "title": "Place 2",
+     "text": "Words about place 2.",
+     "reader": "everyone",
+     "locked": false,
+     "place": "after_characters",
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000014",
+     "title": "Place 3",
+     "text": "Words about place 3.",
+     "reader": "everyone",
+     "locked": false,
+     "place": "scenario",
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000015",
+     "title": "Place 4",
+     "text": "Words about place 4.",
+     "reader": "everyone",
+     "locked": false,
+     "place": {
+      "among_messages": {
+       "below": 4
+      }
+     },
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000016",
+     "title": "Place 5",
+     "text": "Words about place 5.",
+     "reader": "everyone",
+     "locked": false,
+     "place": "end",
+     "shows": null
+    }
+   ],
+   "importance": "important",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [
+      "lantern",
+      "lamp"
+     ],
+     "also": [
+      "night"
+     ],
+     "also_rule": "not_all",
+     "exact_case": true,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": 6
+    },
+    "when_it_fits": true,
+    "when_linked": true,
+    "chance": 80,
+    "order": -5
+   },
+   "place": {
+    "among_messages": {
+     "below": 2
+    }
+   },
+   "links": [
+    "00000000-0000-4000-8000-000000000002"
+   ],
+   "spoiler": true,
+   "voice": {
+    "called": "Captain Wren",
+    "openings": [
+     {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "title": "At the pier",
+      "text": "Mind the wet boards.",
+      "group": true,
+      "stamp": {
+       "time": "Day 3, evening",
+       "place": "The bakery"
+      }
+     }
+    ],
+    "examples": "Tide waits for nobody.",
+    "talkativeness": 60,
+    "wordiness": "talkative",
+    "playable": true,
+    "books": [
+     "00000000-0000-4000-8000-000000000018"
+    ],
+    "ledger": {
+     "lines": [
+      {
+       "line": "doing",
+       "now": "coiling a rope",
+       "secret": false
+      },
+      {
+       "line": "heading",
+       "now": "The lighthouse",
+       "secret": false
+      },
+      {
+       "line": "feeling",
+       "now": "calm",
+       "secret": true
+      },
+      {
+       "line": {
+        "piece": "coat"
+       },
+       "now": "worn",
+       "secret": false
+      },
+      {
+       "line": {
+        "other": "Health"
+       },
+       "now": {
+        "now": 40,
+        "most": 50
+       },
+       "secret": false
+      }
+     ],
+     "outfits": [
+      {
+       "id": "00000000-0000-4000-8000-000000000019",
+       "name": "Travel",
+       "pieces": [
+        {
+         "name": "boots",
+         "state": "worn"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "drafted_from_private": true,
+   "plan": null,
+   "limits": [],
+   "wishes": [],
+   "kept": {
+    "from_an_imported_file": {
+     "kept": [
+      1,
+      2.5,
+      "three"
+     ]
+    }
+   }
+  }
+ ],
+ "persona": [
+  {
+   "id": "00000000-0000-4000-8000-000000000022",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Robin",
+   "summary": "A ferry pilot who knows every current.",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "A made-up name",
+   "age": null,
+   "sections": [],
+   "importance": "important",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [
+      "lantern",
+      "lamp"
+     ],
+     "also": [
+      "night"
+     ],
+     "also_rule": "not_all",
+     "exact_case": true,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": 6
+    },
+    "when_it_fits": false,
+    "when_linked": true,
+    "chance": 80,
+    "order": -5
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": {
+    "called": "Captain Wren",
+    "openings": [
+     {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "title": "At the pier",
+      "text": "Mind the wet boards.",
+      "group": true,
+      "stamp": {
+       "time": "Day 3, evening",
+       "place": "The bakery"
+      }
+     }
+    ],
+    "examples": "Tide waits for nobody.",
+    "talkativeness": 60,
+    "wordiness": "talkative",
+    "playable": true,
+    "books": [
+     "00000000-0000-4000-8000-000000000018"
+    ],
+    "ledger": {
+     "lines": [
+      {
+       "line": "doing",
+       "now": "coiling a rope",
+       "secret": false
+      },
+      {
+       "line": "heading",
+       "now": "The lighthouse",
+       "secret": false
+      },
+      {
+       "line": "feeling",
+       "now": "calm",
+       "secret": true
+      },
+      {
+       "line": {
+        "piece": "coat"
+       },
+       "now": "worn",
+       "secret": false
+      },
+      {
+       "line": {
+        "other": "Health"
+       },
+       "now": {
+        "now": 40,
+        "most": 50
+       },
+       "secret": false
+      }
+     ],
+     "outfits": [
+      {
+       "id": "00000000-0000-4000-8000-000000000019",
+       "name": "Travel",
+       "pieces": [
+        {
+         "name": "boots",
+         "state": "worn"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "drafted_from_private": false,
+   "plan": null,
+   "limits": [
+    {
+     "id": "00000000-0000-4000-8000-000000000023",
+     "text": "No shipwrecks.",
+     "firmness": "never"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000024",
+     "text": "Little talk about work.",
+     "firmness": "rather_not"
+    }
+   ],
+   "wishes": [
+    {
+     "id": "00000000-0000-4000-8000-000000000025",
+     "text": "A picnic on the island.",
+     "on": false,
+     "covered": true,
+     "hints": [
+      {
+       "id": "00000000-0000-4000-8000-000000000026",
+       "text": "Somebody mentions the island."
+      }
+     ]
+    }
+   ],
+   "kept": {}
+  }
+ ],
+ "lore": [
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "kind": {
+    "built_in": "event"
+   },
+   "name": "The storm",
+   "summary": "A ferry pilot who knows every current.",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "A made-up name",
+   "age": null,
+   "sections": [],
+   "importance": "important",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [
+      "lantern",
+      "lamp"
+     ],
+     "also": [
+      "night"
+     ],
+     "also_rule": "not_all",
+     "exact_case": true,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": 6
+    },
+    "when_it_fits": false,
+    "when_linked": true,
+    "chance": 80,
+    "order": -5
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": null,
+   "drafted_from_private": false,
+   "plan": {
+    "starts": [
+     {
+      "after_messages": {
+       "messages": 12
+      }
+     },
+     {
+      "words": {
+       "any": [
+        "lantern",
+        "lamp"
+       ],
+       "also": [
+        "night"
+       ],
+       "also_rule": "not_all",
+       "exact_case": true,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": 6
+      }
+     },
+     {
+      "chance": {
+       "percent": 10
+      }
+     },
+     {
+      "after_event": {
+       "event": "00000000-0000-4000-8000-000000000002",
+       "outcome": "00000000-0000-4000-8000-000000000003"
+      }
+     },
+     {
+      "reached": {
+       "point": "They reach the harbour",
+       "watched": true
+      }
+     }
+    ],
+    "lasts": 20,
+    "outcomes": [
+     {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "point": "The boat is found",
+      "watched": true,
+      "fact": "The boat lay under the pier.",
+      "unnoticed": true
+     }
+    ],
+    "again": {
+     "after_pause": {
+      "messages": 30
+     }
+    }
+   },
+   "limits": [],
+   "wishes": [],
+   "kept": {}
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000020",
+   "kind": {
+    "own": "00000000-0000-4000-8000-000000000021"
+   },
+   "name": "The drowned bell",
+   "summary": "A ferry pilot who knows every current.",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "A made-up name",
+   "age": null,
+   "sections": [],
+   "importance": "minor",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [
+      "lantern",
+      "lamp"
+     ],
+     "also": [
+      "night"
+     ],
+     "also_rule": "not_all",
+     "exact_case": true,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": 6
+    },
+    "when_it_fits": false,
+    "when_linked": true,
+    "chance": 80,
+    "order": -5
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": null,
+   "drafted_from_private": false,
+   "plan": null,
+   "limits": [],
+   "wishes": [],
+   "kept": {}
+  }
+ ],
+ "lorebook": [
+  {
+   "id": "00000000-0000-4000-8000-000000000018",
+   "name": "Harbour lore",
+   "summary": "What sailors say.",
+   "picture": "00000000-0000-4000-8000-000000000079",
+   "tags": [
+    "sea"
+   ],
+   "creator": "A made-up name",
+   "look_back": 4,
+   "drafted_from_private": true,
+   "kept": {
+    "from_an_imported_file": true
+   }
+  }
+ ],
+ "scene": [
+  {
+   "id": "00000000-0000-4000-8000-000000000028",
+   "name": "Harbour",
+   "summary": "An evening at the ferry.",
+   "picture": "00000000-0000-4000-8000-000000000029",
+   "tags": [
+    "calm"
+   ],
+   "creator": "A made-up name",
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000030",
+     "title": "Situation",
+     "text": "Words about situation.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "cast": [
+    {
+     "piece": "00000000-0000-4000-8000-000000000005",
+     "importance": "critical",
+     "group": "00000000-0000-4000-8000-000000000031"
+    }
+   ],
+   "groups": [
+    {
+     "id": "00000000-0000-4000-8000-000000000031",
+     "name": "Crew"
+    }
+   ],
+   "books": [
+    "00000000-0000-4000-8000-000000000018"
+   ],
+   "narrator": {
+    "style": {
+     "beside_cast": {
+      "speaks": "first_each_round"
+     }
+    },
+    "instructions": "Short sentences."
+   },
+   "turns": {
+    "order": "list",
+    "most": 5,
+    "repeat": true
+   },
+   "openings": [
+    {
+     "id": "00000000-0000-4000-8000-000000000027",
+     "title": "Fog",
+     "text": "Fog lies on the water.",
+     "speaker": "00000000-0000-4000-8000-000000000005",
+     "stage": [
+      "00000000-0000-4000-8000-000000000005"
+     ],
+     "stamp": {
+      "time": "Day 3, evening",
+      "place": "The bakery"
+     }
+    }
+   ],
+   "page": {
+    "accent": "blue",
+    "blocks": [
+     {
+      "heading": {
+       "text": "The harbour",
+       "accent": "teal"
+      }
+     },
+     {
+      "text": {
+       "text": "A *quiet* place.",
+       "accent": null
+      }
+     },
+     "divider",
+     {
+      "picture": {
+       "picture": "00000000-0000-4000-8000-000000000032",
+       "description": "Boats at dusk"
+      }
+     }
+    ]
+   },
+   "drafted_from_private": true
+  }
+ ],
+ "kind": [
+  {
+   "id": "00000000-0000-4000-8000-000000000021",
+   "name": "Rumour",
+   "accent": "pink",
+   "icon": "scroll",
+   "people": true,
+   "starts_with": {
+    "sections": [
+     {
+      "title": "Who says so",
+      "reader": "narrator",
+      "shows": "strong"
+     }
+    ],
+    "importance": "minor",
+    "usage": {
+     "enabled": true,
+     "always": false,
+     "words": {
+      "any": [
+       "lantern",
+       "lamp"
+      ],
+      "also": [
+       "night"
+      ],
+      "also_rule": "not_all",
+      "exact_case": true,
+      "whole_words": true,
+      "patterns": false,
+      "look_back": 6
+     },
+     "when_it_fits": true,
+     "when_linked": true,
+     "chance": 80,
+     "order": -5
+    },
+    "place": "scenario",
+    "voice": true,
+    "plan": true
+   }
+  }
+ ],
+ "chat": [
+  {
+   "id": "00000000-0000-4000-8000-000000000033",
+   "name": "An evening crossing",
+   "summary": "For the story's page.",
+   "picture": "00000000-0000-4000-8000-000000000034",
+   "scene": "00000000-0000-4000-8000-000000000028",
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000035",
+     "title": "Weather",
+     "text": "Words about weather.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "openings": [
+    {
+     "id": "00000000-0000-4000-8000-000000000027",
+     "title": "Fog",
+     "text": "Fog lies on the water.",
+     "speaker": "00000000-0000-4000-8000-000000000005",
+     "stage": [
+      "00000000-0000-4000-8000-000000000005"
+     ],
+     "stamp": {
+      "time": "Day 3, evening",
+      "place": "The bakery"
+     }
+    }
+   ],
+   "cast": [
+    {
+     "piece": "00000000-0000-4000-8000-000000000005",
+     "place": "stage",
+     "muted": true,
+     "group": "00000000-0000-4000-8000-000000000031",
+     "voice": {
+      "model": {
+       "service": {
+        "own": "00000000-0000-4000-8000-000000000036"
+       },
+       "model": "made-up-model"
+      },
+      "length": "short",
+      "settings": {
+       "temperature": 0.85,
+       "top_p": 0.95,
+       "top_k": 40,
+       "min_p": 0.05,
+       "repetition_penalty": 1.1,
+       "frequency_penalty": -0.25,
+       "presence_penalty": 0.5,
+       "reasoning_effort": "low",
+       "max_tokens": 16000,
+       "context_tokens": 32000,
+       "stop": [
+        "THE END"
+       ]
+      }
+     }
+    },
+    {
+     "piece": "00000000-0000-4000-8000-000000000037",
+     "place": "nearby",
+     "muted": false,
+     "group": null,
+     "voice": {
+      "model": null,
+      "length": null,
+      "settings": {
+       "temperature": null,
+       "top_p": null,
+       "top_k": null,
+       "min_p": null,
+       "repetition_penalty": null,
+       "frequency_penalty": null,
+       "presence_penalty": null,
+       "reasoning_effort": null,
+       "max_tokens": null,
+       "context_tokens": null,
+       "stop": null
+      }
+     }
+    },
+    {
+     "piece": "00000000-0000-4000-8000-000000000038",
+     "place": "away",
+     "muted": false,
+     "group": null,
+     "voice": {
+      "model": null,
+      "length": null,
+      "settings": {
+       "temperature": null,
+       "top_p": null,
+       "top_k": null,
+       "min_p": null,
+       "repetition_penalty": null,
+       "frequency_penalty": null,
+       "presence_penalty": null,
+       "reasoning_effort": null,
+       "max_tokens": null,
+       "context_tokens": null,
+       "stop": null
+      }
+     }
+    }
+   ],
+   "groups": [
+    {
+     "id": "00000000-0000-4000-8000-000000000031",
+     "name": "Crew",
+     "voice": {
+      "model": null,
+      "length": "long",
+      "settings": {
+       "temperature": null,
+       "top_p": null,
+       "top_k": null,
+       "min_p": null,
+       "repetition_penalty": null,
+       "frequency_penalty": null,
+       "presence_penalty": null,
+       "reasoning_effort": null,
+       "max_tokens": null,
+       "context_tokens": null,
+       "stop": null
+      }
+     }
+    }
+   ],
+   "lore_fits": false,
+   "books": [
+    "00000000-0000-4000-8000-000000000018"
+   ],
+   "adjusted": [
+    {
+     "piece": "00000000-0000-4000-8000-000000000002",
+     "importance": "supporting",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "lantern",
+        "lamp"
+       ],
+       "also": [
+        "night"
+       ],
+       "also_rule": "not_all",
+       "exact_case": true,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": 6
+      },
+      "when_it_fits": true,
+      "when_linked": true,
+      "chance": 80,
+      "order": -5
+     }
+    }
+   ],
+   "personas": [
+    {
+     "id": "00000000-0000-4000-8000-000000000022",
+     "kind": "persona"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000037",
+     "kind": "character"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000039",
+     "kind": "player"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000040",
+     "kind": "left"
+    }
+   ],
+   "playing": "00000000-0000-4000-8000-000000000022",
+   "elsewhere": [
+    {
+     "id": "00000000-0000-4000-8000-000000000041",
+     "people": [
+      "00000000-0000-4000-8000-000000000039",
+      "00000000-0000-4000-8000-000000000038"
+     ]
+    }
+   ],
+   "may_split": false,
+   "narrator": {
+    "style": {
+     "beside_cast": {
+      "speaks": "first_each_round"
+     }
+    },
+    "instructions": "Short sentences."
+   },
+   "narrator_voice": {
+    "model": {
+     "service": {
+      "global": "00000000-0000-4000-8000-000000000001"
+     },
+     "model": "another-model"
+    },
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "outside_voice": {
+    "model": null,
+    "length": "medium",
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "voice": {
+    "model": {
+     "service": {
+      "own": "00000000-0000-4000-8000-000000000036"
+     },
+     "model": "made-up-model"
+    },
+    "length": "fits_the_moment",
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "background_model": {
+    "service": {
+     "global": "00000000-0000-4000-8000-000000000001"
+    },
+    "model": "another-model"
+   },
+   "readers": [
+    {
+     "own": "00000000-0000-4000-8000-000000000036"
+    },
+    {
+     "global": "00000000-0000-4000-8000-000000000001"
+    }
+   ],
+   "turns": {
+    "order": "list",
+    "most": 5,
+    "repeat": true
+   },
+   "talk": {
+    "limit": 40,
+    "pause": 5
+   },
+   "director": {
+    "model": {
+     "service": {
+      "own": "00000000-0000-4000-8000-000000000036"
+     },
+     "model": "made-up-model"
+    },
+    "nudges": false,
+    "marks": false
+   },
+   "nudges": [
+    "More about the sea."
+   ],
+   "wishes": {
+    "on": false,
+    "dropped": [
+     "00000000-0000-4000-8000-000000000025"
+    ]
+   },
+   "ledger": {
+    "runs": "on_request",
+    "kept": [
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": {
+       "other": "Health"
+      },
+      "how": "locked"
+     },
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": "feeling",
+      "how": "removed"
+     }
+    ],
+    "starts": [
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": {
+       "other": "Health"
+      },
+      "now": {
+       "now": 40,
+       "most": 50
+      },
+      "secret": false,
+      "by_hand": true
+     }
+    ],
+    "seen": "00000000-0000-4000-8000-000000000042"
+   },
+   "memory": {
+    "on": false,
+    "every": 40,
+    "seen": "00000000-0000-4000-8000-000000000042",
+    "skips_imported": true,
+    "by_meaning": false
+   },
+   "tidying": "ask_first",
+   "map": {
+    "on": false,
+    "seed": 7,
+    "everyone": true,
+    "homes": [
+     {
+      "who": "00000000-0000-4000-8000-000000000005",
+      "place": "loose:the ferry"
+     }
+    ]
+   },
+   "stamps": "background",
+   "instructions": "Stay in the harbour.",
+   "closing": "One paragraph.",
+   "note": {
+    "text": "It is raining.",
+    "below": 3
+   },
+   "seed": 12345,
+   "newest": "00000000-0000-4000-8000-000000000042",
+   "drafted_from_private": true
+  }
+ ],
+ "message": [
+  {
+   "id": "00000000-0000-4000-8000-000000000042",
+   "after": "00000000-0000-4000-8000-000000000043",
+   "written": 1797000000000,
+   "from": {
+    "character": "00000000-0000-4000-8000-000000000005"
+   },
+   "name": "Wren",
+   "text": "The kettle clicks off.",
+   "revision": 2,
+   "hidden": false,
+   "present": {
+    "known": [
+     "00000000-0000-4000-8000-000000000005",
+     "00000000-0000-4000-8000-000000000022"
+    ]
+   },
+   "stamp": {
+    "stamp": {
+     "time": "Day 3, evening",
+     "place": "The bakery"
+    },
+    "by_hand": true
+   },
+   "out_of_character": null,
+   "events": [
+    {
+     "event": "00000000-0000-4000-8000-000000000002",
+     "change": "started"
+    },
+    {
+     "event": "00000000-0000-4000-8000-000000000044",
+     "change": "missed"
+    },
+    {
+     "event": "00000000-0000-4000-8000-000000000045",
+     "change": {
+      "ended": {
+       "outcome": "00000000-0000-4000-8000-000000000004"
+      }
+     }
+    }
+   ],
+   "hints": [
+    {
+     "hint": "00000000-0000-4000-8000-000000000026",
+     "what": "given"
+    }
+   ],
+   "ledger": {
+    "read": 2,
+    "changes": [
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": "doing",
+      "now": "steering",
+      "secret": false,
+      "by_hand": false
+     },
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": "clothing",
+      "now": null,
+      "secret": false,
+      "by_hand": true
+     },
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": {
+       "other": "Health"
+      },
+      "now": {
+       "by": -10
+      },
+      "secret": false,
+      "by_hand": false
+     }
+    ]
+   },
+   "mark": "promise",
+   "model": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000036"
+    },
+    "model": "made-up-model"
+   },
+   "ended": "too_long",
+   "opening": "00000000-0000-4000-8000-000000000027",
+   "begins_stretch": true,
+   "picture": {
+    "picture": "00000000-0000-4000-8000-000000000046",
+    "description": "A kettle"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000043",
+   "after": null,
+   "written": 1797000000000,
+   "from": "narrator",
+   "name": "Wren",
+   "text": "The kettle clicks off.",
+   "revision": 2,
+   "hidden": false,
+   "present": "unknown",
+   "stamp": null,
+   "out_of_character": null,
+   "events": [],
+   "hints": [],
+   "ledger": {
+    "read": null,
+    "changes": []
+   },
+   "mark": null,
+   "model": null,
+   "ended": "complete",
+   "opening": null,
+   "begins_stretch": false,
+   "picture": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000047",
+   "after": "00000000-0000-4000-8000-000000000043",
+   "written": 1797000000000,
+   "from": {
+    "persona": "00000000-0000-4000-8000-000000000022"
+   },
+   "name": "Wren",
+   "text": "The kettle clicks off.",
+   "revision": 2,
+   "hidden": true,
+   "present": {
+    "known": [
+     "00000000-0000-4000-8000-000000000005",
+     "00000000-0000-4000-8000-000000000022"
+    ]
+   },
+   "stamp": null,
+   "out_of_character": {
+    "reader": {
+     "only": {
+      "character": "00000000-0000-4000-8000-000000000005"
+     }
+    },
+    "standing": true
+   },
+   "events": [],
+   "hints": [],
+   "ledger": {
+    "read": null,
+    "changes": []
+   },
+   "mark": null,
+   "model": null,
+   "ended": "complete",
+   "opening": null,
+   "begins_stretch": false,
+   "picture": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000048",
+   "after": "00000000-0000-4000-8000-000000000043",
+   "written": 1797000000000,
+   "from": "outside",
+   "name": "Wren",
+   "text": "The kettle clicks off.",
+   "revision": 2,
+   "hidden": false,
+   "present": {
+    "known": [
+     "00000000-0000-4000-8000-000000000005",
+     "00000000-0000-4000-8000-000000000022"
+    ]
+   },
+   "stamp": null,
+   "out_of_character": {
+    "reader": "everyone",
+    "standing": false
+   },
+   "events": [],
+   "hints": [],
+   "ledger": {
+    "read": null,
+    "changes": []
+   },
+   "mark": null,
+   "model": null,
+   "ended": "complete",
+   "opening": null,
+   "begins_stretch": false,
+   "picture": null
+  }
+ ],
+ "own": [
+  {
+   "id": "00000000-0000-4000-8000-000000000049",
+   "piece": "00000000-0000-4000-8000-000000000005",
+   "what": "character",
+   "book": null,
+   "now": {
+    "piece": {
+     "id": "00000000-0000-4000-8000-000000000005",
+     "kind": {
+      "built_in": "person"
+     },
+     "name": "Wren",
+     "summary": "A ferry pilot who knows every current.",
+     "picture": "00000000-0000-4000-8000-000000000006",
+     "accent": "gold",
+     "tags": [
+      "harbour"
+     ],
+     "creator": "A made-up name",
+     "age": 34,
+     "sections": [
+      {
+       "id": "00000000-0000-4000-8000-000000000007",
+       "title": "Looks",
+       "text": "Words about looks.",
+       "reader": "everyone",
+       "locked": false,
+       "place": null,
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000008",
+       "title": "Fears",
+       "text": "Words about fears.",
+       "reader": "character",
+       "locked": true,
+       "place": "auto",
+       "shows": "hint"
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000009",
+       "title": "Twist",
+       "text": "Words about twist.",
+       "reader": "narrator",
+       "locked": false,
+       "place": "end",
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000010",
+       "title": "Note",
+       "text": "Words about note.",
+       "reader": "nobody",
+       "locked": false,
+       "place": null,
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000011",
+       "title": "Place 0",
+       "text": "Words about place 0.",
+       "reader": "everyone",
+       "locked": false,
+       "place": "instructions",
+       "shows": "noticeable"
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000012",
+       "title": "Place 1",
+       "text": "Words about place 1.",
+       "reader": "everyone",
+       "locked": false,
+       "place": "before_characters",
+       "shows": "strong"
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000013",
+       "title": "Place 2",
+       "text": "Words about place 2.",
+       "reader": "everyone",
+       "locked": false,
+       "place": "after_characters",
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000014",
+       "title": "Place 3",
+       "text": "Words about place 3.",
+       "reader": "everyone",
+       "locked": false,
+       "place": "scenario",
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000015",
+       "title": "Place 4",
+       "text": "Words about place 4.",
+       "reader": "everyone",
+       "locked": false,
+       "place": {
+        "among_messages": {
+         "below": 4
+        }
+       },
+       "shows": null
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000016",
+       "title": "Place 5",
+       "text": "Words about place 5.",
+       "reader": "everyone",
+       "locked": false,
+       "place": "end",
+       "shows": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "lantern",
+        "lamp"
+       ],
+       "also": [
+        "night"
+       ],
+       "also_rule": "not_all",
+       "exact_case": true,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": 6
+      },
+      "when_it_fits": true,
+      "when_linked": true,
+      "chance": 80,
+      "order": -5
+     },
+     "place": {
+      "among_messages": {
+       "below": 2
+      }
+     },
+     "links": [
+      "00000000-0000-4000-8000-000000000002"
+     ],
+     "spoiler": true,
+     "voice": {
+      "called": "Captain Wren",
+      "openings": [
+       {
+        "id": "00000000-0000-4000-8000-000000000017",
+        "title": "At the pier",
+        "text": "Mind the wet boards.",
+        "group": true,
+        "stamp": {
+         "time": "Day 3, evening",
+         "place": "The bakery"
+        }
+       }
+      ],
+      "examples": "Tide waits for nobody.",
+      "talkativeness": 60,
+      "wordiness": "talkative",
+      "playable": true,
+      "books": [
+       "00000000-0000-4000-8000-000000000018"
+      ],
+      "ledger": {
+       "lines": [
+        {
+         "line": "doing",
+         "now": "coiling a rope",
+         "secret": false
+        },
+        {
+         "line": "heading",
+         "now": "The lighthouse",
+         "secret": false
+        },
+        {
+         "line": "feeling",
+         "now": "calm",
+         "secret": true
+        },
+        {
+         "line": {
+          "piece": "coat"
+         },
+         "now": "worn",
+         "secret": false
+        },
+        {
+         "line": {
+          "other": "Health"
+         },
+         "now": {
+          "now": 40,
+          "most": 50
+         },
+         "secret": false
+        }
+       ],
+       "outfits": [
+        {
+         "id": "00000000-0000-4000-8000-000000000019",
+         "name": "Travel",
+         "pieces": [
+          {
+           "name": "boots",
+           "state": "worn"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "drafted_from_private": true,
+     "plan": null,
+     "limits": [],
+     "wishes": [],
+     "kept": {
+      "from_an_imported_file": {
+       "kept": [
+        1,
+        2.5,
+        "three"
+       ]
+      }
+     }
+    }
+   },
+   "own_picture": true,
+   "from": "00000000-0000-4000-8000-000000000042",
+   "turn": 2,
+   "change": "00000000-0000-4000-8000-000000000050",
+   "written": 1797000000000,
+   "by": "person",
+   "state": "holds",
+   "did": null,
+   "because": [],
+   "original": "a fingerprint",
+   "gone": [
+    {
+     "id": "00000000-0000-4000-8000-000000000008",
+     "reader": "narrator"
+    }
+   ]
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000051",
+   "piece": "00000000-0000-4000-8000-000000000020",
+   "what": "lore",
+   "book": "00000000-0000-4000-8000-000000000018",
+   "now": {
+    "same_as": "00000000-0000-4000-8000-000000000002"
+   },
+   "own_picture": false,
+   "from": null,
+   "turn": 2,
+   "change": "00000000-0000-4000-8000-000000000050",
+   "written": 1797000000000,
+   "by": "ai",
+   "state": "waits",
+   "did": "joined",
+   "because": [
+    {
+     "message": "00000000-0000-4000-8000-000000000042",
+     "revision": 2
+    }
+   ],
+   "original": "a fingerprint",
+   "gone": []
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000053",
+   "piece": "00000000-0000-4000-8000-000000000052",
+   "what": "memory",
+   "book": null,
+   "now": {
+    "short": {
+     "section": "00000000-0000-4000-8000-000000000007",
+     "text": "Short.",
+     "of": "a fingerprint",
+     "off": true
+    }
+   },
+   "own_picture": false,
+   "from": "00000000-0000-4000-8000-000000000042",
+   "turn": 2,
+   "change": "00000000-0000-4000-8000-000000000050",
+   "written": 1797000000000,
+   "by": "ai",
+   "state": "undone",
+   "did": "shortened",
+   "because": [
+    {
+     "message": "00000000-0000-4000-8000-000000000042",
+     "revision": 2
+    }
+   ],
+   "original": null,
+   "gone": []
+  }
+ ],
+ "map": [
+  {
+   "id": "00000000-0000-4000-8000-000000000057",
+   "name": "The harbour",
+   "inside": "piece:00000000-0000-4000-8000-000000000058",
+   "distance": "far",
+   "look": "painted",
+   "theme": {
+    "from": "harbour",
+    "name": "My harbour",
+    "colours": [
+     {
+      "part": "water",
+      "word": "teal"
+     }
+    ],
+    "forms": [
+     {
+      "part": "tall_plant",
+      "word": "pine"
+     }
+    ]
+   },
+   "floors": [
+    {
+     "id": "00000000-0000-4000-8000-000000000054",
+     "name": "Below deck",
+     "picture": "00000000-0000-4000-8000-000000000059"
+    }
+   ],
+   "stairs": [
+    {
+     "id": "00000000-0000-4000-8000-000000000060",
+     "kind": "ladder",
+     "at": [
+      1200,
+      800
+     ],
+     "floors": [
+      "00000000-0000-0000-0000-000000000000",
+      "00000000-0000-4000-8000-000000000054"
+     ],
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "spots": [
+    {
+     "place": "piece:00000000-0000-4000-8000-000000000061",
+     "at": [
+      1200,
+      800
+     ],
+     "floor": "00000000-0000-4000-8000-000000000054"
+    },
+    {
+     "place": "loose:the old boathouse",
+     "at": [
+      10,
+      20
+     ],
+     "floor": "00000000-0000-0000-0000-000000000000"
+    }
+   ],
+   "within": [
+    {
+     "place": "loose:the old boathouse",
+     "inside": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "left_off": [
+    "loose:the moon"
+   ],
+   "ways": [
+    {
+     "from": "piece:00000000-0000-4000-8000-000000000061",
+     "to": "loose:the old boathouse",
+     "bends": [
+      [
+       600,
+       400
+      ]
+     ],
+     "gone": true
+    }
+   ],
+   "shapes": [
+    {
+     "id": "00000000-0000-4000-8000-000000000062",
+     "ground": "water",
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       900,
+       0
+      ],
+      [
+       900,
+       700
+      ]
+     ],
+     "mask": null,
+     "line": true,
+     "width": 40,
+     "height": -2,
+     "name": "The bay",
+     "form": "soft",
+     "colour": "blue",
+     "theme": "harbour",
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000063",
+     "ground": null,
+     "points": [],
+     "mask": {
+      "grid": 16,
+      "left": 2,
+      "top": 3,
+      "wide": 3,
+      "high": 2,
+      "cells": "/"
+     },
+     "line": false,
+     "width": 40,
+     "height": -2,
+     "name": "The bay",
+     "form": "soft",
+     "colour": "blue",
+     "theme": "harbour",
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "things": [
+    {
+     "id": "00000000-0000-4000-8000-000000000064",
+     "thing": "tall_plant",
+     "form": "pine",
+     "colour": "green",
+     "at": [
+      1200,
+      800
+     ],
+     "size": 120,
+     "tall": 150,
+     "turn": 90,
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000065",
+     "thing": {
+      "own": "00000000-0000-4000-8000-000000000055"
+     },
+     "form": "pine",
+     "colour": "green",
+     "at": [
+      1200,
+      800
+     ],
+     "size": 120,
+     "tall": 150,
+     "turn": 90,
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "sown": [
+    {
+     "id": "00000000-0000-4000-8000-000000000066",
+     "mix": [
+      {
+       "thing": "low_plant",
+       "form": "fern",
+       "colour": "green",
+       "many": true
+      },
+      {
+       "thing": {
+        "own": "00000000-0000-4000-8000-000000000055"
+       },
+       "form": "",
+       "colour": "",
+       "many": false
+      }
+     ],
+     "laid": [
+      [
+       100,
+       200,
+       0,
+       110,
+       90
+      ]
+     ],
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "markers": [
+    {
+     "id": "00000000-0000-4000-8000-000000000067",
+     "sign": "star",
+     "own": "00000000-0000-4000-8000-000000000055",
+     "colour": "red",
+     "note": "Look here again.",
+     "at": [
+      1200,
+      800
+     ],
+     "floor": "00000000-0000-4000-8000-000000000054",
+     "belongs": "piece:00000000-0000-4000-8000-000000000061"
+    }
+   ],
+   "own": [
+    {
+     "id": "00000000-0000-4000-8000-000000000055",
+     "name": "Thing 0",
+     "made": {
+      "form": {
+       "form": "tower",
+       "colours": [
+        {
+         "part": "water",
+         "word": "teal"
+        }
+       ],
+       "size": 150,
+       "tall": 200
+      }
+     }
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000068",
+     "name": "Thing 1",
+     "made": {
+      "solids": [
+       {
+        "solid": "block",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "size": [
+         100,
+         100,
+         60
+        ],
+        "turn": [
+         0,
+         45,
+         0
+        ],
+        "colour": "red",
+        "main": true
+       }
+      ]
+     }
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000069",
+     "name": "Thing 2",
+     "made": {
+      "outline": {
+       "points": [
+        [
+         0,
+         0
+        ],
+        [
+         90,
+         0
+        ],
+        [
+         90,
+         90
+        ]
+       ],
+       "colour": "grey",
+       "upright": true,
+       "thick": 10
+      }
+     }
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000070",
+     "name": "Thing 3",
+     "made": {
+      "picture": "00000000-0000-4000-8000-000000000056"
+     }
+    }
+   ],
+   "brushes": [
+    {
+     "id": "00000000-0000-4000-8000-000000000071",
+     "name": "Ferns",
+     "mix": [
+      {
+       "thing": "low_plant",
+       "form": "fern",
+       "colour": "green",
+       "many": true
+      },
+      {
+       "thing": {
+        "own": "00000000-0000-4000-8000-000000000055"
+       },
+       "form": "",
+       "colour": "",
+       "many": false
+      }
+     ]
+    }
+   ],
+   "called": [
+    {
+     "place": "loose:the old boathouse",
+     "name": "Boathouse"
+    }
+   ],
+   "thought_of": [
+    "piece:00000000-0000-4000-8000-000000000061"
+   ],
+   "suggested": [
+    "loose:a small island"
+   ]
+  }
+ ],
+ "memory": [
+  {
+   "type": "run",
+   "id": "00000000-0000-4000-8000-000000000072",
+   "written": 1797000000000,
+   "messages": [
+    {
+     "id": "00000000-0000-4000-8000-000000000042",
+     "revision": 2,
+     "hidden": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000047",
+     "revision": 0,
+     "hidden": true
+    }
+   ],
+   "passed": [
+    1
+   ],
+   "changes": [
+    {
+     "memory": "00000000-0000-4000-8000-000000000052",
+     "kind": "event",
+     "wording": {
+      "title": "The promise",
+      "text": "Wren promised to wait.",
+      "about": [
+       "Wren"
+      ],
+      "pieces": [
+       "00000000-0000-4000-8000-000000000005"
+      ],
+      "keywords": [
+       "promise"
+      ],
+      "known_by": {
+       "only": [
+        "00000000-0000-4000-8000-000000000005"
+       ]
+      }
+     },
+     "sources": [
+      0
+     ],
+     "apart": true,
+     "undone": true,
+     "replaces": "00000000-0000-4000-8000-000000000073",
+     "claimed": [
+      "00000000-0000-4000-8000-000000000037"
+     ],
+     "forgotten": [
+      "00000000-0000-4000-8000-000000000038"
+     ],
+     "follows": [
+      "00000000-0000-4000-8000-000000000074"
+     ],
+     "stamps": [
+      {
+       "time": "Day 3, evening",
+       "place": "The bakery"
+      }
+     ]
+    }
+   ],
+   "held": [
+    {
+     "memory": "00000000-0000-4000-8000-000000000052",
+     "kind": "summary",
+     "wording": {
+      "title": "The promise",
+      "text": "Wren promised to wait.",
+      "about": [
+       "Wren"
+      ],
+      "pieces": [
+       "00000000-0000-4000-8000-000000000005"
+      ],
+      "keywords": [
+       "promise"
+      ],
+      "known_by": "everyone"
+     },
+     "sources": [
+      0
+     ],
+     "apart": true,
+     "undone": true,
+     "replaces": "00000000-0000-4000-8000-000000000073",
+     "claimed": [
+      "00000000-0000-4000-8000-000000000037"
+     ],
+     "forgotten": [
+      "00000000-0000-4000-8000-000000000038"
+     ],
+     "follows": [
+      "00000000-0000-4000-8000-000000000074"
+     ],
+     "stamps": [
+      {
+       "time": "Day 3, evening",
+       "place": "The bakery"
+      }
+     ]
+    }
+   ],
+   "links": [
+    {
+     "memory": "00000000-0000-4000-8000-000000000052",
+     "other": "00000000-0000-4000-8000-000000000074",
+     "is": "the_same",
+     "by": "ai",
+     "state": "waits",
+     "written": 1797000000000
+    }
+   ],
+   "level": 1,
+   "parts": [
+    "00000000-0000-4000-8000-000000000075"
+   ],
+   "side": true,
+   "built_on": [
+    "00000000-0000-4000-8000-000000000073"
+   ],
+   "outcome": true,
+   "skipped": true,
+   "retired": true
+  },
+  {
+   "type": "note",
+   "memory": "00000000-0000-4000-8000-000000000052",
+   "pinned": true,
+   "locked": true,
+   "written": [
+    "person",
+    {
+     "title": "The promise",
+     "text": "Wren promised to wait.",
+     "about": [
+      "Wren"
+     ],
+     "pieces": [
+      "00000000-0000-4000-8000-000000000005"
+     ],
+     "keywords": [
+      "promise"
+     ],
+     "known_by": "everyone"
+    }
+   ],
+   "edits": [
+    {
+     "run": "00000000-0000-4000-8000-000000000072",
+     "wording": {
+      "title": "The promise",
+      "text": "Wren promised to wait.",
+      "about": [
+       "Wren"
+      ],
+      "pieces": [
+       "00000000-0000-4000-8000-000000000005"
+      ],
+      "keywords": [
+       "promise"
+      ],
+      "known_by": {
+       "only": []
+      }
+     }
+    }
+   ],
+   "forgotten": [
+    "00000000-0000-4000-8000-000000000038"
+   ],
+   "told": [
+    {
+     "run": "00000000-0000-4000-8000-000000000072",
+     "who": "00000000-0000-4000-8000-000000000037"
+    }
+   ],
+   "links": [
+    {
+     "memory": "00000000-0000-4000-8000-000000000052",
+     "other": "00000000-0000-4000-8000-000000000074",
+     "is": "no_longer_true",
+     "by": "user",
+     "state": "holds",
+     "written": 1797000000000
+    }
+   ]
+  }
+ ],
+ "preset": [
+  {
+   "id": "00000000-0000-4000-8000-000000000080",
+   "name": "Calm",
+   "settings": {
+    "temperature": 0.85,
+    "top_p": 0.95,
+    "top_k": 40,
+    "min_p": 0.05,
+    "repetition_penalty": 1.1,
+    "frequency_penalty": -0.25,
+    "presence_penalty": 0.5,
+    "reasoning_effort": "low",
+    "max_tokens": 16000,
+    "context_tokens": 32000,
+    "stop": [
+     "THE END"
+    ]
+   }
+  }
+ ],
+ "model_settings": [
+  {
+   "model": {
+    "service": {
+     "own": "00000000-0000-4000-8000-000000000036"
+    },
+    "model": "made-up-model"
+   },
+   "settings": {
+    "temperature": 0.85,
+    "top_p": 0.95,
+    "top_k": 40,
+    "min_p": 0.05,
+    "repetition_penalty": 1.1,
+    "frequency_penalty": -0.25,
+    "presence_penalty": 0.5,
+    "reasoning_effort": "low",
+    "max_tokens": 16000,
+    "context_tokens": 32000,
+    "stop": [
+     "THE END"
+    ]
+   }
+  }
+ ],
+ "share": [
+  {
+   "sent": {
+    "id": "00000000-0000-4000-8000-000000000081",
+    "name": "Harbour",
+    "last_day": 20800
+   }
+  },
+  {
+   "received": {
+    "secret": "made up",
+    "token": "made up",
+    "copy": "00000000-0000-4000-8000-000000000082",
+    "last_day": 20800,
+    "opened": 1797000000000,
+    "taken": true,
+    "reported": true
+   }
+  }
+ ],
+ "shared_copy": [
+  {
+   "explicit": false,
+   "adults_in_messages": false,
+   "story": {
+    "body": {
+     "scene": {
+      "name": "Harbour",
+      "summary": "An evening.",
+      "picture": 0,
+      "tags": [
+       "calm"
+      ],
+      "sections": [
+       {
+        "title": "Looks",
+        "text": "Tall.",
+        "reader": "everyone",
+        "place": "scenario",
+        "shows": "hint"
+       }
+      ],
+      "cast": [
+       {
+        "piece": {
+         "number": 1,
+         "kind": {
+          "built_in": "person"
+         },
+         "name": "Wren",
+         "summary": "A ferry pilot.",
+         "picture": 0,
+         "accent": "gold",
+         "tags": [
+          "harbour"
+         ],
+         "age": 34,
+         "sections": [
+          {
+           "title": "Looks",
+           "text": "Tall.",
+           "reader": "everyone",
+           "place": "scenario",
+           "shows": "hint"
+          },
+          {
+           "title": "Looks",
+           "text": "Tall.",
+           "reader": "character",
+           "place": "scenario",
+           "shows": "hint"
+          },
+          {
+           "title": "Looks",
+           "text": "Tall.",
+           "reader": "narrator",
+           "place": "scenario",
+           "shows": "hint"
+          }
+         ],
+         "importance": "important",
+         "usage": {
+          "enabled": true,
+          "always": false,
+          "words": {
+           "any": [
+            "lantern",
+            "lamp"
+           ],
+           "also": [
+            "night"
+           ],
+           "also_rule": "not_all",
+           "exact_case": true,
+           "whole_words": true,
+           "patterns": false,
+           "look_back": 6
+          },
+          "when_it_fits": false,
+          "when_linked": true,
+          "chance": 80,
+          "order": -5
+         },
+         "place": "auto",
+         "links": [
+          2
+         ],
+         "spoiler": true,
+         "voice": {
+          "called": "Captain",
+          "openings": [
+           {
+            "title": "Pier",
+            "text": "Mind the boards.",
+            "group": true,
+            "stamp": {
+             "time": "Day 3, evening",
+             "place": "The bakery"
+            }
+           }
+          ],
+          "examples": "Tide waits.",
+          "talkativeness": 60,
+          "wordiness": "few_words",
+          "playable": true
+         },
+         "plan": null
+        },
+        "importance": "critical",
+        "group": 0
+       }
+      ],
+      "groups": [
+       {
+        "number": 0,
+        "name": "Crew"
+       }
+      ],
+      "narrator": {
+       "style": {
+        "beside_cast": {
+         "speaks": "first_each_round"
+        }
+       },
+       "instructions": "Short sentences."
+      },
+      "turns": {
+       "order": "list",
+       "most": 5,
+       "repeat": true
+      },
+      "openings": [
+       {
+        "title": "Fog",
+        "text": "Fog lies on the water.",
+        "speaker": 1,
+        "stage": [
+         1
+        ],
+        "stamp": {
+         "time": "Day 3, evening",
+         "place": "The bakery"
+        }
+       }
+      ],
+      "page": {
+       "accent": "blue",
+       "blocks": [
+        {
+         "heading": {
+          "text": "The harbour",
+          "accent": "teal"
+         }
+        },
+        {
+         "text": {
+          "text": "A *quiet* place.",
+          "accent": null
+         }
+        },
+        "divider",
+        {
+         "picture": {
+          "picture": 0,
+          "description": "Boats at dusk"
+         }
+        }
+       ]
+      }
+     }
+    },
+    "kinds": [
+     {
+      "number": 0,
+      "name": "Rumour",
+      "accent": "pink",
+      "icon": "scroll",
+      "people": true
+     }
+    ],
+    "books": [
+     {
+      "name": "Harbour lore",
+      "summary": "What sailors say.",
+      "picture": null,
+      "tags": [
+       "sea"
+      ],
+      "look_back": 4,
+      "owner": 1,
+      "pieces": [
+       {
+        "number": 2,
+        "kind": {
+         "own": 0
+        },
+        "name": "The storm",
+        "summary": "A ferry pilot.",
+        "picture": 0,
+        "accent": "gold",
+        "tags": [
+         "harbour"
+        ],
+        "age": 34,
+        "sections": [
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "everyone",
+          "place": "scenario",
+          "shows": "hint"
+         },
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "character",
+          "place": "scenario",
+          "shows": "hint"
+         },
+         {
+          "title": "Looks",
+          "text": "Tall.",
+          "reader": "narrator",
+          "place": "scenario",
+          "shows": "hint"
+         }
+        ],
+        "importance": "important",
+        "usage": {
+         "enabled": true,
+         "always": false,
+         "words": {
+          "any": [
+           "lantern",
+           "lamp"
+          ],
+          "also": [
+           "night"
+          ],
+          "also_rule": "not_all",
+          "exact_case": true,
+          "whole_words": true,
+          "patterns": false,
+          "look_back": 6
+         },
+         "when_it_fits": false,
+         "when_linked": true,
+         "chance": 80,
+         "order": -5
+        },
+        "place": "auto",
+        "links": [],
+        "spoiler": true,
+        "voice": null,
+        "plan": {
+         "starts": [
+          {
+           "after_messages": {
+            "messages": 12
+           }
+          },
+          {
+           "words": {
+            "any": [
+             "lantern",
+             "lamp"
+            ],
+            "also": [
+             "night"
+            ],
+            "also_rule": "not_all",
+            "exact_case": true,
+            "whole_words": true,
+            "patterns": false,
+            "look_back": 6
+           }
+          },
+          {
+           "chance": {
+            "percent": 10
+           }
+          },
+          {
+           "after_event": {
+            "event": 3,
+            "outcome": 1
+           }
+          },
+          {
+           "reached": {
+            "point": "They reach the harbour",
+            "watched": true
+           }
+          }
+         ],
+         "lasts": 20,
+         "outcomes": [
+          {
+           "id": 1,
+           "point": "The boat is found",
+           "watched": true,
+           "fact": "The boat lay under the pier.",
+           "unnoticed": true
+          }
+         ],
+         "again": {
+          "after_pause": {
+           "messages": 30
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "play": {
+    "people": [
+     {
+      "name": "Robin",
+      "age": 30,
+      "character": null
+     },
+     {
+      "name": "Wren",
+      "age": null,
+      "character": 1
+     }
+    ],
+    "places": [
+     {
+      "character": 1,
+      "place": "nearby"
+     }
+    ],
+    "lore_fits": true,
+    "messages": [
+     {
+      "from": {
+       "person": 0
+      },
+      "name": "Robin",
+      "text": "Is it far?",
+      "present": [
+       {
+        "person": 0
+       },
+       {
+        "character": 1
+       },
+       "gone",
+       "narrator"
+      ],
+      "stamp": {
+       "time": "Day 3, evening",
+       "place": "The bakery"
+      }
+     },
+     {
+      "from": "narrator",
+      "name": "",
+      "text": "The fog lifts.",
+      "present": null,
+      "stamp": null
+     }
+    ],
+    "note": {
+     "text": "It is raining.",
+     "below": 3
+    },
+    "instructions": "Stay in the harbour.",
+    "closing": "One paragraph."
+   },
+   "pictures": [
+    "bm90IGEgcGljdHVyZQ=="
+   ]
+  }
+ ],
+ "published": [
+  {
+   "body": {
+    "character": {
+     "number": 1,
+     "kind": {
+      "built_in": "person"
+     },
+     "name": "Wren",
+     "summary": "A ferry pilot.",
+     "picture": 0,
+     "accent": "gold",
+     "tags": [
+      "harbour"
+     ],
+     "age": 34,
+     "sections": [
+      {
+       "title": "Looks",
+       "text": "Tall.",
+       "reader": "everyone",
+       "place": "scenario",
+       "shows": "hint"
+      },
+      {
+       "title": "Looks",
+       "text": "Tall.",
+       "reader": "character",
+       "place": "scenario",
+       "shows": "hint"
+      },
+      {
+       "title": "Looks",
+       "text": "Tall.",
+       "reader": "narrator",
+       "place": "scenario",
+       "shows": "hint"
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "lantern",
+        "lamp"
+       ],
+       "also": [
+        "night"
+       ],
+       "also_rule": "not_all",
+       "exact_case": true,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": 6
+      },
+      "when_it_fits": false,
+      "when_linked": true,
+      "chance": 80,
+      "order": -5
+     },
+     "place": "auto",
+     "links": [
+      2
+     ],
+     "spoiler": true,
+     "voice": {
+      "called": "Captain",
+      "openings": [
+       {
+        "title": "Pier",
+        "text": "Mind the boards.",
+        "group": true,
+        "stamp": {
+         "time": "Day 3, evening",
+         "place": "The bakery"
+        }
+       }
+      ],
+      "examples": "Tide waits.",
+      "talkativeness": 60,
+      "wordiness": "few_words",
+      "playable": true
+     },
+     "plan": null
+    }
+   },
+   "kinds": [
+    {
+     "number": 0,
+     "name": "Rumour",
+     "accent": "pink",
+     "icon": "scroll",
+     "people": true
+    }
+   ],
+   "books": [
+    {
+     "name": "Harbour lore",
+     "summary": "What sailors say.",
+     "picture": null,
+     "tags": [
+      "sea"
+     ],
+     "look_back": 4,
+     "owner": 1,
+     "pieces": [
+      {
+       "number": 2,
+       "kind": {
+        "own": 0
+       },
+       "name": "The storm",
+       "summary": "A ferry pilot.",
+       "picture": 0,
+       "accent": "gold",
+       "tags": [
+        "harbour"
+       ],
+       "age": 34,
+       "sections": [
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "everyone",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "character",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "narrator",
+         "place": "scenario",
+         "shows": "hint"
+        }
+       ],
+       "importance": "important",
+       "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+         "any": [
+          "lantern",
+          "lamp"
+         ],
+         "also": [
+          "night"
+         ],
+         "also_rule": "not_all",
+         "exact_case": true,
+         "whole_words": true,
+         "patterns": false,
+         "look_back": 6
+        },
+        "when_it_fits": false,
+        "when_linked": true,
+        "chance": 80,
+        "order": -5
+       },
+       "place": "auto",
+       "links": [],
+       "spoiler": true,
+       "voice": null,
+       "plan": {
+        "starts": [
+         {
+          "after_messages": {
+           "messages": 12
+          }
+         },
+         {
+          "words": {
+           "any": [
+            "lantern",
+            "lamp"
+           ],
+           "also": [
+            "night"
+           ],
+           "also_rule": "not_all",
+           "exact_case": true,
+           "whole_words": true,
+           "patterns": false,
+           "look_back": 6
+          }
+         },
+         {
+          "chance": {
+           "percent": 10
+          }
+         },
+         {
+          "after_event": {
+           "event": 3,
+           "outcome": 1
+          }
+         },
+         {
+          "reached": {
+           "point": "They reach the harbour",
+           "watched": true
+          }
+         }
+        ],
+        "lasts": 20,
+        "outcomes": [
+         {
+          "id": 1,
+          "point": "The boat is found",
+          "watched": true,
+          "fact": "The boat lay under the pier.",
+          "unnoticed": true
+         }
+        ],
+        "again": {
+         "after_pause": {
+          "messages": 30
+         }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "body": "lorebook",
+   "kinds": [
+    {
+     "number": 0,
+     "name": "Rumour",
+     "accent": "pink",
+     "icon": "scroll",
+     "people": true
+    }
+   ],
+   "books": [
+    {
+     "name": "Harbour lore",
+     "summary": "What sailors say.",
+     "picture": null,
+     "tags": [
+      "sea"
+     ],
+     "look_back": 4,
+     "owner": 1,
+     "pieces": [
+      {
+       "number": 2,
+       "kind": {
+        "own": 0
+       },
+       "name": "The storm",
+       "summary": "A ferry pilot.",
+       "picture": 0,
+       "accent": "gold",
+       "tags": [
+        "harbour"
+       ],
+       "age": 34,
+       "sections": [
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "everyone",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "character",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "narrator",
+         "place": "scenario",
+         "shows": "hint"
+        }
+       ],
+       "importance": "important",
+       "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+         "any": [
+          "lantern",
+          "lamp"
+         ],
+         "also": [
+          "night"
+         ],
+         "also_rule": "not_all",
+         "exact_case": true,
+         "whole_words": true,
+         "patterns": false,
+         "look_back": 6
+        },
+        "when_it_fits": false,
+        "when_linked": true,
+        "chance": 80,
+        "order": -5
+       },
+       "place": "auto",
+       "links": [],
+       "spoiler": true,
+       "voice": null,
+       "plan": {
+        "starts": [
+         {
+          "after_messages": {
+           "messages": 12
+          }
+         },
+         {
+          "words": {
+           "any": [
+            "lantern",
+            "lamp"
+           ],
+           "also": [
+            "night"
+           ],
+           "also_rule": "not_all",
+           "exact_case": true,
+           "whole_words": true,
+           "patterns": false,
+           "look_back": 6
+          }
+         },
+         {
+          "chance": {
+           "percent": 10
+          }
+         },
+         {
+          "after_event": {
+           "event": 3,
+           "outcome": 1
+          }
+         },
+         {
+          "reached": {
+           "point": "They reach the harbour",
+           "watched": true
+          }
+         }
+        ],
+        "lasts": 20,
+        "outcomes": [
+         {
+          "id": 1,
+          "point": "The boat is found",
+          "watched": true,
+          "fact": "The boat lay under the pier.",
+          "unnoticed": true
+         }
+        ],
+        "again": {
+         "after_pause": {
+          "messages": 30
+         }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "body": {
+    "map": {
+     "name": "Harbour maps",
+     "summary": "Two floors.",
+     "picture": 0,
+     "tags": [
+      "sea"
+     ],
+     "places": [
+      {
+       "named": "The old boathouse"
+      },
+      {
+       "piece": 2
+      }
+     ],
+     "maps": [
+      {
+       "name": "The harbour",
+       "inside": null,
+       "distance": "near",
+       "look": "raised",
+       "theme": {
+        "from": "harbour",
+        "name": "My harbour",
+        "colours": [
+         {
+          "part": "water",
+          "word": "teal"
+         }
+        ],
+        "forms": [
+         {
+          "part": "tall_plant",
+          "word": "pine"
+         }
+        ]
+       },
+       "floors": [
+        {
+         "name": "Below deck"
+        },
+        {
+         "name": ""
+        }
+       ],
+       "stairs": [
+        {
+         "kind": "lift",
+         "at": [
+          1200,
+          800
+         ],
+         "floors": [
+          0,
+          1
+         ],
+         "belongs": 1
+        }
+       ],
+       "spots": [
+        {
+         "place": 0,
+         "at": [
+          1200,
+          800
+         ],
+         "floor": 0
+        }
+       ],
+       "within": [
+        {
+         "place": 0,
+         "inside": 1
+        }
+       ],
+       "ways": [
+        {
+         "from": 0,
+         "to": 1,
+         "bends": [
+          [
+           600,
+           400
+          ]
+         ]
+        }
+       ],
+       "shapes": [
+        {
+         "ground": "water",
+         "points": [
+          [
+           0,
+           0
+          ],
+          [
+           900,
+           0
+          ],
+          [
+           900,
+           700
+          ]
+         ],
+         "mask": null,
+         "line": true,
+         "width": 40,
+         "height": -2,
+         "name": "The bay",
+         "form": "soft",
+         "colour": "blue",
+         "theme": "harbour",
+         "floor": 0,
+         "belongs": 1
+        },
+        {
+         "ground": null,
+         "points": [],
+         "mask": {
+          "grid": 16,
+          "left": 2,
+          "top": 3,
+          "wide": 3,
+          "high": 2,
+          "cells": "/"
+         },
+         "line": true,
+         "width": 40,
+         "height": -2,
+         "name": "The bay",
+         "form": "soft",
+         "colour": "blue",
+         "theme": "harbour",
+         "floor": 0,
+         "belongs": 1
+        }
+       ],
+       "things": [
+        {
+         "form": "pine",
+         "colour": "green",
+         "at": [
+          1200,
+          800
+         ],
+         "size": 120,
+         "tall": 150,
+         "turn": 90,
+         "floor": 0,
+         "belongs": 1,
+         "thing": {
+          "app": "rock"
+         }
+        },
+        {
+         "form": "pine",
+         "colour": "green",
+         "at": [
+          1200,
+          800
+         ],
+         "size": 120,
+         "tall": 150,
+         "turn": 90,
+         "floor": 0,
+         "belongs": 1,
+         "thing": {
+          "own": 0
+         }
+        }
+       ],
+       "sown": [
+        {
+         "mix": [
+          {
+           "thing": {
+            "app": "low_plant"
+           },
+           "form": "fern",
+           "colour": "green",
+           "many": true
+          }
+         ],
+         "laid": [
+          [
+           100,
+           200,
+           0,
+           110,
+           90
+          ]
+         ],
+         "floor": 0,
+         "belongs": 1
+        }
+       ]
+      },
+      {
+       "name": "The harbour",
+       "inside": 1,
+       "distance": "near",
+       "look": "raised",
+       "theme": {
+        "from": "harbour",
+        "name": "My harbour",
+        "colours": [
+         {
+          "part": "water",
+          "word": "teal"
+         }
+        ],
+        "forms": [
+         {
+          "part": "tall_plant",
+          "word": "pine"
+         }
+        ]
+       },
+       "floors": [
+        {
+         "name": "Below deck"
+        },
+        {
+         "name": ""
+        }
+       ],
+       "stairs": [
+        {
+         "kind": "lift",
+         "at": [
+          1200,
+          800
+         ],
+         "floors": [
+          0,
+          1
+         ],
+         "belongs": 1
+        }
+       ],
+       "spots": [
+        {
+         "place": 0,
+         "at": [
+          1200,
+          800
+         ],
+         "floor": 0
+        }
+       ],
+       "within": [
+        {
+         "place": 0,
+         "inside": 1
+        }
+       ],
+       "ways": [
+        {
+         "from": 0,
+         "to": 1,
+         "bends": [
+          [
+           600,
+           400
+          ]
+         ]
+        }
+       ],
+       "shapes": [
+        {
+         "ground": "water",
+         "points": [
+          [
+           0,
+           0
+          ],
+          [
+           900,
+           0
+          ],
+          [
+           900,
+           700
+          ]
+         ],
+         "mask": null,
+         "line": true,
+         "width": 40,
+         "height": -2,
+         "name": "The bay",
+         "form": "soft",
+         "colour": "blue",
+         "theme": "harbour",
+         "floor": 0,
+         "belongs": 1
+        },
+        {
+         "ground": null,
+         "points": [],
+         "mask": {
+          "grid": 16,
+          "left": 2,
+          "top": 3,
+          "wide": 3,
+          "high": 2,
+          "cells": "/"
+         },
+         "line": true,
+         "width": 40,
+         "height": -2,
+         "name": "The bay",
+         "form": "soft",
+         "colour": "blue",
+         "theme": "harbour",
+         "floor": 0,
+         "belongs": 1
+        }
+       ],
+       "things": [
+        {
+         "form": "pine",
+         "colour": "green",
+         "at": [
+          1200,
+          800
+         ],
+         "size": 120,
+         "tall": 150,
+         "turn": 90,
+         "floor": 0,
+         "belongs": 1,
+         "thing": {
+          "app": "rock"
+         }
+        },
+        {
+         "form": "pine",
+         "colour": "green",
+         "at": [
+          1200,
+          800
+         ],
+         "size": 120,
+         "tall": 150,
+         "turn": 90,
+         "floor": 0,
+         "belongs": 1,
+         "thing": {
+          "own": 0
+         }
+        }
+       ],
+       "sown": [
+        {
+         "mix": [
+          {
+           "thing": {
+            "app": "low_plant"
+           },
+           "form": "fern",
+           "colour": "green",
+           "many": true
+          }
+         ],
+         "laid": [
+          [
+           100,
+           200,
+           0,
+           110,
+           90
+          ]
+         ],
+         "floor": 0,
+         "belongs": 1
+        }
+       ]
+      }
+     ],
+     "own": [
+      {
+       "name": "Statue",
+       "made": {
+        "drawn": {
+         "form": {
+          "form": "tower",
+          "colours": [
+           {
+            "part": "water",
+            "word": "teal"
+           }
+          ],
+          "size": 150,
+          "tall": 200
+         }
+        }
+       }
+      },
+      {
+       "name": "Bell",
+       "made": {
+        "picture": 0
+       }
+      }
+     ]
+    }
+   },
+   "kinds": [
+    {
+     "number": 0,
+     "name": "Rumour",
+     "accent": "pink",
+     "icon": "scroll",
+     "people": true
+    }
+   ],
+   "books": [
+    {
+     "name": "Harbour lore",
+     "summary": "What sailors say.",
+     "picture": null,
+     "tags": [
+      "sea"
+     ],
+     "look_back": 4,
+     "owner": 1,
+     "pieces": [
+      {
+       "number": 2,
+       "kind": {
+        "own": 0
+       },
+       "name": "The storm",
+       "summary": "A ferry pilot.",
+       "picture": 0,
+       "accent": "gold",
+       "tags": [
+        "harbour"
+       ],
+       "age": 34,
+       "sections": [
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "everyone",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "character",
+         "place": "scenario",
+         "shows": "hint"
+        },
+        {
+         "title": "Looks",
+         "text": "Tall.",
+         "reader": "narrator",
+         "place": "scenario",
+         "shows": "hint"
+        }
+       ],
+       "importance": "important",
+       "usage": {
+        "enabled": true,
+        "always": false,
+        "words": {
+         "any": [
+          "lantern",
+          "lamp"
+         ],
+         "also": [
+          "night"
+         ],
+         "also_rule": "not_all",
+         "exact_case": true,
+         "whole_words": true,
+         "patterns": false,
+         "look_back": 6
+        },
+        "when_it_fits": false,
+        "when_linked": true,
+        "chance": 80,
+        "order": -5
+       },
+       "place": "auto",
+       "links": [],
+       "spoiler": true,
+       "voice": null,
+       "plan": {
+        "starts": [
+         {
+          "after_messages": {
+           "messages": 12
+          }
+         },
+         {
+          "words": {
+           "any": [
+            "lantern",
+            "lamp"
+           ],
+           "also": [
+            "night"
+           ],
+           "also_rule": "not_all",
+           "exact_case": true,
+           "whole_words": true,
+           "patterns": false,
+           "look_back": 6
+          }
+         },
+         {
+          "chance": {
+           "percent": 10
+          }
+         },
+         {
+          "after_event": {
+           "event": 3,
+           "outcome": 1
+          }
+         },
+         {
+          "reached": {
+           "point": "They reach the harbour",
+           "watched": true
+          }
+         }
+        ],
+        "lasts": 20,
+        "outcomes": [
+         {
+          "id": 1,
+          "point": "The boat is found",
+          "watched": true,
+          "fact": "The boat lay under the pier.",
+          "unnoticed": true
+         }
+        ],
+        "again": {
+         "after_pause": {
+          "messages": 30
+         }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "together": {
+  "story": [
+   {
+    "name": "An evening crossing",
+    "summary": "For everyone.",
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "explicit": false,
+    "sections": [
+     {
+      "title": "Looks",
+      "text": "Tall."
+     }
+    ],
+    "so_far": "They met at the pier.",
+    "narrator": true,
+    "order": "pooled",
+    "stamps": true,
+    "ledger": true,
+    "starts": [
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": {
+       "other": "Health"
+      },
+      "now": {
+       "now": 40,
+       "most": 50
+      },
+      "secret": false,
+      "by_hand": true
+     }
+    ],
+    "stage": [
+     "00000000-0000-4000-8000-000000000076"
+    ],
+    "elsewhere": [
+     [
+      "00000000-0000-4000-8000-000000000076"
+     ]
+    ],
+    "may_split": true
+   }
+  ],
+  "cast": [
+   {
+    "id": "00000000-0000-4000-8000-000000000076",
+    "person": true,
+    "name": "Wren",
+    "summary": "A ferry pilot.",
+    "age": 34,
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "accent": "gold",
+    "sections": [
+     {
+      "title": "Looks",
+      "text": "Tall."
+     }
+    ]
+   }
+  ],
+  "message": [
+   {
+    "from": {
+     "character": "00000000-0000-4000-8000-000000000076"
+    },
+    "name": "Wren",
+    "text": "Mind the boards.",
+    "out_of_character": null,
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "written_by": "ai_changed"
+   },
+   {
+    "from": {
+     "persona": "00000000-0000-4000-8000-000000000076"
+    },
+    "name": "Robin",
+    "text": "A question.",
+    "out_of_character": "narrator",
+    "picture": null,
+    "written_by": "person"
+   }
+  ],
+  "notes": [
+   {
+    "present": [
+     "00000000-0000-4000-8000-000000000076"
+    ],
+    "stamp": {
+     "time": "Day 3, evening",
+     "place": "The bakery"
+    },
+    "ledger": [
+     {
+      "whose": "00000000-0000-4000-8000-000000000005",
+      "line": {
+       "other": "Health"
+      },
+      "now": {
+       "now": 40,
+       "most": 50
+      },
+      "secret": false,
+      "by_hand": true
+     }
+    ]
+   }
+  ],
+  "player_message": [
+   {
+    "text": "To the pier!",
+    "out_of_character": null,
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "going": {
+     "to": {
+      "place": "00000000-0000-4000-8000-000000000078"
+     },
+     "with": [
+      "00000000-0000-4000-8000-000000000076"
+     ]
+    }
+   },
+   {
+    "text": "Elsewhere.",
+    "out_of_character": "outside",
+    "picture": null,
+    "going": {
+     "to": {
+      "named": "the island"
+     },
+     "with": []
+    }
+   }
+  ],
+  "player_persona": [
+   {
+    "name": "Robin",
+    "summary": "A traveller.",
+    "age": 30,
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "accent": "teal",
+    "sections": [
+     {
+      "title": "Looks",
+      "text": "Tall.",
+      "reader": "character"
+     }
+    ]
+   }
+  ],
+  "maps": [
+   {
+    "seed": 9,
+    "everyone": true
+   }
+  ],
+  "place": [
+   {
+    "id": "00000000-0000-4000-8000-000000000078",
+    "name": "The pier",
+    "hidden": true,
+    "summary": "Wet boards.",
+    "sections": [
+     {
+      "title": "Looks",
+      "text": "Tall."
+     }
+    ],
+    "picture": "00000000-0000-4000-8000-000000000077",
+    "accent": "blue",
+    "also": [
+     "the landing"
+    ],
+    "links": [
+     "00000000-0000-4000-8000-000000000076"
+    ]
+   }
+  ]
+ },
+ "words": {
+  "Accent": [
+   "gray",
+   "red",
+   "orange",
+   "gold",
+   "green",
+   "teal",
+   "blue",
+   "purple",
+   "pink"
+  ],
+  "Again": [
+   "never",
+   "after_pause"
+  ],
+  "AlsoRule": [
+   "any",
+   "all",
+   "not_all",
+   "none"
+  ],
+  "Audience": [
+   "character",
+   "narrator",
+   "outside"
+  ],
+  "Block": [
+   "heading",
+   "text",
+   "divider",
+   "picture"
+  ],
+  "BuiltInKind": [
+   "person",
+   "place",
+   "faction",
+   "thing",
+   "event",
+   "rule",
+   "plot",
+   "other"
+  ],
+  "Collection": [
+   "character",
+   "chat",
+   "message",
+   "persona",
+   "lorebook",
+   "lore",
+   "preset",
+   "provider",
+   "settings",
+   "memory",
+   "map",
+   "own",
+   "scene",
+   "kind",
+   "share",
+   "together"
+  ],
+  "Destination": [
+   "place",
+   "named"
+  ],
+  "EventStep": [
+   "started",
+   "missed",
+   "ended"
+  ],
+  "Firmness": [
+   "never",
+   "rather_not"
+  ],
+  "HintStep": [
+   "given",
+   "taken_up",
+   "turned_away"
+  ],
+  "Icon": [
+   "person",
+   "place",
+   "banner",
+   "box",
+   "hourglass",
+   "scroll",
+   "thread",
+   "dot",
+   "heart",
+   "star",
+   "moon",
+   "flame",
+   "leaf",
+   "paw",
+   "crown",
+   "sword",
+   "shield",
+   "key",
+   "coin",
+   "book",
+   "eye",
+   "skull"
+  ],
+  "Importance": [
+   "minor",
+   "supporting",
+   "standard",
+   "important",
+   "critical"
+  ],
+  "Kept": [
+   "locked",
+   "removed"
+  ],
+  "KeptShare": [
+   "sent",
+   "received"
+  ],
+  "KindRef": [
+   "built_in",
+   "own"
+  ],
+  "Knowers": [
+   "everyone",
+   "only"
+  ],
+  "LedgerLine": [
+   "doing",
+   "heading",
+   "feeling",
+   "clothing",
+   "piece",
+   "other"
+  ],
+  "LedgerRuns": [
+   "by_itself",
+   "on_request",
+   "off"
+  ],
+  "LinkKind": [
+   "the_same",
+   "no_longer_true"
+  ],
+  "LinkState": [
+   "holds",
+   "waits",
+   "undone"
+  ],
+  "LinkedBy": [
+   "ai",
+   "user"
+  ],
+  "MapDistance": [
+   "near",
+   "some_way",
+   "far"
+  ],
+  "MapGround": [
+   "ground",
+   "paved",
+   "water",
+   "growth",
+   "open",
+   "rise",
+   "building",
+   "wall",
+   "room"
+  ],
+  "MapLook": [
+   "drawn",
+   "raised",
+   "painted"
+  ],
+  "MapMade": [
+   "form",
+   "solids",
+   "outline",
+   "picture"
+  ],
+  "MapSolidKind": [
+   "block",
+   "cylinder",
+   "cone",
+   "dome",
+   "disc",
+   "roof",
+   "ball"
+  ],
+  "MapStairsKind": [
+   "stairs",
+   "lift",
+   "ladder"
+  ],
+  "MapThingKind": [
+   "way_out",
+   "door",
+   "tall_plant",
+   "low_plant",
+   "rock",
+   "light",
+   "seat",
+   "vehicle",
+   "container",
+   "sign",
+   "landmark",
+   "dwelling",
+   "machine",
+   "crossing",
+   "fire",
+   "other",
+   "own"
+  ],
+  "MemoryKind": [
+   "person",
+   "relationship",
+   "place",
+   "item",
+   "event",
+   "summary"
+  ],
+  "MemoryMark": [
+   "promise",
+   "decision",
+   "secret_out",
+   "hurt",
+   "feelings",
+   "item",
+   "parting",
+   "past",
+   "rest",
+   "other"
+  ],
+  "MessageReader": [
+   "everyone",
+   "only"
+  ],
+  "NarratorStyle": [
+   "none",
+   "beside_cast",
+   "voices_everyone"
+  ],
+  "NarratorTurn": [
+   "when_needed",
+   "first_each_round",
+   "last_each_round",
+   "when_asked"
+  ],
+  "OwnBy": [
+   "person",
+   "ai"
+  ],
+  "OwnChange": [
+   "joined",
+   "updated",
+   "shortened"
+  ],
+  "OwnContent": [
+   "piece",
+   "same_as",
+   "short"
+  ],
+  "OwnKind": [
+   "character",
+   "persona",
+   "lore",
+   "memory"
+  ],
+  "OwnState": [
+   "holds",
+   "waits",
+   "undone"
+  ],
+  "PersonaKind": [
+   "persona",
+   "character",
+   "player",
+   "left"
+  ],
+  "Presence": [
+   "stage",
+   "nearby",
+   "away"
+  ],
+  "Present": [
+   "known",
+   "unknown"
+  ],
+  "PromptPlace": [
+   "auto",
+   "instructions",
+   "before_characters",
+   "after_characters",
+   "scenario",
+   "among_messages",
+   "end"
+  ],
+  "PublicBody": [
+   "character",
+   "lorebook",
+   "scene",
+   "map"
+  ],
+  "PublicKindRef": [
+   "built_in",
+   "own"
+  ],
+  "PublicMade": [
+   "drawn",
+   "picture"
+  ],
+  "PublicMapPlace": [
+   "named",
+   "piece"
+  ],
+  "PublicReader": [
+   "everyone",
+   "character",
+   "narrator"
+  ],
+  "PublicThingKind": [
+   "app",
+   "own"
+  ],
+  "Reader": [
+   "everyone",
+   "character",
+   "narrator",
+   "nobody"
+  ],
+  "ReasoningEffort": [
+   "low",
+   "medium",
+   "high"
+  ],
+  "ReplyEnd": [
+   "complete",
+   "too_long",
+   "interrupted",
+   "broken"
+  ],
+  "ReplyLength": [
+   "fits_the_moment",
+   "short",
+   "medium",
+   "long"
+  ],
+  "ServiceRef": [
+   "own",
+   "global"
+  ],
+  "SharedSpeaker": [
+   "person",
+   "character",
+   "gone",
+   "narrator"
+  ],
+  "Shows": [
+   "hint",
+   "noticeable",
+   "strong"
+  ],
+  "Speaker": [
+   "persona",
+   "character",
+   "narrator",
+   "outside"
+  ],
+  "Stamps": [
+   "shown",
+   "background",
+   "off"
+  ],
+  "Start": [
+   "after_messages",
+   "words",
+   "chance",
+   "after_event",
+   "reached"
+  ],
+  "Tidying": [
+   "by_itself",
+   "ask_first",
+   "off"
+  ],
+  "TogetherAuthor": [
+   "person",
+   "ai",
+   "ai_changed"
+  ],
+  "TogetherReader": [
+   "everyone",
+   "narrator",
+   "outside"
+  ],
+  "TogetherSpeaker": [
+   "persona",
+   "character",
+   "narrator",
+   "outside"
+  ],
+  "TurnOrder": [
+   "natural",
+   "list",
+   "pooled",
+   "manual"
+  ],
+  "Wordiness": [
+   "few_words",
+   "usual",
+   "talkative"
+  ]
+ }
+}

@@ -8,7 +8,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { Things } from "../assistant/things";
 import { gather } from "../share/gather";
 import { find, storiesIn } from "../library/publish";
-import { sceneOf } from "./scene";
+import { describedAnew, sceneOf } from "./scene";
 import { searchAll } from "../search/look";
 import { changedHere } from "./sources";
 import { Story } from "./story.svelte";
@@ -71,6 +71,20 @@ test("a change in one story leaves the original and the other stories alone", as
 
   await story.undoOwn(own!.change);
   expect(story.pieces.get(id)?.name).toBe("Marta Quill");
+});
+
+test("whom the user has just described anew is told to the AI, for a while", async () => {
+  const { story, who } = await playInn();
+  const { character: id } = who.Marta;
+  const told = () => sceneOf(story.moment(story.saved!.newest)!, who.Marta, 1).changed ?? [];
+  expect(told()).toEqual([]);
+  await story.changeHere(id, (now) => ({ ...now, summary: "A red panda" }));
+  expect(told()).toEqual([id]);
+  const { own, holding } = story;
+  const later = Array.from({ length: 30 }, (_, at) => ({ ...story.branch[0]!, written: own[0]!.written + at + 1 }));
+  expect(describedAnew([...story.branch, ...later], own, holding)).toEqual([]);
+  // Nothing old speaks against it.
+  expect(describedAnew(later.slice(0, 5), own, holding)).toEqual([]);
 });
 
 test("a persona changed in a story keeps its limits and its wishes", async () => {

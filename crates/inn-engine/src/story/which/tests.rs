@@ -94,6 +94,7 @@ fn story() -> Story {
         short: Vec::new(),
         met: Vec::new(),
         user: None,
+        changed: Vec::new(),
         turn_seed: 1,
     }
 }

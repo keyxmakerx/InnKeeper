@@ -13,9 +13,9 @@ use uuid::Uuid;
 
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
-    EventChange, Importance, LedgerNotes, LedgerSettings, MapSettings, Narrator, Private,
-    STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns,
-    Usage,
+    EventChange, Importance, LedgerNotes, LedgerSettings, LibraryLevel, MapSettings, Narrator,
+    Private, STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem,
+    Tuning, Turns, Usage,
 };
 
 mod together;
@@ -174,6 +174,10 @@ pub struct SavedRoleplay {
     pub map: MapSettings,
     #[serde(default)]
     pub stamps: Stamps,
+    /// How openly it is told, chosen by the user for this story alone. None follows
+    /// how openly they write. It is about no AI service and is never shared.
+    #[serde(default)]
+    pub level: Option<LibraryLevel>,
     /// The user's own main instructions, in place of the app's. Empty means the
     /// app's.
     #[serde(default)]

@@ -1,7 +1,8 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
 use inn_protocol::{
-    Importance, Narrator, NarratorStyle, NarratorTurn, Nudge, PlayerLimit, Stamp, Wordiness,
+    Importance, LibraryLevel, Narrator, NarratorStyle, NarratorTurn, Nudge, PlayerLimit, Stamp,
+    Wordiness,
 };
 pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,10 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub links: Vec<Uuid>,
+    /// Whom the user has just described anew, as in [`crate::Story::changed`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub changed: Vec<Uuid>,
     /// An event has begun and the narrator has not told of it yet.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -89,6 +94,15 @@ pub struct Roleplay {
     /// What the people who play do not want, for every AI that writes. [`crate::scene_for`]
     /// takes it from the user's own personas.
     pub limits: Vec<PlayerLimit>,
+    /// How openly the story is told. None follows how the user writes.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub level: Option<LibraryLevel>,
+    /// Somebody in the story is said to be under 18. Nothing then invites a sexual
+    /// scene, whatever the level.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub minors: bool,
     /// The user's own main instructions, in place of the built-in ones.
     #[serde(default)]
     #[ts(optional = nullable)]

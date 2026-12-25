@@ -1021,6 +1021,7 @@
         {playing}
         {saved}
         {cast}
+        shared={others !== undefined}
         models={[...models.choices, ...models.deciders, ...models.painters]}
         deciders={models.deciders}
         writers={models.choices}

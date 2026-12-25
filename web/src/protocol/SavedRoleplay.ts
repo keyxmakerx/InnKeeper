@@ -3,6 +3,7 @@ import type { AdjustedPiece } from "./AdjustedPiece";
 import type { AuthorNote } from "./AuthorNote";
 import type { Elsewhere } from "./Elsewhere";
 import type { LedgerSettings } from "./LedgerSettings";
+import type { LibraryLevel } from "./LibraryLevel";
 import type { MapSettings } from "./MapSettings";
 import type { MemoryUse } from "./MemoryUse";
 import type { ModelRef } from "./ModelRef";
@@ -128,6 +129,11 @@ tidying: Tidying,
  * The maps are in records of their own.
  */
 map: MapSettings, stamps: Stamps, 
+/**
+ * How openly it is told, chosen by the user for this story alone. None follows
+ * how openly they write. It is about no AI service and is never shared.
+ */
+level: LibraryLevel | null, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.
