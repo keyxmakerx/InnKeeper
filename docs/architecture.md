@@ -1089,6 +1089,8 @@ whatever else matters, such as a wound.
   the new messages and the pages of those on stage: when four messages wait, and
   at once when somebody came or left, the place changed or the user opens the
   Ledger. One request holds only messages that the same people were present at.
+  After three answers in a row that make no sense, those messages are left alone until
+  one is edited, the user asks again or the story is opened anew. The Ledger says so.
   It asks for a **filled-in form** for each person, as things stand now, and the
   engine finds what changed, because small models that are asked what changed
   mostly say nothing. With more than four people it asks only for those who
@@ -1448,6 +1450,10 @@ every story that was shared or received, because it costs whoever plays.
   mark behind them is missing, nothing after the first one is shown, and the model is
   asked once more without the note. If only the mark behind them comes, all before it is
   taken back. Thoughts without any mark can't be told from a reply.
+- **Work in the background.** For forms (who speaks next, the Ledger) a model that can
+  skip thinking is told to. For the rest it is asked to think little, where its service
+  offers that. One that thinks all the same gets up to 4,000 tokens for it beside the
+  answer, as far as its context allows.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.
