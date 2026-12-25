@@ -1,4 +1,4 @@
-//! Takes the engine's own lines out of a reply while it streams: the time and
+//! Takes the engine's own lines out of a reply while it streams: its thoughts, the time and
 //! place on the first, who comes and goes, and who speaks next on the last.
 
 use inn_protocol::{STORY_LIMITS, Stamp};
@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::prompt::JUST_NAMED;
 use crate::stamp::{LastLine, StampReader};
 use crate::story::Audience;
+use crate::thoughts::ThoughtReader;
 use crate::turns::{name_words, named_in};
 use crate::{Member, Roleplay, Speaker, private_debug};
 
@@ -31,6 +32,9 @@ pub struct ReplyEnd {
     /// that a scene does not fill up at once. Whoever comes in is `present` at it.
     pub enters: Option<Uuid>,
     pub leaves: Option<Uuid>,
+    /// The model wrote down thoughts, which are gone. If there is no reply behind them,
+    /// ask again without [`Roleplay::think`].
+    pub thought: bool,
 }
 
 /// What tells who comes and who goes with a reply.
@@ -51,6 +55,7 @@ struct Who {
 ///
 /// Text is held back only as long as it could still belong to one of the lines.
 pub struct ReplyReader {
+    thoughts: ThoughtReader,
     stamp: StampReader,
     keeps_stamp: bool,
     who: Who,
@@ -72,6 +77,7 @@ impl ReplyReader {
         let asked = scene.asks_for_a_stamp(speaker);
         let now = scene.stamp_for(Audience::Narrator).cloned();
         Self {
+            thoughts: ThoughtReader::new(scene.think),
             stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             keeps_stamp: asked,
             who: Who::new(scene, speaker),
@@ -82,6 +88,11 @@ impl ReplyReader {
 
     /// Takes the next piece of the reply and returns the story text to show.
     pub fn push(&mut self, piece: &str) -> String {
+        let piece = self.thoughts.push(piece);
+        self.read(&piece)
+    }
+
+    fn read(&mut self, piece: &str) -> String {
         let story = self.next.push(&self.stamp.push(piece));
         self.who.said.push_str(&story);
         self.last.push(&story)
@@ -89,12 +100,14 @@ impl ReplyReader {
 
     /// Call when the reply has ended, also when it was cut short.
     pub fn finish(mut self) -> ReplyEnd {
+        let held = self.thoughts.finish();
+        let held = self.read(&held);
         let (left, stamp) = self.stamp.finish();
         let mut story = self.next.push(&left);
         let (left, said) = self.next.finish();
         story.push_str(&left);
         self.who.said.push_str(&story);
-        let mut rest = self.last.push(&story);
+        let mut rest = held + &self.last.push(&story);
         let (left, at_the_end) = self.last.finish();
         rest.push_str(&left);
         let stamp = stamp.or(at_the_end);
@@ -105,6 +118,7 @@ impl ReplyReader {
             next: said.next,
             enters,
             leaves,
+            thought: self.thoughts.found(),
         }
     }
 }
@@ -661,8 +675,41 @@ mod tests {
             next,
             enters,
             leaves,
+            thought: false,
         };
         (story, end)
+    }
+
+    #[test]
+    fn thoughts_are_in_no_part_of_a_reply() {
+        let mut scene = at_the_inn();
+        let speaker = Speaker::Character(scene.cast[0].id);
+        let teodor = scene.cast[2].id;
+        for asked in [true, false] {
+            scene.think = asked;
+            // What stands in the thoughts looks like our own lines.
+            let reply = "<think>SECRET. [Now: SECRET | SECRET]\nTeodor may come.\n[Next: Osric]</think>\n\n[Now: noon | The inn]\nTeodor comes in.\n[Here: Sam, Ilse, Marta, Osric, Teodor]\n[Next: Teodor]";
+            let mut reader = ReplyReader::new(&scene, speaker);
+            let mut story: String = reply.chars().map(|c| reader.push(&c.to_string())).collect();
+            let end = reader.finish();
+            story.push_str(&end.rest);
+            assert_eq!(story.trim(), "Teodor comes in.");
+            assert_eq!(
+                (end.next.as_deref(), end.enters),
+                (Some("Teodor"), Some(teodor))
+            );
+            assert!(end.thought);
+
+            let mut reader = ReplyReader::new(&scene, speaker);
+            assert_eq!(
+                reader.push("<think>SECRET. Teodor comes in.\n[Next: Osric]"),
+                ""
+            );
+            let end = reader.finish();
+            assert!(end.thought && end.rest.is_empty() && end.next.is_none());
+        }
+        scene.think = false;
+        assert!(!ReplyReader::new(&scene, speaker).finish().thought);
     }
 
     #[test]

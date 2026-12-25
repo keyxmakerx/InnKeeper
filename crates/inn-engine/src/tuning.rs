@@ -1,8 +1,10 @@
 //! Which settings a turn uses. Each is looked for by itself, from the most to the
 //! least specific place.
 
-use inn_protocol::{ChatParams, NarratorStyle, SavedRoleplay, SettingKey, Tuning, VoiceSettings};
-use serde::Serialize;
+use inn_protocol::{
+    ChatParams, NarratorStyle, ReasoningEffort, SavedRoleplay, SettingKey, Tuning, VoiceSettings,
+};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::story::Audience;
@@ -34,6 +36,33 @@ pub struct SettingFrom {
     pub source: ModelSource,
 }
 
+/// How the model of a turn thinks before it answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum Thinks {
+    #[default]
+    No,
+    /// By itself, and for as long as it likes.
+    ByItself,
+    /// Because the prompt asks for it, see [`crate::Roleplay::think`].
+    WhenAsked,
+}
+
+impl Thinks {
+    /// Tokens for the thoughts beside those of the reply. A service counts both
+    /// together, and without room a reply ends in the middle or never begins. What is
+    /// not used costs nothing.
+    fn room(self, effort: Option<ReasoningEffort>) -> usize {
+        match (self, effort) {
+            (Self::No, _) => 0,
+            (Self::WhenAsked, _) => 300,
+            (Self::ByItself, Some(ReasoningEffort::High)) => 8_000,
+            (Self::ByItself, _) => 4_000,
+        }
+    }
+}
+
 /// The settings for a turn of this voice's. `own` are the user's for the model
 /// that was chosen, and `context` is how much it reads, if known.
 pub fn settings_for(
@@ -41,6 +70,7 @@ pub fn settings_for(
     voice: Audience,
     own: Option<&Tuning>,
     context: Option<u32>,
+    thinks: Thinks,
 ) -> TurnSettings {
     let mut places: Vec<(ModelSource, &Tuning)> = voices(roleplay, voice)
         .into_iter()
@@ -58,7 +88,8 @@ pub fn settings_for(
         Some(set) => Room::of(reads.map_or(set, |reads| set.min(reads))),
         None => Room::for_model(reads.unwrap_or(UNKNOWN_CONTEXT)),
     };
-    if let Some(most) = look.number(SettingKey::MaxTokens, |s| s.max_tokens) {
+    let most = look.number(SettingKey::MaxTokens, |s| s.max_tokens);
+    if let Some(most) = most {
         let most = most as usize;
         if set.is_none() {
             // The user's number holds, so a long reply gets more than the usual.
@@ -67,6 +98,16 @@ pub fn settings_for(
         }
         // Something must be left to read.
         room.reply = most.min(room.context / 2);
+    }
+    let effort = look.number(SettingKey::ReasoningEffort, |s| s.reasoning_effort);
+    // The user's own number is for a model that thinks by itself with its thoughts.
+    if most.is_none() || thinks == Thinks::WhenAsked {
+        let reads = reads.unwrap_or(UNKNOWN_CONTEXT);
+        let more = thinks.room(effort).min(reads / 4);
+        if set.is_none() {
+            room.context = (room.context + more).min(reads);
+        }
+        room.reply = (room.reply + more).min(room.context / 2);
     }
     let params = ChatParams {
         max_tokens: Some(u32::try_from(room.reply).unwrap_or(u32::MAX)),
@@ -77,7 +118,7 @@ pub fn settings_for(
         repetition_penalty: look.number(SettingKey::RepetitionPenalty, |s| s.repetition_penalty),
         frequency_penalty: look.number(SettingKey::FrequencyPenalty, |s| s.frequency_penalty),
         presence_penalty: look.number(SettingKey::PresencePenalty, |s| s.presence_penalty),
-        reasoning_effort: look.number(SettingKey::ReasoningEffort, |s| s.reasoning_effort),
+        reasoning_effort: effort,
         stop: look
             .find(SettingKey::Stop, |s| s.stop.as_ref())
             .cloned()
@@ -199,7 +240,7 @@ mod tests {
             (Audience::Narrator, 0.3, ModelSource::Narrator),
             (Audience::Outside, 0.3, ModelSource::Narrator),
         ] {
-            let settings = settings_for(&roleplay, voice, Some(&own), None);
+            let settings = settings_for(&roleplay, voice, Some(&own), None, Thinks::No);
             assert_eq!(settings.params.temperature, Some(temperature));
             assert_eq!(settings.params.top_p, Some(0.9));
             assert_eq!(settings.params.top_k, Some(40));
@@ -218,13 +259,25 @@ mod tests {
     #[test]
     fn a_prompt_never_asks_for_more_than_the_model_reads() {
         let mut roleplay = roleplay();
-        let mut room = |set, most, context| {
+        let mut thinking = |set, most, context, thinks| {
             roleplay.voice.settings.context_tokens = set;
             roleplay.voice.settings.max_tokens = most;
-            let settings = settings_for(&roleplay, Audience::Narrator, None, context);
+            let settings = settings_for(&roleplay, Audience::Narrator, None, context, thinks);
             assert_eq!(settings.params.max_tokens, Some(settings.room.reply as u32));
             (settings.room.context, settings.room.reply)
         };
+        let (own, asked) = (Thinks::ByItself, Thinks::WhenAsked);
+        assert_eq!(
+            thinking(None, None, Some(100_000), own),
+            (20_000, 5_500),
+            "as much is sent as without"
+        );
+        assert_eq!(thinking(None, None, Some(100_000), asked), (16_300, 1_800));
+        assert_eq!(thinking(None, None, None, own), (8_192, 3_548));
+        assert_eq!(thinking(None, Some(400), None, own), (8_192, 400));
+        assert_eq!(thinking(None, Some(400), None, asked), (8_192, 700));
+        assert_eq!(thinking(Some(4_000), None, None, own), (4_000, 2_000));
+        let mut room = |set, most, context| thinking(set, most, context, Thinks::No);
         assert_eq!(room(None, None, None), (8_192, 1_500));
         assert_eq!(room(None, None, Some(100_000)), (16_000, 1_500));
         assert_eq!(room(None, None, Some(12_000)), (12_000, 1_500));

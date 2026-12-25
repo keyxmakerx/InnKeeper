@@ -90,7 +90,7 @@ const offered: OfferedModel = {
   purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
-  accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false },
   starts_as: [],
 };
 

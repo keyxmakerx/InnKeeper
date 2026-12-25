@@ -93,6 +93,10 @@ pub struct Accepts {
     /// Asking for little thinking makes it think less than it would by itself.
     /// False where we do not know that: some think even less when not asked.
     pub low_saves: bool,
+    /// It thinks before its answers without being asked, and its maker says so. False
+    /// where we do not know that. Its thoughts then show in the stream, if at all.
+    #[serde(default)]
+    pub thinks_first: bool,
 }
 
 /// Whether one model uses one setting.
@@ -191,7 +195,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: SettingKey::ReasoningEffort,
         name: "Thinking",
-        explanation: "How long the model thinks before it answers. More is slower and costs more.",
+        explanation: "How long the model thinks before it answers. More is slower and costs more. Thoughts are paid for like words: up to 4,000 tokens beside each reply, or 8,000 for “A lot”, unless you set a reply length.",
         values: SettingValues::Choice {
             choices: &[
                 SettingChoice {

@@ -68,6 +68,12 @@
 />
 <TalkSettings bind:replies={most} bind:pause bind:most={limit} />
 <Switch
+  label="Think before each reply"
+  hint="Whoever is next thinks first, and nobody sees the thoughts. Replies take up to three times as long and cost more tokens. An AI that thinks by itself goes on in its own way."
+  bind:checked={() => saved.think_first,
+  (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
+/>
+<Switch
   label="Keep a Ledger"
   hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."
   bind:checked={() => saved.ledger.runs !== "off",

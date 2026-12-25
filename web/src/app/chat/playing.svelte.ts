@@ -24,6 +24,7 @@ import type { Over } from "../../engine/types/Over";
 import type { Prompt } from "../../engine/types/Prompt";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import type { StopReason } from "../../engine/types/StopReason";
+import type { Thinks } from "../../engine/types/Thinks";
 import type { TurnSettings } from "../../engine/types/TurnSettings";
 import type { Audience } from "../../protocol/Audience";
 import type { MessageReader } from "../../protocol/MessageReader";
@@ -36,7 +37,18 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
 import type { Tuning } from "../../protocol/Tuning";
-import { AiError, askAgain, checkWorks, decide, explain, type Problem, stream } from "../ai";
+import {
+  AiError,
+  askAgain,
+  checkWorks,
+  decide,
+  explain,
+  lookUpThinking,
+  type Problem,
+  sawThinking,
+  stream,
+  thinksByItself,
+} from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
@@ -163,6 +175,7 @@ interface Ask {
   scene: Roleplay;
   turn: { speaker: Audience; aim: Aim; room: TurnSettings["room"] };
   params: TurnSettings["params"];
+  thinks: Thinks;
   signal: AbortSignal;
   writing: Writing;
   /** What is there already, when a reply is being finished. */
@@ -183,6 +196,8 @@ interface Got {
   ended: ReplyEnd;
   problem: unknown;
   aside: SavedMessage["out_of_character"];
+  /** It thought first. The thoughts are gone, and nobody ever gets them. */
+  thought: boolean;
 }
 
 /** Replies that follow each other without the user. */
@@ -1400,20 +1415,26 @@ export class Playing {
     moment: Moment,
     model: Choice,
     hint: DueHint | null,
-  ): Pick<Ask, "scene" | "turn" | "params"> {
+    mayThink = true,
+  ): Pick<Ask, "scene" | "turn" | "params" | "thinks"> {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
     const own = this.tuningOf(model);
-    const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
+    const { roleplay } = moment;
+    const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, model.context_tokens, thinks);
+    const effort = settings("no").params.reasoning_effort ?? null;
+    const think = roleplay.think_first && mayThink && aim === "reply" && !thinksByItself(model.target, effort);
+    const thinks = think ? "when_asked" : thinksByItself(model.target, effort) ? "by_itself" : "no";
+    const { params, room } = settings(thinks);
     const rewrite = again && length ? { text: again.text, length } : undefined;
     const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
     const own_nudge = push && "own" in push ? push.own : undefined;
-    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge, hint };
+    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge, hint, think };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
     if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
-    return { scene, turn, params };
+    return { scene, turn, params, thinks };
   }
 
   /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
@@ -1451,7 +1472,11 @@ export class Playing {
       return { after, isLast, back, then, place, moment: this.moment(after, then, place) };
     };
     const signal = AbortSignal.any([stretch.signal, stopping.signal]);
+    const { models, fallback } = this.options;
+    const likely = modelFor(story.saved!, speaker, models(), fallback());
+    const lookingUp = likely && lookUpThinking(likely.model.target);
     await this.memory.prepare(speaker, at().moment);
+    if (lookingUp) await lookingUp;
     if (signal.aborted || story.state !== "open") return "stop";
     // Only now: something may have been said elsewhere or hidden during that wait.
     const { after, isLast, back, then, place, moment } = at();
@@ -1461,7 +1486,7 @@ export class Playing {
       if (isOld) return place;
       return again ? groupThatHeard(story.saved!, again) : this.idOf(group);
     };
-    const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
+    const found = modelFor(moment.roleplay, speaker, models(), fallback());
     if (!found) {
       group.waiting = stretch;
       group.modelless = { task };
@@ -1475,24 +1500,29 @@ export class Playing {
     }
     group.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const hint = this.hintFor(task, moment, stretch);
-    const { scene, turn, params } = this.ready(task, moment, model, hint);
+    const { scene, turn, params, thinks } = this.ready(task, moment, model, hint);
     // Whoever comes in while it is being written has not heard how it began.
     const present: Present = isOld ? again!.present : { known: peopleIn(then ?? story.saved!, place) };
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const what = { id, from: speaker, present, model, text: begun, aside: null, slow: false };
     this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
-    const ask = { moment, scene, turn, params, signal, writing: this.writing, begun };
+    const ask = { moment, scene, turn, params, thinks, signal, writing: this.writing, begun };
+    // What was hidden while the first one was written is not sent again.
+    const anew = (mayThink = true) => {
+      const moment = this.moment(after, then, placeNow());
+      const hint = this.hintFor(task, moment, stretch);
+      return { ...ask, moment, ...this.ready(task, moment, model, hint, mayThink) };
+    };
     try {
       let got = await this.attempt(ask);
+      // Nothing but thoughts. By now it is known whether it thinks by itself, and then
+      // it gets more room. Otherwise it is not asked to think.
+      const isLost = got.thought && !hasWords(got.text) && !got.problem && !signal.aborted;
+      if (isLost && thinks !== "by_itself") got = await this.attempt(anew(false));
       const { talk } = stretch;
       const mayRepeat = talk !== null && talk > 1 && !got.problem && !signal.aborted;
       if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
-        // What was hidden while the first one was written is not sent again.
-        const anew = () => {
-          const moment = this.moment(after, then, placeNow());
-          return { ...ask, moment, ...this.ready(task, moment, model, this.hintFor(task, moment, stretch)) };
-        };
         got = (await this.again(stretch, signal, anew)) ?? got;
       }
       if (this.story.state !== "open") return "stop";
@@ -1636,12 +1666,17 @@ export class Playing {
     listen();
     let ended: ReplyEnd = "complete";
     let problem: unknown;
+    let thought = false;
     try {
       const { readers } = this;
       for await (const event of this.stream(writing.model.target, chat, readers, signal)) {
         if (event.type === "delta") {
           listen();
           show(reader.push(event.text));
+        } else if (event.type === "reasoning") {
+          listen();
+          thought = true;
+          sawThinking(writing.model.target);
         } else if (event.type === "done" && event.reason === "length") {
           ended = "too_long";
         }
@@ -1652,10 +1687,11 @@ export class Playing {
     } finally {
       clearTimeout(timer);
     }
-    const { rest, stamp, next, enters, leaves } = reader.finish();
+    const { rest, stamp, next, enters, leaves, thought: wroteThoughts } = reader.finish();
+    thought ||= wroteThoughts;
     show(rest);
     const text = this.tidy(all, moment, speaker).trim();
-    return { text, stamp, next, enters, leaves, ended, problem, aside };
+    return { text, stamp, next, enters, leaves, ended, problem, aside, thought };
   }
 
   /** Who may read the story at this very moment. Look for every request: the user

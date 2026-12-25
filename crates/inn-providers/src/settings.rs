@@ -52,6 +52,7 @@ impl Service {
             tools,
             tools_note: (!tools).then(|| NO_TOOLS.into()),
             low_saves: self.low_saves(),
+            thinks_first: self.thinks_first(),
         }
     }
 
@@ -78,6 +79,30 @@ impl Service {
                 }
                 Family::OpenRouter | Family::AnyOpenAiCompatible | Family::AnyAnthropic => false,
             }
+    }
+
+    /// The same sources as for `low_saves` (25 December 2026). Claude 4 thinks only when
+    /// asked in a way that we do not use:
+    /// <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>.
+    fn thinks_first(&self) -> bool {
+        let model = self.model.expose().trim();
+        match self.family() {
+            Family::OpenAi { older: false } => {
+                !["gpt-5.1", "gpt-5.2", "gpt-5.4"]
+                    .iter()
+                    .any(|name| model.starts_with(name))
+                    || model.contains("-pro")
+            }
+            Family::Grok { model } => !model.starts_with("grok-2") && !model.starts_with("grok-3"),
+            Family::Claude { .. } => claude_4(model).is_none(),
+            Family::Gemini { version } => {
+                version.is_none_or(|version| version >= (2, 5)) && !model.contains("-lite")
+            }
+            Family::OpenAi { older: true }
+            | Family::OpenRouter
+            | Family::AnyOpenAiCompatible
+            | Family::AnyAnthropic => false,
+        }
     }
 
     /// OpenAI offers tools for these only in its Responses format, which we do
@@ -380,6 +405,34 @@ mod tests {
                 saves,
                 "{model}"
             );
+        }
+    }
+
+    #[test]
+    fn it_is_known_who_thinks_without_being_asked() {
+        use ProviderKind::{Anthropic, Gemini, OpenaiCompatible};
+        const OPENAI: &str = "https://api.openai.com/v1";
+        const GROK: &str = "https://api.x.ai/v1";
+        for (kind, url, model, thinks) in [
+            (OpenaiCompatible, OPENAI, "gpt-6-luna", true),
+            (OpenaiCompatible, OPENAI, "gpt-5.4", false),
+            (OpenaiCompatible, OPENAI, "gpt-4o", false),
+            (OpenaiCompatible, GROK, "grok-4.7", true),
+            (OpenaiCompatible, GROK, "grok-3-mini", false),
+            (Anthropic, "", "claude-sonnet-5-6", true),
+            (Anthropic, "", "claude-opus-4-8", false),
+            (Anthropic, "", "claude-haiku-4-5", false),
+            (Gemini, "", "gemini-2.5-pro", true),
+            (Gemini, "", "gemini-3.5-flash-lite", false),
+            (
+                OpenaiCompatible,
+                "http://localhost:11434/v1",
+                "llama",
+                false,
+            ),
+        ] {
+            let accepts = service(kind, url, model).accepts();
+            assert_eq!(accepts.thinks_first, thinks, "{model}");
         }
     }
 

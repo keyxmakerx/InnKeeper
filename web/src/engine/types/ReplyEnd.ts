@@ -23,4 +23,9 @@ next: string | null,
  * Who comes into the scene with this reply, and who leaves it. One at most, so
  * that a scene does not fill up at once. Whoever comes in is `present` at it.
  */
-enters: string | null, leaves: string | null, };
+enters: string | null, leaves: string | null, 
+/**
+ * The model wrote down thoughts, which are gone. If there is no reply behind them,
+ * ask again without [`Roleplay::think`].
+ */
+thought: boolean, };

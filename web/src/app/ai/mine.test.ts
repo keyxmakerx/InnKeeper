@@ -268,7 +268,7 @@ test("a job goes to what the user picked, then to what the admin begins with", a
     purpose,
     context_tokens: null,
     explicit_allowed: true,
-    accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
+    accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false },
     starts_as,
   });
   const theirs = (model: string) => ({ service: { global: S2 }, model });

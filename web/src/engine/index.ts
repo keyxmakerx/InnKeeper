@@ -76,6 +76,7 @@ import type { Section } from "../protocol/Section";
 import type { SectionEdit } from "./types/SectionEdit";
 import type { Share } from "../protocol/Share";
 import type { ShareStatement } from "../protocol/ShareStatement";
+import type { Thinks } from "./types/Thinks";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
@@ -163,16 +164,18 @@ export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelR
  * Temperature and the like for a turn, how much to send, and where each comes from.
  * `own` are the user's settings for the chosen model, `context` how much it reads,
  * or null if it does not say. Put the prompt's stop words behind those in `params`,
- * because a service may take only the first few.
+ * because a service may take only the first few. Thoughts get room of their own,
+ * so say how the model `thinks`.
  */
 export const settingsFor = (
   roleplay: SavedRoleplay,
   voice: Audience,
   own: Tuning | null,
   context: number | null,
+  thinks: Thinks = "no",
 ) =>
   answer<TurnSettings>(() =>
-    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined),
+    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined, json(thinks)),
   );
 
 /**
