@@ -3,6 +3,7 @@
   import { readerNames } from "../../ui/readers";
   import { lineName, stampText, valueText, wornText } from "./drafted";
   import Shown from "./Shown.svelte";
+  import { wholeText } from "./whole";
 
   let { piece }: { piece: Piece } = $props();
 
@@ -22,8 +23,8 @@
 {#if piece.voice?.called}
   {@render section("Called", readerNames.everyone, piece.voice.called)}
 {/if}
-{#each piece.sections as { id, title, reader, text } (id)}
-  {@render section(title, readerNames[reader], text)}
+{#each piece.sections as { id, title, reader, text, traits } (id)}
+  {@render section(title, readerNames[reader], wholeText({ text, traits }))}
 {/each}
 {#if piece.usage.words.any.length}
   {@render section("Comes in when one of these is said", "", piece.usage.words.any.join(", "))}

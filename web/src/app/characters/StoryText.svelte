@@ -4,6 +4,7 @@
   import { readerNames } from "../../ui/readers";
   import { stampText } from "./drafted";
   import Shown from "./Shown.svelte";
+  import { wholeText } from "./whole";
 
   type Props = {
     story: SavedRoleplay | Scene;
@@ -25,8 +26,8 @@
 {/snippet}
 
 <!-- Every text of a story's or a scene's own after its name and summary. Not its characters, lore or messages. -->
-{#each story.sections as { id, title, reader, text } (id)}
-  {@render part(title || "Untitled", readerNames[reader], text)}
+{#each story.sections as { id, title, reader, text, traits } (id)}
+  {@render part(title || "Untitled", readerNames[reader], wholeText({ text, traits }))}
 {/each}
 {#each story.openings as { id, title, speaker, stamp, text } (id)}
   {@render part(title || "A way in", stampText(stamp), text, speaker)}

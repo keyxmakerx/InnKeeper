@@ -125,6 +125,7 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
                     locked: false,
                     place: None,
                     shows,
+                    traits: Vec::new(),
                 }
             })
             .collect(),

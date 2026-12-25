@@ -48,6 +48,7 @@ fn roleplay() -> SavedRoleplay {
             locked: false,
             place: None,
             shows: None,
+            traits: Vec::new(),
         }],
         openings: vec![SceneOpening {
             id: id(5),
@@ -97,6 +98,8 @@ fn roleplay() -> SavedRoleplay {
         level: None,
         short_lines: None,
         skip_dull: None,
+        traits: None,
+        moods: None,
         may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {

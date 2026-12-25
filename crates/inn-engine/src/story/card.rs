@@ -714,6 +714,28 @@ mod tests {
     }
 
     #[test]
+    fn traits_come_back_and_other_programs_read_them_as_text() {
+        let one = |name: &str, text: &str| inn_protocol::Trait {
+            name: name.to_owned().into(),
+            text: text.to_owned().into(),
+        };
+        let mut before = made_here();
+        before.piece.sections[0].traits = vec![one("Blunt", "Says it."), one("Proud", "")];
+        let mut card = export(&before).card;
+        assert_eq!(
+            card.description,
+            "## Looks\nTall.\n- Blunt. Says it.\n- Proud.\n\n## Fear\nDeep water."
+        );
+        let traits = |card: &Card| -> usize {
+            let sections = import(card).piece.sections;
+            sections.iter().map(|one| one.traits.len()).sum()
+        };
+        assert_eq!(traits(&read(&card.to_json())), 2);
+        card.description = "Short, these days.".into();
+        assert_eq!(traits(&card), 0);
+    }
+
+    #[test]
     fn damaged_extras_do_not_lose_the_card() {
         let mut card = odd();
         let extras = json!({ "piece": { "name": 4 } });

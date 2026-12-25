@@ -2,5 +2,6 @@
 import type { PromptPlace } from "./PromptPlace";
 import type { PublicReader } from "./PublicReader";
 import type { Shows } from "./Shows";
+import type { Trait } from "./Trait";
 
-export type PublicSection = { title: string, text: string, reader: PublicReader, place: PromptPlace | null, shows: Shows | null, };
+export type PublicSection = { title: string, text: string, reader: PublicReader, place: PromptPlace | null, shows: Shows | null, traits?: Array<Trait>, };

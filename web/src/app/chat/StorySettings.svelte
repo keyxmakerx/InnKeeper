@@ -76,6 +76,20 @@
     bind:checked={() => saved.short_lines ?? true,
     (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
   />
+  <Switch
+    label="Traits"
+    hint="The traits that you picked for the characters. Off, an AI gets only the text beside them."
+    bind:checked={() => saved.traits ?? true,
+    (traits) => void story.trySave([], (now) => ({ ...now, traits }))}
+  />
+  <Switch
+    label="Moods"
+    hint={saved.ledger.runs === "off"
+      ? "Needs the Ledger, which is off."
+      : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 25 tokens for each reply."}
+    bind:checked={() => saved.moods ?? true,
+    (moods) => void story.trySave([], (now) => ({ ...now, moods }))}
+  />
 </fieldset>
 <Switch
   label="Keep a Ledger"

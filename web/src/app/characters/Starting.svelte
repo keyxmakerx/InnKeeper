@@ -6,6 +6,7 @@
   import LedgerSheet from "../../ui/LedgerSheet.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Wardrobe from "../../ui/Wardrobe.svelte";
+  import { moodSuggestions } from "../chat/moods";
   import { asBefore, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy } from "./starting";
   import { same } from "./story/merge";
 
@@ -81,6 +82,7 @@
   </p>
   {@render notSaved(left.lines)}
   <LedgerSheet
+    moods={moodSuggestions()}
     begins
     page={{ who, place: "", lines: [...lines], outfits: [...outfits] }}
     onchange={(line) => setLines(put(lines, withSecrecy(line)))}

@@ -5,6 +5,7 @@
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
+  import type { Section } from "../../../protocol/Section";
   import Button from "../../../ui/Button.svelte";
   import Choice from "../../../ui/Choice.svelte";
   import "../../../ui/control.css";
@@ -30,6 +31,7 @@
   import type { Editing } from "../editing.svelte";
   import HowItShows from "../HowItShows.svelte";
   import HowLong from "../HowLong.svelte";
+  import TraitPicker from "../TraitPicker.svelte";
   import { adviceOn, isTooLong, lengthOf } from "../lengths";
   import Starting from "../Starting.svelte";
   import { asksFor, offersShows } from "../traits";
@@ -118,6 +120,9 @@
     inside?.books.find(({ book }) => book.id === one)?.book.name;
 
   const showsOf = (section: string) => piece.sections.find((one) => one.id === section)?.shows ?? null;
+  const traitsOf = (section: string) => piece.sections.find((one) => one.id === section)?.traits ?? [];
+  const setSection = (at: string, part: Partial<Section>, typing = false) =>
+    edit(at, { sections: piece.sections.map((one) => (one.id === at ? { ...one, ...part } : one)) }, typing);
 
   const lengths = $derived(textLengths(piece));
   const summary = $derived(lengthOf(lengths, "summary"));
@@ -196,17 +201,22 @@
     readers={speaks || persona ? undefined : ["everyone", "narrator", "nobody"]}
     start={speaks || persona ? "character" : "everyone"}
     hint={speaks ? asksFor : undefined}
-    has={speaks ? (section) => offersShows(section, showsOf(section.id)) : undefined}
+    has={speaks ? (section) => offersShows(section, showsOf(section.id), traitsOf(section.id).length) : undefined}
     onchange={(sections, at, typing) =>
       edit(at, { sections: toSections(sections, piece.sections) }, typing)}
   >
     {#snippet asks()}<GoesTo {assistant} />{/snippet}
     {#snippet more({ id: at, title })}
+      <TraitPicker
+        of={title.trim() || "Untitled section"}
+        traits={traitsOf(at)}
+        others={() => page.traitsOfOthers(id)}
+        onchange={(traits, typing) => setSection(at, { traits: traits.length ? traits : undefined }, typing)}
+      />
       <HowItShows
         of={title.trim() || "Untitled section"}
         shows={showsOf(at)}
-        onchange={(shows) =>
-          edit(at, { sections: piece.sections.map((one) => (one.id === at ? { ...one, shows } : one)) })}
+        onchange={(shows) => setSection(at, { shows })}
       />
     {/snippet}
     {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} inset />{/snippet}

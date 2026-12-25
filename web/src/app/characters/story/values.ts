@@ -124,6 +124,7 @@ export const toSections = (values: readonly SectionValue[], before: readonly Sec
       locked,
       place: known?.place ?? null,
       shows: known?.shows ?? null,
+      ...(known?.traits && { traits: known.traits }),
     };
   });
 

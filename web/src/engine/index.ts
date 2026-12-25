@@ -95,6 +95,7 @@ import type { TogetherStory } from "../protocol/TogetherStory";
 import type { Behind } from "./types/Behind";
 import type { Arrived } from "./types/Arrived";
 import type { Ids } from "./types/Ids";
+import type { MoodTemplate } from "./types/MoodTemplate";
 import type { Opened } from "./types/Opened";
 import type { SharedMessage } from "./types/SharedMessage";
 import type { ViewedStory } from "./types/ViewedStory";
@@ -362,6 +363,9 @@ export const arrivalsIn = (story: Story) =>
 
 /** The same for a scene of cards. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
+
+/** The moods that the AI is told how to show. Any other word is told as it is. */
+export const moodList = () => answer<MoodTemplate[]>(() => core.moodList());
 
 /** Advice on how long each text of a piece should be. Asks no AI. */
 export const textLengths = (piece: Piece) =>

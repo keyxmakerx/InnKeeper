@@ -62,7 +62,7 @@ pub fn text_lengths(piece: &Piece) -> Vec<TextLength> {
     let read = piece.sections.iter();
     let read = read.filter(|section| section.reader != Reader::Nobody);
     let texts: Vec<(Uuid, usize)> = read
-        .map(|section| (section.id, words(section.text.expose())))
+        .map(|section| (section.id, words(&section.whole())))
         .collect();
     let whole = if piece.voice.is_some() { PERSON } else { LORE };
     let filled = texts.iter().filter(|(_, words)| *words > 0).count();

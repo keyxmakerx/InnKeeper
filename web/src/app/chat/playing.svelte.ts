@@ -1412,6 +1412,7 @@ export class Playing {
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
     if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
+    if (scene.moods) scene.moods = this.ledger.moods(speaker, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params };
   }

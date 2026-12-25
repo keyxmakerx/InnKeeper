@@ -53,6 +53,7 @@
   import MemoryScreen from "../memory/MemoryScreen.svelte";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
+  import { moodSuggestions } from "./moods";
   import MessageTools from "./MessageTools.svelte";
   import { modelFor } from "./models";
   import { meanwhileOf } from "./personas";
@@ -1132,6 +1133,7 @@
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
       <Ledger
         pages={ledger.pages(face)}
+        moods={story.saved?.moods === false ? [] : moodSuggestions()}
         bind:open={whose}
         onchange={(who, line) => ledger.change(who, line)}
         onremove={(who, line) => {

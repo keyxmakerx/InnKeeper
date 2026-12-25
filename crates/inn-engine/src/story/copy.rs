@@ -184,6 +184,7 @@ impl Copier<'_> {
                 reader,
                 place,
                 shows,
+                traits,
             } = section;
             Section {
                 id: (self.new_id)(),
@@ -197,6 +198,7 @@ impl Copier<'_> {
                 locked: false,
                 place: *place,
                 shows: *shows,
+                traits: traits.clone(),
             }
         };
         sections.iter().map(&mut private).collect()

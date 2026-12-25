@@ -186,6 +186,14 @@ pub struct SavedRoleplay {
     /// what the app does by itself.
     #[serde(default)]
     pub skip_dull: Option<bool>,
+    /// Whether an AI reads the traits of the pieces. None means what the app does by
+    /// itself.
+    #[serde(default)]
+    pub traits: Option<bool>,
+    /// Whether a voice is told how the mood that the Ledger notes shows. None means what
+    /// the app does by itself.
+    #[serde(default)]
+    pub moods: Option<bool>,
     /// The user's own main instructions, in place of the app's. Empty means the
     /// app's.
     #[serde(default)]

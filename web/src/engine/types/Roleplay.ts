@@ -13,6 +13,7 @@ import type { Line } from "./Line";
 import type { LorePiece } from "./LorePiece";
 import type { Lorebook } from "./Lorebook";
 import type { Member } from "./Member";
+import type { Mood } from "./Mood";
 import type { Passage } from "./Passage";
 import type { Persona } from "./Persona";
 import type { Rewrite } from "./Rewrite";
@@ -106,6 +107,11 @@ limits: Array<PlayerLimit>,
  * How openly the story is told. None follows how the user writes.
  */
 level?: LibraryLevel | null, 
+/**
+ * How those on stage feel. Fill it from the Ledger. None if nobody is to be told how
+ * a mood shows.
+ */
+moods?: Array<Mood> | null, 
 /**
  * A voice answers in a line or two while people talk.
  */

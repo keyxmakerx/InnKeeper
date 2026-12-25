@@ -271,6 +271,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         level: _,
         short_lines: _,
         skip_dull: _,
+        traits: _,
+        moods: _,
         // It can show places that the receiver does not get.
         map: _,
         // Only if they are ticked, apart from the scene.
@@ -685,6 +687,8 @@ fn copy_play(
         level: None,
         short_lines: None,
         skip_dull: None,
+        traits: None,
+        moods: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
         outside_voice: VoiceSettings::default(),
@@ -928,6 +932,8 @@ mod tests {
             level: None,
             short_lines: None,
             skip_dull: None,
+            traits: None,
+            moods: None,
             narrator: Narrator::default(),
             narrator_voice: VoiceSettings {
                 model: model(),

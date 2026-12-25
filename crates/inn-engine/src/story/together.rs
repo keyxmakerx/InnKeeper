@@ -316,8 +316,10 @@ pub(crate) fn open_sections(sections: &[Section], macros: &Macros) -> Vec<Togeth
             place: _,
             // No AI of theirs writes for anybody.
             shows: _,
+            traits,
         } = section;
-        let text = filled(macros, text, STORY_LIMITS.text);
+        let text = with_traits(text.expose(), traits).into_owned().into();
+        let text = filled(macros, &text, STORY_LIMITS.text);
         let is_open = *reader == Reader::Everyone && !text.expose().trim().is_empty();
         is_open.then(|| TogetherSection {
             title: filled(macros, title, STORY_LIMITS.title),
@@ -389,6 +391,8 @@ pub fn shared_story(
         level: _,
         short_lines: _,
         skip_dull: _,
+        traits: _,
+        moods: _,
         instructions: _,
         closing: _,
         note: _,
@@ -812,10 +816,12 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
             place: _,
             // No AI of theirs writes for anybody.
             shows: _,
+            traits,
         } = section;
+        let text = with_traits(text.expose(), traits).into_owned().into();
         Some(PlayerSection {
             title: filled(&macros, title, STORY_LIMITS.title),
-            text: filled(&macros, text, STORY_LIMITS.text),
+            text: filled(&macros, &text, STORY_LIMITS.text),
             reader: match reader {
                 Reader::Everyone => PublicReader::Everyone,
                 Reader::Character => PublicReader::Character,
@@ -867,6 +873,7 @@ pub(crate) fn section(
         locked: false,
         place: None,
         shows: None,
+        traits: Vec::new(),
     }
 }
 
@@ -1187,6 +1194,8 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         level: None,
         short_lines: None,
         skip_dull: None,
+        traits: None,
+        moods: None,
         adjusted: Vec::new(),
         personas,
         playing: *playing,

@@ -85,7 +85,7 @@ pub fn ask_for_wording(
     }
     for other in &about.sections {
         if other.id != section.id && width(other.reader) >= width(section.reader) {
-            add(other.title.expose(), other.text.expose());
+            add(other.title.expose(), &other.whole());
         }
     }
     let text = section.text.expose().trim();

@@ -27,6 +27,7 @@ use crate::lore::{
     lore_cost,
 };
 use crate::memory::recall::{NEWEST, asks_something};
+use crate::mood::told;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -197,6 +198,10 @@ const CHANGED_NAME: &str =
     "[The description of {{name}} is newer than the messages. Write {{name}} as described.]";
 /// How many it names.
 const MOST_CHANGED: usize = 3;
+/// Whose mood is told while one voice plays them all.
+const MOST_MOODS: usize = 3;
+/// Kept free for each, so that the cut stays while a mood comes and goes.
+const MOOD_ROOM: usize = 25;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
@@ -535,6 +540,7 @@ pub fn build_prompt(
         + build.length_room()
         + build.persona_room()
         + build.quiet_room()
+        + build.mood_room()
         + estimate_tokens(&build.changed_cue())
         // Also while nobody can come or go, so that the cut stays.
         + estimate_tokens(&build.here_cue())
@@ -795,6 +801,9 @@ pub fn build_prompt(
         messages.add(ChatRole::User, &unmarked(&text));
     }
     let mut last_words = vec![unmarked(&closing)];
+    if aim == Aim::Reply {
+        last_words.push(build.mood_cue());
+    }
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
         last_words.push(STAMP_CUE.to_owned());
     }
@@ -1323,6 +1332,53 @@ impl Build<'_> {
         let stage = self.on_stage().map(Member::name);
         let others = std::iter::once(self.scene.persona.name.as_str()).chain(stage);
         BESIDE_CUE.replace("{{others}}", &plain_name(&listed(others, "and")))
+    }
+
+    /// How those feel whom this voice writes. Nobody else's mood, or they would act on
+    /// what they cannot know.
+    fn moods(&self) -> Vec<String> {
+        let Some(moods) = &self.scene.moods else {
+            return Vec::new();
+        };
+        if self.suggests || self.is_told_their_way() || self.has_own_closing() {
+            return Vec::new();
+        }
+        let told = |member: &Member| {
+            let mood = moods.iter().find(|mood| mood.who == member.id)?;
+            told(&plain_name(member.name()), mood)
+        };
+        if let Some(speaker) = self.speaker {
+            return told(speaker).into_iter().collect();
+        }
+        if !self.scene.one_voice() {
+            return Vec::new();
+        }
+        // Whoever was spoken to, and then whoever spoke last.
+        let story: Vec<&Line> = self.scene.story().map(|(_, line)| line).collect();
+        let asked = story.last().filter(|line| line.from == Speaker::User);
+        let mut here: Vec<&Member> = self.scene.who_can_speak().collect();
+        here.sort_by_key(|member| {
+            let is_asked = asked.is_some_and(|line| find_word(&line.text, member.name()).is_some());
+            let by_them = |line: &&Line| line.from == Speaker::Character(member.id);
+            Reverse((is_asked, story.iter().rposition(by_them)))
+        });
+        here.into_iter().filter_map(told).take(MOST_MOODS).collect()
+    }
+
+    fn mood_cue(&self) -> String {
+        self.moods().join("\n")
+    }
+
+    fn mood_room(&self) -> usize {
+        let each = if self.speaker.is_none() {
+            MOST_MOODS
+        } else {
+            1
+        };
+        match self.scene.moods {
+            Some(_) => estimate_tokens(&self.mood_cue()).max(MOOD_ROOM * each),
+            None => 0,
+        }
     }
 
     fn talk_cue(&self) -> String {
@@ -2460,6 +2516,7 @@ pub(crate) fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mood::Mood;
     use crate::testing::{line, scene};
     use crate::text::find_word;
     use crate::{Lorebook, MessageReader, Present};
@@ -2504,6 +2561,78 @@ mod tests {
             assert_eq!(roles.last(), Some(&ChatRole::User));
         }
         assert!(text(prompt, 0).contains(ADULTS));
+    }
+
+    fn feels(who: u128, now: &str) -> Mood {
+        Mood {
+            who: id(who),
+            now: now.to_owned(),
+            by_hand: false,
+        }
+    }
+
+    fn feeling(scene: &Roleplay, speaker: u128) -> Vec<String> {
+        let last = all(&build(scene, speaker, ROOMY));
+        let cues = last.lines().filter(|line| line.contains(" feels "));
+        cues.map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_mood_is_told_only_to_whoever_writes_them() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric", "Wren"]);
+        scene.narrator.style = NarratorStyle::BesideCast {
+            speaks: NarratorTurn::WhenNeeded,
+        };
+        scene.stamps = Stamps::Shown;
+        scene.branch = vec![line(Speaker::User, "Good morning.")];
+        let without = all(&build(&scene, 1, ROOMY));
+        scene.moods = Some(vec![feels(1, "sad"), feels(2, "angry"), feels(3, "odd")]);
+        let ilse = "[Ilse feels sad: sighs, answers late and short, no smile reaches the eyes.]";
+        assert_eq!(feeling(&scene, 1), [ilse]);
+        assert_eq!(feeling(&scene, 3), [""; 0]);
+        assert_eq!(feeling(&scene, 0), [""; 0]);
+        // One line more, between who writes and the time, and nothing else.
+        let with = all(&build(&scene, 1, ROOMY));
+        assert_eq!(with.replace(&format!("{ilse}\n\n"), ""), without);
+        assert!(with.find(ilse).unwrap() < with.find(STAMP_CUE).unwrap());
+        // Words of the user's own stand alone.
+        scene.closing = Some("Write in verse.".into());
+        assert_eq!(feeling(&scene, 1), [""; 0]);
+    }
+
+    #[test]
+    fn one_voice_for_everybody_is_told_three_moods_at_most() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric", "Wren"]);
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        scene.moods = Some((1..=4).map(|who| feels(who, "sad")).collect());
+        scene.branch = vec![
+            line(Speaker::Character(id(2)), "Morning."),
+            line(Speaker::Character(id(3)), "Morning."),
+            line(Speaker::User, "Wren, how are you?"),
+        ];
+        let told = feeling(&scene, 0);
+        let names: Vec<_> = told
+            .iter()
+            .map(|one| one.split(' ').next().unwrap())
+            .collect();
+        assert_eq!(names, ["[Wren", "[Osric", "[Teodor"]);
+    }
+
+    #[test]
+    fn a_mood_does_not_move_the_cut_in_the_chat() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.branch = (0..200)
+            .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
+            .collect();
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        scene.moods = Some(Vec::new());
+        let first = build(&scene, 1, room).messages[1].content.expose().clone();
+        scene.moods = Some(vec![feels(1, "sad")]);
+        let with = build(&scene, 1, room).messages[1].content.expose().clone();
+        assert!(with.starts_with(first.split("\n\n").next().unwrap()));
     }
 
     /// Without the usual words on length, which have tests of their own.

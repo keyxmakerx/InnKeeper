@@ -15,6 +15,7 @@ import type { Triggers } from "../../protocol/Triggers";
 import type { Accent } from "../../ui/theme";
 import { readerNames } from "../../ui/readers";
 import { builtInLook } from "../characters/story/values";
+import { wholeText } from "../characters/whole";
 
 export interface Part {
   title: string;
@@ -54,7 +55,7 @@ const stampText = (stamp: Stamp | null) =>
 const part = (title: string, text: string, note?: string): Part[] => (text ? [{ title, text, note }] : []);
 
 const sections = (all: readonly PublicSection[]): Part[] =>
-  all.map(({ title, text, reader }) => ({ title: title || "Untitled", text, note: readerNames[reader] }));
+  all.map(({ title, text, traits, reader }) => ({ title: title || "Untitled", text: wholeText({ text, traits }), note: readerNames[reader] }));
 
 function words(title: string, { any, also }: Triggers): Part[] {
   return [...part(title, any.join(", ")), ...part("Together with one of these", also.join(", "))];

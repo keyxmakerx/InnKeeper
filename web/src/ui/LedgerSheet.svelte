@@ -1,12 +1,14 @@
 <script lang="ts">
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
-  import { cleanWords, count, highestNumber, type LedgerLine, type LedgerPage, longestName, longestValue, mostLines, type Outfit } from "./ledger";
+  import { cleanWords, count, highestNumber, lineNames, type LedgerLine, type LedgerPage, longestName, longestValue, mostLines, type Outfit } from "./ledger";
   import LedgerRow from "./LedgerRow.svelte";
   import NumberField from "./NumberField.svelte";
   import Outfits from "./Outfits.svelte";
   import Portrait from "./Portrait.svelte";
   import Segments from "./Segments.svelte";
+  import Suggest from "./Suggest.svelte";
+  import type { Suggestion } from "./suggest";
   import Switch from "./Switch.svelte";
   import TextField from "./TextField.svelte";
   import { voiceClass } from "./theme";
@@ -21,11 +23,13 @@
     onallow: (name: string) => void;
     /** Saves what they wear under a name, among `outfits` of the page. */
     onoutfit?: (outfit: Outfit) => void;
+    /** Suggested for how they feel. */
+    moods?: readonly Suggestion[];
     /** What a new story begins with, on the character's own page, which has the name and face already. */
     begins?: boolean;
   };
 
-  let { page, onchange, onremove, onallow, onoutfit, begins = false }: Props = $props();
+  let { page, onchange, onremove, onallow, onoutfit, moods = [], begins = false }: Props = $props();
   let open = $state<string>();
   let list = $state<HTMLElement>();
   let adding = $state("");
@@ -41,6 +45,13 @@
   function start(id: string) {
     open = id;
     requestAnimationFrame(() => list?.querySelector<HTMLInputElement>(".in:not([hidden]) input")?.focus());
+  }
+  /** Its line is always secret, whatever it is called. */
+  const isFeeling = (line: LedgerLine) => line.name.trim().toLowerCase() === lineNames.feeling.toLowerCase();
+  function feel() {
+    const id = crypto.randomUUID();
+    onchange({ id, name: lineNames.feeling, text: "", secret: "always" });
+    start(id);
   }
   function add(event: SubmitEvent) {
     event.preventDefault();
@@ -111,12 +122,26 @@
         {#if "text" in line}
           <!-- By itself, so that what is being typed stays when only something else changes. -->
           {const saved = $derived(line.text)}
-          <TextField
-            label={line.name}
-            value={saved}
-            maxlength={longestValue}
-            onchange={(event) => onchange({ ...line, text: cleanWords(event.currentTarget.value, longestValue), fresh: undefined, was: undefined })}
-          />
+          {const write = (text: string) => onchange({ ...line, text: cleanWords(text, longestValue), fresh: undefined, was: undefined })}
+          {#if isFeeling(line) && moods.length}
+            <Suggest
+              label={line.name}
+              hint="Pick one, or use your own words. It colours the next few replies and then wears off."
+              placeholder="Type a mood"
+              options={moods}
+              maxlength={longestValue}
+              value={saved}
+              onpick={({ name }) => write(name)}
+              onown={write}
+            />
+          {:else}
+            <TextField
+              label={line.name}
+              value={saved}
+              maxlength={longestValue}
+              onchange={(event) => write(event.currentTarget.value)}
+            />
+          {/if}
         {:else if "now" in line}
           <p class="set">
             Now <NumberField label="{line.name} now" min={0} max={line.most} value={line.now} onchange={(now) => onchange({ ...line, now, fresh: undefined, was: undefined })} />
@@ -139,6 +164,9 @@
     {/each}
   </ul>
 
+  {#if moods.length && page.lines.length < mostLines && !page.lines.some(isFeeling) && !page.removed?.includes(lineNames.feeling)}
+    <div><Button small icon="add" onclick={feel}>Set a mood</Button></div>
+  {/if}
   {#if page.lines.length < mostLines}
     <form onsubmit={add}>
       <TextField label="Add a line" bind:value={adding} placeholder={kind === "number" ? "such as Health" : "such as Carries"} maxlength={longestName} />

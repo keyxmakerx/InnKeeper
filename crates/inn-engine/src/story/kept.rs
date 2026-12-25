@@ -97,6 +97,7 @@ impl Kept {
             text: text.into(),
             reader,
             shows: None,
+            traits: Vec::new(),
             locked: false,
             place,
         };
@@ -128,7 +129,7 @@ impl Kept {
                 } else {
                     section.title.expose().clone()
                 },
-                text: section.text.expose().clone(),
+                text: section.whole().into_owned(),
             })
             .collect();
         join(&self.layout.clone().unwrap_or_default(), &parts)

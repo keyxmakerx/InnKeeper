@@ -4,6 +4,7 @@ import { mapsHere } from "../../engine/map";
 import type { LedgerMap } from "../../engine/types/LedgerMap";
 import type { LedgerPerson } from "../../engine/types/LedgerPerson";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
+import type { Mood } from "../../engine/types/Mood";
 import type { Noted } from "../../engine/types/Noted";
 import type { PageLine } from "../../engine/types/PageLine";
 import type { Audience } from "../../protocol/Audience";
@@ -238,6 +239,15 @@ export class StoryLedger {
     const gone = leftOut(roleplay, [...whole], voice);
     core.setMap(this.map(moment));
     return core.tell(reader, hereIn(roleplay), this.people(moment), gone, tokens);
+  }
+
+  /** How those feel whom this voice writes, for a prompt about this moment. */
+  moods(voice: Audience, moment: Told & Pick<Moment, "roleplay">): Mood[] {
+    const { roleplay, whole } = moment;
+    const core = this.current(moment);
+    if (!core || voice === "outside") return [];
+    const people = voice === "narrator" ? hereIn(roleplay) : [voice.character];
+    return core.moods(people, leftOut(roleplay, [...whole], voice));
   }
 
   // Reading the story

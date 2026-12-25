@@ -22,6 +22,13 @@ fn stamp(value: &str) -> Option<Stamp> {
     })
 }
 
+fn one_trait() -> Trait {
+    Trait {
+        name: text("Dry MARKER"),
+        text: text("Jokes when things go wrong. MARKER"),
+    }
+}
+
 fn piece() -> Piece {
     Piece {
         id: id(1),
@@ -41,6 +48,7 @@ fn piece() -> Piece {
             locked: true,
             place: Some(PromptPlace::AmongMessages { below: 4 }),
             shows: None,
+            traits: vec![one_trait()],
         }],
         importance: Importance::Important,
         usage: Usage {
@@ -173,6 +181,7 @@ fn public_piece(number: u16) -> PublicPiece {
             reader: PublicReader::Everyone,
             place: None,
             shows: Some(Shows::Hint),
+            traits: vec![one_trait()],
         }],
         importance: Importance::Standard,
         usage: Usage::default(),

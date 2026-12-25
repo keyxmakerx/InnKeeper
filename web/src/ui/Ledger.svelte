@@ -4,6 +4,7 @@
   import LedgerSheet from "./LedgerSheet.svelte";
   import Portrait from "./Portrait.svelte";
   import SearchField from "./SearchField.svelte";
+  import type { Suggestion } from "./suggest";
 
   type Props = {
     /** Those who are here first. */
@@ -15,9 +16,11 @@
     onallow: (who: string, name: string) => void;
     /** Saves an outfit with the character. Without it, there are no outfits. */
     onoutfit?: (who: string, outfit: Outfit) => void;
+    /** Suggested for how someone feels. */
+    moods?: readonly Suggestion[];
   };
 
-  let { pages, open = $bindable(), onchange, onremove, onallow, onoutfit }: Props = $props();
+  let { pages, open = $bindable(), onchange, onremove, onallow, onoutfit, moods }: Props = $props();
   let query = $state("");
   let place = $state<HTMLElement>();
   const page = $derived(pages.find(({ who }) => who.id === open));
@@ -70,6 +73,7 @@
       <button type="button" class="back" onclick={() => go()}><Icon name="back" size={16} />Everyone</button>
       {#key shown.who.id}
         <LedgerSheet
+          {moods}
           page={shown}
           onchange={(line) => onchange(shown.who.id, line)}
           onremove={(line) => onremove(shown.who.id, line)}

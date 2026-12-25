@@ -83,6 +83,11 @@ impl LedgerKeeper {
         write(&self.0.wear(read(whose)?, &outfit).map_err(failed)?)
     }
 
+    pub fn moods(&self, people: &str, left_out: &str) -> Answer {
+        let (people, left_out): (Vec<Uuid>, Vec<Uuid>) = (read(people)?, read(left_out)?);
+        write(&self.0.moods(&people, &left_out))
+    }
+
     pub fn tell(
         &self,
         reader: &str,

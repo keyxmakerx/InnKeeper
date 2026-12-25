@@ -54,6 +54,10 @@ player_limits: number, player_limit: number, wishes: number,
  */
 hints: number, hint: number, 
 /**
+ * The traits of one section, and the letters in the text of one.
+ */
+traits: number, trait_text: number, 
+/**
  * All texts of one piece, lorebook or scene together, in bytes of UTF-8.
  * Leaves room for the rest within the 1 MB a record can hold.
  */

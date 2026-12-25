@@ -22,6 +22,7 @@ import type { LedgerPage } from "./types/LedgerPage";
 import type { LedgerPerson } from "./types/LedgerPerson";
 import type { LedgerReader } from "./types/LedgerReader";
 import type { LedgerRequest } from "./types/LedgerRequest";
+import type { Mood } from "./types/Mood";
 import type { Noted } from "./types/Noted";
 
 const json = JSON.stringify;
@@ -159,6 +160,14 @@ export class RoleplayLedger {
     return answer(() =>
       this.#core.tell(json(reader), json(stage), json(people), json(leftOut), tokens),
     );
+  }
+
+  /**
+   * How `people` feel, for `moods` of a scene. One that is some messages old is not in it.
+   * `leftOut` as for `tell`.
+   */
+  moods(people: string[], leftOut: string[]): Mood[] {
+    return answer(() => this.#core.moods(json(people), json(leftOut)));
   }
 
   /** Lets go of the decrypted text. Call it on locking and on leaving. */

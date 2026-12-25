@@ -11,12 +11,16 @@ use super::{LONGEST_NAME, Ledger, LedgerPerson, told_apart};
 use crate::map::whereabouts_told;
 use crate::memory::text::{Haystack, one_line};
 use crate::memory::{Limits, when_and_where};
+use crate::mood::Mood;
 use crate::stamp;
 
 /// The newest messages in which somebody who is away counts as spoken of.
 const JUST_NOW: usize = 3;
 /// Without it, the narrator would tell everyone.
 const SECRET: &str = "nobody else knows";
+
+/// After so many messages of the story a mood no longer shows by itself.
+const WEARS_OFF: usize = 8;
 
 const WEARING: &str = "wearing ";
 
@@ -117,6 +121,32 @@ impl Ledger {
         let pieces: Vec<Told> = pieces.map(|line| (line, None)).collect();
         let written = written(&pieces.iter().collect::<Vec<_>>());
         written.strip_prefix(WEARING).map(str::to_owned)
+    }
+
+    /// How each of `people` feels, for whoever writes them. A mood that is some messages
+    /// old is left out: nobody is told any more how it shows, and only the word stays.
+    /// Without this one who was angry once stays so, also in small talk.
+    pub fn moods(&self, people: &[Uuid], left_out: &[Uuid]) -> Vec<Mood> {
+        if self.settings.runs == inn_protocol::LedgerRuns::Off {
+            return Vec::new();
+        }
+        let of_group = self.of_group(left_out);
+        let ledger = of_group.as_ref().unwrap_or(self);
+        let since = |at: usize| {
+            let after = ledger.messages.iter().skip(at + 1);
+            after.filter(|one| one.is_story()).count()
+        };
+        let mood = |who: &Uuid| {
+            let page = ledger.page(*who, LedgerReader::Character(*who));
+            let mut lines = page.lines.into_iter();
+            let line = lines.find(|one| one.line == LedgerLine::Feeling)?;
+            (since(line.at) < WEARS_OFF).then_some(Mood {
+                who: *who,
+                now: line.now,
+                by_hand: line.by_hand,
+            })
+        };
+        people.iter().filter_map(mood).collect()
     }
 
     /// What `reader` is told before a reply: a line about each person on stage,
