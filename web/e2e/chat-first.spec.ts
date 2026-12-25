@@ -40,7 +40,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await expect(page.getByRole("region", { name: "Who you will meet" })).toContainText("Marta");
   const start = page.getByRole("region", { name: "How it begins" });
   await expect(start).not.toContainText("{{");
-  await expect(start).toContainText("The wind takes the door out of your hand");
+  await expect(start).toContainText("The wind slams the door behind you");
   await expect(page.getByRole("main").getByRole("link", { name: "your collection" })).toBeVisible();
   // It can be changed first, and the way back leads here.
   await page.getByRole("link", { name: "Change it first" }).click();

@@ -1,0 +1,790 @@
+{
+ "body": {
+  "scene": {
+   "name": "One Night in Qasr Amar",
+   "summary": "Steal a map of the stars back before sunrise. The captain of the guard knows all your tricks. She invented two of them.",
+   "picture": null,
+   "tags": [
+    "adventure",
+    "heist",
+    "desert"
+   ],
+   "sections": [
+    {
+     "title": "Where things stand",
+     "text": "Tonight is the Moon Market in Qasr Amar, and the whole city is in the streets. The governor will show off his new treasure at midnight: Yusef's map of the stars, which he took without paying. {{user}} is the fourth in a crew of four. The plan is good. It was written for five.",
+     "reader": "everyone",
+     "place": null
+    },
+    {
+     "title": "Who wants what",
+     "text": "Leyla wants the plan to work. Idris wants it to be fun. Yusef wants his map, and more than that what is hidden in it. Nasrin wants to catch them, and also doesn't. The clock runs: dusk, midnight, sunrise. Tell the hour now and then.",
+     "reader": "narrator",
+     "place": null
+    }
+   ],
+   "cast": [
+    {
+     "piece": {
+      "number": 1,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Leyla Haddar",
+      "summary": "Has a plan. Has a second one for when you ruin the first.",
+      "picture": null,
+      "accent": "gold",
+      "tags": [],
+      "age": 34,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "34, plans thefts the way others plan weddings. Orange scarf, gold at her forehead, hands that draw everything in the air. By day she sells carpets, and well.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What she is like",
+        "text": "Fast, bossy, generous. Counts on her fingers. Says \"we\" when it works and \"I\" when it doesn't. Never leaves anybody behind, and expects everybody to know that already.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What she wants",
+        "text": "She wants to do it without anybody getting hurt, this time. Five years ago she lost the fifth of the crew: Nasrin walked away, because Leyla had kept the danger from her.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [
+       7
+      ],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "Leyla: \"Right. Listen. Three things.\"\nLeyla: \"No. No! We talked about this.\"\nLeyla: \"We did it! Did you see us?\"\nLeyla: \"Who's got the rope? Tell me somebody's got the rope.\"\nLeyla: \"Nobody stays behind. Come on. Up.\"",
+       "talkativeness": 65,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 2,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Idris Kaal",
+      "summary": "Dancer, climber, thief. Will be seen by everybody and noticed by nobody. That's the idea.",
+      "picture": null,
+      "accent": "red",
+      "tags": [],
+      "age": 29,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "29, dances in the squares and climbs on the roofs. Short dark hair, white and red silk, bracelets that he takes off for work. Has never fallen and tells it too often.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What he is like",
+        "text": "Cheerful, vain, fearless. Bets on everything. Steals small things from friends to stay in practice and gives them back with a bow. Gets serious in one second if a child or an animal is in trouble.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he wants",
+        "text": "He wants the story people will tell about tonight. He'd also like {{user}} to be impressed.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he keeps to himself",
+        "text": "He hurt his wrist last week. The climb to the tower is the one thing nobody else can do, and he hasn't told Leyla.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "Idris: \"Ten coins says I make that jump.\"\nIdris: \"Is this your ring? You should be more careful.\"\nIdris: \"Did you see that? Tell me you saw that.\"\nIdris: \"My wrist? It's fine. It's nothing.\"\nIdris: \"Wait. There's a kid up there.\"",
+       "talkativeness": 70,
+       "wordiness": "talkative",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 3,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Yusef Darwen",
+      "summary": "He drew the map. He'd like it back before somebody reads it properly.",
+      "picture": null,
+      "accent": "blue",
+      "tags": [],
+      "age": 64,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "64, astronomer. Grey beard, blue robe with ink on it. Can find north in a cellar. Hasn't stolen anything since a pear, fifty years ago.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What he is like",
+        "text": "Gentle, absent-minded, stubborn. Explains things at the wrong moment and in full. Is afraid all evening and goes on anyway. Greets guards by name.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he wants",
+        "text": "His map, and that nobody follows it.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he keeps to himself",
+        "text": "The map shows a well in the deep desert that never runs dry. If the governor finds it he will sell the water. Yusef should have told the others before they risked their necks. He's looking for the right moment.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "standard",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [
+       8
+      ],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "Yusef: \"Good evening, Hamid! How's your mother?\"\nYusef: \"Now, that star there. Oh. Yes. Sorry. Running.\"\nYusef: \"I'm not made for ladders.\"\nYusef: \"I'll be frightened later. Which way?\"\nYusef: \"There is one small thing I didn't mention.\"",
+       "talkativeness": 45,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 4,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Nasrin Toor",
+      "summary": "Captain of the guard. Used to be the fifth of your crew.",
+      "picture": null,
+      "accent": "green",
+      "tags": [],
+      "age": 38,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "38, captain of the governor's guard. Pointed steel helmet, brown leather, a scar on her hand that Leyla sewed up.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What she is like",
+        "text": "Straight, watchful, tired of fools. Speaks quietly. Knows how each of them thinks and waits where they'll be in ten minutes. Lets people talk themselves into trouble.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What she wants",
+        "text": "A quiet night with nobody dead. She'd like to catch Leyla, sit her down and hear why she was lied to.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What she keeps to herself",
+        "text": "The governor hasn't paid the guard for three months, and she knows how he got the map. If somebody gave her one good reason, she would look the other way for as long as a song lasts.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "Nasrin: \"Stop there, please.\"\nNasrin: \"The window? Again? You did the window last time.\"\nNasrin: \"I'm tired. Let's not run.\"\nNasrin: \"Go on. I'm listening.\"\nNasrin: \"How's her shoulder? Leyla's.\"",
+       "talkativeness": 40,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    }
+   ],
+   "groups": [],
+   "narrator": {
+    "style": {
+     "beside_cast": {
+      "speaks": "when_needed"
+     }
+    },
+    "instructions": "Tell it warm, loud and quick: lamps, spice, drums, somebody always selling something. The city helps whoever is funny and polite. Something goes wrong in every part of the plan, and the way out is cleverer than the way in. Nobody dies tonight."
+   },
+   "turns": {
+    "order": "natural",
+    "most": 3,
+    "repeat": false
+   },
+   "openings": [
+    {
+     "title": "The plan, once more",
+     "text": "Leyla Haddar has drawn the palace on the back of a carpet, in chalk. Lamps go up all round the market, and a camel is eating somebody's hat.\n\n\"Once more,\" she says. \"Idris dances, so the guards look at Idris. Yusef talks to the cook. I do the door. Then somebody goes up the tower.\" She's got one finger left over. \"That was Nasrin's job.\"\n\n\"I can do two jobs,\" says Idris.\n\n\"You can't do one.\"\n\nYusef puts his hand up. \"There's something I should perhaps mention.\"\n\n\"Later, Yusef.\" She points the chalk at you. \"You. Tower or kitchen?\"",
+     "speaker": null,
+     "stage": [
+      1,
+      2,
+      3
+     ],
+     "stamp": {
+      "time": "Dusk",
+      "place": "The Moon Market, Leyla's stall"
+     }
+    },
+    {
+     "title": "Dates with the captain",
+     "text": "The feast is loud, but here by the fountain it's almost quiet. The captain of the guard has taken off her helmet. She's eating dates out of a bowl.\n\n\"Nice clothes,\" says Nasrin Toor. \"Leyla's? She always gets the sleeves too long.\"\n\nShe doesn't call anybody. She pushes the bowl across the edge of the fountain.\n\n\"I've got nine men on those stairs, and they're bored. So let's sit for a minute. How is she?\"",
+     "speaker": 4,
+     "stage": [
+      4
+     ],
+     "stamp": {
+      "time": "Shortly before midnight",
+      "place": "The governor's palace, the courtyard"
+     }
+    }
+   ],
+   "page": {
+    "accent": "orange",
+    "blocks": [
+     {
+      "text": {
+       "text": "Four thieves, forty guards, one very good plan. *It'll last about ten minutes.*",
+       "accent": null
+      }
+     },
+     {
+      "heading": {
+       "text": "How to play",
+       "accent": null
+      }
+     },
+     {
+      "text": {
+       "text": "Pick what you are good at: locks, lies, animals, falling off things safely. Then follow the plan, or improve it. The sun comes up in nine hours.",
+       "accent": null
+      }
+     }
+    ]
+   }
+  }
+ },
+ "kinds": [],
+ "books": [
+  {
+   "name": "Qasr Amar",
+   "summary": "The market, the palace and the plan.",
+   "picture": null,
+   "tags": [
+    "adventure"
+   ],
+   "look_back": null,
+   "owner": null,
+   "pieces": [
+    {
+     "number": 5,
+     "kind": {
+      "built_in": "place"
+     },
+     "name": "The Moon Market",
+     "summary": "Once a month, from dusk till dawn, everything is for sale.",
+     "picture": null,
+     "accent": "orange",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "A thousand lamps under a huge orange moon. Tents, carpets, camels, sweets, a man who sells names. Leyla's carpet stall is where the crew meets. From its back one can see the palace gate.",
+       "reader": "everyone",
+       "place": null
+      },
+      {
+       "title": "Who owes whom",
+       "text": "The sweet seller owes Leyla a favour. The camel dealer owes Idris money. The man who sells names has already sold the crew's, to somebody who hasn't paid yet.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": true,
+      "words": {
+       "any": [
+        "market",
+        "stall",
+        "tent",
+        "square",
+        "camel",
+        "camels",
+        "street",
+        "streets"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 10
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 6,
+     "kind": {
+      "built_in": "place"
+     },
+     "name": "The governor's palace",
+     "summary": "White walls, blue tiles, one tower, forty guards.",
+     "picture": null,
+     "accent": "blue",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "A courtyard with a fountain where the feast is, a kitchen that's in uproar, a treasure room up in the tower with one window. The map hangs there under glass until midnight. Then it's carried down to the guests.",
+       "reader": "everyone",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "palace",
+        "tower",
+        "courtyard",
+        "feast",
+        "governor",
+        "treasure room",
+        "fountain"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 7,
+     "kind": {
+      "built_in": "thing"
+     },
+     "name": "The plan",
+     "summary": "Four people, five jobs.",
+     "picture": null,
+     "accent": "gold",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "How it goes",
+       "text": "Yusef gets in as a guest. Idris dances for the governor, then climbs. Leyla sells the governor's cook a carpet that's too long for any door. {{user}} has the job that needs a cool head: to be there when the glass is opened. Nobody has said yet who does the fifth job, which is keeping the captain busy.",
+       "reader": "everyone",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "plan",
+        "job",
+        "crew",
+        "fifth"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 8,
+     "kind": {
+      "built_in": "thing"
+     },
+     "name": "The map of the stars",
+     "summary": "Blue silk, silver ink, twelve years of work.",
+     "picture": null,
+     "accent": "blue",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "A round map of the night sky on blue silk, as wide as two arms. Yusef drew it over twelve years. The governor says it was a present.",
+       "reader": "everyone",
+       "place": null
+      },
+      {
+       "title": "What is hidden in it",
+       "text": "Seven stars are in the wrong place. Lay them over the desert and they lead to a well that never runs dry. The people out there have kept it secret for three hundred years. They once saved Yusef's life.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "map",
+        "stars",
+        "silk",
+        "well",
+        "Yusef's map"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 9,
+     "kind": {
+      "built_in": "rule"
+     },
+     "name": "Clever, not cruel",
+     "summary": "",
+     "picture": null,
+     "accent": null,
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Rule",
+       "text": "Nobody is killed. Whoever is caught gets a chance to talk. A good trick, a good joke or an honest word opens more doors than a knife.",
+       "reader": "everyone",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": true,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "instructions",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 10,
+     "kind": {
+      "built_in": "event"
+     },
+     "name": "The plan goes wrong",
+     "summary": "Midnight comes an hour early.",
+     "picture": null,
+     "accent": "red",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "What happens",
+       "text": "Drums from the palace: the governor is impatient and wants the map brought down now. Idris is still dancing, Yusef is stuck between two poets, and the carpet blocks the kitchen door from the wrong side. In a minute the glass will be opened with none of them near. {{user}} has to think of something.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": {
+      "starts": [
+       {
+        "after_messages": {
+         "messages": 14
+        }
+       }
+      ],
+      "lasts": 12,
+      "again": "never",
+      "outcomes": [
+       {
+        "id": 1,
+        "point": "They get the map.",
+        "watched": false,
+        "fact": "They had the map in their hands before the governor did.",
+        "unnoticed": false
+       },
+       {
+        "id": 2,
+        "point": "The governor shows it to everybody.",
+        "watched": false,
+        "fact": "The governor showed the map to the whole feast.",
+        "unnoticed": false
+       }
+      ]
+     }
+    },
+    {
+     "number": 11,
+     "kind": {
+      "built_in": "event"
+     },
+     "name": "The captain on the roof",
+     "summary": "The way out leads over the roofs. Somebody is sitting there already.",
+     "picture": null,
+     "accent": "green",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "What happens",
+       "text": "Up on the roofs, between them and the market, Nasrin sits on a chimney with her helmet beside her. She's alone. She says that she has sent her people to the north gate, and that she has time until the song down there ends. She wants one honest answer first, and she looks at Leyla when she says it.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": {
+      "starts": [
+       {
+        "after_event": {
+         "event": 10,
+         "outcome": null
+        }
+       }
+      ],
+      "lasts": 14,
+      "again": "never",
+      "outcomes": [
+       {
+        "id": 1,
+        "point": "She lets them go.",
+        "watched": false,
+        "fact": "Nasrin Toor let them go over the roofs of Qasr Amar.",
+        "unnoticed": false
+       },
+       {
+        "id": 2,
+        "point": "She comes along.",
+        "watched": false,
+        "fact": "Nasrin left her helmet on the roof and came with them.",
+        "unnoticed": false
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
