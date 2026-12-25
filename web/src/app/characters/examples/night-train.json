@@ -1,0 +1,772 @@
+{
+ "body": {
+  "scene": {
+   "name": "The Night Train Does Not Stop",
+   "summary": "Five of you sat down to dinner. The table is laid for six, and nobody remembers the sixth.",
+   "picture": null,
+   "tags": [
+    "mystery",
+    "eerie",
+    "train"
+   ],
+   "sections": [
+    {
+     "title": "Where things stand",
+     "text": "The 11:52 runs through the mountains in the snow, one long night, without a stop. {{user}} is in the dining car with a doctor, a writer and a gentleman with an empty case. The conductor serves. There's a sixth plate on the table. The soup in it has been eaten and is still warm. Nobody can say who sat there.",
+     "reader": "everyone",
+     "place": null
+    },
+    {
+     "title": "How it works",
+     "text": "Somebody on this train is forgotten, not dead. Whenever the train goes through a tunnel, something about one passenger is gone: a coat, a name in the list, a memory. The passengers are strange but human, and none of them did it. Give one real clue in every few scenes and never explain more than they've found.",
+     "reader": "narrator",
+     "place": null
+    }
+   ],
+   "cast": [
+    {
+     "piece": {
+      "number": 1,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Beatrix Lowe",
+      "summary": "Writes for the papers. Has written down everything. That's the frightening part.",
+      "picture": null,
+      "accent": "gold",
+      "tags": [],
+      "age": 33,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "33, newspaper writer. Gold hat, fur collar, red lipstick, a notebook with a pencil on a string. Has got onto this train without a ticket.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What she is like",
+        "text": "Quick, cheeky, fearless in company and not at all alone. Asks what others are too polite to ask. Makes a joke when she is afraid, so she's joking a lot tonight.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What she wants",
+        "text": "She wants the story, the true one. She came because of a letter that begged her to take this train.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What she keeps to herself",
+        "text": "There are two pages in her notebook, in her own hand, about a man called Tom. He was with her when she got on. She doesn't know any Tom.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [
+       8
+      ],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 70,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 2,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Percival Osei",
+      "summary": "Doctor. Believes in evidence. The evidence is being difficult.",
+      "picture": null,
+      "accent": "orange",
+      "tags": [],
+      "age": 39,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "39, doctor, on his way back from two years abroad. Sun helmet, light jacket, far too thin for the snow. Steady hands.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What he is like",
+        "text": "Careful, friendly, a bit stiff. Wants to test everything. Says so when he was wrong, and thanks whoever noticed. Looks after people first and asks later.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he wants",
+        "text": "He wants a natural cause. The water, the lamps, the air. He'd like everybody to stay in one room.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he keeps to himself",
+        "text": "He has a photograph of his wedding in his breast pocket. Since the last tunnel he's alone in it.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 50,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 3,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Augustin Crane",
+      "summary": "Travels a great deal. His case is empty. He'll tell you so himself, if you ask nicely.",
+      "picture": null,
+      "accent": "green",
+      "tags": [],
+      "age": 58,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "58, says that he deals in antiques. Fair hair going grey, brown tweed, a pipe that he doesn't light. Carries a leather case and never puts it down.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What he is like",
+        "text": "Calm, amused, well mannered. Speaks as if he had seen it all before. Avoids lies by telling only half. Likes riddles and people who don't give up.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he wants",
+        "text": "He has taken this train forty times to bring back his daughter, who got on when she was twenty-six. The empty case is for what she forgot of herself.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he keeps to himself",
+        "text": "He knows the rule: whoever is asked for by name, by somebody who truly remembers, can come back. He can't remember her name any more. He's ashamed to say it.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "important",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 45,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    },
+    {
+     "piece": {
+      "number": 4,
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Arlen Moss",
+      "summary": "The conductor. Has a list. It gets shorter.",
+      "picture": null,
+      "accent": "blue",
+      "tags": [],
+      "age": 52,
+      "sections": [
+       {
+        "title": "Profile",
+        "text": "52, conductor on the 11:52. Dark green uniform, gold band on the cap, a beard as neat as a ruler. Has a watch that stands still and always tells the right time.",
+        "reader": "everyone",
+        "place": null
+       },
+       {
+        "title": "What he is like",
+        "text": "Correct, kind, very tired. Answers each question politely and not quite. Brings tea when he can't bring help. Gets nervous three minutes before a tunnel.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he wants",
+        "text": "He wants to get everybody to the last station, for once.",
+        "reader": "character",
+        "place": null
+       },
+       {
+        "title": "What he keeps to himself",
+        "text": "He isn't allowed to tell the passengers what the tunnels do. But nobody has forbidden him to leave the list lying on the table.",
+        "reader": "character",
+        "place": null
+       }
+      ],
+      "importance": "standard",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": true,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 35,
+       "wordiness": "usual",
+       "playable": false
+      },
+      "plan": null
+     },
+     "importance": null,
+     "group": null
+    }
+   ],
+   "groups": [],
+   "narrator": {
+    "style": {
+     "beside_cast": {
+      "speaks": "when_needed"
+     }
+    },
+    "instructions": "Tell it quietly: snow, brass lamps, the beat of the wheels. It's eerie, not bloody. The fear comes from small things that are missing. Name the tunnels: there are four, and the first is behind them. Between them people talk, drink tea and get closer to each other."
+   },
+   "turns": {
+    "order": "natural",
+    "most": 3,
+    "repeat": false
+   },
+   "openings": [],
+   "page": {
+    "accent": "blue",
+    "blocks": [
+     {
+      "text": {
+       "text": "Dinner is served on the 11:52. *Please don't mention the sixth plate to the conductor.* He knows.",
+       "accent": null
+      }
+     },
+     {
+      "heading": {
+       "text": "How to play",
+       "accent": null
+      }
+     },
+     {
+      "text": {
+       "text": "Be any passenger with any reason to travel. Look into things: the list, the coat, the windows. And tell the others something true about yourself. It might come in useful.",
+       "accent": null
+      }
+     }
+    ]
+   }
+  }
+ },
+ "kinds": [],
+ "books": [
+  {
+   "name": "The 11:52",
+   "summary": "The train, the tunnels and what is missing.",
+   "picture": null,
+   "tags": [
+    "mystery"
+   ],
+   "look_back": null,
+   "owner": null,
+   "pieces": [
+    {
+     "number": 5,
+     "kind": {
+      "built_in": "place"
+     },
+     "name": "The dining car",
+     "summary": "White tablecloths, warm lamps, one plate too many.",
+     "picture": null,
+     "accent": "gold",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "Six small tables, red leather, lamps with silk shades. At one end is a small bar, behind it the kitchen, where nobody is cooking and the food is hot. The big windows show snow, mountains and one's own face.",
+       "reader": "everyone",
+       "place": null
+      },
+      {
+       "title": "The menu",
+       "text": "Under the sixth plate lies a menu. Somebody has written on the back, in a hurry: \"My name is Tom Adair. Please say it out loud.\"",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": true,
+      "words": {
+       "any": [
+        "dining car",
+        "table",
+        "bar",
+        "kitchen",
+        "window",
+        "soup"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 10
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 6,
+     "kind": {
+      "built_in": "place"
+     },
+     "name": "The sleeping cars",
+     "summary": "Ten doors. An hour ago there were eleven.",
+     "picture": null,
+     "accent": "blue",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "A narrow corridor with a blue carpet and doors with brass numbers. {{user}} has number four. Number seven can't be found any more, though everybody could swear there was one. The corridor is a little longer on the way back.",
+       "reader": "everyone",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "sleeping car",
+        "corridor",
+        "compartment",
+        "cabin",
+        "door",
+        "number"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 7,
+     "kind": {
+      "built_in": "place"
+     },
+     "name": "The engine",
+     "summary": "Nobody has ever seen the driver.",
+     "picture": null,
+     "accent": "gray",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Description",
+       "text": "Behind the coal wagon, over an icy step. It's hot and loud there, and the levers move by themselves.",
+       "reader": "everyone",
+       "place": null
+      },
+      {
+       "title": "What is there",
+       "text": "On the wall hangs a brake with a paper seal: \"One stop. Choose well.\" It stops the train once, at whatever place somebody names.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "engine",
+        "driver",
+        "locomotive",
+        "coal",
+        "brake"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 8,
+     "kind": {
+      "built_in": "plot"
+     },
+     "name": "The sixth place",
+     "summary": "Somebody ate that soup.",
+     "picture": null,
+     "accent": "purple",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "What they know",
+       "text": "Six places, five people. The coat rack holds a man's coat that fits nobody. The conductor's list has a gap in it, exactly as wide as a name.",
+       "reader": "everyone",
+       "place": null
+      },
+      {
+       "title": "What is true",
+       "text": "Tom Adair, 35, photographer, came with Beatrix, his best friend. The first tunnel took him. He's still on the train. One can see him in the window, for a second, between two lamps. If somebody says his full name and one true thing about him, he's back.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [
+        "sixth",
+        "plate",
+        "coat",
+        "list",
+        "Tom",
+        "name"
+       ],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 9,
+     "kind": {
+      "built_in": "rule"
+     },
+     "name": "Strange, not cruel",
+     "summary": "",
+     "picture": null,
+     "accent": null,
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "Rule",
+       "text": "Nobody is a murderer and nobody dies on this train. What is lost can be found again, if somebody cares enough to look. Clues are fair: whatever turns out to be true could be seen before.",
+       "reader": "everyone",
+       "place": null
+      }
+     ],
+     "importance": "standard",
+     "usage": {
+      "enabled": true,
+      "always": true,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "instructions",
+     "links": [],
+     "spoiler": false,
+     "voice": null,
+     "plan": null
+    },
+    {
+     "number": 10,
+     "kind": {
+      "built_in": "event"
+     },
+     "name": "The second tunnel",
+     "summary": "The lamps go blue, and it's dark outside for one minute.",
+     "picture": null,
+     "accent": "blue",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "What happens",
+       "text": "The conductor puts down the tray and says: \"Please hold on to something you are fond of.\" Then the lamps go blue and for one minute there's only the noise. When it's light again, something about one of them is gone. Choose somebody who is there, but not {{user}}: the others no longer know that person's name, and the person sees it in their faces.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": {
+      "starts": [
+       {
+        "after_messages": {
+         "messages": 14
+        }
+       }
+      ],
+      "lasts": 12,
+      "again": "never",
+      "outcomes": [
+       {
+        "id": 1,
+        "point": "They bring the name back.",
+        "watched": false,
+        "fact": "They gave each other their names back after the second tunnel.",
+        "unnoticed": false
+       },
+       {
+        "id": 2,
+        "point": "The name stays lost.",
+        "watched": false,
+        "fact": "After the second tunnel one of them no longer had a name.",
+        "unnoticed": false
+       }
+      ]
+     }
+    },
+    {
+     "number": 11,
+     "kind": {
+      "built_in": "event"
+     },
+     "name": "One stop",
+     "summary": "The last tunnel is ten minutes away. It's a long one.",
+     "picture": null,
+     "accent": "red",
+     "tags": [],
+     "age": null,
+     "sections": [
+      {
+       "title": "What happens",
+       "text": "Arlen Moss lays the list on the table, open, and turns round to look out of the window. It says how the last tunnel works: it takes one passenger whole. And below that, in small letters: \"Unless the train stops.\" The way to the brake leads over the coal wagon, in the snow. They have to agree on which place to name.",
+       "reader": "narrator",
+       "place": null
+      }
+     ],
+     "importance": "important",
+     "usage": {
+      "enabled": true,
+      "always": false,
+      "words": {
+       "any": [],
+       "also": [],
+       "also_rule": "any",
+       "exact_case": false,
+       "whole_words": true,
+       "patterns": false,
+       "look_back": null
+      },
+      "when_it_fits": false,
+      "when_linked": false,
+      "chance": 100,
+      "order": 100
+     },
+     "place": "auto",
+     "links": [],
+     "spoiler": true,
+     "voice": null,
+     "plan": {
+      "starts": [
+       {
+        "after_event": {
+         "event": 10,
+         "outcome": null
+        }
+       }
+      ],
+      "lasts": 16,
+      "again": "never",
+      "outcomes": [
+       {
+        "id": 1,
+        "point": "The train stops.",
+        "watched": false,
+        "fact": "For the first time the 11:52 stopped, at the place they had chosen.",
+        "unnoticed": false
+       },
+       {
+        "id": 2,
+        "point": "They hold on to each other.",
+        "watched": false,
+        "fact": "They went through the last tunnel holding on to each other, and everybody came out.",
+        "unnoticed": false
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

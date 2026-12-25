@@ -1,46 +1,78 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SceneCard from "../../ui/SceneCard.svelte";
+  import dungeon from "../../ui/scenes/dungeon.webp";
   import inn from "../../ui/scenes/inn.webp";
   import type { Kind } from "../../protocol/Kind";
   import type { Scene } from "../../protocol/Scene";
   import { copyExample, type Example, examples, MADE_BY } from "../characters/examples";
-  import { recordsOf } from "../characters/records";
+  import { faceOf } from "../characters/faces";
+  import { type NewRecord, recordsOf } from "../characters/records";
+  import { START } from "../library/catalogue";
+  import { readNotes } from "../library/notes";
   import { address } from "./address";
-  import bookshop from "./pictures/marrow-street.webp";
-  import station from "./pictures/station-nine.webp";
   import type { Inside } from "./screens";
 
   let { data }: Inside = $props();
 
-  const pictures: Record<string, string> = {
-    "lantern-inn": inn,
-    "station-nine": station,
-    "marrow-street": bookshop,
-  };
+  const files = import.meta.glob<string>("./pictures/*.webp", { eager: true, query: "?url", import: "default" });
+  const covers: Record<string, string> = { "lantern-inn": inn, "under-the-bakery": dungeon };
+  const coverOf = ({ id }: Example): string => covers[id] ?? files[`./pictures/${id}.webp`]!;
+  const facesOf = ({ cast }: Example) => cast.map(({ face }) => (face ? faceOf(face) : undefined));
+  const pictures = [
+    ...new Set(examples.flatMap((one) => [coverOf(one), ...facesOf(one).filter((url) => url !== undefined)])),
+  ];
+
+  /** Until the person's choice is known, nothing for adults is shown. */
+  let seen = $state(START);
+  const offered = $derived(examples.filter(({ level }) => !level || seen[level]));
+  onMount(() => {
+    readNotes(data).then(
+      ({ choices }) => (seen = choices),
+      () => {},
+    );
+    // Everybody's browser asks for all of them. Otherwise a proxy's log would tell who turned
+    // on what is for adults.
+    for (const url of pictures) new Image().src = url;
+  });
   let opening = $state<string>();
   let failed = $state(false);
 
   /**
-   * Saves the cover with the copied scene. Without a connection the copy has
-   * none. After `given` nothing is saved: the next page has the scene by then.
+   * Saves the cover with the copied scene, and the faces with its people. Without a
+   * connection the copy has none. After `given` nothing is saved: the next page has the
+   * scene by then.
    */
-  async function takeCover(scene: string, cover: string | undefined, given: AbortSignal) {
-    if (!cover) return;
+  async function takePictures(example: Example, records: NewRecord[], given: AbortSignal) {
     try {
       // All of them are fetched, like the stories, so that the requests in a proxy's log do not
       // tell which one was opened. What is saved afterwards differs in size, as the copy does.
-      const all = await Promise.all(
-        Object.values(pictures).map(async (one) => [one, await (await fetch(one)).arrayBuffer()] as const),
+      const all = new Map(
+        await Promise.all(
+          pictures.map(async (url) => {
+            const answer = await fetch(url);
+            if (!answer.ok) throw new Error("No picture");
+            return [url, new Uint8Array(await answer.arrayBuffer())] as const;
+          }),
+        ),
       );
-      const bytes = new Uint8Array(all.find(([one]) => one === cover)![1]);
-      if (given.aborted) return;
-      const picture = await data.savePicture(scene, bytes);
-      const kept = await data.get<{ picture?: string | null }>(scene);
-      if (given.aborted || kept?.state !== "open" || kept.content.picture) return;
-      await data.save({ id: scene, collection: "scene", parent: null, content: { ...kept.content, picture } });
+      // The scene comes last.
+      const scene = records.at(-1)!;
+      const cast = (scene.content as Scene).cast.map(({ piece }) => piece);
+      const theirs = facesOf(example).map((url, n) => [cast[n]!, url] as const);
+      const take = async ([id, url]: readonly [string, string | undefined]) => {
+        const collection = records.find((one) => one.id === id)!.collection;
+        if (!url || given.aborted) return;
+        const picture = await data.savePicture(id, all.get(url)!);
+        const kept = await data.get<{ picture?: string | null }>(id);
+        if (given.aborted || kept?.state !== "open" || kept.content.picture) return;
+        await data.save({ id, collection, parent: null, content: { ...kept.content, picture } });
+      };
+      await Promise.all([[scene.id, coverOf(example)] as const, ...theirs].map(take));
     } catch {
-      // It can be chosen on the story's page.
+      // They can be chosen on the story's page, and on theirs.
     }
   }
 
@@ -73,13 +105,11 @@
         kind.state === "open" ? [kind.content] : [],
       );
       const records = recordsOf(await copyExample(example, kinds));
-      const ids = await data.saveAll(records);
-      // The scene comes last.
-      const scene = ids.at(-1)!;
-      // Its cover goes along, so that the copy looks like what was picked. Worth a short wait.
+      const scene = (await data.saveAll(records)).at(-1)!;
+      // Its pictures go along, so that the copy looks like what was picked. Worth a short wait.
       const wait = new AbortController();
       const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-      await Promise.race([takeCover(scene, pictures[example.id], wait.signal), waited]);
+      await Promise.race([takePictures(example, records, wait.signal), waited]);
       wait.abort();
       location.hash = address.begin(scene);
     } catch {
@@ -94,15 +124,16 @@
   <Notice look="problem">This story could not be opened. Check your connection and try again.</Notice>
 {/if}
 <ul>
-  {#each examples as example (example.id)}
+  {#each offered as example (example.id)}
     <li aria-busy={opening === example.id}>
       <SceneCard
         title={example.name}
         line={opening === example.id ? "Opening…" : example.tags.join(", ")}
-        src={pictures[example.id]}
-        cast={example.cast.map((name) => ({ name }))}
+        src={coverOf(example)}
+        cast={example.cast.map(({ name, face }) => ({ name, src: face && faceOf(face) }))}
         onclick={() => open(example)}
       />
+      {#if example.level}<div class="level"><LevelBadge level={example.level} /></div>{/if}
       <p>{example.summary}</p>
     </li>
   {/each}
@@ -119,6 +150,9 @@
   }
   li[aria-busy="true"] {
     opacity: 0.7;
+  }
+  .level {
+    margin-top: 6px;
   }
   p {
     margin-top: 6px;
