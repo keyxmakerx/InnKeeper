@@ -1,6 +1,7 @@
 //! Whether people are talking, or something happens that wants to be told.
 
 use crate::prompt::outside_quotes;
+use crate::text::find_word;
 use crate::{Line, Present, Roleplay, Speaker};
 
 /// So many of the user's messages count.
@@ -19,10 +20,50 @@ const MOMENT: [&str; 30] = [
     "bleed", "blood", "dodg", "tackl", "fists", "bullet", "sobs", "sobbing", "weep", "collaps",
 ];
 /// These also come up in a plain talk, so one alone is not enough.
-const PERHAPS: [&str; 15] = [
-    "gasp", "trembl", "lips", "skin", "blade", "knife", "strike", "struck", "wound", "shoot",
-    "shot", "gun", "axe", "scream", "attack",
+const PERHAPS: [&str; 24] = [
+    "pistol", "rifle", "alarm", "growl", "snarl", "circl", "wolves", "monster", "ambush", "gasp",
+    "trembl", "lips", "skin", "blade", "knife", "strike", "struck", "wound", "shoot", "shot",
+    "gun", "axe", "scream", "attack",
 ];
+/// More of them, as whole words. In a talk they say nothing, but a story must not pass
+/// over the scene they stand in.
+const CLOSE: [&str; 33] = [
+    "touch",
+    "touches",
+    "touched",
+    "hips",
+    "thrust",
+    "thrusts",
+    "make love",
+    "in love",
+    "love you",
+    "embrace",
+    "cry",
+    "cries",
+    "cried",
+    "crying",
+    "sob",
+    "tears",
+    "danger",
+    "dangerous",
+    "chase",
+    "chased",
+    "chasing",
+    "hunted",
+    "hunting us",
+    "run!",
+    "dead",
+    "dying",
+    "die",
+    "fight",
+    "fighting",
+    "wolf",
+    "enemy",
+    "enemies",
+    "threatens",
+];
+/// How many of the last messages are looked at for all of these.
+const LATELY: usize = 5;
 /// So much marks a moment. A word of the first kind counts twice, and once if it is
 /// only spoken of. One of the second kind counts once, and only if it is told.
 const ENOUGH: usize = 2;
@@ -81,6 +122,21 @@ fn marks_of_a_moment(text: &str, is_said: bool) -> usize {
             .count()
     };
     count(&all, &MOMENT) + count(&told, &MOMENT) + count(&told, &PERHAPS)
+}
+
+/// Whether the scene is tender or dangerous now, as far as the words tell. One of them is
+/// enough, also if it is only spoken of, because this leans to "yes".
+pub(crate) fn is_close(scene: &Roleplay) -> bool {
+    let begins_so = |word: &str| {
+        let mut beginnings = MOMENT.iter().chain(&PERHAPS);
+        beginnings.any(|one| word.starts_with(one))
+    };
+    let lately = scene.story().rev().map(|(_, line)| line).take(LATELY);
+    lately.into_iter().any(|line| {
+        let text = line.text.to_lowercase();
+        text.split(|c: char| !c.is_alphabetic()).any(begins_so)
+            || CLOSE.iter().any(|word| find_word(&text, word).is_some())
+    })
 }
 
 fn has_come_in(newest: &Line, before: &Line) -> bool {
