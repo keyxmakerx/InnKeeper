@@ -593,6 +593,52 @@ fn what_somebody_did_is_not_told_at_another_time_or_place() {
 }
 
 #[test]
+fn a_few_minutes_later_somebody_is_still_at_it() {
+    let at = |n: u128, time: &str| LedgerMessage {
+        stamp: Some(Stamp {
+            time: time.to_owned().into(),
+            place: "The kitchen".to_owned().into(),
+        }),
+        ..message(n, &ALL)
+    };
+    for (then, now, still) in [
+        ("9:05 pm", "9:12 pm", true),
+        ("9:05 pm", "9:34 p.m.", true),
+        ("9:05 pm", "9:35 pm", false),
+        ("9:05 pm", "9:05 am", false),
+        ("9:05PM", "21:10", true),
+        ("9 pm", "9.10 pm", true),
+        ("21:05", "21:20:30", true),
+        ("21:05", "21:50", false),
+        ("11:55 pm", "0:05 am", true),
+        ("23:55", "12:05 am", true),
+        ("11:55 am", "12:05 pm", true),
+        ("11:55 pm", "0:25 am", false),
+        ("Tuesday, 9:05 pm", "Tuesday 9:07 pm", true),
+        ("Tuesday, 9:05 pm", "Wednesday, 9:07 pm", false),
+        ("Day 3, 21:05", "Day 3, 21:10", true),
+        ("Day 3, 21:05", "Day 4, 21:10", false),
+        ("Day 3", "Day 4", false),
+        ("9:05 pm", "Next morning", false),
+        ("9:05", "25:70", false),
+    ] {
+        let mut ledger = Ledger::default();
+        ledger.set_chat(0, vec![at(0, then)]);
+        let due = ledger.due(0, 1).unwrap();
+        ledger.ask(due, &people(), PLENTY).unwrap();
+        let forms = json!({"Mara Venn": {"doing": "drying plates"}});
+        ledger.answer(&forms.to_string()).unwrap();
+
+        ledger.set_chat(1, vec![at(1, now)]);
+        let told = ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
+        assert_eq!(!told.is_empty(), still, "{then} and {now}");
+        let due = ledger.due(1, 1).unwrap();
+        let asked = ledger.ask(due, &people(), PLENTY).unwrap().user;
+        assert_eq!(asked.contains("drying plates"), still, "{then} and {now}");
+    }
+}
+
+#[test]
 fn what_is_over_is_not_repeated_by_the_ai() {
     let at = |n: u128, time: &str, there: &[Uuid]| LedgerMessage {
         stamp: Some(Stamp {
