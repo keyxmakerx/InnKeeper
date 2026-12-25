@@ -95,9 +95,10 @@ impl ReplyReader {
         story.push_str(&left);
         self.who.said.push_str(&story);
         let mut rest = self.last.push(&story);
-        let (left, at_the_end) = self.last.finish();
+        let (left, later) = self.last.finish();
         rest.push_str(&left);
-        let stamp = stamp.or(at_the_end);
+        // The story may have moved on inside the reply.
+        let stamp = later.or(stamp);
         let (enters, leaves) = self.who.moves(said.here.as_deref());
         ReplyEnd {
             rest,

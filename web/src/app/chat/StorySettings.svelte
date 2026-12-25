@@ -76,6 +76,12 @@
     bind:checked={() => saved.short_lines ?? true,
     (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
   />
+  <Switch
+    label="Skip dull parts"
+    hint="When you set out on a journey, do chores or go to sleep, the story goes on at the end of it. Say something or stay a moment, and it stays too. Not in a tender or dangerous scene."
+    bind:checked={() => saved.skip_dull ?? true,
+    (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
+  />
 </fieldset>
 <Switch
   label="Keep a Ledger"
