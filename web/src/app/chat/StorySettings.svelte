@@ -16,6 +16,7 @@
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
   import StoryReaders from "./StoryReaders.svelte";
+  import { isOn } from "./talk-starts";
   import { inOrder, orders, turnsOf } from "./turns";
   import { uncovered } from "./uncovered.svelte";
 
@@ -99,13 +100,13 @@
   <Switch
     label="Short lines in a talk"
     hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
-    bind:checked={() => saved.short_lines ?? false,
+    bind:checked={() => isOn(saved, "short_lines"),
     (short_lines) => void story.trySave([], (now) => ({ ...now, short_lines }))}
   />
   <Switch
     label="Skip dull parts"
     hint="When you set out on a journey, do chores or go to sleep, the story goes on at the end of it. Say something or stay a moment, and it stays too. Not in a tender or dangerous scene."
-    bind:checked={() => saved.skip_dull ?? true,
+    bind:checked={() => isOn(saved, "skip_dull"),
     (skip_dull) => void story.trySave([], (now) => ({ ...now, skip_dull }))}
   />
   <Switch
@@ -127,15 +128,15 @@
   <Switch
     label="Traits"
     hint="The traits that you picked for the characters. Off, an AI gets only the text beside them."
-    bind:checked={() => saved.traits ?? true,
+    bind:checked={() => isOn(saved, "traits"),
     (traits) => void story.trySave([], (now) => ({ ...now, traits }))}
   />
   <Switch
     label="Moods"
     hint={saved.ledger.runs === "off"
       ? "Needs the Ledger, which is off."
-      : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 30 tokens for each reply."}
-    bind:checked={() => saved.moods ?? true,
+      : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 30 tokens for each reply. Off at first, because readers liked the talk better without."}
+    bind:checked={() => isOn(saved, "moods"),
     (moods) => void story.trySave([], (now) => ({ ...now, moods }))}
   />
 </fieldset>

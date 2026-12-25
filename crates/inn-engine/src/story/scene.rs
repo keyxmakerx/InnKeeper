@@ -101,10 +101,11 @@ pub struct StoryBook {
 private_debug!(Story, StoryBook, KeptBack);
 
 /// What happens in a story whose user never touched the switches. The page shows the
-/// same. Short lines have more speech in them, but readers did not like them better.
+/// same. Short lines have more speech in them, but
+/// readers did not like them better, and with moods they liked the talk less.
 const SHORT_LINES: bool = false;
 const TRAITS: bool = true;
-const MOODS: bool = true;
+const MOODS: bool = false;
 const SKIP_DULL: bool = true;
 
 /// What the engine needs for a turn in which a model writes as `voice`. Of pieces

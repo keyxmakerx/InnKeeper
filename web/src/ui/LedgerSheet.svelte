@@ -126,7 +126,7 @@
           {#if isFeeling(line) && moods.length}
             <Suggest
               label={line.name}
-              hint="Pick one, or use your own words. It colours the next few replies and then wears off."
+              hint="Pick one, or use your own words. Where “Moods” is switched on in a story, it colours the next few replies and then wears off."
               placeholder="Type a mood"
               options={moods}
               maxlength={longestValue}

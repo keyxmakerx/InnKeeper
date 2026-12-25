@@ -70,6 +70,7 @@
   import NextRequest from "./NextRequest.svelte";
   import { headings, heldIn, saidElsewhere } from "./stamps";
   import StorySettings from "./StorySettings.svelte";
+  import { isOn } from "./talk-starts";
   import Suggest from "../suggest/Suggest.svelte";
   import { Taste } from "../taste/taste.svelte";
   import { isNew, openWith, WORTH } from "../worth/seen.svelte";
@@ -1175,7 +1176,7 @@
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
       <Ledger
         pages={ledger.pages(face)}
-        moods={(who) => (story.saved?.moods === false ? [] : moodSuggestions(story.pieces.get(who === YOU ? story.saved!.playing : who)?.age))}
+        moods={(who) => (!story.saved || !isOn(story.saved, "moods") ? [] : moodSuggestions(story.pieces.get(who === YOU ? story.saved!.playing : who)?.age))}
         bind:open={whose}
         onchange={(who, line) => ledger.change(who, line)}
         onremove={(who, line) => {
