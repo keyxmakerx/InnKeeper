@@ -196,6 +196,30 @@ fn an_answer_in_the_same_words_takes_it_up() {
 }
 
 #[test]
+fn a_hint_waits_while_a_dull_stretch_passes() {
+    let mut story = story();
+    let (_, first) = until_due(&mut story).unwrap();
+    // Back to right before it was given.
+    story.branch.pop();
+    let mut answer = |text: &str, skips: bool| {
+        story.roleplay.skip_dull = Some(skips);
+        let mut story = story.clone();
+        story.branch.push(said(6_000, 9, text));
+        let due = hint_due(&story, wren());
+        story.branch.push(said(6_001, 1, "The sun is up."));
+        story.branch.push(said(6_002, 9, "*I nod.*"));
+        assert_eq!(hint_due(&story, wren()), Some(first.clone()), "after it");
+        due
+    };
+    assert_eq!(answer("*I go to bed and sleep.*", true), None);
+    assert_eq!(
+        answer("*I go to bed and sleep.*", false),
+        Some(first.clone())
+    );
+    assert_eq!(answer("*I sit down.*", true), Some(first.clone()));
+}
+
+#[test]
 fn a_wish_ends_when_it_is_turned_away_or_dropped() {
     let mut story = story();
     for _ in 0..2 {

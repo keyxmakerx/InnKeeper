@@ -1258,7 +1258,8 @@ A persona has a page, "Likes and limits", with two halves that never mix
   this is a strong instruction and no guarantee.
 - **A secret wish** has hints from faint to plain. An AI that writes gets one hint, for
   one reply, without a reason, and never the wish itself. The player writes the hints,
-  or lets an AI draft them, and that one reads the wish once.
+  or lets an AI draft them, and that one reads the wish once. While a dull stretch is
+  passed over, a hint waits for the next reply.
 - **The scene director**, if the story has one, is asked whether the moment is calm,
   without the hint, and later what became of a hint. For that it reads the hint that was
   given, never the wish (`story/wondering.rs`).
