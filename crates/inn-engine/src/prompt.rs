@@ -210,7 +210,10 @@ const MOOD_ROOM: usize = 30;
 /// the top.
 const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 /// In place of `TALK` and of the length.
-const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most. Only a confession, an explanation or a story takes as many spoken sentences as it needs. Nothing comes after the words, and a question ends the reply.]";
+const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
+const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
+/// After a line with a gesture, or every line gets one.
+const NO_GESTURE: &str = "This time leave out every gesture and look: begin with the first word said, and tell nothing else. Only if {{char}} now hands something over or goes somewhere, that goes before the words in *stars*, in six words at most.";
 const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 /// Left out of it when something passes. Asked for the place and its sounds, a small
@@ -1472,8 +1475,14 @@ impl Build<'_> {
             Wordiness::Usual => "one to three short sentences",
             Wordiness::Talkative => "two to five short sentences",
         };
+        let mut story = self.scene.story().rev().map(|(_, line)| line);
+        let last = story.find(|line| line.from == Speaker::Character(speaker.id));
+        let has_gesture =
+            last.is_some_and(|line| outside_quotes(&line.text).contains(char::is_alphanumeric));
+        let gesture = if has_gesture { NO_GESTURE } else { GESTURE };
         fits.then(|| {
-            LINE.replace("{{sentences}}", sentences)
+            LINE.replace("{{gesture}}", gesture)
+                .replace("{{sentences}}", sentences)
                 .replace("{{char}}", &plain_name(speaker.name()))
         })
     }
@@ -2814,6 +2823,33 @@ mod tests {
         // A narrator tells, also beside a talk.
         scene.narrator.style = NarratorStyle::VoicesEveryone;
         assert!(!all(&build(&scene, 0, ROOMY)).contains(SCRIPT));
+    }
+
+    #[test]
+    fn after_a_line_with_a_gesture_the_next_one_has_none() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.short_lines = true;
+        let mut sent_after = |own: &str| {
+            scene.branch = vec![
+                line(Speaker::Character(id(1)), own),
+                line(Speaker::Character(id(2)), "*He nods.* \"Same here.\""),
+                line(Speaker::User, "\"Is there tea left?\""),
+            ];
+            all(&build(&scene, 1, ROOMY))
+        };
+        const NONE: &str = "This time leave out every gesture";
+        assert!(sent_after("*She yawns.* \"Long day.\"").contains(NONE));
+        let sent = sent_after("\"Long day.\"");
+        assert!(!sent.contains(NONE) && sent.contains("Most lines are only the words."));
+    }
+
+    /// The room is kept for those, whether or not a line takes their place.
+    #[test]
+    fn a_line_is_no_longer_than_what_it_replaces() {
+        let sum = |words: &[&str]| words.iter().map(|one| estimate_tokens(one)).sum::<usize>();
+        let longest = "two to five short sentences";
+        let replaced = [TALK, FITTING, FITTING_MORE, OTHER_LENGTH];
+        assert!(sum(&[LINE, NO_GESTURE, longest]) <= sum(&replaced));
     }
 
     #[test]
