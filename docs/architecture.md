@@ -718,8 +718,10 @@ the person and the device, and "All at once" switches this off
   out so much earlier, but never before the pause is over, so a model that thinks
   for long does so while the user reads. The last reply stays on the stage until
   the next one has words.
-- If the user cuts in, only what was on their screen has been said. A reply that
-  was ready and not yet shown is dropped. It has been paid for all the same.
+- If the user cuts in while the AI still writes, the reply ends with what was on
+  their screen. One that is finished and still appearing is saved already, and
+  stays whole. One of which nothing was shown yet is dropped. It has been paid
+  for all the same.
 - What happens where the user plays nobody has no such pace.
 
 **Cutting in.** When the user starts to write during a pause, it waits with
