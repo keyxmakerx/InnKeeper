@@ -373,8 +373,11 @@ test("a dead link and a server without email are explained", async ({ page }) =>
 
 test("whoever has not confirmed their address hears of it once", async ({ page }) => {
   const reminder = page.getByText("Your email address is not confirmed yet");
+  // The link is asked for once they are in. A reload before that would stop it.
+  const asked = page.waitForResponse("**/email/start");
   const { email } = await join(page, undefined, DATA);
   await expect(reminder).toBeVisible();
+  await asked;
   await page.reload();
   await expect(reminder).toBeVisible();
   await button(page, "Not now").click();
