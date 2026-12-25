@@ -42,9 +42,11 @@ test("the app can be added to a home screen, and /admin cannot", async ({ page }
     manifest.icons,
   );
   expect(sizes).toEqual(manifest.icons.map((icon: { sizes: string }) => icon.sizes));
-  // Tests run in private windows, where a browser adds nothing. It has no other objection.
+  // Tests run in private windows, where Chromium adds nothing. Its small build for tests
+  // does not say so.
   const { installabilityErrors } = await browser.send("Page.getInstallabilityErrors");
-  expect(installabilityErrors.map((one) => one.errorId)).toEqual(["in-incognito"]);
+  const other = installabilityErrors.filter((one) => one.errorId !== "in-incognito");
+  expect(other).toEqual([]);
   expect(refused.filter((text) => /policy|manifest/i.test(text))).toEqual([]);
 
   await page.goto("/admin");

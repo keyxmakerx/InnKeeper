@@ -281,10 +281,12 @@ test("the stories open only after the server has seen that this browser holds th
   const show = "**/api/auth/vault/show";
   await page.route(show, (route) => route.abort());
   await signIn(page, email);
-  await expect(page.getByText("the server stopped answering")).toBeVisible();
+  // The app tries three times, with pauses of 2.5 seconds in all.
+  const patient = { timeout: 15_000 };
+  await expect(page.getByText("the server stopped answering")).toBeVisible(patient);
   await password(page).fill(PASSWORD);
   await button(page, "Unlock").click();
-  await expect(page.getByText("The server did not answer.")).toBeVisible();
+  await expect(page.getByText("The server did not answer.")).toBeVisible(patient);
   await page.reload();
   await expect(password(page)).toBeVisible();
   expect(asked.filter((path) => path.startsWith("/api/") && !path.startsWith("/api/auth/"))).toEqual([]);
