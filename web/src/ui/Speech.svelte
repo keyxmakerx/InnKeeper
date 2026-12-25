@@ -11,7 +11,7 @@
   };
 
   let { text, oncopy, arriving = false }: Props = $props();
-  const paragraphs = $derived(readSpeech(text));
+  const paragraphs = $derived(readSpeech(text, arriving));
 </script>
 
 {#snippet ink(text: string)}{#if arriving}{#each text.split(/(?<=\s)/) as word, index (index)}<span class="ink">{word}</span>{/each}{:else}{text}{/if}{/snippet}

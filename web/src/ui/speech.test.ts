@@ -17,7 +17,9 @@ function look(message: string): string[] {
 
 test.each([
   ["speech in either kind of quote", "“Late,” she says. \"Again.\"", ["<“Late,”> she says. <\"Again.\">"]],
-  ["speech still being written", "She looks up. “You are", ["She looks up. <“You are>"]],
+  ["speech that goes on in the next paragraph", "“One.\n\n“Two.” Three.", ["<“One.>", "<“Two.”> Three."]],
+  ["marks that are never closed", "\"Well, she says.\n\nHe *nods and *smiles.", ["\"Well, she says.", "He *nods and *smiles."]],
+  ["one open mark inside another", "He **turns, *nods and *smiles.", ["He **turns, *nods and *smiles."]],
   ["marks for emphasis", "*Slowly*, then **all at once**.", ["{Slowly}, then [all at once]."]],
   ["emphasis inside speech", "“Not *that* one.”", ["<“Not ><{that}>< one.”>"]],
   ["stars and lines that mean nothing", "2 * 3 and snake_case and *", ["2 * 3 and snake_case and *"]],
@@ -31,6 +33,11 @@ test.each([
   ["nothing at all", " \n\n ", []],
 ])("%s", (_, message, expected) => {
   expect(look(message)).toEqual(expected);
+});
+
+test("speech still being written has its colour at once", () => {
+  const runs = readSpeech("She looks up. “You are", true)[0]!;
+  expect(runs.map(({ text, speech }) => [text, speech])).toEqual([["She looks up. ", false], ["“You are", true]]);
 });
 
 test("no letter is lost, except the marks", () => {
