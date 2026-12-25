@@ -165,6 +165,8 @@ const MAX_RECORD = 133 + (1 << 20);
 const MAX_PICTURE = 133 + (16 << 20);
 const RESEND_AT_ONCE = 200;
 
+const storeName = (user: string) => `innkeeper-records-${user}`;
+
 /**
  * The user's records, readable. Screens read and write here and never call the
  * record store themselves.
@@ -217,7 +219,7 @@ export class Data {
   }
 
   static async open(options: DataOptions): Promise<Data> {
-    const name = `innkeeper-records-${options.user}`;
+    const name = storeName(options.user);
     const factory = options.indexedDB ?? indexedDB;
     const send = options.fetch ?? fetch.bind(globalThis);
     const local = await LocalRecords.open(name, factory);
@@ -791,6 +793,11 @@ export class Data {
   async forget(): Promise<void> {
     this.close();
     await done(this.factory.deleteDatabase(this.name));
+  }
+
+  /** The same without opening it, for whoever may not go in. */
+  static async forgetFor(user: string): Promise<void> {
+    await done(indexedDB.deleteDatabase(storeName(user)));
   }
 
   // Changing the vault key

@@ -9,7 +9,7 @@
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost, tellSecrets } from "./tidy";
+  import { givenAway, losesMost, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -19,13 +19,14 @@
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, before, text, state } = one;
+      const { id, reader, known, before, text, state } = one;
       return {
         id,
         name: labelOf(one),
         text,
         ...(before ? { before } : {}),
         ...(reader ? { reader: readerNames[reader] } : {}),
+        ...(known ? { known } : {}),
         ...(state ? { state } : {}),
       };
     }),
@@ -40,9 +41,13 @@
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
+  const left = $derived(worthSaying(draft, talk.asked));
+  const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
+  const loose = $derived(left.filter(({ locked }) => !locked));
+  const listed = new Intl.ListFormat("en", { type: "conjunction" });
   const note = $derived(
     [
-      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
+      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another, and the one in your stories stays as it is.",
       ...wider.map(
         ({ title, meant, reader }) =>
           `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
@@ -50,6 +55,7 @@
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
+      left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
       shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
@@ -77,11 +83,36 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  /** Other stories that find new lore too. */
+  const others = $derived(books && draft.home && draft.book ? talk.storiesWith(draft.book, draft.home.id) : 0);
   const story = $derived.by(() => {
     if (!draft.exists || !draft.isNew || draft.collection !== "character") return undefined;
     const open = talk.openStory();
     return open?.id === draft.joined ? undefined : open;
   });
+  /** Where the collection shows it. A story is not in there. */
+  const shelves: Partial<Record<Drafted["collection"], string>> = {
+    character: "Characters",
+    persona: "You play",
+    lore: "Lore",
+    lorebook: "Lore",
+    scene: "Scenes",
+  };
+  const shelf = $derived(draft.exists && draft.isNew ? shelves[draft.collection] : undefined);
+  /** Those who are in it already need no word. */
+  const coming = $derived(
+    talk.drafts
+      .peopleOf(draft)
+      .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
+      .map(({ name }) => name),
+  );
+  const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
+  const goesInto = $derived(
+    talk.drafts.scenesOf(draft).filter((one) => !draft.exists || !one.exists).map(({ title }) => title || "the scene"),
+  );
+  /** A change of what is there already. People take the draft for the change. */
+  const waits = $derived(!draft.isNew && undecided.length > 0);
+  const begin = $derived(draft.exists ? talk.beginPlace(draft) : undefined);
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
 </script>
 
@@ -93,7 +124,7 @@
   onchange={decide}
   single={draft.careful}
   {note}
-  foot={draft.only || books || link || draft.problem || shorter.length ? foot : undefined}
+  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
 </Draft>
@@ -103,7 +134,41 @@
     {#if draft.only}
       <p class="only">Counts only in <Shown text={draft.only.name || "this story"} />. The original stays as it is.</p>
     {/if}
+    {#if draft.apart.length && !draft.only}
+      <p class="only">
+        Changes the original. <Shown text={listed.format(draft.apart)} /> {draft.apart.length > 1 ? "have versions" : "has a version"} of
+        {draft.apart.length > 1 ? "their" : "its"} own, which {draft.apart.length > 1 ? "stay as they are" : "stays as it is"}. Change it on the page of the story.
+      </p>
+    {/if}
+    {#if waits}<p class="only">Nothing changes until you keep it.</p>{/if}
+    {#if coming.length}
+      <p class="only">In it once you keep them: <Shown text={coming.join(", ")} />.</p>
+    {/if}
+    {#if goesInto.length}
+      <p class="only">Goes into <Shown text={goesInto.join(", ")} /> once you keep both.</p>
+    {/if}
+    {#if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
+    {#if isEmpty}
+      <p class="only">Nobody is in it yet.</p>
+      <div class="ways">
+        <Button
+          small
+          icon="people"
+          disabled={talk.busy}
+          onclick={() => talk.send(`Make the people of “${draft.title}” with me`, draft.ref)}
+        >
+          Make its people with me
+        </Button>
+      </div>
+    {/if}
     {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
+    {#if loose.length}
+      <div class="ways">
+        <Button small disabled={talk.busy} onclick={() => talk.send(`${stands(loose)} Change it there too.`, draft.ref)}>
+          Change it there too
+        </Button>
+      </div>
+    {/if}
     {#if shorter.length}
       <div class="ways">
         {#each shorter as one (one.id)}
@@ -119,6 +184,9 @@
         options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
         bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
       />
+      {#if others}
+        <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
+      {/if}
     {/if}
     {#if link}
       <div class="ways">
@@ -128,6 +196,7 @@
           </Button>
         {/if}
         <Button small href={link} onclick={onvisit}>Open it</Button>
+        {#if begin}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
       </div>
     {/if}
   </div>

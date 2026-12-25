@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
+  agree,
   button,
   fillDetails,
   finish,
@@ -29,6 +30,7 @@ const form = (page: Page) => page.locator("form").first();
 
 test("each form names the account and says which password it wants", async ({ page }) => {
   await page.goto(invite());
+  await agree(page);
   await expect(heading(page, "Make your account")).toBeVisible();
   expect(await marks(form(page))).toEqual(["username", "new-password"]);
   const email = someone();
@@ -68,9 +70,9 @@ test("a passkey kept by a password manager joins, signs in and unlocks", async (
   await pretendDevice(page);
   await pretendManager(page);
   await page.goto(invite());
+  await agree(page);
   await page.getByLabel("Email").fill(someone());
   await page.getByRole("radio", { name: "A passkey" }).check();
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: make a passkey").click();
   await button(page, "Use my passkey").click();
   await expect(heading(page, "Save your recovery code")).toBeVisible();
@@ -91,9 +93,9 @@ test("a manager's passkey that opens nothing, as Bitwarden's, works beside a pas
   await pretendManager(page);
   const email = someone();
   await page.goto(invite());
+  await agree(page);
   await page.getByLabel("Email").fill(email);
   await page.getByRole("radio", { name: "A passkey" }).check();
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: make a passkey").click();
   await button(page, "Use my passkey").click();
   await expect(page.getByText("This passkey needs a password beside it")).toBeVisible();

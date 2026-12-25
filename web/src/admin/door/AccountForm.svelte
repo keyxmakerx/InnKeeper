@@ -2,6 +2,8 @@
   import type { Snippet } from "svelte";
   import type { AdminSetupStart } from "../../protocol/AdminSetupStart";
   import type { FirstAdmin } from "../../protocol/FirstAdmin";
+  import Agree from "../../ui/Agree.svelte";
+  import { AGREED } from "../../ui/Terms.svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import QrCode from "../../ui/QrCode.svelte";
@@ -23,7 +25,7 @@
   let email = $state("");
   let password = $state("");
   let totp = $state("");
-  let second = $state(false);
+  let step = $state<"terms" | "who" | "lock">("terms");
   const sending = new Sending({
     bad_request: "The server did not accept that. Check the email address, and wait for a new code.",
     not_found:
@@ -34,7 +36,7 @@
   const groups = $derived(started.secret.match(/.{1,4}/g)?.join(" ") ?? started.secret);
   function on(event: Event) {
     event.preventDefault();
-    second = true;
+    step = "lock";
   }
 </script>
 
@@ -46,11 +48,26 @@
   {/if}
 {/snippet}
 
-{#if !second}
+{#if step === "terms"}
+  {@render page(1, "Before you begin", terms)}
+{:else if step === "who"}
   {@render page(1, "Make your admin account", who)}
 {:else}
   {@render page(2, "Add a second lock", lock)}
 {/if}
+
+{#snippet terms()}
+  <Agree
+    host
+    label="Next"
+    onagree={(event) => {
+      event.preventDefault();
+      step = "who";
+    }}
+  >
+    {#if restore}<Button onclick={restore}>Bring back a backup</Button>{/if}
+  </Agree>
+{/snippet}
 
 {#snippet who()}
     <p>
@@ -82,7 +99,7 @@
       Each time you sign in, you also type a code from an app on your phone, such as Aegis, Google
       Authenticator or a password manager. Scan this with it:
     </p>
-    <form onsubmit={(event) => sending.run(event, () => make({ email, password, totp }))}>
+    <form onsubmit={(event) => sending.run(event, () => make({ email, password, totp, agreement: AGREED }))}>
       <div class="scan">
         <QrCode text={started.address} label="QR code for your authenticator app" />
         <p>On this phone already? Type this into the app: <code>{groups}</code></p>
@@ -93,7 +110,7 @@
         <Button look="main" type="submit" busy={sending.busy}>
           {sending.busy ? "Making the account…" : "Make the account"}
         </Button>
-        <Button onclick={() => (second = false)}>Back</Button>
+        <Button onclick={() => (step = "who")}>Back</Button>
       </div>
     </form>
 {/snippet}

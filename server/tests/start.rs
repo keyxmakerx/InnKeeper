@@ -199,6 +199,7 @@ fn a_new_server_is_set_up_and_goes_on_without_a_command() {
     let _silent = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let finish = json!({
         "email": "keeper@inn.example", "password": ADMIN_PASSWORD, "totp": totp(&secret, 0),
+        "agreement": common::agreement(),
     });
     let path = "/admin/api/setup/account/finish";
     let (status, made) = send(port, "POST", path, &token, &finish.to_string()).unwrap();

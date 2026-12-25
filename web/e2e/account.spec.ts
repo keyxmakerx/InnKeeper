@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, test } from "@playwright/test";
 import type { SignedIn } from "../src/protocol/SignedIn";
 import {
+  agree,
   button,
   fillDetails,
   finish,
@@ -86,10 +87,10 @@ test("a used or made-up invite, a taken email and a weak password are explained"
   const page = await browser.newPage();
   const link = invite();
   await page.goto(link);
+  await agree(page);
   const email = someone();
   await page.getByLabel("Email").fill(email);
   await password(page).fill(email);
-  await page.getByLabel("I am 18 or older").check();
   await button(page, "Next: your recovery code").click();
   await expect(page.getByText("Choose a stronger password.")).toBeVisible();
   await fillDetails(page, email);
@@ -100,6 +101,7 @@ test("a used or made-up invite, a taken email and a weak password are explained"
   await other.goto(link);
   await expect(heading(other, "This invite no longer works")).toBeVisible();
   await other.goto(invite());
+  await agree(other);
   await fillDetails(other, email);
   const code = await shownCode(other);
   await finish(other);
@@ -154,6 +156,7 @@ test("when somebody else signs in, the other tabs close", async ({ context }) =>
 test("when somebody else joins, the other tabs close", async ({ context }) => {
   const here = await context.newPage();
   await here.goto(invite());
+  await agree(here);
   await fillDetails(here, someone());
   const there = await context.newPage();
   await join(there);
@@ -366,7 +369,8 @@ test("an invite leaves the address at once, and survives a reload", async ({ pag
   const token = link.split("#")[1]!;
   const remembered = () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
   await page.goto(link);
-  await expect(heading(page, "Make your account")).toBeVisible();
+  await agree(page);
+  await expect(heading(page, "Make your account")).toBeFocused();
   expect(page.url()).not.toContain(token);
   await fillDetails(page, someone());
   await expect(page.getByText("This is a new code")).toBeHidden();
@@ -374,6 +378,7 @@ test("an invite leaves the address at once, and survives a reload", async ({ pag
   expect(await remembered()).not.toContain(code.slice(0, 9));
 
   await page.reload();
+  await agree(page);
   await fillDetails(page, someone());
   expect(await shownCode(page)).not.toBe(code);
   await expect(page.getByText("This is a new code")).toBeVisible();
@@ -415,6 +420,8 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await expect(heading(page, "Sign in")).not.toBeFocused();
       await check("sign-in");
       await page.goto(invite());
+      await check("terms");
+      await agree(page);
       await page.getByLabel("Email").fill("sam@inn.example");
       await password(page).fill("lanterns on the");
       await expect(page.getByRole("status")).not.toBeEmpty();

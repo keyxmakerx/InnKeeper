@@ -13,6 +13,10 @@ created_at: number,
  */
 off: boolean, 
 /**
+ * Came without an invite. See `JoinSettings` for what that means.
+ */
+visitor: boolean, 
+/**
  * Signing in with the password also takes a code.
  */
 authenticator: boolean, 

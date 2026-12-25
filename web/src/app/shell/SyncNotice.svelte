@@ -40,6 +40,14 @@
     The server needs to see once more that they are yours. Until then, your changes stay on this
     device.
   </Notice>
+{:else if problem === "terms_needed"}
+  <Notice look="warning" title="The terms have changed">
+    <p>
+      Reload this page to read them. Until you agree, your changes stay on this device. Copy a
+      message that you have not sent yet, it is gone after reloading.
+    </p>
+    <Button small icon="retry" onclick={() => location.reload()}>Reload</Button>
+  </Notice>
 {:else if problem && problem !== "closed" && problem !== "unauthorized"}
   <Notice look="warning">
     Your changes are not reaching the server. They stay on this device, and InnKeeper keeps trying.

@@ -126,6 +126,8 @@ export class Talk {
   /** Where a draft went: the page of the story, if it counts only there. */
   draftPlace = (draft: Draft): string =>
     draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : this.placeOf(draft);
+  beginPlace = (draft: Draft): string | undefined =>
+    draft.collection === "scene" && this.options.has("begin") ? address.begin(draft.id) : undefined;
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
@@ -150,6 +152,12 @@ export class Talk {
         )
     );
   };
+  /** How many stories use a lorebook, beside this one. */
+  storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
+  /** What the person asked for in this conversation. */
+  get asked(): string {
+    return this.said.flatMap(({ from, text }) => (from === "person" ? [text] : [])).join("\n");
+  }
   /** The person's lorebooks, by name. */
   books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
 
@@ -159,8 +167,13 @@ export class Talk {
     this.published = new Published(data, options.library);
     this.drafts = new Drafts(data);
     this.desk = this.newDesk();
-    this.unsubscribe = data.subscribe(() => {
-      if (data.problem === "closed") this.close();
+    this.unsubscribe = data.subscribe((changes) => {
+      if (data.problem === "closed") return this.close();
+      const look = this.drafts.look(changes.map(({ id }) => id));
+      // The store can close on the way.
+      look.catch((error: unknown) => {
+        if (!this.closed) throw error;
+      });
     });
   }
 

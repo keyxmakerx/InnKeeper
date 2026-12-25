@@ -17,11 +17,13 @@ Below, `inn.example` stands for your own name.
 2. [Your reverse proxy](#your-reverse-proxy)
 3. [Limit password guessing](#limit-password-guessing)
 4. [Connect an AI](#connect-an-ai)
-5. [Back up](#back-up)
-6. [Update](#update)
-7. [An admin cannot get in any more](#an-admin-cannot-get-in-any-more)
-8. [With commands](#with-commands)
-9. [If something does not work](#if-something-does-not-work)
+5. [Send email](#send-email)
+6. [Back up](#back-up)
+7. [Update](#update)
+8. [Somebody forgot their password](#somebody-forgot-their-password)
+9. [An admin cannot get in any more](#an-admin-cannot-get-in-any-more)
+10. [With commands](#with-commands)
+11. [If something does not work](#if-something-does-not-work)
 
 ## First start
 
@@ -354,6 +356,19 @@ the server, or the server's owner could read along. Enter the key in InnKeeper a
 leave it out of Maple's program: otherwise every website you visit could write with
 your account. This does not work on a phone.
 
+## Send email
+
+InnKeeper works without email. With it, people who forget their password can choose a
+new one by themselves.
+
+1. Look up "SMTP" in the help of your email provider. It lists a server, a port and a
+   user name. Many providers want an app password in place of your own.
+2. In `/admin`, open Email, enter them and press Save.
+3. Press "Send a test message". It goes to your own address.
+
+These links go only to addresses that their owner has confirmed. Whoever joined before email
+was set up is asked to do that in the app.
+
 ## Back up
 
 Under Backups in `/admin`:
@@ -398,7 +413,8 @@ overwritten by mistake.
 4. When all is well, delete the old stack and its volumes.
 
 Everybody has to sign in again. Open invites, emailed links and links to shared
-stories stop working. Browsers that have newer things than the backup notice it
+stories stop working, and nobody can sign up without an invite until you allow it
+again. Browsers that have newer things than the backup notice it
 and offer to send them again. A backup from an older version works in a newer
 one, but not the other way round.
 
@@ -424,12 +440,34 @@ without one. Then:
   "Re-pull image and redeploy".
 - **Dockge:** open the stack and press Update.
 
-To stay on one version, give it in `INNKEEPER_VERSION`, such as `0.1.0`. Now and
-then, compare your file with the newest [compose.yaml](../compose.yaml), because
-settings are added.
+Then reload the page in every browser that has it open. If the terms have changed since,
+everybody is asked once to agree, admins too.
 
-If you tried a test version such as `0.1.0-beta.1`, take its line with
+To stay on one version, give it in `INNKEEPER_VERSION`, such as `0.1.0`. As long as it
+is there, you get no newer one: to update, change the number first.
+
+If you tried a test version such as `0.1.0-beta.2`, take its line with
 `INNKEEPER_VERSION` out, or you stay on it.
+
+Now and then, compare your file with the newest [compose.yaml](../compose.yaml),
+because settings are added.
+
+## Somebody forgot their password
+
+With [email](#send-email), they press "I forgot my password" where they sign in.
+Without it, you make the link for them:
+
+1. In `/admin`, open People and press Manage beside their name.
+2. Under "Forgot their password?", make the link. It works once, for a day.
+3. Send it in a way that only they can read, because whoever has it gets into the
+   account. Be sure that it is them who asks.
+
+Whoever signs in with codes from an authenticator app is asked for one after the link as
+well. If they lost that app too, take the codes away first, on the same page.
+
+**The link opens the account, not the stories.** For those they need a passkey, their
+recovery code or the password from before. Nobody can open them without one of these,
+and neither can you.
 
 ## An admin cannot get in any more
 

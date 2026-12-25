@@ -5,6 +5,7 @@
 mod allowances;
 mod backups;
 mod director;
+mod joining;
 mod people;
 mod reports;
 mod services;
@@ -21,6 +22,21 @@ use crate::{AppState, api_not_found, auth, health, mail};
 
 /// Routes below `/admin/api`.
 pub fn api(state: &AppState) -> Router<AppState> {
+    // Whatever is new belongs in here, behind the terms.
+    let desk = Router::new()
+        .merge(allowances::api())
+        .merge(backups::api())
+        .merge(director::api())
+        .merge(joining::api())
+        .merge(people::api())
+        .merge(reports::api())
+        .merge(services::api())
+        .merge(together::api())
+        .nest("/mail", mail::api())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::terms::admin_gate,
+        ));
     Router::new()
         .route("/health", get(health))
         .merge(auth::setup::state(SetupState {
@@ -28,14 +44,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
             at: None,
         }))
         .nest("/auth", auth::admin::api())
-        .merge(allowances::api())
-        .merge(backups::api())
-        .merge(director::api())
-        .merge(people::api())
-        .merge(reports::api())
-        .merge(services::api())
-        .merge(together::api())
-        .nest("/mail", mail::api())
+        .merge(desk)
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(
             state.clone(),

@@ -268,6 +268,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         stamps: _,
         nudges: _,
         wishes: _,
+        level: _,
         // It can show places that the receiver does not get.
         map: _,
         // Only if they are ticked, apart from the scene.
@@ -678,6 +679,7 @@ fn copy_play(
         playing: me.id,
         elsewhere: Vec::new(),
         may_split: true,
+        level: None,
         narrator: scene.narrator.clone(),
         narrator_voice: VoiceSettings::default(),
         outside_voice: VoiceSettings::default(),
@@ -918,6 +920,7 @@ mod tests {
             playing: id(ROBIN),
             elsewhere: Vec::new(),
             may_split: true,
+            level: None,
             narrator: Narrator::default(),
             narrator_voice: VoiceSettings {
                 model: model(),

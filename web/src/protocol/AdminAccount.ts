@@ -6,6 +6,11 @@ import type { AdminNotice } from "./AdminNotice";
  */
 export type AdminAccount = { email: string, 
 /**
+ * They have said yes to the terms as they are now. Until then nothing but
+ * signing in works.
+ */
+agreed: boolean, 
+/**
  * Unread ones, oldest first.
  */
 notices: Array<AdminNotice>, };

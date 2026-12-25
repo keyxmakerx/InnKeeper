@@ -64,6 +64,107 @@ const odile = {
   ],
 };
 
+const saltGate = {
+  kind: "scene",
+  name: "The Salt Gate",
+  line: "A port where the tide decides who is owed what.",
+  sections: [{ title: "Situation", text: "Ondra and Pell wait for the bell.", reader: "everyone" }],
+  cast: ["Ondra", "Pell"],
+  opening: { title: "Rain", text: "The bell at the Salt Gate has rung twice." },
+};
+const barges = { kind: "character", name: "Ondra", line: "Owns six barges." };
+const harbour = { kind: "character", name: "Pell", line: "Keeps the harbour." };
+
+for (const size of ["computer", "phone"] as const) {
+  test(`a story that Keeper wrote is found, read and begun with its people: ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: saltGate }, { draft: barges, "draft#2": harbour }, "Here is your story."];
+    await ask(page, "Make me a story in a port");
+    const card = (name: string) => panel(page).getByRole("region", { name: `Draft: ${name}` });
+    await expect(card("The Salt Gate")).toContainText("In it once you keep them: Ondra, Pell.");
+    await expect(card("Ondra")).toContainText("Goes into The Salt Gate once you keep both.");
+    await card("The Salt Gate").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("The Salt Gate")).toContainText("Saved in your collection, under Scenes.");
+    await card("Ondra").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("Ondra")).toContainText("Saved in your collection, under Characters.");
+    await expect(card("The Salt Gate")).toContainText("In it once you keep them: Pell.");
+    await card("Pell").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("The Salt Gate")).not.toContainText("In it once you keep them");
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await card("The Salt Gate").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-story-${size}.png` });
+    }
+
+    // Its card leads to all of it, before any story has begun.
+    await card("The Salt Gate").getByRole("link", { name: "Open it" }).click();
+    await expect(page).toHaveURL(/#\/collection\/[^/]+\/change$/);
+    const main = page.locator("main");
+    await expect(main).toContainText("The bell at the Salt Gate has rung twice.");
+    await expect(main).toContainText("Ondra");
+    await expect(main).toContainText("Pell");
+
+    // It is in the collection too.
+    await page.goto("#/collection");
+    await page.getByRole("radio", { name: "Scenes" }).check();
+    await main.getByRole("button", { name: /The Salt Gate/ }).click();
+    await page.getByRole("dialog", { name: "The Salt Gate" }).getByRole("link", { name: "Change" }).click();
+    await button(page, "Begin a story").click();
+
+    // The page where it begins shows what Keeper wrote, and then its people answer.
+    await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+    for (const text of [saltGate.sections[0]!.text, saltGate.opening.text, barges.line, harbour.line]) {
+      await expect(main).toContainText(text);
+    }
+    await button(page, "Add a persona").click();
+    await page.getByLabel("Name").fill("Sam");
+    await button(page, "Add").click();
+    await button(page, "Begin the story").click();
+    const newest = page.getByRole("article").last();
+    await expect(newest).toContainText(saltGate.opening.text);
+    const say = async (text: string) => {
+      await page.getByRole("textbox", { name: /^Your message/ }).fill(text);
+      await button(page, "Send").click();
+    };
+    ai.moves = ["“Six, and not one to spare.”\n[Next: Sam]"];
+    await say("Ondra, how many barges are yours?");
+    await button(page, "Allow for this story").click();
+    await expect(newest).toContainText("Six, and not one to spare.");
+    await expect(newest).toHaveAccessibleName(/^Ondra,/);
+    ai.moves = ["“Two rings. We wait for the third.”\n[Next: Sam]"];
+    await say("Pell, what did the bell say?");
+    await expect(newest).toContainText("We wait for the third.");
+    await expect(newest).toHaveAccessibleName(/^Pell,/);
+    // Each knows what Keeper wrote of the scene and of the other one.
+    const asked = JSON.stringify(ai.asked.at(-1));
+    expect(asked).toContain(saltGate.sections[0]!.text);
+    expect(asked).toContain(barges.line);
+  });
+}
+
+test("a story with nobody in it says so, and Keeper makes its people", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ draft: { ...saltGate, cast: [] } }, "Here is your story."];
+  await ask(page, "Make me a story in a port");
+  const scene = panel(page).getByRole("region", { name: "Draft: The Salt Gate" });
+  await scene.getByRole("button", { name: "Keep all" }).click();
+  await expect(scene).toContainText("Nobody is in it yet.");
+  ai.moves = [{ draft: { ref: "draft-1", cast: ["Ondra"] }, "draft#2": barges }, "This is Ondra."];
+  await scene.getByRole("button", { name: "Make its people with me" }).click();
+  const ondra = panel(page).getByRole("region", { name: "Draft: Ondra" });
+  await ondra.getByRole("button", { name: "Keep all" }).click();
+  await expect(ondra).toContainText("Saved in your collection");
+  await expect(scene).not.toContainText("Nobody is in it yet.");
+
+  // Beginning leads to a story in which she is.
+  await scene.getByRole("link", { name: "Begin a story from it" }).click();
+  await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("Owns six barges.");
+});
+
 test("a character is made by answering, kept part by part, and joins the open story", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
@@ -556,4 +657,91 @@ test("on the page of a story a change stays in that story, and it leads to what 
   await expect(page.getByText(/brass telescope/).and(page.locator("main *"))).toHaveCount(0);
   await page.goto(story);
   await expect(page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first()).toContainText("telescope");
+});
+
+for (const size of ["computer", "phone"] as const) {
+  test(`in the middle of a story it changes the Ledger and what is remembered, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    // The Ledger notes things on a message.
+    ai.moves = ["The fire crackles.", "The fire crackles.", "The fire crackles."];
+    await page.getByRole("textbox", { name: "Your message" }).fill("I sit down by the fire.");
+    await button(page, "Send").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByText("The fire crackles.").first()).toBeVisible();
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { read: { ref: "story-1", part: "ledger" }, "read#2": { ref: "story-1", part: "remembered" } },
+      {
+        correct: {
+          ledger: [
+            { who: "Marta Quill", line: "wears wool shawl", now: "wrapped twice" },
+            { who: "Marta Quill", line: "heading to", now: "the pass" },
+          ],
+          remembered: [{ text: "Marta keeps a spare key under the bench.", learns: ["Marta Quill"] }],
+        },
+      },
+      "Look at the draft.",
+    ];
+    await ask(page, "Marta puts on her shawl, and remember the spare key");
+    const draft = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(draft).toContainText("wrapped twice");
+    await expect(draft).toContainText(/Known to:? .*Marta Quill/);
+    // Where she is heading is changed on the map, by the person.
+    await expect(panel(page).getByRole("link", { name: /map/i })).toBeVisible();
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-corrects-${size}.png` });
+    await draft.getByRole("button", { name: "Keep Marta Quill: wears wool shawl" }).click();
+    await draft.getByRole("button", { name: "Keep New memory" }).click();
+    await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    await button(page, "Close Keeper").click();
+
+    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    const ledger = page.getByRole("dialog", { name: "Ledger" });
+    if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
+    await expect(ledger).toContainText("wrapped twice");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-corrected-${size}.png` });
+  });
+}
+
+test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
+  await enter(page);
+  await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
+  await button(page, "Ask Keeper").click();
+  const line = page.getByRole("textbox", { name: "In one line", exact: true });
+  ai.moves = [
+    { read: { ref: "character-2" } },
+    { draft: { ref: "character-2", line: "An otter who keeps the inn.", sections: [{ title: "Tail", text: "A long otter tail." }] } },
+    "She is an otter now.",
+  ];
+  await ask(page, "Make her an animal");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Quill" });
+  await expect(draft).toContainText("Nothing changes until you keep it.");
+  for (const part of ["In one line", "Tail"]) await draft.getByRole("button", { name: `Keep ${part}` }).click();
+  await expect(line).toHaveValue("An otter who keeps the inn.");
+  await expect(draft).not.toContainText("Nothing changes");
+
+  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Tail", text: "A short badger tail." }] } }, "She is a badger now."];
+  await ask(page, "Make her a badger");
+  await expect(draft).toContainText("“otter” still stands in the line. An AI in the story reads that too.");
+  await expect(draft).not.toContainText("“lantern”");
+  // The card is there before the answer has gone back to the AI.
+  await expect(panel(page)).toContainText("She is a badger now.");
+  expect(ai.sent).toContain("“otter” in the line");
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await draft.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-otter-${viewport.width}.png` });
+  }
+  await page.setViewportSize(sizes.computer);
+  ai.moves = [{ draft: { ref: "draft-1", line: "A badger who keeps the inn." } }, "There too."];
+  await draft.getByRole("button", { name: "Change it there too" }).click();
+  await expect(draft).toContainText("A badger who keeps the inn.");
+  await expect(draft).not.toContainText("still stands");
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await expect(line).toHaveValue("A badger who keeps the inn.");
 });

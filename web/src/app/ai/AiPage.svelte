@@ -132,7 +132,7 @@
     {#if models.offerProblem}
       <Notice look="warning">{explain(models.offerProblem)}</Notice>
     {:else if models.offered.length === 0}
-      <p class="quiet">Whoever runs this server has not offered any.</p>
+      <p class="quiet">None are open to your account. Whoever runs this server decides what to offer, and to whom.</p>
     {:else}
       <p class="quiet">
         These work on all your devices. What you send passes through this server on the way and is

@@ -39,7 +39,7 @@ import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
-import { calledIn, type Moment } from "./scene";
+import { calledIn, describedAnew, type Moment } from "./scene";
 import { emptiedIn, isStampHere, stampAmong, stampedNext } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
@@ -967,9 +967,10 @@ export class Story {
     const now = then ?? this.saved;
     if (!now) return undefined;
     const { messages } = this.tree.branch(newest);
-    const { roleplay, pieces, books, same, short } = storyHere(now, messages, this.sources);
+    const { roleplay, pieces, books, same, short, holding } = storyHere(now, messages, this.sources);
+    const changed = describedAnew(messages, this.sources.own, holding);
     const whole = this.asHere(messages, same);
-    const shared = { whole, group, pieces, books, same, short };
+    const shared = { whole, group, pieces, books, same, short, changed };
     if (group === null && roleplay.elsewhere.length === 0) {
       return { roleplay, branch: stampedHere(roleplay, whole), ...shared };
     }

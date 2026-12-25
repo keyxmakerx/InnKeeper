@@ -51,7 +51,7 @@
     <div class="row"><Button look="main" href="#library">See it in the library</Button><Button onclick={() => (done = false)}>Take it back out</Button></div>
   {:else}
     <h1>Publish a story</h1>
-    <Notice title="This makes a copy that others can read">Everyone on this server can read and copy it, and so can whoever runs it. Your chats and characters you play never go along.</Notice>
+    <Notice title="This makes a copy that others can read">Everyone on this server can read and copy it, also people who join later, and so can whoever runs it. Your chats and characters you play never go along.</Notice>
 
     <section>
       <h2>How it will look</h2>

@@ -153,8 +153,12 @@ async fn a_token_works_only_where_it_was_made_and_only_the_last_one() {
         json!({
             "email": KEEPER, "password": common::ADMIN_PASSWORD,
             "totp": totp(started["secret"].as_str().unwrap(), 0),
+            "agreement": common::agreement(),
         })
     };
+    let mut without = finish(&new);
+    without["agreement"]["adult"] = false.into();
+    assert_eq!(page.post(FINISH, without).await.0, 403);
     assert_eq!(page.post(FINISH, finish(&old)).await.0, 400);
     assert!(!setup::is_done(&inn.db).await.unwrap());
     assert_eq!(page.post(FINISH, finish(&new)).await.0, 200);

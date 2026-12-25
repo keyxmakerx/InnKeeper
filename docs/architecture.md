@@ -526,6 +526,17 @@ device itself.
 - Admins can invite, disable and delete users, clear a user's second factor, set
   allowances, and manage global services and email. They cannot unlock content,
   impersonate anyone, or attach a new unlock method.
+- Without an invite nobody can sign up, unless an admin allows it. Whoever then asks
+  gets an invite by email that works only for that address, for a day. So the
+  sign-up has one way in, the address is confirmed, and the answer never says who
+  has an account. It needs a mail server. How many links leave the server in an
+  hour, and how many people may come that way, have a limit.
+- Whoever came that way is a visitor (`users.visitor`) until an admin makes them a
+  member, and the other way round. Visitors have less room, and publish only if an
+  admin lets visitors do so. The relay refuses them (`SharedAi`) unless an admin
+  opens the global services to them, with a number for each day. What one person
+  may use in a day stands in one view, `daily_limits`. In a story that a member
+  hosts, the host's AI answers them, because the host asks it.
 - Guessing passwords and codes gets slower after a few failures, counted by
   account, by browser and by address. An account is never locked, but an address
   that has used up its share is refused for up to ten minutes. A browser that
@@ -593,8 +604,15 @@ in seven ways:
 
 ## 10. Adults only
 
-InnKeeper supports explicit roleplay between adults. Sign-up requires confirming
-18 or over. The default prompts and the character assistant treat characters in
+InnKeeper supports explicit roleplay between adults. Whoever joins, and every
+admin, first reads one page of terms and ticks two boxes: 18 or over and of age
+where they live, and agreed. Nobody is asked for a date of birth, a picture or a
+document. The server keeps the version and the time of the yes in `agreements`,
+and nothing else. It insists on it: without a yes to the terms as they are now,
+`Unlocked` and every admin route outside `/admin/api/auth` answer
+`terms_needed`. Signing out and deleting the account still work. The text is in
+`web/src/ui/Terms.svelte`. When it changes in a way that matters, `TERMS` in
+`crates/inn-protocol/src/terms.rs` goes up and everybody is asked once more. The default prompts and the character assistant treat characters in
 sexual scenes as adults and decline sexual content involving minors. Global
 models carry an admin-set "explicit content allowed" flag, because some
 providers forbid it and may close the admin's account. The app shows that beside
@@ -1574,7 +1592,11 @@ for them.
   and day. It holds no name, text or theme, and goes when the account goes. The
   screen for withdrawing always says that this can happen, but not whether
   someone has reported the item.
-- Private stories have no level, because nobody else sees them.
+- A story of one's own has no such mark, because nobody else sees it. Its settings
+  can hold a level that only tells the AI how openly to write. Without one the AI
+  goes by how openly the user writes. The level stays in the story and goes into no
+  copy. While anybody in the story is said to be under 18, no level invites a sexual
+  scene, and the rule about adults is sent with every request as before.
 
 **Rules.** Browsing needs an account on the server **[default]**. Characters in
 NSFW and Edge items must have a stated age of 18 or over, and the publishing

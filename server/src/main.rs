@@ -298,7 +298,7 @@ async fn restore(file: &str, replace: bool) -> Result<(), Box<dyn Error>> {
         tracing::info!(
             "the backup is in place. Everybody has to sign in again. Passwords, accounts and \
              admins are as they were then: look through the lists in /admin before you let \
-             others in"
+             others in. Nobody can sign up without an invite until you allow it there again"
         );
     } else {
         tracing::warn!("the backup is in place. Now bring back the server secret too");

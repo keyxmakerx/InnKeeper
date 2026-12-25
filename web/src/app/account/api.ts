@@ -1,4 +1,6 @@
 import type { Account as AccountBody } from "../../protocol/Account";
+import type { InviteFor } from "../../protocol/InviteFor";
+import type { JoinInfo } from "../../protocol/JoinInfo";
 import type { Notice } from "../../protocol/Notice";
 import type { ResetInfo } from "../../protocol/ResetInfo";
 import type { EmailToConfirm } from "../../protocol/EmailToConfirm";
@@ -23,6 +25,7 @@ import type { ShowVaultKey } from "../../protocol/ShowVaultKey";
 import type { SignUp } from "../../protocol/SignUp";
 import type { UnlockKeys } from "../../protocol/UnlockKeys";
 import type { WrappedKey } from "../../protocol/WrappedKey";
+import { AGREED } from "../../ui/Terms.svelte";
 import type { OpenVault, PasswordKeys, WrappedCopy } from "../vault";
 
 /** The only file that knows how the server words sign-in and its answers. */
@@ -61,6 +64,8 @@ export interface Account {
   sendsEmail: boolean;
   /** What happened to the account and was not read yet, oldest first. */
   notices: Notice[];
+  /** They said yes to the terms as they are now. */
+  agreed: boolean;
   /** The vault that new records use. */
   vault: string;
   /** Without one, a passkey is the way in. */
@@ -82,6 +87,7 @@ const CODES: Record<ErrorCode, true> = {
   forbidden: true,
   confirm_needed: true,
   vault_unproven: true,
+  terms_needed: true,
   not_found: true,
   conflict: true,
   too_large: true,
@@ -128,6 +134,7 @@ const account = (body: AccountBody): Account => ({
   emailReset: body.email_reset,
   sendsEmail: body.sends_email,
   notices: body.notices,
+  agreed: body.agreed,
   vault: body.vault,
   password: body.password,
   authenticator: body.authenticator,
@@ -163,7 +170,16 @@ const copyBody = ({ method, vault, kind, blob }: WrappedCopy): WrappedKey => ({
   blob,
 });
 
-export const checkInvite = (invite: string) => call("POST", "invite", { invite });
+/** The only address that the invite works for, or null if it was made by an admin. */
+export const checkInvite = async (invite: string): Promise<string | null> =>
+  (await read<InviteFor>(await call("POST", "invite", { invite }))).email;
+
+/** Whether anyone can make an account here. */
+export const joinInfo = async () => read<JoinInfo>(await call("GET", "join"));
+
+/** Sends a link, or says in a message that there is an account already. `not_found`:
+ * nobody can sign up now without an invite. */
+export const askToJoin = (email: string) => call("POST", "join/ask", { email });
 
 export async function signUp(details: {
   invite: string;
@@ -178,7 +194,7 @@ export async function signUp(details: {
   const body: SignUp = {
     invite: details.invite,
     email: details.email,
-    adult: true,
+    agreement: AGREED,
     password: details.password ? passwordBody(details.password) : null,
     passkey: details.passkey ?? null,
     keys: details.copies.map(copyBody),
@@ -281,6 +297,9 @@ export const signOut = () => call("POST", "sign-out");
 
 /** For good. Refused as a `conflict` for 30 days after an emailed reset. */
 export const deleteAccount = () => call("POST", "account/delete", {});
+
+/** Of age, and yes to the terms. Only once the stories are open. */
+export const agree = () => call("POST", "terms", AGREED);
 
 export const readNotices = (upTo: number) => call("POST", "notices/read", { up_to: upTo });
 

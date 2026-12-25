@@ -923,26 +923,39 @@ async fn a_stopped_account_can_only_withdraw() {
     let inn = inn(false).await;
     let (mut wren, wren_id, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
     let (_, item) = call(&mut wren, "publish", draft(&pen, "Mirelle")).await;
-    moderation::set_stopped(&mut *db(&inn).await, wren_id, true)
-        .await
-        .unwrap();
-    for (path, body) in [
-        ("publish", draft(&pen, "Soren")),
-        ("publish", update(draft(&pen, "Mirelle"), &item["id"], 1)),
-        ("creators/add", json!({ "name": "Fresh Ink" })),
-        ("creators/rename", json!({ "id": pen, "name": "Fresh Ink" })),
-    ] {
-        assert_eq!(call(&mut wren, path, body).await.0, 403, "{path}");
+    let visitor = "UPDATE users SET visitor = ? WHERE id = ?";
+    // By an admin for them alone, and as a visitor where those may not publish.
+    for stopped in [true, false] {
+        moderation::set_stopped(&mut *db(&inn).await, wren_id, stopped)
+            .await
+            .unwrap();
+        sqlx::query(visitor)
+            .bind(!stopped)
+            .bind(wren_id)
+            .execute(&inn.db)
+            .await
+            .unwrap();
+        for (path, body) in [
+            ("publish", draft(&pen, "Soren")),
+            ("publish", update(draft(&pen, "Mirelle"), &item["id"], 1)),
+            ("creators/add", json!({ "name": "Fresh Ink" })),
+            ("creators/rename", json!({ "id": pen, "name": "Fresh Ink" })),
+        ] {
+            assert_eq!(call(&mut wren, path, body).await.0, 403, "{path}");
+        }
+        let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
+        let answer = wren
+            .send_bytes(Method::PUT, "/api/library/pictures", picture)
+            .await;
+        assert_eq!(answer.0, 403);
+        assert_eq!(wren.get("/api/library/mine").await.1["stopped"], true);
     }
-    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
-    let answer = wren
-        .send_bytes(Method::PUT, "/api/library/pictures", picture)
-        .await;
-    assert_eq!(answer.0, 403);
-    assert_eq!(wren.get("/api/library/mine").await.1["stopped"], true);
     let withdrawn = call(&mut wren, "withdraw", json!({ "id": item["id"] })).await;
     assert_eq!(withdrawn.0, 204);
-    moderation::set_stopped(&mut *db(&inn).await, wren_id, false)
+    sqlx::query(visitor)
+        .bind(false)
+        .bind(wren_id)
+        .execute(&inn.db)
         .await
         .unwrap();
     assert_eq!(

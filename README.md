@@ -34,6 +34,8 @@ runs the server cannot read what its users write.
 - Invite up to five others into one story. The group can split up and meet again.
 - Share a story privately, or publish characters, scenes, lore and maps in your
   server's library.
+- On your own server you decide who comes in: only people you invite, or anybody. Those
+  who sign up by themselves get your shared AI only if you allow it.
 
 **Make it yours**
 

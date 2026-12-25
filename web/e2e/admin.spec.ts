@@ -1,33 +1,17 @@
-import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as listen } from "node:net";
-import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ServiceInfo } from "../src/protocol/ServiceInfo";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
-import { pretendManager } from "./account/people";
+import { DESK_PASSWORD as PASSWORD, fillAccount, setUp, setupLink } from "./account/desk";
+import { agree, pretendManager } from "./account/people";
 import { sealShare, shareFinder } from "../src/app/vault/share";
 import * as guests from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The real server, set up the way an owner does it.
-
-const PASSWORD = "a lantern in the window";
-const root = resolve(import.meta.dirname, "../..");
-
-/** What `innkeeper admin-code` prints. Each run replaces the link before it. */
-function setupLink(): string {
-  const said = execFileSync(resolve(root, "target/debug/innkeeper"), ["admin-code"], {
-    cwd: root,
-    env: { INNKEEPER_DATA_DIR: "target/e2e-data" },
-    encoding: "utf8",
-  });
-  const link = /http:\S+#setup=[\w-]+/.exec(said)?.[0];
-  if (!link) throw new Error("admin-code printed no link");
-  return link;
-}
 
 /** The code an authenticator app shows, `later` steps of 30 seconds from now. */
 function totp(secret: string, later = 0): string {
@@ -42,27 +26,6 @@ function totp(secret: string, later = 0): string {
 }
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
-
-/** The two steps of a new admin account. Returns the authenticator secret. */
-async function fillAccount(page: Page, email: string) {
-  await expect(heading(page, "Make your admin account")).toBeVisible();
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Next" }).click();
-  await expect(heading(page, "Add a second lock")).toBeFocused();
-  const secret = (await page.locator("form code").innerText()).replaceAll(" ", "");
-  await page.getByLabel("Code", { exact: true }).fill(totp(secret));
-  await page.getByRole("button", { name: "Make the account" }).click();
-  return secret;
-}
-
-async function setUp(page: Page) {
-  const email = `keeper-${Date.now()}-${Math.floor(Math.random() * 1e6)}@desk.example`;
-  await page.goto(setupLink());
-  const secret = await fillAccount(page, email);
-  await expect(heading(page, "People")).toBeVisible();
-  return { email, secret };
-}
 
 async function signIn(page: Page, email: string, code: string) {
   await page.getByLabel("Email").fill(email);
@@ -102,6 +65,8 @@ test("a new server leads to its setup, once", async ({ page }) => {
   await expect(page.getByText("That is not the code")).toBeVisible();
   await code.fill("seven brass kettles");
   await page.getByRole("button", { name: "Begin" }).click();
+  await looks("terms");
+  await agree(page, "Next");
   await expect(heading(page, "Make your admin account")).toBeFocused();
   await looks("account");
   await page.getByRole("button", { name: "Bring back a backup" }).click();
@@ -630,7 +595,7 @@ async function join(page: Page) {
   const data = {
     invite: link.split("#")[1],
     email,
-    adult: true,
+    agreement: { adult: true, terms: 1 },
     password: { kdf: 1, salt: bytes(7, 16), proof },
     keys: [key("password"), key("recovery")],
     vault_proof: bytes(9, 32),
@@ -1162,9 +1127,16 @@ for (const colorScheme of ["light", "dark"] as const) {
         }
       };
       await page.goto(setupLink());
+      await look("Before you begin", "terms");
+      await agree(page, "Next");
       await look("Make your admin account", "set-up");
       await setUp(page);
       await look("People", "people");
+      await page.getByRole("link", { name: "Sign-up" }).click();
+      await expect(page.getByText("Your server can't send email yet.")).toBeVisible();
+      await expect(page.getByLabel("Anyone can sign up")).toBeDisabled();
+      await look("Sign-up", "sign-up-no-mail");
+      await page.getByRole("navigation").getByRole("link", { name: "People" }).click();
       await page.getByRole("button", { name: "Invite someone" }).click();
       await page.getByRole("button", { name: "Make a link" }).click();
       await expect(page.getByRole("dialog", { name: "Send this link" })).toBeVisible();

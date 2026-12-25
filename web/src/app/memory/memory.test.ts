@@ -1,6 +1,10 @@
+import type { Field } from "../assistant/apply";
+import { doIt, undoIt } from "../assistant/correct";
+import { whereIs } from "../assistant/instory";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { RoleplayMemory } from "../../engine/memory";
 import { printOfText } from "../../engine/own";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
@@ -101,6 +105,32 @@ async function secret() {
   await long(evening);
   return evening;
 }
+
+test("what Keeper takes back of an AI's memory can come back, and older words do not stand in", async () => {
+  const evening = await inn();
+  const { data, story, memory } = evening;
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "I hid the silver ring", RING));
+  await memory.remember();
+  const [ring] = facts(memory);
+  const { run } = ring!.versions[0]!;
+  const now = () => facts(memory)[0]!.versions.map(({ undone, wording }) => (undone ? "undone" : wording.text));
+  const part = (does: "reword" | "forget", before: string, text: string): Field =>
+    ({ id: "part", what: "memory", title: "", before, text, kept: { does, at: whereIs(story.saved!, story.branch), memory: ring!.id, run } });
+  const reword = part("reword", RING, "The silver ring is gone.");
+  const undo = await doIt(data, story.id, reword);
+  expect(undo).toEqual({ reworded: "dropped" });
+  await vi.waitFor(() => expect(now()).toEqual(["The silver ring is gone."]));
+
+  const forget = part("forget", "The silver ring is gone.", "No longer counts");
+  const back = await doIt(data, story.id, forget);
+  expect(back).toEqual({ runs: [run] });
+  await vi.waitFor(() => expect(now()).toEqual(["undone"]));
+  await undoIt(data, story.id, { ...forget, undo: back });
+  await vi.waitFor(() => expect(now()).toEqual(["The silver ring is gone."]));
+  await undoIt(data, story.id, { ...reword, undo });
+  await vi.waitFor(() => expect(now()).toEqual([RING]));
+});
 
 test("whoever was not there is never told what was remembered", async () => {
   const evening = await secret();
@@ -229,6 +259,41 @@ test("a failure waits for the next round, and what no model reads is passed by",
   expect(await evening.memory.act({ type: "read_again", run: round!.run })).toBe(true);
   await evening.memory.remember();
   expect(evening.memory.skipped()).toEqual([]);
+});
+
+test("the same messages are not paid for twice, also if an answer counted for nothing", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  // Never more than ten times, or a fault would hang this test.
+  let left = 10;
+  const always = vi.spyOn(RoleplayMemory.prototype, "due");
+  always.mockImplementation(() => ((left -= 1) > 0 ? [0, 2] : null));
+  await evening.memory.remember();
+  always.mockRestore();
+  expect(evening.remembering).toHaveLength(1);
+});
+
+test("the same summaries are not joined twice, until the user changes a memory", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  await evening.memory.remember();
+  await evening.told(evening.who.Marta);
+  const { memory, remembering } = evening;
+  const before = remembering.length;
+  const request = { system: "Join them.", user: "- They talked.", send: true };
+  const join = vi.spyOn(RoleplayMemory.prototype, "askToCondense");
+  join.mockReturnValue({ request, covers: 0 });
+  // As if the answer had been taken and changed nothing.
+  const taken = vi.spyOn(memory as unknown as { take: () => Promise<string> }, "take");
+  taken.mockResolvedValue("taken");
+  await memory.read();
+  await memory.read();
+  expect(remembering).toHaveLength(before + 1);
+  const [one] = memory.shown();
+  expect(await memory.act({ type: "pin", memory: one!.id, pinned: true })).toBe(true);
+  await memory.read();
+  expect(remembering).toHaveLength(before + 2);
+  join.mockRestore();
 });
 
 test("it waits for the one that was picked, and says why, and no other reads instead", async () => {

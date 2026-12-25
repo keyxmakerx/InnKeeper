@@ -14,9 +14,10 @@
   type Props = {
     account: Account;
     passkey: boolean;
-    data: Data;
-    /** Goes to where they can save everything to a file. */
-    oncopy: () => void;
+    /** Only to delete what this browser keeps of their stories. */
+    data: Pick<Data, "forget">;
+    /** Goes to where they can save everything to a file, if they can get there. */
+    oncopy?: () => void;
     onclose: () => void;
   };
 
@@ -64,7 +65,7 @@
     </p>
     <div class="row">
       <Button look="danger" onclick={() => (step = "who")}>Delete my account</Button>
-      <Button onclick={oncopy}>Save everything to a file first</Button>
+      {#if oncopy}<Button onclick={oncopy}>Save everything to a file first</Button>{/if}
     </div>
   </div>
 {:else}

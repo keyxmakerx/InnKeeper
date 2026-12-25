@@ -99,7 +99,13 @@ async fn invites_work_once_and_only_when_sign_up_succeeds() {
     };
     // None of these may use up the invite.
     assert_eq!(try_with(|b| b["email"] = WREN.into()).await, 409);
-    assert_eq!(try_with(|b| b["adult"] = false.into()).await, 400);
+    // Both boxes, for the terms as they are now.
+    assert_eq!(
+        try_with(|b| b["agreement"]["adult"] = false.into()).await,
+        403
+    );
+    assert_eq!(try_with(|b| b["agreement"]["terms"] = 0.into()).await, 403);
+    assert_eq!(try_with(|b| b["agreement"] = Value::Null).await, 400);
     assert_eq!(
         try_with(|b| b["keys"][1]["kind"] = "password".into()).await,
         400
@@ -120,7 +126,7 @@ async fn invites_work_once_and_only_when_sign_up_succeeds() {
 
     let check = json!({ "invite": token });
     let mut other = Browser::new(&inn);
-    assert_eq!(other.post("/api/auth/invite", check.clone()).await.0, 204);
+    assert_eq!(other.post("/api/auth/invite", check.clone()).await.0, 200);
     assert_eq!(try_with(|_| ()).await, 200);
     assert_eq!(other.post("/api/auth/invite", check).await.0, 404);
     assert_eq!(

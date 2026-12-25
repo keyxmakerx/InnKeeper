@@ -19,6 +19,11 @@ email_reset: boolean,
  */
 sends_email: boolean, 
 /**
+ * They have said yes to the terms as they are now. Until then the server gives
+ * them nothing of what they keep here.
+ */
+agreed: boolean, 
+/**
  * The vault key that new records use.
  */
 vault: string, 

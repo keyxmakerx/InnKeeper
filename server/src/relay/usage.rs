@@ -141,13 +141,23 @@ pub async fn clear_allowance(db: &mut SqliteConnection, user: Uuid) -> Result<()
     forget_tokens(db).await
 }
 
-/// Deletes today's count of everyone who has no limit now. A number of their own
-/// goes before the one for everyone.
+/// Call it after a change to who is a visitor or to what visitors may use.
+pub async fn forget_unlimited(db: &mut SqliteConnection) -> Result<(), ApiError> {
+    forget_tokens(db).await?;
+    forget_pictures(db).await
+}
+
+/// Whether an admin's services answer this user at all.
+pub(super) async fn has_access(db: &SqlitePool, user: Uuid) -> Result<bool, ApiError> {
+    let sql = "SELECT NOT visitor OR shared_ai FROM users, joining WHERE id = ?";
+    Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
+}
+
+/// Deletes today's count of everyone who has no limit now.
 async fn forget_tokens(db: &mut SqliteConnection) -> Result<(), ApiError> {
     sqlx::query(
-        "DELETE FROM token_usage WHERE (SELECT daily_tokens FROM token_allowances a \
-         WHERE a.user_id = token_usage.user_id OR a.user_id IS NULL \
-         ORDER BY a.user_id IS NULL LIMIT 1) IS NULL",
+        "DELETE FROM token_usage WHERE (SELECT tokens FROM daily_limits l \
+         WHERE l.user_id = token_usage.user_id) IS NULL",
     )
     .execute(db)
     .await?;
@@ -157,13 +167,11 @@ async fn forget_tokens(db: &mut SqliteConnection) -> Result<(), ApiError> {
 /// Refuses once today's tokens are spent. A reply that is already running may
 /// go past the number.
 pub(super) async fn check_allowance(db: &SqlitePool, user: Uuid) -> Result<(), ApiError> {
-    let allowed: Option<Option<i64>> = sqlx::query_scalar(
-        "SELECT daily_tokens FROM token_allowances WHERE user_id = ? OR user_id IS NULL \
-         ORDER BY user_id IS NULL LIMIT 1",
-    )
-    .bind(user)
-    .fetch_optional(db)
-    .await?;
+    let allowed: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT tokens FROM daily_limits WHERE user_id = ?")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
     let Some(allowed) = allowed.flatten() else {
         return Ok(());
     };
@@ -195,8 +203,8 @@ pub(super) async fn record(
 async fn spend(db: &SqlitePool, user: Uuid, tokens: Tokens) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO token_usage (user_id, day, input_tokens, output_tokens) \
-         SELECT ?1, ?2, ?3, ?4 WHERE (SELECT daily_tokens FROM token_allowances \
-         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1) IS NOT NULL \
+         SELECT ?1, ?2, ?3, ?4 WHERE (SELECT tokens FROM daily_limits \
+         WHERE user_id = ?1) IS NOT NULL \
          ON CONFLICT (user_id, day) DO UPDATE SET \
          input_tokens = input_tokens + excluded.input_tokens, \
          output_tokens = output_tokens + excluded.output_tokens",
@@ -263,13 +271,11 @@ pub async fn clear_picture_allowance(
     forget_pictures(db).await
 }
 
-/// Deletes today's count of everyone who has no limit now. A number of their own
-/// goes before the one for everyone.
+/// Deletes today's count of everyone who has no limit now.
 async fn forget_pictures(db: &mut SqliteConnection) -> Result<(), ApiError> {
     sqlx::query(
-        "DELETE FROM picture_usage WHERE (SELECT daily_pictures FROM picture_allowances a \
-         WHERE a.user_id = picture_usage.user_id OR a.user_id IS NULL \
-         ORDER BY a.user_id IS NULL LIMIT 1) IS NULL",
+        "DELETE FROM picture_usage WHERE (SELECT pictures FROM daily_limits l \
+         WHERE l.user_id = picture_usage.user_id) IS NULL",
     )
     .execute(db)
     .await?;
@@ -277,13 +283,11 @@ async fn forget_pictures(db: &mut SqliteConnection) -> Result<(), ApiError> {
 }
 
 pub(super) async fn check_pictures(db: &SqlitePool, user: Uuid) -> Result<(), ApiError> {
-    let allowed: Option<Option<i64>> = sqlx::query_scalar(
-        "SELECT daily_pictures FROM picture_allowances WHERE user_id = ? OR user_id IS NULL \
-         ORDER BY user_id IS NULL LIMIT 1",
-    )
-    .bind(user)
-    .fetch_optional(db)
-    .await?;
+    let allowed: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT pictures FROM daily_limits WHERE user_id = ?")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
     let Some(allowed) = allowed.flatten() else {
         return Ok(());
     };
@@ -308,8 +312,8 @@ pub(super) async fn record_picture(
 ) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO picture_usage (user_id, day, pictures) \
-         SELECT ?1, ?2, 1 WHERE (SELECT daily_pictures FROM picture_allowances \
-         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1) IS NOT NULL \
+         SELECT ?1, ?2, 1 WHERE (SELECT pictures FROM daily_limits \
+         WHERE user_id = ?1) IS NOT NULL \
          ON CONFLICT (user_id, day) DO UPDATE SET pictures = pictures + 1",
     )
     .bind(user)
@@ -430,18 +434,18 @@ fn rounded(count: u32) -> u32 {
 /// What a user has used today of each limit they have.
 pub(super) async fn own(db: &SqlitePool, user: Uuid) -> Result<OwnUse, ApiError> {
     let tokens: Option<(Option<u32>, i64)> = sqlx::query_as(
-        "SELECT daily_tokens, coalesce((SELECT input_tokens + output_tokens FROM token_usage \
-         WHERE user_id = ?1 AND day = ?2), 0) FROM token_allowances \
-         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1",
+        "SELECT l.tokens, coalesce((SELECT input_tokens + output_tokens FROM token_usage \
+         WHERE user_id = ?1 AND day = ?2), 0) FROM daily_limits l \
+         WHERE user_id = ?1",
     )
     .bind(user)
     .bind(today())
     .fetch_optional(db)
     .await?;
     let pictures: Option<(Option<u32>, i64)> = sqlx::query_as(
-        "SELECT daily_pictures, coalesce((SELECT pictures FROM picture_usage \
-         WHERE user_id = ?1 AND day = ?2), 0) FROM picture_allowances \
-         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1",
+        "SELECT l.pictures, coalesce((SELECT pictures FROM picture_usage \
+         WHERE user_id = ?1 AND day = ?2), 0) FROM daily_limits l \
+         WHERE user_id = ?1",
     )
     .bind(user)
     .bind(today())

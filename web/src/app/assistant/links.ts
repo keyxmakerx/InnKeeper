@@ -8,7 +8,6 @@ export function placeOf(
   has: (screen: Screen["name"]) => boolean,
 ): string {
   if (thing.collection === "chat") return address[has("play") ? "play" : "write"](thing.id);
-  if (thing.collection === "scene") return has("begin") ? address.begin(thing.id) : address.collection;
   return address.change(thing.id);
 }
 

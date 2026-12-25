@@ -26,6 +26,7 @@ use super::{
     limits, links, notices, now, passkeys,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
+    terms::{self, By},
     ticket::Purpose,
     token, vaults,
 };
@@ -66,9 +67,7 @@ pub async fn sign_up(
     Input(input): Input<SignUp>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
-    if !input.adult {
-        return Err(ApiError(ErrorCode::BadRequest));
-    }
+    terms::check(input.agreement)?;
     let ways = keys::Ways {
         password: input.password.is_some(),
         passkey: input.passkey.is_some(),
@@ -86,14 +85,21 @@ pub async fn sign_up(
     // Undone on its own if the email is taken, so that the invite comes back and
     // the conflict is counted before anyone else can use it.
     let mut attempt = db.begin().await?;
-    invites::redeem(&mut attempt, input.invite.expose()).await?;
-    let added = sqlx::query("INSERT INTO users (id, created_at, email, vault) VALUES (?, ?, ?, ?)")
-        .bind(user)
-        .bind(now())
-        .bind(&email)
-        .bind(vault)
-        .execute(&mut *attempt)
-        .await;
+    let visitor = invites::redeem(&mut attempt, input.invite.expose(), &email).await?;
+    // Only its owner can have the link that was sent there.
+    let confirmed_at = visitor.then(now);
+    let added = sqlx::query(
+        "INSERT INTO users (id, created_at, email, vault, visitor, email_confirmed_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(user)
+    .bind(now())
+    .bind(&email)
+    .bind(vault)
+    .bind(visitor)
+    .bind(confirmed_at)
+    .execute(&mut *attempt)
+    .await;
     if let Err(error) = added {
         let taken = error
             .as_database_error()
@@ -107,6 +113,7 @@ pub async fn sign_up(
         return Err(ApiError(ErrorCode::Conflict));
     }
     attempt.commit().await?;
+    terms::note(&mut db, By::User(user)).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;
     }

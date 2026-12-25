@@ -17,6 +17,16 @@ pub async fn used(db: &mut SqliteConnection, user: Uuid) -> Result<i64, ApiError
     )
 }
 
+/// What a user may store, where `limit` holds for everyone.
+pub async fn limit_of(db: &mut SqliteConnection, user: Uuid, limit: u64) -> Result<u64, ApiError> {
+    let sql = "SELECT storage_mb FROM joining, users WHERE id = ? AND visitor";
+    let theirs: Option<u32> = sqlx::query_scalar(sql)
+        .bind(user)
+        .fetch_optional(db)
+        .await?;
+    Ok(theirs.map_or(limit, |mb| limit.min(u64::from(mb) << 20)))
+}
+
 /// Refuses a change that ends above the limit, unless it freed space. `before`
 /// is what [`used`] said when the change began.
 pub async fn check_room(
@@ -26,7 +36,7 @@ pub async fn check_room(
     limit: u64,
 ) -> Result<(), ApiError> {
     let after = used(db, user).await?;
-    if after > before && after as u64 > limit {
+    if after > before && after as u64 > limit_of(db, user, limit).await? {
         return Err(ApiError(ErrorCode::StorageFull));
     }
     Ok(())

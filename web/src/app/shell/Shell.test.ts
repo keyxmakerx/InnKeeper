@@ -8,6 +8,7 @@ const open = () => {
   const account = {
     user: "u",
     email: "sam@inn.example",
+    agreed: true,
     emailConfirmed: true,
     emailReset: true,
     sendsEmail: true,

@@ -20,7 +20,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob,
+    Browser, Inn, ORIGIN, agreement, blob,
     comfy::{self, Mood},
     inn, key, lock, new_inn,
     passkey::{self, SoftPasskey},
@@ -593,13 +593,14 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "terms": MARK, "agreement": { "adult": MARK, "terms": MARK }, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
     });
     for path in [
         "/api/auth/invite",
+        "/api/auth/join/ask",
         "/api/auth/sign-up",
         "/api/auth/password/hint",
         "/api/auth/password/sign-in",
@@ -627,6 +628,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/vault/change",
         "/api/auth/vault/prepare",
         "/api/auth/vault/show",
+        "/api/auth/terms",
         "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
@@ -663,6 +665,7 @@ async fn real_account_calls(inn: &Inn) {
         .unwrap()
         .parse()
         .unwrap();
+    post(&mut browser, "terms", agreement()).await;
     // Again as a signed-in user, whose bodies are read further.
     refused_account_calls(&mut browser).await;
 
@@ -1105,6 +1108,7 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "setup/finish",
         "sign-in",
         "confirm",
+        "terms",
         "notices/read",
         "admins/remove",
         "passkey/sign-in",
@@ -1117,7 +1121,8 @@ async fn refused_admin_calls(desk: &mut Browser) {
             let body = json!({
                 "code": MARK, "email": email, "password": format!("{MARK}-password"),
                 "totp": MARK, "up_to": MARK, "ticket": MARK, "credential": { "id": MARK },
-                "id": MARK,
+                "id": MARK, "adult": MARK, "terms": MARK,
+                "agreement": { "adult": MARK, "terms": MARK },
             });
             let path = format!("/admin/api/auth/{route}");
             let status = desk.post(&path, body).await.0;
@@ -1145,8 +1150,10 @@ async fn real_admin_calls(inn: &Inn) -> (String, Vec<u8>) {
     let secret = start["secret"].as_str().unwrap();
     let finish = json!({
         "code": code.expose(), "email": email, "password": password, "totp": totp(secret, 0),
+        "agreement": agreement(),
     });
     post(&mut desk, "setup/finish", finish).await;
+    post(&mut desk, "terms", agreement()).await;
     refused_admin_calls(&mut desk).await;
 
     assert_eq!(desk.get("/admin/api/auth/session").await.0, 200);
@@ -1354,6 +1361,8 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("invites", json!({ "note": [MARK] })),
         ("invites/cancel", json!({ "id": MARK })),
         ("users/switch", json!({ "id": MARK, "off": MARK })),
+        ("users/visitor", json!({ "id": MARK, "visitor": MARK })),
+        ("joining/save", json!({ "open": MARK, "places": MARK })),
         ("users/remove", json!({ "id": MARK })),
         ("users/remove-codes", json!({ "id": MARK })),
         ("users/reset-link", json!({ "id": MARK })),
@@ -1401,6 +1410,14 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     }
     assert_eq!(desk.get("/admin/api/allowances").await.0, 200);
     for (path, body) in [
+        (
+            "visitor",
+            json!({ "id": id, "visitor": true, "note": MARK }),
+        ),
+        (
+            "visitor",
+            json!({ "id": id, "visitor": false, "note": MARK }),
+        ),
         ("switch", json!({ "id": id, "off": true, "note": MARK })),
         ("switch", json!({ "id": id, "off": false, "note": MARK })),
         ("remove-codes", json!({ "id": id, "note": MARK })),
@@ -1550,9 +1567,21 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     assert_eq!(browser.get("/api/auth/notices").await.0, 200);
+    let (_, joining) = desk.get("/admin/api/joining").await;
+    let mut open = joining["settings"].clone();
+    open["open"] = true.into();
+    open["note"] = MARK.into();
+    assert_eq!(desk.post("/admin/api/joining/save", open).await.0, 204);
+    assert_eq!(browser.get("/api/auth/join").await.0, 200);
+    let mut visitor = from_afar(Browser::new(inn));
+    let email = format!("visitor-{EMAIL_MARK}@post.example");
+    account_call(&mut visitor, "join/ask", json!({ "email": email })).await;
+    let join = mail.link().await;
+    account_call(&mut visitor, "invite", json!({ "invite": join })).await;
+    account_call(&mut visitor, "sign-up", sign_up_body(&join, &email)).await;
     let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
     assert_eq!(removed, 204);
-    vec![confirm, reset, by_admin]
+    vec![confirm, reset, by_admin, join]
 }
 
 /// Sends a passkey's answer with marked text where its data belongs. The library
