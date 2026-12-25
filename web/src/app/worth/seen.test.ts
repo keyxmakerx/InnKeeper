@@ -21,6 +21,7 @@ test("only what waits on this branch counts, and nothing while the group is apar
   const story = {
     own: all,
     branch,
+    unsure: false,
     pieces: ["marta"],
     // As in a real story, it needs the story.
     pieceHere(id: string) {
@@ -29,6 +30,7 @@ test("only what waits on this branch counts, and nothing while the group is apar
   };
   expect(openWith(story, false)).toEqual([all[0]]);
   expect(openWith(story, true)).toEqual([]);
+  expect(openWith({ ...story, unsure: true }, false)).toEqual([]);
 });
 
 test("the dot is for what came since the page was open, and the device keeps only that time", () => {

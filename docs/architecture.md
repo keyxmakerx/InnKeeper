@@ -1213,7 +1213,11 @@ a published item. A line is the code of one of ours or the user's own words.
 - **One soft dot tells of what waits**, and nothing else in a story does. In a story it is
   on "Turns and settings", elsewhere on "Settings", and it leads to "Worth a look"
   (`web/src/app/worth/`). That page holds this line and, for a story, what the Scribe asks.
-  The dot is for what came since the page was last open. The device keeps only that time.
+  The dot is for what came since the page was last open. The device keeps only that time,
+  one for all stories. So whoever has looked at one story's page gets no dot for what
+  already waited in another, only the link in its settings (known limit).
+- In a story with others the page holds nothing of the taste. A question of the Scribe's
+  that would spoil something is covered until the user wants to see it.
 - **From the first hint of a secret wish on**, nothing of that branch is looked at. A line
   that shares a word with a wish is dropped without a sign.
 - **Each AI service needs a yes** before it gets a line. What was noticed in a story that

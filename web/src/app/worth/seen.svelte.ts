@@ -35,12 +35,13 @@ export const seen = {
 export const WORTH = "Something is worth a look";
 
 /** What the Scribe would change in this story, and waits for a yes. While the group is at
- * several places nobody can say who would learn of it, so nothing is asked. */
+ * several places nobody can say who would learn of it, so nothing is asked. The
+ * same while something of the story does not open. */
 export const openWith = (
-  story: Pick<Story, "own" | "branch" | "pieceHere">,
+  story: Pick<Story, "own" | "branch" | "pieceHere" | "unsure">,
   isApart: boolean,
 ): readonly OwnPiece[] =>
-  isApart
+  isApart || story.unsure
     ? []
     : story.own.filter(
         ({ state, now, from, piece: of }) =>
