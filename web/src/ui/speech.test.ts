@@ -25,6 +25,8 @@ test.each([
   ["stars and lines that mean nothing", "2 * 3 and snake_case and *", ["2 * 3 and snake_case and *"]],
   ["actions with room inside the stars", "* sits down * “Well?”\n*nods * Yes.", ["{ sits down } <“Well?”>\n{nods } Yes."]],
   ["a list", "* one\n* two *more*", ["* one\n* two {more}"]],
+  ["a list with bold words", "* **Marta:** keeps the inn\n* a lamp, **very** old", ["* [Marta:] keeps the inn\n* a lamp, [very] old"]],
+  ["actions after something said or a sentence", "\"Well?\" * sits down * He waits. * nods *", ["<\"Well?\"> { sits down } He waits. { nods }"]],
   ["sums at the start of a line", "2 * 3 * 4", ["2 * 3 * 4"]],
   ["an inch mark", 'A 5" nail', ['A 5" nail']],
   ["paragraphs", "One.\n\n \nTwo.\nStill two.", ["One.", "Two.\nStill two."]],
@@ -46,7 +48,7 @@ test("no letter is lost, except the marks", () => {
 });
 
 test("hostile text is read quickly", () => {
-  for (const piece of ["*a", "**", "_ ", "“\"", "h", "https://", "\n \n", "\n ", "https://a" + "!".repeat(20)]) {
+  for (const piece of ["*a", "**", ". * ", ". * **", "* **", "_ ", "“\"", "h", "https://", "\n \n", "\n ", "https://a" + "!".repeat(20)]) {
     const start = performance.now();
     readSpeech(piece.repeat(50_000));
     expect(performance.now() - start, piece).toBeLessThan(1500);

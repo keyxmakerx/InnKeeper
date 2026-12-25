@@ -31,12 +31,21 @@ export function readSpeech(message: string, arriving = false): Run[][] {
     .filter((runs) => runs.length > 0);
 }
 
-/** Whether a star that begins a line has a partner in it. In a list it has none. */
-function holdsLine(text: string, at: number): boolean {
-  if (at > 0 && text[at - 1] !== "\n") return false;
-  const end = text.indexOf("\n", at);
-  const next = text.indexOf("*", at + 1);
-  return next > 0 && (end < 0 || next < end) && !letter.test(text[next + 1] ?? " ");
+/**
+ * Whether a star with a blank after it begins an action, as in "* sits down *". It
+ * stands at the start of a line, or after a sentence or something said, and has its
+ * partner in the same line. The stars of a list, of **bold** and of 2 * 3 do not.
+ */
+function beginsAction(text: string, at: number): boolean {
+  let from = at - 1;
+  while (from >= 0 && /[^\S\n]/.test(text[from]!)) from--;
+  if (from >= 0 && !/[\n.!?…”"]/.test(text[from]!)) return false;
+  for (let to = at + 1; to < text.length && text[to] !== "\n"; to++) {
+    if (text[to] !== "*") continue;
+    if (text[to + 1] === "*") to++;
+    else return !letter.test(text[to + 1] ?? " ");
+  }
+  return false;
 }
 
 function readParagraph(text: string, mayStayOpen: boolean): Run[] {
@@ -75,7 +84,7 @@ function readParagraph(text: string, mayStayOpen: boolean): Run[] {
       // Many write their actions as "* sits down *", with room inside the stars.
       const isRoomy: boolean = marker === "*" && !letter.test(on ? after : before);
       const opens: boolean =
-        !on && last[marker] > at && (/\S/.test(after) || (isRoomy && holdsLine(text, at))) && !(char === "_" && letter.test(before));
+        !on && last[marker] > at && (/\S/.test(after) || (isRoomy && beginsAction(text, at))) && !(char === "_" && letter.test(before));
       const closes = on && (/\S/.test(before) || isRoomy) && !(char === "_" && letter.test(after));
       if (opens || closes) {
         flush();
