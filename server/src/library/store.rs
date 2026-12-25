@@ -706,12 +706,11 @@ pub(super) async fn next_seq(db: &mut SqliteConnection) -> Result<i64, ApiError>
     )
 }
 
+/// An admin stopped them, or lets no visitors publish.
 pub(super) async fn is_stopped(db: &mut SqliteConnection, user: Uuid) -> Result<bool, ApiError> {
-    let row = sqlx::query("SELECT 1 FROM library_stopped WHERE user_id = ?")
-        .bind(user)
-        .fetch_optional(db)
-        .await?;
-    Ok(row.is_some())
+    let sql = "SELECT EXISTS (SELECT 1 FROM library_stopped WHERE user_id = ?1)
+                OR EXISTS (SELECT 1 FROM users, joining WHERE id = ?1 AND visitor AND NOT publish)";
+    Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
 }
 
 /// How a fixed name is written in the database, the same as on the wire.

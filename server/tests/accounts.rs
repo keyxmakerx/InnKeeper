@@ -126,7 +126,7 @@ async fn invites_work_once_and_only_when_sign_up_succeeds() {
 
     let check = json!({ "invite": token });
     let mut other = Browser::new(&inn);
-    assert_eq!(other.post("/api/auth/invite", check.clone()).await.0, 204);
+    assert_eq!(other.post("/api/auth/invite", check.clone()).await.0, 200);
     assert_eq!(try_with(|_| ()).await, 200);
     assert_eq!(other.post("/api/auth/invite", check).await.0, 404);
     assert_eq!(

@@ -526,6 +526,17 @@ device itself.
 - Admins can invite, disable and delete users, clear a user's second factor, set
   allowances, and manage global services and email. They cannot unlock content,
   impersonate anyone, or attach a new unlock method.
+- Without an invite nobody can sign up, unless an admin allows it. Whoever then asks
+  gets an invite by email that works only for that address, for a day. So the
+  sign-up has one way in, the address is confirmed, and the answer never says who
+  has an account. It needs a mail server. How many links leave the server in an
+  hour, and how many people may come that way, have a limit.
+- Whoever came that way is a visitor (`users.visitor`) until an admin makes them a
+  member, and the other way round. Visitors have less room, and publish only if an
+  admin lets visitors do so. The relay refuses them (`SharedAi`) unless an admin
+  opens the global services to them, with a number for each day. What one person
+  may use in a day stands in one view, `daily_limits`. In a story that a member
+  hosts, the host's AI answers them, because the host asks it.
 - Guessing passwords and codes gets slower after a few failures, counted by
   account, by browser and by address. An account is never locked, but an address
   that has used up its share is refused for up to ten minutes. A browser that

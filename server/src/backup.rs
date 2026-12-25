@@ -77,9 +77,9 @@ pub const FORGOTTEN: [&str; 11] = [
     "together_links",
 ];
 
-/// What one person used today. Not even the copy itself holds it, because copies are
-/// kept for longer than a day.
-const LEFT_OUT: [&str; 2] = ["token_usage", "picture_usage"];
+/// What one person used today, and the addresses of people who asked for an account.
+/// Not even the copy itself holds it, because copies are kept for longer than a day.
+const LEFT_OUT: [&str; 3] = ["token_usage", "picture_usage", "invites"];
 
 /// Held by everything that uses the database, so that nobody replaces it
 /// underneath. Let go when dropped, also by a crash.
@@ -370,6 +370,10 @@ pub(crate) async fn prepare(file: &Path, secret: Option<&ServerSecret>) -> Resul
             .execute(&pool)
             .await?;
     }
+    // An admin may have closed the sign-up since.
+    sqlx::query("UPDATE joining SET open = 0")
+        .execute(&pool)
+        .await?;
     // An old copy can bring back a player who was taken out since.
     sqlx::query("UPDATE together_stories SET waiting = 1")
         .execute(&pool)

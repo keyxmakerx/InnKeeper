@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { Allowances } from "../../protocol/Allowances";
+  import type { Joining } from "../../protocol/Joining";
   import type { InviteInfo } from "../../protocol/InviteInfo";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
@@ -12,12 +13,13 @@
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
-  import { day, inADay, type Shared, words } from "../words";
+  import { day, type Shared, words } from "../words";
   import AllowanceForm from "./AllowanceForm.svelte";
   import Invite from "./Invite.svelte";
   import Manage from "./Manage.svelte";
 
   let invites = $state.raw<InviteInfo[]>();
+  let joining = $state.raw<Joining>();
   let users = $state.raw<UserInfo[]>([]);
   let inviting = $state(false);
   let managing = $state.raw<UserInfo>();
@@ -25,8 +27,16 @@
     tokens: { everyone: null, own: [] },
     pictures: { everyone: null, own: [] },
   });
-  /** Whose limit is being changed, or everyone's. */
-  let limiting = $state.raw<{ of: Shared; user?: UserInfo }>();
+  /** Whose limit is being changed. */
+  let limiting = $state.raw<{ of: Shared; user: UserInfo }>();
+  /** What people of this kind have who have no number of their own. */
+  const limitsOf = (user: UserInfo | undefined): Allowances =>
+    user?.visitor && joining
+      ? {
+          tokens: { ...limits.tokens, everyone: joining.settings.tokens },
+          pictures: { ...limits.pictures, everyone: joining.settings.pictures },
+        }
+      : limits;
   let search = $state("");
   const loading = new Sending();
   const found = $derived.by(() => {
@@ -37,13 +47,15 @@
   const load = () =>
     loading.run(undefined, () =>
       desk.call(async () => {
-        const [open, joined, set] = await Promise.all([
+        const [open, joined, set, rules] = await Promise.all([
           api.invites(),
           api.users(),
           api.allowances(),
+          api.joining(),
         ]);
         users = joined;
         limits = set;
+        joining = rules;
         invites = open;
       }),
     );
@@ -83,7 +95,7 @@
         {/snippet}
       </Rows>
     {:else}
-      <p class="quiet">No open invites. People can only join with one.</p>
+      <p class="quiet">No open invites.{joining?.settings.open ? "" : " People can only join with one."}</p>
     {/if}
   </Panel>
 
@@ -95,7 +107,7 @@
         {#snippet row(user)}
           <span>{user.email}</span>
           <span class="when">
-            {user.off ? "Switched off" : `Joined ${day(user.created_at)}`}
+            {user.visitor ? "Visitor. " : ""}{user.off ? "Switched off" : `Joined ${day(user.created_at)}`}
           </span>
           <Button small aria-label="Manage {user.email}" onclick={() => (managing = user)}
             >Manage</Button
@@ -110,27 +122,16 @@
       </p>
     {/if}
   </Panel>
-
-  <Panel title="Shared AI" icon="coin">
-    <p>
-      What each person can use of your AI services: {inADay(limits.tokens.everyone, "tokens")} for text,
-      and {inADay(limits.pictures.everyone, "pictures")} for pictures. It starts again at midnight UTC.
-      Services of their own do not count.
-    </p>
-    <div class="both">
-      <Button onclick={() => (limiting = { of: "tokens" })}>Change the text limit</Button>
-      <Button onclick={() => (limiting = { of: "pictures" })}>Change the picture limit</Button>
-    </div>
-  </Panel>
 {:else if !loading.problem}
   <p>Opening…</p>
 {/if}
 <Invite bind:open={inviting} made={load} />
 <Manage
   bind:user={managing}
-  {limits}
+  limits={limitsOf(managing)}
+  visitors={joining?.settings}
   limit={(of) => {
-    limiting = { of, user: managing };
+    if (managing) limiting = { of, user: managing };
     managing = undefined;
   }}
   changed={load}
@@ -138,7 +139,8 @@
 {#if limiting}
   <AllowanceForm
     of={limiting.of}
-    now={limits[limiting.of]}
+    now={limitsOf(limiting.user)[limiting.of]}
+    like={limiting.user.visitor ? "other visitors" : "everyone"}
     user={limiting.user}
     onclose={() => (limiting = undefined)}
     saved={load}
@@ -146,11 +148,6 @@
 {/if}
 
 <style>
-  .both {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
   .quiet {
     color: var(--mut);
   }

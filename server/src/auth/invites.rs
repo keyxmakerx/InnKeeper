@@ -1,11 +1,12 @@
-//! Invites. There is no sign-up without one.
+//! Invites. There is no sign-up without one. Where anyone can sign up, the server
+//! sends one to whoever asks. See [`joining`].
 
-use axum::{extract::State, http::StatusCode};
-use inn_protocol::{ErrorCode, InviteCheck, InviteInfo, Private};
+use axum::{Json, extract::State};
+use inn_protocol::{ErrorCode, InviteCheck, InviteFor, InviteInfo, Private};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use uuid::Uuid;
 
-use super::{Auth, now, token};
+use super::{Auth, joining, now, token};
 use crate::{AppState, error::ApiError, input::Input};
 
 /// How often sign-up may fail because the email is taken.
@@ -24,10 +25,10 @@ pub async fn create(db: impl SqliteExecutor<'_>, note: &str) -> Result<Private<S
     Ok(token)
 }
 
-/// Those that can still be used, the newest first.
+/// Those that an admin made and that can still be used, the newest first.
 pub async fn list(db: &SqlitePool) -> Result<Vec<InviteInfo>, ApiError> {
     let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT id, note, expires_at FROM invites WHERE expires_at > ?
+        "SELECT id, note, expires_at FROM invites WHERE expires_at > ? AND email IS NULL
          ORDER BY expires_at DESC, id",
     )
     .bind(now())
@@ -75,36 +76,55 @@ pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
 pub(super) async fn check(
     State(state): State<AppState>,
     Input(input): Input<InviteCheck>,
-) -> Result<StatusCode, ApiError> {
-    require(&state.db, input.invite.expose()).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<InviteFor>, ApiError> {
+    let email = require(&state.db, input.invite.expose()).await?;
+    Ok(Json(InviteFor {
+        email: email.map(Into::into),
+    }))
 }
 
-/// Fails if the invite cannot be used. Leaves it as it is.
-pub(super) async fn require(db: &SqlitePool, token: &str) -> Result<(), ApiError> {
+/// Fails if the invite cannot be used. Leaves it as it is, and tells the only
+/// address it works for.
+pub(super) async fn require(db: &SqlitePool, token: &str) -> Result<Option<String>, ApiError> {
     let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
-    let found = sqlx::query("SELECT 1 FROM invites WHERE token_hash = ? AND expires_at > ?")
-        .bind(&hash[..])
-        .bind(now())
-        .fetch_optional(db)
-        .await?;
-    found.map(|_| ()).ok_or(ApiError(ErrorCode::NotFound))
-}
-
-/// Uses up an invite. It comes back if the transaction is not committed.
-pub(super) async fn redeem(db: &mut SqliteConnection, token: &str) -> Result<(), ApiError> {
-    let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
-    let used = sqlx::query("DELETE FROM invites WHERE token_hash = ? AND expires_at > ?")
-        .bind(&hash[..])
-        .bind(now())
-        .execute(db)
-        .await?
-        .rows_affected();
-    if used == 1 {
-        Ok(())
-    } else {
-        Err(ApiError(ErrorCode::NotFound))
+    let email: Option<String> =
+        sqlx::query_scalar("SELECT email FROM invites WHERE token_hash = ? AND expires_at > ?")
+            .bind(&hash[..])
+            .bind(now())
+            .fetch_optional(db)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))?;
+    if email.is_some() {
+        joining::require_open(&mut *db.acquire().await?).await?;
     }
+    Ok(email)
+}
+
+/// Uses up an invite. It comes back if the transaction is not committed. Says
+/// whether it was sent to this address, which makes a visitor.
+pub(super) async fn redeem(
+    db: &mut SqliteConnection,
+    token: &str,
+    email: &str,
+) -> Result<bool, ApiError> {
+    let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
+    let sent_to: Option<String> = sqlx::query_scalar(
+        "DELETE FROM invites WHERE token_hash = ? AND expires_at > ? RETURNING email",
+    )
+    .bind(&hash[..])
+    .bind(now())
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(ApiError(ErrorCode::NotFound))?;
+    let Some(sent_to) = sent_to else {
+        return Ok(false);
+    };
+    if sent_to != email {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    // The switch and the places may have changed since the link was sent.
+    joining::require_open(db).await?;
+    Ok(true)
 }
 
 /// Counts a sign-up with an email that already has an account. After a few the

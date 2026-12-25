@@ -20,6 +20,8 @@ import type { ErrorCode } from "../protocol/ErrorCode";
 import type { FirstAdmin } from "../protocol/FirstAdmin";
 import type { InviteInfo } from "../protocol/InviteInfo";
 import type { ItemRead } from "../protocol/ItemRead";
+import type { Joining } from "../protocol/Joining";
+import type { JoinSettings } from "../protocol/JoinSettings";
 import type { LibraryDesk } from "../protocol/LibraryDesk";
 import type { LibraryItem } from "../protocol/LibraryItem";
 import type { LibraryLevel } from "../protocol/LibraryLevel";
@@ -245,6 +247,9 @@ export const users = () => read<UserInfo[]>("users");
 export const switchUser = (id: string, off: boolean) => tell("users/switch", { id, off });
 export const removeCodes = (id: string) => tell("users/remove-codes", { id });
 export const makeResetLink = (id: string) => send<NewResetLink>("users/reset-link", { id });
+export const setVisitor = (id: string, visitor: boolean) => tell("users/visitor", { id, visitor });
+export const joining = () => read<Joining>("joining");
+export const saveJoining = (settings: JoinSettings) => tell("joining/save", settings);
 export const removeUser = (id: string) => tell("users/remove", { id });
 export const allowances = () => read<Allowances>("allowances");
 export const setAllowance = (of: keyof Allowances, set: SetAllowance) =>

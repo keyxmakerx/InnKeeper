@@ -1,4 +1,6 @@
 import type { Account as AccountBody } from "../../protocol/Account";
+import type { InviteFor } from "../../protocol/InviteFor";
+import type { JoinInfo } from "../../protocol/JoinInfo";
 import type { Notice } from "../../protocol/Notice";
 import type { ResetInfo } from "../../protocol/ResetInfo";
 import type { EmailToConfirm } from "../../protocol/EmailToConfirm";
@@ -168,7 +170,16 @@ const copyBody = ({ method, vault, kind, blob }: WrappedCopy): WrappedKey => ({
   blob,
 });
 
-export const checkInvite = (invite: string) => call("POST", "invite", { invite });
+/** The only address that the invite works for, or null if it was made by an admin. */
+export const checkInvite = async (invite: string): Promise<string | null> =>
+  (await read<InviteFor>(await call("POST", "invite", { invite }))).email;
+
+/** Whether anyone can make an account here. */
+export const joinInfo = async () => read<JoinInfo>(await call("GET", "join"));
+
+/** Sends a link, or says in a message that there is an account already. `not_found`:
+ * nobody can sign up now without an invite. */
+export const askToJoin = (email: string) => call("POST", "join/ask", { email });
 
 export async function signUp(details: {
   invite: string;

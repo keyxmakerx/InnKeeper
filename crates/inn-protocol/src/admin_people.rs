@@ -62,6 +62,8 @@ pub struct UserInfo {
     pub created_at: i64,
     /// Cannot sign in until an admin switches the account on again.
     pub off: bool,
+    /// Came without an invite. See `JoinSettings` for what that means.
+    pub visitor: bool,
     /// Signing in with the password also takes a code.
     pub authenticator: bool,
     /// An admin keeps them from sending private links and inviting to stories.
@@ -103,7 +105,8 @@ pub struct Allowances {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Allowance {
-    /// For everyone without a number of their own. None: no limit.
+    /// For everyone without a number of their own, but not for visitors. None: no
+    /// limit.
     pub everyone: Option<u32>,
     pub own: Vec<OwnAllowance>,
 }

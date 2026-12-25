@@ -21,6 +21,8 @@
 
   let step = $state<"terms" | "details" | "try" | "code" | "invalid">("terms");
   let email = $state("");
+  /** The link was sent to this address and works for no other. */
+  let bound = $state(false);
   let password = $state("");
   let by = $state<"password" | "passkey">("password");
   /** Asks for the new passkey, once it is made. */
@@ -51,7 +53,8 @@
 
   onMount(async () => {
     try {
-      await checkInvite(invite);
+      const only = await checkInvite(invite);
+      if (only !== null) [email, bound] = [only, true];
     } catch (error) {
       // Any other failure shows up again when the form is sent.
       if (error instanceof ApiFailure && error.code === "not_found") refused();
@@ -127,8 +130,9 @@
 {:else if step === "invalid"}
   <Doorstep title="This invite no longer works">
     <p>
-      An invite works once and ends after 7 days. Ask whoever runs this server for a new one. If
-      you already used it, sign in instead.
+      An invite works once and only for some days. Ask whoever runs this server for a new one. If you
+      asked for the link yourself, you can do that again on the page where you sign in. If you
+      already used it, sign in instead.
     </p>
     <div class="actions"><Button look="main" onclick={onsignin}>Sign in</Button></div>
   </Doorstep>
@@ -163,7 +167,10 @@
         type="email"
         name="email"
         autocomplete="username"
-        hint="Whoever runs this server can see it. Other people here cannot."
+        hint={bound
+          ? "The link was sent to this address, so it belongs to your account."
+          : "Whoever runs this server can see it. Other people here cannot."}
+        readonly={bound}
         error={taken ? "There is already an account with this email." : undefined}
         required
         oninput={() => (taken = false)}

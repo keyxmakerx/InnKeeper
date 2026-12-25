@@ -5,6 +5,7 @@
 mod allowances;
 mod backups;
 mod director;
+mod joining;
 mod people;
 mod reports;
 mod services;
@@ -26,6 +27,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .merge(allowances::api())
         .merge(backups::api())
         .merge(director::api())
+        .merge(joining::api())
         .merge(people::api())
         .merge(reports::api())
         .merge(services::api())

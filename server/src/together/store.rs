@@ -545,20 +545,21 @@ impl Visitor {
         if now.bytes <= me.bytes {
             return Ok(());
         }
-        let story = self.storage / 4;
-        if now.bytes as u64 > story {
-            return full;
-        }
         let Some(host) = me.user else {
             return full;
         };
+        let room = storage::limit_of(db, host, self.storage).await?;
+        let story = room / 4;
+        if now.bytes as u64 > story {
+            return full;
+        }
         let used = storage::used(db, host).await? as u64;
         let most = if me.is_host() {
-            self.storage
+            room
         } else if now.own_bytes as u64 > story / 8 {
             return full;
         } else {
-            self.storage / 10 * 9
+            room / 10 * 9
         };
         if used > most { full } else { Ok(()) }
     }

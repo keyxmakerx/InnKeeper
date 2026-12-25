@@ -15,6 +15,7 @@ mod caller;
 pub(crate) mod email;
 mod familiar;
 pub mod invites;
+pub mod joining;
 mod keys;
 mod limits;
 pub(crate) mod links;
@@ -103,6 +104,8 @@ struct AuthInner {
     code_limits: limits::CodeLimits,
     /// Requests for a reset, counted by email.
     reset_limits: limits::Limits,
+    /// The same for a link to sign up with.
+    join_limits: limits::Limits,
     backup_code_key: [u8; 32],
     vault_proof_key: [u8; 32],
     /// With a new key at each start, because the list of used tickets starts
@@ -156,6 +159,7 @@ impl Auth {
             limits: limits::Limits::default(),
             code_limits: limits::CodeLimits::default(),
             reset_limits: limits::Limits::default(),
+            join_limits: limits::Limits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
             vault_proof_key: secret.derive("innkeeper/v1/vault-proof-check"),
             tickets: Seal::for_this_run(),
@@ -190,6 +194,8 @@ impl fmt::Debug for Auth {
 pub fn api() -> Router<AppState> {
     Router::new()
         .route("/invite", post(invites::check))
+        .route("/join", get(joining::info))
+        .route("/join/ask", post(joining::ask))
         .route("/sign-up", post(password::sign_up))
         .route("/password/hint", post(password::hint))
         .route("/password/sign-in", post(password::sign_in))

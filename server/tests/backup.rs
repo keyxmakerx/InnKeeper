@@ -108,6 +108,10 @@ async fn used() -> Inn {
             .await
             .unwrap();
     }
+    sqlx::query("UPDATE joining SET open = 1")
+        .execute(&inn.db)
+        .await
+        .unwrap();
     let mut desk = Browser::admin(&inn);
     let (status, _) = set_up_admin(&inn, &mut desk, "desk@inn.example").await;
     assert_eq!(status, 200);
@@ -178,6 +182,9 @@ async fn a_running_server_is_copied_and_brought_back_elsewhere() {
         // It takes nothing new before its host has looked who is in it.
         assert_eq!(waiting(&data).await, [false]);
         assert_eq!(waiting(&new).await, [true]);
+        // An admin may have closed it since.
+        assert_eq!(count(&data, "joining WHERE open").await, 1);
+        assert_eq!(count(&new, "joining WHERE open").await, 0);
         assert_eq!(left(&new), 0);
     }
 }
@@ -342,6 +349,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "backup_codes",
         "backup_settings",
         "blobs",
+        "joining",
         "library_activity",
         "library_clock",
         "library_corrections",
@@ -395,4 +403,20 @@ async fn every_table_is_either_kept_or_forgotten() {
     let mut decided: Vec<&str> = KEPT.iter().copied().chain(FORGOTTEN).collect();
     decided.sort_unstable();
     assert_eq!(found, decided);
+}
+
+#[tokio::test]
+async fn a_copy_holds_no_address_of_whoever_only_asked_to_join() {
+    let inn = used().await;
+    sqlx::query("INSERT INTO invites (token_hash, expires_at, email) VALUES (?, ?, ?)")
+        .bind(vec![3; 32])
+        .bind(i64::MAX)
+        .bind("only-asked@post.example")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+    let address = b"only-asked";
+    assert!(!copy.windows(address.len()).any(|part| part == address));
 }

@@ -103,7 +103,8 @@
   {#if mine}
     {#if mine.stopped}
       <Notice look="warning" title="You cannot publish">
-        Whoever runs this server has stopped you from publishing. You can still withdraw what is here.
+        Whoever runs this server has not opened publishing to your account, or has stopped it. You can
+        still withdraw what is here.
       </Notice>
     {/if}
     {#each mine.taken_down as { id, reason, day } (id)}

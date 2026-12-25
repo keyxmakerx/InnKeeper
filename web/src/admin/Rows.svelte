@@ -41,8 +41,10 @@
     li:has(:global(.when)) > :global(:first-child) {
       flex-basis: 100%;
     }
+    /* It wraps in itself, so that a longer one leaves the button beside it. */
     li :global(.when) {
-      margin: 0 auto 0 0;
+      flex: 1 1 140px;
+      margin: 0;
     }
   }
 </style>

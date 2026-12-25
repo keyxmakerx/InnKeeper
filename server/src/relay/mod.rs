@@ -20,8 +20,8 @@ use std::{fmt, time::Duration};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderName, header},
+    extract::{DefaultBodyLimit, FromRequestParts, Request, State},
+    http::{HeaderName, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -40,7 +40,11 @@ use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::{
-    AppState, answers::Answers, auth::vaults::Unlocked, error::ApiError, input::Input,
+    AppState,
+    answers::Answers,
+    auth::{sessions::CurrentSession, vaults::Unlocked},
+    error::ApiError,
+    input::Input,
     uploads::Upload,
 };
 pub use decide::time_director;
@@ -135,10 +139,30 @@ pub fn api() -> Router<AppState> {
         .route("/voices", post(voices))
 }
 
+/// Somebody who may use what an admin offers. Every route that reaches a service
+/// takes this in place of [`Unlocked`]. An admin can keep visitors from it.
+struct SharedAi(CurrentSession);
+
+impl FromRequestParts<AppState> for SharedAi {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let Unlocked(session) = Unlocked::from_request_parts(parts, state).await?;
+        if usage::has_access(&state.db, session.user).await? {
+            Ok(Self(session))
+        } else {
+            Err(ApiError(ErrorCode::Forbidden))
+        }
+    }
+}
+
 async fn models(
-    _: Unlocked,
+    Unlocked(session): Unlocked,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OfferedModel>>, ApiError> {
+    if !usage::has_access(&state.db, session.user).await? {
+        return Ok(Json(Vec::new()));
+    }
     Ok(Json(services::offered(&state.db, &state.secret).await?))
 }
 
@@ -146,6 +170,12 @@ async fn own_usage(
     Unlocked(session): Unlocked,
     State(state): State<AppState>,
 ) -> Result<Json<OwnUse>, ApiError> {
+    if !usage::has_access(&state.db, session.user).await? {
+        return Ok(Json(OwnUse {
+            tokens: None,
+            pictures: None,
+        }));
+    }
     Ok(Json(usage::own(&state.db, session.user).await?))
 }
 
@@ -162,7 +192,7 @@ async fn receive(
 }
 
 async fn decide(
-    Unlocked(session): Unlocked,
+    SharedAi(session): SharedAi,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<Decided>, ApiError> {
@@ -172,7 +202,7 @@ async fn decide(
 
 /// See [`SpeakRequest`](inn_protocol::SpeakRequest) for the answer.
 async fn speak(
-    Unlocked(session): Unlocked,
+    SharedAi(session): SharedAi,
     State(state): State<AppState>,
     answers: Answers,
     request: Request,
@@ -182,7 +212,7 @@ async fn speak(
 }
 
 async fn voices(
-    Unlocked(session): Unlocked,
+    SharedAi(session): SharedAi,
     State(state): State<AppState>,
     Input(request): Input<VoicesRequest>,
 ) -> Result<Json<Voices>, ApiError> {
@@ -193,7 +223,7 @@ async fn voices(
 /// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
 /// stream has begun, problems arrive as its last event.
 async fn chat(
-    Unlocked(session): Unlocked,
+    SharedAi(session): SharedAi,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
@@ -242,7 +272,7 @@ async fn chat(
 
 /// See [`PictureRequest`](inn_protocol::PictureRequest) for the answer.
 async fn picture(
-    Unlocked(session): Unlocked,
+    SharedAi(session): SharedAi,
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
