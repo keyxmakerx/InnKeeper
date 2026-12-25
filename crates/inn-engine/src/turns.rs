@@ -730,7 +730,10 @@ impl<'a> Choice<'a> {
         let seen = self.scene.ledger.as_deref().unwrap_or_default();
         let hits = |member: &Member| {
             let name = member.name();
-            let seen = seen.iter().filter_map(|line| line.strip_prefix(name));
+            let seen = seen.iter().filter_map(|line| {
+                let more = line.strip_prefix(name)?;
+                more.starts_with([':', '.']).then_some(more)
+            });
             let about: String = seen
                 .chain(member.brief.as_deref())
                 .collect::<Vec<_>>()
@@ -2075,6 +2078,10 @@ mod tests {
             scene.branch[1].text = text.into();
             assert_eq!(run(&scene, natural, None).0, [answers], "{text}");
         }
+        // Osric's line is not Os's.
+        scene.cast[2].card.name = "Os".into();
+        scene.branch[1].text = "Who is winning at chess?".into();
+        assert_eq!(run(&scene, natural, None).0, [2]);
     }
 
     #[test]

@@ -498,7 +498,12 @@
     }
     if (one.what === "went") return `${nameIn(one.who)} leaves.`;
     if (one.what === "stayed") return `${nameIn(one.who)} stays behind.`;
-    if (one.what === "came") return `${nameIn(one.who)} is here.`;
+    if (one.what === "came") {
+      const present = story.find(one.message)?.present;
+      // Whoever came in with a reply has heard the whole of it, also what was said before.
+      const heard = typeof present === "object" && present.known.includes(one.who);
+      return `${nameIn(one.who)} is here${heard ? " and has heard this reply" : ""}.`;
+    }
     if (one.what === "met") {
       return `${inOneLine(one.people.map(nameIn))} ${one.people.length > 1 ? "are" : "is"} here.`;
     }

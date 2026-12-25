@@ -112,3 +112,36 @@ test("in a story with others the host lets them in", async () => {
   await places.letIn(waits);
   expect(story.stage).toContain(osric);
 });
+
+test("taking back a talk takes back who came", async () => {
+  const line = (n: number) => `Hm ${n}.\n[Next: ${n % 2 ? "Pim" : "Marta"}]`;
+  const { playing, story, osric } = await inn([
+    line(1), `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]\n[Next: Marta]`, line(3), line(4), `Hm.\n[Next: nobody]`]);
+  playing.talk(5);
+  for (let i = 0; i < 60; i++) await vi.advanceTimersByTimeAsync(1000);
+  expect(story.stage).toContain(osric);
+  await playing.takeBack();
+  expect(story.stage).not.toContain(osric);
+});
+
+test("going back to where somebody left finds them gone", async () => {
+  const { say, playing, story, marta } = await inn([
+    `"Good night."\n[Here: Sam, Pim]${YOURS}`, `The fire cracks.${YOURS}`, `Hm.${YOURS}`]);
+  await say("Sleep well, Marta.");
+  expect(story.stage).not.toContain(marta);
+  const left = story.branch.at(-1)!;
+  await say("What a night.");
+  await playing.goBack(left);
+  expect(story.branch.at(-1)!.id).toBe(left.id);
+  expect(story.stage).not.toContain(marta);
+});
+
+test("going back before somebody came", async () => {
+  const { say, playing, story, osric } = await inn([`Hm.${YOURS}`, `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`]);
+  await say("Hello.");
+  const first = story.branch.at(-1)!;
+  await say("Is Osric out there?");
+  expect(story.stage).toContain(osric);
+  await playing.goBack(first);
+  expect(story.stage).not.toContain(osric);
+});

@@ -809,7 +809,10 @@ export class Playing {
     const { ended } = this;
     if (!ended || !this.canTakeBack) return;
     await this.leave();
-    await this.story.rewind(ended.from);
+    const { branch } = this.story;
+    const since = branch.slice(branch.findIndex(({ id }) => id === ended.from) + 1).reverse();
+    const back = since.flatMap(({ id }) => this.places.before(id) ?? []);
+    await this.story.rewind(ended.from, (now) => back.reduce((then, change) => change(then), now));
   }
 
   // Changing the past. What was written after the place that changes stays, as

@@ -130,6 +130,7 @@ export class StoryPlaces {
   constructor(private readonly options: Options) {
     const { data, id, story, memory } = options;
     this.story = story;
+    story.withoutLeavers = (now, message) => this.withoutLeavers(now, message);
     this.map = new MapPage(data, id, { story, memory }, options.others);
   }
 
@@ -292,6 +293,12 @@ export class StoryPlaces {
   before(message: string): ((now: SavedRoleplay) => SavedRoleplay) | undefined {
     const known = this.moves.get(message);
     return known && ((now) => unmoved(now, known.group, known.moves));
+  }
+
+  /** The roleplay without whoever left with a message, as far as this page knows. */
+  private withoutLeavers(now: SavedRoleplay, message: string): SavedRoleplay {
+    const known = this.moves.get(message);
+    return known ? moved(now, known.group, { enters: null, leaves: known.moves.leaves }) : now;
   }
 
   /** What changes in the roleplay when another version of a message is shown. */

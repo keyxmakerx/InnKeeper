@@ -664,8 +664,9 @@ Only where nobody has talked yet can it be anybody.
 
 **Coming and going.** A reply ends with a line that says who is in the scene then,
 `[Here: names]`. It is cut off like the others. The app compares it with who was there:
-one can come in with a reply and one can leave. Whoever comes must be close by and be
-named just then. Whoever leaves must be the only one missing, and be named or be the
+one can come in with a reply and one can leave. Whoever comes must be
+named just then, whether they were close by or away. Whoever is with another group stays
+there. Whoever leaves must be the only one missing, and be named or be the
 speaker. A line that is half there or fits nobody changes nothing. The screen says who
 came or left and offers to take it back, and in a shared story the host lets them in.
 
