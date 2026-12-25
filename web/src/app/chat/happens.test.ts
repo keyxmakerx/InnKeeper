@@ -67,7 +67,8 @@ test("an event begins with the message that says its word, and going back undoes
   await say(inn, "Hello.");
   expect(steps(inn).flat()).toEqual([]);
   await say(inn, "Is that the flood?");
-  expect(steps(inn).at(-2)).toEqual(["started"]);
+  // The narrator tells of it, and then somebody answers.
+  expect(steps(inn).at(-3)).toEqual(["started"]);
   expect(steps(inn).flat()).toHaveLength(1);
   await inn.story.rewind(inn.story.branch[0]!.id);
   expect(steps(inn).flat()).toEqual([]);

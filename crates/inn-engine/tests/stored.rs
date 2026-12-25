@@ -1,7 +1,7 @@
 //! What people have stored has to open in every later version.
 //!
 //! `stored/0.1.0.json` holds made-up records as 0.1.0 writes them, with every field
-//! filled in, and `stored/0.1.0-beta.1.json` and `-beta.2.json` as the test versions before it did.
+//! filled in, and the files of the test versions as each of them did.
 //! **Never edit them.** When a field or a word is added, copy the newest
 //! to a file named after the new version, add what is new to the copy, and name both here: the
 //! older one still has to open, and the newest one has to hold everything there is.

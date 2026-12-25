@@ -444,9 +444,14 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     // He goes after them, and they are together again.
     await here("Kelder Jetty").click();
     await dialog(ada, "Here").getByRole("button", { name: /^Far Lighthouse/ }).click();
-    service.answers = [say("Mirelle holds the door for him.\n[Next: Quillon]")];
+    // The narrator says where they are now, and then one of them answers.
+    service.answers = [
+      say("Mirelle holds the door for him.\n[Next: Quillon]"),
+      say("Mirelle points up the stairs.\n[Next: Quillon]"),
+    ];
     await button(ada, "Send").click();
     await expect(ada.getByText("Mirelle holds the door for him.")).toBeVisible();
+    await expect(ada.getByText("Mirelle points up the stairs.")).toBeVisible();
     await expect(here("Far Lighthouse")).toBeVisible();
     await expect(button(ada, "Stop")).toHaveCount(0);
   });
