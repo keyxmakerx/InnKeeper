@@ -49,10 +49,10 @@ test("a journey passes, and the time, the map and the Ledger go along", async ({
   await write(page, "“Good evening.”");
   await button(page, "Allow for this story").click();
   await expect(newest(page)).toContainText("says Marta");
+  await expect(page.getByText("Osric Vane leaves for the stables.")).toBeVisible();
   await write(page, "“Any news?”");
   await expect(newest(page)).toContainText("Quiet night");
   expect(sent()).not.toContain(PASSES);
-  await expect(page.getByText("Osric Vane leaves for the stables.")).toBeVisible();
 
   // The words that "Go there" on the map puts into the box.
   await page.getByRole("button", { name: /^Place: / }).click();
