@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { forLedger, RoleplayLedger } from "../../engine/ledger";
 import { initSync } from "../../wasm/inn_wasm";
 import { type Answer, playInn } from "./testing";
 
@@ -100,6 +101,27 @@ test("a reply that is written again has moved nobody yet", async () => {
   expect(story.stage).toContain(osric);
   await playing.flip(story.branch.at(-1)!, 2);
   expect(story.stage).not.toContain(osric);
+});
+
+test("what is true of somebody who came only with the old version is told to nobody else", async () => {
+  const { say, playing, story, known, osric, marta } = await inn([
+    `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`, `The wind howls.${YOURS}`, `Hm.${YOURS}`]);
+  await say("Is Osric out there?");
+  expect(known()).toContain(osric);
+  // The user writes down what everybody there can see.
+  const seen = { whose: osric, line: { other: "Carries" }, now: "a bloody axe", secret: false, by_hand: true };
+  await story.alter(story.branch.at(-1)!.id, (now) => ({ ...now, ledger: { read: null, changes: [seen] } }));
+  void playing.rewrite(story.branch.at(-1)!);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(story.branch.at(-1)!.text).toBe("The wind howls.");
+  expect(known()).not.toContain(osric);
+  const core = new RoleplayLedger(story.saved!.ledger);
+  core.setChat(0, story.told.map(forLedger));
+  const read = (reader: Parameters<typeof core.page>[1]) => core.page(osric, reader).lines.map(({ now }) => now);
+  expect(read("narrator")).toEqual(["a bloody axe"]);
+  expect(read({ character: osric })).toEqual(["a bloody axe"]);
+  expect(read({ character: marta })).toEqual([]);
+  core.close();
 });
 
 test("in a story with others the host lets them in", async () => {

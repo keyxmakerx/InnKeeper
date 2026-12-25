@@ -73,6 +73,16 @@ test.each([
   expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });
 
+test("what was put right by hand is told once more when a reply that is written again was only thoughts", async () => {
+  const inn = await thinking(["\"Evening.\"\n[Next: Sam]", "<think>MARKER</think>\n", "\"Good night.\"\n[Next: Sam]"]);
+  await say(inn);
+  await inn.story.correctStamp({ time: "midnight", place: "The attic" });
+  void inn.playing.rewrite(inn.story.branch.at(-1)!);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(inn.asked.map((request) => request.includes("midnight"))).toEqual([false, true, true]);
+  expect(inn.story.branch.at(-1)).toMatchObject({ text: "\"Good night.\"", stamp: { by_hand: true } });
+});
+
 test("thoughts whose first mark is missing go away once the second one comes", async () => {
   const inn = await playInn([`${"MARKER, says Teodor. ".repeat(80)}\n[Next: Osric]</think>\n"Evening."\n[Next: Sam]`]);
   await say(inn);
