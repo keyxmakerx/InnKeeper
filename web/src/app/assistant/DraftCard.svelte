@@ -19,7 +19,7 @@
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, known, before, text, state } = one;
+      const { id, reader, known, before, text, state, voicing } = one;
       return {
         id,
         name: labelOf(one),
@@ -28,6 +28,7 @@
         ...(reader ? { reader: readerNames[reader] } : {}),
         ...(known ? { known } : {}),
         ...(state ? { state } : {}),
+        ...(voicing ? { fixed: true } : {}),
       };
     }),
   );
@@ -45,6 +46,9 @@
   const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
   const loose = $derived(left.filter(({ locked }) => !locked));
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
+  const voices = $derived(draft.fields.filter(({ voicing, state }) => voicing && state !== "gone"));
+  /** Voices alone hold nothing that a trick could smuggle in. */
+  const isCareful = $derived(draft.careful && draft.fields.some(({ voicing }) => !voicing));
   const note = $derived(
     [
       talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another, and the one in your stories stays as it is.",
@@ -65,7 +69,7 @@
         `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
       draft.borrowed &&
         `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
-      draft.careful &&
+      isCareful &&
         `${NAME} had read text by others, which can hold tricks. So decide about each part by itself.`,
     ]
       .filter(Boolean)
@@ -122,11 +126,19 @@
   accent={talk.accentOf(draft.start)}
   {fields}
   onchange={decide}
-  single={draft.careful}
+  single={isCareful}
   {note}
-  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits ? foot : undefined}
+  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
+  {#snippet more({ id, name })}
+    {const field = $derived(draft.fields.find((one) => one.id === id))}
+    {#if field?.voicing}
+      <div class="hear"><Button small disabled={!talk.canHear(field)} icon={talk.isHeard(id) ? "stop" : "sound"} aria-label="{talk.isHeard(id) ? "Stop" : "Hear it"}: {name}" onclick={() => talk.hear(field)}>
+        {talk.isHeard(id) ? "Stop" : "Hear it"}
+      </Button></div>
+    {/if}
+  {/snippet}
 </Draft>
 
 {#snippet foot()}
@@ -139,6 +151,12 @@
         Changes the original. <Shown text={listed.format(draft.apart)} /> {draft.apart.length > 1 ? "have versions" : "has a version"} of
         {draft.apart.length > 1 ? "their" : "its"} own, which {draft.apart.length > 1 ? "stay as they are" : "stays as it is"}. Change it on the page of the story.
       </p>
+    {/if}
+    {#if voices.length}
+      <p class="only">
+        {NAME} cannot hear voices, so listen first: each says one made-up sentence. A voice counts in all your stories.
+      </p>
+      {#if talk.soundProblem}<p class="problem" role="alert">{talk.soundProblem}</p>{/if}
     {/if}
     {#if waits}<p class="only">Nothing changes until you keep it.</p>{/if}
     {#if coming.length}
@@ -206,6 +224,9 @@
   .foot {
     display: grid;
     gap: 10px;
+  }
+  .hear {
+    margin-top: 8px;
   }
   .ways {
     display: flex;

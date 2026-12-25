@@ -24,11 +24,13 @@
     note?: string;
     /** Draws the title, names and texts, for an app that reveals characters nobody can see. */
     words?: Snippet<[text: string]>;
+    /** Below the text of a field, such as a way to hear a voice. */
+    more?: Snippet<[field: DraftField]>;
     /** At the end: where it goes, a way to open what was kept, or why something was not saved. */
     foot?: Snippet;
   };
 
-  let { title, src, accent = "purple", fields, onchange, single = false, note, words = plain, foot }: Props = $props();
+  let { title, src, accent = "purple", fields, onchange, single = false, note, words = plain, more, foot }: Props = $props();
   let editing = $state<string>();
   let panel: HTMLElement;
   const open = $derived(fields.filter((field) => !field.state));
@@ -62,7 +64,7 @@
           <button type="button" class="undo" onclick={() => decide(field, undefined)}>{field.state === "kept" ? "Kept" : "Thrown away"}. Undo</button>
         {:else}
           <span>
-            <IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} onclick={() => (editing = editing === field.id ? undefined : field.id)} />
+            {#if !field.fixed}<IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} onclick={() => (editing = editing === field.id ? undefined : field.id)} />{/if}
             <IconButton icon="remove" label="Throw away {field.name}" onclick={() => decide(field, "gone")} />
             <IconButton icon="done" label="Keep {field.name}" onclick={() => decide(field, "kept")} />
           </span>
@@ -75,6 +77,7 @@
         {#if editing === field.id}
           <textarea autocomplete="off" class="control" rows="3" aria-label="{field.name}, draft" value={field.text} oninput={(event) => onchange({ ...field, text: event.currentTarget.value })}></textarea>
         {:else}<p class="text">{@render words(field.text)}</p>{/if}
+        {#if more}{@render more(field)}{/if}
       {/if}
     </div>
   {/each}
