@@ -1308,6 +1308,9 @@ original and every other story as they were.
   the person has said to go on without it. It is never shared or published so.
 - **A reply that is written again** and what is told beside it (the Ledger, the
   memory) take every name and piece from that moment, not from the newest one.
+  What the user put right by hand in the Ledger, the time or the place while the reply was
+  the newest one holds in the new version too, and is told to it. Left out is what only
+  marks or ends something that the old reply brought up.
 - **When the story has moved past some lore,** the memory's own sentence is added below
   it: "Since then: ...". No AI writes that text. The line counts only while its memory is
   there and everybody in the story knows it, or else it is left out for every AI, page
