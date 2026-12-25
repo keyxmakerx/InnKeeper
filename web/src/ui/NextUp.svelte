@@ -15,11 +15,15 @@
     paused?: boolean;
     /** It is the person's turn first. */
     yours?: boolean;
+    /** They have begun, and what they say is not there yet. */
+    thinking?: boolean;
+    /** Given while there is something to wait for. Lets them speak now. */
+    ongo?: () => void;
     /** Given when the person asked for them. Lets someone else go first after all. */
     onundo?: () => void;
   };
 
-  let { who, seconds, held = false, paused = false, yours = false, onundo }: Props = $props();
+  let { who, seconds, held = false, paused = false, yours = false, thinking = false, ongo, onundo }: Props = $props();
 </script>
 
 <!-- Who speaks next, while there is still time to cut in. -->
@@ -28,8 +32,9 @@
   {:else}<Icon name="quill" size={20} />{/if}
   <!-- Read aloud once for each speaker. Holding is not news to whoever is typing. -->
   <span class="unseen" role="status">{paused || yours ? "" : `${who.name} is about to write.`}</span>
-  <span aria-hidden="true">{yours ? `Your turn. ${who.name} waits.` : held && !paused ? `${who.name} waits while you write` : paused || onundo ? `${who.name} speaks next` : `${who.name} is about to write`}</span>
+  <span aria-hidden="true">{yours ? `Your turn. ${who.name} waits.` : held && !paused ? `${who.name} waits while you write` : thinking ? `${who.name} is thinking…` : paused || onundo ? `${who.name} speaks next` : `${who.name} is about to write`}</span>
   {#if who.model}<ModelTag model={who.model} who={who.name} />{/if}
+  {#if ongo && !held && !paused && !yours}<button type="button" onclick={ongo}>Go on</button>{/if}
   {#if onundo}<button type="button" onclick={onundo}>Undo</button>{/if}
   {#key who.id}<span class="line"><span style:animation-duration="{seconds}s"></span></span>{/key}
 </div>

@@ -19,6 +19,8 @@
     aside?: string;
     /** Still arriving. */
     writing?: boolean;
+    /** Given while more of it is there than is shown. */
+    onall?: () => void;
     /** Which moment of how many, counting from 1. */
     at: number;
     count: number;
@@ -32,7 +34,7 @@
     tools?: Snippet;
   };
 
-  let { who, where, text, aside, writing, at, count, onat, onread, onmodel, oncopy, after, tools }: Props = $props();
+  let { who, where, text, aside, writing, onall, at, count, onat, onread, onmodel, oncopy, after, tools }: Props = $props();
 
   // The panel takes the height its words need, and gets there smoothly.
   let words = $state(0);
@@ -82,9 +84,16 @@
   >
     <div bind:offsetHeight={words}>
       {#key at}<div class="new"><Speech {text} {oncopy} arriving={writing} /></div>{/key}
-      <p class="writing" role="status">{writing ? `${who?.name ?? "Someone"} is ${text ? "writing" : "thinking"}…` : ""}</p>
+      <p class={["writing", { unseen: onall }]} role="status">{writing ? `${who?.name ?? "Someone"} is ${text ? "writing" : "thinking"}…` : ""}</p>
     </div>
   </div>
+  <!-- Not in the box above, which scrolls. -->
+  {#if onall}
+    <div class="writing all">
+      <span aria-hidden="true">{who?.name ?? "Someone"} is writing…</span>
+      <button type="button" onclick={onall}>Show all</button>
+    </div>
+  {/if}
   <div class="after" style:height="{after ? below : 0}px">
     {#if after}<div bind:offsetHeight={below}>{@render after()}</div>{/if}
   </div>
@@ -190,6 +199,18 @@
     font-size: 15px;
     font-weight: 600;
   }
+  .all {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+  }
+  .all button {
+    min-height: 32px;
+    color: var(--acc);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .after {
     overflow: clip;
     overflow-clip-margin: 4px;
@@ -231,6 +252,9 @@
     }
     .text {
       font-size: 18px;
+    }
+    .all button {
+      min-height: 44px;
     }
     .tools {
       gap: 0;

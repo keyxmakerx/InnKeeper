@@ -28,6 +28,8 @@
     picture?: { src: string; alt: string; onopen?: () => void };
     /** Still arriving. */
     writing?: boolean;
+    /** Given while more of it is there than is shown. */
+    onall?: () => void;
     /** Its buttons are shown: for the newest message, and for one tapped. */
     active?: boolean;
     onpick?: () => void;
@@ -52,6 +54,7 @@
     hidden = false,
     picture,
     writing = false,
+    onall,
     active = false,
     onpick,
     onmodel,
@@ -130,6 +133,7 @@
       <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
     {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
     {#if writing}<p class="writing">{text ? "Still writing…" : "Thinking…"}</p>{/if}
+    {#if onall}<Button small onclick={onall}>Show all</Button>{/if}
     {#if aside?.onshare}
       <button type="button" class="share" onclick={aside.onshare}>Let everyone read it</button>
     {/if}
