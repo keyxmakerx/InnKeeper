@@ -228,7 +228,7 @@ pub(crate) fn it_passes(scene: &Roleplay) -> bool {
         return false;
     }
     // Whoever goes away or to sleep leaves the talk.
-    if is_a_way(&text) || (alone && holds(&text, &SLEEP)) {
+    if is_a_way(&text) || goes_to_a_name(&message.text) || (alone && holds(&text, &SLEEP)) {
         return true;
     }
     // Over the dishes people talk. Whoever has just said something gets a chance to, until
@@ -259,6 +259,20 @@ fn is_a_way(text: &str) -> bool {
         links.any(|link| find_word(text, &format!("{verb} {link}")).is_some())
     };
     holds(text, &GOING) || TRAVEL.iter().any(far)
+}
+
+/// As in "I go to Greywether Pass", which "Go there" on the map writes. "I go to the
+/// window" is no journey, so the place has to begin with a capital letter.
+fn goes_to_a_name(text: &str) -> bool {
+    ["go to ", "went to ", "walk to ", "walked to "]
+        .iter()
+        .any(|way| {
+            text.match_indices(way).any(|(at, _)| {
+                let place = &text[at + way.len()..];
+                let place = place.strip_prefix("the ").unwrap_or(place);
+                place.starts_with(char::is_uppercase)
+            })
+        })
 }
 
 /// Without those who only come along, as in "Tam and I set out" and "I ride home with Tam".
@@ -315,6 +329,8 @@ mod tests {
             "I ride home with Ilse.",
             "I take the train to Leeds.",
             "We walk on.",
+            "I go to Greywether Pass.",
+            "We walk to the Lantern Inn.",
             "*heads for the door* I travel to Vell.",
             "I go upstairs and lie down to sleep.",
         ] {
@@ -341,6 +357,8 @@ mod tests {
             "I ride on through the pass and keep an eye on the ridge.",
             "We set out slowly and listen for riders.",
             "I walk to the window.",
+            "I go to the common room.",
+            "I go to Ilse.",
             "I open the door at the top of the stairs.",
             "We go to bed.",
             "I set out the plates.",
