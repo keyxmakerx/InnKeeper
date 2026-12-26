@@ -90,6 +90,9 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
+  button:active {
+    opacity: 0.7;
+  }
   .stamp > span {
     position: relative;
   }

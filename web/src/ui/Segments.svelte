@@ -122,6 +122,13 @@
     outline: 2px solid var(--acc);
     outline-offset: -4px;
   }
+  /* On the main colour, which in the dark is that of the ring. */
+  :checked:focus-visible + span {
+    outline-color: var(--onfill);
+  }
+  label:active span {
+    background: color-mix(in srgb, var(--ink) 14%, #0000);
+  }
   @media (forced-colors: active) {
     :checked + span {
       background: Highlight;

@@ -151,6 +151,13 @@
   .side :global(:focus-visible) {
     outline-offset: -3px;
   }
+  a[aria-current]:focus-visible {
+    outline-color: var(--onhere);
+  }
+  /* Something says at once that it was tapped, also on a slow phone. */
+  a:active {
+    background: color-mix(in srgb, var(--ink) 14%, #0000);
+  }
   .aside {
     margin: 22px -10px 0;
   }

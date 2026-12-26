@@ -198,6 +198,10 @@
   background: none;
   translate: none;
 }
+:root[data-look="ink"] .row.switch input:active:not(:disabled)::after {
+  width: 12px;
+  translate: none;
+}
 /* What somebody says in a bubble stands on a torn piece of paper. */
 :root[data-look="ink"][data-lines="bubbles"] article:not(.narrator, .aside) > .said {
   --ink: var(--onpaper);
