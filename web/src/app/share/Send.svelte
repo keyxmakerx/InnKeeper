@@ -102,8 +102,8 @@
     if (!story) return { name: all.name || names[what], line: "The next step shows all that goes along." };
     const people = count(all.cast.length, "character", "characters");
     return {
-      name: "The people, and how it begins",
-      line: `${people}, ${count(story.openings.length, "way to begin", "ways to begin")}`,
+      name: "The story, its people and how it begins",
+      line: `${people}, ${count(story.openings.length, "way to begin", "ways to begin")}, and all you wrote about the story, also for the narrator`,
     };
   });
   /** What the copy holds as things stand, and what stays behind. */
