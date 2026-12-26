@@ -8,6 +8,7 @@
   import ModelTag from "../../ui/ModelTag.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Panel from "../../ui/Panel.svelte";
+  import hall from "../../ui/scenes/hall.webp";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import Drafted from "../characters/Drafted.svelte";
@@ -120,7 +121,8 @@
       <p role="status">Opening the invite…</p>
     {:then}
       {#if invite}
-        <Banner kind="{host} invites you to play" title={invite.says.name || "A story"} />
+        <!-- The same scene for every story, so that it tells nothing about this one. -->
+        <Banner kind="{host} invites you to play" title={invite.says.name || "A story"} src={hall} />
         <Panel
           title="Who do you play?"
           line="What is open about them, everybody sees. Their private parts only {host} can read."

@@ -11,6 +11,7 @@
   import Parcel from "../../ui/Parcel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import { showPicture } from "../../ui/picture";
+  import hall from "../../ui/scenes/hall.webp";
   import { toast } from "../../ui/toasts.svelte";
   import WayBack from "../../ui/WayBack.svelte";
   import { Pictures } from "../chat/pictures.svelte";
@@ -152,7 +153,7 @@
       {:else}<Notice title="This is not here">You are not in this story, or it was taken off your stories.</Notice>{/if}
       <div class="row"><Button look="main" href={address.start}>Your stories</Button></div>
     {:else if copy}
-      <Banner kind="Played with {host}" {title} />
+      <Banner kind="Played with {host}" {title} src={hall} />
       <p class="ok">
         <Icon name="done" size={19} />
         Your copy is with your stories. Nobody else is in it. The others stand by, until you let an AI play them.
@@ -162,14 +163,14 @@
         {#if at?.at !== "in" || isOver}{@render away()}{/if}
       </div>
     {:else if at?.at === "in" && !isOver}
-      <Banner kind="Played with {host}" {title} line="You play {persona?.name}." />
+      <Banner kind="Played with {host}" {title} src={hall} line="You play {persona?.name}." />
       <p class="lead">You are in.</p>
       <div class="row"><Button look="main" icon="play" href={address.seat(place)}>Play</Button></div>
     {:else if at?.at === "in"}
       <Banner
         kind="Played with {host}"
         {title}
-        src={shown?.pictures.src(shown.story.picture)}
+        src={shown && !shown.story.picture ? hall : shown?.pictures.src(shown.story.picture)}
         line="{host} has ended this story."
       />
       {#if at.last_day !== null}
@@ -197,7 +198,7 @@
         {@render away()}
       </div>
     {:else if at?.at === "waiting" || (!at && book.now.state === "asking")}
-      <Banner kind="{host} invites you to play" {title} />
+      <Banner kind="{host} invites you to play" {title} src={hall} />
       <div class="wait">
         <Portrait name={persona!.name} src={own.src(persona!.picture)} accent={persona!.accent ?? undefined} size="large" />
         <div>
@@ -212,7 +213,7 @@
         </div>
       </div>
     {:else if at?.at === "gone"}
-      <Banner {title} />
+      <Banner {title} src={hall} />
       {#if book.now.state === "asking"}
         <p class="lead">
           Nobody waits at this door any more. {host} did not let you in, or the link ran out. Ask for a new
