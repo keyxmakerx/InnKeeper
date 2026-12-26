@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
-import { openPiece } from "../../../engine";
+import { newPiece, openPiece } from "../../../engine";
 import { initSync } from "../../../wasm/inn_wasm";
-import { emptyDraft, filledUp, pieceOf } from "./piece";
+import { emptyDraft, filledUp, pieceOf, startedWith } from "./piece";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../../wasm/inn_wasm_bg.wasm");
@@ -47,4 +47,13 @@ test("traits go to what says how somebody is, and both readers get a place", () 
   const filled = filledUp({ ...emptyDraft(), sections, traits: [{ name: "Proud", text: "" }] });
   expect(filled.sections.map(({ reader }) => reader)).toEqual(["everyone", "character"]);
   expect(pieceOf(filled).sections).toMatchObject([{ title: "Personality", traits: [{ name: "Proud" }] }]);
+});
+
+test("a first sentence that may hold a secret is not told to everyone", () => {
+  const start = newPiece({ built_in: "person" }, []);
+  const sentence = "A watchman who is afraid of the dark and has told nobody.";
+  const kept = startedWith(start, sentence, true);
+  expect(kept.summary).toBe("");
+  expect(kept.sections.filter(({ text }) => text)).toMatchObject([{ title: "Secrets", text: sentence, reader: "character" }]);
+  expect(startedWith(start, "A watchman.", false).summary).toBe("A watchman.");
 });

@@ -80,3 +80,11 @@ export function pieceOf(draft: Draft): Piece {
     },
   };
 }
+
+/** Somebody with nothing but the first sentence. Their line is told to everyone, so one
+ * that may hold a secret goes where only they and the narrator read it. */
+export function startedWith(piece: Piece, sentence: string, mayBeSecret: boolean): Piece {
+  if (!mayBeSecret || !sentence) return { ...piece, summary: sentence };
+  const at = piece.sections.findLastIndex(({ reader }) => reader === "character");
+  return { ...piece, sections: piece.sections.map((one, index) => (index === at ? { ...one, text: sentence } : one)) };
+}

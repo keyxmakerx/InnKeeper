@@ -399,6 +399,23 @@ END`,
   expect(messages.map(({ role }) => role)).toEqual(["system", "user"]);
   expect(messages[1]!.content).toBe(sentence);
   expect(tools).toBeUndefined();
+  // The line gives nothing away yet.
+  await expect(page.getByText(/The line may/)).toHaveCount(0);
+  await page.getByLabel("In one line").fill("She rowed the thief across.");
+  await expect(page.getByText("The line may give away what stands in “Secrets”.")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByLabel("In one line").fill("Runs the ferry.");
+
+  // Going back and on again writes nothing over.
+  await button(page, "Back").click();
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("In one line")).toHaveValue("Runs the ferry.");
+  expect(ai.asked).toHaveLength(before + 2);
+  await button(page, "Back").click();
+  await page.getByLabel("Who is it?").fill("Somebody else.");
+  await expect(page.getByText("what you changed on the next pages goes")).toBeVisible();
+  await page.getByLabel("Who is it?").fill(sentence);
+  await button(page, "Go on").click();
   // The person has a story, and nothing of it goes along.
   expect(JSON.stringify(messages)).not.toMatch(/Lantern|Greywether/);
 
@@ -409,6 +426,20 @@ END`,
   await expect(page).toHaveURL(/\/change$/);
   await expect(page.getByRole("textbox", { name: "Secrets, text" })).toHaveValue("She rowed the thief across.");
   await expect(page.getByText("Blunt", { exact: true }).first()).toBeVisible();
+});
+
+test("a sentence that was meant for Keeper does not become what everybody is told", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/collection/new");
+  const sentence = "A watchman who is afraid of the dark and has told nobody.";
+  await page.getByLabel("Who is it?").fill(sentence);
+  await expect(page.getByText("The Attic gets this sentence, and nothing else of yours.")).toBeVisible();
+  const before = ai.asked.length;
+  await button(page, "Write it all myself").click();
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByRole("textbox", { name: "Secrets, text" })).toHaveValue(sentence);
+  await expect(page.getByLabel("In one line")).toHaveValue("");
+  expect(ai.asked).toHaveLength(before);
 });
 
 test("it finds what others published, and our server learns nothing of the search", async ({ page }) => {

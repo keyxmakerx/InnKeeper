@@ -164,9 +164,14 @@ export function givenAway(draft: Draft, toAi = false): string | undefined {
     ...drafted,
     ...others.filter(({ id }) => !drafted.some(({ target }) => target === id)),
   ];
+  return givenAwayBy(line.text, title, sections);
+}
+
+/** The same for a line that is no draft of Keeper's. */
+export function givenAwayBy(line: string, name: string, sections: readonly { title: string; text: string; reader?: Reader | undefined }[]): string | undefined {
   const open = sections.flatMap(({ reader, text }) => (reader === "everyone" ? [text] : []));
-  const known = wordsOf([title, ...open].join("\n"));
-  const told = [...wordsOf(line.text)].filter((word) => !known.has(word));
+  const known = wordsOf([name, ...open].join("\n"));
+  const told = [...wordsOf(line)].filter((word) => !known.has(word));
   return sections.find(({ title, text, reader }) => {
     if (reader === "everyone" || reader === "nobody" || !isSecret(title)) return false;
     const hidden = wordsOf(text);
@@ -178,11 +183,13 @@ export function givenAway(draft: Draft, toAi = false): string | undefined {
 const SECRETLY =
   /(?<!\p{L})(secretly|in secret|heimlich|insgeheim|en secreto|secretamente|en secret|secrètement|in segreto|segretamente|em segredo|potajemnie)(?!\p{L})/iu;
 
+export const tellsSecretly = (text: string): boolean => SECRETLY.test(text);
+
 /** The parts for every AI in the story that say what somebody does in secret. */
 export const tellSecrets = ({ fields }: Draft): Field[] =>
   fields.filter(
     ({ what, reader, state, text }) =>
-      state !== "gone" && (what === "line" || ((what === "section" || what === "trait") && reader === "everyone")) && SECRETLY.test(text),
+      state !== "gone" && (what === "line" || ((what === "section" || what === "trait") && reader === "everyone")) && tellsSecretly(text),
   );
 
 /** Whether a new text leaves out most of what stood there. */
