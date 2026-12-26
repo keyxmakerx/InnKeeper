@@ -152,6 +152,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        with: { shared-key: web, save-if: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -164,6 +167,9 @@ jobs:
         working-directory: web
       - run: npm run check
         working-directory: web
+      # Some of them start a real server, several at once. The first cargo command also
+      # fetches the compiler, which two at the same time can't.
+      - run: cargo build --locked -p innkeeper-server --bins --example invite
       - run: npm test
         working-directory: web
 
@@ -204,6 +210,10 @@ jobs:
           npm run e2e -- $files
         working-directory: web
         env: { INNKEEPER_BUILT: 1 }
+      # What the page showed when a test failed. Everything in it is made up.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with: { name: "failed-${{ matrix.part }}", path: web/test-results, retention-days: 1, if-no-files-found: ignore }
 
   # The one name that merging and `release.yml` look for. Also runs when a part was
   # cancelled or skipped, because without it nobody would see that as a failure.
