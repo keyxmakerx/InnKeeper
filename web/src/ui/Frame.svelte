@@ -7,6 +7,8 @@
   import SkipLink from "./SkipLink.svelte";
 
   type Props = {
+    /** Beside the name, such as "Admin". */
+    note?: string;
     /** Four at most: on a phone they share one row with the assistant, which
         stands before the last of them. */
     items: readonly NavItem[];
@@ -28,14 +30,14 @@
     children: Snippet;
   };
 
-  let { items, current, slim = false, bare = false, alone = false, aside, strip, helper, children }: Props = $props();
+  let { note, items, current, slim = false, bare = false, alone = false, aside, strip, helper, children }: Props = $props();
   let main: HTMLElement;
 </script>
 
 <div class={["frame", { slim, alone, helped: helper }]}>
   <SkipLink to={() => main} />
   <header class="side">
-    <div class="brand"><Brand /></div>
+    <div class="brand"><Brand {note} /></div>
     {#if strip}<div class="strip">{@render strip()}</div>{/if}
     <nav aria-label="Main">
       <ul>
@@ -89,6 +91,10 @@
   .brand {
     padding: 0 10px;
     margin-bottom: 18px;
+  }
+  .brand :global(small) {
+    display: block;
+    margin-left: 0;
   }
   a {
     display: flex;
