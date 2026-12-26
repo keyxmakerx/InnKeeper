@@ -1644,6 +1644,7 @@
     border-radius: var(--r);
     background: var(--knob);
     box-shadow: var(--low);
+    color: var(--onknob);
     font-weight: 600;
     text-align: left;
   }

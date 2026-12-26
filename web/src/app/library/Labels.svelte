@@ -35,7 +35,7 @@
     border-radius: var(--r);
     background: var(--knob);
     box-shadow: var(--low);
-    color: var(--ink);
+    color: var(--onknob);
   }
   button:hover {
     background: var(--knob-over);

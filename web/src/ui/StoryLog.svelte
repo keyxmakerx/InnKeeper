@@ -226,13 +226,14 @@
     padding: 0 14px 0 10px;
     border-radius: var(--r-pill);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
   }
   .jump button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   @media (max-width: 640px) {
     .log {

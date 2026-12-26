@@ -133,19 +133,18 @@
 }
 /* A story is a large cover with its name on it, not under it. */
 :root[data-look="block"] .window {
-  position: relative;
+  display: grid;
+}
+:root[data-look="block"] :is(.window .view, .window .title) {
+  grid-area: 1 / 1;
 }
 :root[data-look="block"] .window .title {
-  position: absolute;
-  left: 0;
-  bottom: 21px;
+  z-index: 1;
+  place-self: end start;
   max-width: 92%;
   margin: 0;
   padding: 6px 10px 7px;
   background: var(--panel);
-}
-:root[data-look="block"] .window .line {
-  height: 21px;
 }
 :root[data-look="block"] .window .cast {
   top: 0;

@@ -52,12 +52,12 @@
     padding: 3px 12px 3px 5px;
     border: 1.5px solid transparent;
     border-radius: var(--r);
-    background: color-mix(in srgb, var(--knob) 70%, #0000);
+    background: var(--soft);
     box-shadow: var(--low);
     font-weight: 600;
   }
   button:hover {
-    background: var(--soft);
+    background: var(--panel);
   }
   [aria-pressed="true"] {
     border-color: var(--voice);

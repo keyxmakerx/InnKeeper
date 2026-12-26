@@ -192,6 +192,7 @@
     border: 1.5px solid transparent;
     border-radius: var(--r-big) var(--r-big) min(var(--r), 5px);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     font-weight: 600;
     text-align: left;

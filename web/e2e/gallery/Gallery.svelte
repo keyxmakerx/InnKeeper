@@ -17,6 +17,7 @@
   import Segments from "../../src/ui/Segments.svelte";
   import Select from "../../src/ui/Select.svelte";
   import Slider from "../../src/ui/Slider.svelte";
+  import Strip from "../../src/ui/Strip.svelte";
   import Switch from "../../src/ui/Switch.svelte";
   import TextArea from "../../src/ui/TextArea.svelte";
   import TextField from "../../src/ui/TextField.svelte";
@@ -109,6 +110,9 @@
       <StoryShelf stories={shelf} onnew={() => toast("A new story starts here")} />
     {/snippet}
 
+    {#snippet strip()}
+      {#if page === "home"}<Strip title={shelf[0]!.title} line="Played today" src={inn} href="#play" />{/if}
+    {/snippet}
     {#snippet helper()}
       <Helper title="Keeper" unseen={playing} bind:open={helping}>
         <p>Ask me to find someone, or to draft something for you to keep or leave.</p>

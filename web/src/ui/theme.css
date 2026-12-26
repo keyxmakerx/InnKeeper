@@ -33,8 +33,8 @@
   --gray: light-dark(oklch(0.45 0.015 20), oklch(0.84 0.015 20));
 
   /* A warning, and a word that is marked */
-  --mark: light-dark(oklch(0.92 0.07 88), oklch(0.36 0.06 88));
-  --onmark: light-dark(oklch(0.3 0.06 88), oklch(0.94 0.05 88));
+  --mark: light-dark(oklch(0.92 0.07 75), oklch(0.36 0.06 75));
+  --onmark: light-dark(oklch(0.3 0.06 75), oklch(0.94 0.05 75));
 
   /* Always dark: behind and over pictures, with what is written there. `--night`
      shades a picture, `--wine` is a wall without one. */

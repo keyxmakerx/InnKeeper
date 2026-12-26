@@ -516,7 +516,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Delete").click();
       await look("delete");
       await button(page, "Keep it").click();
-      await page.getByRole("link", { name: size === "phone" ? "Your stories" : "Stories", exact: true }).click();
+      await page.getByRole("link", { name: size === "phone" ? "Your stories" : "Home", exact: true }).click();
       await expect(page.getByRole("link", { name: /Played today/ })).toBeVisible();
       await look("stories");
       await button(page, "Change Snowed In at the Lantern").click();

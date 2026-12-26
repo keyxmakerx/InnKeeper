@@ -379,7 +379,7 @@
     border-radius: var(--r-pill);
     background: var(--knob);
     box-shadow: var(--low);
-    color: var(--ink);
+    color: var(--onknob);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;

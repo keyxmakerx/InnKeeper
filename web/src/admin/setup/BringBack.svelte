@@ -162,7 +162,7 @@
     border: 1.5px solid transparent;
     border-radius: var(--r);
     background: var(--knob);
-    color: var(--ink);
+    color: var(--onknob);
     font: 600 16px var(--ui);
     cursor: pointer;
   }

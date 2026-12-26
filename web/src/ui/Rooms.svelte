@@ -103,7 +103,7 @@
   .floor,
   .hall {
     /* In the dark, darker than the walls. */
-    fill: light-dark(var(--boards), color-mix(in srgb, var(--boards), #120b12 45%));
+    fill: light-dark(var(--boards), color-mix(in srgb, var(--boards), var(--night) 45%));
   }
   .part.up {
     fill: color-mix(in srgb, var(--m-wall) 88%, #fff);

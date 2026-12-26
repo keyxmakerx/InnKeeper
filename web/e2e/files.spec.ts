@@ -36,7 +36,7 @@ async function addService(page: Page) {
   await page.getByLabel("Address").fill(`${service.address}/v1`);
   await button(page, "Connect").click();
   await page.getByRole("checkbox", { name: "small-lantern" }).check();
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
 }
 
 const openBring = (page: Page) =>

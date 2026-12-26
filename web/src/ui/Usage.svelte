@@ -97,7 +97,7 @@
 
 <style>
   .usage {
-    --full: light-dark(#a8741c, var(--brass));
+    --full: var(--fill);
     border-radius: var(--r);
     transition: background 0.25s;
   }

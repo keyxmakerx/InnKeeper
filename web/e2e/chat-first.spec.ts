@@ -33,7 +33,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await button(page, "How it writes: small-lantern").click();
   await page.getByRole("slider", { name: "Temperature" }).fill("0.4");
 
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
   // What is in it stands there before it begins.
   await expect(page.getByRole("region", { name: "The situation" })).toBeVisible();
@@ -70,7 +70,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await leave(page, "Lock");
   await password(page).fill(PASSWORD);
   await button(page, "Unlock").click();
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expect(page.getByText("“Soup?”")).toBeVisible();
   await button(page, "Read back").click();

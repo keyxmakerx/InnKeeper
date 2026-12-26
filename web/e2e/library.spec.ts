@@ -404,7 +404,7 @@ test("the names someone plays under are pointed out before anything is sent", as
   await describe(page, "Marta");
   await page.getByLabel("In a few words").fill(`Old friend of Robin. Ask ${email}.`);
   // Nothing of this is kept before it is published, so a link away asks first.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Stories" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page.getByRole("dialog", { name: "Leave this page?" })).toBeVisible();
   await button(page, "Stay here").click();
   await expect(page.getByLabel("In a few words")).toHaveValue(`Old friend of Robin. Ask ${email}.`);

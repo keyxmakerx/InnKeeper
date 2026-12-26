@@ -15,7 +15,7 @@ async function lookAt(page: Page) {
   await join(page, someone(), "e2e-story-data");
   await button(page, "Write a story").click();
   await expect(page.getByRole("textbox", { name: "Title" })).toBeVisible();
-  await page.getByRole("link", { name: "Collection" }).click();
+  await page.getByRole("link", { name: "Yours" }).click();
   await page.getByRole("radio", { name: "Scenes" }).check();
   await list(page, "Scenes").getByRole("button", { name: /Snowed In/ }).click();
 }

@@ -46,7 +46,7 @@ test("a form with something typed asks before it is left", async ({ page }) => {
   const typed = page.getByLabel("Address");
   await typed.fill("http://127.0.0.1:9/v1");
   const asks = page.getByRole("dialog", { name: "Leave this page?" });
-  await link(page, "Stories").click();
+  await link(page, "Home").click();
   await expect(asks).toBeVisible();
   await expect(page).toHaveURL(/#\/services$/);
   await expectAccessible(page);
@@ -73,7 +73,7 @@ test("a form with something typed asks before it is left", async ({ page }) => {
   await button(page, "Add a service").click();
   await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
   await typed.fill("http://127.0.0.1:9/v1");
-  await link(page, "Stories").click();
+  await link(page, "Home").click();
   await button(page, "Leave").click();
   await expect(heading(page, "Your stories")).toBeVisible();
   await page.goBack();
@@ -131,12 +131,28 @@ test("light or dark is kept on the device, also before signing in", async ({ pag
   expect(await theme()).toBe("dark");
 });
 
+test("a look and standing still are kept on the device", async ({ page }) => {
+  await join(page);
+  await link(page, "Settings").click();
+  await page.getByRole("radio", { name: "Ink" }).check();
+  await page.getByRole("switch", { name: "Movement" }).uncheck();
+  const told = () =>
+    page.evaluate(() => {
+      const { dataset } = document.documentElement;
+      return [dataset.look, "still" in dataset];
+    });
+  expect(await told()).toEqual(["ink", true]);
+  await page.reload();
+  await expect(password(page)).toBeVisible();
+  expect(await told()).toEqual(["ink", true]);
+});
+
 async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {
   const context = await browser.newContext({ viewport: sizes[size], colorScheme });
   const page = await context.newPage();
   await join(page);
   for (const [name, title] of [
-    ["Stories", "Your stories"],
+    ["Home", "Your stories"],
     ["Settings", "Settings"],
   ] as const) {
     await link(page, name).click();

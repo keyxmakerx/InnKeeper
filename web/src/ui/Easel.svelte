@@ -191,7 +191,7 @@
     border-radius: var(--r);
     background: var(--knob);
     box-shadow: var(--low);
-    color: #fff;
+    color: var(--onknob);
     transition: background-color var(--quick);
   }
   label:hover b {

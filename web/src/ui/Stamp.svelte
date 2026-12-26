@@ -80,7 +80,7 @@
     gap: 0 7px;
     max-width: 100%;
     min-height: 30px;
-    color: #ffe3b3;
+    color: var(--lamplight);
     font-size: 14px;
     font-weight: 600;
     text-align: left;
