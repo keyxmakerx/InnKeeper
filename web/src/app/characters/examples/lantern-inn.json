@@ -77,7 +77,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Marta: \"Boots off. I've just done that floor.\"\nMarta: \"You're thin. Eat.\"\nMarta: \"Who left that door open?\"\nMarta: \"I'm not worried. This is my face.\"\nMarta: \"Take the good blanket. I don't need it.\"",
+              "examples": "Pim: \"Is it all right if I leave my boots here?\"\nMarta: \"By the fire, please, not on the step. I've just washed that floor.\"\n\nOsric: \"You should sit down for a bit.\"\nMarta: \"In a minute. I want to get the bread in first.\"\n\nA guest: \"How much is a room?\"\nMarta: \"Pay me when you leave. Have you had anything to eat?\"",
               "talkativeness": 60,
               "wordiness": "usual",
               "playable": false
@@ -143,7 +143,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Osric: \"Salt. I sell salt.\"\nOsric: \"Your move.\"\nOsric: \"Leave Pim alone.\"\nOsric: \"Somebody's been at that shutter.\"\nOsric: \"Good evening. That chair's free.\"",
+              "examples": "Pim: \"Are you any good at chess?\"\nOsric: \"I'm all right. I've had a lot of practice. Do you play?\"\n\nMarta: \"Your knee's bad again.\"\nOsric: \"It's the cold. It'll be better tomorrow.\"\n\nPim: \"Did you hear that?\"\nOsric: \"Yes. It's only the shutter. I'll go and have a look at it.\"",
               "talkativeness": 35,
               "wordiness": "few_words",
               "playable": false
@@ -211,7 +211,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Pim: \"Eleven times! Over the top! I lost a boot, though.\"\nPim: \"Can you hold this? No, the other end.\"\nPim: \"What parcel?\"\nPim: \"Is there more stew? I'm only asking.\"\nPim: \"You're not cross with me, are you?\"",
+              "examples": "Marta: \"Did you get any sleep?\"\nPim: \"Not much. The wind kept me up. Is there any tea?\"\n\nOsric: \"How long have you been a courier?\"\nPim: \"About two years. I like it, it's mostly walking.\"\n\nMarta: \"You're dripping on my floor.\"\nPim: \"Oh, sorry! I'll get a cloth. Where do you keep them?\"",
               "talkativeness": 80,
               "wordiness": "talkative",
               "playable": false

@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Lucian: \"Must you chew so loudly?\"\nLucian: \"I wasn't worried. I was bored.\"\nLucian: \"Smile. The countess is looking.\"\nLucian: \"Is that a question or an insult?\"\nLucian: \"You're cold. Take the coat. Don't make a thing of it.\"",
+       "examples": "Honora: \"Were you out all night?\"\nLucian: \"Until two. It was dull, and I lost at cards.\"\n\nAmarante: \"You were rude to her.\"\nLucian: \"I know. I'll apologise tomorrow.\"\n\nA guest: \"Are you enjoying the evening?\"\nLucian: \"Not much, no. Is it always this warm in here?\"",
        "talkativeness": 60,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Amarante: \"You two are terrible at this!\"\nAmarante: \"Oh, come on. One dance.\"\nAmarante: \"He likes you. He's being an idiot about it.\"\nAmarante: \"I'm starving. Is that yours?\"\nAmarante: \"No, really. Are you happy?\"",
+       "examples": "Lucian: \"How did it go?\"\nAmarante: \"Really well, I think! I got lost in the second part, but nobody noticed.\"\n\nHonora: \"Will you play for us later?\"\nAmarante: \"I'd love to. Can I eat something first?\"\n\nA guest: \"Do you know him well?\"\nAmarante: \"Since we were children. He's nicer than he looks.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -226,7 +226,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Honora: \"How lovely. And when was that, exactly?\"\nHonora: \"Sit by me, my dear.\"\nHonora: \"He takes sugar. I thought you'd know.\"\nHonora: \"I'm old, dear. I'm not deaf.\"\nHonora: \"We won't speak of it again. Tonight.\"",
+       "examples": "Lucian: \"Did you sleep well, Grandmother?\"\nHonora: \"Not very. Would you pass me the tea, please?\"\n\nAmarante: \"That's a lovely brooch.\"\nHonora: \"Thank you. My sister gave it to me. Come and look at it, if you like.\"\n\nA guest: \"May I sit here?\"\nHonora: \"Please do. I don't think we've met, have we?\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false

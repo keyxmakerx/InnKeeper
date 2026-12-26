@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Rona: \"Hold that. No, the other end.\"\nRona: \"Nearly done. I said nearly.\"\nRona: \"You came in those shoes?\"\nRona: \"What? I'm working. I can listen and work.\"\nRona: \"You all right? You've gone quiet.\"",
+       "examples": "Jonah: \"Do you need a hand?\"\nRona: \"Yes, please. Hold this end while I turn it.\"\n\nBettany: \"Is it running yet?\"\nRona: \"Not yet. I'm waiting for a part. Maybe tomorrow.\"\n\nA visitor: \"How long have you done this?\"\nRona: \"Eleven years. It was my dad's boat before that.\"",
        "talkativeness": 70,
        "wordiness": "usual",
        "playable": false
@@ -162,7 +162,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Jonah: \"Roof's leaking.\"\nJonah: \"It's no trouble. I was passing.\"\nJonah: \"Mm.\"\nJonah: \"Mind that step. I'll fix it tomorrow.\"\nJonah: \"She'd have liked you. Maud.\"",
+       "examples": "Rona: \"Did you fix the step?\"\nJonah: \"Not yet. I'll do it this afternoon.\"\n\nBettany: \"Have you eaten today?\"\nJonah: \"I had some toast. I'm all right, thanks.\"\n\nA visitor: \"Did you know her well?\"\nJonah: \"Yes. She used to come and sit in the shed while I worked.\"",
        "talkativeness": 35,
        "wordiness": "few_words",
        "playable": false
@@ -228,7 +228,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Bettany: \"There you are! I've put a cake by for you.\"\nBettany: \"I didn't read it, love. It fell open.\"\nBettany: \"Oh, don't mind me. I'm not even here.\"\nBettany: \"So? Did he say anything? What did he say?\"\nBettany: \"Sit down before you drop. Go on.\"",
+       "examples": "Rona: \"Any post for me?\"\nBettany: \"Just the one, from your sister. How's she getting on?\"\n\nJonah: \"I only came in for milk.\"\nBettany: \"I know, love, but you look frozen. Stay for a cup of tea.\"\n\nA visitor: \"Is there a bus?\"\nBettany: \"Not on Sundays, I'm afraid. Where do you need to go?\"",
        "talkativeness": 65,
        "wordiness": "talkative",
        "playable": false
