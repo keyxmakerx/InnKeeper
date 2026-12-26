@@ -66,8 +66,8 @@
         <div class="texts">{#each texts as { label, text, before }, place (place)}<p><small>{label}</small>{#each differing(text, before ?? text) as run, at (at)}{#if run.only}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</p>{/each}</div>
         {#if note}<p class="note">{note}</p>{/if}
         <div class="do">
-          {#if yes}<Button small onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>{/if}
-          <Button small onclick={() => settle(() => onanswer(id, false))}>{no}</Button>
+          {#if yes}<Button small look="main" onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>{/if}
+          <button type="button" class="no" onclick={() => settle(() => onanswer(id, false))}>{no}</button>
         </div>
         {/if}
       </article>
@@ -85,20 +85,15 @@
     font-size: 15px;
   }
   article {
-    padding: 14px 16px;
-    border-radius: var(--r-big);
-    background: var(--panel);
-    box-shadow: var(--low);
-  }
-  article + article {
-    margin-top: 10px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
   }
   h3 {
     margin: 0;
     font-family: var(--text);
     font-size: inherit;
     line-height: 1.4;
-    font-weight: 600;
+    font-weight: 700;
   }
   .texts {
     display: grid;
@@ -128,6 +123,7 @@
   .do {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
   }
   button {
@@ -137,5 +133,14 @@
     font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+  .no {
+    margin: 0;
+    padding: 0 10px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .no:hover {
+    text-decoration: underline;
   }
 </style>
