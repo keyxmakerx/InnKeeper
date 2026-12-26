@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ needs.changes.outputs.passed != 'true' && github.event_name != 'workflow_dispatch' }}
       - run: cargo fmt --all --check
         if: ${{ needs.changes.outputs.passed != 'true' }}
@@ -90,7 +90,7 @@ jobs:
           git diff --exit-code -- web/src/protocol web/src/engine/types
       # Here and not in a job of its own, which would wait for a machine for
       # minutes to work for seconds. Runs even if a step above failed.
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: ${{ !cancelled() }}
         with: { tool: "cargo-deny@0.22.3" }
       - run: cargo deny --locked check
@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ github.event_name != 'workflow_dispatch' }}
         with: { shared-key: web, save-if: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -119,7 +119,7 @@ jobs:
           node-version: 22
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
       # The script compares the hash of what comes from here too.
@@ -155,7 +155,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ github.event_name != 'workflow_dispatch' }}
         with: { shared-key: web }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -163,7 +163,7 @@ jobs:
           node-version: 22
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
       # The script compares the hash of what comes from here too.
