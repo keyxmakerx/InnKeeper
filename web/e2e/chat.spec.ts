@@ -530,7 +530,7 @@ test("what is remembered is read, shown with who knows it, and corrected", async
   service.finds = [
     [{ title: "The ring", kind: "item", text: "A silver ring lies under the third stair.", about: ["Marta Quill"], known_by: ["everyone"], messages: [2] }],
   ];
-  await button(page, "Remember now").click();
+  await button(page, "Have the Scribe look it over").click();
   const ring = memory.getByRole("button", { name: /A silver ring lies under|The ring/ }).first();
   await expect(ring).toBeVisible();
   await expect(memory.getByText("They talked by the fire.")).toBeVisible();
@@ -542,6 +542,48 @@ test("what is remembered is read, shown with who knows it, and corrected", async
   await expect(ring).toBeVisible();
   expect(service.remembering).toHaveLength(1);
   expect(said.join("\n")).not.toMatch(/ring|stair/);
+});
+
+test("what the Scribe could not read is said in a quiet line, and one button has it read", async ({ page }) => {
+  await play(page);
+  service.nonsense = { ledger: 99, memory: 3 };
+  service.answers = [say("Marta nods.", YOURS), say("Marta smiles.", YOURS), say("Marta yawns.", YOURS)];
+  await write(page, "Marta, the silver ring is under the third stair.");
+  await allow(page);
+  // The next message would go before the Scribe's work.
+  const tries = (count: number) => expect.poll(() => service.read.length).toBeGreaterThanOrEqual(count);
+  await expect(newest(page)).toContainText("Marta nods.");
+  await tries(1);
+  await write(page, "Good night.");
+  await expect(newest(page)).toContainText("Marta smiles.");
+  await tries(2);
+  await write(page, "Sleep well.");
+  await expect(newest(page)).toContainText("Marta yawns.");
+  await tries(3);
+  const again = { name: "Have the Scribe look it over" };
+
+  await button(page, "Ledger").click();
+  const ledger = page.getByRole("dialog", { name: "Ledger" });
+  await expect(ledger.getByText("is not noted here yet")).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/ledger-missed.png` });
+  const { length } = service.read;
+  service.nonsense.ledger = 0;
+  await ledger.getByRole("button", again).click();
+  await expect(ledger.getByText("is not noted here yet")).toHaveCount(0);
+  expect(service.read).toHaveLength(length + 1);
+  await page.keyboard.press("Escape");
+
+  await button(page, "What is remembered").click();
+  const memory = page.getByRole("dialog", { name: "What is remembered" });
+  await memory.getByRole("button", again).click();
+  await expect(memory.getByText(/^Not remembered yet: Message/)).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await memory.getByRole("button", again).screenshot({ path: `${process.env.PICTURES}/memory-button.png` });
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/memory-missed.png` });
+  await memory.getByRole("button", again).click();
+  await expect(memory.getByText("They talked by the fire.").first()).toBeVisible();
+  await expect(memory.getByText("Not remembered yet")).toHaveCount(0);
 });
 
 test("with more people than fit in a row, what is remembered still fits on a phone", async ({ page }) => {
@@ -557,7 +599,7 @@ test("with more people than fit in a row, what is remembered still fits on a pho
     await quiet(page);
     await beside(page, "What is remembered");
     service.finds = [[{ title: "", kind: "item", text, about: ["Marta Quill"], known_by: ["everyone"], messages: [1, 2] }]];
-    await button(page, "Remember now").click();
+    await button(page, "Have the Scribe look it over").click();
     await expect(memory.getByText(text).first()).toBeVisible();
   };
   // Only what comes after the first look is new.

@@ -72,7 +72,7 @@
   {#if memory.withheld || memory.doubtful}
     <Notice look="warning" title={memory.withheld ? "Nobody is told this for now" : "This may be out of date"}>
       A message it came from {memory.withheld ? "is hidden or deleted." : "was changed since."}
-      <span class="do"><Button small icon="retry" onclick={() => settle({ type: "read-again" })}>Read it again</Button></span>
+      “Have the Scribe look it over”, further down on this page, settles it.
     </Notice>
   {/if}
   {#each claimed as { id, name } (id)}

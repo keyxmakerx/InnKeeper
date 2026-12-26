@@ -293,7 +293,8 @@ impl Book {
     /// Lets a batch go that no model would read, so that the ones after it are
     /// read. Its run can be read again later. Only after the last try, and never
     /// because a service could not be reached.
-    pub fn skip(&mut self, pending: &Pending) -> Touched {
+    /// `by` is what [`Run::looked_by`] keeps.
+    pub fn skip(&mut self, pending: &Pending, by: &str) -> Touched {
         if !pending.last_try || self.runs.iter().any(|run| run.id == pending.run) {
             return Touched::default();
         }
@@ -301,6 +302,7 @@ impl Book {
             messages: pending.messages.clone(),
             passed: pending.passed.clone(),
             skipped: true,
+            looked_by: Some(by.to_owned()),
             ..Run::empty(pending.run.clone())
         });
         Touched::one(&pending.run)

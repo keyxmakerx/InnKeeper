@@ -65,8 +65,8 @@ pub use book::{
 };
 pub use choose::{Chosen, Moment, Viewer};
 pub use keeper::{
-    Action, Asked, HeldChange, Keeper, MemoryReader, Remembering, ShownMemory, ShownVersion,
-    SkippedRound,
+    Action, AnotherLook, Asked, HeldChange, Keeper, MemoryReader, Remembering, ShownMemory,
+    ShownVersion, SkippedRound,
 };
 pub use question::{Answered, Question, Subject};
 pub use recall::{Comparable, Likeness};

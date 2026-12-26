@@ -1187,10 +1187,13 @@
         </Notice>
       {/if}
       {#if ledger.hasGivenUp}
-        <Notice look="warning" title="One part could not be read">
-          <p>{SCRIBE} got no answer that makes sense from its AI. Nothing in the story is lost, only not noted here.</p>
-          <Button small onclick={() => ledger.readAgain()}>Read it again</Button>
-        </Notice>
+        <div class="missed">
+          <p>
+            Something from the last messages is not noted here yet. The {SCRIBE} tries again by itself
+            with each AI that you pick for it.
+          </p>
+          <Button small onclick={() => ledger.lookOver()}>Have the {SCRIBE} look it over</Button>
+        </div>
       {/if}
       {#if ledger.problem}<Notice look="problem">{ledger.problem}</Notice>{/if}
       <Ledger
@@ -1244,6 +1247,13 @@
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
+  }
+  .missed {
+    margin-bottom: 16px;
+  }
+  .missed p {
+    margin: 0 0 8px;
+    color: var(--mut);
   }
   .note:not(:has(*)) {
     display: none;

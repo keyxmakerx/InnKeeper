@@ -1280,10 +1280,10 @@ fn a_round_that_no_model_reads_does_not_stop_the_next_ones() {
         asked.unwrap().1
     };
     // Not before the last try.
-    assert_eq!(book.skip(&ask(&book, 0, 1)), Touched::default());
+    assert_eq!(book.skip(&ask(&book, 0, 1), "one"), Touched::default());
     let pending = ask(&book, 0, 2);
-    assert_eq!(book.skip(&pending).saved, ["r"]);
-    assert_eq!(book.skip(&pending), Touched::default());
+    assert_eq!(book.skip(&pending, "one").saved, ["r"]);
+    assert_eq!(book.skip(&pending, "one"), Touched::default());
     // Only the few messages of the last try are given up.
     assert_eq!(due(&book, &chat, 0), Some(2..12));
     assert!(told(&book, &chat, "mara").is_empty());

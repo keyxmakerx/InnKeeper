@@ -233,12 +233,26 @@ test("the first look marks nothing, and later rounds are news until looked at", 
   memory.answers = [
     { scenes: [{ text: "It vanished." }], memories: [{ title: "Clock", kind: "item", text: "Nothing hangs behind it.", messages: [1] }] },
   ];
-  await press("Remember now");
+  await press("Have the Scribe look it over");
   await vi.waitFor(() => expect(text()).toContain("New since last time"));
   expect(toasts.now?.text).toBe("2 new memories");
   await press("All fine");
   await vi.waitFor(() => expect(text()).not.toContain("New since last time"));
   expect(story.saved!.memory.seen).toBe(next.id);
+});
+
+test("what is missing is said beside the button, with what it takes only if that is a lot", async () => {
+  const { memory, story } = await show();
+  expect(text()).not.toContain("Not remembered yet");
+  memory.skipped = () => [{ run: crypto.randomUUID(), messages: [story.branch[0]!.id] }];
+  memory.act({ type: "pin", memory: memory.shown()[0]!.id, pinned: true });
+  memory.costs = 4_300;
+  await settle();
+  expect(text()).toContain("Not remembered yet: Message 1");
+  expect(text()).not.toContain("tokens.");
+  memory.costs = 41_300;
+  await settle();
+  expect(text()).toContain("about 42,000 tokens");
 });
 
 test("nothing is read before the service is allowed", async () => {

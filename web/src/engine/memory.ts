@@ -13,6 +13,7 @@ import type { Comparable } from "./types/Comparable";
 import type { Likeness } from "./types/Likeness";
 import type { MapMemory } from "./types/MapMemory";
 import type { MemoryAction } from "./types/MemoryAction";
+import type { AnotherLook } from "./types/AnotherLook";
 import type { MemoryAsked } from "./types/MemoryAsked";
 import type { MemoryMessage } from "./types/MemoryMessage";
 import type { MemoryOutcome } from "./types/MemoryOutcome";
@@ -146,14 +147,39 @@ export class RoleplayMemory {
   /**
    * Goes past messages that no model would read, so that later ones are read.
    * It works only after the last try. Do not use it when the service could not
-   * be reached. Store the record it names.
+   * be reached. Store the record it names. `by` stands for the model.
    */
-  skip(id: string): MemoryTouched {
+  skip(id: string, by: string): MemoryTouched {
     this.#core.setTime(Date.now());
-    return answer(() => this.#core.skip(id));
+    return answer(() => this.#core.skip(id, by));
   }
 
-  /** What was skipped on this branch. `read_again` has it read after all. */
+  /**
+   * Rounds that are worth reading once more, the oldest first. With `by`, those that were
+   * skipped and that this model has not tried yet: read them without asking. With null
+   * also those whose memories may be out of date. These are for the user to ask for,
+   * because what they deleted or undid there can come back.
+   */
+  worthAnotherLook(by: string | null): AnotherLook[] {
+    return answer(() => this.#core.worthAnotherLook(by));
+  }
+
+  /**
+   * Asks about one of those, as if nobody had read it. `id` is that of the new round.
+   * After a good answer do `read_again` to the old one, so that the new one takes its
+   * place, and say with `looked` which model it was. After a bad one do only that, to
+   * the old one.
+   */
+  askAgain(id: string, old: string, pieces: MemoryPiece[], tokens: number): MemoryAsked | null {
+    return answer(() => this.#core.askAgain(id, old, json(pieces), tokens));
+  }
+
+  /** Store the record it names. */
+  looked(id: string, by: string): MemoryTouched {
+    return answer(() => this.#core.looked(id, by));
+  }
+
+  /** What was skipped on this branch. */
   skipped(): SkippedRound[] {
     return answer(() => this.#core.skipped());
   }

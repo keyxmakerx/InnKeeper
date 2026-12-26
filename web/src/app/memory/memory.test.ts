@@ -269,9 +269,58 @@ test("a failure waits for the next round, and what no model reads is passed by",
   await evening.memory.remember();
   const [round] = evening.memory.skipped();
   expect(round?.messages.length).toBeGreaterThan(0);
-  expect(await evening.memory.act({ type: "read_again", run: round!.run })).toBe(true);
+  // The same model is not asked about it again and again.
+  const { length } = evening.remembering;
+  await evening.memory.read();
+  await evening.memory.read();
+  expect(evening.remembering).toHaveLength(length);
+  // The user can want that.
+  expect(evening.memory.lookCosts()).toBeGreaterThan(0);
   await evening.memory.remember();
+  expect(evening.remembering).toHaveLength(length + 1);
   expect(evening.memory.skipped()).toEqual([]);
+  expect(evening.memory.lookCosts()).toBe(0);
+});
+
+test("what was lost before is read once more by itself, once for each model", async () => {
+  const evening = await inn();
+  const { memory, finds, remembering } = evening;
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  finds.push("No.", "No.", "No.");
+  await memory.remember();
+  const lost = memory.skipped();
+  expect(lost).toHaveLength(1);
+  // As an InnKeeper stored it that did not note who had tried.
+  const { data, story } = evening;
+  const { looked_by, ...older } = JSON.parse(memory["core"]!.record(lost[0]!.run)!) as Record<string, unknown>;
+  expect(looked_by).toEqual(expect.any(String));
+  const store = () => data.saveAll([{ id: lost[0]!.run, collection: "memory", parent: story.id, content: older }]);
+  await store();
+  await later(10);
+  const { length } = remembering;
+  finds.push("Still no.");
+  await memory.read();
+  await memory.read();
+  expect(remembering).toHaveLength(length + 1);
+  expect(memory.skipped()).toHaveLength(1);
+
+  await store();
+  await later(10);
+  // A reply goes first, and that is not a failed try.
+  const busy = vi.spyOn(memory["options"], "busy").mockReturnValue(true);
+  await memory.read();
+  expect(remembering).toHaveLength(length + 1);
+  busy.mockRestore();
+  // Switched off, nothing is read by itself.
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false } }));
+  await memory.read();
+  expect(remembering).toHaveLength(length + 1);
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, on: true } }));
+  finds.push({ scenes: [{ text: "They talked about the ring." }] });
+  await memory.read();
+  expect(remembering).toHaveLength(length + 2);
+  expect(memory.skipped()).toEqual([]);
+  expect(memory.shown().length).toBeGreaterThan(0);
 });
 
 test("the same messages are not paid for twice, also if an answer counted for nothing", async () => {

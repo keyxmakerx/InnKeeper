@@ -292,7 +292,7 @@ test("a memory is corrected, kept from change, told and undone", async ({ page }
 
   const key = line(/^The brass key opens/);
   await key.getByRole("button", { name: /told to nobody for now/ }).click();
-  await key.getByRole("button", { name: "Read it again" }).click();
+  await page.getByRole("button", { name: "Have the Scribe look it over" }).click();
   await expect(key.getByText("Nobody is told this for now")).toHaveCount(0);
 
   await page.getByRole("group", { name: "Who remembers" }).getByRole("button", { name: "Ivo" }).click();

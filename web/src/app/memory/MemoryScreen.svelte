@@ -45,6 +45,8 @@
   const [LEAST_READ, MOST_READ] = [10, 100];
   /** So many at a time, or a long story would make the page slow. */
   const AT_A_TIME = 100;
+  /** Tokens for one press of a button that are worth a word beforehand. */
+  const A_LOT = 20_000;
   const SAME = "";
   const kinds = (Object.keys(memoryKinds) as MemoryKindName[]).filter((kind) => kind !== "summary");
 
@@ -119,6 +121,8 @@
   const news = $derived(who || words ? [] : page.news(saved.memory.seen));
   const history = $derived(who ? [] : page.written());
   const skipped = $derived(who || words ? [] : memory.skipped());
+  /** To the next thousand, because it is only an estimate. */
+  const costs = $derived(Math.ceil(memory.lookCosts() / 1000) * 1000);
   const open = $derived(chapters.find(({ id }) => id === chapter));
   const empty = $derived(!found.length && !chapters.length && !undone.length);
   const nothing = $derived(memory.shown().length === 0);
@@ -152,7 +156,6 @@
     else if (!(await saveTyped())) return;
     const now = [...page.facts(who), ...page.story(who), ...page.undone()];
     if (!(await act(now.find(({ id }) => id === line.id) ?? line, what))) return;
-    if (what.type === "read-again") await read();
     if (what.type === "remove") await removed(line, what.hide);
   }
 
@@ -178,6 +181,7 @@
     if (memory.asking || memory.problem) return;
     const added = memory.shown().length - before;
     if (added > 0) toast(added === 1 ? "One new memory" : `${added} new memories`);
+    else if (memory.skipped().length > 0) toast("Nothing new, and a part is still missing");
     else toast("Up to date");
   }
 
@@ -190,10 +194,6 @@
   async function drop() {
     dropping = false;
     if (await memory.dropDamaged()) toast("Deleted");
-  }
-
-  async function readAgain(run: string) {
-    if (await memory.act({ type: "read_again", run })) await read();
   }
 
   async function keep(own: { kind: MemoryKindName; title: string; text: string; knows: string[] }) {
@@ -320,16 +320,6 @@
       </Notice>
     </div>
   {/if}
-  {#each skipped as round (round.run)}
-    <div class="gap">
-      <Notice look="warning" title="One part could not be read">
-        {page.where(round)}. Nothing in it is lost, only not remembered.
-        <span class="do">
-          <Button small busy={memory.reading} onclick={() => readAgain(round.run)}>Read it again</Button>
-        </span>
-      </Notice>
-    </div>
-  {/each}
   {#if outliving.length && !words}
     <div class="gap">
       <Notice title="Kept, although a message is hidden">
@@ -397,7 +387,7 @@
         ? "It begins by itself once the story is a little longer."
         : "Remembering is switched off below."}
     </p>
-    <Button busy={memory.reading} onclick={read}>Remember now</Button>
+    {@render look()}
   {:else if empty}
     <p class="none">
       {person?.name ?? "Nobody"} remembers {words ? "nothing like that" : "nothing yet"}.
@@ -446,7 +436,7 @@
       hint="For stories in English. Each device downloads 20 MB for it once, and nothing of the story leaves it."
       bind:checked={() => saved.memory.by_meaning, (by_meaning) => void set({ by_meaning })}
     />
-    {#if !nothing}<Button busy={memory.reading} onclick={read}>Remember now</Button>{/if}
+    {#if !nothing}{@render look()}{/if}
   </section>
   <section>
     <Row title="What it can and cannot do" icon="info">
@@ -477,6 +467,19 @@
     </Row>
   </section>
 </div>
+
+{#snippet look()}
+  {#if skipped.length}
+    <p class="said">
+      Not remembered yet: {skipped.length > 3 ? `${skipped.length} parts of the story` : skipped.map((one) => page.where(one)).join("; ")}.
+      The {SCRIBE} tries again by itself with each AI that you pick for it.
+    </p>
+  {/if}
+  <Button busy={memory.reading} onclick={read}>Have the {SCRIBE} look it over</Button>
+  {#if costs >= A_LOT}
+    <p class="said">What it goes over once more takes about {costs.toLocaleString()} tokens.</p>
+  {/if}
+{/snippet}
 
 {#snippet group(title: string, lines: Shown[])}
   {#if lines.length}
@@ -553,6 +556,10 @@
     display: grid;
     gap: 12px;
     max-width: 60ch;
+  }
+  .said {
+    margin: 0;
+    color: var(--mut);
   }
   .none {
     padding: 40px 0;

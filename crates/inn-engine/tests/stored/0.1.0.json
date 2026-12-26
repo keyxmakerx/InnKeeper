@@ -2013,6 +2013,7 @@
    ],
    "outcome": true,
    "skipped": true,
+   "looked_by": "1a2b3c4d",
    "retired": true
   },
   {

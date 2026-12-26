@@ -56,6 +56,20 @@ export function backgroundModel(
   return undefined;
 }
 
+/** Goes up when a mend lets models answer that could not before. Then each gets another try
+ * at what it has failed at. */
+const MENDS = 1;
+
+/** A short word for a model, to know it again beside what it could not read. It does not
+ * say which one it is. */
+export function tryOf(ref: ModelRef): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(`${MENDS} ${modelKey(ref)}`)) {
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  }
+  return hash.toString(16);
+}
+
 /** Why the one that was picked for that cannot work. */
 export const NOT_THERE = "The AI that you picked for it is not there.";
 
