@@ -111,6 +111,10 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 
 | Part | For |
 |---|---|
+| `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
+| `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
+| `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map |
+| `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
 | `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
