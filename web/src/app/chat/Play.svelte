@@ -678,6 +678,7 @@
     {/if}
     <Button small icon="memory" aria-haspopup="dialog" onclick={() => fromHere(() => (remembering = true))}>What is remembered</Button>
     <Button small icon="sound" aria-haspopup="dialog" onclick={() => fromHere(() => (aloud.open = true))}>Voices</Button>
+    {#if screens.write}<Button small icon="add" href={address.write(story.id)}>Somebody new</Button>{/if}
   </People>
 {/snippet}
 

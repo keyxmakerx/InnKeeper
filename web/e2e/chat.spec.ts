@@ -1200,7 +1200,7 @@ test("the colours of a story are picked by hand, kept, and given back to its pic
   await expect.poll(lit).toBe("150");
   // Elsewhere the colours are the inn's again.
   await page.getByRole("link", { name: "Your stories" }).click();
-  await expect(heading(page, "Your stories")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your stories" })).toBeVisible();
   expect(await lit()).toBe("");
   await page.waitForFunction(() => "data" in window);
   await page.goBack();
