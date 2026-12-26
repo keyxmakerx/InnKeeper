@@ -282,7 +282,9 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await tom.getByLabel("Edit this message").fill("Tam stamps the snow from both boots.");
   await button(tom, "Save").click();
   for (const page of [host, tom, una]) await expect(page.getByText("from both boots")).toBeVisible({ timeout: 15_000 });
-  // On a phone a tap shows who is here.
+  // On a phone a tap on a face says who plays them, and another who is here.
+  await una.getByRole("group", { name: "Who is here" }).getByRole("button", { name: "Tam, played by Tom" }).click({ force: true });
+  await expect(una.getByRole("group", { name: "Who is here" }).getByRole("status")).toContainText("played by Tom");
   await button(una, "Here").click();
   await expect(una.getByRole("dialog", { name: "Here" })).toContainText("The Lantern Inn, the common room");
   await expect(una.getByRole("dialog", { name: "Here" })).toContainText("You play Ilse");
