@@ -3,11 +3,14 @@ name: Release
 # Publishes the ready images, InnKeeper's and the voice helper's. Runs only when
 # somebody who may write to this repository pushes a version tag such as `v0.1.0`,
 # so code from outside never gets here before it was merged. Before the first tag:
-# `docs/releasing.md`. A tag such as `v0.1.0-beta.1` publishes a version to try, which
-# never becomes `latest`.
+# `docs/releasing.md`. A tag such as `v0.1.0-beta.1`, or `v0.1.0-beta.1.1`
+# for a mend of it, publishes a version to try, which never becomes `latest`.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+.[0-9]+"
 
 permissions: {}
 
