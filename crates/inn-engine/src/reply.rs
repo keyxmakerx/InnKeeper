@@ -32,12 +32,27 @@ pub struct ReplyEnd {
     /// that a scene does not fill up at once. Whoever comes in is `present` at it.
     pub enters: Option<Uuid>,
     pub leaves: Option<Uuid>,
+    /// The story has moved to another place without them, so they are not `present`.
+    pub behind: Vec<Uuid>,
+    /// Who else is in the scene but was not in the line. The model may have forgotten
+    /// them: whoever is missing in two replies in a row has left. None if there was no
+    /// line that says who is here.
+    pub missing: Option<Vec<Uuid>>,
     /// The model wrote down thoughts, which are gone. If there is no reply behind them,
     /// ask again without [`Roleplay::think`].
     pub thought: bool,
     /// `rest` may be thoughts whose mark was forgotten. If the reply was cut off, nobody
     /// may see it.
     pub unsure: bool,
+}
+
+/// As in [`ReplyEnd`].
+#[derive(Default)]
+struct Moves {
+    enters: Option<Uuid>,
+    leaves: Option<Uuid>,
+    behind: Vec<Uuid>,
+    missing: Option<Vec<Uuid>>,
 }
 
 /// What tells who comes and who goes with a reply.
@@ -48,6 +63,13 @@ struct Who {
     inside: Vec<Member>,
     /// Everybody whom the line can name.
     cast: Vec<Member>,
+    /// Those of an AI's cast who are in the scene, and whether somebody of them has to
+    /// stay, because nobody else could answer.
+    moving: Vec<Uuid>,
+    needed: bool,
+    persona: String,
+    /// Where the story was before this reply.
+    place: Option<String>,
     stage: Vec<Uuid>,
     /// The last messages and this reply. Whoever comes or goes is named there.
     said: String,
@@ -136,13 +158,20 @@ impl ReplyReader {
         rest.push_str(&left);
         // The story may have moved on inside the reply.
         let stamp = later.or(stamp);
-        let (enters, leaves) = lines.who.moves(said.here.as_deref());
+        let Moves {
+            enters,
+            leaves,
+            behind,
+            missing,
+        } = lines.who.moves(said.here.as_deref(), stamp.as_ref());
         ReplyEnd {
             rest,
             stamp: stamp.filter(|_| self.keeps_stamp),
             next: said.next,
             enters,
             leaves,
+            behind,
+            missing,
             thought: self.thoughts.found(),
             unsure,
         }
@@ -163,6 +192,13 @@ impl Who {
             outside: scene.may_enter(speaker).cloned().collect(),
             inside: scene.may_leave(speaker).cloned().collect(),
             cast: scene.cast.clone(),
+            moving: scene
+                .may_leave(Speaker::Narrator)
+                .map(|one| one.id)
+                .collect(),
+            needed: !scene.has_narrator(),
+            persona: scene.persona.name.trim().to_lowercase(),
+            place: scene.stamp_for(Audience::Narrator).map(plain_place),
             stage: scene
                 .cast
                 .iter()
@@ -177,17 +213,18 @@ impl Who {
         }
     }
 
-    /// Who came and who left, by who is said to be here now.
-    fn moves(&self, here: Option<&str>) -> (Option<Uuid>, Option<Uuid>) {
-        let Some(here) = here else {
-            return (None, None);
+    /// Who came, who left and who is missing, by who is said to be here now.
+    fn moves(&self, here: Option<&str>, stamp: Option<&Stamp>) -> Moves {
+        let Some(listed) = here else {
+            return Moves::default();
         };
-        let here = named_in(here, &self.cast);
+        let here = named_in(listed, &self.cast);
         let named = named_in(&self.said, &self.cast);
         let mut came = self.outside.iter().map(|member| member.id);
         let enters = came.find(|id| here.contains(id) && named.contains(id));
         // Small models forget somebody. If it is more than one, or nobody is left whom
-        // we know, it was no list of those who are here.
+        // we know, only the next reply can say that they are really gone. If the story has
+        // gone to another place, they have stayed behind.
         let missing: Vec<Uuid> = self
             .stage
             .iter()
@@ -200,14 +237,63 @@ impl Who {
             }
             _ => None,
         };
-        let leaves = left.filter(|id| {
+        let mut leaves = left.filter(|id| {
             let may = self.inside.iter().any(|member| member.id == *id);
             // Whoever tells of somebody else coming in easily forgets themselves.
             let of_themselves = self.speaker == Some(*id) && enters.is_none();
             may && (of_themselves || named.contains(id))
         });
-        (enters, leaves)
+        let missing = self.missing(&missing, &here, listed);
+        let mut missing = missing.map(|mut all| {
+            all.retain(|id| Some(*id) != leaves);
+            all
+        });
+        let mut behind = Vec::new();
+        if self.has_moved(stamp) {
+            behind.extend(leaves.take_if(|id| self.speaker != Some(*id)));
+            behind.extend(missing.iter_mut().flat_map(std::mem::take));
+        }
+        Moves {
+            enters,
+            leaves,
+            behind,
+            missing,
+        }
     }
+
+    fn has_moved(&self, stamp: Option<&Stamp>) -> bool {
+        let to = stamp.map(plain_place).filter(|to| !to.is_empty());
+        let (Some(from), Some(to)) = (&self.place, to) else {
+            return false;
+        };
+        // "The Lantern" and "The common room of the Lantern" may be the same place.
+        let holds =
+            |all: &str, few: &str| few.split(' ').all(|w| all.split(' ').any(|one| one == w));
+        !from.is_empty() && !holds(from, &to) && !holds(&to, from)
+    }
+
+    /// Those who may have left without anybody noticing. None if the line says nothing
+    /// about who is here.
+    fn missing(&self, gone: &[Uuid], here: &[Uuid], listed: &str) -> Option<Vec<Uuid>> {
+        let is_list = !here.is_empty()
+            || !self.persona.is_empty() && listed.to_lowercase().contains(&self.persona);
+        let somebody_answers = self
+            .cast
+            .iter()
+            .any(|one| here.contains(&one.id) && self.stage.contains(&one.id));
+        // Whoever has just spoken was there.
+        let may = |id: &Uuid| self.moving.contains(id) && self.speaker != Some(*id);
+        (is_list && (somebody_answers || !self.needed))
+            .then(|| gone.iter().copied().filter(may).collect())
+    }
+}
+
+/// The words of a place, without what makes no difference: "The bakery." is "bakery".
+fn plain_place(stamp: &Stamp) -> String {
+    let place = stamp.place.expose().to_lowercase();
+    let words = place.split(|c: char| !c.is_alphanumeric());
+    let words = words.filter(|word| !matches!(*word, "" | "the" | "a" | "an"));
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// What this speaker has heard last.
@@ -710,6 +796,8 @@ mod tests {
             next,
             enters,
             leaves,
+            behind: Vec::new(),
+            missing: None,
             thought: false,
             unsure: false,
         };
@@ -810,6 +898,77 @@ mod tests {
         assert_eq!(end.leaves, Some(ilse));
         let (_, end) = moves(&scene, by, "Teodor!\n[Here: Sam, Marta, Osric, Teodor]");
         assert_eq!((end.enters, end.leaves), (Some(teodor), None));
+    }
+
+    #[test]
+    fn whoever_is_left_out_may_have_gone_unnoticed() {
+        let mut scene = at_the_inn();
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let [ilse, marta] = [0, 1].map(|at: usize| scene.cast[at].id);
+        let missing = |scene: &Roleplay, speaker, here: &str| {
+            let mut reader = ReplyReader::new(scene, speaker);
+            reader.push(&format!("It is late.\n{here}"));
+            reader.finish().missing
+        };
+        for (speaker, here, gone) in [
+            (
+                Speaker::Narrator,
+                "[Here: Sam, Ilse, Marta, Osric]",
+                Some(vec![]),
+            ),
+            (
+                Speaker::Narrator,
+                "[Here: Sam, Osric]",
+                Some(vec![ilse, marta]),
+            ),
+            (Speaker::Narrator, "[Here: Sam]", Some(vec![ilse, marta])),
+            // Others are seen to be gone too. Osric is up to another person.
+            (Speaker::Character(ilse), "[Here: Sam]", Some(vec![marta])),
+            // It says nothing about who is here.
+            (Speaker::Narrator, "[Here: the inn]", None),
+            (Speaker::Narrator, "[Here: ]", None),
+            (Speaker::Narrator, "", None),
+        ] {
+            assert_eq!(missing(&scene, speaker, here), gone, "{here}");
+        }
+        // Whoever leaves at once is not missing as well.
+        let (_, end) = moves(
+            &scene,
+            Speaker::Narrator,
+            "Marta goes.\n[Here: Sam, Ilse, Osric]",
+        );
+        assert_eq!(end.leaves, Some(marta));
+        assert_eq!(
+            missing(
+                &scene,
+                Speaker::Narrator,
+                "Marta goes. [Here: Sam, Ilse, Osric]"
+            ),
+            Some(vec![])
+        );
+        // The story goes on somewhere else, without those who stay behind.
+        scene.branch = vec![crate::testing::line(Speaker::User, "We go up, Ilse.")];
+        scene.branch[0].stamp = Some(Stamp {
+            time: inn_protocol::Private::new("Evening".into()),
+            place: inn_protocol::Private::new("The common room".into()),
+        });
+        for speaker in [Speaker::Narrator, Speaker::Character(ilse)] {
+            for (place, gone) in [("Bedroom", true), ("Common room of the inn.", false)] {
+                let reply = format!("[Now: Later | {place}]\nIt is late.\n[Here: Sam, Ilse]");
+                let mut reader = ReplyReader::new(&scene, speaker);
+                reader.push(&reply);
+                let end = reader.finish();
+                let behind = if gone { vec![marta] } else { vec![] };
+                assert_eq!((end.leaves, end.behind), (None, behind), "{place}");
+            }
+        }
+        // Without a narrator somebody has to stay who can answer.
+        scene.cast.truncate(3);
+        scene.narrator.style = NarratorStyle::None;
+        assert_eq!(
+            missing(&scene, Speaker::Character(ilse), "[Here: Sam]"),
+            None
+        );
     }
 
     #[test]

@@ -45,21 +45,23 @@ mod parts;
 
 pub use parts::{Part, PartKind, Sent};
 
+/// Asked to leave things out, break off, joke or dodge, large models spoke in quips and
+/// recited their cards. What a person does not bring up says more than any flourish.
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
-Write what {{char}} says and does next. They talk in words that fit their life and schooling, leave things out, break off, joke, ask or dodge. What they feel shows in what they do.
+Write what {{char}} says and does next. They talk the way ordinary people do, in whole, everyday sentences that fit their life and schooling, and answer what was just said or done. What else they know, have done or carry with them stays unsaid until somebody asks or it matters right now. A short, plain answer is enough. What they feel shows in what they do.
 Keep to what {{char}} would know. Others' looks and clothes can catch their eye.
-Leave what {{user}} and the other characters say, do and think to whoever writes them. Add something new instead of repeating it.";
+Leave what {{user}} and the other characters say, do and think to whoever writes them. Do not repeat what was said.";
 
 const NARRATOR: &str =
     "This is an ongoing roleplay. You are its narrator and write every character except {{user}}.
-Give each character their own motives and their own way of talking, and let only those who matter to the moment speak. They talk as real people do out loud, in words that fit their life and schooling: they leave things out, break off, joke, ask or dodge. Tell the rest in plain, everyday words.
+Give each character their own motives and their own way of talking, and let only those who matter to the moment speak. They talk as real people do out loud, in words that fit their life and schooling: they answer what was just said or done, in whole, everyday sentences. What else they know stays unsaid until somebody asks or it matters right now. Tell the rest in plain, everyday words.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing.
-Never decide what {{user}} says, does or thinks. Add something new instead of repeating it.";
+Never decide what {{user}} says, does or thinks. Do not repeat what was said.";
 
 const BESIDE_CAST: &str = "This is an ongoing roleplay. You are its narrator and nobody else.
 Set the scene, tell what happens in it, and play bystanders and whoever has no voice of their own. Use plain, everyday words, as if you told it to a friend.
 When somebody appears or looks different, show how they look and what they wear in a detail or two, in passing, also of those with a voice of their own.
-{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Add something new instead of repeating it, and leave room for them to answer.";
+{{user}} and every character described or listed below have a voice of their own. Never write what they say, do, think or decide. Do not repeat what was said, and leave room for them to answer.";
 
 /// For the user's own next message. Their instructions were written for the
 /// characters and would say the opposite.
@@ -179,9 +181,10 @@ const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last 
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 /// Who comes and goes, read by [`crate::ReplyReader`]. A small model that was asked to
 /// say when somebody comes or goes never did. Asked who is here now, it was right.
-const HERE_CUE: &str = "[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:
+/// Asked for "everybody in the scene", GLM kept those who had stayed behind.
+const HERE_CUE: &str = "[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as {{user}} then:
 [Here: {{names}}]
-Add whoever has come in, and take out whoever has left.]";
+Take out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]";
 /// Only who was named in these last messages or in the reply itself can have come.
 pub(crate) const JUST_NAMED: usize = 2;
 const LISTENING: &str = "[{{user}} is only listening for now and wants the others to talk. Speak to them, not to {{user}}.]";
@@ -210,19 +213,19 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 /// In place of `TALK` and of the length.
 const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
 const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
 /// After a line with a gesture, or every line gets one.
 const NO_GESTURE: &str = "This time leave out every gesture and look: begin with the first word said, and tell nothing else. Only if {{char}} now hands something over or goes somewhere, that goes before the words in *stars*, in six words at most.";
-const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
+const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, without comparisons or clever remarks, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
 /// Left out of it when something passes. Asked for the place and its sounds, a small
 /// model painted the one they were about to leave.
 const BESIDE_WHAT: &str =
     ": the place, sounds, things, what comes from outside, what strangers say and do";
-const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. When somebody asks {{user}} something, stop there and wait for the answer.]";
+const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
 const PASSES: &str = "[What {{user}} does now takes a while, and nothing in it needs to be played out. Say in half a sentence how it passes, and go straight on at the end of it: they have arrived, the work is done, it is morning, or what they waited for comes. Show in one to three plain sentences what is there then, and stop where {{user}} can say or do something. What was still open before is open then too.]";
@@ -1531,7 +1534,9 @@ impl Build<'_> {
         let names =
             std::iter::once(self.scene.persona.name.as_str()).chain(stage.map(Member::name));
         let names: Vec<String> = names.map(plain_name).collect();
-        HERE_CUE.replace("{{names}}", &names.join(", "))
+        HERE_CUE
+            .replace("{{names}}", &names.join(", "))
+            .replace("{{user}}", &plain_name(&self.scene.persona.name))
     }
 
     /// Whether the speaker is there to see where the story is.
@@ -3095,7 +3100,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:\n[Here: Sam, Ilse, Teodor]\nAdd whoever has come in, and take out whoever has left.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3114,7 +3119,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn a_single_character_needs_no_names() {
@@ -3150,7 +3155,7 @@ mod tests {
         assert!(all(&prompt).contains("- Osric: BRIEF-Osric wears a grey coat."));
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
-        assert!(text(&prompt, 3).ends_with("take out whoever has left.]"));
+        assert!(text(&prompt, 3).ends_with("Add whoever has come in.]"));
     }
 
     #[test]
@@ -3297,7 +3302,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -3849,7 +3854,7 @@ mod tests {
         scene.persona.more = Some(String::new());
         scene.cast[1].more = Some(String::new());
         let room = Room {
-            context: 3_000,
+            context: 3_200,
             reply: 300,
         };
         let without = build(&scene, 1, room);
@@ -4114,7 +4119,9 @@ mod tests {
             }
             // Last of all, but for the lines about who is here and who is next.
             let at = |text| sent.rfind(text).unwrap();
-            let here = HERE_CUE.replace("{{names}}", "Sam, Character 1, Character 2");
+            let here = HERE_CUE
+                .replace("{{names}}", "Sam, Character 1, Character 2")
+                .replace("{{user}}", "Sam");
             assert!(at("CLOSING") < at(expected[0]));
             assert!(
                 sent.ends_with(&format!("{OTHER_LENGTH}]\n\n{here}")),

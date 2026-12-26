@@ -597,7 +597,7 @@ impl Roleplay {
             .collect()
     }
 
-    fn has_narrator(&self) -> bool {
+    pub(crate) fn has_narrator(&self) -> bool {
         self.narrator.style != NarratorStyle::None
     }
 
