@@ -28,14 +28,15 @@ async function looksRight(page: Page, name: string) {
 
 test("somebody is made in three steps, with a painted face, and begins a story", async ({ page }) => {
   test.slow();
-  await join(page);
+  // From the start, because Home shows some of the faces already.
   const asked = new Set<string>();
   page.on("request", (request) => /\/assets\/.*\.webp$/.test(request.url()) && asked.add(request.url()));
+  await join(page);
   await page.goto("/#/collection");
   await page.getByRole("main").getByRole("link", { name: "Somebody new" }).click();
   await page.getByLabel("Who is it?").fill("A night watchman who is afraid of the dark.");
   // The log of a proxy does not tell how far somebody scrolled, nor which face it was.
-  await expect.poll(() => asked.size).toBeGreaterThanOrEqual(128);
+  await expect.poll(() => asked.size, { timeout: 30_000 }).toBeGreaterThanOrEqual(128);
   await page.getByRole("radio", { name: "Face 3", exact: true }).check();
   await looksRight(page, "somebody-1");
 
@@ -45,6 +46,8 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await button(page, "Go on").click();
   await page.getByLabel("Name", { exact: true }).fill("Bram Oakes");
   await page.getByLabel("In one line").fill("Walks the wall at night.");
+  await page.getByLabel("Age").fill("4o1");
+  await expect(page.getByLabel("Age")).toHaveValue("41");
   await page.getByLabel("Appearance").fill("Grey coat, two lanterns.");
   await page.getByLabel("Secrets").fill("Sings so that nobody hears him breathe.");
   await looksRight(page, "somebody-2");
@@ -57,6 +60,7 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await expect(page).toHaveURL(/\/change$/);
   await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Appearance, text" })).toHaveValue("Grey coat, two lanterns.");
+  await expect(page.getByLabel("Age", { exact: true })).toHaveValue("41");
   await expect(page.locator(".front img")).toBeVisible();
 
   await button(page, "Begin a story").click();

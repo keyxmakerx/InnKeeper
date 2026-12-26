@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import Icon from "../../ui/Icon.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -36,9 +36,7 @@
 </script>
 
 <div class="page">
-  <a class="back" href={story ? address.play(story) : address.settings}>
-    <Icon name="back" size={18} />{story ? "Back to the story" : "Settings"}
-  </a>
+  <WayBack label={story ? "Back to the story" : "Settings"} href={story ? address.play(story) : address.settings} />
   <header>
     <h1>Worth a look</h1>
     <p class="lead">Small things that wait for a yes or no from you.</p>
@@ -51,6 +49,5 @@
 
 <style>
   .page { display: grid; gap: 22px; max-width: 760px; }
-  .back { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 44px; margin-bottom: -14px; color: var(--ink); font-weight: 600; text-decoration: none; }
   .lead { max-width: 56ch; margin-top: 6px; color: var(--mut); }
 </style>

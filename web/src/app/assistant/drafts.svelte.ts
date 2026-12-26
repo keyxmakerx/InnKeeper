@@ -629,7 +629,7 @@ const newBook = (): Book => ({
 });
 
 /** Never for no AI, and if in doubt the narrowest. */
-function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
+export function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
   const fits: readonly string[] =
     collection === "character" || collection === "persona" || collection === "lore"
       ? ["everyone", "character", "narrator"]

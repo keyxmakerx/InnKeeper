@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { button, join, someone } from "./account/people";
 import { PretendService, say } from "./chat/service";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 // What is changed on a story's page stays in that story.
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
@@ -174,7 +174,14 @@ test("a soft dot leads from the story to what the Scribe asks, and goes once it 
   await dialog(page).getByRole("link", { name: "Worth a look" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Worth a look" })).toBeVisible();
   await expect(page.getByText("Osric Vane does not know this yet, and will with your yes.")).toBeVisible();
-  await looksRight(page, "worth-a-look");
+  for (const look of ["block", "ink", "velvet"]) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    expect(await cutOff(page), "words that are cut off").toEqual([]);
+    await looksRight(page, `worth-a-look-${look}`);
+  }
   const back = page.getByRole("link", { name: "Back to the story" });
   await back.click();
   // It still waits, but it is not new any more.

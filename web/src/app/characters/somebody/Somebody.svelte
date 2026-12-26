@@ -13,6 +13,7 @@
   import TextField from "../../../ui/TextField.svelte";
   import { explain, AiError } from "../../ai";
   import { type Choice, labelOf, Models } from "../../ai/mine.svelte";
+  import { givenAwayBy, tellsSecretly } from "../../assistant/tidy";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import { askBeforeLeaving } from "../../shell/unsent.svelte";
@@ -21,7 +22,7 @@
   import { readable } from "../records";
   import { newThing } from "../thing.svelte";
   import TraitPicker from "../TraitPicker.svelte";
-  import { type Draft, emptyDraft, filledUp, pieceOf } from "./piece";
+  import { type Draft, emptyDraft, filledUp, pieceOf, startedWith } from "./piece";
   import { writer } from "./writer";
 
   let { data }: Inside = $props();
@@ -50,7 +51,7 @@
       (models.default ? models.find(models.default) : undefined) ??
       models.choices[0],
   );
-  const canWrite = $derived(writer !== undefined && choice !== undefined);
+  const canWrite = $derived(choice !== undefined);
   let writing = $state.raw<AbortController>();
   let problem = $state("");
   let saving = $state(false);
@@ -85,18 +86,30 @@
     draft.line = brought = sentence.trim().replace(/\s+/g, " ");
   }
 
+  /** What Keeper wrote, and from what, so that nothing is written over unasked. */
+  let written = $state.raw<{ from: string; was: string }>();
+  const wanted = $derived(choice ? `${key(choice)} ${sentence.trim()}` : "");
+  const replaces = $derived(
+    written !== undefined && sentence.trim() !== "" && written.from !== wanted && written.was !== JSON.stringify(draft),
+  );
+
+  const secret = $derived(givenAwayBy(draft.line, draft.name, draft.sections));
+
   async function goOn() {
     if (!canWrite || !choice || !sentence.trim()) {
       bring();
       return go(2);
     }
+    if (written?.from === wanted) return go(2);
+    const from = wanted;
     const stop = new AbortController();
     writing = stop;
     problem = "";
     try {
-      const written = await writer!(sentence.trim(), choice, stop.signal);
+      const answer = await writer(sentence.trim(), choice, stop.signal);
       if (stop.signal.aborted) return;
-      draft = filledUp(written);
+      draft = filledUp(answer);
+      written = { from, was: JSON.stringify(draft) };
       await go(2);
     } catch (error) {
       if (stop.signal.aborted) return;
@@ -137,8 +150,8 @@
   /** To the page with everything on it, with what is known already. */
   function myself() {
     const { content } = newThing("character");
-    const piece = openPiece(content);
-    void save({ ...piece, summary: sentence.trim() });
+    // For Keeper it may say what nobody knows. Without it the page asks for no secret.
+    void save(startedWith(openPiece(content), sentence.trim(), canWrite));
   }
 
   const readsIt = {
@@ -211,6 +224,27 @@
       maxlength={300}
       bind:value={draft.line}
     />
+    {#if secret}
+      <Notice look="warning">The line may give away what stands in “{secret}”. Every AI in the story reads the line.</Notice>
+    {:else if tellsSecretly(draft.line)}
+      <Notice look="warning">The line may tell a secret, and every AI in the story reads that.</Notice>
+    {/if}
+    <div class="age">
+      <TextField
+        label="Age"
+        hint="In years. Sharing or publishing something sexual needs it."
+        inputmode="numeric"
+        autocomplete="off"
+        maxlength={6}
+        bind:value={
+          () => String(draft.age ?? ""),
+          (typed) => {
+            const digits = typed.replace(/\D/g, "");
+            draft.age = digits ? Number(digits) : null;
+          }
+        }
+      />
+    </div>
     {#each draft.sections as section, at (at)}
       <TextArea label={section.title || "Untitled"} hint={readsIt[section.reader]} rows={4} bind:value={section.text} />
     {/each}
@@ -220,7 +254,7 @@
       <TraitPicker
         of="Personality"
         traits={draft.traits}
-        age={null}
+        age={draft.age}
         others={othersTraits}
         onchange={(traits) => (draft.traits = traits)}
       />
@@ -242,6 +276,9 @@
     </p>
   {/if}
 
+  {#if step === 1 && replaces && !writing}
+    <Notice>“Go on” has Keeper write them anew, and what you changed on the next pages goes.</Notice>
+  {/if}
   {#if problem}<Notice look="problem">{problem}</Notice>{/if}
   <div class="row">
     {#if step === 1}
@@ -300,6 +337,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+  .age {
+    max-width: 300px;
   }
   section > :global(.traits) {
     padding-left: 0;

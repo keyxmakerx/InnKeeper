@@ -8,6 +8,8 @@ export interface Draft {
   name: string;
   /** What everybody may be told, in one line. */
   line: string;
+  /** In years, if it is stated. */
+  age: number | null;
   sections: { title: string; text: string; reader: Reader }[];
   traits: Trait[];
   /** Lines that show how they talk. */
@@ -20,6 +22,7 @@ export interface Draft {
 export const emptyDraft = (): Draft => ({
   name: "",
   line: "",
+  age: null,
   sections: [
     { title: "Appearance", text: "", reader: "everyone" },
     { title: "Secrets", text: "", reader: "character" },
@@ -40,7 +43,7 @@ export function filledUp(draft: Draft): Draft {
 /** The character that is saved. */
 export function pieceOf(draft: Draft): Piece {
   const piece = newPiece({ built_in: "person" }, []);
-  const { name, line, traits, examples, opening } = draft;
+  const { name, line, age, traits, examples, opening } = draft;
   const sections = draft.sections
     .filter(({ text }) => text.trim())
     .map(({ title, text, reader }) => ({
@@ -66,6 +69,7 @@ export function pieceOf(draft: Draft): Piece {
     ...piece,
     name: name.trim() || "New person",
     summary: line.trim(),
+    age,
     sections: sections.length ? sections : piece.sections,
     voice: {
       ...piece.voice!,
@@ -75,4 +79,12 @@ export function pieceOf(draft: Draft): Piece {
         : [],
     },
   };
+}
+
+/** Somebody with nothing but the first sentence. Their line is told to everyone, so one
+ * that may hold a secret goes where only they and the narrator read it. */
+export function startedWith(piece: Piece, sentence: string, mayBeSecret: boolean): Piece {
+  if (!mayBeSecret || !sentence) return { ...piece, summary: sentence };
+  const at = piece.sections.findLastIndex(({ reader }) => reader === "character");
+  return { ...piece, sections: piece.sections.map((one, index) => (index === at ? { ...one, text: sentence } : one)) };
 }
