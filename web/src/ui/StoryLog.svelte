@@ -117,6 +117,7 @@
   }
 
   function look() {
+    if (!box) return; // A last call can come when the page is gone already.
     const below = box.scrollHeight - box.scrollTop - box.clientHeight;
     // A picture that has just arrived makes the page longer below. Only going up leaves the end.
     const stays = below < 40 || (pinned && box.scrollTop >= last);
