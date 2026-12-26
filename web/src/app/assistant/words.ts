@@ -33,9 +33,14 @@ export const wantsNew = (words: string): boolean => NEW.test(words) && !points(w
 /** Too common to name one thing by. */
 const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);
 
-/** Whether the person wrote its name or a word of it. */
+/** “Don't read Gable, look at Marta” asks about Marta alone. “Why don't you read it?” asks. */
+const LEAVE =
+  /\b(?:don['’]?t|do not|never|not|without)\s+(?!you\b)(?:\p{L}+\s+){0,2}?(?:read|reading|look|looking|open|opening|search|searching|use|using|touch|touching|ask|asking|need|want|include|including)\b(?:(?!\b(?:but|only|instead|just)\b)[^.!?;,\n])*/giu;
+
+/** Whether the person wrote its name or a word of it, other than to have it left alone. */
 export function isNamedIn(name: string, words: string): boolean {
-  const written = new Set(wordsIn(words).map((one) => fold(one)));
+  // Words in quotes would count as one.
+  const written = new Set(wordsIn(words.replace(LEAVE, " ").replace(/["“”„«»]/g, " ")).map((one) => fold(one)));
   return wordsIn(name).some((one) => {
     const word = fold(one);
     return [...word].length > 2 && !COMMON.has(word) && written.has(word);

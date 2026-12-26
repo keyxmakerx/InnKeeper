@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import Empty from "../../ui/Empty.svelte";
   import WayBack from "../../ui/WayBack.svelte";
   import { Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
@@ -33,6 +34,14 @@
       ? taste.ready && !taste.waiting
       : asks === false && taste.ready && !(isTaste && taste.waiting),
   );
+  const comes = $derived(
+    [
+      story !== undefined && "When the Scribe isn’t sure about a change, it asks here.",
+      isTaste && "When something seems to be to your taste, or not, it is asked here.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
 </script>
 
 <div class="page">
@@ -41,7 +50,15 @@
     <h1>Worth a look</h1>
     <p class="lead">Small things that wait for a yes or no from you.</p>
   </header>
-  {#if isEmpty}<p role="status">Nothing waits for you here.</p>{/if}
+  {#if isEmpty}
+    <div role="status">
+      <Empty
+        icon="done"
+        title="Nothing waits for you here."
+        line="{comes} A soft dot then leads you here."
+      />
+    </div>
+  {/if}
   {#if isTaste}<IsThisYou {taste} {models} />{/if}
   {#if story}<ScribeAsks {data} {story} {models} bind:has={asks} bind:isShared />{/if}
   {#if isTaste}<p><a href={address.taste}>Your taste</a></p>{/if}

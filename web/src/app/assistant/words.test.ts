@@ -37,3 +37,14 @@ test("knows a thing by a word of its name, and not by a common one", () => {
   expect(isNamedIn("The Lantern", "Make the new scene")).toBe(false);
   expect(isNamedIn("A new scene", "Make a new scene")).toBe(false);
 });
+
+test("a name in quotes counts, and one that is to be left alone does not", () => {
+  expect(isNamedIn("Marta Quill", "Read “Marta Quill” first")).toBe(true);
+  expect(isNamedIn("Marta Quill", 'What does "Marta Quill" want?')).toBe(true);
+  expect(isNamedIn("Gable", "Don't read Gable.")).toBe(false);
+  expect(isNamedIn("Gable", "Make a scene without looking at Gable")).toBe(false);
+  expect(isNamedIn("Marta", "Don’t read Gable, look at Marta")).toBe(true);
+  expect(isNamedIn("Marta", "don't use Gable but Marta")).toBe(true);
+  expect(isNamedIn("Gable", "Why don't you read Gable?")).toBe(true);
+  expect(isNamedIn("Gable", "Gable does not talk like that")).toBe(true);
+});

@@ -194,4 +194,10 @@ test("a soft dot leads from the story to what the Scribe asks, and goes once it 
   await back.click();
   await button(page, "Turns and settings").click();
   await expect(dialog(page).getByRole("link", { name: "Worth a look" })).toHaveCount(0);
+
+  // Whoever comes by an old address is told what the page is for.
+  await page.goto("/#/worth");
+  await expect(page.getByText("Nothing waits for you here.")).toBeVisible();
+  await expect(page.getByText("A soft dot then leads you here.")).toBeVisible();
+  await looksRight(page, "worth-nothing");
 });
