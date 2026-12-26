@@ -426,6 +426,8 @@
       people={wide.current ? people : undefined}
       {write}
       {bar}
+      stays={isOver || table.goesOn || draft.trim() !== "" || !!trip.going || !!trip.taken}
+      onplay={() => void wish("talk", "They talk among themselves until somebody writes")}
     >
       <StoryLog bind:this={log} items={steps(lines)} key={({ id }) => id} at={spot}>
         {#snippet top()}
