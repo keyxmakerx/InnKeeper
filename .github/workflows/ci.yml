@@ -212,7 +212,7 @@ jobs:
         env: { INNKEEPER_BUILT: 1 }
       # What the page showed when a test failed. Everything in it is made up.
       - if: ${{ failure() }}
-        run: find web/test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +
+        run: find web/test-results -name error-context.md -exec sed -s '/^# Test source/,$d' {} +
 
   # The one name that merging and `release.yml` look for. Also runs when a part was
   # cancelled or skipped, because without it nobody would see that as a failure.
