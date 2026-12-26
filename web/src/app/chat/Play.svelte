@@ -353,8 +353,11 @@
   const scene = $derived(saved && (saved.picture ? pictures.src(saved.picture) : scenes[0]!.src));
   /** Picked in the settings and not saved yet. */
   let colours = $state.raw<StoryColours | null>();
-  // The page takes the colours of the story's picture, and gives them back after it.
-  $effect(() => void showPicture(scene, colours === undefined ? saved?.colours : colours));
+  // The page takes the colours of the story's picture, and gives them back after it. So does
+  // the map over the story, and then they are taken anew.
+  $effect(() => {
+    if (!under) void showPicture(scene, colours === undefined ? saved?.colours : colours);
+  });
   onDestroy(() => void showPicture(undefined));
 
   // The reply being written stands at the end until it is saved under its id.

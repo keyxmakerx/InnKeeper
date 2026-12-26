@@ -14,6 +14,8 @@
   import MapBrush from "../../ui/MapBrush.svelte";
   import MapTools from "../../ui/MapTools.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import { showPicture } from "../../ui/picture";
+  import { scenes } from "../../ui/scenes";
   import TextField from "../../ui/TextField.svelte";
   import { toast, toasts } from "../../ui/toasts.svelte.ts";
   import WayBack from "../../ui/WayBack.svelte";
@@ -72,6 +74,21 @@
   });
 
   const { maps, story } = page;
+
+  // The map belongs to the story, so it keeps its colours. Around the map of a guest is
+  // the table, which has them already and keeps them after it.
+  // svelte-ignore state_referenced_locally
+  if (!others?.guest) {
+    const picture = $derived(story.saved?.picture ?? null);
+    const scene = $derived(picture ? pictures.get(picture) : story.saved && scenes[0]!.src);
+    $effect(() => pictures.want(picture));
+    // Until it is there, the page stays as the story left it.
+    $effect(() => {
+      if (scene) void showPicture(scene, story.saved?.colours);
+    });
+    onDestroy(() => void showPicture(undefined));
+  }
+
   /** What the assistant would change. It shows on the map until somebody decides. */
   const drafting = new MapDrafting(page);
   const ground = $derived(drafting.ground);
