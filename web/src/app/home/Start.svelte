@@ -28,8 +28,10 @@
   const frontLine = $derived(
     front && ((stories.now?.story === front.id && stories.now.line) || whenPlayed(front.played, Date.now())),
   );
-  $effect(() => pictures.want([front?.cover]));
-  $effect(() => void showPicture(pictures.src(front?.cover), front?.colours));
+  $effect(() => pictures.want([front?.picture]));
+  /** Without a picture of its own, the painted room that one sees while playing it. */
+  const scene = $derived(front && (front.picture ? pictures.src(front.picture) : inn));
+  $effect(() => void showPicture(scene, front?.colours));
   onDestroy(() => {
     void showPicture(undefined);
     stories.close();
@@ -110,7 +112,7 @@
 
 <div class="start">
   {#if front}
-    <Front title={front.name} line={frontLine} src={pictures.src(front.cover)}>
+    <Front title={front.name} line={frontLine} src={scene}>
       <Button look="main" icon="play" href={address.play(front.id)}>
         {front.played ? "Carry on" : "Begin"}
       </Button>
