@@ -19,7 +19,8 @@ http://localhost:5176.
   hues and a strength from it, and the look decides how light each colour is, so
   that `theme.test.ts` can check every pair of colours on every picture. Those
   colours say something about a private picture: they stay on the page and are
-  never stored. Without a picture, or in a browser that does not let a page read
+  never stored. What somebody picks by hand instead (`SavedRoleplay.colours`)
+  is part of their story, so it is encrypted with it, and left out when shared. Without a picture, or in a browser that does not let a page read
   one, it has the colours of the inn.
 - Give anything about one character a voice class (`voiceClass`), and use `--voice`.
 - What stands on a picture stays dark in the light theme: give it the class

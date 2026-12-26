@@ -22,6 +22,7 @@
   import Level, { levels } from "./Level.svelte";
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
+  import StoryColours from "./StoryColours.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { isOn } from "./talk-starts";
   import { inOrder, orders, turnsOf } from "./turns";
@@ -39,8 +40,10 @@
     models: readonly Choice[];
     deciders: readonly Choice[];
     writers: readonly Choice[];
+    /** The address of what the story shows behind it. */
+    picture: string | undefined;
   };
-  let { playing, saved, cast, at, shared, models, deciders, writers }: Props = $props();
+  let { playing, saved, cast, at, shared, models, deciders, writers, picture }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -106,7 +109,7 @@
     ),
   );
   const seen = $derived(
-    inWords(`Replies: ${paces[pace.at]!.name.toLowerCase()}`, ...on("time and place", saved.stamps === "shown")),
+    inWords(`Replies: ${paces[pace.at]!.name.toLowerCase()}`, ...on("time and place", saved.stamps === "shown"), ...on("own colours", !!saved.colours)),
   );
   const events = $derived(eventsIn(story).length);
   const readBy = $derived.by(() => {
@@ -232,6 +235,11 @@
         label="Always show what happens elsewhere"
         hint="Only for you, on this device and in every story. {story.persona?.name ?? 'Whoever you play'} still doesn’t know it."
         bind:checked={uncovered.always}
+      />
+      <StoryColours
+        value={saved.colours}
+        src={picture}
+        onchange={(colours) => void story.trySave([], (now) => ({ ...now, colours }))}
       />
     </div>
   </Row>

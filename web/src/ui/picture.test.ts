@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { coloursIn, showColours, showPicture } from "./picture";
+import { coloursIn, showColours, showPicture, toPick } from "./picture";
 
 /** So many dots of each colour. */
 const picture = (...colours: [red: number, green: number, blue: number, count: number][]) =>
@@ -38,6 +38,18 @@ describe("the page", () => {
     expect(style.getPropertyValue("--vivid")).toBe("0.8");
     showColours();
     expect(style.getPropertyValue("--hue-room")).toBe("");
+  });
+
+  test("takes what somebody picked instead, and nothing beyond what was tried", async () => {
+    await showPicture(undefined, { room: 50, light: 60, strength: 900 });
+    expect(style.getPropertyValue("--hue-room")).toBe("50");
+    expect(style.getPropertyValue("--hue-soft")).toBe("50");
+    expect(style.getPropertyValue("--lit")).toBe("60");
+    expect(style.getPropertyValue("--vivid")).toBe("1.25");
+    await showPicture(undefined, null);
+    expect(style.getPropertyValue("--lit")).toBe("");
+    // Without a picture, picking begins with the inn.
+    expect(toPick()).toEqual({ room: 265, light: 75, strength: 100 });
   });
 
   test("goes back to the colours of the house when there is no picture to read", async () => {
