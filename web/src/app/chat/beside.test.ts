@@ -44,6 +44,16 @@ test("a character who alone heard it goes before the name, and the person's pick
   expect(story.branch.at(-1)!.from).toEqual(who.Marta);
 });
 
+test("the person can also leave it to whoever fits", async () => {
+  const inn = await ask(["Gladly."]);
+  const { playing } = inn;
+  expect(playing.afterTalk({ only: "narrator" })).toBe("narrator");
+  const going = playing.goOnWithStory({ only: "narrator" }, null);
+  expect(playing.here.chosen).toBeUndefined();
+  await going;
+  await playing.stop();
+});
+
 test("without a name it is the narrator who read it, and nobody certain where everybody did", async () => {
   const { playing } = await ask(["Gladly."]);
   expect(playing.afterTalk({ only: "narrator" })).toBe("narrator");

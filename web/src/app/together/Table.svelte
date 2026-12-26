@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
   import type { Speaker } from "../../protocol/Speaker";
+  import Answers from "../../ui/Answers.svelte";
   import Button from "../../ui/Button.svelte";
   import { outside, type Speaker as Shown } from "../../ui/cast";
-  import Compose from "../../ui/Compose.svelte";
+  import Everybody from "../../ui/Company.svelte";
   import Covered from "../../ui/Covered.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import GoingTo from "../../ui/GoingTo.svelte";
@@ -13,14 +15,15 @@
   import IconButton from "../../ui/IconButton.svelte";
   import Message from "../../ui/Message.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import ReadBack from "../../ui/ReadBack.svelte";
-  import Said from "../../ui/Said.svelte";
-  import Stage from "../../ui/Stage.svelte";
+  import People from "../../ui/People.svelte";
+  import { showPicture } from "../../ui/picture";
+  import PlayBar from "../../ui/PlayBar.svelte";
+  import Room from "../../ui/Room.svelte";
+  import { scenes } from "../../ui/scenes";
   import Stamp from "../../ui/Stamp.svelte";
   import StoryLog from "../../ui/StoryLog.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { toast } from "../../ui/toasts.svelte";
-  import WholeCast from "../../ui/WholeCast.svelte";
   import { inSteps, isCovered } from "../chat/groups";
   import { nudges } from "../chat/nudges";
   import { placeInWords } from "../chat/places.svelte";
@@ -28,9 +31,8 @@
   import { headings } from "../chat/stamps";
   import { isDeleted, isPerson, speakerId, Story } from "../chat/story.svelte";
   import { uncovered } from "../chat/uncovered.svelte";
-  import { Aloud, lineOf } from "../aloud/aloud.svelte";
+  import { Aloud } from "../aloud/aloud.svelte";
   import AloudNote from "../aloud/AloudNote.svelte";
-  import ReadAloud from "../aloud/ReadAloud.svelte";
   import VoicesPage from "../aloud/VoicesPage.svelte";
   import type { Data } from "../data";
   import { typedOutOfCharacter } from "../../engine";
@@ -40,8 +42,9 @@
   import LedgerSeen from "./LedgerSeen.svelte";
   import NowLine from "./NowLine.svelte";
   import type { PlayerRoom } from "./room.svelte";
+  import SeatLine from "./SeatLine.svelte";
+  import { SeenLedger } from "./seen.svelte";
   import StoryMap from "../map/Map.svelte";
-  import { showPicture } from "../../ui/picture";
   import type { OpenVault } from "../vault";
   import { Trip } from "./trip.svelte";
   import { PlayersMap } from "./walk.svelte";
@@ -68,6 +71,7 @@
   const company = new Company(untrack(() => room));
   const trip = new Trip(story);
   const others = new PlayersMap(store);
+  const ledger = new SeenLedger(story);
   // Nobody here has said yes to a service of this person's own, so only the device itself reads.
   const aloud = untrack(
     () =>
@@ -87,6 +91,7 @@
   const opened = story.open();
   onDestroy(() => {
     aloud.close();
+    ledger.close();
     story.close();
     company.close();
     others.close();
@@ -97,16 +102,18 @@
   let draft = $state("");
   let aside = $state(false);
   let reader = $state("everyone");
-  let reading = $state(false);
-  let where = $state<string>();
-  let active = $state<string>();
+  /** Who is here stands beside the story, and not only in a sheet. */
+  const wide = new MediaQuery("min-width: 1000px");
+  let log = $state<StoryLog<Step>>();
+  /** The message that was tapped. */
+  let touched = $state<string>();
+  let hereOpen = $state(false);
   let who = $state(false);
   let keeping = $state(false);
   let nudging = $state(false);
   let searching = $state(false);
   /** What `StoryLog` goes to, once for each time it is set. */
   let spot = $state.raw<{ key: string }>();
-  let everybody = $state(false);
   let deleting = $state.raw<SavedMessage>();
   let sending = $state(false);
   /** The covered steps that this person has opened, by their first message. They are
@@ -141,55 +148,41 @@
   };
   /** What happened without whom this person plays is covered, and in a row it is one. */
   const isElsewhere = $derived(saved && !uncovered.always ? isCovered(saved) : () => false);
-  const steps = (all: readonly SavedMessage[]) => inSteps(all, isElsewhere);
+  type Step = ReturnType<typeof inSteps>[number];
+  const steps = (all: readonly SavedMessage[]): Step[] => inSteps(all, isElsewhere);
   function uncover(id: string, open: boolean) {
     const others = [...openedSteps].filter((one) => one !== id);
     openedSteps = new Set(open ? [...others, id] : others);
   }
 
-  /** Goes to a message. On stage, unless it is not part of what is played. */
-  function show({ id, out_of_character }: SavedMessage) {
-    active = id;
-    // At the newest it stays there while the story goes on.
-    where = beats[newest]?.lines.some((line) => line.id === id) ? undefined : id;
-    reading ||= out_of_character !== null;
+  /** Goes to a message. */
+  function show({ id }: Pick<SavedMessage, "id">) {
     const its = steps(lines).find((one) => one.lines.some((line) => line.id === id));
-    spot = reading ? { key: its?.id ?? id } : undefined;
+    spot = { key: its?.id ?? id };
   }
 
   const cast = $derived(story.stage.map((piece) => shown({ character: piece })));
   $effect(() => pictures.want([saved?.picture, ...[...story.pieces.values()].map(({ picture }) => picture)]));
 
+  /** A story without a picture has the same painted room as at the host's. */
+  const scene = $derived(saved && (saved.picture ? pictures.src(saved.picture) : scenes[0]!.src));
   // The page takes the colours of the story's picture, as the host's does, and gives them back after it.
-  $effect(() => void showPicture(pictures.src(saved?.picture)));
+  $effect(() => void showPicture(scene));
   onDestroy(() => void showPicture(undefined));
 
   const lines = $derived(story.branch.filter((line) => !isDeleted(line)));
   /** Where the story goes on, by what this person was sent of it. */
   const headed = $derived(
-    reading && saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
+    saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
   );
   /** Whether a question out of character waits. The host's AI is asked only by the host. */
   const isAsked = $derived.by(() => {
     const last = lines.findLast((line) => !isElsewhere(line));
     return !isOver && !!last?.out_of_character && isPerson(last.from);
   });
-  const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
-  const beats = $derived(steps(lines.filter((line, index) => !line.out_of_character || index > told)));
-  /** The newest that whom they play was there for. What happens elsewhere stays one step
-   * on, so that nobody is taken away from what they are answering. */
-  const newest = $derived(Math.max(beats.findLastIndex(({ covered }) => !covered), 0));
-  const at = $derived.by(() => {
-    const found = where ? beats.findIndex(({ lines }) => lines.some(({ id }) => id === where)) : -1;
-    return found < 0 ? newest : found;
-  });
-  function turnTo(index: number) {
-    where = index === newest ? undefined : beats[index]?.id;
-  }
-  const step = $derived(beats[at]);
-  const beat = $derived(step && !step.covered ? step.lines[0] : undefined);
+  const told = $derived(lines.findLast((line) => !line.out_of_character));
   const lit = $derived.by(() => {
-    const last = reading ? steps(lines.slice(-1))[0] : step;
+    const last = steps(lines.slice(-1))[0];
     const line = last?.covered ? undefined : last?.lines[0];
     return line && !isMine(line) ? speakerId(line.from) : undefined;
   });
@@ -235,11 +228,12 @@
     if (isSaved) {
       if (!message.out_of_character) trip.sent();
       draft = draft.startsWith(typed) ? draft.slice(typed.length) : draft;
-      where = undefined;
+      log?.newest();
       table.stopTyping();
     }
     sending = false;
   }
+  const stop = () => void wish("stop", "They are asked to stop");
   function stayHere(message: string) {
     if (table.waiting === "host away") return toast(`${company.host} is away. Try again when they are back.`);
     trip.refuse(message);
@@ -255,7 +249,7 @@
     }
   }
   function call(id: string) {
-    everybody = false;
+    hereOpen = false;
     const player = playedBy.get(id);
     if (player) return toast(`${player} writes for ${story.nameOf({ persona: id })}`);
     void wish({ reply: id === "narrator" ? id : { character: id } }, `${story.nameOf(id === "narrator" ? id : { character: id })} is asked to answer`);
@@ -276,22 +270,38 @@
     await navigator.clipboard.writeText(words);
     toast("Copied");
   }
+  /** One sheet takes the place of the other. */
+  function fromHere(open: () => void) {
+    hereOpen = false;
+    open();
+  }
+  const face = (id: string): Shown =>
+    id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id });
+  const hasLedger = $derived(saved !== undefined && saved.ledger.runs !== "off");
   const pictureOf = ({ picture }: SavedMessage) => {
     const src = picture && pictures.show(picture.picture);
     return src ? { src, alt: picture.description || "no description" } : undefined;
   };
 </script>
 
-{#snippet stamp()}<Stamp {...story.stamp!} />{/snippet}
+{#snippet stamp()}<Stamp {...story.stamp!} onplace={() => (hereOpen = true)} />{/snippet}
 {#snippet menu()}
   <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
-  <IconButton icon="search" label="Search this story" aria-haspopup="dialog" onclick={() => (searching = true)} />
-  {#if saved && saved.ledger.runs !== "off"}
-    <IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => (keeping = true)} />
-  {/if}
-  {#if saved?.map.on}
-    <IconButton icon="place" label="Map" onclick={() => (location.hash = address.seatMap(place))} />
-  {/if}
+{/snippet}
+{#snippet everybody()}<Everybody people={cast} {lit} oncall={call} onmore={() => (hereOpen = true)} />{/snippet}
+{#snippet people()}
+  <People
+    people={cast.map((who) => ({ who, ...ledger.glance(who.id) }))}
+    you={saved && story.persona && { who: shown({ persona: saved.playing }), ...ledger.glance(saved.playing) }}
+    {lit}
+    untitled={hereOpen || !wide.current}
+    oncall={call}
+  >
+    {#if hasLedger}
+      <Button small icon="book" aria-haspopup="dialog" onclick={() => fromHere(() => (keeping = true))}>Ledger</Button>
+    {/if}
+    <Button small icon="sound" aria-haspopup="dialog" onclick={() => fromHere(() => (aloud.open = true))}>Voices</Button>
+  </People>
 {/snippet}
 
 {#snippet notes(id: string | null)}
@@ -312,20 +322,13 @@
     />
   {/if}
 {/snippet}
-{#snippet after()}
-  <AloudNote {aloud} />
-  {#if step}{@render notes(step.lines.at(-1)!.id)}{/if}
-  {#if at >= newest}{@render passed()}{/if}
-  {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
-{/snippet}
-
 {#snippet write()}
   {#if isOver}
     <HereNow icon="stop" text="{company.host} has ended this story." more="You can still read it, and keep a copy.">
       <Button small look="main" href={address.joined(place)}>Keep a copy</Button>
     </HereNow>
   {:else}
-    <NowLine {company} owed={told >= 0 && isPerson(lines[told]!.from)} />
+    <NowLine {company} owed={told !== undefined && isPerson(told.from)} />
     {#if trip.going && !aside}
       <GoingTo
         place={placeInWords(trip.going.place)}
@@ -335,7 +338,7 @@
       />
     {/if}
     {#if mayWrite || draft.trim()}
-      <Compose
+      <Answers
         bind:text={draft}
         bind:aside
         bind:reader
@@ -343,18 +346,32 @@
         asker={company.host}
         onanyone={() => {}}
         onsend={() => void send()}
-        ontalk={table.goesOn ? undefined : () => void wish("talk", "They talk among themselves until somebody writes")}
-        onstop={table.goesOn ? () => void wish("stop", "They are asked to stop") : undefined}
+        onstop={table.goesOn ? stop : undefined}
         narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
-          ? { name: "narrator", next: false, onclick: () => call("narrator") }
+          ? { name: "the narrator", next: false, onclick: () => call("narrator") }
           : undefined}
-        playing={{
-          ...company.self,
-          onclick: () => toast(`You play ${company.self.name}. Everybody brings one person to a shared story.`),
-        }}
+        suggest={null}
       />
     {/if}
   {/if}
+{/snippet}
+
+{#snippet bar()}
+  <PlayBar
+    onhere={() => (hereOpen = true)}
+    second={{ icon: "search", word: "Search", label: "Search this story", onclick: () => (searching = true) }}
+    play={{
+      state: table.goesOn ? "going" : "ready",
+      onclick: isOver ? undefined : table.goesOn ? stop : () => void wish("talk", "They talk among themselves until somebody writes"),
+    }}
+    busy={table.goesOn}
+    onnudge={isOver ? undefined : () => (nudging = true)}
+    last={saved?.map.on
+      ? { icon: "map", word: "Map", href: address.seatMap(place) }
+      : hasLedger
+        ? { icon: "book", word: "Ledger", onclick: () => (keeping = true) }
+        : { icon: "sound", word: "Voices", onclick: () => (aloud.open = true) }}
+  />
 {/snippet}
 
 {#snippet elsewhere(id: string, inside: readonly SavedMessage[])}
@@ -374,21 +391,9 @@
     text={line.text}
     aside={line.out_of_character ? { readers: reads(line) } : undefined}
     picture={pictureOf(line)}
-    active={line.id === (active ?? lines.at(-1)?.id)}
-    onpick={() => (active = line.id)}
-    onedit={isMine(line) && mayWrite ? (text) => edit(line, text) : undefined}
+    onpick={() => (touched = line.id)}
     oncopy={copy}
-  >
-    {#snippet tools()}
-      <ReadAloud {aloud} line={lineOf(line)} />
-      {#if isMine(line) && !isOver}
-        <IconButton icon="remove" label="Delete" onclick={() => (deleting = line)} />
-      {/if}
-      {#if line.id === lines.at(-1)?.id && mayWrite}
-        <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />
-      {/if}
-    {/snippet}
-  </Message>
+  />
 {/snippet}
 
 {#if map}
@@ -410,99 +415,51 @@
 {#await opened}
   <p class="quiet" role="status">Opening…</p>
 {:then}
-  {#if story.state === "open" && saved && reading}
-    <ReadBack
+  {#if story.state === "open" && saved}
+    <Room
       title={saved.name}
       {back}
-      src={pictures.src(saved.picture)}
+      src={scene}
+      company={wide.current ? undefined : everybody}
       stamp={saved.stamps === "shown" && story.stamp ? stamp : undefined}
-      cast={hasNarrator ? [...cast, shown("narrator")] : cast}
       {menu}
-      {lit}
-      oncall={call}
-      onbring={() => (everybody = true)}
-      onscene={() => {
-        reading = false;
-        spot = undefined;
-      }}
+      people={wide.current ? people : undefined}
       {write}
+      {bar}
     >
-      <StoryLog items={steps(lines)} key={({ id }) => id} at={spot}>
+      <StoryLog bind:this={log} items={steps(lines)} key={({ id }) => id} at={spot}>
         {#snippet top()}
-          {#if saved.sections.length}
+          <div class="note">
             {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
-          {/if}
-          {@render notes(null)}
+            {@render notes(null)}
+          </div>
         {/snippet}
         {#snippet row({ id, lines: inside, covered })}
           {#if covered}
             {@render elsewhere(id, inside)}
           {:else}
             {const said = $derived(headed.get(id))}
-            {#if said}<StoryNote text={said} />{/if}
+            {#if said}<div class="note"><StoryNote text={said} /></div>{/if}
             {@render message(inside[0])}
           {/if}
-          {#each inside as line (line.id)}
-            {#if line.id !== lines.at(-1)?.id}{@render notes(line.id)}{/if}
-          {/each}
+          <div class="note">
+            {#each inside as line (line.id)}
+              {#if line.id !== lines.at(-1)?.id}{@render notes(line.id)}{/if}
+            {/each}
+          </div>
         {/snippet}
         {#snippet end()}
-          <div role="status">
-            {@render notes(lines.at(-1)?.id ?? null)}
+          <div class="note" role="status">
+            {#if lines.length === 0}
+              <StoryNote text="Nothing has been said yet. Write the first line, or wait for the others." />
+            {:else}{@render notes(lines.at(-1)!.id)}{/if}
+            <AloudNote {aloud} />
             {@render passed()}
             {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
           </div>
         {/snippet}
       </StoryLog>
-    </ReadBack>
-  {:else if story.state === "open" && saved}
-    <Stage
-      title={saved.name}
-      {back}
-      src={pictures.src(saved.picture)}
-      stamp={saved.stamps === "shown" && story.stamp ? stamp : undefined}
-      {cast}
-      {menu}
-      {lit}
-      oncall={call}
-      onmore={() => (everybody = true)}
-      {write}
-    >
-      {#if step?.covered}
-        <div class="cover">
-          {@render elsewhere(step.id, step.lines)}
-          <div class="below">
-            <div class="steps">
-              <Button small icon="list" onclick={() => (reading = true)}>Read back</Button>
-              <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => turnTo(at - 1)} />
-              <span>{at + 1} of {beats.length}</span>
-              <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => turnTo(at + 1)} />
-            </div>
-            {@render after()}
-          </div>
-        </div>
-      {:else if beat}
-        <Said
-          who={writer(beat)}
-          text={beat.text}
-          aside={beat.out_of_character ? reads(beat) : undefined}
-          at={at + 1}
-          count={beats.length}
-          onat={(to) => turnTo(to - 1)}
-          onread={() => (reading = true)}
-          oncopy={copy}
-          after={at >= newest || troublesAfter(beat.id).length ? after : undefined}
-          tools={spoken}
-        />
-      {:else}
-        <div class="begins">
-          {#each saved.sections as one (one.id)}<StoryNote text="{one.title ? `${one.title}: ` : ''}{one.text}" />{/each}
-          <StoryNote text="Nothing has been said yet. Write the first line, or wait for the others." />
-          {@render notes(null)}
-          {@render after()}
-        </div>
-      {/if}
-    </Stage>
+    </Room>
   {:else if story.state !== "closed"}
     <!-- The host's browser hands over the story once it is there. -->
     <div class="quiet">
@@ -522,19 +479,25 @@
 {/await}
 </div>
 
-{#snippet spoken()}
-  {#if beat}<ReadAloud {aloud} line={lineOf(beat)} />{/if}
-  {#if at === newest && mayWrite}{@render nudge()}{/if}
-{/snippet}
-{#snippet nudge()}
-  <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />
-{/snippet}
-
+{#if touched !== undefined && story.state === "open"}
+  {const line = $derived(lines.find(({ id }) => id === touched))}
+  {#if line}
+    <SeatLine
+      {aloud}
+      {line}
+      who={writer(line)}
+      oncopy={copy}
+      onclose={() => (touched = undefined)}
+      onedit={isMine(line) && mayWrite ? edit : undefined}
+      ondelete={isMine(line) && !isOver ? (line) => (deleting = line) : undefined}
+    />
+  {/if}
+{/if}
 <WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isHidden(line))} bind:open={who} />
 <VoicesPage {aloud} shared="guest" />
 <SearchStory data={records} {story} bind:open={searching} onshow={show} covered={isHidden} />
 <Dialog title="Ledger" bind:open={keeping}>
-  {#if keeping}<LedgerSeen {story} face={(id) => (id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id }))} />{/if}
+  {#if keeping}<LedgerSeen pages={ledger.pages} {face} />{/if}
 </Dialog>
 <Dialog title="Nudge the next reply" side bind:open={nudging}>
   <p>It counts for one reply. Whoever speaks next is told, and you see only what comes of it.</p>
@@ -550,8 +513,17 @@
     {/each}
   </div>
 </Dialog>
-<Dialog title="Everyone in the scene" side bind:open={everybody}>
-  <WholeCast {cast} {lit} oncall={call} />
+<Dialog title="Here" bind:open={hereOpen}>
+  {#if hereOpen}
+    <!-- At the top of a phone a long one is cut. -->
+    {#if story.stamp?.place || story.stamp?.time}
+      <div>
+        {#if story.stamp.place}<h3>{story.stamp.place}</h3>{/if}
+        {#if story.stamp.time}<p>{story.stamp.time}</p>{/if}
+      </div>
+    {/if}
+    {@render people()}
+  {/if}
 </Dialog>
 <Dialog title="Delete this message?" bind:open={() => deleting !== undefined, (open) => open || (deleting = undefined)}>
   <p>It goes away for everybody. Copies that somebody has made, and what the AI remembered, keep it.</p>
@@ -572,38 +544,21 @@
     margin: 0 auto;
     padding: 30px 20px;
   }
-  .cover {
-    display: grid;
-    gap: 10px;
-    width: min(820px, 100% - 44px);
-    max-height: 60dvh;
-    margin: 0 auto 8px;
-    overflow-y: auto;
+  .note:not(:has(*)) {
+    display: none;
   }
-  .below {
-    padding: 6px 14px;
-    border-radius: var(--r);
-    background: var(--glass);
-  }
-  .steps {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 8px;
+  /* Between cards it stands on the picture. */
+  :global(:root[data-lines="cards"]) .note {
+    justify-self: start;
+    max-width: 100%;
+    padding: 7px 12px;
+    border-radius: var(--r-big);
+    background: var(--panel);
   }
   .all {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 14px;
-  }
-  @media (max-width: 640px) {
-    .begins {
-      padding: 0 16px;
-    }
-    .cover {
-      width: auto;
-      margin: 0 8px;
-    }
   }
 </style>

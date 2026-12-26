@@ -817,9 +817,10 @@ export class Playing {
 
   /**
    * Ends the talk about the story, and lets the story go on with `who`. What is still
-   * being written about it goes along for `reader`, and nobody answers it.
+   * being written about it goes along for `reader`, and nobody answers it. Null for
+   * `who` is the user's own pick that it is as after any message.
    */
-  async goOnWithStory(reader: MessageReader, who: Audience | undefined = this.afterTalk(reader)): Promise<void> {
+  async goOnWithStory(reader: MessageReader, who: Audience | null | undefined = this.afterTalk(reader)): Promise<void> {
     if (this.isSending) return;
     if (this.beside.trim()) {
       this.isSending = true;
@@ -827,7 +828,7 @@ export class Playing {
       if (!sent) return;
     }
     const { here } = this;
-    here.chosen = who;
+    here.chosen = who ?? undefined;
     // Then it runs on, as after a message of one's own.
     this.begin(new Stretch(here, null, this.newest));
   }

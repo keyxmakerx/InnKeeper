@@ -40,7 +40,8 @@
     nameOf: (key: string) => string;
     /** Somebody outside this browser is in the story too. */
     shared: boolean;
-    ongo: (who: Audience | undefined) => void;
+    /** Null for whoever fits. */
+    ongo: (who: Audience | null) => void;
   };
   let { playing, open = $bindable(), side, steps, line, state: how, cameAfter, onshow, people, narrator, readerKey, readerOf, nameOf, shared, ongo }: Props = $props();
   const { story } = $derived(playing);
@@ -94,7 +95,7 @@
     return words ? `Say “${short}” and go on` : "Go on with the story";
   });
   function go() {
-    const who: Audience | undefined = goes === "anyone" ? undefined : goes === "narrator" ? goes : { character: goes };
+    const who: Audience | null = goes === "anyone" ? null : goes === "narrator" ? goes : { character: goes };
     open = false;
     ongo(who);
   }

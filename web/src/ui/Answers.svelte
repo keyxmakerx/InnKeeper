@@ -30,8 +30,9 @@
     mine?: { next: boolean; onclick: () => void };
     /** A narrator who stands beside the cast. Leave out where one voices everyone. */
     narrator?: { name: string; next: boolean; onclick: () => void };
-    /** Has the message written for the person. It goes into the box and is not sent. */
-    suggest?: { label: string; onclick: () => void };
+    /** Has the message written for the person. It goes into the box and is not sent.
+     * Left out it keeps its place. `null` where nothing ever writes for them. */
+    suggest?: { label: string; onclick: () => void } | null;
     /** Who the person is playing, once they have several to choose from. */
     playing?: { name: string; src?: string; accent?: Accent; onclick: () => void };
     /** Who alone can ask the AI outside the story, if that is somebody else. */
@@ -86,7 +87,7 @@
         { label: now },
       ];
     }
-    const all: Way[] = tabs ? [] : [suggest ? { ...suggest } : { label: "Suggest" }];
+    const all: Way[] = tabs || suggest === null ? [] : [suggest ? { ...suggest } : { label: "Suggest" }];
     if (narrator) all.push({ label: `Ask ${narrator.name}`, onclick: narrator.next ? undefined : then(narrator.onclick) });
     return all;
   });

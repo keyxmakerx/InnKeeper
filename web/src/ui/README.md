@@ -118,7 +118,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
 | `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
 | `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
-| `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map |
+| `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
 | `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |
 | `BesideBox` | The dashed box one writes in beside the story |
 | `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |

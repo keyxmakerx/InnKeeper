@@ -521,7 +521,7 @@
     playing.draft = "";
     talking = true;
   }
-  function backToStory(who?: Audience) {
+  function backToStory(who?: Audience | null) {
     log?.newest();
     void playing.goOnWithStory(playing.readsNext, who);
   }
