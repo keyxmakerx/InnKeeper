@@ -343,7 +343,7 @@
 
   /* A phone's own keyboard is up, and leaves room for little else. */
   @media (max-width: 640px) and (max-height: 520px) and (pointer: coarse) {
-    .foot:has(:global(.way.write :focus)) :global(:is(.playbar, .answers .way:not(.write))) {
+    .foot:has(:global(.way.write :focus)) :global(:is(.playbar, .answers .row)) {
       display: none;
     }
   }

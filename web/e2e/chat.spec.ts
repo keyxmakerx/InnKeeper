@@ -393,6 +393,9 @@ test("on a phone the box makes room while somebody reads back, and the line stay
   await box(page).blur();
   await drag(200);
   await handle.waitFor();
+  // The way to the end has a place of its own, and lies on no words.
+  const story = (await page.getByRole("region", { name: "The story" }).boundingBox())!;
+  expect((await button(page, "Newest").boundingBox())!.y).toBeGreaterThanOrEqual(story.y + story.height);
   for (const look of process.env.PICTURES ? looks : []) {
     await page.evaluate((look) => {
       document.documentElement.dataset.look = look;
@@ -404,6 +407,51 @@ test("on a phone the box makes room while somebody reads back, and the line stay
   await expect(handle).toHaveCount(0);
   await expect(newest(page)).toContainText("“Three.”");
   await context.close();
+});
+
+test("on a phone long words have the whole width of the box, and it is small again once it is empty", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const width = async () => (await box(page).boundingBox())!.width;
+  await box(page).fill("I put the wet map on the table, between the bowl and the chessboard, and turn it so that both of them can read the names.");
+  await expect.poll(width).toBeGreaterThan(300);
+  // It stays while it gets shorter, so that nothing jumps under the fingers.
+  await box(page).fill("I put");
+  expect(await width()).toBeGreaterThan(300);
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await box(page).fill("I put the wet map on the table, between the bowl and the chessboard, and turn it so that both of them can read the names.");
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-typing-phone.png` });
+  }
+  await box(page).fill("");
+  await expect.poll(width).toBeLessThan(250);
+});
+
+test("on a computer the talk opens next to the story, which stays readable", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Since noon.")];
+  await page.getByRole("button", { name: /^Talk about the story/ }).click();
+  const window = talk(page);
+  await expect(window).toBeVisible();
+  await page.waitForTimeout(500);
+  const [left, story] = [(await window.boundingBox())!, (await page.getByRole("region", { name: "The story" }).boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(story.x);
+  await window.getByRole("textbox", { name: "Your message about the story" }).fill("When did Osric arrive?");
+  await button(page, "Send").last().click();
+  await allow(page);
+  await expect(window.getByRole("article").last()).toContainText("Since noon.");
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-beside-computer.png` });
+  }
 });
 
 test("a mouse and the keyboard show the name on a face, and one press has them answer", async ({ page }) => {

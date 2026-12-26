@@ -213,24 +213,22 @@
       box-shadow: 0 0 0 8px var(--soft);
     }
   }
+  /* Has a strip of its own, so that it never lies on the words. */
   .jump {
-    display: grid;
-    justify-content: center;
-    height: 0;
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: 2px 16px;
   }
   .jump button {
-    position: relative;
-    z-index: 1;
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 40px;
-    margin-top: -48px;
+    height: 36px;
     padding: 0 14px 0 10px;
     border-radius: var(--r-pill);
     background: var(--knob);
     color: var(--onknob);
-    box-shadow: var(--low);
     animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
@@ -243,8 +241,7 @@
       padding: 16px 18px 8px;
     }
     .jump button {
-      height: 44px;
-      margin-top: -52px;
+      height: 40px;
     }
   }
 </style>

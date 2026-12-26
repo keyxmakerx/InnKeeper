@@ -140,10 +140,9 @@
   }
   .name {
     max-width: 100%;
-    overflow: hidden;
-    font: 600 13px/1.3 var(--ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font: 600 13px/1.2 var(--ui);
+    overflow-wrap: anywhere;
+    text-align: center;
   }
   label:hover,
   label:has(:checked) {

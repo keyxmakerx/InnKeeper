@@ -118,7 +118,7 @@
   });
 </script>
 
-<Dialog title="Beside the story" {side} bind:open>
+<Dialog title="Beside the story" {side} beside bind:open>
   {#if open}
     <p class="lead">
       You{shared ? ", the others" : ""} and an AI outside the story.
