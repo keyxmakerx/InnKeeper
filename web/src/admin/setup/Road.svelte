@@ -59,12 +59,12 @@
   .road {
     display: grid;
     grid-template-columns: minmax(300px, 5fr) 7fr;
-    min-height: 100vh;
+    min-height: 100svh;
   }
   aside {
     position: sticky;
     top: 0;
-    height: 100vh;
+    height: 100svh;
     overflow: hidden;
     background: var(--night);
     color: var(--onwine);

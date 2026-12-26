@@ -45,6 +45,11 @@ http://localhost:5176.
   read, and nobody waits for a movement before they can type or tap. All of it
   stands still for people whose device asks for less motion, or who switched it off.
 - Below 640px wide is a phone.
+- A phone's address bar comes and goes, and `dvh` changes at every step of that, so
+  nothing is as high as so many `dvh`. `Frame` fills the window by being fixed, and
+  sheets and boxes count in `svh`. The page itself then has nothing to scroll.
+  The keyboard makes the window smaller, because the pages ask for it with
+  `interactive-widget`, and the rules for low windows are for that.
 - A character's model is always visible beside its name.
 
 | Part | For |

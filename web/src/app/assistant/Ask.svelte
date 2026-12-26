@@ -137,7 +137,7 @@
     flex: 1;
     min-width: 0;
     min-height: 36px;
-    max-height: 26dvh;
+    max-height: 26svh;
     padding: 6px 8px;
     border: 0;
     outline: 0;

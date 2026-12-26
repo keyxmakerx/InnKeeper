@@ -70,7 +70,7 @@
     flex: 1;
     min-width: 0;
     min-height: 48px;
-    max-height: 26dvh;
+    max-height: 26svh;
     padding: 13px 8px 12px 16px;
     border: 0;
     outline: 0;

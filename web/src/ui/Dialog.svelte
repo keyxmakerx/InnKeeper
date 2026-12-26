@@ -112,7 +112,7 @@
   dialog {
     width: min(460px, calc(100% - 32px));
     max-width: none;
-    max-height: min(760px, calc(100dvh - 32px));
+    max-height: min(760px, calc(100svh - 32px));
     padding: 0;
     overflow: hidden;
     border: 0;
@@ -216,7 +216,7 @@
     dialog,
     dialog.wide {
       width: 100%;
-      max-height: calc(100dvh - 40px);
+      max-height: calc(100svh - 40px);
       margin-bottom: 0;
       border-radius: var(--r-big) var(--r-big) 0 0;
     }
@@ -247,7 +247,7 @@
   }
   dialog.side {
     width: min(372px, 90%);
-    height: 100dvh;
+    height: 100svh;
     max-height: none;
     margin: 0 0 0 auto;
     border-radius: var(--r-big) 0 0 var(--r-big);
