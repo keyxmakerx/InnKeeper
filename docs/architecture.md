@@ -1365,6 +1365,11 @@ slower pace. The message box has a switch for it, and a message that begins with
   prompt tells the models what they mean, and automatic memory leaves them out.
 - Hiding these messages on the screen does not stop them being sent, and the
   screen says so.
+- The answer ends with `[Next: name]`: who is best suited to go on with the story after the
+  talk. That voice is the only one that has read all of it. It is not asked where one voice
+  plays everybody. With `Roleplay::agree` it also writes up to three lines of what was agreed,
+  `[Agreed: ...]`. They reach the page apart from the answer (`ReplyEnd.agreed`), are to be
+  shown to the user first, and no other voice reads them before the user goes on with them.
 
 ### Scenes
 

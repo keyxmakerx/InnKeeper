@@ -35,6 +35,12 @@ behind: Array<string>,
  */
 missing: Array<string> | null, 
 /**
+ * What the user and the voice beside the story have agreed on, in up to three short
+ * lines. For the user to see and change before any other voice reads it. Empty
+ * unless [`Roleplay::agree`] asked for it.
+ */
+agreed: Array<string>, 
+/**
  * The model wrote down thoughts, which are gone. If there is no reply behind them,
  * ask again without [`Roleplay::think`].
  */

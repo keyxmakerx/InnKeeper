@@ -164,6 +164,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub think: bool,
+    /// For this turn: whether the voice beside the story also writes down what it and the
+    /// user have agreed on, see [`crate::ReplyEnd::agreed`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub agree: bool,
     /// For this turn: the reply that the user wants shorter or longer. What is
     /// written now becomes another version of it, so leave it out of `branch`.
     /// Not for [`Aim::Continue`].
