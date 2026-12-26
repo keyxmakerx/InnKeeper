@@ -278,7 +278,8 @@
       display: block;
     }
     /* No navigation there, so it is a round one in the corner. */
-    .lone {
+    .lone,
+    :global(.frame:has(> main .way-back)) > .opener {
       right: auto;
       bottom: calc(12px + env(safe-area-inset-bottom));
       left: 12px;
@@ -290,10 +291,12 @@
       color: var(--onfill);
       touch-action: none;
     }
-    .lone:hover {
+    .lone:hover,
+    :global(.frame:has(> main .way-back)) > .opener:hover {
       color: var(--onfill);
     }
-    .lone .word {
+    .lone .word,
+    :global(.frame:has(> main .way-back)) > .opener .word {
       display: none;
     }
     .handle {

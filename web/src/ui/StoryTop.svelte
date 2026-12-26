@@ -32,8 +32,10 @@
     color: #fff;
   }
   h1 {
-    flex: 1;
+    /* No wider than its words, because a look can put paper under it. */
+    flex: 0 1 auto;
     min-width: 0;
+    margin-right: auto;
     padding-top: 5px;
     font-size: var(--title, 22px);
     line-height: 1.12;
@@ -51,6 +53,16 @@
   }
   header :global(button:hover) {
     background: #ffffff26;
+  }
+  a:active,
+  header :global(button:active) {
+    background: #ffffff40;
+  }
+  /* It lies on the picture, which is dark on a light page too. */
+  header > :global(:focus-visible),
+  header :global(button:focus-visible),
+  .stamp :global(button:focus-visible) {
+    outline-color: var(--lamplight);
   }
   .stamp {
     padding: 0 20px;

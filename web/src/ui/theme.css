@@ -20,6 +20,10 @@
   --hue-soft: 0;
   --lit: 255;
   --vivid: 1;
+
+  /* The words of a story, as large as the look has them and the reader wants them. */
+  --told-size: calc(var(--told-base) * var(--told-scale));
+  --told-scale: 1;
 }
 
 /* Set again on `.darkroom`, since for older browsers the build turns
@@ -31,7 +35,7 @@
 
   --bad: light-dark(oklch(0.46 0.17 25), oklch(0.84 0.1 22));
   --ok: light-dark(oklch(0.43 0.1 152), oklch(0.85 0.1 152));
-  --gold: light-dark(oklch(0.45 0.115 88), oklch(0.84 0.115 88));
+  --gold: light-dark(oklch(0.45 0.115 var(--lit)), oklch(0.84 0.115 var(--lit)));
   --gray: light-dark(oklch(0.45 0.015 20), oklch(0.84 0.015 20));
 
   /* A warning, and a word that is marked */
@@ -170,7 +174,7 @@ input[type="color"] {
   padding: 0;
   overflow: hidden;
   border: 1.5px solid var(--edge);
-  border-radius: 10px;
+  border-radius: var(--r-tag);
   background: none;
   cursor: pointer;
 }

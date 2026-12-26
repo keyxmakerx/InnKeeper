@@ -1,9 +1,10 @@
-import { type Lines, lines, type Look, looks, showLook, showMovement, showTheme, type Theme } from "../../ui/theme";
+import { type Lines, lines, type Look, looks, showLook, showMovement, showTextSize, showTheme, textSizes, type Theme } from "../../ui/theme";
 
 /** How the app looks belongs to a device, so it stays here and needs no account. */
 const THEME = "innkeeper-theme";
 const LOOK = "innkeeper-look";
 const LINES = "innkeeper-lines";
+const SIZE = "innkeeper-text-size";
 const STILL = "innkeeper-still";
 
 function read(name: string): string | null {
@@ -53,6 +54,16 @@ export function chooseLines(to: Lines): void {
   keep(LINES, to);
 }
 
+export function savedTextSize(): number {
+  const found = Number(read(SIZE) ?? 1);
+  return found >= textSizes.least && found <= textSizes.most ? found : 1;
+}
+
+export function chooseTextSize(size: number): void {
+  showTextSize(size);
+  keep(SIZE, String(size));
+}
+
 export const savedMovement = (): boolean => read(STILL) !== "yes";
 
 export function chooseMovement(on: boolean): void {
@@ -64,5 +75,6 @@ export function chooseMovement(on: boolean): void {
 export function showSaved(): void {
   showTheme(savedTheme());
   showLook(savedLook(), savedLines());
+  showTextSize(savedTextSize());
   showMovement(savedMovement());
 }

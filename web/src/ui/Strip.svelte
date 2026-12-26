@@ -28,6 +28,14 @@
     line-height: 1.25;
     text-decoration: none;
   }
+  a:focus-visible {
+    outline: 2px solid var(--onstrip);
+    outline-offset: -4px;
+  }
+  a:active .words,
+  a:active .go {
+    opacity: 0.7;
+  }
   .picture,
   img {
     width: 100%;

@@ -156,7 +156,7 @@
   --strip-high: 58px;
   --strip-out: 0 10px 6px;
   /* The lines of a story */
-  --told-size: 17px;
+  --told-base: 17px;
   --told-high: 1.5;
   --told-gap: 14px;
 

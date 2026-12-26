@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Data } from "../src/app/data";
+import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
 import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
@@ -743,6 +744,45 @@ const drawn = (page: Page) =>
     paint.fillRect(0, 0, 320, 190);
     return canvas.toDataURL("image/png").split(",")[1]!;
   });
+
+test("the page takes the colours of the story's picture, and nothing of either is left once it locks", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  await page.evaluate(async (picture) => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<SavedRoleplay>("chat");
+    if (story?.state !== "open") throw new Error("No story");
+    const { id, collection, parent, content } = story;
+    const bytes = Uint8Array.from(atob(picture), (sign) => sign.charCodeAt(0));
+    await data.save({ id, collection, parent, content: { ...content, picture: await data.savePicture(id, bytes) } });
+  }, await drawn(page));
+
+  const taken = () => page.evaluate(() => document.documentElement.getAttribute("style") ?? "");
+  await expect.poll(taken).toContain("--hue-room");
+  await button(page, "Read back").click();
+  await page.getByRole("link", { name: "Your stories" }).click();
+  await expect(heading(page, "Your stories")).toBeVisible();
+  expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  const back = page.getByRole("banner").getByRole("link", { name: /Snowed In at the Lantern/ });
+  await expect(back.locator("img")).toBeVisible();
+  await expectAccessible(page);
+  const address = await back.locator("img").getAttribute("src");
+  await back.click();
+  await expect.poll(taken).toContain("--hue-room");
+
+  await page.goBack();
+  await expect(back).toBeVisible();
+  await button(page, "Lock").click();
+  await expect(password(page)).toBeVisible();
+  expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
+  await expect(page.getByText("Snowed In at the Lantern")).toHaveCount(0);
+  const isGone = page.evaluate((src) => fetch(src!).then(() => false, () => true), address);
+  expect(await isGone).toBe(true);
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(kept).not.toMatch(/hue|vivid|Lantern/);
+});
 
 test("a picture of one's own, and one that an AI paints of this moment", async ({ page }) => {
   const picture = async (name: string) => {
