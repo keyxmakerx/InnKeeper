@@ -501,6 +501,8 @@ test("on a computer the talk opens next to the story, which stays readable", asy
   await page.waitForTimeout(500);
   const [left, story] = [(await window.boundingBox())!, (await page.getByRole("region", { name: "The story" }).boundingBox())!];
   expect(left.x + left.width).toBeLessThanOrEqual(story.x);
+  // Nothing looks out from behind it.
+  await expect(page.getByRole("heading", { name: "Here now" })).toHaveCount(0);
   await window.getByRole("textbox", { name: "Your message about the story" }).fill("When did Osric arrive?");
   await button(page, "Send").last().click();
   await allow(page);
@@ -513,6 +515,8 @@ test("on a computer the talk opens next to the story, which stays readable", asy
     }, look);
     await page.screenshot({ path: `${process.env.PICTURES}/${look}-beside-computer.png` });
   }
+  await window.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Here now" })).toBeVisible();
 });
 
 test("a mouse and the keyboard show the name on a face, and one press has them answer", async ({ page }) => {
