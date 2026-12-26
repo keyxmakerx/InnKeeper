@@ -153,6 +153,20 @@ test("with others at the table nothing is made short", async () => {
   expect(inn.playing.agreement).toBeUndefined();
 });
 
+test("a story with others has no agreed lines, whenever they come to it", async () => {
+  const inn = await ask([`Shall it storm?\n${STORM}`]);
+  const { playing, story, options } = inn;
+  const before = texts(inn);
+  expect(playing.agreement).toBeDefined();
+  const going = playing.goOnWithStory(playing.readsNext);
+  options.isShared = () => true;
+  await going;
+  expect(texts(inn)).toEqual(before);
+  expect(story.branch.some(({ hidden }) => hidden)).toBe(false);
+  expect(playing.agreement).toBeUndefined();
+  expect(playing.stretch).toBeUndefined();
+});
+
 test("whoever goes on is told what is agreed about them alone, until the person picks who hears it", async () => {
   const inn = await ask(["Gladly.\n[Agreed: Pim is shyer now and comes over to Sam.]\n[Next: Pim Hallow]", `“Oh. Hello.”${YOURS}`], undefined);
   const { playing, story, who } = inn;

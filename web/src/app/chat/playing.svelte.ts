@@ -802,9 +802,10 @@ export class Playing {
   }
 
   /** What the talk came to, as the user has left it. Undefined where the AI gave nothing
-   * of the kind, or the user took all of it out. */
+   * of the kind, or the user took all of it out, and with others at the table. */
   get agreement(): Agreement | undefined {
     const { agreed } = this.here;
+    if (this.options.isShared()) return undefined;
     if (!agreed || agreed.lines.length === 0 || agreed.answer !== this.talkedOver.at(-1)?.id) return undefined;
     // What stands in the box goes along to the same reader.
     const { reader, usual } = agreed;
@@ -968,6 +969,8 @@ export class Playing {
     const { story, places } = this;
     const { saved } = story;
     if (!saved) return false;
+    // Looked at again after that wait.
+    if (agreed && this.options.isShared()) return false;
     // Only here, at the moment of sending. Elsewhere these are ordinary signs.
     const marked = typedOutOfCharacter(typed);
     const reader = aside ?? (marked === undefined ? undefined : story.usualReader);
