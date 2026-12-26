@@ -107,7 +107,48 @@
   @media (max-width: 640px) {
     ul {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 24px 14px;
+      gap: 18px 12px;
+    }
+    /* All alike, two beside each other. The faces would hide most of so small a picture. */
+    .scene,
+    .map {
+      grid-column: auto;
+    }
+    li :global(:is(.view, .door > :first-child)),
+    a {
+      aspect-ratio: 1 / 0.9;
+    }
+    a {
+      min-height: 0;
+      padding: 10px 10px 10px 20px;
+    }
+    a b {
+      font-size: 17px;
+    }
+    a span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      font-size: 13px;
+    }
+    li :global(.window .cast) {
+      display: none;
+    }
+    li :global(.window .title) {
+      margin-top: 8px;
+      font-size: 16px;
+    }
+    .level {
+      top: 6px;
+      right: 6px;
+    }
+    .level > :global(.level) {
+      gap: 3px;
+      min-height: 21px;
+      padding: 0 7px 0 5px;
+      font-size: 11.5px;
     }
   }
 </style>

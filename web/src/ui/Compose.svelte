@@ -348,11 +348,11 @@
     width: 46px;
     height: 44px;
     border-radius: var(--r);
-    background: var(--acc);
-    color: var(--onacc);
+    background: var(--fill);
+    color: var(--onfill);
   }
   .go:hover {
-    background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+    background: color-mix(in srgb, var(--fill) 88%, var(--ink));
   }
   .go:active {
     scale: 0.94;

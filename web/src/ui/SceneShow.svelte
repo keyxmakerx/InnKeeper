@@ -13,10 +13,13 @@
     /** Stands at the top, such as the `Brand`. */
     top?: Snippet;
     /** Stands on the picture, above the choice of scene. */
-    children: Snippet;
+    children?: Snippet;
+    /** On a phone, only the picture and the button that stops it. The words and the
+        choice of scene need the room for something else there. */
+    calm?: boolean;
   };
 
-  let { top, children }: Props = $props();
+  let { top, children, calm = false }: Props = $props();
 
   let canvas = $state<HTMLCanvasElement>();
   let number = $state(latest);
@@ -57,13 +60,13 @@
 </script>
 
 <!-- Painted scenes that move and take turns. Always dark, because words stand on the picture. -->
-<div class="show darkroom">
+<div class={["show darkroom", { calm }]}>
   <img src={scene.src} alt="" style:object-position="{scene.focus * 100}% 50%" />
   <canvas bind:this={canvas} class={{ ready: show }} aria-hidden="true"></canvas>
   <div class="shade">
     <div class="top">{@render top?.()}</div>
     <div class="words">
-      {@render children()}
+      {#if children}<div class="said">{@render children()}</div>{/if}
       <div class="pick" role="group" aria-label="Scene">
         {#each scenes as one, index (one.src)}
           <button
@@ -93,7 +96,7 @@
     position: relative;
     height: 100%;
     overflow: hidden;
-    background: #160b10;
+    background: var(--night);
     color: var(--onwine);
   }
   .show > img,
@@ -115,7 +118,12 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: linear-gradient(#160b10b3, #160b1000 22%, #160b1000 44%, #160b10d9 74%, #160b10eb);
+    background: linear-gradient(
+      color-mix(in srgb, var(--night) 70%, #0000),
+      #0000 22% 44%,
+      color-mix(in srgb, var(--night) 85%, #0000) 74%,
+      color-mix(in srgb, var(--night) 92%, #0000)
+    );
   }
   /* Above a fade that the page may lay over the picture. */
   .top,
@@ -193,6 +201,20 @@
     .door {
       width: 44px;
       height: 48px;
+    }
+    .calm .said,
+    .calm .door {
+      display: none;
+    }
+    .calm .words {
+      position: static;
+      padding: 0;
+    }
+    .calm .pause {
+      position: absolute;
+      z-index: 1;
+      top: 10px;
+      right: 12px;
     }
   }
 </style>

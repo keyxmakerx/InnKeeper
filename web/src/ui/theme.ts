@@ -49,6 +49,12 @@ export function showLook(look: Look, lines: Lines = linesOf[look]): void {
   else page.dataset.look = look;
 }
 
+/** How large the words of a story are, beside what the look gives them. */
+export const textSizes = { least: 0.85, most: 1.5, step: 0.05 };
+export function showTextSize(size: number): void {
+  document.documentElement.style.setProperty("--told-scale", String(size));
+}
+
 /** Off for whoever wants everything to stand still, whatever the device says. */
 export function showMovement(on: boolean): void {
   document.documentElement.toggleAttribute("data-still", !on);

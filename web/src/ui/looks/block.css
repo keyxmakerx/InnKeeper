@@ -122,7 +122,7 @@
 
   --strip-out: 0;
 
-  --told-size: 15.5px;
+  --told-base: 15.5px;
   --told-high: 1.45;
   --told-gap: 9px;
 
@@ -138,6 +138,13 @@
 /* A picture ends in a straight edge. */
 :root[data-look="block"] .melts {
   mask: none;
+}
+/* Every line of a list stands on a surface of its own. */
+:root[data-look="block"] .row:has(> .head) {
+  margin-bottom: 4px;
+  padding-inline: 10px;
+  border: 0;
+  background: var(--panel);
 }
 /* A story is a large cover with its name on it, not under it. */
 :root[data-look="block"] .window {
@@ -158,4 +165,17 @@
   top: 0;
   bottom: auto;
   left: 0;
+}
+/* The name of a model is a plain label, not a key's tag. */
+:root[data-look="block"] .keytag {
+  padding-left: 9px;
+  background: var(--brass);
+  clip-path: none;
+}
+/* Where one is on a long page: a bar, not a glow. */
+:root[data-look="block"] .parts:has([aria-current])::before {
+  top: auto;
+  height: 3px;
+  border-radius: 0;
+  background: var(--fill);
 }

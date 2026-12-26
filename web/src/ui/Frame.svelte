@@ -15,7 +15,8 @@
     slim?: boolean;
     /** The page fills the space itself: no padding, no scrolling here. */
     bare?: boolean;
-    /** On a phone, no navigation either: the page has its own way back. */
+    /** On a phone, no navigation either: the page has its own way back. A page with a
+        `WayBack` in it needs no word of this. */
     alone?: boolean;
     /** Under the navigation on a computer, such as open stories. Hidden on a
         phone and when slim, so nothing may be reachable only from here. */
@@ -150,6 +151,13 @@
   .side :global(:focus-visible) {
     outline-offset: -3px;
   }
+  a[aria-current]:focus-visible {
+    outline-color: var(--onhere);
+  }
+  /* Something says at once that it was tapped, also on a slow phone. */
+  a:active {
+    background: color-mix(in srgb, var(--ink) 14%, #0000);
+  }
   .aside {
     margin: 22px -10px 0;
   }
@@ -232,8 +240,13 @@
     nav:has([aria-current])::before {
       border-radius: 0;
     }
-    .alone .side {
+    .alone .side,
+    .frame:has(> main :global(.way-back)) .side {
       display: none;
+    }
+    /* The assistant is a round button in the corner then. */
+    main:not(.bare):has(:global(.way-back)) {
+      padding-bottom: 84px;
     }
   }
 </style>
