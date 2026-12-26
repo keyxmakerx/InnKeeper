@@ -36,7 +36,7 @@ Below, `inn.example` stands for your own name.
    - **Dockge:** Compose.
 
    As long as only the test version is out, add the [setting](#settings)
-   `INNKEEPER_VERSION=0.1.0-beta.2`. Without it nothing can be downloaded.
+   `INNKEEPER_VERSION=0.1.0-beta.4`. Without it nothing can be downloaded.
 3. If your proxy runs in a container, [add two settings](#a-proxy-in-a-container).
 4. Start it. In Arcane, press Up.
 5. [Point your proxy at it](#your-reverse-proxy).
