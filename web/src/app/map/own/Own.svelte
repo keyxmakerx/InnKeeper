@@ -193,7 +193,7 @@
     text-align: left;
   }
   .way:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   .way b {
     display: block;
@@ -224,7 +224,7 @@
     line-height: 1.2;
   }
   .base:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   p {
     color: var(--mut);

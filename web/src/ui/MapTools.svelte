@@ -53,6 +53,9 @@
   button:hover {
     background: var(--soft);
   }
+  button:active {
+    opacity: 0.7;
+  }
   button[aria-pressed="true"] {
     background: var(--fill);
     color: var(--onfill);

@@ -41,11 +41,14 @@
   button:hover {
     background: var(--soft);
   }
+  button:active {
+    opacity: 0.7;
+  }
   button:disabled {
     opacity: 0.45;
   }
   button[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
 </style>

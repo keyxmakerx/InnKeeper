@@ -64,10 +64,10 @@
     background: var(--soft);
   }
   button[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
-  /* A lamp burns on the floor where you are. */
+  /* A lamp burns on the floor where you are, dark on the one that is lit already. */
   .self::before {
     display: inline-block;
     width: 8px;
@@ -76,6 +76,9 @@
     border-radius: var(--r-round);
     background: var(--brass);
     content: "";
+  }
+  [aria-pressed="true"].self::before {
+    background: currentColor;
   }
   @media (max-width: 640px) {
     button {

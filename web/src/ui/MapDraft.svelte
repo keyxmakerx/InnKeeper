@@ -85,8 +85,8 @@
     font-weight: 600;
   }
   input:checked + span {
-    border: 1.5px solid var(--acc);
-    background: color-mix(in srgb, var(--acc) 13%, #0000);
+    border: 1.5px solid var(--ink);
+    background: var(--soft);
     color: var(--ink);
   }
   input:focus-visible + span {

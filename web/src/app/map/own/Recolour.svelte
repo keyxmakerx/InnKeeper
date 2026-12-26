@@ -88,11 +88,11 @@
     font-weight: 600;
   }
   button:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   button[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
   i {
     width: 26px;

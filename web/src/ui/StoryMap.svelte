@@ -542,7 +542,9 @@
   function show(spot?: Spot) {
     if (!spot || !width) return;
     const { x, y } = px(spot);
-    if (x < edge || x > width - edge || y < edge || y > height - edge) middle = spot;
+    // Nor may its name lie under the buttons in the lower corner.
+    const covered = x > width - 190 && y > height - 110;
+    if (covered || x < edge || x > width - edge || y < edge || y > height - edge) middle = spot;
   }
 
   /** With the keyboard. A finger that taps must find the map where it was. */
@@ -1232,7 +1234,7 @@
     margin: auto;
     border: 2px solid var(--panel);
     border-radius: 50%;
-    background: var(--acc);
+    background: var(--ink);
     box-shadow: 0 1px 5px #0006;
     content: "";
   }
@@ -1323,16 +1325,16 @@
     border-radius: 50%;
   }
   .grip:hover {
-    background: color-mix(in srgb, var(--acc) 18%, #0000);
+    background: color-mix(in srgb, var(--ink) 18%, #0000);
   }
   .grip.picked,
   .stairs.picked {
     border-radius: 50%;
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   .mark.picked .name {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
   }
   /* The assistant's draft: soft, until it is kept. */
   .mark.new,
@@ -1470,7 +1472,7 @@
   }
   .mark:hover .sign,
   .mark[aria-expanded="true"] .sign {
-    border-color: var(--acc);
+    border-color: var(--ink);
   }
   /* On the ground, as on a printed map: no button, and under every mark. */
   .written {

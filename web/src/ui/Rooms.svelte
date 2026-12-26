@@ -138,8 +138,8 @@
     opacity: 0.25;
   }
   .picked {
-    fill: color-mix(in srgb, var(--acc) 14%, #0000);
-    stroke: var(--acc);
+    fill: color-mix(in srgb, var(--ink) 14%, #0000);
+    stroke: var(--ink);
     stroke-width: 3px;
   }
 </style>

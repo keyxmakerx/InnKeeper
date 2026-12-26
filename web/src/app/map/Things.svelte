@@ -209,7 +209,7 @@
     line-height: 1.2;
   }
   .grid button:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   .grid .thing {
     padding: 4px 4px 7px;
@@ -220,7 +220,7 @@
     font-weight: 600;
   }
   .changing {
-    outline: 2px dashed var(--acc);
+    outline: 2px dashed var(--ink);
     outline-offset: -2px;
   }
   .head {

@@ -162,6 +162,9 @@
     display: grid;
     gap: 10px;
   }
+  button:active {
+    opacity: 0.7;
+  }
   .row {
     display: flex;
     align-items: center;
@@ -188,8 +191,8 @@
     background: var(--soft);
   }
   .tool[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
   .done {
     background: var(--fill);
@@ -359,8 +362,7 @@
   }
   .many [aria-pressed="true"],
   .mixes [aria-pressed="true"] {
-    border-color: var(--acc);
-    background: color-mix(in srgb, var(--acc) 13%, var(--panel));
+    border-color: var(--ink);
   }
   .colours {
     display: grid;
@@ -373,7 +375,7 @@
     border-radius: var(--r);
   }
   .colours [aria-pressed="true"] {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   label {
