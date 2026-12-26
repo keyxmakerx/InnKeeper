@@ -18,6 +18,8 @@ pub struct Mood {
     pub by_hand: bool,
     /// Nobody else in the story knows it.
     pub secret: bool,
+    /// So many messages of the story came after it.
+    pub since: usize,
 }
 
 private_debug!(Mood);
@@ -40,242 +42,248 @@ const fn mood(
     MoodTemplate { name, also, shows }
 }
 
-/// None names a thing, or a model puts that thing into every scene: "keeps an eye on
-/// the door" gave a door to people on a harbour wall.
+/// Only what somebody does or says, seen from outside, and what they choose because of it.
+///
+/// - No thing, or a model puts it into every scene: "keeps an eye on the door" gave a door
+///   to people on a harbour wall.
+/// - No small gesture, and nothing about sentences, words or pauses, or it is in each
+///   reply: with "drops sentences halfway" nobody finished one.
 pub const MOODS: &[MoodTemplate] = &[
     mood(
         "happy",
         &["cheerful", "joyful", "glad", "delighted", "pleased"],
-        "smiles easily, jokes a little, glad of company",
+        "says yes to things, and wants others to have their share",
     ),
     mood(
         "excited",
         &["thrilled", "eager", "elated", "exhilarated"],
-        "talks fast, jumps ahead, cannot wait",
+        "makes plans out loud, and wants to begin at once",
     ),
     mood(
         "playful",
         &["mischievous", "silly"],
-        "teases, and takes little seriously",
+        "makes a game of the dull part, and dares others to join in",
     ),
     mood(
         "amused",
         &["entertained"],
-        "holds back a laugh, and finds the joke in things",
+        "sees the funny side, and lets a mistake pass",
     ),
     mood(
         "hopeful",
         &["optimistic", "encouraged"],
-        "smiles, talks of tomorrow as if it were settled",
+        "makes plans for tomorrow as if it were settled",
     ),
     mood(
         "content",
         &["satisfied", "peaceful", "comfortable"],
-        "smiles quietly, in no hurry to be elsewhere",
+        "turns down a better offer, and is glad to stay put",
     ),
     mood(
         "calm",
         &["relaxed", "serene", "composed"],
-        "takes time, and is hard to rattle",
+        "lets others go first, and puts a quarrel aside",
     ),
     mood(
         "relieved",
         &["reassured"],
-        "lets out a breath, laughs at little, talks more",
+        "makes light of trouble, and gives more than was asked for",
     ),
     mood(
         "grateful",
         &["thankful", "touched"],
-        "says thanks more than once, wants to give something back",
+        "wants to give something back, and takes on a task for it",
     ),
     mood(
         "triumphant",
         &["proud", "victorious"],
-        "grins, stands taller, and tells it twice",
+        "takes the credit, and would bet on the next win too",
     ),
     mood(
         "confident",
         &["bold", "assured"],
-        "decides quickly, and explains little",
+        "decides for everybody, and takes on the hard part",
     ),
     mood(
         "determined",
         &["resolute", "focused", "driven"],
-        "keeps to the matter, and lets nothing distract",
+        "turns down whatever leads away from the goal",
     ),
     mood(
         "curious",
         &["intrigued", "fascinated", "interested"],
-        "asks one thing more than is polite",
+        "asks one thing more than is polite, and goes to see",
     ),
     mood(
         "tender",
         &["affectionate", "loving", "protective"],
-        "speaks softly, and looks after others first",
+        "sees to others first, and gives them the better part",
     ),
     mood(
         "smitten",
         &["infatuated", "enamoured", "enamored", "charmed"],
-        "looks a little too long, laughs too easily",
+        "finds a reason to stay near, and agrees too soon",
     ),
     mood(
         "flirty",
         &["flirtatious", "coy", "seductive"],
-        "plays with words, and leaves things half said",
+        "pays a bold compliment, and leaves the next step open",
     ),
     mood(
         "longing",
         &["yearning", "wistful", "nostalgic"],
-        "drifts off with a sigh, back to one subject",
+        "brings up what is far away, and won't settle for what is here",
     ),
     mood(
         "sad",
         &["unhappy", "sorrowful", "melancholy", "gloomy", "down"],
-        "sighs, answers late and short, no smile reaches the eyes",
+        "turns down what is meant to cheer, and makes no plans",
     ),
     mood(
         "grieving",
         &["heartbroken", "mourning", "devastated"],
-        "small things bring it back, and words stop",
+        "comes back to what is gone, and leaves decisions to others",
     ),
     mood(
         "lonely",
         &["alone", "isolated", "abandoned"],
-        "keeps the talk going, and dislikes goodbyes",
+        "asks others to stay, and finds one more thing to do together",
     ),
-    mood("homesick", &[], "compares everything here with home"),
+    mood(
+        "homesick",
+        &[],
+        "compares things here with home, and home wins",
+    ),
     mood(
         "disappointed",
         &["let down", "disheartened", "discouraged"],
-        "shrugs, sighs, and expects less now",
+        "doubts the next plan, and leaves it to others",
     ),
     mood(
         "hurt",
         &["wounded", "offended", "betrayed"],
-        "polite and cool, and won't say why at first",
+        "stays polite, turns down help, and won't say why at first",
     ),
     mood(
         "ashamed",
         &["humiliated", "mortified"],
-        "avoids looks, and wants to talk of anything else",
+        "changes the subject, and wants to be the first to leave",
     ),
     mood(
         "guilty",
         &["remorseful", "regretful", "sorry"],
-        "looks away, and is far too helpful",
+        "offers help nobody asked for, and takes no thanks",
     ),
     mood(
         "embarrassed",
         &["flustered", "self-conscious", "awkward"],
-        "trips over words, and laughs it off",
+        "makes a joke of it, and finds something else to do at once",
     ),
     mood(
         "nervous",
         &["anxious", "uneasy", "tense", "apprehensive", "on edge"],
-        "drops sentences halfway, and only half listens",
+        "agrees too fast, and then wants to take it back",
     ),
     mood(
         "worried",
         &["concerned", "troubled"],
-        "frowns, comes back to what could go wrong",
+        "plans for what could go wrong, and wants everybody close",
     ),
     mood(
         "scared",
         &["afraid", "frightened", "terrified", "fearful", "panicked"],
-        "short of breath and words, and wants to get away",
+        "wants to get away, and talks others into coming along",
     ),
     mood(
         "suspicious",
         &["wary", "distrustful", "guarded", "cautious"],
-        "asks why others want to know, gives nothing away",
+        "asks what others want from it, and checks what they say",
     ),
     mood(
         "jealous",
         &["envious", "possessive"],
-        "asks too casually who else was there, with a thin smile",
+        "asks too casually who else was there, and tries to go one better",
     ),
     mood(
         "angry",
         &["furious", "enraged", "mad", "outraged", "livid"],
-        "holds it down, but answers come out hard",
+        "refuses favours, and insists on what is owed",
     ),
     mood(
         "annoyed",
         &["irritated", "frustrated", "cross", "grumpy", "exasperated"],
-        "short answers, and small things are too much",
+        "finds fault with how it is done, and does it alone",
     ),
     mood(
         "bitter",
         &["resentful"],
-        "old wrongs slip into what is said",
+        "expects to be cheated, and wants things settled first",
     ),
     mood(
         "defiant",
         &["rebellious"],
-        "says no first, and dares others to push",
+        "says no first, and does it another way",
     ),
     mood(
         "impatient",
         &["restless"],
-        "cuts others short, and wants to move on",
+        "starts before the others are ready, and skips the explaining",
     ),
     mood(
         "disgusted",
         &["revolted", "repulsed"],
-        "wrinkles the nose, and steps back",
+        "won't touch it, and wants it gone",
     ),
     mood(
         "tired",
         &["exhausted", "weary", "sleepy", "drained"],
-        "loses the thread, and lets things slide",
+        "puts off what can wait, and takes the easy way",
     ),
     mood(
         "bored",
         &["uninterested", "indifferent"],
-        "yawns, gives half an answer, looks elsewhere",
+        "proposes something else, and leaves the work half done",
     ),
     mood(
         "distracted",
         &["preoccupied", "absent-minded"],
-        "misses half, and asks for it again",
+        "answers another question, and forgets what was just agreed",
     ),
     mood(
         "overwhelmed",
         &["stressed", "swamped"],
-        "one thing at a time, and none of them well",
+        "starts one thing before the last is done, and takes on no more",
     ),
     mood(
         "confused",
         &["puzzled", "bewildered", "lost"],
-        "asks again, and guesses wrong",
+        "asks for it again, and does the wrong thing with it",
     ),
     mood(
         "shocked",
         &["stunned", "surprised", "startled"],
-        "slow to find words, and says them twice",
+        "wants proof, and does nothing about it yet",
     ),
     mood(
         "numb",
         &["empty", "hollow", "detached"],
-        "flat and practical, as if it were someone else",
+        "does what has to be done, and leaves the rest to others",
     ),
     mood(
         "drunk",
         &["tipsy", "intoxicated"],
-        "louder, and loses the end of a thought",
+        "promises too much, and is sure that it will all work out",
     ),
     mood(
         "ill",
         &["sick", "feverish", "unwell"],
-        "sparing with words and strength",
+        "lets others do the hard part, and wants to leave early",
     ),
 ];
 
 /// Words that turn the next one around.
 const NOT: [&str; 7] = ["not", "no", "never", "isn't", "hardly", "less", "without"];
-/// So much of what stands in the Ledger is told, in letters.
-const MOST: usize = 60;
-/// For one that no template explains.
+/// So much of what the user wrote is told, in letters, if no template explains it.
 const MOST_OWN: usize = 90;
 
 /// The first of them that `now` names.
@@ -314,15 +322,15 @@ pub(crate) fn told(name: &str, mood: &Mood, minors: bool) -> Option<String> {
     if (minors && is_courting) || (template.is_none() && (minors || !mood.by_hand)) {
         return None;
     }
-    let most = if template.is_some() { MOST } else { MOST_OWN };
-    let now = match template {
-        Some(template) if minors => template.name,
-        _ => &mood.now,
-    };
-    let now = now.replace(['[', ']', '\u{ff3b}', '\u{ff3d}'], " ");
+    // Without the name of the mood, which a model otherwise puts into the reply: "a tired
+    // smile". The word itself stands in the Ledger.
+    if let Some(template) = template {
+        return Some(format!("[{name} today: {}.]", template.shows));
+    }
+    let now = (mood.now).replace(['[', ']', '\u{ff3b}', '\u{ff3d}'], " ");
     let mut words = String::new();
     for word in now.split_whitespace() {
-        if words.chars().count() + word.chars().count() >= most {
+        if words.chars().count() + word.chars().count() >= MOST_OWN {
             break;
         }
         if !words.is_empty() {
@@ -340,10 +348,7 @@ pub(crate) fn told(name: &str, mood: &Mood, minors: bool) -> Option<String> {
     } else {
         ""
     };
-    Some(match template {
-        Some(template) => format!("[{name} feels {words}{secret}: {}.]", template.shows),
-        None => format!("[{name} feels {words}{secret}.]"),
-    })
+    Some(format!("[{name} feels {words}{secret}.]"))
 }
 
 #[cfg(test)]
@@ -360,6 +365,7 @@ mod tests {
                 now: now.into(),
                 by_hand,
                 secret: false,
+                since: 0,
             },
             false,
         )
@@ -373,7 +379,7 @@ mod tests {
             }
             let said = say(one.name, false).unwrap();
             assert!(
-                estimate_tokens(&said) <= 25,
+                estimate_tokens(&said) <= 24,
                 "{said}: {}",
                 estimate_tokens(&said)
             );
@@ -387,10 +393,12 @@ mod tests {
             now: now.into(),
             by_hand: true,
             secret: true,
+            since: 0,
         };
+        // One that is explained is not named at all.
         assert_eq!(
             told("Wren", &mood("guilty about the key"), false).unwrap(),
-            "[Wren feels guilty about the key, which nobody else knows: looks away, and is far too helpful.]"
+            "[Wren today: offers help nobody asked for, and takes no thanks.]"
         );
         let own = told("Wren", &mood("like a cat"), false).unwrap();
         assert_eq!(own, "[Wren feels like a cat, which nobody else knows.]");
@@ -404,6 +412,7 @@ mod tests {
                 now: now.into(),
                 by_hand,
                 secret: false,
+                since: 0,
             };
             told("Wren", &mood, true)
         };
@@ -427,7 +436,7 @@ mod tests {
         assert_eq!(found(""), None);
         assert_eq!(
             say("sad about the letter", false).unwrap(),
-            "[Wren feels sad about the letter: sighs, answers late and short, no smile reaches the eyes.]"
+            "[Wren today: turns down what is meant to cheer, and makes no plans.]"
         );
     }
 

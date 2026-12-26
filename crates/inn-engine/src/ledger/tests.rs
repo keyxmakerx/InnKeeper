@@ -547,7 +547,10 @@ fn a_mood_is_told_to_its_own_voice_and_wears_off() {
             .collect::<Vec<_>>()
     };
     assert_eq!(now(&ledger), [(MARA, "angry at Teo".to_owned(), false)]);
+    let since = |ledger: &Ledger| ledger.moods(&here, &[])[0].since;
+    assert_eq!(since(&ledger), 0);
     round(&mut ledger, &here, 7, vec![]);
+    assert_eq!(since(&ledger), 7);
     assert_eq!(now(&ledger).len(), 1);
     round(&mut ledger, &here, 1, vec![]);
     assert_eq!(now(&ledger), []);

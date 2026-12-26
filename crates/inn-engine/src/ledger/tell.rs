@@ -216,11 +216,13 @@ impl Ledger {
             let page = ledger.page(*who, LedgerReader::Character(*who));
             let mut lines = page.lines.into_iter();
             let line = lines.find(|one| one.line == LedgerLine::Feeling)?;
-            (since(line.at) < WEARS_OFF).then_some(Mood {
+            let since = since(line.at);
+            (since < WEARS_OFF).then_some(Mood {
                 who: *who,
                 now: line.now,
                 by_hand: line.by_hand,
                 secret: line.secret,
+                since,
             })
         };
         people.iter().filter_map(mood).collect()

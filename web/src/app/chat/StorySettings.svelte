@@ -135,7 +135,7 @@
     label="Moods"
     hint={saved.ledger.runs === "off"
       ? "Needs the Ledger, which is off."
-      : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 30 tokens for each reply. Off at first, because readers liked the talk better without."}
+      : "How someone feels in the Ledger colours their next replies, and wears off after a few. About 20 tokens at every third reply. Off at first, because readers liked the talk better without."}
     bind:checked={() => isOn(saved, "moods"),
     (moods) => void story.trySave([], (now) => ({ ...now, moods }))}
   />

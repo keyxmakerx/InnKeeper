@@ -11,4 +11,8 @@ by_hand: boolean,
 /**
  * Nobody else in the story knows it.
  */
-secret: boolean, };
+secret: boolean, 
+/**
+ * So many messages of the story came after it.
+ */
+since: number, };
