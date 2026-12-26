@@ -19,10 +19,11 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::apart::as_seen;
-use super::{Audience, Story};
+use super::{Audience, Story, scene_for};
 use crate::memory::recall::{COMMON, each_term};
 use crate::players::plain_name;
 use crate::random::Random;
+use crate::turns::it_passes;
 
 /// How many messages pass before the next hint. For the talking tests to change.
 const FIRST: RangeInclusive<usize> = 6..=10;
@@ -101,7 +102,8 @@ pub(crate) fn limits_as_lines(limits: &[PlayerLimit]) -> String {
 }
 
 /// The hint for the reply that `voice` is about to write. None if none is due yet, or
-/// if this voice is not with whom the user plays.
+/// if this voice is not with whom the user plays. In a reply that passes over a dull
+/// stretch it waits for the next one, because the two don't fit into one.
 ///
 /// Never ask in a story that others play in or are invited to, because the engine
 /// cannot tell the second, and not while the user only listens. Never for a reply that
@@ -113,6 +115,7 @@ pub fn hint_due(story: &Story, voice: Audience) -> Option<DueHint> {
     if voice == Audience::Outside || matches!(voice, Audience::Character(id) if is_a_persona(id)) {
         return None;
     }
+    let whole = story;
     let story = &*as_seen(story, voice);
     let way = Way::of(story)?;
     // They have gone away from whoever speaks now.
@@ -151,7 +154,9 @@ pub fn hint_due(story: &Story, voice: Audience) -> Option<DueHint> {
     });
     // One at a time: what has begun goes on.
     let wish = open.min_by_key(|wish| Reverse(way.begun(wish)))?;
-    way.due(wish, way.next(wish)?)
+    let due = way.due(wish, way.next(wish)?)?;
+    let passes = scene_for(whole, voice).is_some_and(|scene| it_passes(&scene));
+    (!passes).then_some(due)
 }
 
 /// The hint for a reply that is written again, from the notes of the one that it takes
