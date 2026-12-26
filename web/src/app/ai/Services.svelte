@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { sessionEnded } from "../account";
+  import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import AiPage from "./AiPage.svelte";
   import { Models } from "./mine.svelte";
@@ -23,4 +25,7 @@
   });
 </script>
 
-{#if !models.closed}<AiPage {models} {uses} />{/if}
+{#if !models.closed}
+  <div><WayBack label="Settings" href={address.settings} /></div>
+  <AiPage {models} {uses} />
+{/if}

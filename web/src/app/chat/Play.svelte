@@ -65,7 +65,7 @@
   import { Pictures } from "./pictures.svelte";
   import { inOneLine, type Passing, placeInWords } from "./places.svelte";
   import WaysToBegin from "./WaysToBegin.svelte";
-  import { Playing } from "./playing.svelte";
+  import { Playing, readerOf } from "./playing.svelte";
   import { pace } from "./reading.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
@@ -463,10 +463,6 @@
   function readerKey(reader: MessageReader): string {
     if (reader === "everyone") return reader;
     return typeof reader.only === "string" ? reader.only : reader.only.character;
-  }
-  function readerOf(key: string): MessageReader {
-    if (key === "everyone") return key;
-    return { only: key === "narrator" || key === "outside" ? key : { character: key } };
   }
   function reads(reader: MessageReader): string {
     const key = readerKey(reader);

@@ -6,6 +6,7 @@
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -144,7 +145,10 @@
 </script>
 
 <div class="page">
-  <h1>Bring in a chat</h1>
+  <header>
+    <WayBack label="Settings" href={address.settings} />
+    <h1>Bring in a chat</h1>
+  </header>
   <p>
     A chat that you saved in SillyTavern becomes a story here, and you play on where it ended.
     Nothing is sent to an AI for it.

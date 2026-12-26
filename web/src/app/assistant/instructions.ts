@@ -61,7 +61,7 @@ const sections = () =>
 /** For somebody new from one sentence, without a conversation. The answer is read by the
  * app, so nothing else may stand in it. */
 export const somebodyInstructions = (): string => `You write a new character for an interactive story from one sentence by the person who plays it.
-Answer with nothing but the character, in exactly this form.:
+Answer with nothing but the character, in exactly this form:
 DRAFT character
 Name: their name
 Age: a number

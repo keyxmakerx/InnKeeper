@@ -87,29 +87,34 @@
   <Notice look="problem">{loading.problem}</Notice>
   <p><Button icon="retry" onclick={load}>Try again</Button></p>
 {/if}
-{#if listed.length > 0}
-  <div class="list">
-    {#each listed as service (service.id)}
-      <Service
-        {service}
-        onchange={() => (doing = { form: "service", service })}
-        onremove={() => (removing = { service })}
-        onadd={() => (doing = { form: "model", service })}
-        onmodel={(model) => (doing = { form: "model", service, model })}
-        onremovemodel={(model) => (removing = { model })}
-      />
-    {/each}
+<div class="cols">
+  <div>
+    {#if listed.length > 0}
+      <div class="list">
+        {#each listed as service (service.id)}
+          <Service
+            {service}
+            onchange={() => (doing = { form: "service", service })}
+            onremove={() => (removing = { service })}
+            onadd={() => (doing = { form: "model", service })}
+            onmodel={(model) => (doing = { form: "model", service, model })}
+            onremovemodel={(model) => (removing = { model })}
+          />
+        {/each}
+      </div>
+    {:else}
+      {#if services}
+        <p>None yet. Until you add one, people can only use an AI service of their own.</p>
+      {:else if !loading.problem}
+        <p>Opening…</p>
+      {/if}
+    {/if}
   </div>
-{:else}
   {#if services}
-    <p>None yet. Until you add one, people can only use an AI service of their own.</p>
-  {:else if !loading.problem}
-    <p>Opening…</p>
+    <div class="jobs"><Starting {services} changed={load} /></div>
+    <Director {services} changed={load} />
   {/if}
-{/if}
-
-{#if services}<Starting {services} changed={load} />{/if}
-{#if services}<Director {services} changed={load} />{/if}
+</div>
 
 {#if doing?.form === "service"}
   <ServiceForm service={doing.service} onclose={done} saved={savedService} />
@@ -152,15 +157,25 @@
     gap: 10px 16px;
   }
   .list {
-    min-width: 0;
-    padding: 4px;
-    background: var(--panel);
-    border-radius: var(--r-big);
-    box-shadow: var(--low);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
-  .list > :global(* + *) {
-    border-top: 1px solid var(--line);
-    border-image: var(--rule) 1;
+  .list > :global(*) {
+    min-width: 0;
+    padding: 6px;
+    border-radius: var(--r-big);
+    background: var(--panel);
+  }
+  /* The long list of jobs beside both others. */
+  @media (min-width: 1060px) {
+    .cols {
+      grid-template-rows: auto 1fr;
+    }
+    .jobs {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+    }
   }
   .quiet {
     color: var(--mut);

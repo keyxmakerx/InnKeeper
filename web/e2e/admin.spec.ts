@@ -1123,7 +1123,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         expect(wide).toBeLessThanOrEqual(viewport.width);
         const folder = process.env.ADMIN_PICTURES;
         if (folder) {
+          // The page scrolls inside its frame, so the window grows to show all of it.
+          const high = await page.evaluate(() => document.querySelector("main")!.scrollHeight);
+          await page.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, high + 70) });
           await page.screenshot({ path: `${folder}/${picture}-${name}-${colorScheme}.png`, fullPage: true });
+          await page.setViewportSize(viewport);
         }
       };
       await page.goto(setupLink());

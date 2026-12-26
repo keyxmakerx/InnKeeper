@@ -11,11 +11,12 @@
   import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
   import Select from "../../ui/Select.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
@@ -192,7 +193,7 @@
 
 {#if reading && subject}
   <div class="top">
-    <Button icon="back" onclick={leave}>All reports</Button>
+    <WayBack label="All reports" onclick={leave} />
     <h1 bind:this={title} tabindex="-1">{seen(reading.title)}</h1>
     {#if item}
       <p>
@@ -247,9 +248,9 @@
     <p><Button icon="retry" onclick={load}>Try again</Button></p>
   {/if}
   {#if library}
-    <Panel title="Private shares" icon="share">
+    <Part title="Private shares">
       {#if shares.length}
-        <Rows label="Reported shares" items={senders}>
+        <Rows label="Reported shares" icon="share" items={senders}>
           {#snippet row({ all })}
             {@render sender(all)}
           {/snippet}
@@ -260,11 +261,11 @@
           it reports it.
         </p>
       {/if}
-    </Panel>
+    </Part>
 
-    <Panel title="Stories played together" icon="people">
+    <Part title="Stories played together">
       {#if together.length}
-        <Rows label="Reported messages" items={together.map((one) => ({ id: one.report, one }))}>
+        <Rows label="Reported messages" icon="people" items={together.map((one) => ({ id: one.report, one }))}>
           {#snippet row({ one })}
             <span>{one.messages.length === 1 ? "One message" : `${one.messages.length} messages`}</span>
             <span class="when">{day(one.day)}</span>
@@ -281,12 +282,13 @@
           reports a message. Then you see that message and nothing else.
         </p>
       {/if}
-    </Panel>
+    </Part>
 
-    <Panel title="In the library" icon="library">
+    <Part title="In the library">
       {#if library.reported.length}
         <Rows
           label="Reported items"
+          icon="library"
           items={library.reported.map((one) => ({ id: one.entry.id, one }))}
         >
           {#snippet row({ one })}
@@ -302,10 +304,10 @@
       {:else}
         <p class="quiet">Nothing reported.</p>
       {/if}
-    </Panel>
+    </Part>
 
     {#if library.withdrawn.length}
-      <Panel title="Taken back by their creators" icon="undo">
+      <Part title="Taken back by their creators">
         <p class="quiet">
           These had a report, or a level that you changed. The text is gone. This line stays for 90
           days, in case the same thing comes back.
@@ -322,16 +324,16 @@
             <span class="when">{day(one.day)}</span>
           {/snippet}
         </Rows>
-      </Panel>
+      </Part>
     {/if}
 
-    <Panel title="What the library accepts" icon="eye">
+    <Part title="What the library accepts">
       <p class="quiet">
         This counts for new and changed items. What is already there stays. Stories that nobody
         publishes are not affected.
       </p>
       <OptionCards label="Highest level" options={levels} bind:value={level} onchange={setLevel} />
-    </Panel>
+    </Part>
   {:else if !loading.problem}
     <p>Opening…</p>
   {/if}
@@ -454,5 +456,6 @@
   }
   small {
     font-size: 0.875rem;
+    font-weight: 400;
   }
 </style>

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { button, heading, join, leave, password, PASSWORD } from "./account/people";
+import { button, heading, join, leave, password, PASSWORD, settings } from "./account/people";
 
 // The page for own AI services in the real app. What the page itself does is in
 // ai.spec.ts. The moving pictures behind the sign-in page cost a computer
@@ -7,7 +7,7 @@ import { button, heading, join, leave, password, PASSWORD } from "./account/peop
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 async function open(page: Page) {
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await settings(page).click();
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
 }
 

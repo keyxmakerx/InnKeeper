@@ -70,7 +70,7 @@
       <span class="pic"><Icon name="hide" size={22} />{@render tick()}</span><span class="name">Nobody else</span>
     </label>
   </fieldset>
-  <p id="{id}-says" role="status">{says}</p>
+  <p id="{id}-says" role="status">{says} <span>This goes for the whole talk, the AI’s answers too.</span></p>
   <div class="lasts"><Switch label="Keep to this from now on" bind:checked={lasts} /></div>
 </section>
 

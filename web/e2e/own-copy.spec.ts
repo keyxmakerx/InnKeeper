@@ -10,6 +10,7 @@ import {
   pretendDevice,
   press,
   signIn,
+  settings,
 } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -19,8 +20,7 @@ test.use({ actionTimeout: 10_000, contextOptions: { reducedMotion: "reduce" } })
 const ROW = "Save everything to a file";
 
 async function openServices(page: Page) {
-  const main = page.getByRole("navigation", { name: "Main" });
-  await main.getByRole("link", { name: "Settings", exact: true }).click();
+  await settings(page).click();
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
 }
 
