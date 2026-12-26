@@ -179,9 +179,10 @@ const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last 
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 /// Who comes and goes, read by [`crate::ReplyReader`]. A small model that was asked to
 /// say when somebody comes or goes never did. Asked who is here now, it was right.
-const HERE_CUE: &str = "[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:
+/// Asked for "everybody in the scene", GLM kept those who had stayed behind.
+const HERE_CUE: &str = "[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as {{user}} then:
 [Here: {{names}}]
-Add whoever has come in, and take out whoever has left.]";
+Take out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]";
 /// Only who was named in these last messages or in the reply itself can have come.
 pub(crate) const JUST_NAMED: usize = 2;
 const LISTENING: &str = "[{{user}} is only listening for now and wants the others to talk. Speak to them, not to {{user}}.]";
@@ -1531,7 +1532,9 @@ impl Build<'_> {
         let names =
             std::iter::once(self.scene.persona.name.as_str()).chain(stage.map(Member::name));
         let names: Vec<String> = names.map(plain_name).collect();
-        HERE_CUE.replace("{{names}}", &names.join(", "))
+        HERE_CUE
+            .replace("{{names}}", &names.join(", "))
+            .replace("{{user}}", &plain_name(&self.scene.persona.name))
     }
 
     /// Whether the speaker is there to see where the story is.
@@ -3095,7 +3098,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, with everybody who is in the scene then:\n[Here: Sam, Ilse, Teodor]\nAdd whoever has come in, and take out whoever has left.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3150,7 +3153,7 @@ mod tests {
         assert!(all(&prompt).contains("- Osric: BRIEF-Osric wears a grey coat."));
         assert!(!system.contains("SECRET-Osric"));
         assert_eq!(prompt.messages[2].role, ChatRole::Assistant);
-        assert!(text(&prompt, 3).ends_with("take out whoever has left.]"));
+        assert!(text(&prompt, 3).ends_with("Add whoever has come in.]"));
     }
 
     #[test]
@@ -4114,7 +4117,9 @@ mod tests {
             }
             // Last of all, but for the lines about who is here and who is next.
             let at = |text| sent.rfind(text).unwrap();
-            let here = HERE_CUE.replace("{{names}}", "Sam, Character 1, Character 2");
+            let here = HERE_CUE
+                .replace("{{names}}", "Sam, Character 1, Character 2")
+                .replace("{{user}}", "Sam");
             assert!(at("CLOSING") < at(expected[0]));
             assert!(
                 sent.ends_with(&format!("{OTHER_LENGTH}]\n\n{here}")),

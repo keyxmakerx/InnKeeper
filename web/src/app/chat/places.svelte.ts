@@ -1,9 +1,9 @@
 import { joinGroups, splitGroup, unheard } from "../../engine";
 import { isSamePlace, storyMap } from "../../engine/map";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
+import type { ReplyEnd } from "../../engine/types/ReplyEnd";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MessageStamp } from "../../protocol/MessageStamp";
-import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
@@ -11,7 +11,7 @@ import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
-import { backWhere, goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withIn } from "./groups";
+import { backWhere, goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withArrival, without, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -30,7 +30,8 @@ export type Passing =
   /** The story is somewhere else since this message. */
   | { what: "moved"; message: string; place: string; before: Stamp }
   /** Somebody set out. Without `to` nobody here knows where. */
-  | { what: "left"; who: string; to?: string }
+  /** `behind` is the message with which the story moved on without them. */
+  | { what: "left"; who: string; to?: string; behind?: string }
   /** Another person's persona went off, or somebody with them. */
   | { what: "went"; who: string }
   /** Another person's persona did not come along. */
@@ -98,6 +99,17 @@ export function withWay(place: string, draft: string): { words: string; text: st
   return { words, text: draft.trim() ? `${draft.trimEnd()}\n\n${words}` : words };
 }
 
+/** Whom a reply moves here, and who waits for the host to let them in. */
+export interface Coming extends Moves {
+  waits: string | null;
+  /** Those of `leaves` without whom the story has moved on. They did not hear it. */
+  behind: readonly string[];
+  missing: readonly string[] | null;
+}
+
+/** What a reply says about who comes and goes. */
+export type SaidMoves = Pick<ReplyEnd, "enters" | "leaves" | "behind" | "missing">;
+
 /** The message box without it. What was written beside it stays. */
 export const withoutWay = (draft: string, words: string): string =>
   draft.endsWith(words) ? draft.slice(0, -words.length).trimEnd() : draft;
@@ -126,6 +138,8 @@ export class StoryPlaces {
   private readonly metOnTheWay = new Map<string, { group: string | null; came: SavedRoleplay["cast"] }>();
   /** Whom the user has just kept out. They don't come straight back. */
   private readonly keptOut = new Set<string>();
+  /** Who was not in the last list of those who are here, and which reply it was. */
+  private readonly missing = new Map<string | null, { message: string; who: readonly string[] }>();
   private hasSplit = false;
   /** The newest one, for the next message. A long story takes a while to go through. */
   private known: { message: string | undefined; persona: string; scene: Scene } | undefined;
@@ -149,6 +163,7 @@ export class StoryPlaces {
     this.news = [];
     this.known = undefined;
     this.moves.clear();
+    this.missing.clear();
     this.metOnTheWay.clear();
     this.keptOut.clear();
   }
@@ -262,7 +277,12 @@ export class StoryPlaces {
 
   /** Who comes and goes with a reply, before it is saved. In a story with others the
    * host lets people in, because that cannot be taken back there. */
-  movesOf({ enters, leaves }: Moves, group: string | null): Moves & { waits: string | null } {
+  movesOf(
+    { enters, leaves, behind, missing }: SaidMoves,
+    group: string | null,
+    /** The reply that this one takes the place of. */
+    instead?: string,
+  ): Coming {
     const { saved } = this.story;
     const isThere = (who: string | null): who is string =>
       !!saved && who !== null && !isPersona(saved, who) && saved.cast.some(({ piece }) => piece === who);
@@ -271,22 +291,28 @@ export class StoryPlaces {
     // Whoever is with another group is there.
     const free = comes && groupOf(saved!, comes) === null ? comes : null;
     const waits = this.options.isShared() ? free : null;
+    // Forgotten once is a slip. Whoever is missing twice has left, also without a word.
+    const before = this.missing.get(group);
+    const again = before && before.message !== instead ? before.who.filter((who) => missing?.includes(who)) : [];
     return {
       enters: waits ? null : free,
       waits,
-      leaves: isThere(leaves) && here.includes(leaves) ? leaves : null,
+      leaves: [leaves, ...behind, ...again].filter((who) => isThere(who)).filter((who) => here.includes(who)),
+      behind,
+      missing,
     };
   }
 
   /** Tells of it once the reply is saved. */
-  tell(message: string, group: string | null, { enters, waits, leaves }: ReturnType<StoryPlaces["movesOf"]>): void {
-    if (enters || leaves) this.moves.set(message, { group, moves: { enters, leaves } });
+  tell(message: string, group: string | null, { enters, waits, leaves, behind, missing }: Coming): void {
+    if (missing) this.missing.set(group, { message, who: missing });
+    if (enters || leaves.length) this.moves.set(message, { group, moves: { enters, leaves } });
     const isHere = group === null;
-    const about = [waits, ...(isHere ? [enters, leaves] : [])];
+    const about = [waits, ...(isHere ? [enters, ...leaves] : [])];
     const others = this.news.filter((one) => !("who" in one) || !about.includes(one.who));
     this.news = [
       ...others,
-      ...(isHere && leaves ? [{ what: "left" as const, who: leaves }] : []),
+      ...(isHere ? leaves.map((who) => ({ what: "left" as const, who, ...(behind.includes(who) ? { behind: message } : {}) })) : []),
       ...(isHere && enters ? [{ what: "came" as const, who: enters, message }] : []),
       ...(waits ? [{ what: "waits" as const, who: waits, message }] : []),
     ];
@@ -378,8 +404,14 @@ export class StoryPlaces {
     const place = message.stamp?.stamp.place;
     const isElsewhere = !!place && !isSameName(place, before?.place ?? "");
     const others = new Set(saved.elsewhere.flatMap(({ people }) => people));
+    // Whoever has just left with this message does not come straight back.
+    const left = this.moves.get(message.id)?.moves.leaves ?? [];
     const absent = saved.cast.filter(
-      (one) => one.place !== "stage" && !others.has(one.piece) && !isPersona(saved, one.piece),
+      (one) =>
+        one.place !== "stage" &&
+        !others.has(one.piece) &&
+        !left.includes(one.piece) &&
+        !isPersona(saved, one.piece),
     );
     if (!isElsewhere && absent.length === 0 && others.size === 0) return;
     const who = isHere ? saved.playing : peopleIn(saved, group).find((one) => isPersona(saved, one))!;
@@ -498,21 +530,28 @@ export class StoryPlaces {
       return;
     }
     const id = crypto.randomUUID();
+    // They came along after all, and have heard what was said there.
+    const heard = () => {
+      if (one.what !== "left" || !one.behind) return [];
+      const since = this.since(one.behind).flatMap(({ id }) => this.story.find(id) ?? []);
+      return since.map((now) => ({ ...now, present: withArrival(now.present, one.who) }));
+    };
     const change = (now: SavedRoleplay) => {
       if (one.what === "met") return splitGroup(now, one.people, id);
       return one.what === "left" ? withIn(now, null, [one.who]) : goneFrom(now, [one.who]);
     };
-    if (await this.story.trySave([], change)) this.drop(one);
+    if (await this.story.trySave(heard, change)) this.drop(one);
   }
 
   /** What the user has put right is no more taken back with a reply. */
   private forgetMoves(who: readonly string[]): void {
+    this.missing.clear();
     for (const [message, { group, came }] of this.metOnTheWay) {
       this.metOnTheWay.set(message, { group, came: came.filter(({ piece }) => !who.includes(piece)) });
     }
     for (const [message, { group, moves }] of this.moves) {
       const keep = (one: string | null) => (one && who.includes(one) ? null : one);
-      this.moves.set(message, { group, moves: { enters: keep(moves.enters), leaves: keep(moves.leaves) } });
+      this.moves.set(message, { group, moves: { enters: keep(moves.enters), leaves: moves.leaves.filter((one) => !who.includes(one)) } });
     }
   }
 
@@ -646,9 +685,6 @@ export class StoryPlaces {
     return at < 0 ? [] : this.story.branch.slice(at);
   }
 }
-
-const without = (present: Present, who: readonly string[]): Present =>
-  present === "unknown" ? present : { known: present.known.filter((one) => !who.includes(one)) };
 
 /** The roleplay with a group in two places. Characters who are left with nobody
  * whom a person plays are away. `id` is for a new group. */
