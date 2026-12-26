@@ -50,7 +50,7 @@
       (models.default ? models.find(models.default) : undefined) ??
       models.choices[0],
   );
-  const canWrite = $derived(writer !== undefined && choice !== undefined);
+  const canWrite = $derived(choice !== undefined);
   let writing = $state.raw<AbortController>();
   let problem = $state("");
   let saving = $state(false);
@@ -94,7 +94,7 @@
     writing = stop;
     problem = "";
     try {
-      const written = await writer!(sentence.trim(), choice, stop.signal);
+      const written = await writer(sentence.trim(), choice, stop.signal);
       if (stop.signal.aborted) return;
       draft = filledUp(written);
       await go(2);

@@ -354,6 +354,63 @@ for (const [name, size] of Object.entries(sizes)) {
   }
 }
 
+test("somebody new is written from one sentence, and only that sentence is sent", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/collection/new");
+  const sentence = "A ferrywoman who rowed the thief across.";
+  await page.getByLabel("Who is it?").fill(sentence);
+  await expect(page.getByText("The Attic gets this sentence, and nothing else of yours.")).toBeVisible();
+  const before = ai.asked.length;
+  let answer = () => {};
+  ai.meanwhile = () => new Promise((resolve) => (answer = resolve));
+  await button(page, "Go on").click();
+  await expect(button(page, "Keeper is writing")).toBeVisible();
+  await expect.poll(() => ai.asked.length).toBe(before + 1);
+  await button(page, "Stop").click();
+  answer();
+  ai.meanwhile = async () => {};
+  await expect(button(page, "Go on")).toBeVisible();
+  await expect(page.getByLabel("Who is it?")).toHaveValue(sentence);
+
+  ai.moves = [
+    `DRAFT character
+Name: Marta Quill
+Age: 52
+Line: She runs the ferry at Low Harbour.
+Traits: Blunt
+## Appearance
+Broad hands, a grey braid.
+## Secrets
+She rowed the thief across.
+## Example lines
+Sam: "Did you sleep?"
+Marta: "Not much. The wind kept me up."
+## Opening
+Marta holds out a hand for the fare.
+END`,
+  ];
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Marta Quill");
+  await expect(page.getByLabel("Age")).toHaveValue("52");
+  await expect(page.getByLabel("Appearance")).toHaveValue("Broad hands, a grey braid.");
+  await expect(page.getByLabel("Secrets")).toHaveValue("She rowed the thief across.");
+  await expectAccessible(page);
+  const { messages, tools } = ai.asked.at(-1)!;
+  expect(messages.map(({ role }) => role)).toEqual(["system", "user"]);
+  expect(messages[1]!.content).toBe(sentence);
+  expect(tools).toBeUndefined();
+  // The person has a story, and nothing of it goes along.
+  expect(JSON.stringify(messages)).not.toMatch(/Lantern|Greywether/);
+
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("How they talk")).toHaveValue(/The wind kept me up/);
+  await expect(page.getByLabel("What they say first")).toHaveValue("Marta holds out a hand for the fare.");
+  await button(page, "Save").click();
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByRole("textbox", { name: "Secrets, text" })).toHaveValue("She rowed the thief across.");
+  await expect(page.getByText("Blunt", { exact: true }).first()).toBeVisible();
+});
+
 test("it finds what others published, and our server learns nothing of the search", async ({ page }) => {
   const id = "7c1f0a52-3b7e-4f0d-9a34-2f6f7f1f0c11";
   const wren = {
