@@ -433,13 +433,13 @@
   }
   header {
     position: relative;
-    margin: -26px -30px 0;
-    padding: 0 30px;
+    margin: -24px -28px 0;
+    padding: 0 28px;
   }
   .view {
     --melt: 120px;
     height: 330px;
-    margin: 0 -30px;
+    margin: 0 -28px;
     overflow: hidden;
   }
   img {
@@ -513,8 +513,8 @@
   .cast {
     display: flex;
     gap: 12px;
-    margin: 0 -30px;
-    padding: 2px 30px 10px;
+    margin: 0 -28px;
+    padding: 2px 28px 10px;
     overflow-x: auto;
     list-style: none;
     scrollbar-width: thin;
@@ -640,7 +640,7 @@
   }
   @media (max-width: 640px) {
     header {
-      margin: -18px -16px 0;
+      margin: -16px -16px 0;
       padding: 0 16px;
     }
     .view {

@@ -107,6 +107,8 @@ test("finding, reading and publishing stand the same in every look", async ({ br
           const where = `${name}, ${look}, ${size}, ${colorScheme}`;
           expect(await cutOff(page), where).toEqual([]);
           expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), where).toBeLessThanOrEqual(0);
+          const beside = await page.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth);
+          expect(beside, where).toBeLessThanOrEqual(0);
           await expectAccessible(page);
           if (pictures) await page.screenshot({ path: `${pictures}/${name}-${look}-${size}-${colorScheme}.png` });
         }
