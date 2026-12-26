@@ -1,44 +1,55 @@
 # Shared parts
 
-The Hearthlight look, for the app and for /admin. `npm run gallery` shows every
-part on one page at http://localhost:5176.
+For the app and for /admin. `npm run gallery` shows every part on one page at
+http://localhost:5176.
 
+- There are three looks, Velvet, Block and Ink, and people choose one in Settings.
+  Each is one file in `looks/` with values for the names below. A look may change
+  colours, letters, corners, edges, movement and how a line is set. It never
+  changes where something stands, what it is called or whether it is there, and no
+  part or screen asks which look is on. What values cannot say is a rule at the
+  end of the look's own file.
 - Parts take plain values and report changes. Nothing here imports from
   `src/app`, `src/admin` or `src/protocol`.
-- Colours come from the variables in `theme.css`, never written into a screen.
-  `--line` only divides. `--edge` outlines something you can use.
-- Give the part of a page that belongs to a scene a tint class (`tintClass`), and
-  anything about one character a voice class (`voiceClass`). Then use `--acc` and
-  `--voice`.
+- Colours come from variables, never written into a screen. `--line` only
+  divides. `--edge` outlines something you can use. `--fill` with `--onfill` is
+  the main button, `--knob` with `--onknob` any other: always give both, since a
+  button can be dark on a light page.
+- The page follows the picture of the story that is open. `picture.ts` takes two
+  hues and a strength from it, and the look decides how light each colour is, so
+  that `theme.test.ts` can check every pair of colours on every picture. Those
+  colours say something about a private picture: they stay on the page and are
+  never stored. Without a picture, or in a browser that does not let a page read
+  one, it has the colours of the inn.
+- Give anything about one character a voice class (`voiceClass`), and use `--voice`.
 - What stands on a picture stays dark in the light theme: give it the class
   `darkroom`, not only `color-scheme`.
 - Where a picture will be and there is none, the class `unlit` draws a dark room
-  with one lamp lit. A flat block of wine reads as something that failed to load.
-- Edges are soft. Corners take `--r` (`--r-tag` for a word on a colour, `--r-big`
-  for a panel), a surface rests on `--low` or `--high` instead of in a frame, and
-  a dividing line fades at its ends: `border-image: var(--rule) 1`, or
-  `--rule-down` for an upright one. A button that is not the main one is filled
-  with `--knob`. Only what is typed or ticked in keeps an `--edge`.
-- A picture never ends in a cut: `melts` on the box around it fades its bottom
-  into the page, over `--melt`. Text stands on a solid colour or on the picture's
-  own shade, never on the part that fades.
-- A portrait wears `framed`: a thin, half see-through line in that character's
-  colour, all the way around. `--rim-of` and `--rim-wide` make it stronger, for
-  whoever speaks. No glow around it beyond the faint one behind the speaker.
+  with one lamp lit. A flat block of colour reads as something that failed to load.
+- Corners take `--r` (`--r-tag` for a word on a colour, `--r-big` for a panel,
+  `--r-pill`, `--r-face`, `--r-pic`, and `--r-round` for what is round where a look
+  has round things). A dividing line is `border-image: var(--rule) 1`, or
+  `--rule-down` for an upright one. A box to type in has `--box` around it and
+  `--box-foot` under it.
+- `melts` on the box around a picture ends it the way of the look: it fades, is
+  torn, or stops at an edge. Text stands on a solid colour or on the picture's own
+  shade, never on the part that ends.
+- Torn paper and brush strokes are drawings used as masks (`looks/ink`), and no
+  filter lies on anything that scrolls: that is slow on a phone.
 - What appears on a page wears `comes`, and a list of cards `comes-each`, so that
   they settle one after another. `--quick` is for what is under a finger and
   `--calm` for what comes and goes, both with `--ease`. What has to fade or fold
   before it leaves uses `unfold` or `dissolve` from `motion.ts`.
 - Nothing lifts under the pointer, nothing moves for ever beside text that is
   read, and nobody waits for a movement before they can type or tap. All of it
-  stands still for people whose device asks for less motion.
+  stands still for people whose device asks for less motion, or who switched it off.
 - Below 640px wide is a phone.
-- Characters are shown in arches and scenes in rectangles. A character's model is
-  always visible beside its name.
+- A character's model is always visible beside its name.
 
 | Part | For |
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
+| `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
@@ -165,10 +176,12 @@ gallery, or `/?screens#memory` for one of them.
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and
-a phone.
+a phone. `e2e/looks.spec.ts` goes over the main screens in each look, also for
+words that are cut off.
 
-Fonts: Grenze and Hanken Grotesk, both under the SIL Open Font License, kept
-beside them in `fonts/`.
+Fonts, all under the SIL Open Font License, which is kept beside them in `fonts/`:
+Alegreya Sans and Figtree for Velvet, Archivo for Block, Londrina Solid and Bitter
+for Ink. A browser loads only those of the look it shows.
 
 The lantern in `mark/` is the icon of the app and of `/admin`: `tab.svg` in a
 browser tab, `home.png` on a phone's home screen. The second is the first at 180

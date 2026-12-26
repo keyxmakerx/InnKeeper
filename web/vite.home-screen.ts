@@ -38,9 +38,9 @@ export function homeScreen(): Plugin {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    // `--wine` in light, and `--bg` in dark while it opens.
-    theme_color: "#4b1526",
-    background_color: "#1a1115",
+    // `--bg` of Velvet in the dark, while it opens. Which look somebody chose is not known yet.
+    theme_color: "#281119",
+    background_color: "#281119",
     icons,
   };
   const href = add("app", ".webmanifest", Buffer.from(JSON.stringify(manifest)));
