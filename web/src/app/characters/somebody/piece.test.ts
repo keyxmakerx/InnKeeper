@@ -17,6 +17,7 @@ test("a draft becomes a character that opens, and what is empty stays out", () =
     ...emptyDraft(),
     name: " Bram Oakes ",
     line: "Walks the wall.",
+    age: 41,
     sections: [seen!, { ...secret!, text: "Sings at night." }],
     traits: [blunt],
     opening: "“Who’s there?”",
@@ -24,6 +25,7 @@ test("a draft becomes a character that opens, and what is empty stays out", () =
   expect(openPiece(made)).toMatchObject({
     name: "Bram Oakes",
     summary: "Walks the wall.",
+    age: 41,
     drafted_from_private: false,
     sections: [
       { title: "Secrets", text: "Sings at night.", reader: "character" },

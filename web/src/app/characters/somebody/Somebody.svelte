@@ -211,6 +211,22 @@
       maxlength={300}
       bind:value={draft.line}
     />
+    <div class="age">
+      <TextField
+        label="Age"
+        hint="In years. Sharing or publishing something sexual needs it."
+        inputmode="numeric"
+        autocomplete="off"
+        maxlength={6}
+        bind:value={
+          () => String(draft.age ?? ""),
+          (typed) => {
+            const digits = typed.replace(/\D/g, "");
+            draft.age = digits ? Number(digits) : null;
+          }
+        }
+      />
+    </div>
     {#each draft.sections as section, at (at)}
       <TextArea label={section.title || "Untitled"} hint={readsIt[section.reader]} rows={4} bind:value={section.text} />
     {/each}
@@ -220,7 +236,7 @@
       <TraitPicker
         of="Personality"
         traits={draft.traits}
-        age={null}
+        age={draft.age}
         others={othersTraits}
         onchange={(traits) => (draft.traits = traits)}
       />
@@ -300,6 +316,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+  .age {
+    max-width: 300px;
   }
   section > :global(.traits) {
     padding-left: 0;

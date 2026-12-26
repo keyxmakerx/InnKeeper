@@ -46,6 +46,8 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await button(page, "Go on").click();
   await page.getByLabel("Name", { exact: true }).fill("Bram Oakes");
   await page.getByLabel("In one line").fill("Walks the wall at night.");
+  await page.getByLabel("Age").fill("4o1");
+  await expect(page.getByLabel("Age")).toHaveValue("41");
   await page.getByLabel("Appearance").fill("Grey coat, two lanterns.");
   await page.getByLabel("Secrets").fill("Sings so that nobody hears him breathe.");
   await looksRight(page, "somebody-2");
@@ -58,6 +60,7 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await expect(page).toHaveURL(/\/change$/);
   await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Appearance, text" })).toHaveValue("Grey coat, two lanterns.");
+  await expect(page.getByLabel("Age", { exact: true })).toHaveValue("41");
   await expect(page.locator(".front img")).toBeVisible();
 
   await button(page, "Begin a story").click();
