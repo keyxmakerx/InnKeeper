@@ -11,7 +11,7 @@ import type { Data } from "../data";
 import { type MapOthers, MapPage } from "../map/page.svelte";
 import { isOn } from "../map/people";
 import type { StoryMemory } from "../memory/memory.svelte";
-import { backWhere, goneFrom, groupOf, groupThatHeard, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withArrival, without, withIn } from "./groups";
+import { backWhere, goneFrom, groupOf, groupThatHeard, isHeardIn, isPersona, isPlayers, moved, type Moves, peopleIn, unmoved, withArrival, without, withIn } from "./groups";
 import type { StoryLedger } from "./ledger.svelte";
 import { stampFor } from "./stamps";
 import { speakerId, type Story } from "./story.svelte";
@@ -530,11 +530,12 @@ export class StoryPlaces {
       return;
     }
     const id = crypto.randomUUID();
-    // They came along after all, and have heard what was said there.
+    // They came along after all, and have heard what was said there, and not in another place.
     const heard = () => {
-      if (one.what !== "left" || !one.behind) return [];
+      const { saved } = this.story;
+      if (one.what !== "left" || !one.behind || !saved) return [];
       const since = this.since(one.behind).flatMap(({ id }) => this.story.find(id) ?? []);
-      return since.map((now) => ({ ...now, present: withArrival(now.present, one.who) }));
+      return since.filter(isHeardIn(saved, null)).map((now) => ({ ...now, present: withArrival(now.present, one.who) }));
     };
     const change = (now: SavedRoleplay) => {
       if (one.what === "met") return splitGroup(now, one.people, id);

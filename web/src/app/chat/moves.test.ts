@@ -107,6 +107,25 @@ test("those who stay behind are out of the scene once the story moves on without
   expect([marta, who.Pim.character].filter((one) => story.stage.includes(one))).toEqual([left.who]);
 });
 
+test("whoever came along after all has heard nothing of what was said in another place", async () => {
+  const { say, places, story, known, marta, osric, who } = await inn([
+    `[Now: Evening | The common room]\nThe fire cracks.${YOURS}`,
+    `[Now: Later | The bedroom]\nThe door closes.\n[Here: Sam, Osric]${YOURS}`,
+  ]);
+  await story.bring(osric);
+  await say("Hm.");
+  await say("Osric and I go up to my room.");
+  // Those in another place go on meanwhile.
+  const pim = who.Pim.character;
+  const elsewhere = story.message({ from: { character: pim }, name: "", text: "He is not to know.", present: { known: [pim] } });
+  await story.save([elsewhere], (now) => ({ ...now, newest: elsewhere.id }));
+  const left = places.news.find((one) => one.what === "left" && one.who === marta);
+  if (left?.what !== "left") throw new Error("Marta did not leave");
+  await places.notYet(left);
+  expect(known(-2)).toContain(marta);
+  expect(known()).toEqual([pim]);
+});
+
 test("whoever is missing in two replies in a row has left, a reply written again aside", async () => {
   const alone = `The fire cracks.\n[Here: Sam, Pim]${YOURS}`;
   const { say, playing, until, story, marta } = await inn([alone, alone, alone]);
