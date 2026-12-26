@@ -35,7 +35,7 @@
 
   // The page belongs to the story, so it keeps the colours of its picture.
   $effect(() => pictures.want([page.story?.picture]));
-  $effect(() => void showPicture(pictures.src(page.story?.picture)));
+  $effect(() => void showPicture(pictures.src(page.story?.picture), page.story?.colours));
 
   const asked = $derived(
     page.story?.elsewhere.length === 0

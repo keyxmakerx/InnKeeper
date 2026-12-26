@@ -90,7 +90,9 @@ test("a story is searched, and a hit leads to its message", async ({ page }) => 
   await expect(page.getByText("Marta hums")).toBeVisible();
 
   const all = [...sent, ...said, await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))];
-  expect(all.join("\n")).not.toMatch(/violin|brass|drawer|quiet( |%20)hour/i);
+  // Not in what is encrypted, where chance can spell a short word.
+  const readable = all.join("\n").replace(/[\w+/-]{100,}/g, "");
+  expect(readable).not.toMatch(/violin|brass|drawer|quiet( |%20)hour/i);
 });
 
 test("all stories are searched from the start page", async ({ page }) => {

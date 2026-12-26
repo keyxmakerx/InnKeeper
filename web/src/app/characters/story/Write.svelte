@@ -99,7 +99,7 @@
   let unfolded = $state<Record<string, boolean>>({});
 
   $effect(() => pictures.want(story?.picture ?? null));
-  $effect(() => void showPicture(pictures.get(story?.picture ?? null)));
+  $effect(() => void showPicture(pictures.get(story?.picture ?? null), story?.colours));
 
   // Rows
 

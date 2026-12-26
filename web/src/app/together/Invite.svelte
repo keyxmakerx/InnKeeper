@@ -107,7 +107,7 @@
   const look = () => (book = room?.book.now);
 
   // The page belongs to the story, so it keeps the colours of its picture.
-  $effect(() => void showPicture(pictures.src(story?.picture)));
+  $effect(() => void showPicture(pictures.src(story?.picture), story?.colours));
   onDestroy(() => void showPicture(undefined));
 
   /** It is still shared, and could not be opened or closed. */
