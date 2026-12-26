@@ -115,7 +115,7 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Begin a story").click();
 
     // The page where it begins shows what Keeper wrote, and then its people answer.
-    await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Who is there" })).toBeVisible();
     for (const text of [saltGate.sections[0]!.text, saltGate.opening.text, barges.line, harbour.line]) {
       await expect(main).toContainText(text);
     }
@@ -162,7 +162,7 @@ test("a story with nobody in it says so, and Keeper makes its people", async ({ 
 
   // Beginning leads to a story in which she is.
   await scene.getByRole("link", { name: "Begin a story from it" }).click();
-  await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who is there" })).toBeVisible();
   await expect(page.locator("main")).toContainText("Owns six barges.");
 });
 

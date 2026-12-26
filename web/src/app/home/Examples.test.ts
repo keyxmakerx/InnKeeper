@@ -5,9 +5,9 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { examples } from "../characters/examples";
 import type { NewRecord } from "../characters/records";
-import { screenAt } from "./address";
+import { screenAt } from "../shell/address";
 import Examples from "./Examples.svelte";
-import type { Inside } from "./screens";
+import type { Inside } from "../shell/screens";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
@@ -144,7 +144,7 @@ test("what is for adults is shown to whoever turned it on, and has its badge", a
   const everybody = examples.filter(({ level }) => !level).map(({ name }) => name);
   show(async () => []);
   expect(shown()).toEqual(everybody);
-  expect(document.querySelectorAll("li .view > img")).toHaveLength(everybody.length);
+  expect(document.querySelectorAll("li .cover > img")).toHaveLength(everybody.length);
   stop();
 
   show(async () => [], chose(false));

@@ -5,6 +5,7 @@
   import type { Piece } from "../../../protocol/Piece";
   import Button from "../../../ui/Button.svelte";
   import Dialog from "../../../ui/Dialog.svelte";
+  import Front from "../../../ui/Front.svelte";
   import Icon from "../../../ui/Icon.svelte";
   import Notice from "../../../ui/Notice.svelte";
   import PieceList, { type PieceLine } from "../../../ui/PieceList.svelte";
@@ -17,9 +18,8 @@
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
-  import NewStory from "../../chat/NewStory.svelte";
   import { opener } from "../../assistant/opener.svelte";
-  import { type Inside, screens } from "../../shell/screens";
+  import { type Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -34,6 +34,7 @@
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
   import { whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
+  import Look from "./Look.svelte";
   import { Shelf } from "./shelf.svelte";
 
   let { data, thing: id }: Inside & { thing: string } = $props();
@@ -169,11 +170,12 @@
     if (person?.voice) page.editPiece(id, `${id}/books`, { voice: { ...person.voice, books } });
   }
 
-  let beginning = $state(false);
+  let looking = $state(false);
+
   /** What was just typed goes along too. */
   async function begin() {
     await page.flush();
-    beginning = true;
+    location.hash = address.newStory(id);
   }
 
   // Pictures
@@ -225,10 +227,7 @@
       {linkable}
       onpicture={(id) => (painting = id)}
       onvisit={visit}
-      onopen={(id) => {
-        if (person) location.hash = address.collection;
-        else open = id;
-      }}
+      onopen={person ? undefined : (id) => (open = id)}
     >
       {#snippet more()}
         {#if !person}
@@ -284,21 +283,35 @@
   <p class="unseen" role="status">Opening it…</p>
 {:else if page.state === "open" && (person || book)}
   <div class="page">
-    <a class="back" href={address.collection}><Icon name="back" size={16} />Your collection</a>
-    <div class="top">
-      <h1>{(person ?? book)?.name || "No name"}</h1>
-      {#if book}<SavedNote waiting={page.waiting()} />{/if}
-      {#if screens.write && person?.voice && !persona}
-        <Button icon="play" onclick={begin}>Begin a story</Button>
-      {/if}
-    </div>
-    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
-
     {#if person}
-      <h2 class="unseen">About them</h2>
       {const line = $derived(lineOf(person))}
-      <div class={["sheet", voiceClass(line.accent)]}>{@render unfold(line)}</div>
+      <div class="who">
+        <Front
+          title={person.name || "No name"}
+          line={persona ? "Whom you play" : person.summary}
+          src={line.src}
+          tall
+          back={{ label: "Yours", href: address.collection }}
+        >
+          {#if person.voice && !persona}
+            <Button look="main" icon="play" onclick={begin}>Begin a story</Button>
+          {/if}
+          <Button onclick={() => (opener.open = true)}>Ask Keeper</Button>
+          <Button onclick={() => (looking = true)}>{persona ? "Read or delete" : "Share, save or delete"}</Button>
+        </Front>
+        <div class="about">
+          <PageNotices {data} {page} {problem} {id} {what} />
+          <h2 class="unseen">About them</h2>
+          <div class={["sheet", voiceClass(line.accent)]}>{@render unfold(line)}</div>
+        </div>
+      </div>
     {:else if book}
+      <a class="back" href={address.collection}><Icon name="back" size={16} />Yours</a>
+      <div class="top">
+        <h1>{book.name || "No name"}</h1>
+        <SavedNote waiting={page.waiting()} />
+      </div>
+      <PageNotices {data} {page} {problem} id={book.id} {what} />
       {const stories = $derived(page.storiesWith(book.id))}
       {#if stories}
         <Notice>
@@ -358,8 +371,18 @@
     </Paint>
   {/if}
   <AskAi {assistant} {page} />
-  {#if beginning && person}
-    <NewStory {data} having={[person]} onclose={() => (beginning = false)} />
+  {#if looking && person}
+    {const theirs = $derived(books.flatMap((one) => shelf.whole(one) ?? []))}
+    <Look
+      {data}
+      piece={person}
+      book={theirs[0]}
+      moreBooks={theirs.length > 1}
+      {persona}
+      src={pictures.get(person.picture)}
+      uses={() => shelf.uses(id)}
+      onclose={() => (looking = false)}
+    />
   {/if}
   {#if bringing}
     <FromCollection
@@ -415,7 +438,7 @@
       {#if page.state === "newer"}
         <Button look="main" onclick={() => location.reload()}>Load again</Button>
       {/if}
-      <Button href={address.collection}>Your collection</Button>
+      <Button href={address.collection}>Yours</Button>
     </div>
   </div>
 {/if}
@@ -443,16 +466,35 @@
   h1 {
     overflow-wrap: anywhere;
   }
-  /* As one that is unfolded in a list. */
-  .sheet {
-    border-radius: var(--r-big);
-    background: linear-gradient(color-mix(in srgb, var(--voice) 17%, var(--panel)), var(--panel) 170px);
-    box-shadow: var(--low);
+  .who,
+  .about {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 16px;
   }
-  @media (max-width: 640px) {
-    .sheet {
-      margin-inline: -16px;
-      border-radius: 0;
+  /* On a computer the picture stands beside what is written. */
+  @media (min-width: 1000px) {
+    .who {
+      grid-template-columns: 280px minmax(0, 1fr);
+      align-items: start;
+      gap: 32px;
+    }
+    .who :global(.front.front) {
+      --side: 0px;
+      --above: 0px;
+      --into: 0px;
+      --veil: none;
+      position: sticky;
+      top: 0;
+      align-content: start;
+    }
+    .who :global(.front .art) {
+      height: min(420px, 50vh);
+      border-radius: var(--r-pic);
+    }
+    .who :global(.front .name) {
+      margin-top: 14px;
     }
   }
   .book {

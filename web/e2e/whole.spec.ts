@@ -216,12 +216,12 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("Ada writes a story of her own", async () => {
-    await button(ada, "Write a story of your own").click();
+    await ada.getByRole("link", { name: "Write my own" }).click();
     await ada.getByLabel("What it is called").fill("The Long Ferry");
     await button(ada, "Add a persona").click();
     await dialog(ada, "Add a persona").getByLabel("Name").fill("Quillon");
     await button(ada, "Add").click();
-    await button(ada, "Make the story").click();
+    await button(ada, "Set it up first").click();
     for (const [name, about] of [
       ["Mirelle Dask", "She never sleeps on water."],
       ["Tobias Fenn", "Wears patched sailcloth and says little."],
@@ -486,8 +486,8 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("Ada publishes a character, and Bo copies it", async () => {
-    await ada.goto("/#/collection");
-    await button(ada, "New character").click();
+    await ada.goto("/#/collection/new");
+    await button(ada, "Write it all myself").click();
     await nameField(ada).fill("Juniper Ashlock");
     await ada.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ }).first().fill("Sells maps of places that moved.");
     await saved(ada);

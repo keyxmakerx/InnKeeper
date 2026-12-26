@@ -81,6 +81,7 @@ export const isTopic = (value: unknown): value is Topic =>
 export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   start: "stories",
   begin: "begin",
+  new: "begin",
   bring: "bringing_in",
   play: "playing",
   write: "stories",
@@ -90,6 +91,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   seat: "together",
   changed: "two_devices",
   collection: "collection",
+  somebody: "characters",
   change: "characters",
   likes: "likes_and_limits",
   taste: "taste",

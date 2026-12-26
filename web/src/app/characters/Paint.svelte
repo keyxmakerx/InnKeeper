@@ -31,6 +31,7 @@
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Easel from "../../ui/Easel.svelte";
+  import Faces from "../../ui/Faces.svelte";
   import Icon from "../../ui/Icon.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { NotAdjusted } from "../../ui/readers";
@@ -43,6 +44,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import { ASKED } from "../together/words";
   import { address } from "../shell/address";
+  import { fetchFace, painted } from "./faces";
   import { NotAPicture, redraw } from "./pictures.svelte";
   import { namingOf } from "./story/values";
 
@@ -224,6 +226,18 @@
     }
   }
 
+  /** One of those that come with the app. */
+  let face = $state<string>();
+  async function take(src: string) {
+    problem = "";
+    try {
+      const bytes = await fetchFace(src);
+      if (!gone && face === src) add({ bytes, words: "", own: false });
+    } catch {
+      problem = "The picture could not be fetched. It needs a connection.";
+    }
+  }
+
   // Pressing beside the dialog must not throw away what was made.
   const precious = $derived(!!painting || made.length > 0);
 </script>
@@ -243,6 +257,9 @@
       onfile={bring}
     />
     <div class="words">
+      {#if subject.shape === "arch"}
+        <Faces label="Painted faces" items={painted} choosing bare bind:value={face} onchange={take} />
+      {/if}
       {#if isOwn}
         <TextField
           label="What it shows"

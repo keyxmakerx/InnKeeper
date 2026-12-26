@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import SceneCard from "../../ui/SceneCard.svelte";
+  import Tile from "../../ui/Tile.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { ApiError } from "../data";
   import { address } from "../shell/address";
@@ -53,31 +53,28 @@
 
 <!-- Stories of others that this person plays in. -->
 {#if rows.length}
-  <h2>With others</h2>
-  <ul>
-    {#each rows as row (row.book.id)}
-      {const { name, persona } = $derived(row.book.now)}
-      <li>
-        <SceneCard
-          title={name || "A story"}
-          line={lineOf(row)}
-          cast={[{ name: persona.name, src: pictures.src(persona.picture), accent: persona.accent ?? undefined }]}
-          whole={false}
-          href={hrefOf(row)}
-        />
-      </li>
-    {/each}
-  </ul>
+  <section aria-labelledby="joined">
+    <h2 id="joined">With others</h2>
+    <ul>
+      {#each rows as row (row.book.id)}
+        {const { name, persona } = $derived(row.book.now)}
+        <li>
+          <Tile title={name || "A story"} line={lineOf(row)} src={pictures.src(persona.picture)} href={hrefOf(row)} />
+        </li>
+      {/each}
+    </ul>
+  </section>
 {/if}
 
 <style>
-  h2 {
-    margin: 0;
+  section {
+    display: grid;
+    gap: 14px;
   }
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, 46%), 1fr));
+    gap: 10px;
     margin: 0;
     padding: 0;
     list-style: none;

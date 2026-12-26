@@ -922,12 +922,14 @@ test("the page takes the colours of the story's picture, and nothing of either i
   const taken = () => page.evaluate(() => document.documentElement.getAttribute("style") ?? "");
   await expect.poll(taken).toContain("--hue-room");
   await page.getByRole("link", { name: "Your stories" }).click();
-  await expect(heading(page, "Your stories")).toBeVisible();
-  expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
+  // Home begins with the story played last, so it takes them too.
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  await expect.poll(taken).toContain("--hue-room");
 
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
   const back = page.getByRole("banner").getByRole("link", { name: /Snowed In at the Lantern/ });
   await expect(back.locator("img")).toBeVisible();
+  expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
   await expectAccessible(page);
   const address = await back.locator("img").getAttribute("src");
   await back.click();

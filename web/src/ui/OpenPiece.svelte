@@ -15,7 +15,9 @@
     online: (line: string) => void;
     /** Who may be told that line. */
     linereaders?: string;
-    ondone: () => void;
+    /** Folds it away again. Without it, this stands on a page of its own, which shows
+        the picture and has a way back. */
+    ondone?: () => void;
     /** Beside the name, for an `UndoButton`. */
     undo?: Snippet;
     /** What it says: the sections. */
@@ -39,9 +41,10 @@
 </script>
 
 <!-- One thing, unfolded where it stands. It saves by itself. -->
-<div class="piece">
+<div class={["piece", { alone: !ondone }]}>
   <div class="top">
-    {#if item.person}
+    {#if !ondone}<!-- The page shows it. -->
+    {:else if item.person}
       <Portrait name={item.name} src={item.src} accent={item.accent} size="large" />
     {:else}
       <span class="picture">
@@ -50,6 +53,7 @@
       </span>
     {/if}
     <div class="names">
+      {#if !ondone}<span class="says" aria-hidden="true">Name</span>{/if}
       <input
         autocomplete="off"
         class="name"
@@ -57,6 +61,7 @@
         value={item.name}
         oninput={(event) => onname(event.currentTarget.value)}
       />
+      {#if !ondone}<span class="says" aria-hidden="true">In one line</span>{/if}
       <input
         autocomplete="off"
         class="line"
@@ -73,7 +78,7 @@
         {@render undo?.()}
       </div>
     </div>
-    <Button look="main" onclick={ondone}>Done</Button>
+    {#if ondone}<Button look="main" onclick={ondone}>Done</Button>{/if}
   </div>
   <div class="body">
     <div>{@render children()}</div>
@@ -135,6 +140,21 @@
     margin-top: 2px;
     color: var(--mut);
   }
+  /* On a page of its own the name stands large above already. */
+  .alone {
+    padding: 0;
+  }
+  .says {
+    display: block;
+    font: 600 var(--label-size) / 1.3 var(--ui);
+  }
+  .alone input {
+    min-height: 40px;
+    margin-bottom: 8px;
+    border-color: var(--edge);
+    color: var(--ink);
+    font: 400 16px/1.4 var(--ui);
+  }
   .readers {
     margin: 2px 0 0;
     color: var(--mut);
@@ -166,6 +186,9 @@
   @media (max-width: 640px) {
     .piece {
       padding: 14px 16px 22px;
+    }
+    .alone {
+      padding: 0;
     }
     .top {
       align-items: flex-start;

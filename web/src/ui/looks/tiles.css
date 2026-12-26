@@ -1,0 +1,120 @@
+/* How each look sets the large picture of a page (`Front`), a story among others
+   (`Tile`) and a row of people or places (`Faces`). Every part has the same things
+   in the same order in all three. */
+
+/* Velvet: the picture sinks into the page, and names lie on the page's own colour. */
+:root {
+  --veil: linear-gradient(
+    #0000 34%,
+    color-mix(in oklab, var(--bg) 78%, #0000) 72%,
+    var(--bg) 96%
+  );
+}
+
+/* Block: names stand on slabs, and a story is its cover. */
+:root[data-look="block"] {
+  --veil: none;
+}
+:root[data-look="block"] .front .name {
+  justify-self: start;
+  max-width: min(86%, 720px);
+  margin-left: calc(var(--side) * -1);
+  padding: 14px 22px 13px var(--side);
+  background: var(--panel);
+}
+:root[data-look="block"] .tile .open {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 0;
+}
+:root[data-look="block"] .tile :is(.cover, .words) {
+  grid-area: 1 / 1;
+}
+:root[data-look="block"] .tile .cover {
+  height: 100%;
+  min-height: 132px;
+}
+:root[data-look="block"] .tile .words {
+  z-index: 1;
+  place-self: end start;
+  max-width: 92%;
+  margin-top: 44px;
+  padding: 7px 10px 8px;
+  background: var(--panel);
+}
+:root[data-look="block"] .tile .title {
+  font-weight: 700;
+}
+:root[data-look="block"] .cornered {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-look="block"] .tile .corner {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  margin: 0;
+  background: var(--panel);
+}
+:root[data-look="block"] .faces {
+  --wide: 92px;
+  gap: 3px;
+}
+:root[data-look="block"] .faces.place {
+  --wide: 124px;
+}
+:root[data-look="block"] .faces .called:not(.unseen) {
+  margin: 0;
+  padding: 6px 8px 0;
+  /* Not padding, or a third line would show in it. */
+  border-bottom: 8px solid var(--slab, var(--voice-deep));
+  background: var(--slab, var(--voice-deep));
+  color: var(--onslab, #fff);
+  font-weight: 700;
+  text-align: left;
+}
+:root[data-look="block"] .faces.place {
+  --slab: var(--panel);
+  --onslab: var(--ink);
+}
+
+/* Ink: a torn edge, names on strips of paper, and photographs with a white border. */
+:root[data-look="ink"] {
+  --veil: none;
+}
+:root[data-look="ink"] .front {
+  --into: 26px;
+}
+:root[data-look="ink"] .front .art {
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 26px) no-repeat,
+    url(./ink/foot.svg) 0 100% / 100% 27px no-repeat;
+}
+:root[data-look="ink"] .front .title {
+  padding: 9px 22px 8px 22px;
+  translate: -14px;
+}
+:root[data-look="ink"] .tile {
+  padding-bottom: 5px;
+  border-bottom: 2px solid var(--edge);
+}
+:root[data-look="ink"] .tile .title {
+  font: 400 17.5px/1.08 var(--head);
+  letter-spacing: var(--tight);
+}
+:root[data-look="ink"] .faces.face .view {
+  padding: 3px;
+  background: light-dark(oklch(0.995 0.004 95), oklch(0.945 0.022 95));
+}
+:root[data-look="ink"] .faces.face .one:nth-child(odd) .view {
+  rotate: -2deg;
+}
+:root[data-look="ink"] .faces .called {
+  font: 400 17px/1.05 var(--head);
+  letter-spacing: var(--tight);
+}
+
+/* What is done, in the light, where the accent of these two is a dark brown. */
+:root:is([data-look="block"], [data-look="ink"]) .steps {
+  --done: light-dark(var(--ink), var(--acc));
+}

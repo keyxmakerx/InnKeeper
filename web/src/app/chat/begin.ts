@@ -177,6 +177,23 @@ export function beginOwn(
   return withStarts(directedBy(openRoleplay(JSON.stringify(own)), director), [persona, ...cast]);
 }
 
+/** The narrator has said this already when the story begins. It is a way to begin it
+ * again too. */
+export function withFirstLine(
+  roleplay: SavedRoleplay,
+  line: string,
+  persona: Piece,
+  cast: readonly Piece[],
+): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
+  const text = line.trim();
+  if (!text) return { roleplay, first: undefined };
+  const stage = cast.slice(0, USUAL_STAGE).map(({ id }) => id);
+  const opening = { id: crypto.randomUUID(), title: "", text, speaker: null, stage, stamp: null };
+  const first = openingMessage(roleplay, opening, persona, cast, { known: [persona.id, ...stage] });
+  const openings = [opening, ...roleplay.openings].slice(0, MOST_OPENINGS);
+  return { roleplay: { ...roleplay, openings, newest: first.id }, first };
+}
+
 /** What to save, in one go. */
 export function draftsOf({ roleplay, first }: ReturnType<typeof beginFrom>): Draft[] {
   const { id } = roleplay;
@@ -192,21 +209,20 @@ export function draftsOf({ roleplay, first }: ReturnType<typeof beginFrom>): Dra
 }
 
 /**
- * Gives a new story a copy of its scene's picture, because a picture belongs to
- * one record. Never fails: without a connection the story begins without one,
- * and a picture can be chosen on its page.
+ * Gives a new story a picture, which belongs to that one record. Never fails: without
+ * a connection the story begins without one, and it can be chosen on its page.
  *
  * `given` ends the wait. After it nothing is saved, because the story is then
  * being played, and its page saves it in an order of its own.
  */
-export async function copyPicture(
-  data: Pick<Data, "loadPicture" | "savePicture" | "get" | "save">,
-  from: string,
+export async function savePicture(
+  data: Pick<Data, "savePicture" | "get" | "save">,
+  from: Promise<Uint8Array<ArrayBuffer>>,
   roleplay: SavedRoleplay,
   given: AbortSignal,
 ): Promise<void> {
   try {
-    const bytes = await data.loadPicture(from);
+    const bytes = await from;
     if (given.aborted) return;
     const picture = await data.savePicture(roleplay.id, bytes);
     // As it is saved now, and not after the wait is over.
@@ -217,3 +233,11 @@ export async function copyPicture(
     // It can be chosen again.
   }
 }
+
+/** The same with a copy of its scene's picture. */
+export const copyPicture = (
+  data: Pick<Data, "loadPicture" | "savePicture" | "get" | "save">,
+  from: string,
+  roleplay: SavedRoleplay,
+  given: AbortSignal,
+): Promise<void> => savePicture(data, data.loadPicture(from), roleplay, given);

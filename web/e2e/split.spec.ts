@@ -278,7 +278,9 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
 
   // Both play, and neither counts as one of the cast.
   await page.goto("/#/");
-  await expect(page.getByRole("link", { name: /Snowed In.*cast of 3/ })).toBeVisible();
+  const faces = page.getByRole("list", { name: "Your people" });
+  await expect(faces).toContainText("Marta Quill");
+  await expect(faces).not.toContainText(/Sam|Lena/);
   await button(page, "Change Snowed In at the Lantern").click();
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/change-story.png` });
   await button(page, "Save as text").click();
