@@ -309,6 +309,11 @@ fn decide(
         match said_so {
             // Whoever is asked something answers, whatever the line says.
             _ if let Some(Asked::Member(speaker)) = asked => called = Some(speaker),
+            _ if asked.is_none()
+                && let Some(speaker) = choice.left_of_the_rest() =>
+            {
+                called = Some(speaker);
+            }
             Some(Said::Next(_)) | None if let Some(Asked::User(whom)) = asked => {
                 return NextTurn::Stop(whom);
             }
@@ -493,10 +498,47 @@ impl<'a> Choice<'a> {
         let (_, message) = story.nth(self.stretch.replies as usize)?;
         let mut heard = self.ready.clone();
         heard.retain(|member| message.from == Speaker::User && message.known_to(member.id));
-        let named = named_in(&message.text, &self.scene.cast).into_iter();
+        let named = self.named_by_the_user().into_iter();
         let mut named = named.filter_map(|id| heard.iter().find(|member| member.id == id));
         let asked = named.next().copied().or_else(|| self.meant(&heard));
         asked.map(from)
+    }
+
+    /// Whom the user's message names. With "the rest of you" that is everybody but those it
+    /// names and whoever has just talked with them.
+    fn named_by_the_user(&self) -> Vec<Uuid> {
+        let mut story = self.scene.story().rev().skip(self.stretch.replies as usize);
+        let message = story.next().map(|(_, line)| line);
+        let Some(message) = message.filter(|line| line.from == Speaker::User) else {
+            return Vec::new();
+        };
+        let named = named_in(&message.text, &self.scene.cast);
+        if !turns_to_the_rest(&message.text) {
+            return named;
+        }
+        let mut before = story.map(|(_, line)| line.from);
+        let talked = before.find(|from| matches!(from, Speaker::Character(_)));
+        let others = self.ready.iter().filter(|member| {
+            !named.contains(&member.id)
+                && Some(from(member)) != talked
+                && message.known_to(member.id)
+        });
+        let others: Vec<Uuid> = others.map(|member| member.id).collect();
+        if others.is_empty() { named } else { others }
+    }
+
+    /// Of those whom the user meant with "the rest of you", the next one who has not
+    /// answered. Then the word of a model that it is over comes too soon.
+    fn left_of_the_rest(&self) -> Option<Speaker> {
+        let mut story = self.scene.story().rev();
+        let (_, message) = story.nth(self.stretch.replies as usize)?;
+        if self.strict || self.stretch.talk.is_some() || !turns_to_the_rest(&message.text) {
+            return None;
+        }
+        let rest = self.named_by_the_user().into_iter().map(Speaker::Character);
+        let may_speak = self.may_speak();
+        rest.filter(|one| !self.spoken.contains(one))
+            .find(|one| may_speak.iter().any(|member| from(member) == *one))
     }
 
     /// Whether this order lets a narrator beside the cast speak unasked.
@@ -846,10 +888,7 @@ impl<'a> Choice<'a> {
 
     /// Whether the user's message named somebody who has not answered yet.
     fn others_are_named(&self) -> bool {
-        let mut story = self.scene.story().rev();
-        let message = story.nth(self.stretch.replies as usize);
-        let named =
-            message.map_or_else(Vec::new, |(_, line)| named_in(&line.text, &self.scene.cast));
+        let named = self.named_by_the_user();
         self.ready
             .iter()
             .any(|member| named.contains(&member.id) && !self.spoken.contains(&from(member)))
@@ -897,7 +936,11 @@ impl<'a> Choice<'a> {
         let mut since: Vec<Uuid> = Vec::new();
         let lines = self.stretch.replies as usize + 1;
         for (_, line) in self.scene.story().rev().take(lines) {
-            let named = named_in(&line.text, &self.scene.cast)
+            let named = match line.from {
+                Speaker::User => self.named_by_the_user(),
+                _ => named_in(&line.text, &self.scene.cast),
+            };
+            let named = named
                 .into_iter()
                 .filter(|id| !since.contains(id))
                 .find_map(|id| may_speak.iter().find(|member| member.id == id));
@@ -1037,12 +1080,7 @@ impl<'a> Choice<'a> {
     /// Whether the user's message named someone who can speak, and all of those
     /// have.
     fn all_named_have_answered(&self) -> bool {
-        let mut story = self.scene.story().rev();
-        let message = story.nth(self.stretch.replies as usize);
-        let Some((_, message)) = message.filter(|(_, line)| line.from == Speaker::User) else {
-            return false;
-        };
-        let mut named = named_in(&message.text, &self.scene.cast);
+        let mut named = self.named_by_the_user();
         named.retain(|id| self.ready.iter().any(|member| member.id == *id));
         self.turns.order == TurnOrder::Natural
             && !named.is_empty()
@@ -1180,6 +1218,20 @@ fn with_somebody(text: &str, cast: &[Member]) -> bool {
         "you", "your", "he", "him", "his", "she", "her", "they", "them",
     ];
     SOMEBODY.iter().any(|word| find_word(text, word).is_some()) || !named_in(text, cast).is_empty()
+}
+
+/// "What about the rest of you?" speaks to all who have not been spoken to.
+fn turns_to_the_rest(text: &str) -> bool {
+    const REST: [&str; 6] = [
+        "the rest of you",
+        "you others",
+        "what about everyone else",
+        "what about everybody else",
+        "how about everyone else",
+        "how about everybody else",
+    ];
+    let text = text.to_lowercase();
+    REST.iter().any(|words| find_word(&text, words).is_some())
 }
 
 const QUOTES: [char; 6] = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{ab}', '\u{bb}'];
@@ -2395,6 +2447,77 @@ mod tests {
             who(&scene, natural, one, Some("Wren")),
             Some(Speaker::Character(id(3)))
         );
+    }
+
+    #[test]
+    fn the_rest_of_you_are_all_the_others() {
+        let mut scene = beside(
+            &["Ilse", "Teodor", "Wren", "Bram"],
+            NarratorTurn::WhenNeeded,
+        );
+        scene.branch = vec![
+            line(Speaker::User, "Ilse, are you coming?"),
+            line(Speaker::Character(id(1)), "Of course."),
+            line(Speaker::User, "Good. What about the rest of you?"),
+        ];
+        let play = |scene: &mut Roleplay, order, most, said: Option<&str>| {
+            let mut spoke = Vec::new();
+            for replies in 0..6 {
+                let stretch = Stretch {
+                    replies,
+                    ..Stretch::default()
+                };
+                match next_turn(scene, turns(order, most), stretch, said) {
+                    NextTurn::Speak { speaker, .. } => {
+                        spoke.push(speaker);
+                        scene
+                            .branch
+                            .push(line(speaker, &format!("So am I, {replies} times.")));
+                    }
+                    NextTurn::Stop(_) => break,
+                }
+            }
+            scene.branch.truncate(3);
+            spoke
+        };
+        let all = [2, 3, 4].map(|n| Speaker::Character(id(n)));
+        for said in [None, Some("user"), Some("nobody"), Some("Bram")] {
+            assert_eq!(
+                play(&mut scene, TurnOrder::Natural, 5, said),
+                all,
+                "{said:?}"
+            );
+        }
+        // The number that the user has set still counts.
+        assert_eq!(
+            play(&mut scene, TurnOrder::Natural, 2, Some("user")),
+            all[..2]
+        );
+        // Whoever is named in it has been spoken to, and who has not heard it says nothing.
+        scene.branch[2].text = "Thank you, Wren. And the rest of you?".into();
+        scene.branch[1].from = Speaker::Character(id(3));
+        for line in &mut scene.branch {
+            line.present = Present::Known(vec![id(1), id(3), id(4)]);
+        }
+        // The narrator first says who has come in.
+        let two = [
+            Speaker::Narrator,
+            Speaker::Character(id(1)),
+            Speaker::Character(id(4)),
+        ];
+        assert_eq!(play(&mut scene, TurnOrder::Natural, 5, Some("user")), two);
+        // Somebody asks the user something, so it is their turn.
+        scene.branch[2].present = Present::Unknown;
+        scene
+            .branch
+            .push(line(Speaker::Character(id(1)), "Why do you ask?"));
+        let one = Stretch {
+            replies: 1,
+            ..Stretch::default()
+        };
+        let next = next_turn(&scene, turns(TurnOrder::Natural, 5), one, Some("user"));
+        assert_eq!(next, NextTurn::Stop(StopReason::User));
+        assert!(!turns_to_the_rest("I rest. Where is everyone else?"));
     }
 
     #[test]

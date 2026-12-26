@@ -73,6 +73,44 @@ fn is_nothing(text: &str) -> bool {
     EMPTY.contains(&words(text).as_str())
 }
 
+/// "Role" for "ROLE": some copy how the example is written. "HP" stays.
+fn calmly(line: &str) -> String {
+    let is_loud = line.chars().count() > 3 && !line.chars().any(char::is_lowercase);
+    let mut letters = line.chars();
+    match letters.next() {
+        Some(first) if is_loud => first.to_string() + &letters.as_str().to_lowercase(),
+        _ => line.to_owned(),
+    }
+}
+
+/// Whether the name of a line only says what kind of thing stands on it, as in "Role:
+/// innkeeper". Told to a voice it would read like a form.
+pub(super) fn is_label(name: &str) -> bool {
+    const LABELS: [&str; 20] = [
+        "role",
+        "occupation",
+        "job",
+        "profession",
+        "knowledge",
+        "knows",
+        "possession",
+        "possessions",
+        "status",
+        "state",
+        "condition",
+        "note",
+        "notes",
+        "info",
+        "information",
+        "detail",
+        "details",
+        "fact",
+        "other",
+        "misc",
+    ];
+    LABELS.contains(&words(name).as_str())
+}
+
 /// Takes off the mark for what nobody else there knows, as in "the chapel (secret)".
 pub(super) fn without_secret(text: &str) -> (String, bool) {
     let text = text.trim();
@@ -286,7 +324,7 @@ impl Form {
         let says_nothing = |now: &Value| as_text(now).is_none_or(|now| is_nothing(&now));
         let lines = lines.into_iter();
         let lines = lines.filter(|(line, now)| !is_nothing(line) && !says_nothing(now));
-        Some(lines.collect())
+        Some(lines.map(|(line, now)| (calmly(&line), now)).collect())
     }
 
     /// Whether it says that nobody else there knows it.

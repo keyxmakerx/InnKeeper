@@ -185,7 +185,7 @@ impl LedgerMessage {
     }
 
     /// Whether somebody was there for both.
-    fn meets(&self, other: &Self) -> bool {
+    pub(crate) fn meets(&self, other: &Self) -> bool {
         let Present::Known(ids) = &self.present else {
             return true;
         };

@@ -1320,6 +1320,74 @@ fn a_place_that_only_sounds_alike_is_another() {
 }
 
 #[test]
+fn a_place_is_known_by_the_last_word_of_its_name_where_only_one_fits() {
+    let far = loose("far lighthouse");
+    let begun = || {
+        let mut question = lantern();
+        question.say("The Far Lighthouse", &[TOM, MARA], "Two.");
+        question.say("Kelder Market", &[TOM], "Three.");
+        question
+    };
+    let is_at = |question: &MapQuestion, place: &MapPlace| {
+        question.person(TOM).unwrap().at.as_ref() == Some(place)
+    };
+    let mut question = begun();
+    // Still there: also a market is the same one.
+    question.say("The market", &[TOM], "Four.");
+    assert!(is_at(&question, &loose("kelder market")));
+    question.say("The lighthouse", &[TOM], "Five.");
+    assert!(is_at(&question, &far) && question.is_same_place(MARA));
+    // Every town has a market.
+    question.say("The market", &[TOM], "Six.");
+    assert!(is_at(&question, &loose("market")));
+    // Which of two, nobody can say.
+    let mut question = begun();
+    question.say("The Old Lighthouse", &[TOM], "Four.");
+    question.say("Kelder Market", &[TOM], "Five.");
+    question.say("The lighthouse", &[TOM], "Six.");
+    assert!(is_at(&question, &loose("lighthouse")));
+    // Another name is another place.
+    let mut question = begun();
+    question.say("The New Lighthouse", &[TOM], "Four.");
+    assert!(is_at(&question, &loose("new lighthouse")));
+}
+
+#[test]
+fn groups_at_two_markets_do_not_meet() {
+    for (one, other) in [
+        ("Kelder Market", "The market"),
+        ("The Salt Bridge", "The bridge"),
+    ] {
+        for (first, then) in [(TOM, MARA), (MARA, TOM)] {
+            let mut question = lantern();
+            question.say("The forest", &[first], "Two.");
+            question.say(one, &[first], "Three.");
+            question.say(other, &[then], "Four.");
+            assert!(!question.is_same_place(MARA), "{one}, {other}");
+            question.say(one, &[first], "Five.");
+            question.say(other, &[then], "Six.");
+            assert!(!question.is_same_place(MARA), "{one}, {other}");
+            // Those who are there still say less than its name, and whoever comes there
+            // is with them.
+            let mut question = lantern();
+            question.say("The forest", &[then], "Two.");
+            question.say(one, &[first], "Three.");
+            question.say("The forest", &[then], "Four.");
+            question.say(other, &[first], "Five.");
+            question.say(one, &[then], "Six.");
+            assert!(question.is_same_place(MARA), "{one}, {other}");
+        }
+    }
+    // Each at a lighthouse of their own, and both only say "the lighthouse".
+    let mut question = lantern();
+    question.say("The Old Lighthouse", &[TOM], "Two.");
+    question.say("The Far Lighthouse", &[MARA], "Three.");
+    question.say("The lighthouse", &[TOM], "Four.");
+    question.say("The lighthouse", &[MARA], "Five.");
+    assert!(!question.is_same_place(MARA));
+}
+
+#[test]
 fn a_loose_place_keeps_its_name_when_the_ai_says_less_or_more() {
     for [first, then] in [
         ["The Lantern Inn", "The Lantern"],
@@ -1354,6 +1422,9 @@ fn a_short_name_does_not_give_a_hidden_inn_away() {
     question.say("The Lantern", &[TOM], "One.");
     assert_eq!(question.places(), [on(HARBOUR), loose("lantern")]);
     assert!(!question.json().contains("Lantern Inn"));
+    question.pieces[0].name = "The Far Lighthouse".to_owned().into();
+    question.say("The lighthouse", &[TOM], "Two.");
+    assert!(!question.json().contains("Far Lighthouse"));
 }
 
 #[test]

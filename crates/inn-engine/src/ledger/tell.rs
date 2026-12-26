@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use inn_protocol::LedgerLine;
 use uuid::Uuid;
 
+use super::form::is_label;
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
 use super::{LONGEST_NAME, Ledger, LedgerPerson, told_apart};
@@ -130,6 +131,8 @@ fn written(lines: &[&Told]) -> String {
                     LedgerLine::Feeling => format!("feeling {now}"),
                     LedgerLine::Clothing => format!("{WEARING}{now}"),
                     _ if name.eq_ignore_ascii_case("carries") => format!("carrying {now}"),
+                    // A number says nothing without its name.
+                    _ if is_label(&name) && !now.starts_with(|c: char| c.is_ascii_digit()) => now,
                     _ => format!("{name}: {now}"),
                 };
                 parts.push(match note {
