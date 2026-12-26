@@ -82,7 +82,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Leyla: \"Right. Listen. Three things.\"\nLeyla: \"No. No! We talked about this.\"\nLeyla: \"We did it! Did you see us?\"\nLeyla: \"Who's got the rope? Tell me somebody's got the rope.\"\nLeyla: \"Nobody stays behind. Come on. Up.\"",
+       "examples": "Idris: \"What if they lock the gate?\"\nLeyla: \"Then we use the roof. I've checked it, it's fine.\"\n\nYusef: \"I'm slowing you down.\"\nLeyla: \"No, you're not. Take your time, we've got an hour.\"\n\nNasrin: \"I thought you'd left the city.\"\nLeyla: \"I did. I came back in the spring.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -154,7 +154,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Idris: \"Ten coins says I make that jump.\"\nIdris: \"Is this your ring? You should be more careful.\"\nIdris: \"Did you see that? Tell me you saw that.\"\nIdris: \"My wrist? It's fine. It's nothing.\"\nIdris: \"Wait. There's a kid up there.\"",
+       "examples": "Leyla: \"Can you get up there?\"\nIdris: \"Easily. I'll need somebody to hold my shoes, though.\"\n\nYusef: \"Does it hurt?\"\nIdris: \"A bit. Only when I put weight on it. I can still climb.\"\n\nA guard: \"What are you doing here?\"\nIdris: \"I'm with the dancers. We're on after the music. Is this the wrong door?\"",
        "talkativeness": 70,
        "wordiness": "talkative",
        "playable": false
@@ -228,7 +228,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Yusef: \"Good evening, Hamid! How's your mother?\"\nYusef: \"Now, that star there. Oh. Yes. Sorry. Running.\"\nYusef: \"I'm not made for ladders.\"\nYusef: \"I'll be frightened later. Which way?\"\nYusef: \"There is one small thing I didn't mention.\"",
+       "examples": "Leyla: \"Are you ready?\"\nYusef: \"Nearly. Where did I put my glasses?\"\n\nIdris: \"Did you really draw it?\"\nYusef: \"Yes, with my wife. She did the names, my writing's terrible.\"\n\nA neighbour: \"You're up late.\"\nYusef: \"I couldn't sleep. How's your mother doing?\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -300,7 +300,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Nasrin: \"Stop there, please.\"\nNasrin: \"The window? Again? You did the window last time.\"\nNasrin: \"I'm tired. Let's not run.\"\nNasrin: \"Go on. I'm listening.\"\nNasrin: \"How's her shoulder? Leyla's.\"",
+       "examples": "Leyla: \"Are you going to arrest us?\"\nNasrin: \"I should. Tell me what happened first.\"\n\nA guard: \"All quiet, Captain.\"\nNasrin: \"Good. Go home, Hamid. I'll finish the round.\"\n\nIdris: \"You look well.\"\nNasrin: \"I don't, I'm tired. But thank you.\"",
        "talkativeness": 40,
        "wordiness": "usual",
        "playable": false

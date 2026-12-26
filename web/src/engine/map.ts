@@ -96,6 +96,10 @@ export const viewPlace = (given: TogetherPlace): Piece =>
 export const isSamePlace = (question: MapQuestion, other: string): boolean =>
   run(() => core.isSamePlace(json(question), json(other)));
 
+/** Whether these words name a room and not its house, such as "The bedroom". On a map
+ * it is a part of the house where the story was before. */
+export const isRoom = (place: string): boolean => run(() => core.isRoom(place));
+
 /** The floor that a map begins with. */
 export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";
 

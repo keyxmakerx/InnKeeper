@@ -669,6 +669,7 @@ mod tests {
         let nothing = Value::Null;
         let none = [json!("none"), nothing.clone(), nothing.clone()];
         assert_eq!(sent(REDPILL, FLASH, None), none);
+        assert_eq!(sent(REDPILL, "phala/qwen4-35b-a3b-uncensored", None), none);
         assert_eq!(
             sent(REDPILL, FLASH, Some(Effort::Low)),
             [json!("low"), nothing.clone(), nothing.clone()]

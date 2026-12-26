@@ -515,19 +515,36 @@
       if (solid && indoors && seenOnce && !strayed && !editing) fit();
     });
   });
-  // The note takes room from the map: what it is about stays in sight.
+  /** How the map stood before a note opened, and where the note then left it. */
+  let before: { middle: Spot; scale: number; turn: number; height: number; left: Spot } | undefined;
+  /** The height that the map had then, and gets again a moment after the note closes. */
+  let awaited: number | undefined;
+  // The note takes room from the map: what it is about stays in sight. Afterwards the map
+  // is back where it was, unless somebody moved it in the meantime.
   $effect(() => {
     void [width, height];
     const place = shown?.id;
-    if (place) untrack(() => {
-      if (floors.length) floor = floorOf(place);
-      show(spots.get(place));
+    untrack(() => {
+      if (place) {
+        const was = before ?? { middle, scale, turn, height };
+        if (floors.length) floor = floorOf(place);
+        show(spots.get(place));
+        before = { ...was, left: middle };
+      } else if (before) {
+        const was = before;
+        before = undefined;
+        if (was.left !== middle || was.scale !== scale || was.turn !== turn) return;
+        middle = was.middle;
+        if (was.height !== height) awaited = was.height;
+      }
     });
   });
   function show(spot?: Spot) {
     if (!spot || !width) return;
     const { x, y } = px(spot);
-    if (x < edge || x > width - edge || y < edge || y > height - edge) middle = spot;
+    // Nor may its name lie under the buttons in the lower corner.
+    const covered = x > width - 190 && y > height - 110;
+    if (covered || x < edge || x > width - edge || y < edge || y > height - edge) middle = spot;
   }
 
   /** With the keyboard. A finger that taps must find the map where it was. */
@@ -539,6 +556,7 @@
   $effect(() => {
     const [was, now] = [stood, height];
     stood = height;
+    if (now === awaited) return void (awaited = undefined);
     if (!was || !now || !seenOnce || solid || shown) return;
     untrack(() => {
       const lower = ({ x, y }: Spot): Spot => ({ x, y: y + (now - was) / 2 / scale });
@@ -947,7 +965,7 @@
       {#each passing as { one, gait, at } (one.id)}
         {const low = $derived(px(at, high(at)))}
         <span
-          class={["walker", { left: at.left, revealed: one.revealed, stands: target(one, gait) === gait.done, quiet: around.some((place) => { const near = px(spots.get(place.id)!); return Math.abs(near.x - low.x) < 90 && Math.abs(near.y - low.y) < 66; }) }]}
+          class={["walker", { left: at.left, revealed: one.revealed, stands: target(one, gait) === gait.done, quiet: around.some((place) => { const near = px(spots.get(place.id)!); return Math.abs(near.x - low.x) < 90 && low.y - near.y > -66 && low.y - near.y < 100; }) }]}
           style:left="{low.x}px"
           style:top="{low.y}px"
           style:z-index={solid ? Math.max(0, Math.round(low.y)) + 1 : undefined}
@@ -966,7 +984,7 @@
         {const half = $derived(chosen.room && !solid ? (chosen.room.deep * scale) / 2 : around.some((one) => one.id === chosen!.id) && !solid ? 62 : 40)}
         <div class="beside still" style:left="clamp(130px, {at.x}px, calc(100% - 130px))" style:top="{at.y + half + 84 > height ? Math.max(8, at.y - half - 68) : at.y + half + 14}px">{@render beside(chosen.id)}</div>
       {/if}
-      {#if indoors && !here.length}<p class="none">Nothing is on this floor yet.{editing ? " “Add” puts the first room here." : " The pencil lets you draw rooms."}</p>{/if}
+      {#if indoors && !here.length}<p class="none">Nothing is on this floor yet.{editing ? " “Room” puts the first one here." : " “Add” puts the first room here."}</p>{/if}
       {#if level && !peek}<div class="lifts still"><Lift {floors} bind:floor={() => level!, (to) => (floor = to)} self={self && floorOf(self.place)} people={crowds} onadd={editing ? onfloor : undefined} /></div>{/if}
       {#if !peek}<div class="zoom still">
         <!-- Fingers do these three themselves: two of them, or two taps to come closer. While one changes the map, two taps do something else. -->
@@ -1159,9 +1177,10 @@
   }
   .within .name {
     margin: 0;
-    background: color-mix(in srgb, var(--panel) 72%, #0000);
     box-shadow: none;
-    font-size: 16px;
+  }
+  .within:not(.now) .name {
+    background: color-mix(in srgb, var(--panel) 72%, #0000);
   }
   .own {
     display: inline-flex;
@@ -1215,7 +1234,7 @@
     margin: auto;
     border: 2px solid var(--panel);
     border-radius: 50%;
-    background: var(--acc);
+    background: var(--ink);
     box-shadow: 0 1px 5px #0006;
     content: "";
   }
@@ -1245,9 +1264,6 @@
   }
   .solid .mark:not(:has(.crowd)) {
     translate: -50% -100%;
-  }
-  .solid .name {
-    font-size: 15px;
   }
   .room {
     height: max(0px, var(--rise) - 26px);
@@ -1309,16 +1325,16 @@
     border-radius: 50%;
   }
   .grip:hover {
-    background: color-mix(in srgb, var(--acc) 18%, #0000);
+    background: color-mix(in srgb, var(--ink) 18%, #0000);
   }
   .grip.picked,
   .stairs.picked {
     border-radius: 50%;
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   .mark.picked .name {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
   }
   /* The assistant's draft: soft, until it is kept. */
   .mark.new,
@@ -1456,7 +1472,7 @@
   }
   .mark:hover .sign,
   .mark[aria-expanded="true"] .sign {
-    border-color: var(--acc);
+    border-color: var(--ink);
   }
   /* On the ground, as on a printed map: no button, and under every mark. */
   .written {
@@ -1464,7 +1480,7 @@
     max-width: 160px;
     translate: -50% -50%;
     color: var(--ink);
-    font: italic 500 16px/1.15 var(--head);
+    font: 600 14px/1.2 var(--ui);
     text-align: center;
     text-shadow: 0 0 3px var(--panel), 0 0 5px var(--panel), 0 0 9px var(--panel);
     text-wrap: balance;
@@ -1480,12 +1496,18 @@
     background: var(--panel);
     box-shadow: 0 1px 7px #0003;
     color: var(--ink);
-    font: 600 17px/1.15 var(--head);
+    font: 700 14px/1.25 var(--ui);
     overflow-wrap: break-word;
     text-wrap: balance;
   }
+  .now .name {
+    background: var(--fill);
+    color: var(--onfill);
+  }
+  /* Only heard of. */
   .heard .name {
-    font-style: italic;
+    outline: 1.5px dashed var(--edge);
+    outline-offset: -1.5px;
   }
   .crowd {
     display: flex;

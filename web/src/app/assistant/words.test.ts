@@ -1,0 +1,39 @@
+import { expect, test } from "vitest";
+import { isNamedIn, wantsNew } from "./words";
+
+test.each([
+  "make a new scene with characters",
+  "Make a brand new scene with two new characters. Don't look at any of my other scenes or characters. Write the draft now.",
+  "Make me a story",
+  "create a character",
+  "I want a new character, a baker who is afraid of bread",
+  "Another scene please, in a harbour",
+  "Come up with three people for a heist",
+  "Make a character: Sister Odile, a nun who brings bread to the prison",
+  "write a new scene with a girl called Vera Holt",
+])("wants something new: %s", (words) => {
+  // A name that is not said to be a new one may be of somebody they have.
+  expect(wantsNew(words)).toBe(!words.includes("Odile"));
+});
+
+test.each([
+  "Make a new scene with Marta in it",
+  "Make a new scene with my knight",
+  "Write a new scene for this story",
+  "Make a change to the character",
+  "Write a summary of the story",
+  "Give Ivo a scar",
+  "Which character is afraid of water?",
+  "What is new?",
+  "Look for a new character in the library",
+  "Mach mir eine neue Szene",
+])("may be about something that is there: %s", (words) => {
+  expect(wantsNew(words)).toBe(false);
+});
+
+test("knows a thing by a word of its name, and not by a common one", () => {
+  expect(isNamedIn("Marta Quill", "what does marta’s sister, quill say?")).toBe(true);
+  expect(isNamedIn("The Lantern", "Read the LANTERN.")).toBe(true);
+  expect(isNamedIn("The Lantern", "Make the new scene")).toBe(false);
+  expect(isNamedIn("A new scene", "Make a new scene")).toBe(false);
+});

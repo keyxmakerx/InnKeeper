@@ -10,6 +10,7 @@ const lines: Lines[] = ["text", "cards", "bubbles"];
 /** The other tests see one look. These see the main screens in each. */
 const screens = {
   parts: "/",
+  front: "/#front",
   shelf: "/#stories",
   pieces: "/#library",
   playing: "/#play",

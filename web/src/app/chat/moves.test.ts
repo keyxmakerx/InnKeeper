@@ -83,6 +83,60 @@ test("whoever leaves has heard the reply, hears no more, and can be kept", async
   expect(story.stage).toContain(marta);
 });
 
+test("those who stay behind are out of the scene once the story moves on without them", async () => {
+  const { say, places, story, known, marta, osric, who } = await inn([
+    `[Now: Evening | The common room]\nThe fire cracks.${YOURS}`,
+    `[Now: Later | The bedroom]\nThe door closes.\n[Here: Sam, Osric]${YOURS}`,
+  ]);
+  await story.bring(osric);
+  await say("Hm.");
+  expect(story.stage).toContain(marta);
+  await say("Osric and I go up to my room.");
+  expect(story.stage).not.toContain(marta);
+  expect(story.stage).toContain(osric);
+  // They heard that the others go, and nothing of what is said there.
+  expect(known(-2)).toContain(marta);
+  expect(known()).not.toContain(marta);
+  expect(places.news.filter(({ what }) => what !== "moved")).toMatchObject([{ what: "left" }, { what: "left" }]);
+  // One of them came along after all.
+  const left = places.news.find(({ what }) => what === "left");
+  if (left?.what !== "left") throw new Error("nobody left");
+  await places.notYet(left);
+  expect(story.stage).toContain(left.who);
+  expect(known()).toContain(left.who);
+  expect([marta, who.Pim.character].filter((one) => story.stage.includes(one))).toEqual([left.who]);
+});
+
+test("whoever came along after all has heard nothing of what was said in another place", async () => {
+  const { say, places, story, known, marta, osric, who } = await inn([
+    `[Now: Evening | The common room]\nThe fire cracks.${YOURS}`,
+    `[Now: Later | The bedroom]\nThe door closes.\n[Here: Sam, Osric]${YOURS}`,
+  ]);
+  await story.bring(osric);
+  await say("Hm.");
+  await say("Osric and I go up to my room.");
+  // Those in another place go on meanwhile.
+  const pim = who.Pim.character;
+  const elsewhere = story.message({ from: { character: pim }, name: "", text: "He is not to know.", present: { known: [pim] } });
+  await story.save([elsewhere], (now) => ({ ...now, newest: elsewhere.id }));
+  const left = places.news.find((one) => one.what === "left" && one.who === marta);
+  if (left?.what !== "left") throw new Error("Marta did not leave");
+  await places.notYet(left);
+  expect(known(-2)).toContain(marta);
+  expect(known()).toEqual([pim]);
+});
+
+test("whoever is missing in two replies in a row has left, a reply written again aside", async () => {
+  const alone = `The fire cracks.\n[Here: Sam, Pim]${YOURS}`;
+  const { say, playing, until, story, marta } = await inn([alone, alone, alone]);
+  await say("Hm.");
+  await until(playing.rewrite(story.branch.at(-1)!));
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(story.stage).toContain(marta);
+  await say("Quiet tonight.");
+  expect(story.stage).not.toContain(marta);
+});
+
 test("a reply that is written again has moved nobody yet", async () => {
   const { say, playing, until, places, story, known, osric } = await inn([
     `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`,

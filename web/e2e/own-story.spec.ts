@@ -10,7 +10,6 @@ let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
 test.afterEach(() => service.stop());
 
-const dialog = (page: Page) => page.getByRole("dialog", { name: "Write a story of your own" });
 const box = (page: Page) => page.getByRole("textbox", { name: /^Your message/ });
 
 async function addService(page: Page) {
@@ -24,7 +23,7 @@ async function addService(page: Page) {
 }
 
 async function addPersona(page: Page, name: string) {
-  await dialog(page).getByRole("button", { name: "Add a persona" }).click();
+  await page.getByRole("button", { name: "Add a persona" }).click();
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill(name);
   await adding.getByRole("button", { name: "Add", exact: true }).click();
@@ -52,12 +51,12 @@ test("a story of one's own begins with nobody in it, and is written and played",
   await join(page);
   await addService(page);
   await page.goto("/#/");
-  await button(page, "Write a story of your own").click();
-  await expect(button(page, "Make the story")).toBeDisabled();
-  await dialog(page).getByLabel("What it is called").fill("The Long Ferry");
+  await page.getByRole("link", { name: "Write my own" }).click();
+  await expect(button(page, "Set it up first")).toBeDisabled();
+  await page.getByLabel("What it is called").fill("The Long Ferry");
   await addPersona(page, "Sam");
   await looksRight(page, "own-story");
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
 
   await expect(page).toHaveURL(/\/write$/);
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The Long Ferry");
@@ -97,9 +96,9 @@ test("without anybody else the narrator answers", async ({ page }) => {
   await join(page);
   await addService(page);
   await page.goto("/#/");
-  await button(page, "Write a story of your own").click();
+  await page.getByRole("link", { name: "Write my own" }).click();
   await addPersona(page, "Sam");
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("A new story");
   await page.getByRole("link", { name: "Start the story" }).click();
   service.answers = [say("Rain falls on the empty quay.")];
@@ -114,9 +113,9 @@ test("a story whose narrator plays everyone offers once to let them speak", asyn
   await join(page);
   await addService(page);
   await page.goto("/#/");
-  await button(page, "Write a story of your own").click();
+  await page.getByRole("link", { name: "Write my own" }).click();
   await addPersona(page, "Sam");
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
   await button(page, "New character").click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Tobias Fenn");
   await button(page, "Done").click();
@@ -165,18 +164,18 @@ test("a character that was brought in begins a story with their own greeting", a
   const wren = page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Wren" });
   await wren.click();
   await looksRight(page, "character-look");
-  await button(page, "Begin a story").click();
-  await expect(dialog(page).getByRole("list", { name: "Who is in it" })).toContainText("Wren");
+  await page.getByRole("link", { name: "Begin a story" }).click();
+  await expect(page.getByRole("list", { name: "Who is there" })).toContainText("Wren");
   await looksRight(page, "own-story-with-character");
-  await button(page, "Cancel").click();
-  await expect(dialog(page)).toHaveCount(0);
+  await page.goBack();
+  await wren.click();
 
   // From their own page too.
   await page.getByRole("dialog").getByRole("link", { name: "Change" }).click();
   await looksRight(page, "character-page");
   await button(page, "Begin a story").click();
   await addPersona(page, "Sam");
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("A story with Wren");
   await expect(page.locator('[data-part="people"]')).toContainText("Wren");
   await page.getByRole("link", { name: "Start the story" }).click();

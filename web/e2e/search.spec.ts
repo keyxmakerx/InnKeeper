@@ -66,9 +66,9 @@ test("a story is searched, and a hit leads to its message", async ({ page }) => 
   await dialog.getByRole("searchbox").fill("quiet hour 30");
   await dialog.getByRole("button", { name: /Quiet hour 30/ }).click();
   await expect(dialog).toBeHidden();
-  await expect(newest(page)).toContainText("Quiet hour 30.");
+  await expect(page.getByText("Quiet hour 30.")).toBeInViewport();
 
-  // What no AI is sent stands only in the whole story.
+  // What no AI is sent is found too.
   dialog = await openSearch(page);
   await expect(dialog.getByRole("searchbox")).toHaveValue("");
   await dialog.getByRole("searchbox").fill("secret drawer");
@@ -98,21 +98,23 @@ test("all stories are searched from the start page", async ({ page }) => {
   await page.goto("/#/");
   await field(page).fill("lantern");
   await expect(page.getByRole("status").filter({ hasText: "Found in one story." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Snowed In/ })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "What was found" }).getByRole("heading", { name: /Snowed In/ }),
+  ).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Stories to try" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Ready to play" })).toHaveCount(0);
   await field(page).fill("quiet hour");
   await button(page, "Show all 59 in this story").click();
   await expect(page.getByRole("button", { name: /Quiet hour/ })).toHaveCount(59);
   await button(page, "Clear the search").click();
   await expect(page.getByRole("link", { name: /Snowed In/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Stories to try" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ready to play" })).toBeVisible();
 
   // The first message of the other branch is another version of one on screen.
   await field(page).fill('"old violin"');
   await page.getByRole("button", { name: /Another version/ }).click();
   await expect(page.getByText("This is another version.")).toBeVisible();
-  await expect(newest(page)).toContainText("The old violin lies under the bed.");
+  await expect(page.getByText("The old violin lies under the bed.")).toBeInViewport();
   expect(page.url()).toMatch(/#\/story\/[\da-f-]{36}$/);
   // Its Undo goes with the story.
   await page.goto("/#/");

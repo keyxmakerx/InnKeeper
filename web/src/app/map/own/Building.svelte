@@ -341,7 +341,7 @@
     vector-effect: non-scaling-stroke;
   }
   .frame {
-    stroke: var(--acc);
+    stroke: var(--ink);
     stroke-width: 2px;
     stroke-dasharray: 5 4;
   }
@@ -359,7 +359,7 @@
     fill: #0000;
   }
   .corner {
-    fill: var(--acc);
+    fill: var(--ink);
     stroke: var(--panel);
     stroke-width: 2.5px;
   }
@@ -392,7 +392,7 @@
     line-height: 1.2;
   }
   .shapes button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   .shapes button:disabled {
     opacity: 0.45;

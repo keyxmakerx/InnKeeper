@@ -1,3 +1,5 @@
+import { fetchAll } from "../../fetch-all";
+
 /**
  * Painted faces that come with the app. This knows their addresses only, and a browser
  * fetches one when it is shown. A choice shows all of them, so that a proxy's log does not
@@ -19,3 +21,10 @@ export const faces: readonly string[] = [...all.keys()]
   .filter((name) => /^\d+$/.test(name))
   .sort((a, b) => Number(a) - Number(b))
   .map(faceOf);
+
+/** For a row of them, in which somebody picks one. */
+export const painted = faces.map((src, at) => ({ id: src, name: `Face ${at + 1}`, src }));
+
+/** The file of one of them. All are asked for, so a log does not tell which was taken. */
+export const fetchFace = async (src: string): Promise<Uint8Array<ArrayBuffer>> =>
+  (await fetchAll(faces)).get(src)!;

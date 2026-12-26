@@ -10,6 +10,8 @@
 @import "./looks/velvet.css";
 @import "./looks/block.css";
 @import "./looks/ink.css";
+@import "./looks/playing.css";
+@import "./looks/tiles.css";
 
 :root {
   /* The inn, until a story brings its own: `picture.ts` sets them. A look can see the

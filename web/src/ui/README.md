@@ -50,7 +50,7 @@ http://localhost:5176.
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
 | `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
-| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner |
+| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner. `onclick` in place of `href` for a step back that stays on the page |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each. `calm` leaves only the picture on a phone |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
@@ -65,6 +65,8 @@ http://localhost:5176.
 | `Panel` | Things that belong together, on a surface of their own with a title and an icon. A form page is a few of these |
 | `Empty` | Where a list will be, while it has nothing: what is missing, and the buttons that put something there |
 | `Banner` | The top of a page about one story or scene: its picture with its name on it |
+| `Front` | The top of a page: a picture as wide as the page, the name at its foot, and what to do below. First in the page, since it reaches out over the page's padding |
+| `Steps` | How far somebody is, on something that takes a few pages |
 | `Dialog` | A question or short form. Comes up from the bottom on a phone |
 | `Toasts`, `toast()` | A short word about what just happened |
 | `Helper` | The assistant: a button on a computer, pulled up on a phone |
@@ -75,6 +77,8 @@ Characters, lore, events and rules are all pieces:
 | Part | For |
 |---|---|
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
+| `Tile` | A story among others, two beside each other on a phone |
+| `Faces` | People or places in one row that scrolls sideways, to go to or to choose one from |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker`, `Suggest` | Changing it. `Suggest` takes one of a long list or words of one's own |
 | `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
@@ -111,6 +115,15 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 
 | Part | For |
 |---|---|
+| `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
+| `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
+| `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
+| `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
+| `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |
+| `BesideBox` | The dashed box one writes in beside the story |
+| `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
+| `Agreed` | Beside the story: the one line that goes along, who hears it, and whether it lasts. Who hears it is one press on a face with a check mark, unlike the faces in the scene |
+| `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
 | `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
@@ -166,6 +179,8 @@ gallery, or `/?screens#memory` for one of them.
 |---|---|
 | `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
 | `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `MapTools` | The row under a map: each tool a drawing with its word. `on` for one that stays on |
+| `MapBar`, `MapBrush` | While a map is changed: its tools, the line to ask for a change in words, and what the brush holds. The `MapBrush` stands inside the `MapBar` |
 | `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away. Only fetched once a map is looked at in 3D, so import it with `import("./solid")`; where something is on the screen is in `camera.ts` |
 | `pace.ts` | Says when a device draws too slowly to follow the finger. `StoryMap` then leaves out the floor below, and after that calls `onslow` |
 | `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme. A new thing is one recipe and one line in `catalogue`, see `/?screens#map-shapes` |

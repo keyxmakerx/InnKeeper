@@ -477,7 +477,7 @@ export class MapPage {
     const at = ground.floors.findIndex(({ id }) => id === floor);
     const other = ground.floors[at + 1] ?? ground.floors[at - 1];
     if (!other) {
-      return void (this.problem = "Stairs need a second floor. “Add”, then “Floor” makes one.");
+      return void (this.problem = "Stairs need a second floor. “Floor” makes one.");
     }
     const stairs = crypto.randomUUID();
     const added = this.take([

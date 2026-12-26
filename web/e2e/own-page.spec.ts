@@ -169,7 +169,8 @@ test("a soft dot leads from the story to what the Scribe asks, and goes once it 
   await button(page, "Let the Scribe write").click();
   await expect(page.getByRole("button", { name: /The Scribe wasn’t sure/ })).toBeVisible();
   await page.goto(page.url().replace(/\/write.*$/, ""));
-  await button(page, "Turns and settings. Something is worth a look").click();
+  await expect(page.getByRole("link", { name: "Your stories. Something is worth a look" })).toBeVisible();
+  await button(page, "Turns and settings").click();
   await dialog(page).getByRole("link", { name: "Worth a look" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Worth a look" })).toBeVisible();
   await expect(page.getByText("Osric Vane does not know this yet, and will with your yes.")).toBeVisible();
@@ -177,6 +178,7 @@ test("a soft dot leads from the story to what the Scribe asks, and goes once it 
   const back = page.getByRole("link", { name: "Back to the story" });
   await back.click();
   // It still waits, but it is not new any more.
+  await expect(page.getByRole("link", { name: "Your stories", exact: true })).toBeVisible();
   await button(page, "Turns and settings").click();
   await dialog(page).getByRole("link", { name: "Worth a look" }).click();
   await button(page, "Take it").click();

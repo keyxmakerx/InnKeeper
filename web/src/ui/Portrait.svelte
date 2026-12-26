@@ -9,15 +9,17 @@
     /** Tiny stands in a row of others, small beside a line of text. Full takes
         the width it is given. */
     size?: "tiny" | "small" | "medium" | "large" | "full";
+    /** Fetched before it comes into view. */
+    eager?: boolean;
   };
 
-  let { name, src, accent = "gray", size = "medium" }: Props = $props();
+  let { name, src, accent = "gray", size = "medium", eager = false }: Props = $props();
 </script>
 
 <!-- A face. The name is always written beside it, so it is not read twice. -->
 <span class={["face framed", size, voiceClass(accent)]} aria-hidden="true">
   {#if src}
-    <img {src} alt="" loading="lazy" decoding="async" />
+    <img {src} alt="" loading={eager ? "eager" : "lazy"} decoding="async" />
   {:else}
     {[...name.trim()][0] ?? ""}
   {/if}

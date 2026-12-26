@@ -680,10 +680,13 @@ A first message with quotation marks also asks for them. None of this is sent to
 
 **Coming and going.** A reply ends with a line that says who is in the scene then,
 `[Here: names]`. It is cut off like the others. The app compares it with who was there:
-one can come in with a reply and one can leave. Whoever comes must be
+one can come in with a reply. Whoever comes must be
 named just then, whether they were close by or away. Whoever is with another group stays
-there. Whoever leaves must be the only one missing, and be named or be the
-speaker. A line that is half there or fits nobody changes nothing. The screen says who
+there. Small models forget people, so whoever leaves at once must be the only one missing,
+and be named or be the speaker. If the time and place line says that the story is
+somewhere else now, everybody who is missing has stayed behind, and is not present at
+that reply, so the map leaves them where they were. Otherwise whoever is
+missing in two replies in a row has left. A line that is half there or fits nobody changes nothing. The screen says who
 came or left and offers to take it back, and in a shared story the host lets them in.
 
 A message records who wrote it (the user, a character, or the narrator) and who
@@ -1567,9 +1570,12 @@ every story that was shared or received, because it costs whoever plays.
 - A model that thinks by itself goes on in its own way. We know of one by what its
   maker says, or once it has sent thoughts apart from a reply. The switch says so if
   it writes for everybody in the story.
-- One that thinks unless it is told not to, as DeepSeek's do, is told not to while the
+- One that thinks unless it is told not to, as DeepSeek's and Qwen 4 do, is told not to while the
   switch is off, unless the user has set how long it thinks. That is known only for
   RedPill, OpenRouter and DeepSeek's own service.
+- Thoughts use up what an answer may cost. So work in the background asks for few or
+  none, and gives up to 4,000 tokens more to a model that thinks all the same, which
+  it knows from the maker or once it has seen thoughts.
 - Every other model is asked, as the last note of all, for two to four short
   sentences between `<think>` and `</think>` in front of the reply: what a character
   feels, wants, hides and will do. A narrator beside a cast plans only what is

@@ -1,10 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import SceneCard from "../../ui/SceneCard.svelte";
-  import dungeon from "../../ui/scenes/dungeon.webp";
-  import inn from "../../ui/scenes/inn.webp";
+  import Tile from "../../ui/Tile.svelte";
   import type { Kind } from "../../protocol/Kind";
   import type { Scene } from "../../protocol/Scene";
   import { copyExample, type Example, examples, MADE_BY } from "../characters/examples";
@@ -12,17 +9,16 @@
   import { type NewRecord, recordsOf } from "../characters/records";
   import { START } from "../library/catalogue";
   import { readNotes } from "../library/notes";
-  import { address } from "./address";
-  import type { Inside } from "./screens";
+  import { address } from "../shell/address";
+  import type { Inside } from "../shell/screens";
+  import { fetchAll } from "../fetch-all";
+  import { coverOf } from "./painted";
 
   let { data }: Inside = $props();
 
-  const files = import.meta.glob<string>("./pictures/*.webp", { eager: true, query: "?url", import: "default" });
-  const covers: Record<string, string> = { "lantern-inn": inn, "under-the-bakery": dungeon };
-  const coverOf = ({ id }: Example): string => covers[id] ?? files[`./pictures/${id}.webp`]!;
   const facesOf = ({ cast }: Example) => cast.map(({ face }) => (face ? faceOf(face) : undefined));
   const pictures = [
-    ...new Set(examples.flatMap((one) => [coverOf(one), ...facesOf(one).filter((url) => url !== undefined)])),
+    ...new Set(examples.flatMap((one) => [coverOf(one.id), ...facesOf(one).filter((url) => url !== undefined)])),
   ];
 
   /** Until the person's choice is known, nothing for adults is shown. */
@@ -65,15 +61,7 @@
     try {
       // All of them are fetched, like the stories, so that the requests in a proxy's log do not
       // tell which one was opened. What is saved afterwards differs in size, as the copy does.
-      const all = new Map(
-        await Promise.all(
-          pictures.map(async (url) => {
-            const answer = await fetch(url);
-            if (!answer.ok) throw new Error("No picture");
-            return [url, new Uint8Array(await answer.arrayBuffer())] as const;
-          }),
-        ),
-      );
+      const all = await fetchAll(pictures);
       // The scene comes last.
       const scene = records.at(-1)!;
       const cast = (scene.content as Scene).cast.map(({ piece }) => piece);
@@ -86,7 +74,7 @@
         if (given.aborted || kept?.state !== "open" || kept.content.picture) return;
         await data.save({ id, collection, parent: null, content: { ...kept.content, picture } });
       };
-      await Promise.all([[scene.id, coverOf(example)] as const, ...theirs].map(take));
+      await Promise.all([[scene.id, coverOf(example.id)] as const, ...theirs].map(take));
     } catch {
       // They can be chosen on the story's page, and on theirs.
     }
@@ -142,15 +130,13 @@
 <ul>
   {#each offered as example (example.id)}
     <li aria-busy={opening === example.id}>
-      <SceneCard
+      <Tile
         title={example.name}
         line={opening === example.id ? "Opening…" : example.tags.join(", ")}
-        src={coverOf(example)}
-        cast={example.cast.map(({ name, face }) => ({ name, src: face && faceOf(face) }))}
+        src={coverOf(example.id)}
+        level={example.level ?? undefined}
         onclick={() => open(example)}
       />
-      {#if example.level}<div class="level"><LevelBadge level={example.level} /></div>{/if}
-      <p>{example.summary}</p>
     </li>
   {/each}
 </ul>
@@ -158,19 +144,13 @@
 <style>
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
-    gap: 30px 24px;
-    margin: 8px 0 0;
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, 46%), 1fr));
+    gap: 10px;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
   li[aria-busy="true"] {
     opacity: 0.7;
-  }
-  .level {
-    margin-top: 6px;
-  }
-  p {
-    margin-top: 6px;
   }
 </style>

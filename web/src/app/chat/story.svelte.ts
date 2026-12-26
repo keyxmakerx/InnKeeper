@@ -759,6 +759,16 @@ export class Story {
     return this.trySave(() => this.tree.some([id]).map(change));
   }
 
+  /** Says of what was said about the story who hears it, or whether it holds from now on. */
+  regard(ids: readonly string[], how: Partial<NonNullable<SavedMessage["out_of_character"]>>): Promise<boolean> {
+    return this.trySave(() =>
+      this.tree.some(ids).map((now) => {
+        const { out_of_character: aside } = now;
+        return aside ? { ...now, out_of_character: { ...aside, ...how } } : now;
+      }),
+    );
+  }
+
   /** Puts other words in place of a message. What was made from the old ones,
    * such as what the Ledger noted, no longer counts. */
   edit(id: string, text: string): Promise<boolean> {

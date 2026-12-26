@@ -1,0 +1,44 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-000000000013",
+  "collection": "settings",
+  "content": {
+   "about": "taste",
+   "lines": [
+    {
+     "id": "00000000-0000-4000-8000-000000000070",
+     "kind": "enjoyed",
+     "code": "animals",
+     "text": "",
+     "only": null,
+     "home": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000071",
+     "kind": "tired_of",
+     "code": null,
+     "text": "Storms at sea",
+     "only": "00000000-0000-4000-8000-000000000072",
+     "home": true
+    }
+   ],
+   "services": [
+    {
+     "own": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+     "offered": "00000000-0000-4000-8000-000000000009"
+    }
+   ],
+   "notices": true,
+   "waiting": {
+    "code": "long_descriptions",
+    "home": true,
+    "at": 1766700000000
+   },
+   "refused": [
+    "made_up_code"
+   ]
+  }
+ }
+]

@@ -23,6 +23,7 @@ import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
+import { isNamedIn, points, wantsNew } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -103,13 +104,16 @@ const KINDS: Record<string, readonly ThingKind[]> = {
   story: ["chat"],
 };
 
+/** Tools that look at what is there. */
+const LOOKING: readonly string[] = ["search", "library", "read"];
+
 const LIBRARY_KINDS = ["character", "lorebook", "scene", "map"] as const;
 
 /** Pages that need no ref. */
 const PAGES = {
   start: { screen: "start", label: "Your stories", href: address.start },
   bring: { screen: "bring", label: "Bring in a chat", href: address.bring },
-  collection: { screen: "collection", label: "Your collection", href: address.collection },
+  collection: { screen: "collection", label: "Yours", href: address.collection },
   library: { screen: "library", label: "The library", href: address.library },
   maps: { screen: "library", label: "Maps in the library", href: address.libraryMaps },
   published: { screen: "library", label: "What you published", href: address.libraryYours },
@@ -299,14 +303,19 @@ export const VOICE_TOOL: ToolDefinition = tool(
   [],
 );
 
+const problem = (text: string) => ({ problem: text });
+
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
+/** For an AI that would otherwise go on looking. */
+const GO_ON = "Go on without it. If the person wants something new, draft it now from their words.";
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
-const NOTHING = { found: [], note: "Nothing to tell you about." };
+const NOTHING = { found: [], note: `Nothing to tell you about. ${GO_ON}` };
+const NOT_READ = problem(`You may not read it now. ${GO_ON}`);
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
-const problem = (text: string) => ({ problem: text });
+
 
 /**
  * Runs the tools of one conversation and holds all rules about what may go to
@@ -326,8 +335,19 @@ export class Desk {
   private readonly allowed: { thing: string; service: ServiceRef }[] = [];
   /** What a service has drafted here, it knows. */
   private readonly wrote: { thing: string; service: ServiceRef }[] = [];
-  /** What the person said no to since they last wrote. */
+  /** What the person said no to. It holds until they name it or have its page open. */
   private readonly refused = new Set<string>();
+  /** They said no since they last wrote. Nothing else is asked, or an AI that wants
+   * something else each time could go on until somebody presses the wrong button. */
+  private saidNo = false;
+  /** They were asked about something that they did not point at, since they last wrote. */
+  private hasAsked = false;
+  /** What they wrote last. Not what they pressed, because that is the AI's. */
+  private words = "";
+  /** They want something new, so the AI has nothing to look for. */
+  makesNew = false;
+  /** What is on the screen now. */
+  private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
   waits = false;
   /** What the AI has read a page of. */
@@ -348,9 +368,12 @@ export class Desk {
 
   constructor(private readonly options: DeskOptions) {}
 
-  /** The person wrote something of their own. A no from before no longer counts. */
-  begin(): void {
-    this.refused.clear();
+  /** The person wrote something of their own. */
+  begin(words: string): void {
+    this.words = words;
+    this.makesNew = wantsNew(words) || (this.makesNew && !points(words) && !words.includes("?"));
+    this.saidNo = false;
+    this.hasAsked = false;
     this.toldOf.clear();
     this.waits = false;
     this.options.published.expire();
@@ -365,6 +388,8 @@ export class Desk {
   private async page(screen: Screen): Promise<string> {
     const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
     this.home = "story" in screen ? screen.story : undefined;
+    this.inFront.clear();
+    for (const one of [id, opener.entry]) if (one) this.inFront.add(one);
     if (!id) return `Open page: ${screen.name}`;
     const { things } = this.options;
     await things.ready();
@@ -395,7 +420,7 @@ export class Desk {
     }
     const missing = now.filter((thing) => !this.mayGoTo(thing, service));
     if (!missing.length) return true;
-    return this.askFor(missing, service, false);
+    return this.askFor(missing, service, false, true);
   }
 
   /** The person hands a thing over, so nothing asks again. Returns its ref,
@@ -424,6 +449,7 @@ export class Desk {
   }
 
   private pick(name: string, wanted: Record<string, unknown>, service: ServiceRef) {
+    if (this.makesNew && LOOKING.includes(name)) return problem("The person wants something new. Draft it now from their words.");
     switch (name) {
       case "search":
         return this.search(wanted, service);
@@ -454,7 +480,7 @@ export class Desk {
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS,
+      ...TOOLS.filter(({ name }) => !this.makesNew || !LOOKING.includes(name)),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
@@ -477,7 +503,7 @@ export class Desk {
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
     const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id));
-    if (needsYes && !(await this.askFor([story], service, false))) return undefined;
+    if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
     await things.ready();
     const now = things.get(story.id);
     const open = map();
@@ -605,7 +631,7 @@ export class Desk {
     const asked = home && !this.mayGoTo(home, service) ? [home] : [];
     if ((this.outside && !this.opened.has(id)) || (!asked.length && !this.mayGoTo(known, service))) asked.push(known);
     if (asked.length && !(await this.askFor(asked, service, false))) {
-      return problem("The person did not let you read it. Go on without it.");
+      return NOT_READ;
     }
     // It may have changed while the question was open.
     await things.ready();
@@ -743,7 +769,7 @@ export class Desk {
         return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
       }
       const tidied = tidy(wantedIn(wanted));
-      const name = tidied.name?.trim() || (kind === "scene" ? ownTitle(tidied) : undefined);
+      const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? "New scene" : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       draft = drafts.named(kind, name);
@@ -759,7 +785,11 @@ export class Desk {
     // Or it would write over what it does not know.
     if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
       const now = await this.read({ ref: this.refOf(thing) }, service);
-      if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
+      if (!("text" in now)) {
+        // The person sees on the card that they have one of that name.
+        if (!id && this.makesNew) return this.fill(this.beginNew(wanted.kind as NewKind), wanted, service);
+        return notDrafted("problem" in now ? String(now.problem) : "");
+      }
       if (!id) this.nameInScenes(thing);
       return {
         ...notDrafted(
@@ -1237,9 +1267,15 @@ export class Desk {
     things: readonly Thing[],
     service: ServiceRef,
     onlyNames: boolean,
+    /** Without a yes there is no answer at all. */
+    isNeeded = false,
   ): Promise<boolean> {
-    // Or a trick could go on asking until somebody presses the wrong button.
-    if (things.some(({ id }) => this.refused.has(id))) return false;
+    const isMeant = things.every(({ id, name }) => this.inFront.has(id) || isNamedIn(name, this.words));
+    if (this.saidNo) return false;
+    if (!isNeeded && !isMeant) {
+      if (this.makesNew || this.hasAsked || things.some(({ id }) => this.refused.has(id))) return false;
+      this.hasAsked = true;
+    }
     const shared = things.filter((one) => this.options.things.isShared(one) && !this.mayGoTo(one, service));
     if (shared.length) {
       const fresh = shared.filter((one) => !this.options.things.isAsked(one, service));
@@ -1247,12 +1283,13 @@ export class Desk {
       this.waits = !fresh.length || (await this.options.ask(question));
       if (this.waits) for (const one of fresh) await this.options.things.askOthers(one, service);
       // Asked once. The answers of the others come much later.
-      for (const { id } of shared) this.refused.add(id);
+      this.saidNo = true;
       return false;
     }
     const newReader = things.some((thing) => !this.mayGoTo(thing, service));
     const question = { things, onlyNames, newReader, fromOutside: this.outside };
     if (!(await this.options.ask(question))) {
+      this.saidNo = true;
       for (const { id } of things) this.refused.add(id);
       return false;
     }

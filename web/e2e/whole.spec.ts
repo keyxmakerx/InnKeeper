@@ -15,6 +15,7 @@ import {
   signIn,
   totp,
 } from "./account/people";
+import { beside, change } from "./chat/line";
 import { begin, call, PretendService, say } from "./chat/service";
 import { sizes } from "./gallery/checks";
 import { SETUP_CODE } from "./servers";
@@ -215,12 +216,12 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("Ada writes a story of her own", async () => {
-    await button(ada, "Write a story of your own").click();
+    await ada.getByRole("link", { name: "Write my own" }).click();
     await ada.getByLabel("What it is called").fill("The Long Ferry");
     await button(ada, "Add a persona").click();
     await dialog(ada, "Add a persona").getByLabel("Name").fill("Quillon");
     await button(ada, "Add").click();
-    await button(ada, "Make the story").click();
+    await button(ada, "Set it up first").click();
     for (const [name, about] of [
       ["Mirelle Dask", "She never sleeps on water."],
       ["Tobias Fenn", "Wears patched sailcloth and says little."],
@@ -273,15 +274,13 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   await test.step("Ada draws a map with a place of her own", async () => {
     await ada.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
     await expect(ada.getByText("As Quillon knows it")).toBeVisible();
-    await expect(heading(ada, "The Long Ferry")).toBeVisible();
-    await button(ada, "Change the map").click();
-    await button(ada, "Add").click();
+    await expect(heading(ada, "Map")).toBeVisible();
+    await button(ada, "Begin the map").click();
     await button(ada, "Place").click();
     await ada.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
     await nameField(ada).fill("Kelder Jetty");
     await ada.keyboard.press("Enter");
     await expect(ada.locator("[data-mark]").filter({ hasText: "Kelder Jetty" })).toBeVisible();
-    await button(ada, "Add").click();
     await button(ada, "Place").click();
     await ada.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
     await nameField(ada).fill("Far Lighthouse");
@@ -351,13 +350,8 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("the map shows Tobias where the story is", async () => {
-    await button(ada, "Turns and settings").click();
     await ada.getByRole("link", { name: "Map", exact: true }).click();
-    const asList = async () => {
-      await button(ada, "Settings of the map").click();
-      await ada.getByRole("radio", { name: "List", exact: true }).check();
-      await ada.keyboard.press("Escape");
-    };
+    const asList = () => button(ada, "Who is where").click();
     await asList();
     const place = (name: string) => ada.getByRole("listitem").filter({ has: ada.getByRole("heading", { name }) });
     await expect(place("Kelder Jetty")).toContainText("Tobias Fenn");
@@ -388,10 +382,10 @@ test("from an empty server to a second device, and whoever runs it reads nothing
 
   await test.step("Ada has a reply read aloud", async () => {
     expect(service.spoken).toEqual([]);
-    await button(ada, "Read aloud").click();
+    await change(ada, "Read aloud");
     // Ada has already let the service that also has this voice read the story.
     await expect.poll(() => service.spoken.map(({ input }) => input).join(" ")).toContain("Mirelle coils the wet rope.");
-    await expect(button(ada, "Read aloud")).toBeVisible();
+    await expect(button(ada, "Stop reading")).toHaveCount(0);
   });
 
   await test.step("Ada changes a line that counts only in this story", async () => {
@@ -486,8 +480,8 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("Ada publishes a character, and Bo copies it", async () => {
-    await ada.goto("/#/collection");
-    await button(ada, "New character").click();
+    await ada.goto("/#/collection/new");
+    await button(ada, "Write it all myself").click();
     await nameField(ada).fill("Juniper Ashlock");
     await ada.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ }).first().fill("Sells maps of places that moved.");
     await saved(ada);
@@ -561,7 +555,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await button(bo, "Send").click();
     for (const page of [ada, bo]) {
       await expect(page.getByText("lights the third lantern").first()).toBeVisible({ timeout: 25_000 });
-      await button(page, "Read back").click();
+      if (page === bo) await button(page, "Read back").click();
       await expect(page.getByText("Wendeline counts the lanterns.")).toBeVisible();
     }
   });
@@ -636,14 +630,13 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await signIn(phone, "ada@inn.example");
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();
     await expect(phone.getByText("Tobias hangs up his lantern and opens the lowest hatch.")).toBeVisible();
-    await button(phone, "Read back").click();
     await expect(phone.getByText("“Then I will,”")).toBeVisible();
     await expect(phone.getByText("Tobias, who is steering?")).toBeVisible();
-    await button(phone, "Ledger").click();
+    await beside(phone, "Ledger");
     await dialog(phone, "Ledger").getByRole("button", { name: /^Tobias Fenn/ }).click();
     await expect(dialog(phone, "Ledger").getByRole("button", { name: /oilskin/ }).first()).toBeVisible();
     await phone.keyboard.press("Escape");
-    await button(phone, "What is remembered").click();
+    await beside(phone, "What is remembered");
     await expect(dialog(phone, "What is remembered").getByText(/brass whistle|The whistle/).first()).toBeVisible();
     await phone.goto("/#/");
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();

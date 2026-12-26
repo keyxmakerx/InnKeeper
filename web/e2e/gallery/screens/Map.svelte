@@ -64,6 +64,12 @@
   let brush = $state.raw<Brush>({ hold: "things", mix: [{ id: "trees", many: true }], apart: "usual", alike: false, ground: "water", colour: "leaf", wide: 0.6, wipe: false });
   let painting = $state(untrack(() => paints));
   let choosing = $state(false);
+  function use(what: "shape" | "thing" | "colour" | "picture" | "rub") {
+    if (what === "thing" || what === "picture") return void (choosing = true);
+    picked = undefined;
+    brush = { ...brush, wipe: what === "rub", ...(what === "rub" ? {} : { hold: what === "shape" ? "ground" : "colour" }) };
+    painting = true;
+  }
   /** What stands here, as a stored map would say it. */
   const standing = $derived({ things: kept.scenery.map(({ id, kind, form = "" }) => ({ id, thing: entryOf(form)?.thing ?? { trees: "tall_plant", house: "dwelling" }[kind as string] ?? "other", form, colour: "", at: [0, 0], size: 100, turn: 0, floor: "" })) } as Pick<Ground, "things">);
   let moving = $state(false);
@@ -184,7 +190,7 @@
     } else if (what === "stairs") {
       const index = kept.floors.findIndex((one) => one.id === home);
       const other = kept.floors[index + 1] ?? kept.floors[index - 1];
-      if (!other) return void toast("Stairs need a second floor. “Add”, then “Floor” makes one.");
+      if (!other) return void toast("Stairs need a second floor. “Floor” makes one.");
       const hall = kept.rooms.find((one) => !one.place && one.high === undefined && one.floor === home);
       change({ stairs: [...kept.stairs, { id, ...(hall ? { x: hall.x + 0.3, y: hall.y + hall.deep / 2 } : middle), floors: [home, other.id] }] });
       picked = id;
@@ -356,6 +362,10 @@
   const ideas = $derived(kept.indoors ? ["Add a floor with four rooms", "Add two rooms on this floor"] : ["Put a wood around the chapel", "Make it a desert", "Make it a modern city"]);
 </script>
 
+{#snippet painter()}
+  <MapBrush bind:brush bind:moving things={sowable} {mixes} onkeep={() => {}} onforget={() => {}} theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} />
+{/snippet}
+
 <div class="page">
   <header>
     <a href="#together" aria-label="Back to the story"><Icon name="back" size={20} /></a>
@@ -383,10 +393,8 @@
   </div>
   {#if draft}
     <div class="tools"><MapDraft asked={draft.asked} bind:steps={draft.steps} onkeep={keepIt} onundo={() => { draft = undefined; floor = undefined; }} onchange={() => { draft = undefined; floor = undefined; bar += 1; }} /></div>
-  {:else if editing && painting}
-    <div class="tools"><MapBrush bind:brush bind:moving things={sowable} {mixes} onkeep={() => {}} onforget={() => {}} theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
   {:else if editing}
-    <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => (choosing = true)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
+    <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "shape", "thing", "colour", "rub"]} using={painting ? (brush.wipe ? "rub" : ({ things: "thing", ground: "shape", colour: "colour" } as const)[brush.hold]) : undefined} onuse={use} children={painting ? painter : undefined} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
   {/if}
 </div>
 
