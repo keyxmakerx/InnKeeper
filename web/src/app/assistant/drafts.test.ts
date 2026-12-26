@@ -973,7 +973,7 @@ test("somebody named late joins those who were in the draft before", async () =>
     { draft: { kind: "character", name: "Ondra", line: "Owns six barges." } },
     "Here.",
   ];
-  await talk.send("Make me a story");
+  await talk.send("Make me a story with Pell");
   const scene = talk.drafts.all.find(({ collection }) => collection === "scene")!;
   await keep(scene, "opening");
   await keep(scene, "cast");

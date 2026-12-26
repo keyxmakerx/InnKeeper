@@ -484,6 +484,14 @@ test("explains what went wrong with a user's own service", async () => {
   }
 });
 
+test("a reply is over with its last word, also if the service stays on the line", async () => {
+  const address = await serve((_, response) => {
+    response.write('data: {"choices":[{"delta":{"content":"Yes."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  });
+  const events = await collect(ask({ own: own(address) }));
+  expect(events.at(-1)).toEqual({ type: "done", reason: "stop" });
+});
+
 test("gives up on a service that falls silent", async () => {
   let sent = "";
   let arrived = () => {};
