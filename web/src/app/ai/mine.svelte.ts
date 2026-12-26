@@ -177,6 +177,9 @@ export class Models {
     return [...own, ...offered];
   }
 
+  /** The service just added for the stories, what was the default then, and what is now. */
+  private wish: { service: string; before: ModelRef | null; now: ModelRef | null } | undefined;
+
   private keeping: Kept | undefined;
   /** Settings under a name. Read once somebody looks at how a model writes. */
   get kept(): Kept {
@@ -199,6 +202,7 @@ export class Models {
     this.closed = true;
     this.services = [];
     this.chosen = null;
+    this.wish = undefined;
     this.picks = {};
     this.tuned = [];
   }
@@ -266,6 +270,36 @@ export class Models {
   }
 
   /**
+   * Adds a service that the user wants for their stories. Its first model that writes
+   * becomes the default, also in place of the admin's beginning. Often the models are
+   * picked only after this, so the default follows them until this store closes or
+   * somebody picks another one.
+   */
+  addForStories(service: MyService): void {
+    this.wish = { service: service.id, before: this.chosen, now: this.chosen };
+    this.put(service);
+  }
+
+  /** Whether the default is up to the service that was added for the stories. */
+  private follows({ id, models }: MyService): boolean {
+    const { wish } = this;
+    if (wish?.service !== id) return false;
+    if (!sameChoice(this.chosen, wish.now)) {
+      // Picked in another tab since.
+      this.wish = undefined;
+      return false;
+    }
+    const first = models.find(writes);
+    this.fulfil(first ? { service: { own: id }, model: first.id } : wish.before);
+    return true;
+  }
+
+  private fulfil(next: ModelRef | null): void {
+    if (this.wish) this.wish.now = next;
+    if (!sameChoice(this.chosen, next)) this.choose(next);
+  }
+
+  /**
    * Adds a service, or replaces the one with the same id. Anything that brings
    * services in goes through here. Another address or format needs `move`, because
    * roleplays allow an id and never see the address.
@@ -274,6 +308,8 @@ export class Models {
     const before = this.default;
     this.show(service);
     this.change(() => this.write(service));
+    // One that writes nothing is no reason to settle who writes.
+    if (this.follows(service) || !service.models.some(writes)) return;
     // Otherwise the next service could become the default by its name alone.
     const first = before ?? this.default;
     if (this.ready && !this.chosen && !this.beginning("story") && first) this.setDefault(first);
@@ -306,6 +342,10 @@ export class Models {
     this.show(to);
     this.services = this.services.filter(({ id }) => id !== from);
     this.chosen &&= follow(this.chosen);
+    if (this.wish?.service === from) {
+      const { before, now } = this.wish;
+      this.wish = { service: to.id, before, now: now && follow(now) };
+    }
     const picks = Object.entries(this.picks) as [keyof Picks, ModelRef | null][];
     this.picks = Object.fromEntries(picks.map(([field, ref]) => [field, ref && follow(ref)]));
     this.tuned = this.tuned.map((one) => ({ ...one, model: follow(one.model) }));
@@ -323,15 +363,25 @@ export class Models {
     const fewer = kept.length < this.tuned.length;
     this.services = this.services.filter((service) => service.id !== id);
     this.tuned = kept;
+    const { wish } = this;
+    // Added a moment ago and taken away again, so what was the default before is it again.
+    const undone = wish?.service === id && sameChoice(this.chosen, wish.now);
+    if (undone) this.chosen = wish.before;
+    if (wish?.service === id) this.wish = undefined;
     const defaults = this.defaults();
     this.change(async () => {
       await this.records.remove(id);
-      if (fewer) await this.writeDefaults(defaults);
+      if (fewer || undone) await this.writeDefaults(defaults);
     });
   }
 
   /** Null takes the choice back, so that the admin's beginning counts again. */
   setDefault(ref: ModelRef | null): void {
+    this.wish = undefined;
+    this.choose(ref);
+  }
+
+  private choose(ref: ModelRef | null): void {
     this.chosen = ref;
     const defaults = this.defaults();
     this.change(() => this.writeDefaults(defaults));
@@ -424,6 +474,8 @@ export class Models {
   }
 }
 
+const writes = ({ purpose }: ModelInfo) => (purpose ?? "chat") === "chat";
+
 /** ComfyUI makes nothing until someone has pasted a workflow. */
 const isReady = (service: MyService) => (model: ModelInfo) =>
   service.kind !== "comfyui" || !!model.picture_setup?.workflow;
@@ -439,6 +491,8 @@ export function ownTarget(service: MyService, model: string): OwnService {
 
 export const sameModel = (a: ModelRef, b: ModelRef) =>
   sameService(a.service, b.service) && a.model === b.model;
+
+const sameChoice = (a: ModelRef | null, b: ModelRef | null) => (a && b ? sameModel(a, b) : a === b);
 
 const byName = (a: MyService, b: MyService) =>
   a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);

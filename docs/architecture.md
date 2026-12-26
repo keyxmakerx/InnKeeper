@@ -391,6 +391,10 @@ story has one that only chooses.
 
 - **What counts first** is what the story says, then the user's own choice, then what
   the admin offers as a start. A story keeps its scene director from when it began.
+- **Whoever adds a service of their own means it for their stories.** The form for a new
+  one has "Use it for my stories", ticked unless they already have a default. Its first
+  model that writes then becomes their default (`addForStories`), also in place of the
+  admin's. Stories with a model of their own keep it.
 - **The admin's choice is only a beginning.** Users see where it comes from and can
   change it. The admin does not see what they picked.
 - **A choice never gives a permission.** The story still asks before a service reads it.

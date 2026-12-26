@@ -94,3 +94,44 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
     page.getByRole("combobox", { name: "Scene director" }).locator("option:checked"),
   ).toHaveText("small-lantern, run by Ollama, made for this");
 });
+
+test("an AI of one's own is for one's stories when it is added, unless one had picked before", async ({
+  page,
+}) => {
+  const accepts = { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false };
+  const theirs = { reader: "r1", id: "m1", name: "Candle", local: false, purpose: "chat", service_name: "Attic", context_tokens: null, explicit_allowed: false, accepts, starts_as: ["story"] };
+  await page.route("/api/relay/models", (route) => route.fulfill({ json: [theirs] }));
+  await joinQuiet(page);
+  await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
+  const story = page.getByRole("combobox", { name: "Writes the story" }).locator("option:checked");
+  await expect(story).toHaveText("As set here: Candle, Attic");
+
+  await button(page, "Add a service").click();
+  const kind = page.getByLabel("Service", { exact: true });
+  const wanted = page.getByRole("checkbox", { name: "Use it for my stories" });
+  // This one makes pictures and nothing else.
+  await kind.selectOption("ComfyUI");
+  await expect(page.getByLabel("Address")).toBeVisible();
+  await expect(wanted).toHaveCount(0);
+  await kind.selectOption("Ollama");
+  await expect(wanted).toBeChecked();
+  for (const [size, viewport] of Object.entries(sizes)) {
+    await page.setViewportSize(viewport);
+    await expectAccessible(page);
+    const folder = process.env.PICTURES;
+    await wanted.scrollIntoViewIfNeeded();
+    if (folder) await page.screenshot({ path: `${folder}/for-stories-${size}.png` });
+  }
+  await page.getByLabel("Address").fill(`${service.address}/v1`);
+  await button(page, "Connect").click();
+  await page.getByRole("checkbox", { name: "small-lantern" }).check();
+  await expect(story).toHaveText("small-lantern, Ollama");
+
+  // It is kept, and the next one leaves it alone.
+  await page.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
+  await page.goBack();
+  await expect(story).toHaveText("small-lantern, Ollama");
+  await button(page, "Add a service").click();
+  await kind.selectOption("LM Studio");
+  await expect(wanted).not.toBeChecked();
+});
