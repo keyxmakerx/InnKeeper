@@ -1729,7 +1729,8 @@ which one.
   they witnessed or learned. The AI is only shown the memories that everyone
   present in those messages already knows, so it cannot pass a secret on by
   updating it. When a secret comes out in the story, that is a new memory, known
-  to those present at all of the messages it came from. If its text also uses
+  to those present at all of the messages it came from. If the AI names nobody, as
+  with something done unseen, only whoever wrote those messages knows it. If its text also uses
   words of messages it does not name, whoever missed those does not get it. This
   compares words, so it does not notice what is told in quite other words.
 - Hiding a message later, or editing a memory, makes whatever was built from it

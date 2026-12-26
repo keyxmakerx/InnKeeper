@@ -876,6 +876,8 @@ impl Reader<'_> {
     /// not count and is not replaced by others, so it can leave the narrator
     /// only. A mistake here forgets something. It does not give away a secret.
     ///
+    /// An empty list says that nobody noticed. Only without a list is it everybody.
+    ///
     /// Whoever wrote all of its messages knows it, also if the AI leaves them out:
     /// small models often name only the others. With a message of someone else
     /// among them it can be about what that one hid, so then the AI is followed.
@@ -898,7 +900,7 @@ impl Reader<'_> {
         ids.retain(|id| !self.pending.gives_away(strays, id));
         let mut claimed = Vec::new();
         let names = name_list(given);
-        if !names.is_empty() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
+        if given.is_some() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
             let named: Vec<String> = names.iter().filter_map(|name| self.piece(name)).collect();
             let speaker = self.pending.only_speaker(sources);
             let speaker = speaker.filter(|id| ids.iter().any(|known| known == id));
