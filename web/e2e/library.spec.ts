@@ -51,6 +51,11 @@ async function describe(page: Page, name: string, level = "SFW") {
 
 /** Until the page shows what would be sent, and has looked through it. */
 async function lookedAt(page: Page) {
+  // The second step, once everything before it is there.
+  const on = button(page, "Look it over");
+  await expect(on.or(h1(page, "Look it over"))).toBeVisible();
+  if (await on.count()) await on.click();
+  await expect(h1(page, "Look it over")).toBeVisible();
   // A change is taken up a moment later.
   await page.waitForTimeout(500);
   await expect(page.getByText("Looking for your private things in it…")).toHaveCount(0);
@@ -89,7 +94,7 @@ const seeIt = (page: Page) => page.getByRole("link", { name: "See it in the libr
 
 const search = async (page: Page, part: string, words: string) => {
   await page.goto("/#/library");
-  await page.getByRole("radio", { name: part }).check();
+  await page.getByRole("combobox", { name: "Kind" }).selectOption(part);
   await page.getByRole("searchbox").fill(words);
 };
 
@@ -106,7 +111,8 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   for (const level of ["SFW", "NSFW", "Edge"]) {
     await expect(ada.page.getByRole("radio", { name: level }).first()).not.toBeChecked();
   }
-  await expect(button(ada.page, "Publish")).toBeDisabled();
+  await expect(button(ada.page, "Look it over")).toBeDisabled();
+  await expect(button(ada.page, "Publish")).toHaveCount(0);
   await describe(ada.page, name);
   await ada.page.getByLabel("In a few words").fill("Keeps a chair free for {{user}}.");
   const sent: Request[] = [];
@@ -134,7 +140,7 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   if (process.env.PICTURES) await sam.page.screenshot({ path: `${process.env.PICTURES}/filled-in.png`, fullPage: true });
   await expect(link(sam.page, maker)).toBeVisible();
   expect(asked.filter((one) => one.toLowerCase().includes(name.split(" ")[1]!))).toEqual([]);
-  await button(sam.page, "Make it mine").click();
+  await button(sam.page, "Keep for later").click();
   await expect(sam.page.getByText("It is in your collection")).toBeVisible();
   await link(sam.page, "Open your collection").click();
   await expect(
@@ -145,8 +151,8 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   await ada.page.goto("/#/library/yours");
   await link(ada.page, "Update").click();
   await ada.page.getByLabel("In a few words").fill("Keeps the lamps lit.");
-  await ada.page.getByLabel("What is new").fill("A shorter line about her.");
   await lookedAt(ada.page);
+  await ada.page.getByLabel("What is new").fill("A shorter line about her.");
   await expect(ada.page.getByRole("region", { name: "What changes" }).getByRole("listitem")).toHaveCount(1);
   await publish(ada.page, "Publish the new version");
 
@@ -168,7 +174,7 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   // Sam reports it, and Ada withdraws it.
   await search(sam.page, "People", name);
   await link(sam.page, name).click();
-  await button(sam.page, "Report this").click();
+  await sam.page.getByRole("button", { name: /^Something wrong with it/ }).click();
   await dialog(sam.page).getByRole("radio", { name: "Marked wrongly" }).check();
   await button(sam.page, "Send the report").click();
   await expect(dialog(sam.page)).toHaveCount(0);
@@ -225,7 +231,7 @@ test("an item that changed after the list came is fetched once", async ({ browse
     await route.fulfill({ response: answer, json: item });
   });
   await link(page, name).click();
-  await expect(button(page, "Make it mine")).toBeVisible();
+  await expect(button(page, "Keep for later")).toBeVisible();
   await page.waitForTimeout(1000);
   expect(asked).toBe(1);
 });
@@ -256,16 +262,17 @@ test("what is published once stays published once, also if the browser cannot sa
   // The note was saved, so an update starts from what is there.
   await link(page, "What you published").last().click();
   await link(page, "Update").click();
+  await lookedAt(page);
   await expect(page.getByText("Nothing in the texts, the settings or the pictures.")).toBeVisible();
 
   // A copy that is there is not copied again only because the note failed.
   await search(sam.page, "People", name);
   await link(sam.page, name).click();
-  await expect(button(sam.page, "Make it mine")).toBeEnabled();
+  await expect(button(sam.page, "Keep for later")).toBeEnabled();
   await full(sam.page, true, 1);
-  await button(sam.page, "Make it mine").click();
+  await button(sam.page, "Keep for later").click();
   await expect(sam.page.getByText("could not note where it came from")).toBeVisible();
-  await expect(button(sam.page, "Make it mine")).toHaveCount(0);
+  await expect(button(sam.page, "Keep for later")).toHaveCount(0);
 
   await page.goto("/#/library/yours");
   await full(page, true);
@@ -283,6 +290,7 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await penName(page, `Ines ${own()}`);
   const name = `Lantern ${own()}`;
   await describe(page, name);
+  await lookedAt(page);
   const lore = page.getByRole("switch", { name: /Greywether Pass/ });
   await expect(lore).not.toBeChecked();
   const all = page.getByRole("region", { name: "Everything that goes along" });
@@ -296,7 +304,7 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   const reader = await person(browser);
   await search(reader.page, "Scenes", name);
   await link(reader.page, name).click();
-  await expect(reader.page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+  await expect(reader.page.getByRole("heading", { name: "Who you meet" })).toBeVisible();
   await reader.page.getByRole("button", { name: /Osric Vane/ }).click();
   const texts = dialog(reader.page).getByRole("heading", { level: 3 });
   await expect(texts.first()).toBeVisible();
@@ -308,7 +316,7 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await expect(dialog(reader.page).getByRole("heading", { name: "The truth" })).toBeVisible();
   expect(await texts.count()).toBeGreaterThan(before);
   await button(reader.page, "Done").click();
-  await button(reader.page, "Make it mine").click();
+  await button(reader.page, "Keep for later").click();
   await expect(reader.page.getByText("It is in your collection")).toBeVisible();
   expect([...problems, ...reader.problems]).toEqual([]);
 });
@@ -326,9 +334,11 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   const name = `Dread ${own()}`;
   const theme = `dread ${own()}`;
   await describe(page, name, "Edge");
+  await expect(button(page, "Look it over")).toBeDisabled();
   await page.getByLabel(/^Themes/).fill(theme.toUpperCase());
   await page.keyboard.press("Enter");
   await page.getByRole("checkbox", { name: /^Everyone in it is an adult/ }).check();
+  await lookedAt(page);
   await expect(button(page, "Publish")).toBeDisabled();
   await publish(page);
   await seeIt(page);
@@ -352,7 +362,7 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   await expect(reader.page.getByText("You chose not to see things like this")).toBeVisible();
   expect(fetched).toEqual([]);
   await button(reader.page, "Open it this once").click();
-  await expect(button(reader.page, "Make it mine")).toBeEnabled();
+  await expect(button(reader.page, "Keep for later")).toBeEnabled();
   expect(fetched).not.toEqual([]);
 
   await search(reader.page, "People", name);
@@ -421,6 +431,11 @@ test("the names someone plays under are pointed out before anything is sent", as
   await expect(all.getByText(`Old friend of {{user}}. Ask ${email}.`)).toBeVisible();
   // What was looked through before has changed since.
   await expect(page.getByRole("checkbox", { name: "I have looked through it" })).not.toBeChecked();
+  // Going back asks for another look, also when the text stays the same.
+  await page.getByRole("checkbox", { name: "I have looked through it" }).check();
+  await button(page, "Change how it is described").click();
+  await lookedAt(page);
+  await expect(page.getByRole("checkbox", { name: "I have looked through it" })).not.toBeChecked();
 });
 
 async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {
@@ -453,7 +468,7 @@ async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "
   await publish(page);
   await look("published");
   await seeIt(page);
-  await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who you meet" })).toBeVisible();
   await look("item");
   await page.goto("/#/library/yours");
   await expect(link(page, "Update")).toBeVisible();

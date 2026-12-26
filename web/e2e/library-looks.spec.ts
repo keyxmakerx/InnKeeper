@@ -1,0 +1,159 @@
+import { readFileSync } from "node:fs";
+import { join as path } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { button, join, someone } from "./account/people";
+import { cutOff, expectAccessible } from "./gallery/checks";
+
+// One library with the other tests, so everything in here has names of its own.
+const base = "http://localhost:8094";
+const looks = ["velvet", "block", "ink"] as const;
+const sizes = { phone: { width: 411, height: 801 }, computer: { width: 1280, height: 860 } } as const;
+const pictures = process.env.PICTURES;
+const own = () => Math.random().toString(36).slice(2, 8).replace(/\d/g, "x");
+
+const art = path(import.meta.dirname, "../src/ui/scenes");
+const [circus, watch, market] = ["inn", "hall", "dungeon"].map((name) => path(art, `${name}.webp`)) as [string, string, string];
+const faces: string[] = [];
+
+/** The names on faces and scenes are made up. */
+const cast = ["Maren", "Tam", "Rook", "Osric", "Wilhelmina Featherstone"];
+const accents = ["teal", "gold", "blue", "pink", "green"];
+const section = (title: string, text: string) => ({ title, text, reader: "everyone", place: null, shows: null });
+const person = (number: number, name: string, picture: number | null) => ({
+  number, kind: { built_in: "person" }, name, summary: `${name} knows where the tent goes at night.`,
+  picture, accent: accents[number % 5], tags: [], age: 34, sections: [section("Personality", "Patient, and a poor liar.")],
+  importance: "standard", usage: {}, place: "auto", links: [], spoiler: false, plan: null,
+  voice: { called: name, openings: [], examples: "", talkativeness: 50, wordiness: "usual", playable: true },
+});
+
+const send = (page: Page, where: string, body: object) =>
+  page.evaluate(
+    async ([where, body]) => {
+      const headers = { "content-type": "application/json" };
+      const answer = await fetch(`/api/library/${where}`, { method: "POST", headers, body });
+      if (!answer.ok) throw new Error(`${where}: ${answer.status} ${await answer.text()}`);
+      return (await answer.json()) as { id: string };
+    },
+    [where, JSON.stringify(body)] as const,
+  );
+
+/** Only the picture itself. The server refuses whatever a program wrote behind it. */
+function plain(file: string): Buffer {
+  const whole = readFileSync(file);
+  const picture = whole.subarray(0, 20 + whole.readUInt32LE(16));
+  picture.writeUInt32LE(picture.length - 8, 4);
+  return picture;
+}
+
+const upload = async (page: Page, file: string) => {
+  const answer = await page.request.put("/api/library/pictures", {
+    data: plain(file),
+    headers: { origin: base, "content-type": "application/octet-stream" },
+  });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  return ((await answer.json()) as { id: string }).id;
+};
+
+async function publish(page: Page, creator: string, tags: string[], name: string, summary: string, file: string | null) {
+  const ids = file ? [await upload(page, file)] : [];
+  for (const face of faces) ids.push(await upload(page, face));
+  const scene = {
+    name, summary, tags, picture: file ? 0 : null, groups: [], narrator: { style: "none", instructions: "" }, turns: { order: "natural", most: 3, repeat: false },
+    page: { accent: "gold", blocks: [] },
+    sections: [section("Where things stand", "The tent went up at dusk, and the last ticket is in your hand.")],
+    cast: cast.map((one, at) => ({ piece: person(at + 1, one, faces[at] ? at + (file ? 1 : 0) : null), importance: null, group: null })),
+    openings: [{ title: "The gate", text: "“You are late,” says Maren, and holds the rope aside.", speaker: 1, stage: [1], stamp: null }],
+  };
+  const story = { kinds: [], books: [], body: { scene } };
+  const item = { update: null, creator, level: "sfw", themes: [], pictures: ids, note: "", story };
+  return send(page, "publish", item);
+}
+
+test("finding, reading and publishing stand the same in every look", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const context = await browser.newContext({
+    baseURL: base,
+    reducedMotion: "reduce",
+    deviceScaleFactor: pictures ? 2 : 1,
+  });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await join(page, someone(), "e2e-story-data");
+  const word = own();
+  const { id: creator } = await send(page, "creators/add", { name: `Wen ${word}` });
+  await publish(page, creator, ["mystery", "winter"], `Salt Market ${word}`, "Everybody here sells something they stole.", market);
+  await publish(page, creator, ["cosy"], `A lighthouse with no picture ${word}`, "The lamp is lit, and nobody lit it.", null);
+  await publish(page, creator, ["mystery"], `The Long Watch ${word}`, "Somebody has to stay awake.", watch);
+  const { id } = await publish(
+    page, creator, ["cosy", "mystery", "romance"], `The Last Circus ${word}`,
+    "It only comes to towns that are about to be forgotten. You sold the last ticket, and it was yours.", circus,
+  );
+  await page.goto("/#/");
+  await button(page, "Write a story").click();
+  await expect(page).toHaveURL(/\/write$/);
+
+  /** The page, in every look, in light and dark, on a phone and a computer. */
+  const see = async (name: string) => {
+    const orders: string[] = [];
+    for (const look of looks) {
+      for (const [size, box] of Object.entries(sizes)) {
+        await page.setViewportSize(box);
+        for (const colorScheme of ["dark", "light"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+          await page.evaluate(() => document.fonts.ready);
+          await page.waitForTimeout(150);
+          const where = `${name}, ${look}, ${size}, ${colorScheme}`;
+          expect(await cutOff(page), where).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), where).toBeLessThanOrEqual(0);
+          const beside = await page.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth);
+          expect(beside, where).toBeLessThanOrEqual(0);
+          await expectAccessible(page);
+          if (pictures) await page.screenshot({ path: `${pictures}/${name}-${look}-${size}-${colorScheme}.png` });
+        }
+        if (size === "phone") orders.push(await page.locator("main").innerText());
+      }
+    }
+    // The same words in the same order. Some looks write them in capitals.
+    expect(new Set(orders.map((one) => one.toLowerCase().replace(/\s+/g, " "))).size, name).toBe(1);
+  };
+
+  await page.goto("/#/library");
+  const feature = page.getByRole("region", { name: `The Last Circus ${word}` });
+  await expect(feature.locator("img")).toBeVisible();
+  await see("find");
+  // A tag leaves what has it, and a second press shows everything again.
+  const tag = button(page, "cosy");
+  await tag.click();
+  await expect(tag).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `A lighthouse with no picture ${word}` })).toBeVisible();
+  await tag.click();
+  await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toBeVisible();
+
+  await page.goto(`/#/library/item/${id}`);
+  await expect(page.getByRole("heading", { name: "Who you meet" })).toBeVisible();
+  await see("item");
+
+  await page.goto("/#/library/publish");
+  await page.getByRole("radio", { name: "Stories" }).check();
+  await page.getByRole("list", { name: "What you have" }).getByRole("button").first().click();
+  await page.getByRole("radio", { name: "SFW" }).first().check();
+  await expect(button(page, "Look it over")).toBeEnabled();
+  await see("publish");
+  await button(page, "Look it over").click();
+  await expect(page.getByText(/^Nothing of yours was found/)).toBeVisible();
+  await see("look-over");
+
+  // Keeping leaves the reader where they are. Playing goes on to the beginning.
+  await page.getByRole("link", { name: "Find" }).first().click();
+  const leave = page.getByRole("dialog", { name: "Leave this page?" });
+  await leave.getByRole("button").filter({ hasNotText: "Stay" }).first().click();
+  await button(page, "Keep for later").click();
+  await expect(feature.getByRole("link", { name: "Open your collection" })).toBeVisible();
+  await button(page, "Play").click();
+  await expect(page).toHaveURL(/#\/begin\//);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(problems).toEqual([]);
+});

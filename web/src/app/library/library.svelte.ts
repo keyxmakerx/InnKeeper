@@ -21,7 +21,7 @@ export class Library {
   mine = $state.raw<MyLibrary>();
 
   /** Kept here, so that coming back from an item finds the same list. */
-  readonly find = $state<Search>({ kind: "all", words: "", order: "newest" });
+  readonly find = $state<Search>({ kind: "all", words: "", tag: "", order: "newest" });
   scrolled = 0;
   /** How far down the list was drawn. */
   steps = $state(1);

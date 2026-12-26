@@ -2,15 +2,14 @@
   import { tick, untrack } from "svelte";
   import type { LibraryItem } from "../../protocol/LibraryItem";
   import Button from "../../ui/Button.svelte";
-  import CharacterCard from "../../ui/CharacterCard.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Fold from "../../ui/Fold.svelte";
   import Icon from "../../ui/Icon.svelte";
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Portrait from "../../ui/Portrait.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
-  import { screens } from "../shell/screens";
   import Back from "./Back.svelte";
   import { checkItem, type Copy, copyItem, copyMap, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
@@ -19,6 +18,7 @@
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
   import { type Difference, differences, type Part, piecesOf, secretsIn } from "./lines";
+  import { copyAndPlay, isPlayable, play, whyNotCopied } from "./play";
   import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
   import { readable } from "../characters/filled-in";
@@ -113,7 +113,7 @@
   const news = $derived(
     item?.revisions.filter(({ number, note }) => number > (taken?.revision ?? 0) && note).toReversed() ?? [],
   );
-  let busy = $state(false);
+  let busy = $state<"play" | "keep">();
   let copied = $state.raw<Copy & { update: boolean }>();
   let done = $state<HTMLElement>();
 
@@ -129,29 +129,27 @@
   const mapOf = ({ story, record }: { story?: string; record: string }) =>
     story ? address.map(story, record) : address.start;
 
-  async function copy() {
-    if (!item) return;
+  async function copy(andPlay = false) {
+    if (!item || busy) return;
     if (isMap) {
       asking = false;
       placing = true;
       return;
     }
-    busy = true;
+    busy = andPlay ? "play" : "keep";
     failed = "";
     const update = taken !== undefined;
     try {
+      if (andPlay) return void (await copyAndPlay(library, item));
       copied = { ...(await copyItem(library.api, library.data, item)), update };
       asking = false;
       await tick();
       done?.focus();
     } catch (error) {
       asking = false;
-      failed =
-        error instanceof NotCopied
-          ? "Something in it breaks the rules of this app, so nothing was copied."
-          : library.say(error);
+      failed = whyNotCopied(library, error);
     } finally {
-      busy = false;
+      busy = undefined;
     }
   }
 
@@ -196,8 +194,8 @@
 
 {#if !entry}
   <div class="plainly">
-    <Back href={address.library}>Library</Back>
-    <h1>{gone ? "No longer here" : "Library"}</h1>
+    <Back href={address.library}>Find</Back>
+    <h1>{gone ? "No longer here" : "Find"}</h1>
     {#if gone}
       <p>Whoever made it has withdrawn it, or it was taken down. Copies that people have stay theirs.</p>
     {:else if library.problem}
@@ -215,50 +213,62 @@
       {#each entry.themes as theme (theme)}<li><Shown text={theme} /></li>{/each}
     </ul>
     <div class="row">
-      <Button look="main" href={address.library}>Back to the library</Button>
+      <Button look="main" href={address.library}>Back to Find</Button>
       <Button onclick={() => (anyway = true)}>Open it this once</Button>
     </div>
   </div>
 {:else}
   <article>
     {const top = $derived(isMap ? undefined : library.picture(entry.picture))}
-    <header class={["darkroom", { face: entry.kind === "character" && top }]}>
+    {const mine = $derived(copied ?? taken)}
+    <header class={{ face: entry.kind === "character", bare: !entry.picture || isMap }}>
       <!-- A map is drawn right below, so its small picture would only say it twice. -->
-      <div class={["view", "melts", top ? "shaded" : "unlit"]}>
-        {#if top}<img src={top} alt="" class={entry.kind} />{/if}
-      </div>
+      {#if entry.picture && !isMap}
+        <div class={["view", "melts", { unlit: !top }]}>{#if top}<img src={top} alt="" />{/if}</div>
+      {/if}
+      <a class="back" href={address.library} aria-label="Back to Find"><Icon name="back" /></a>
       <div class="over">
-        <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
-        <div class="badge"><LevelBadge level={entry.level} large /></div>
         <h1><Shown text={entry.name} /></h1>
-        {#if entry.summary}<p class="line"><Shown text={readable(entry.summary, entry.kind === "character" ? entry.name : "")} /></p>{/if}
         <p class="by">
           {kindNames[entry.kind]} by
-          <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>
+          <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>{#if entry.kind === "scene" && cast.length}{cast.length === 1 ? ". One person" : `. ${cast.length} people`}{/if}
         </p>
+        <LevelBadge level={entry.level} large />
+        {#if entry.summary}<p class="line"><Shown text={readable(entry.summary, entry.kind === "character" ? entry.name : "")} /></p>{/if}
         <div class="row">
-          {#if isMap && (copied ?? taken)}
-            {const mine = $derived((copied ?? taken)!)}
-            {#if isOld && !copied}<Button look="main" onclick={whatIsNew}>See what is new</Button>{/if}
-            <Button look={isOld && !copied ? "plain" : "main"} icon="map" href={mapOf(mine)}>Open your copy</Button>
-            {#if !isOld || copied}
-              <Button icon="copy" disabled={!item || refused} onclick={copy}>Use it in one more story</Button>
+          {#if isMap}
+            {#if mine}
+              {#if isOld && !copied}<Button look="main" onclick={whatIsNew}>See what is new</Button>{/if}
+              <Button look={isOld && !copied ? "plain" : "main"} icon="map" href={mapOf(mine)}>Open your copy</Button>
+              {#if !isOld || copied}
+                <Button icon="copy" disabled={!item || refused} onclick={() => copy()}>Use it in one more story</Button>
+              {/if}
+            {:else}
+              <Button look="main" icon="map" disabled={!item || refused} onclick={() => copy()}>Put it in a story</Button>
             {/if}
-          {:else if copied}
-            {#if entry.kind === "scene" && screens.begin}
-              <Button look="main" icon="play" href={address.begin(copied.record)}>Begin a story</Button>
-            {/if}
-            <Button look={entry.kind === "scene" && screens.begin ? "plain" : "main"} href={address.collection}>
-              Open your collection
-            </Button>
-          {:else if isOld}
-            <Button look="main" onclick={whatIsNew}>See what is new</Button>
-            <Button href={address.collection}>Open your collection</Button>
-          {:else if taken}
-            <Button look="main" href={address.collection}>Open your collection</Button>
-            <Button icon="copy" {busy} disabled={!item || refused} onclick={copy}>Copy it once more</Button>
           {:else}
-            <Button look="main" icon="copy" {busy} disabled={!item || refused} onclick={copy}>Make it mine</Button>
+            {const plays = $derived(isPlayable(entry.kind))}
+            {const news = $derived(isOld && !copied)}
+            {#if news}<Button look="main" onclick={whatIsNew}>See what is new</Button>{/if}
+            {#if plays}
+              <Button
+                look={news ? "plain" : "main"}
+                icon="play"
+                busy={busy === "play"}
+                disabled={busy === "keep" || (!mine && (!item || refused))}
+                onclick={() => (mine ? play(mine.record) : copy(true))}>Play</Button
+              >
+            {/if}
+            {#if mine}
+              <Button look={news || plays ? "plain" : "main"} href={address.collection}>Open your collection</Button>
+              {#if !news && !copied}
+                <Button icon="copy" busy={busy === "keep"} disabled={busy === "play" || !item || refused} onclick={() => copy()}>Copy it once more</Button>
+              {/if}
+            {:else}
+              <Button look={plays ? "plain" : "main"} busy={busy === "keep"} disabled={busy === "play" || !item || refused} onclick={() => copy()}>
+                Keep for later
+              </Button>
+            {/if}
           {/if}
           {#if isMine}
             <Button icon="edit" href={address.libraryPublish(id)}>Publish a new version</Button>
@@ -292,28 +302,28 @@
           <Notice look="problem">Something in this map breaks the rules of this app, so it is not shown.</Notice>
         {:else if item}
           {#if isMap}<PublicMap story={item.story} spoilers={spoiled} {picture} {want} />{/if}
-          <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
           {#if cast.length}
-            <h2>Who you will meet</h2>
+            <h2>Who you meet</h2>
             <ul class="cast">
               {#each cast as part (part.key)}
                 {const piece = $derived(pieces.get(part.key))}
                 {const src = $derived(typeof piece?.picture === "number" ? picture(piece.picture) : undefined)}
                 <li>
-                  <CharacterCard
-                    name={part.title}
-                    line={readable(piece?.summary ?? "", piece?.voice?.called || part.title)}
-                    accent={piece?.accent ?? "gray"}
-                    {...src && { src }}
+                  <button
+                    type="button"
                     onclick={() => {
                       met = part;
                       meeting = true;
                     }}
-                  />
+                  >
+                    <Portrait name={part.title} accent={piece?.accent ?? "gray"} {...src && { src }} size="full" />
+                    <b><Shown text={part.title} /></b>
+                  </button>
                 </li>
               {/each}
             </ul>
           {/if}
+          <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
           {#if books.length}
             <h2>What comes with it</h2>
             {#each books as book (book.key)}
@@ -363,7 +373,9 @@
         </dl>
         {#if !isMine}
           <button class="report" type="button" onclick={() => (reporting = true)}>
-            <Icon name="banner" size={16} />Report this
+            <Icon name="banner" size={20} />
+            <span><b>Something wrong with it?</b><span class="mut">Tell whoever runs this server</span></span>
+            <Icon name="next" size={18} />
           </button>
         {/if}
       </aside>
@@ -395,7 +407,7 @@
     {:else if changes}<p>The texts are the same as in your copy. Pictures or settings may differ.</p>{/if}
     {#snippet actions()}
       <Button onclick={notNow}>Not this one</Button>
-      <Button look="main" icon="copy" {busy} onclick={copy}>Take the new version</Button>
+      <Button look="main" icon="copy" busy={busy === "keep"} onclick={() => copy()}>Take the new version</Button>
     {/snippet}
   </Dialog>
   {#if placing && item}
@@ -403,10 +415,7 @@
       data={library.data}
       story={item.story}
       onput={place}
-      say={(error) =>
-        error instanceof NotCopied
-          ? "Something in it breaks the rules of this app, so nothing was copied."
-          : library.say(error)}
+      say={(error) => whyNotCopied(library, error)}
       onclose={() => (placing = false)}
     />
   {/if}
@@ -424,70 +433,56 @@
   }
   header {
     position: relative;
-    display: grid;
-    min-height: 380px;
-    margin: -26px -30px 0;
-    color: var(--ink);
+    margin: -24px -28px 0;
+    padding: 0 28px;
   }
   .view {
-    --melt: 64px;
-    position: absolute;
-    inset: 0;
+    --melt: 120px;
+    height: 330px;
+    margin: 0 -28px;
     overflow: hidden;
   }
-  .shaded {
-    background: var(--wine);
-  }
-  .shaded::after {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(78deg, color-mix(in srgb, var(--night) 94%, #0000) 5%, color-mix(in srgb, var(--night) 75%, #0000) 48%, #0000 80%);
-    content: "";
-  }
   img {
-    position: absolute;
-    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
-  img.character {
-    inset: 24px 8% 0 auto;
-    width: 300px;
-    height: calc(100% - 24px);
-    border-radius: var(--r-pic);
-    object-position: 50% 0;
-  }
-  .over {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 8px;
-    min-width: 0;
-    padding: 60px 30px 74px;
-    overflow-wrap: anywhere;
+  .face img {
+    object-position: 50% 12%;
   }
   .back {
     position: absolute;
     top: 12px;
-    left: 22px;
+    left: 18px;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: var(--r);
+    background: var(--panel);
+    color: var(--ink);
+  }
+  .over {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    color: inherit;
-    font-weight: 600;
-    text-decoration: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px 0 22px;
+    overflow-wrap: anywhere;
+  }
+  .bare .over {
+    padding-top: 72px;
   }
   .over h1 {
-    max-width: 620px;
-    font-size: 46px;
-    line-height: 1;
+    max-width: 720px;
   }
   .line {
-    max-width: 480px;
+    max-width: 62ch;
     font-size: 17px;
+  }
+  .by {
+    color: var(--mut);
   }
   .by a {
     font-weight: 600;
@@ -511,12 +506,36 @@
   h2 {
     margin: 32px 0 10px;
   }
+  .main > h2:first-child {
+    margin-top: 0;
+  }
+  /* Faces beside each other, and more of them under the finger. */
   .cast {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 18px;
-    padding: 0;
+    display: flex;
+    gap: 12px;
+    margin: 0 -28px;
+    padding: 2px 28px 10px;
+    overflow-x: auto;
     list-style: none;
+    scrollbar-width: thin;
+  }
+  .cast li {
+    flex: none;
+    width: 104px;
+  }
+  .cast button {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    width: 100%;
+    font-size: 15px;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .cast button:hover b {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
   }
   .spoiler {
     display: flex;
@@ -568,12 +587,27 @@
   .report {
     display: flex;
     align-items: center;
-    gap: 7px;
-    min-height: 44px;
+    gap: 12px;
+    width: 100%;
+    min-height: 60px;
     margin-top: 18px;
-    color: var(--mut);
-    font-size: 14px;
-    text-decoration: underline;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
+    text-align: left;
+  }
+  .report > :global(svg:first-child) {
+    flex: none;
+    color: var(--acc);
+  }
+  .report > span {
+    display: grid;
+    flex: 1;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .report:hover b {
+    text-decoration: underline 1px;
     text-underline-offset: 3px;
   }
   .gate {
@@ -587,42 +621,50 @@
   .gate .tags {
     margin: 12px 0 20px;
   }
+  /* A portrait is tall, so that it stands beside the words where there is room. */
+  @media (min-width: 641px) {
+    header.face:not(.bare) {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      gap: 30px;
+      padding-left: 0;
+    }
+    .face .view {
+      --melt: 60px;
+      height: 360px;
+      margin: 0;
+    }
+    .face:not(.bare) .over {
+      padding-top: 40px;
+    }
+  }
   @media (max-width: 640px) {
     header {
-      min-height: 420px;
-      margin: -18px -16px 0;
+      margin: -16px -16px 0;
+      padding: 0 16px;
     }
-    .over {
-      padding: 170px 16px 70px;
+    .view {
+      --melt: 90px;
+      height: 250px;
+      margin: 0 -16px;
     }
-    .face .over {
-      padding-top: 230px;
-    }
-    .view::after {
-      background: linear-gradient(color-mix(in srgb, var(--night) 56%, #0000), #0000 18%, #0000 30%, color-mix(in srgb, var(--night) 91%, #0000) 62%);
-    }
-    img,
-    img.character {
-      inset: 0;
-      width: 100%;
-      height: 78%;
-      border-radius: 0;
-      mask-image: linear-gradient(#000 60%, #0000);
+    .face .view {
+      height: 320px;
     }
     .back {
-      top: 4px;
+      top: 10px;
       left: 10px;
-    }
-    .over h1 {
-      font-size: 36px;
     }
     .cols {
       grid-template-columns: minmax(0, 1fr);
       gap: 28px;
     }
     .cast {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+      margin: 0 -16px;
+      padding-inline: 16px;
+    }
+    .cast li {
+      width: 84px;
     }
   }
 </style>

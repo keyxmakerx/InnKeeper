@@ -40,14 +40,17 @@ export async function follow(api: Pick<LibraryApi, "catalogue">, known: Catalogu
 export interface Search {
   kind: LibraryKind | "all";
   words: string;
+  /** One word that a creator gave it. Empty for any. */
+  tag?: string;
   order: "newest" | "name";
 }
 
 /** Searches what is shown already. Newest first, unless by name. */
-export function search(shown: readonly CatalogueEntry[], { kind, words, order }: Search): CatalogueEntry[] {
+export function search(shown: readonly CatalogueEntry[], { kind, words, tag, order }: Search): CatalogueEntry[] {
   const wanted = words.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const found = shown.filter((entry) => {
     if (kind !== "all" && entry.kind !== kind) return false;
+    if (tag && !entry.tags.includes(tag)) return false;
     const { name, summary, tags, themes, creator } = entry;
     const all = [name, summary, creator.name, ...tags, ...themes].join("\n").toLocaleLowerCase();
     return wanted.every((word) => all.includes(word));

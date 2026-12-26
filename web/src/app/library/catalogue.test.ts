@@ -72,6 +72,8 @@ test("every word is searched for, in names, makers, tags and themes", () => {
   expect(ids({ order: "name" })).toEqual(["b", "a"]);
   expect(ids({ words: "COSY" })).toEqual(["b", "a"]);
   expect(ids({ words: "cosy inn" })).toEqual(["b"]);
+  // A tag is only what a creator gave it.
+  expect(ids({ tag: "cosy" })).toEqual(["a"]);
   expect(ids({ words: "ada wren" })).toEqual(["a"]);
   expect(ids({ kind: "all", words: "cosy" })).toEqual(["c", "b", "a"]);
   expect(common([["b", "a"], ["b"], ["c"]])).toEqual(["b", "a", "c"]);

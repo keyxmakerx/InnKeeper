@@ -4,14 +4,14 @@
   import Choice from "../../ui/Choice.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
-  import Segments from "../../ui/Segments.svelte";
   import SeenPicker from "../../ui/SeenPicker.svelte";
   import { voiceClass } from "../../ui/theme";
   import { toast } from "../../ui/toasts.svelte.ts";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import Back from "./Back.svelte";
-  import { search } from "./catalogue";
+  import { common, search } from "./catalogue";
+  import Feature from "./Feature.svelte";
   import type { Library } from "./library.svelte";
   import { tidy } from "./publish";
   import Wall from "./Wall.svelte";
@@ -26,7 +26,7 @@
   let { library, by, only }: Props = $props();
 
   const kinds = [
-    { value: "all", label: "All" },
+    { value: "all", label: "Everything" },
     { value: "scene", label: "Scenes" },
     { value: "character", label: "People" },
     { value: "lorebook", label: "Lore" },
@@ -39,11 +39,25 @@
 
   // A creator's page starts with everything of theirs.
   // svelte-ignore state_referenced_locally
-  let find = $state(by ? { kind: "all" as const, words: "", order: "newest" as const } : library.find);
+  let find = $state(by ? { kind: "all" as const, words: "", tag: "", order: "newest" as const } : library.find);
   // svelte-ignore state_referenced_locally
   if (only) find.kind = "map";
   const here = $derived(by ? library.shown.filter(({ creator }) => creator.id === by) : library.shown);
   const found = $derived(search(here, find));
+  /** The words that creators gave most things of this kind. The one in use stays. */
+  const MOST_TAGS = 10;
+  const tags = $derived.by(() => {
+    const some = here.filter(({ kind }) => find.kind === "all" || kind === find.kind);
+    const most = common(some.map((one) => one.tags)).slice(0, MOST_TAGS);
+    return find.tag && !most.includes(find.tag) ? [find.tag, ...most] : most;
+  });
+  /** The newest scene with a picture, unless somebody looks for something certain. */
+  const feature = $derived(
+    by || find.words.trim() || find.order !== "newest"
+      ? undefined
+      : found.find(({ kind, picture }) => kind === "scene" && picture !== null),
+  );
+  const rest = $derived(feature ? found.filter((one) => one !== feature) : found);
   const name = $derived(here.at(-1)?.creator.name);
   const opening = $derived(!library.ready || (library.loading && !library.shown.length));
 
@@ -60,7 +74,7 @@
 </script>
 
 {#if by}
-  <Back href={address.library}>Library</Back>
+  <Back href={address.library}>Find</Back>
   <header class={["pen", voiceClass("gold")]}>
     {#if name}
       <span class="seal" aria-hidden="true">{[...name][0]}</span>
@@ -70,7 +84,7 @@
       </div>
     {:else}
       <div>
-        <h1>{opening ? "Library" : "Nothing to show"}</h1>
+        <h1>{opening ? "Find" : "Nothing to show"}</h1>
         {#if !opening}
           <p class="mut">There is nothing by this creator, or what you chose to see hides it.</p>
         {/if}
@@ -79,10 +93,13 @@
   </header>
 {:else}
   <header class="top">
-    <h1>Library</h1>
+    <div class="title">
+      <h1>Find something to play</h1>
+      <p class="mut">Stories, people, lore and maps from others</p>
+    </div>
     <div class="buttons">
-      <Button href={address.libraryYours}>What you published</Button>
-      <Button icon="share" href={address.libraryPublish()}>Publish something</Button>
+      <Button small href={address.libraryYours}>What you published</Button>
+      <Button small icon="share" href={address.libraryPublish()}>Publish something</Button>
     </div>
   </header>
 {/if}
@@ -113,8 +130,22 @@
 {#if !by || name}
   <div class="find">
     <SearchField label={by ? `Search ${name}` : "Search the library"} bind:value={find.words} />
-    <Segments label="Kind" options={kinds} bind:value={find.kind} />
+    <Choice aria-label="Kind" options={kinds} bind:value={find.kind} />
   </div>
+  {#if tags.length}
+    <div class="tags" role="group" aria-label="Tags">
+      <Button small look={find.tag ? "plain" : "main"} aria-pressed={!find.tag} onclick={() => (find.tag = "")}>All</Button>
+      {#each tags as tag (tag)}
+        {const on = $derived(find.tag === tag)}
+        <Button small look={on ? "main" : "plain"} aria-pressed={on} onclick={() => (find.tag = on ? "" : tag)}>
+          <Shown text={tag} />
+        </Button>
+      {/each}
+    </div>
+  {/if}
+  {#if feature}
+    <div class="feature">{#key feature.id}<Feature {library} entry={feature} />{/key}</div>
+  {/if}
   <div class="about">
     {#if by}<span></span>
     {:else}
@@ -133,8 +164,8 @@
 {/if}
 
 {#if opening}<p class="none" role="status">Opening the library…</p>
-{:else if found.length}<Wall {library} entries={found} />
-{:else if !by || name}
+{:else if rest.length}<Wall {library} entries={rest} />
+{:else if !feature && (!by || name)}
   <p class="none" role="status">
     {here.length ? "Nothing matches." : library.problem ? "" : "Nothing here yet. Yours could be the first."}
     {#if library.hidden && !by}
@@ -155,6 +186,9 @@
   }
   .top {
     justify-content: space-between;
+  }
+  .title {
+    flex: 1 1 320px;
   }
   .buttons {
     gap: 10px;
@@ -193,10 +227,26 @@
   }
   .find {
     display: grid;
-    grid-template-columns: minmax(200px, 420px) auto;
+    grid-template-columns: minmax(200px, 420px) 170px;
     justify-content: start;
     gap: 12px;
     margin-top: 16px;
+  }
+  /* One line that goes on under the finger, so that the pictures stay near. */
+  .tags {
+    display: flex;
+    gap: 8px;
+    margin: 0 -28px;
+    padding: 12px 28px 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tags > :global(.button) {
+    flex: none;
+    text-transform: capitalize;
+  }
+  .feature {
+    margin-top: 10px;
   }
   .about {
     display: flex;
@@ -212,7 +262,12 @@
   }
   @media (max-width: 640px) {
     .find {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) 142px;
+      gap: 8px;
+    }
+    .tags {
+      margin: 0 -16px;
+      padding-inline: 16px;
     }
     .seal {
       width: 60px;
