@@ -85,15 +85,6 @@
     overflow-y: auto;
     background: linear-gradient(color-mix(in srgb, var(--night) 70%, #0000), #0000 20%, #0000 34%, color-mix(in srgb, var(--night) 85%, #0000) 62%, color-mix(in srgb, var(--night) 95%, #0000));
   }
-  /* The picture ends in the page. */
-  aside::after {
-    content: "";
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: 96px;
-    background: linear-gradient(90deg, #0000, color-mix(in srgb, var(--bg) 22%, #0000) 45%, var(--bg));
-    pointer-events: none;
-  }
   .where {
     display: none;
   }
@@ -143,9 +134,19 @@
     font-weight: 700;
   }
   main {
+    position: relative;
     display: grid;
     align-items: center;
     padding: 48px 40px;
+  }
+  /* The picture ends in the page. This lies here because the picture's side is always dark. */
+  main::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: 96px;
+    background: linear-gradient(90deg, #0000, color-mix(in srgb, var(--bg) 22%, #0000) 45%, var(--bg));
+    pointer-events: none;
   }
   .step {
     display: grid;
@@ -176,7 +177,7 @@
       position: relative;
       height: clamp(210px, 34svh, 340px);
     }
-    aside::after {
+    main::before {
       display: none;
     }
     .shade {
@@ -217,7 +218,6 @@
     }
     /* The picture ends in the page, and the title begins on its end. */
     main {
-      position: relative;
       align-items: start;
       margin-top: -44px;
       padding: 32px 18px 32px;
