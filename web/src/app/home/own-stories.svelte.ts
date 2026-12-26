@@ -1,7 +1,10 @@
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryColours } from "../../protocol/StoryColours";
+import { countingLevel, hasMinors, isPlayedWithOthers } from "../characters/level";
 import type { Data } from "../data";
 import { inShelfOrder, NOWHERE, type Place, readPlaces } from "../chat/shelf";
 import { isStampHere } from "../chat/stamps";
@@ -15,6 +18,8 @@ export interface Row {
   cover: string | null;
   /** The colours that somebody picked for it by hand. */
   colours: StoryColours | null;
+  /** How openly it is told, where that was chosen and counts. */
+  level: LibraryLevel | null;
   /** Milliseconds since 1970, or 0 if it was never played. */
   played: number;
   place: Place;
@@ -115,10 +120,26 @@ export class OwnStories {
       picture: picture ?? null,
       cover: picture ?? (await this.faceIn(cast.map(({ piece }) => piece))),
       colours: chat.colours,
+      level: await this.levelOf(chat),
       played: last?.state === "open" ? last.content.written : 0,
       place,
       cast: cast.map(({ piece }) => piece),
     };
+  }
+
+  private async levelOf(chat: SavedRoleplay): Promise<LibraryLevel | null> {
+    const { id, level, cast, personas } = chat;
+    if (!level || isPlayedWithOthers(chat)) return null;
+    if (level === "sfw") return level;
+    const people = [...cast.map(({ piece }) => piece), ...personas.map((one) => one.id)];
+    const pieces = await Promise.all(people.map((one) => this.data.get<Piece>(one)));
+    // Somebody can be younger in this story than elsewhere.
+    const own = await this.data.list<OwnPiece>("own", id);
+    const ages = [
+      ...pieces.flatMap((item) => (item?.state === "open" ? [item.content] : [])),
+      ...own.flatMap((item) => (item.state === "open" && "piece" in item.content.now ? [item.content.now.piece] : [])),
+    ];
+    return countingLevel(level, hasMinors(ages));
   }
 
   private async faceIn(cast: readonly string[]): Promise<string | null> {

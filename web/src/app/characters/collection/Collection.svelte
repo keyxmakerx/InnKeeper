@@ -11,6 +11,7 @@
   import Notice from "../../../ui/Notice.svelte";
   import SceneCard from "../../../ui/SceneCard.svelte";
   import SearchField from "../../../ui/SearchField.svelte";
+  import inn from "../../../ui/scenes/inn.webp";
   import Segments from "../../../ui/Segments.svelte";
   import Select from "../../../ui/Select.svelte";
   import Links from "../../share/Links.svelte";
@@ -18,6 +19,7 @@
   import type { Inside } from "../../shell/screens";
   import KindForm from "../kinds/KindForm.svelte";
   import { Kinds } from "../kinds/kinds.svelte";
+  import { countingLevel, hasMinors } from "../level";
   import { Pictures } from "../pictures.svelte";
   import { lookOf } from "../story/values";
   import { originsOf } from "../origin";
@@ -158,6 +160,9 @@
         ? [{ id, name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
         : [];
     });
+
+  const levelOf = ({ level, cast }: Scene) =>
+    countingLevel(level, hasMinors(cast.flatMap(({ piece }) => shelf.get<Piece>(piece) ?? []))) ?? undefined;
 
   // Something new
 
@@ -396,7 +401,8 @@
             title={scene.name}
             line={sceneLine(scene)}
             whole={false}
-            src={pictures.get(scene.picture)}
+            src={scene.picture ? pictures.get(scene.picture) : inn}
+            level={levelOf(scene)}
             cast={castOf(scene)}
             onclick={() => (place = scene.id)}
           />

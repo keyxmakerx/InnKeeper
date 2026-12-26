@@ -7,6 +7,7 @@
   import type { Pictures } from "../chat/pictures.svelte";
   import { foldersOf } from "../chat/shelf";
   import { whenPlayed } from "../chat/when";
+  import inn from "../../ui/scenes/inn.webp";
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import type { OwnStories, Row } from "./own-stories.svelte";
@@ -47,13 +48,14 @@
 {#if shown.length > 0}
   <ul>
     {#each shown as row (row.id)}
-      {const { id, name, cover, played, place } = $derived(row)}
+      {const { id, name, cover, level, played, place } = $derived(row)}
       <li>
         <Tile
           title={name}
           line={whenPlayed(played, Date.now())}
           pinned={place.pinned}
-          src={pictures.src(cover)}
+          src={cover ? pictures.src(cover) : inn}
+          level={level ?? undefined}
           href={address.play(id)}
         >
           {#snippet corner()}

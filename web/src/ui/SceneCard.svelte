@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
+  import LevelBadge from "./LevelBadge.svelte";
+  import type { Level } from "./library";
   import type { Accent } from "./theme";
   import Portrait from "./Portrait.svelte";
 
@@ -16,11 +18,12 @@
     onclick?: () => void;
     /** Kept at the front. */
     pinned?: boolean;
+    level?: Level;
     /** On the picture, at the top right: one `IconButton`, such as for more. */
     corner?: Snippet;
   };
 
-  let { title, line, src, cast = [], whole = true, href, onclick, pinned = false, corner }: Props = $props();
+  let { title, line, src, cast = [], whole = true, href, onclick, pinned = false, level, corner }: Props = $props();
   const shown = $derived(cast.slice(0, 4));
   const count = $derived(whole ? cast.length : 0);
 </script>
@@ -36,6 +39,7 @@
 >
   <span class={["view", { unlit: !src }]}>
     {#if src}<img {src} alt="" loading="lazy" decoding="async" />{/if}
+    {#if level}<span class={["level", { beside: corner }]}><LevelBadge {level} about="" /></span>{/if}
     <span class="cast">
       {#each shown as one, index (index)}
         <Portrait {...one} size="small" />
@@ -98,6 +102,14 @@
   }
   .window:hover img {
     filter: brightness(1.1) saturate(1.06);
+  }
+  .level {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+  .beside {
+    right: 58px;
   }
   .cast {
     position: absolute;

@@ -2,13 +2,21 @@
   import Icon from "./Icon.svelte";
   import { type Level, levelAbouts, levelNames } from "./library";
 
-  let { level, large = false }: { level: Level; large?: boolean } = $props();
+  type Props = {
+    /** Without one it says quietly that nothing was chosen. */
+    level: Level | null;
+    large?: boolean;
+    /** Shown to a mouse that rests on it. Nobody else sees a story of one's own, so there it is left out. */
+    about?: string;
+  };
+  let { level, large = false, about = level ? levelAbouts[level] : "" }: Props = $props();
   const icons = { sfw: "leaf", nsfw: "flame", edge: "warning" } as const;
 </script>
 
-<!-- SFW, NSFW or Edge, on anything others published. The same colours on every page and picture. -->
-<span class={["level", level, { large }]} title={levelAbouts[level]}>
-  <Icon name={icons[level]} size={large ? 17 : 14} />{levelNames[level]}
+<!-- SFW, NSFW or Edge, on anything others published and on stories of one's own. The same colours
+     on every page and picture. -->
+<span class={["level", level ?? "none", { large }]} title={about || undefined}>
+  <Icon name={level ? icons[level] : "quill"} size={large ? 17 : 14} />{level ? levelNames[level] : "As you write"}
 </span>
 
 <style>
@@ -30,6 +38,14 @@
     min-height: 32px;
     padding: 0 12px 0 10px;
     font-size: 16px;
+  }
+  .none {
+    border-color: var(--edge);
+    background: var(--panel);
+    box-shadow: none;
+    color: var(--ink);
+    font-weight: 600;
+    letter-spacing: 0;
   }
   .sfw {
     border-color: #8fd0a8;

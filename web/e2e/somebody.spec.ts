@@ -113,6 +113,14 @@ test("the first sentence is kept as their line, and another one takes its place"
   await expect(page).toHaveURL(/\/change$/);
   await expect(page.getByLabel("In one line")).toHaveValue("A night watchman with a grey coat.");
 
+  // A part that is still empty says so.
+  await page.goto("/#/collection");
+  await page.getByRole("list", { name: "Characters" }).getByRole("button").first().click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Personality" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Nothing written yet.").first()).toBeVisible();
+  await looksRight(page, "empty-parts");
+  await button(page, "Close").click();
+
   // What the person wrote there themselves stays.
   await page.goto("/#/collection/new");
   await sentence.fill("A baker.");
@@ -144,4 +152,39 @@ test("a ready story asks who one is before it begins, and its own page has its c
   await looksRight(page, "story-page");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect.poll(colours).not.toContain("--hue-room");
+});
+
+test("how open a story is stands on its picture, is chosen there, and shows on Home and in Yours", async ({ page }) => {
+  await join(page);
+  await page.getByRole("button", { name: /Snowed In/ }).click();
+  await expect(page.getByText("As you write", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Change it first" }).click();
+  const choice = page.getByRole("dialog", { name: "How open it is" });
+  const choose = async (level: string) => {
+    await page.getByRole("button", { name: /^How open it is/ }).click();
+    await choice.getByRole("radio", { name: level, exact: true }).check();
+    await choice.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("button", { name: `How open it is: ${level}` })).toBeFocused();
+  };
+  await choose("NSFW");
+  await looksRight(page, "level-scene");
+  await button(page, "Begin a story").click();
+  await expect(page.getByRole("main").getByText("NSFW", { exact: true })).toBeVisible();
+  await button(page, "Add a persona").click();
+  const adding = page.getByRole("dialog", { name: "Add a persona" });
+  await adding.getByLabel("Name").fill("Sam");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  await button(page, "Begin the story").click();
+  await expect(page).toHaveURL(/#\/story\/[^/]+$/);
+
+  // The story took it over, and has its own from here on.
+  await page.goto(`${page.url()}/write`);
+  await expect(page.getByRole("button", { name: "How open it is: NSFW" })).toBeVisible();
+  await choose("Edge");
+  await page.goto("/#/");
+  const tile = page.getByRole("main").getByRole("listitem").filter({ hasText: "Snowed In" }).first();
+  await expect(tile.getByText("Edge", { exact: true })).toBeVisible();
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  await expect(page.getByRole("list", { name: "Scenes" }).getByText("NSFW", { exact: true })).toBeVisible();
 });
