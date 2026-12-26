@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { button, join } from "./account/people";
 import { PretendService, say } from "./chat/service";
+import { unfold } from "./chat/line";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // Everything has to work where whoever runs the server offers no AI at all.
@@ -82,6 +83,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await expect(page.getByText("would read along to pick who speaks next")).toBeVisible();
   expect(service.directing).toEqual([]);
   await button(page, "Turns and settings").click();
+  await unfold(page, "Who speaks when");
   await expect(
     page.getByRole("combobox", { name: "Scene director" }).locator("option:checked"),
   ).toHaveText("small-lantern, run by Ollama, made for this");

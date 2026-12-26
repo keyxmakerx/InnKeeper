@@ -73,7 +73,8 @@ test("the place opens what is here, and going somewhere takes along whoever come
   await expect(newest(page)).toContainText("Snow, and more snow.");
   await expect(page.getByText("Going to Greywether Pass")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Place: Greywether Pass" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Marta Quill/ })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "In the scene", exact: true })).not.toContainText("Marta");
+  await expect(button(page, "Bring in Marta Quill")).toBeVisible();
   expect(said.join("\n")).not.toMatch(/Marta|Greywether|snow/i);
 });
 

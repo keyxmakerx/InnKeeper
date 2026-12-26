@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
-import { beside } from "./chat/line";
+import { beside, unfold } from "./chat/line";
 import { expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
@@ -748,6 +748,7 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Close Keeper").click();
 
     await page.getByRole("button", { name: /^Turns and settings/ }).first().click();
+    await unfold(page, "How it is told");
     await expect(page.getByRole("switch", { name: "Moods" })).toBeChecked();
     await page.keyboard.press("Escape");
     await beside(page, "Ledger");
