@@ -1567,9 +1567,12 @@ every story that was shared or received, because it costs whoever plays.
 - A model that thinks by itself goes on in its own way. We know of one by what its
   maker says, or once it has sent thoughts apart from a reply. The switch says so if
   it writes for everybody in the story.
-- One that thinks unless it is told not to, as DeepSeek's do, is told not to while the
+- One that thinks unless it is told not to, as DeepSeek's and Qwen 4 do, is told not to while the
   switch is off, unless the user has set how long it thinks. That is known only for
   RedPill, OpenRouter and DeepSeek's own service.
+- Thoughts use up what an answer may cost. So work in the background asks for few or
+  none, and gives up to 4,000 tokens more to a model that thinks all the same, which
+  it knows from the maker or once it has seen thoughts.
 - Every other model is asked, as the last note of all, for two to four short
   sentences between `<think>` and `</think>` in front of the reply: what a character
   feels, wants, hides and will do. A narrator beside a cast plans only what is
