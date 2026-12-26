@@ -89,7 +89,7 @@
       <div class="action">{@render action?.()}</div>
     </header>
     <div class="search"><SearchField label="Find anything here" bind:value={query} /></div>
-    <nav aria-label="On this page" bind:this={strip}>
+    <nav class="parts" aria-label="On this page" bind:this={strip}>
       {#each parts as { id, label, icon, count } (id)}
         <button type="button" aria-current={id === current || undefined} onclick={() => jump(id)}>
           <Icon name={icon} size={18} />{label}

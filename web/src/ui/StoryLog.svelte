@@ -86,7 +86,8 @@
   /** Where the page was when it last moved. */
   let last = 0;
 
-  function newest() {
+  /** Goes to the end and stays there, such as after writing something. */
+  export function newest() {
     pinned = true;
     // The page can get much shorter here, which is nobody going up.
     last = 0;
@@ -133,6 +134,8 @@
       if (pinned) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
+    // What stands below it can grow too, and then less of it is left.
+    watcher.observe(box);
     return () => {
       watcher.disconnect();
       clearTimeout(unlight);

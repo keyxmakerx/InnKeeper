@@ -1,0 +1,178 @@
+<script lang="ts">
+  import type { SavedMessage } from "../../protocol/SavedMessage";
+  import Button from "../../ui/Button.svelte";
+  import type { Speaker as Shown } from "../../ui/cast";
+  import Dialog from "../../ui/Dialog.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import IconButton from "../../ui/IconButton.svelte";
+  import type { IconName } from "../../ui/icons";
+  import MarkPicker from "../../ui/MarkPicker.svelte";
+  import ModelTag from "../../ui/ModelTag.svelte";
+  import Speech from "../../ui/Speech.svelte";
+  import TextArea from "../../ui/TextArea.svelte";
+  import { voiceClass } from "../../ui/theme";
+  import { toast } from "../../ui/toasts.svelte";
+  import { type Aloud, lineOf } from "../aloud/aloud.svelte";
+  import { keptMemories, memoriesStay } from "./kept";
+  import { markOf, reasonOf, reasons } from "./marks";
+  import type { Playing } from "./playing.svelte";
+  import { isPerson } from "./story.svelte";
+
+  type Props = {
+    playing: Playing;
+    aloud: Aloud;
+    line: SavedMessage;
+    /** Who wrote it. Nobody for whom the user plays. */
+    who: Shown | undefined;
+    oncopy: (words: string) => void;
+    onclose: () => void;
+    onmodel: (id: string) => void;
+    onrewrite: (line: SavedMessage, length?: "shorter" | "longer") => void;
+    /** Shows another answer to the same moment. Counts from 1. */
+    onflip: (to: number) => void;
+    onedit: (line: SavedMessage, text: string) => void;
+    onpicture: (line: SavedMessage) => void;
+    ondelete: (line: SavedMessage) => void;
+  };
+  let { playing, aloud, line, who, oncopy: copy, onclose, onmodel, onrewrite, onflip, onedit, onpicture, ondelete }: Props = $props();
+
+  const { story } = $derived(playing);
+  const versions = $derived(story.versions(line));
+  const at = $derived(versions.findIndex(({ id }) => id === line.id) + 1);
+  const isNewest = $derived(line.id === story.branch.at(-1)?.id);
+  const isHeard = $derived(aloud.now === line.id);
+  /** What is being changed in it. */
+  let draft = $state<string>();
+  const isChanged = $derived(draft !== undefined && draft !== line.text);
+  /** Enough to know which one it is. */
+  const LINE = 220;
+  const words = $derived(line.text.length > LINE ? `${line.text.slice(0, LINE).trimEnd()}…` : line.text);
+
+  let open = $state(true);
+  let next: (() => void) | undefined;
+  /** Most of what is here ends with the sheet. The line is gone from here once it is closed. */
+  const then = (what: (line: SavedMessage) => void) => () => {
+    const kept = line;
+    next = () => what(kept);
+    open = false;
+  };
+  function save() {
+    const text = draft!;
+    if (isChanged) then((line) => onedit(line, text))();
+    else open = false;
+  }
+  function closed() {
+    onclose();
+    next?.();
+  }
+  async function hide({ id }: SavedMessage, hidden: boolean) {
+    if (!(await story.hide(id, hidden))) return;
+    const kept = hidden ? keptMemories(playing, id) : 0;
+    const also = kept > 0 ? `. ${memoriesStay(kept)}` : "";
+    toast(hidden ? `Hidden from every AI${also}` : "The AI can read it again", () => void story.hide(id, !hidden));
+  }
+  async function goBack(line: SavedMessage) {
+    const before = story.branch.at(-1)?.id;
+    if (!(await playing.goBack(line))) return;
+    toast("You are back here. What came after is kept", () => {
+      if (before) void story.goTo(before);
+    });
+  }
+</script>
+
+{#snippet row(icon: IconName, label: string, onclick: () => void, opens = false)}
+  <button type="button" class="do" aria-haspopup={opens ? "dialog" : undefined} {onclick}><Icon name={icon} size={21} /><span>{label}</span></button>
+{/snippet}
+
+<Dialog
+  title={who ? `${who.name}’s line` : "Your line"}
+  dismissable={!isChanged}
+  bind:open
+  onclose={closed}
+>
+  {#if draft !== undefined}
+    <TextArea label="Edit this message" rows={7} bind:value={draft} />
+    <div class="chips">
+      <Button look="main" onclick={save}>Save</Button>
+      <Button onclick={() => (draft = undefined)}>Cancel</Button>
+    </div>
+  {:else}
+    <div class={["words", who && !who.narrator && voiceClass(who.accent ?? "gray")]}><Speech text={words} oncopy={copy} /></div>
+    {#if who?.model}<div><ModelTag model={who.model} who={who.name} onclick={then(() => onmodel(who.id))} /></div>{/if}
+    {#if versions.length > 1}
+      <div class="versions">
+        <IconButton icon="back" label="Earlier version" disabled={at <= 1} onclick={() => onflip(at - 1)} />
+        <span aria-live="polite">{at} of {versions.length}</span>
+        <IconButton icon="next" label="Later version" disabled={at >= versions.length} onclick={() => onflip(at + 1)} />
+      </div>
+    {/if}
+    {#if !line.hidden && !isPerson(line.from)}
+      <div class="chips" role="group" aria-label="Write it again">
+        <Button look="main" onclick={then((line) => onrewrite(line))}>Write again</Button>
+        <Button onclick={then((line) => onrewrite(line, "shorter"))}>Shorter</Button>
+        <Button onclick={then((line) => onrewrite(line, "longer"))}>Longer</Button>
+      </div>
+    {/if}
+    <div class="all">
+      {@render row("edit", "Change the words", () => (draft = line.text))}
+      {#if line.hidden}
+        {@render row("show", "Let the AI read it again", then((line) => void hide(line, false)))}
+      {:else}
+        {@render row(isHeard ? "stop" : "sound", isHeard ? "Stop reading aloud" : "Read aloud", then((line) => aloud.toggle(lineOf(line))))}
+        {@render row("picture", line.picture ? "See the picture" : "Picture of this moment", then(onpicture), true)}
+        {#if !isNewest}{@render row("branch", "Go back to here", then((line) => void goBack(line)))}{/if}
+        {#if !line.out_of_character}
+          <div class="mark">
+            <MarkPicker reason={reasonOf(line.mark)} {reasons} onchange={(reason) => story.mark(line.id, markOf(reason))} />
+            <span aria-hidden="true">Worth remembering</span>
+          </div>
+        {/if}
+        {@render row("hide", "Hide from the AI", then((line) => void hide(line, true)))}
+      {/if}
+      {@render row("remove", "Delete", then(ondelete), true)}
+    </div>
+  {/if}
+</Dialog>
+
+<style>
+  .words {
+    font: var(--weight) var(--told-size) / 1.4 var(--told);
+    overflow-wrap: anywhere;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .versions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: -8px;
+    color: var(--mut);
+    font-variant-numeric: tabular-nums;
+  }
+  .do,
+  .mark {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    text-align: left;
+  }
+  .do {
+    border-radius: var(--r);
+  }
+  .do:hover {
+    background: var(--soft);
+  }
+  .do > :global(svg) {
+    color: var(--acc);
+  }
+  .mark {
+    gap: 0;
+    margin-left: -11px;
+  }
+</style>

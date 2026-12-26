@@ -126,7 +126,7 @@
   :checked:focus-visible + span {
     outline-color: var(--onfill);
   }
-  label:active span {
+  label:active :not(:checked) + span {
     background: color-mix(in srgb, var(--ink) 14%, #0000);
   }
   @media (forced-colors: active) {

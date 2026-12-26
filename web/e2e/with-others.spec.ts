@@ -6,6 +6,7 @@ import type { Piece } from "../src/protocol/Piece";
 import type { SavedMessage } from "../src/protocol/SavedMessage";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
+import { change } from "./chat/line";
 import { PretendService, say } from "./chat/service";
 import { looks } from "../src/ui/theme";
 import { cutOff, expectAccessible } from "./gallery/checks";
@@ -125,8 +126,7 @@ async function write(page: Page, text: string) {
 }
 
 /** For whoever spoke in the message on screen, who then answers next. */
-async function chooseModel(page: Page, name: string) {
-  const speaker = await newest(page).getByRole("heading").textContent();
+async function chooseModel(page: Page, speaker: string, name: string) {
   await page.getByRole("button", { name: `Change the model for ${speaker}` }).click();
   await page.getByRole("dialog").getByRole("radio", { name: new RegExp(name) }).check();
   await button(page, "Use this model").click();
@@ -287,8 +287,7 @@ test("three people play one story, one leaves with a copy, and the host ends it"
 
   // What the host finds on another branch takes everybody there, so they are asked.
   service.answers = [say("“Close it!” says Marta.\n[Next: Sam]")];
-  await button(host, "Write again").click();
-  await button(host, "Again").click();
+  await change(host, "Write again");
   for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Close it", { timeout: 25_000 });
   const found = await searchFor(host, "shut the door");
   await found.getByRole("button", { name: /Another version/ }).click();
@@ -524,7 +523,8 @@ test("somebody takes their request back, reports a message, and locks the app", 
   expect(await tom.content()).not.toMatch(/Mind your tongue|something rude|Half a thought|Lantern/);
   await button(host, "Close").click();
   await leave(host, "Lock");
-  await expect.poll(() => host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
+  await expect(heading(host, "Welcome back")).toBeVisible();
+  expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
 });
 
 test("the host keeps somebody out of sight, and asks for another AI and for ages", async ({ browser }) => {
@@ -569,8 +569,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
     (content) => (window as unknown as { data: Data }).data.save({ collection: "provider", parent: null, content }),
     { ...ownService(), name: "Lamp in the attic", models: [{ id: "tall-lantern", name: "tall-lantern", context_tokens: 8000 }] },
   );
-  await button(host, "Earlier").click();
-  await chooseModel(host, "tall-lantern");
+  await chooseModel(host, "Marta Quill", "tall-lantern");
   service.answers = [say("“Bless you,” says Marta.\n[Next: Sam]")];
   await write(host, "Sam looks around.");
   await button(host, "Allow for this story").click();
@@ -626,7 +625,6 @@ test("a new lock takes a player out with their words, and ends what a host has o
   service.answers = [say("“Another one?” says Marta.\n[Next: Sam]")];
   await write(tom, "Tam stamps the snow from his boots.");
   await expect(newest(host)).toContainText("“Another one?”", { timeout: 25_000 });
-  await button(host, "Read back").click();
   await expect(host.getByText("Tam stamps")).toBeVisible();
 
   await changeLock(tom, async (page) => {
@@ -657,7 +655,6 @@ test("a new lock takes a player out with their words, and ends what a host has o
   await host.goto("/");
   await host.getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expect(newest(host)).toContainText("Ilse hums", { timeout: 20_000 });
-  await button(host, "Read back").click();
   await expect(host.getByText("“Another one?”")).toBeVisible();
 });
 
@@ -839,21 +836,18 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   // The host's page does the same.
   await expect(newest(host)).toContainText("Pass is closed");
   await expect(host.getByText("Tam leaves.")).toBeVisible();
-  await expect(host.getByText("Sam wasn’t there")).toHaveCount(0);
   await picture(host, "apart-stays-host");
-  await button(host, "Later").click();
   await expect(host.getByText("Sam wasn’t there")).toBeVisible();
   for (const page of [host, una]) await expect(page.getByText("The wind howls")).toHaveCount(0);
   await expect(placeOf(host, "The common room").first()).toBeVisible();
   await picture(host, "apart-host");
   await picture(una, "apart-phone");
   // What is told under the button has room.
-  for (const page of [host, una]) {
-    const [above, under] = [await button(page, "Read back").boundingBox(), await page.getByText("Tam leaves.").boundingBox()];
+  for (const [page, over] of [[host, "Read it anyway"], [una, "Read back"]] as const) {
+    const [above, under] = [await button(page, over).boundingBox(), await page.getByText("Tam leaves.").boundingBox()];
     expect(under!.y - above!.y - above!.height).toBeGreaterThanOrEqual(6);
   }
   await expectAccessible(una);
-  await button(host, "Earlier").click();
 
   service.answers = [say("Marta shrugs.\n[Next: Ilse]")];
   await write(una, "Ilse asks where he went.");
@@ -894,7 +888,6 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await button(tom, "Leave").click();
   await tom.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
   await expect(newest(tom)).toContainText("Snow falls off his coat.");
-  await button(tom, "Read back").click();
   await expect(tom.getByText("Tam wasn’t there")).toBeVisible();
   await expect(tom.getByText("The wind howls")).toBeVisible();
   await expect(tom.getByText("Marta shrugs.")).toHaveCount(0);

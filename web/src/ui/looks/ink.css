@@ -132,7 +132,7 @@
   --box-foot: 3px;
   --cut-main: url(./ink/brush.svg);
   --cut: url(./ink/paper.svg);
-  --cut-out: -2px -8px;
+  --cut-out: -2px -4px;
   --slip: 3px;
 
   --track: 11px;
@@ -150,7 +150,8 @@
   color: var(--onpaper);
   text-shadow: none;
   rotate: -1.2deg;
-  margin: 0 0 6px -6px;
+  margin-block: 0 6px;
+  margin-left: -6px;
 }
 :root[data-look="ink"] h1::before {
   content: "";
@@ -219,4 +220,11 @@
   inset: -4px -4px -8px;
   background: var(--paper);
   mask: var(--cut) 0 0 / 100% 100% no-repeat;
+}
+/* Where one is on a long page: a line, not a glow. */
+:root[data-look="ink"] .parts:has([aria-current])::before {
+  top: auto;
+  height: 3px;
+  border-radius: 0;
+  background: var(--acc);
 }

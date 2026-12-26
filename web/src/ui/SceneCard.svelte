@@ -34,7 +34,7 @@
   role={href === undefined ? undefined : "link"}
   {onclick}
 >
-  <span class="view">
+  <span class={["view", { unlit: !src }]}>
     {#if src}<img {src} alt="" loading="lazy" decoding="async" />{/if}
     <span class="cast">
       {#each shown as one, index (index)}
@@ -88,7 +88,6 @@
     display: block;
     aspect-ratio: 16 / 9.5;
     border-radius: var(--r);
-    background: linear-gradient(var(--night), var(--wine));
   }
   img {
     width: 100%;

@@ -66,7 +66,7 @@
     top: 0;
     height: 100vh;
     overflow: hidden;
-    background: #160b10;
+    background: var(--night);
     color: var(--onwine);
   }
   img {
@@ -83,7 +83,7 @@
     height: 100%;
     padding: 30px 40px 40px;
     overflow-y: auto;
-    background: linear-gradient(#160b10b3, #160b1000 20%, #160b1000 34%, #160b10d9 62%, #160b10f2);
+    background: linear-gradient(color-mix(in srgb, var(--night) 70%, #0000), #0000 20%, #0000 34%, color-mix(in srgb, var(--night) 85%, #0000) 62%, color-mix(in srgb, var(--night) 95%, #0000));
   }
   .where {
     display: none;
@@ -116,7 +116,7 @@
     height: 30px;
     border: 2px solid #ffffff80;
     border-radius: var(--r-round);
-    background: #160b10cc;
+    background: color-mix(in srgb, var(--night) 80%, #0000);
     font-size: 14px;
     font-weight: 700;
   }
@@ -171,7 +171,7 @@
       gap: 54px;
       padding: 14px 16px 16px;
       overflow: visible;
-      background: linear-gradient(#160b1099, #160b1040 40%, #160b10e6);
+      background: linear-gradient(color-mix(in srgb, var(--night) 60%, #0000), color-mix(in srgb, var(--night) 25%, #0000) 40%, color-mix(in srgb, var(--night) 90%, #0000));
     }
     .where {
       display: block;

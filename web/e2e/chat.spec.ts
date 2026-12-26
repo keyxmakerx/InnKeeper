@@ -3,8 +3,10 @@ import type { Data } from "../src/app/data";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
+import { beside, change, touch } from "./chat/line";
 import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { lines, looks } from "../src/ui/theme";
+import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
 
@@ -85,7 +87,6 @@ test("someone writes, allows the service once, and is answered", async ({ page }
   // Everything is there after a reload, without asking anyone.
   await page.reload();
   await expect(newest(page)).toContainText("“Soup?”");
-  await button(page, "Read back").click();
   await expect(page.getByRole("article")).toHaveCount(5);
   expect(service.asked).toHaveLength(2);
   expect(said.join("\n")).not.toMatch(/Marta|Boots|Soup|snow/);
@@ -119,7 +120,6 @@ test("stopping keeps what was written, and so does sending", async ({ page }) =>
   await expect(newest(page)).toContainText("“Go on.”");
   await quiet(page);
   await page.reload();
-  await button(page, "Read back").click();
   await expect(page.getByRole("article")).toHaveCount(7);
   await expect(page.getByRole("article").nth(4)).toContainText("“As I was");
 });
@@ -148,8 +148,7 @@ test("a service that fails says so, and trying again keeps both versions", async
   await button(page, "Try again").click();
   await expect(newest(page)).toContainText("The lamp burns on.");
   await quiet(page);
-  await button(page, "Read back").click();
-  await button(page, "Earlier version").click();
+  await change(page, "Earlier version");
   await expect(newest(page)).toContainText("The lamp goes");
 });
 
@@ -196,6 +195,27 @@ test("out of character is answered from outside the story", async ({ page }) => 
   await expect(newest(page)).toContainText("Of course.");
   await expect(newest(page)).toHaveAccessibleName(/^AI, out of character/);
   expect(JSON.stringify(service.asked[0]!.messages)).toContain("slower, please");
+});
+
+test("a talk about the story ends with a last word that nobody answers, and the story goes on", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Shall the storm break tonight?"), say("Thunder rolls over the roof.", YOURS)];
+  await write(page, "OOC: more weather, please");
+  await allow(page);
+  await expect(newest(page)).toContainText("Shall the storm break");
+  await expect(button(page, "Go on with the story")).toBeVisible();
+  // It is still the place to talk about the story.
+  await expect(box(page)).toHaveAccessibleName("Your message, out of character");
+  await box(page).fill("Yeap!");
+  await expectAccessible(page);
+  await button(page, "Say “Yeap!” and go on").click();
+  await expect(newest(page)).toContainText("Thunder rolls over the roof.");
+  await expect(newest(page)).toHaveAccessibleName("Narrator");
+  await expect(page.getByRole("article").nth(-2)).toContainText("Yeap!");
+  await expect(box(page)).toHaveAccessibleName("Your message");
+  await expect(button(page, "Go on with the story")).toHaveCount(0);
+  expect(service.asked).toHaveLength(2);
+  expect(JSON.stringify(service.asked[1]!.messages)).toContain("Yeap!");
 });
 
 test("they answer each other, wait while the user writes, and can be taken back", async ({ page }) => {
@@ -399,7 +419,7 @@ test("with more people than fit in a row, what is remembered still fits on a pho
     if (words.startsWith("One")) await allow(page);
     await expect(newest(page)).toContainText(`nods at “${words}”`);
     await quiet(page);
-    await button(page, "What is remembered").click();
+    await beside(page, "What is remembered");
     service.finds = [[{ title: "", kind: "item", text, about: ["Marta Quill"], known_by: ["everyone"], messages: [1, 2] }]];
     await button(page, "Remember now").click();
     await expect(memory.getByText(text).first()).toBeVisible();
@@ -423,7 +443,7 @@ test("with more people than fit in a row, what is remembered still fits on a pho
     ]);
   });
   await page.reload();
-  await button(page, "What is remembered").click();
+  await beside(page, "What is remembered");
   const doors = memory.getByRole("group", { name: "Who remembers" });
   await expect(doors.getByRole("button")).toHaveCount(8);
   await expect(memory.getByRole("button", { name: /^Undo: A silver ring/ })).toBeInViewport({ ratio: 1 });
@@ -497,7 +517,12 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Turns and settings").first().click();
       await look("settings");
       await page.keyboard.press("Escape");
-      await button(page, "You play Sam").click();
+      if (size === "phone") {
+        await button(page, "Here").click();
+        await look("here");
+        await page.keyboard.press("Escape");
+      }
+      await beside(page, "You play Sam");
       await look("who-you-play");
       await page.keyboard.press("Escape");
       await button(page, "Turns and settings").click();
@@ -510,8 +535,8 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.getByRole("button", { name: /^Ledger: / }).click();
       await look("ledger");
       await page.keyboard.press("Escape");
-      await button(page, "Read back").click();
-      await look("read-back");
+      await touch(page);
+      await look("line");
       await button(page, "Worth remembering").click();
       await look("tools");
       await button(page, "Delete").click();
@@ -526,6 +551,61 @@ for (const [size, viewport] of Object.entries(sizes)) {
   }
 }
 
+for (const [size, viewport] of Object.entries(sizes)) {
+  test(`playing is whole and readable in every look: ${size}`, async ({ page }) => {
+    test.setTimeout(process.env.CI ? 360_000 : 180_000);
+    await page.setViewportSize(viewport);
+    await play(page);
+    service.answers = [
+      say("*Marta looks up from the pot.* “Boots off. Then you can tell me who chased you up my hill.”", "\n[Next: Sam]"),
+      say("*Pim makes room on the bench.* “Nobody walks up here at night for the soup. Not even for Marta’s.”", "\n[Next: Sam]"),
+    ];
+    service.forms = [
+      {
+        "Marta Quill": { doing: "stirring the pot", wears: ["wool apron", "grey shawl"] },
+        "Osric Vane": { doing: "losing a game of chess to himself" },
+        "Pim Hallow": { doing: "warming both feet at the fire", wears: ["red hat"] },
+      },
+    ];
+    await write(page, "Marta, is there still a room? *I shake off the snow.*");
+    await allow(page);
+    await expect(newest(page)).toContainText("Boots off.");
+    await quiet(page);
+    await expect(page.getByRole("button", { name: /^Ledger: / })).toBeVisible();
+    await write(page, "“Nobody chased me.” Pim, *I sit down close to the fire.*");
+    await expect(newest(page)).toContainText("Nobody walks");
+    await quiet(page);
+    // The keyboard was used last, so the mouse says that it is back.
+    await page.getByRole("heading", { level: 1 }).click();
+
+    const look = async (name: string) => {
+      await expectAccessible(page);
+      expect(await cutOff(page), `words that are cut off: ${name}`).toEqual([]);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}.png` });
+    };
+    for (const finish of looks) {
+      for (const theme of ["dark", "light"]) {
+        for (const set of lines) {
+          await page.evaluate(
+            ([look, theme, lines]) => {
+              Object.assign(document.documentElement.dataset, { look, theme, lines });
+              return document.fonts.ready;
+            },
+            [finish, theme, set],
+          );
+          await look(`${finish}-${theme}-${set}`);
+        }
+        await button(page, "Here").click();
+        await look(`${finish}-${theme}-here`);
+        await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+        await touch(page);
+        await look(`${finish}-${theme}-line`);
+        await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+      }
+    }
+  });
+}
+
 test("a reply is written again, edited, hidden, gone back to and deleted", async ({ page }) => {
   await play(page);
   service.answers = [say("“Soup is hot.”", YOURS), say("“Cold.”"), say("“The soup is hot, and there is bread.”")];
@@ -534,45 +614,43 @@ test("a reply is written again, edited, hidden, gone back to and deleted", async
   await expect(newest(page)).toContainText("“Soup is hot.”");
   await quiet(page);
 
-  await button(page, "Write again").click();
-  await button(page, "Shorter").click();
+  await change(page, "Shorter");
   await expect(newest(page)).toContainText("“Cold.”");
   await quiet(page);
-  await button(page, "Read back").click();
   await expect(page.getByRole("article")).toHaveCount(3);
-  await expect(newest(page).getByText("2 of 2")).toBeVisible();
+  const line = await touch(page);
+  await expect(line.getByText("2 of 2")).toBeVisible();
   await button(page, "Earlier version").click();
+  await expect(line.getByText("1 of 2")).toBeVisible();
   await expect(newest(page)).toContainText("“Soup is hot.”");
 
-  await button(page, "Edit").click();
+  await button(page, "Change the words").click();
   await page.getByLabel("Edit this message").fill("“Stew is hot.”");
   await button(page, "Save").click();
   await expect(newest(page)).toContainText("“Stew is hot.”");
-  await button(page, "Worth remembering").click();
+  await change(page, "Worth remembering");
   await button(page, "A promise").click();
+  await page.keyboard.press("Escape");
   await expect(newest(page)).toContainText("Worth remembering: a promise");
 
-  await button(page, "Hide from the AI").click();
+  await change(page, "Hide from the AI");
   await expect(newest(page)).toContainText("No AI is told about it.");
-  await button(page, "Let the AI read it again").click();
+  await change(page, "Let the AI read it again");
   await expect(newest(page)).not.toContainText("No AI is told about it.");
 
   // Back to the user's own words, and on again.
-  await page.getByText("Marta, is there supper?").click();
-  await button(page, "Go back to here").click();
+  await change(page, "Go back to here", page.getByRole("article").filter({ hasText: "Marta, is there supper?" }));
   await expect(page.getByRole("article")).toHaveCount(2);
   await expect(page.getByText("Nobody has answered yet.")).toBeVisible();
   await button(page, "Show how").click();
   await expect(newest(page)).toContainText("“Cold.”");
 
-  await newest(page).click();
-  await button(page, "Delete").click();
+  await change(page, "Delete");
   const sure = page.getByRole("dialog", { name: "Delete this message?" });
   await expect(sure).toContainText("in all 2 versions");
   await sure.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("article")).toHaveCount(2);
   await page.reload();
-  await button(page, "Read back").click();
   await expect(page.getByRole("article")).toHaveCount(2);
   await expect(page.getByText("Stew")).toHaveCount(0);
   expect(service.asked).toHaveLength(2);
@@ -676,7 +754,6 @@ test("the user plays somebody else, and answers as the one who stands by", async
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/two-personas.png` });
   await expect(page.getByText("Is there, sees everything and says nothing.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await button(page, "Read back").click();
   await expect(page.getByRole("article").filter({ hasText: "Good evening, Marta." })).toContainText("Sam");
   await expect(page.getByRole("article").filter({ hasText: "Good evening too" })).toContainText("Mara");
   expect(said.join("\n")).not.toMatch(/Mara|Sam/);
@@ -790,13 +867,13 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   };
   await play(page);
   service.picture = await drawn(page);
-  await button(page, "Picture of this moment").click();
+  await change(page, "Picture of this moment");
   const file = { name: "door.png", mimeType: "image/png", buffer: Buffer.from(service.picture, "base64") };
   await page.locator("input[type=file]").setInputFiles(file);
   await page.getByLabel("What it shows").fill("The door of the inn");
   await expectAccessible(page);
   await button(page, "Keep this one").click();
-  await expect(button(page, "See the picture")).toBeVisible();
+  await expect(newest(page).getByRole("button", { name: "Picture: The door of the inn" })).toBeVisible();
   expect(service.painted).toEqual([]);
 
   service.answers = [say("“Shut that door.”", YOURS)];
@@ -804,7 +881,7 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await allow(page);
   await expect(newest(page)).toContainText("Shut that door.");
   await quiet(page);
-  await button(page, "Picture of this moment").click();
+  await change(page, "Picture of this moment");
   await expect(page.getByText("It reads the newest messages, what people wear")).toBeVisible();
   await button(page, "Describe it for me").click();
   await expect(page.getByLabel("What Lamp under the stairs is told")).toHaveValue(/A low room by lamp light/);
@@ -825,9 +902,6 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   expect(service.painted[0]).toContain("A low room by lamp light, with snow on the floor.");
   expect(service.painted[0]).not.toMatch(/Marta|door/);
   await button(page, "Keep this one").click();
-  await expect(button(page, "See the picture")).toBeVisible();
-
-  await button(page, "Read back").click();
   await expect(newest(page).getByRole("button", { name: /^Picture: A low room/ })).toBeVisible();
   await expectAccessible(page);
   await picture("read-back-with-pictures");
@@ -836,7 +910,6 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await button(page, "Delete it for good").click();
   await expect(newest(page).getByRole("button", { name: /^Picture: / })).toHaveCount(0);
   await page.reload();
-  await button(page, "Read back").click();
   await expect(page.getByRole("button", { name: "Picture: The door of the inn" })).toBeVisible();
   expect(said.join("\n")).not.toMatch(/lamp|door|Sam/);
 });
@@ -886,8 +959,7 @@ test("a suggestion for one's own message goes into the box and is never sent", a
   await button(page, "Send").click();
   await expect(newest(page)).toContainText("She nods.");
   await quiet(page);
-  await button(page, "Earlier").click();
-  await expect(newest(page)).toContainText("I ask for soup, and sit down.");
+  await expect(page.getByRole("article").nth(-2)).toContainText("I ask for soup, and sit down.");
 });
 
 test("a quick reply can be read before the next one comes", async ({ page }) => {
