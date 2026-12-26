@@ -43,7 +43,7 @@
 
 <!-- Who is here, what they do and wear. A tap on somebody has them answer next. -->
 {#if !untitled}<h2>Here now</h2>{/if}
-<ul aria-label="In the scene">
+<ul class="here-now" aria-label="In the scene">
   {#each people as person (person.who.id)}
     {const { who } = $derived(person)}
     {const turn = $derived((order?.indexOf(who.id) ?? -1) + 1)}

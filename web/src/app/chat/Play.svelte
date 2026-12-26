@@ -12,6 +12,7 @@
   import { outside, type Speaker as Shown } from "../../ui/cast";
   import Covered from "../../ui/Covered.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import Faces from "../../ui/Faces.svelte";
   import GoingTo from "../../ui/GoingTo.svelte";
   import Message from "../../ui/Message.svelte";
   import Ledger from "../../ui/Ledger.svelte";
@@ -184,6 +185,12 @@
   let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The message that was tapped. */
   let touched = $state<string>();
+  /** The version of it that is on screen. It can go away while its sheet is open. */
+  const line = $derived.by(() => {
+    const tapped = touched === undefined ? undefined : story.find(touched);
+    const ids = tapped && story.versions(tapped).map(({ id }) => id);
+    return ids && lines.find(({ id }) => ids.includes(id));
+  });
   /** Whose model is being chosen. */
   let choosing = $state.raw<Audience>();
   let bringing = $state(false);
@@ -212,7 +219,7 @@
       hereOpen ||
       leaving !== undefined ||
       bringing ||
-      touched !== undefined ||
+      line !== undefined ||
       settings ||
       keeping ||
       casting ||
@@ -612,6 +619,10 @@
   />
 {/snippet}
 
+{#snippet faces()}
+  <Faces people={cast} {lit} {called} oncall={call} onmore={() => (hereOpen = true)} />
+{/snippet}
+
 {#snippet people()}
   <People
     people={cast.map((who) => ({ who, ...noted.get(who.id) }))}
@@ -930,7 +941,7 @@
         {back}
         dot={isNew(noticed, unsure) ? WORTH : undefined}
         src={scene}
-        now={cast.find(({ id }) => id === lit)}
+        faces={wide.current ? undefined : faces}
         stamp={saved.stamps === "shown" && story.stamp ? place : undefined}
         {menu}
         people={wide.current ? people : undefined}
@@ -994,28 +1005,21 @@
     choosing={choosing !== undefined}
     onother={(voice) => (choosing = voice)}
   />
-  {#if touched !== undefined && story.state === "open"}
-    {const line = $derived(lines.find(({ id }) => id === touched))}
-    {#if line}
-      <LineSheet
-        {playing}
-        {aloud}
-        {line}
-        who={writer(line)}
-        oncopy={copy}
-        onclose={() => (touched = undefined)}
-        onmodel={(id) => (choosing = voiceOf(id))}
-        onrewrite={rewrite}
-        onflip={(to) => {
-          const { id } = story.versions(line)[to - 1]!;
-          void playing.flip(line, to);
-          touched = id;
-        }}
-        onedit={edit}
-        onpicture={({ id }) => (pictured = id)}
-        ondelete={(line) => (deleting = line)}
-      />
-    {/if}
+  {#if line && story.state === "open"}
+    <LineSheet
+      {playing}
+      {aloud}
+      {line}
+      who={writer(line)}
+      oncopy={copy}
+      onclose={() => (touched = undefined)}
+      onmodel={(id) => (choosing = voiceOf(id))}
+      onrewrite={rewrite}
+      onflip={(to) => void playing.flip(line, to)}
+      onedit={edit}
+      onpicture={({ id }) => (pictured = id)}
+      ondelete={(line) => (deleting = line)}
+    />
   {/if}
   <ChooseModel
     {playing}

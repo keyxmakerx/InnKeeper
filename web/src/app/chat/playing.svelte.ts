@@ -766,7 +766,8 @@ export class Playing {
     // The narrator carries out what was agreed. Without one it is whoever is next.
     const { here } = this;
     if (this.story.saved?.narrator.style !== "none") here.chosen ??= "narrator";
-    this.begin(new Stretch(here, 1, this.newest));
+    // Then it runs on, as after a message of one's own.
+    this.begin(new Stretch(here, null, this.newest));
   }
 
   /** Whether it is in the story now. */

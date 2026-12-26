@@ -9,7 +9,7 @@
 :root:not([data-look="block"], [data-look="ink"]) .room .view {
   margin-bottom: -18px;
 }
-:root:not([data-look="block"], [data-look="ink"]) .room .face {
+:root:not([data-look="block"], [data-look="ink"]) .room .faces .face {
   box-shadow: 0 10px 26px rgb(0 0 0 / 0.38);
 }
 :root:not([data-look="block"], [data-look="ink"]) .answers .way + .way::before {
@@ -57,8 +57,7 @@
   --top-wide: var(--panel);
   --top-pad: 0 4px 0 0;
   --top-size: 16px;
-  --face-right: 0px;
-  --face-bottom: 0px;
+  --face-bottom: 12px;
   --row: var(--soft);
   --row-gap: 3px;
 }
@@ -76,7 +75,7 @@
   & .name {
     padding: 0 4px;
   }
-  & .face {
+  & .faces .large .face {
     border-left: 6px solid var(--voice);
   }
 }
@@ -151,7 +150,7 @@
     transform: scaleX(0);
   }
 }
-:root[data-look="block"] .who .face {
+:root[data-look="block"] .here-now .face {
   border-left: 5px solid var(--voice);
 }
 
@@ -198,8 +197,11 @@
   & h1::before {
     content: none;
   }
-  & .face {
-    border: 5px solid var(--paper);
+  & .faces .face {
+    border: 2px solid var(--paper);
+  }
+  & .faces .large .face {
+    border-width: 5px;
     rotate: 2.5deg;
   }
 }
@@ -266,7 +268,7 @@
     scale: 0.94;
   }
 }
-:root[data-look="ink"] .who .face {
+:root[data-look="ink"] .here-now .face {
   border: 3px solid var(--paper);
 }
 @media (min-width: 641px) {

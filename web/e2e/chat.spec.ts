@@ -199,7 +199,11 @@ test("out of character is answered from outside the story", async ({ page }) => 
 
 test("a talk about the story ends with a last word that nobody answers, and the story goes on", async ({ page }) => {
   await play(page);
-  service.answers = [say("Shall the storm break tonight?"), say("Thunder rolls over the roof.", YOURS)];
+  service.answers = [
+    say("Shall the storm break tonight?"),
+    say("Thunder rolls over the roof.", "\n[Next: Marta Quill]"),
+    say("“There it is,” says Marta.", YOURS),
+  ];
   await write(page, "OOC: more weather, please");
   await allow(page);
   await expect(newest(page)).toContainText("Shall the storm break");
@@ -214,8 +218,85 @@ test("a talk about the story ends with a last word that nobody answers, and the 
   await expect(page.getByRole("article").nth(-2)).toContainText("Yeap!");
   await expect(box(page)).toHaveAccessibleName("Your message");
   await expect(button(page, "Go on with the story")).toHaveCount(0);
-  expect(service.asked).toHaveLength(2);
   expect(JSON.stringify(service.asked[1]!.messages)).toContain("Yeap!");
+  // It runs on as after a message of one's own.
+  await expect(newest(page)).toContainText("There it is");
+  await quiet(page);
+  expect(service.asked).toHaveLength(3);
+});
+
+test("the story goes on when a line goes away while its sheet is open", async ({ page }) => {
+  await play(page);
+  service.answers = [say("“Evening.”", YOURS), say("“Sit down.”", YOURS)];
+  await write(page, "Good evening, Marta.");
+  await allow(page);
+  await expect(newest(page)).toContainText("“Evening.”");
+  await quiet(page);
+  const sheet = await touch(page);
+  // Another device takes the last reply back.
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<{ newest: string }>("chat");
+    if (story?.state !== "open") throw new Error("not open");
+    const messages = await data.list<{ id: string; after: string }>("message", story.id);
+    const last = messages.find(({ id }) => id === story.content.newest);
+    if (last?.state !== "open") throw new Error("no message");
+    await data.save({ id: story.id, collection: "chat", parent: null, content: { ...story.content, newest: last.content.after } });
+  });
+  await expect(sheet).toHaveCount(0);
+  await write(page, "Marta, may I sit?");
+  await expect(newest(page)).toContainText("“Sit down.”");
+});
+
+test("a finger's first press on a face says who it is, and the second has them answer", async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: "http://localhost:8095",
+    viewport: sizes.phone,
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  await play(page);
+  const faces = page.getByRole("group", { name: "Who is here" });
+  const osric = faces.getByRole("button", { name: "Osric Vane answers next" });
+  const told = faces.getByRole("status");
+  await osric.tap();
+  await expect(told).toContainText("Osric Vane Press again and they go next");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/face-named-phone.png` });
+  // A press on somebody else says who that is.
+  await faces.getByRole("button", { name: "Marta Quill answers next" }).tap();
+  await expect(told).toContainText("Marta Quill");
+  // The picture itself, between the title and the faces.
+  await page.touchscreen.tap(250, 90);
+  await expect(told).toBeEmpty();
+  expect(service.asked).toHaveLength(0);
+  service.answers = [say("“Hm.”", YOURS)];
+  await osric.tap();
+  await osric.tap();
+  await allow(page);
+  await expect(newest(page)).toHaveAccessibleName("Osric Vane");
+  await context.close();
+});
+
+test("a mouse and the keyboard show the name on a face, and one press has them answer", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await play(page);
+  const faces = page.getByRole("group", { name: "Who is here" });
+  const pim = faces.getByRole("button", { name: "Pim Hallow answers next" });
+  const told = faces.getByRole("status");
+  await pim.hover();
+  await expect(told).toContainText("Pim Hallow Click and they go next");
+  await page.getByRole("heading", { level: 1 }).hover();
+  await expect(told).toBeEmpty();
+  await page.keyboard.press("Tab");
+  while (!(await pim.evaluate((one) => one === document.activeElement))) await page.keyboard.press("Tab");
+  await expect(told).toContainText("Pim Hallow");
+  service.answers = [say("“Me?”", YOURS)];
+  await pim.click();
+  await allow(page);
+  await expect(newest(page)).toHaveAccessibleName("Pim Hallow");
 });
 
 test("they answer each other, wait while the user writes, and can be taken back", async ({ page }) => {
@@ -836,7 +917,6 @@ test("the page takes the colours of the story's picture, and nothing of either i
 
   const taken = () => page.evaluate(() => document.documentElement.getAttribute("style") ?? "");
   await expect.poll(taken).toContain("--hue-room");
-  await button(page, "Read back").click();
   await page.getByRole("link", { name: "Your stories" }).click();
   await expect(heading(page, "Your stories")).toBeVisible();
   expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
