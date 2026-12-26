@@ -77,6 +77,8 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await look("jobs-own");
 
   // A story takes the scene director along, and asks before it reads anything.
+  // On a phone a page in Settings has the way back in place of the bar.
+  await page.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
   await button(page, "Add a persona").click();
