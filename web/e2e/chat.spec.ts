@@ -373,6 +373,9 @@ test("on a phone the box makes room while somebody reads back, and the line stay
     await page.waitForTimeout(120);
     await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
+  // The page follows a long reply to its end when the next frame is drawn, not at once.
+  await expect.poll(top).toBeLessThan(0);
+  await drawn();
   const before = await top();
   await drag(260);
   await expect(handle).toBeInViewport({ ratio: 1 });
