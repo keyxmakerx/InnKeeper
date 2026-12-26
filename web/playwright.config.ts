@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 const server = {
-  command: "cargo run --locked -p innkeeper-server",
+  // GitHub builds it once, for all parts of the tests.
+  command: process.env.INNKEEPER_BUILT ? "target/debug/innkeeper" : "cargo run --locked -p innkeeper-server",
   cwd: "..",
   timeout: 300_000,
 };
