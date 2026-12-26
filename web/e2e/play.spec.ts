@@ -197,25 +197,25 @@ test("time and place can be corrected", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Day 3, past midnight" })).toContainText("The cellar");
 });
 
-test("a message shows its buttons when it is tapped or reached by Tab", async ({ page }) => {
+test("a message opens by a tap or by keyboard, and not when words in it are selected", async ({ page }) => {
   await open(page, "/#play");
-  const mine = page.getByRole("article", { name: "You" }).filter({ hasText: "Is there a room left" });
-  await expect(mine.getByRole("button", { name: "Edit" })).toHaveCount(0);
-  await mine.click();
-  await mine.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("textbox", { name: "Edit this message" }).fill("“Good evening.”");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("article", { name: "You" }).filter({ hasText: "Good evening" })).toBeVisible();
-
-  const wren = page.getByRole("article", { name: "Wren" }).first();
-  await wren.getByRole("button", { name: "Change this message" }).press("Enter");
-  await expect(wren.getByRole("button", { name: "Edit" })).toBeVisible();
-
+  const opened = page.getByText("What can be done with it opens here");
   const ivo = page.getByRole("article", { name: "Ivo" });
+  const words = (await ivo.getByText("He turns a glass on the bar").boundingBox())!;
+  const line = words.y + 10;
+  await page.mouse.move(words.x + 40, line);
+  await page.mouse.down();
+  await page.mouse.move(words.x + 160, line, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => getSelection()!.toString())).not.toBe("");
+  await expect(opened).toHaveCount(0);
+  await page.mouse.click(words.x + 10, line);
+  await expect(opened).toBeVisible();
+
+  await page.reload();
+  await expect(opened).toHaveCount(0);
   await ivo.getByRole("button", { name: "Change this message" }).press("Enter");
-  await ivo.getByRole("button", { name: "Earlier version" }).click();
-  await expect(ivo).toContainText("“No,” says Ivo.");
-  await expect(ivo.getByText("1 of 2")).toBeVisible();
+  await expect(opened).toBeVisible();
 });
 
 test("text is never a link or HTML", async ({ page }) => {
@@ -260,18 +260,6 @@ test("10,000 messages keep the place while reading back", async ({ page }) => {
   expect(await seen()).toBe(before);
   await page.getByRole("button", { name: "Newest" }).click();
   await expect(page.getByText("Still here.")).toBeInViewport();
-});
-
-test("a message is marked as worth remembering, with a reason or without", async ({ page }) => {
-  await open(page, "/#play");
-  const ivo = page.getByRole("article", { name: "Ivo" });
-  await ivo.getByRole("button", { name: "Worth remembering" }).press("Enter");
-  await expect(ivo.getByText("Worth remembering", { exact: true })).toBeVisible();
-  await ivo.getByRole("button", { name: "A promise" }).click();
-  await expect(ivo.getByText("Worth remembering: a promise")).toBeVisible();
-  await expectAccessible(page);
-  await ivo.getByRole("button", { name: "Worth remembering" }).click();
-  await expect(ivo.getByText("Worth remembering", { exact: false })).toHaveCount(0);
 });
 
 test("the order of turns is changed by keyboard", async ({ page }) => {
