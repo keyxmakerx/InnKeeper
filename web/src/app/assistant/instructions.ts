@@ -39,16 +39,16 @@ You do not see what the person already has, so you cannot change it: they can do
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
 const STYLE =
-  "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said.";
+  "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
 const EXAMPLES =
-  "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. In each, somebody says something ordinary to them, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
+  "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. Somebody says something ordinary, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
 const OPENING =
-  "An opening is written just as plainly: somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
+  "In an opening somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
 
-const MAKING = `Write a draft only when the person wants something made or changed. Otherwise just answer.
+const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, place, scene or other lore:
 Write the draft at once, also if they said little: make up what they left out, and fill the usual sections. Never ask before the first draft. Then you may ask one short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
-${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out a section that you know nothing about yet.
+${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out sections that you know nothing about.
 A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character as well, in the same answer. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
