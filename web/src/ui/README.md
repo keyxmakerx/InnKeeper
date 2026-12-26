@@ -120,6 +120,9 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
 | `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map |
 | `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |
+| `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
+| `Agreed` | Beside the story: the one line that goes along, who hears it, and whether it lasts. Who hears it is one press on a face with a check mark, unlike the faces in the scene |
+| `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
 | `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
