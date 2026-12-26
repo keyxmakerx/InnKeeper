@@ -8,6 +8,7 @@ import type { LedgerLine } from "../../protocol/LedgerLine";
 import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { isThere, keyOf, named } from "../chat/ledger.svelte";
+import { isCourting } from "../chat/moods";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { StoryMemory, WITHOUT_AI } from "../memory/memory.svelte";
@@ -40,8 +41,8 @@ export type Undo =
   | { gone: { kind: MemoryKind; wording: Wording } };
 
 /** The person decides about these as they are. Their words are not what is saved. */
-export const isFixed = ({ what, kept }: Pick<Field, "what" | "kept">): boolean =>
-  what === "cast" || what === "voice" || kept?.does === "end" || kept?.does === "forget" || kept?.does === "tell";
+export const isFixed = ({ what, kept, off }: Pick<Field, "what" | "kept" | "off">): boolean =>
+  what === "cast" || what === "voice" || what === "moods" || off === true || kept?.does === "end" || kept?.does === "forget" || kept?.does === "tell";
 
 /** Two that would change the same. New memories are each their own. */
 export const isSameKept = (one: Kept, two: Kept): boolean => {
@@ -325,6 +326,9 @@ export function corrections(story: InStory, { notes, memories, remembered, isSha
     return found;
   };
 
+  /** Without the switch a feeling is only noted, and colours no reply. */
+  let needsMoods = false;
+
   const pages = notes.length ? story.pages() : [];
   if (!pages) problems.push("This story keeps no Ledger. The person can switch it on under “Turns and settings”.");
   for (const note of pages ? notes : []) {
@@ -351,7 +355,9 @@ export function corrections(story: InStory, { notes, memories, remembered, isSha
       there ??= "play";
     } else if (!now && !old) problems.push(`“${title}” is not in the Ledger.`);
     else if (now && valueOf(now, old) === undefined) problems.push(`“${title}” counts something, so it needs a number.`);
-    else if (isStill(now, old)) continue;
+    else if (line === "feeling" && isCourting(now, story.ageOf(who.id))) {
+      problems.push(`That mood is not for ${who.name}, who is under 18.`);
+    } else if (isStill(now, old)) continue;
     else {
       const of = { at, whose: who.id, line: old?.line ?? line };
       const secret = (note.secret === true && !old) || isUnseen(story.told, who.id, of.line, old);
@@ -365,8 +371,10 @@ export function corrections(story: InStory, { notes, memories, remembered, isSha
         kept: now ? { does: "note", ...of, secret } : { does: "end", ...of },
         ...(known ? { known } : {}),
       });
+      if (line === "feeling" && now && story.lacksMoods(who.id)) needsMoods = true;
     }
   }
+  if (needsMoods) parts.push({ what: "moods", title: "Moods in this story", before: "Off", text: "On" });
 
   const namesOf = (ids: readonly string[]) => people.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
   for (const one of memories) {

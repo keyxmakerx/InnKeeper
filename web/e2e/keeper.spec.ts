@@ -708,6 +708,54 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+for (const size of ["computer", "phone"] as const) {
+  test(`it picks a trait, and a mood with the switch that it needs, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    ai.moves = ["The fire crackles.", "The fire crackles.", "The fire crackles."];
+    await page.getByRole("textbox", { name: "Your message" }).fill("I sit down by the fire.");
+    await button(page, "Send").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByText("The fire crackles.").first()).toBeVisible();
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { read: { ref: "story-1", part: "ledger" }, "search#2": { words: "marta" } },
+      { read: { ref: "character-2" } },
+      {
+        draft: { ref: "character-2", traits: ["Blunt"] },
+        "correct#2": { ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] },
+      },
+      "Look at both drafts.",
+    ];
+    await ask(page, "Make Marta blunt, and nervous right now");
+    await panel(page).getByRole("button", { name: "Tell it" }).click();
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    await expect(panel(page)).toContainText("Look at both drafts.");
+    const drafts = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(drafts).toHaveCount(2);
+    await expect(drafts.first()).toContainText("Says what others only think");
+    await expect(drafts.last()).toContainText("Moods in this story");
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-traits-${size}.png` });
+    await drafts.first().getByRole("button", { name: "Keep Trait: Blunt" }).click();
+    await expect(drafts.first()).toContainText("Kept");
+    await drafts.last().getByRole("button", { name: "Keep Marta Quill: feeling" }).click();
+    await drafts.last().getByRole("button", { name: "Keep Moods in this story" }).click();
+    await expect(panel(page).getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    await button(page, "Close Keeper").click();
+
+    await page.getByRole("button", { name: /^Turns and settings/ }).first().click();
+    await expect(page.getByRole("switch", { name: "Moods" })).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    const ledger = page.getByRole("dialog", { name: "Ledger" });
+    if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
+    await expect(ledger).toContainText("nervous");
+  });
+}
+
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();

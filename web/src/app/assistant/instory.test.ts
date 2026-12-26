@@ -626,3 +626,50 @@ test("new lore that is written while a story is open goes into that story", asyn
   await vi.waitFor(() => expect(story.pieceHere(attic.id)?.name).toBe("The attic"));
   expect(store.items.get(story.saved!.books[0]!)).toMatchObject({ content: { name: story.saved!.name } });
 });
+
+test("a mood is a feeling in the Ledger, and the story's switch for moods is offered with it, once", async () => {
+  const { story, marta } = await innRemembering();
+  const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] }, "ledger");
+  expect(draft!.fields).toMatchObject([
+    { what: "ledger", text: "nervous" },
+    { what: "moods", title: "Moods in this story", before: "Off", text: "On" },
+  ]);
+  const [mood] = draft!.fields;
+  await press(draft!, mood!.title);
+  expect(story.saved!.moods ?? false).toBe(false);
+  await press(draft!, "Moods in this story");
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(story.saved!.moods).toBe(true));
+  expect(story.saved!.drafted_from_private ?? false).toBe(false);
+  expect(lineOf(story, marta, "Feeling")?.text ?? lineOf(story, marta, "feeling")?.text).toBe("nervous");
+  await press(draft!, "Moods in this story", "undo");
+  await vi.waitFor(() => expect(story.saved!.moods).toBe(false));
+
+  talk.drafts.throwAway(draft!, draft!.fields[1]!.id);
+  ai.moves = [{ correct: { ledger: [{ who: "Osric", line: "feeling", now: "proud" }] } }, "Look."];
+  await talk.send("And Osric");
+  expect(draft!.fields.filter(({ what }) => what === "moods")).toMatchObject([{ state: "gone" }]);
+});
+
+test("the switch is not offered for whom the person plays, and nobody under 18 is smitten", async () => {
+  const { story, marta } = await innRemembering();
+  await story.changeHere(marta, (now) => ({ ...now, age: 16 }));
+  const { draft, answer } = await wantsOf(
+    { ledger: [{ who: "you", line: "feeling", now: "calm" }, { who: "Marta Quill", line: "feeling", now: "quite smitten" }] },
+    "ledger",
+  );
+  expect(draft!.fields.map(({ what, text }) => [what, text])).toEqual([["ledger", "calm"]]);
+  expect(answer.problems).toEqual([expect.stringContaining("under 18")]);
+});
+
+test("on the page of a story a trait counts only there", async () => {
+  const { story, store, marta } = await innOpenAt();
+  ai.moves = [{ read: { ref: "character-2" } }, { draft: { ref: "character-2", traits: ["Blunt"] } }, "Look."];
+  await talk.send("Make her blunt");
+  const [draft] = talk.drafts.all;
+  await press(draft!, "Blunt");
+  expect(draft!.problem).toBe("");
+  const names = (piece: Piece | undefined) => piece!.sections.flatMap(({ traits }) => (traits ?? []).map(({ name }) => name));
+  await vi.waitFor(() => expect(names(story.pieces.get(marta))).toEqual(["Blunt"]));
+  expect(names(original(store, marta))).toEqual([]);
+});

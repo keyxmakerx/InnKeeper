@@ -5,6 +5,7 @@
 import { builtInKind } from "../../engine";
 import type { Reader } from "../../protocol/Reader";
 import { traitLines, wholeText } from "../characters/whole";
+import { isNamed } from "../../ui/suggest";
 import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 
@@ -181,7 +182,7 @@ const SECRETLY =
 export const tellSecrets = ({ fields }: Draft): Field[] =>
   fields.filter(
     ({ what, reader, state, text }) =>
-      state !== "gone" && (what === "line" || (what === "section" && reader === "everyone")) && SECRETLY.test(text),
+      state !== "gone" && (what === "line" || ((what === "section" || what === "trait") && reader === "everyone")) && SECRETLY.test(text),
   );
 
 /** Whether a new text leaves out most of what stood there. */
@@ -218,7 +219,7 @@ export function leftOver(draft: Draft, toAi = false): Left[] {
   const { start } = draft;
   const fields = draft.fields.filter(({ state, kept, voicing }) => state !== "gone" && !kept && !voicing);
   // The person's own words for a part are not told to an AI.
-  const textOf = (one: Field) => (toAi && one.own ? one.before : one.text);
+  const textOf = (one: Field) => (one.off ? "" : toAi && one.own ? one.before : one.text);
   const isLocked = (id?: string) => "sections" in start && start.sections.some((one) => one.id === id && one.locked);
   const drafted = (what: Field["what"], target?: string) =>
     fields.some((one) => one.what === what && one.target === target);
@@ -231,21 +232,22 @@ export function leftOver(draft: Draft, toAi = false): Left[] {
   const parts = [
     ...(drafted("name") ? [] : [as(undefined, THE_NAME, start.name)]),
     ...(drafted("line") || draft.collection === "chat" ? [] : [as(undefined, THE_LINE, start.summary)]),
-    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, traits, reader, locked }) =>
-      reader === "nobody"
+    ...("sections" in start ? start.sections : []).flatMap(({ id, title, text, traits: all, reader, locked }) => {
+      const traits = all?.filter((one) => !fields.some(({ what, title }) => what === "trait" && isNamed(one, title)));
+      return reader === "nobody"
         ? []
         : drafted("section", id)
           // A draft changes only the text of a section.
           ? traits?.length ? [as(undefined, `the traits in “${title}”`, traitLines(traits), locked)] : []
-          : [as(undefined, `“${title}”`, wholeText({ text, traits }), locked)],
-    ),
+          : [as(undefined, `“${title}”`, wholeText({ text, traits }), locked)];
+    }),
     ...(drafted("examples") ? [] : [as(undefined, "the example lines", pieceOf(start)?.voice?.examples ?? "")]),
     // An AI is not shown these, so it could not write them again.
     ...(toAi ? [] : openingsOf(start)).flatMap(({ id, title, text }) =>
       drafted("opening", id) ? [] : [as(undefined, title ? `the opening “${title}”` : "an opening", text)],
     ),
     ...fields.map((one) => {
-      const title = one.what === "name" ? THE_NAME : one.what === "line" ? THE_LINE : one.what === "examples" ? "the example lines" : `“${one.title}”`;
+      const title = one.what === "name" ? THE_NAME : one.what === "line" ? THE_LINE : one.what === "examples" ? "the example lines" : one.what === "trait" ? `the trait “${one.title}”` : `“${one.title}”`;
       return as(one, title, textOf(one), isLocked(one.target));
     }),
   ];

@@ -22,6 +22,7 @@ import { find } from "./search";
 import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import { traitIn } from "./traits";
 import {
   kindForAi,
   lineForAi,
@@ -154,7 +155,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "library",
-    "Looks through what people on this server have published for each other. Returns a name, a line, tags and a ref for each, and the person sees the list. You cannot read what is inside: the person can open it.",
+    "Looks through what people on this server have published for each other. Returns a name, a line, tags and a ref for each, and the person sees the list. Only the person can open them.",
     {
       words: { type: "string", description: "Words to look for. Empty lists the newest." },
       kind: { type: "string", enum: ["any", ...LIBRARY_KINDS] },
@@ -211,10 +212,15 @@ export const TOOLS: readonly ToolDefinition[] = [
         }),
       },
       words: { type: "array", items: TEXT, description: "For lore: words in the chat that bring it up." },
+      traits: {
+        type: "array",
+        items: TEXT,
+        description: "For a character or persona: one or two, such as Blunt. Your own as “Name: sentence”. “off: Blunt” takes it off.",
+      },
       examples: { type: "string", description: "For a character: three to five short lines that they say out loud, their name in front of each." },
-      opening: { ...titled(), description: "For a character or scene: a first message that begins the story." },
+      opening: { ...titled(), description: "For a character or scene: a first message." },
       cast: { type: "array", items: TEXT, description: "For a scene: refs of the characters in it, and names of new ones, whom you draft as well." },
-      book: { type: "string", description: "For new lore: the ref of the lorebook it goes into." },
+      book: { type: "string", description: "For new lore: the ref of its lorebook." },
     },
     [],
   ),
@@ -247,7 +253,7 @@ export const CORRECT_TOOL: ToolDefinition = tool(
           who: TEXT,
           line: {
             type: "string",
-            description: "As it stands there, or a new one: doing, feeling, wears and the piece, such as wears red coat, or any other name.",
+            description: "As it stands there, or a new one: doing, feeling (their mood, in a word or two), wears and the piece, such as wears red coat, or any other name.",
           },
           now: { type: "string", description: "What is true now. Empty if the line no longer holds, such as for a coat that was taken off." },
           secret: { type: "boolean", description: "Only for something new that nobody else there may know." },
@@ -828,7 +834,7 @@ export class Desk {
     if (home?.collection !== "chat" || !this.mayGoTo(home, service)) return notDrafted("It is not there any more.");
     const story = await things.inStory(home.content);
     if (!story) return notDrafted(NOT_OPEN);
-    const { parts, problems, there } = corrections(story, {
+    const { parts: all, problems, there } = corrections(story, {
       notes,
       memories,
       remembered: memories.length ? await story.remembered(things.records) : [],
@@ -837,8 +843,10 @@ export class Desk {
     });
     const link = there && linkTo(there, home, undefined);
     if (link && this.options.has(link.screen)) this.options.showLink({ label: link.label, href: link.href });
-    if (!parts.length) return notDrafted(["Nothing in it is new.", ...problems].join(" "));
+    if (!all.length) return notDrafted(["Nothing in it is new.", ...problems].join(" "));
     const draft = drafts.beginFor(home);
+    // Asked once. Whoever leaves moods off is not asked with each feeling.
+    const parts = all.filter(({ what }) => what !== "moods" || !draft.fields.some((one) => one.what === what && one.state === "gone"));
     draft.careful ||= this.outside;
     problems.push(...drafts.correct(draft, parts));
     showDraft(draft);
@@ -1175,7 +1183,7 @@ export class Desk {
     if (thing.collection === "chat" && !story) return undefined;
     const parts: string[] = sectionsForAi(thing).map(
       ({ title, text, locked, traits }) =>
-        `## ${title}${locked ? " (locked)" : ""}\n${text}${traits?.length ? `\n(Traits that the person picked. They stand beside this text and stay, so never repeat them in it.)\n${traitLines(traits)}` : ""}`,
+        `## ${title}${locked ? " (locked)" : ""}\n${text}${traits?.length ? `\n(Traits. They stand beside this text, so never repeat them in it.)\n${traitLines(traits)}` : ""}`,
     );
     const list = (title: string, ids: readonly string[]) => {
       const names = this.named(ids, service, story);
@@ -1298,6 +1306,7 @@ function wantedIn(wanted: Record<string, unknown>): Wanted {
     words: list(wanted.words).flatMap((one) => textIn(one) ?? []),
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],
+    traits: list(wanted.traits).flatMap((one) => (typeof one === "string" ? [traitIn(one)] : [])),
   };
 }
 
