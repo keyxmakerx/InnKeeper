@@ -8,6 +8,7 @@
   import Button from "../../ui/Button.svelte";
   import type { Speaker as Shown } from "../../ui/cast";
   import Dialog from "../../ui/Dialog.svelte";
+  import Fold from "../../ui/Fold.svelte";
   import Icon from "../../ui/Icon.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
@@ -49,7 +50,17 @@
   /** More of them come with a button. */
   const STEP = 30;
   let most = $state(STEP);
-  const shown = $derived(steps.slice(-most));
+  /** Talks that are over, by the lines they came to. */
+  const over = $derived(playing.putAway);
+  const away = $derived(new Set([...over.values()].flat()));
+  const isAway = (step: Step) => !step.covered && step.lines.every(({ id }) => away.has(id));
+  const stays = $derived(steps.filter((step) => !isAway(step)));
+  const shown = $derived(stays.slice(-most));
+  /** What was said before the lines that it came to. */
+  function talkBefore(step: Step): readonly Step[] {
+    const ids = step.covered ? undefined : over.get(step.lines[0]!.id);
+    return ids ? steps.filter((one) => isAway(one) && one.lines.some(({ id }) => ids.includes(id))) : [];
+  }
 
   const talk = $derived(playing.talkedOver);
   const own = $derived(story.saved ? ownOf(story.saved) : new Set<string>());
@@ -57,6 +68,8 @@
   /** What goes along by itself: the last thing the user said in this talk. */
   const mine = $derived(talk.findLast(isOwn));
   const reader = $derived(readerKey(playing.readsNext));
+  /** What the AI says the talk came to. It goes along in place of all of it. */
+  const agreed = $derived(playing.agreement);
   const covered = $derived(new Set(steps.flatMap((one) => (one.covered ? one.lines.map(({ id }) => id) : []))));
   const held = $derived(
     story.branch.filter((one) => isOwn(one) && !one.hidden && one.out_of_character?.standing && !covered.has(one.id) && one.id !== mine?.id),
@@ -76,7 +89,7 @@
 
   /** Whom the user picked to go on. Nobody yet, or "anyone". */
   let picked = $state<string>();
-  const fits = $derived(playing.afterTalk(readerOf(reader)));
+  const fits = $derived(playing.afterTalk(agreed?.reader ?? readerOf(reader)));
   const goes = $derived(picked ?? (fits ? speakerId(fits) : "anyone"));
   const face = $derived(people.find(({ id }) => id === goes));
   // Another answer can name somebody else.
@@ -138,7 +151,7 @@
         {/each}
       </section>
     {/if}
-    {#if steps.length > shown.length}
+    {#if stays.length > shown.length}
       <div><Button small look="plain" onclick={() => (most += STEP)}>Show earlier</Button></div>
     {/if}
     {#if shown.length > 0}
@@ -158,7 +171,23 @@
                 }}><span>After {place.words}</span></button
               >
             {/if}
+            {const talkedOver = $derived(talkBefore(step))}
+            {#if talkedOver.length > 0}
+              <div class="over">
+                <Fold title="The talk before it" count={talkedOver.length}>
+                  <div class="past">
+                    {#each talkedOver as one (one.id)}{@render line(one)}{/each}
+                  </div>
+                </Fold>
+              </div>
+            {/if}
             {@render line(step)}
+            {#if talkedOver.length > 0}
+              <div class="again">
+                <span>This is what you agreed on. No AI reads the talk before it.</span>
+                <Button small look="plain" disabled={isBusy} onclick={() => void playing.reopen(step.lines[0]!)}>Open it again</Button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -172,9 +201,20 @@
       />
     {/if}
     {@render how?.()}
-    {#if mine && !isBusy}
+    {#if agreed && !isBusy}
       <Agreed
-        line={mine.text}
+        alone
+        lines={agreed.lines}
+        onchange={(text, at) => playing.agreeOn({ lines: agreed.lines.with(at, text) })}
+        onremove={(at) => playing.agreeOn({ lines: agreed.lines.filter((_, index) => index !== at) })}
+        bind:reader={() => readerKey(agreed.reader), (key) => playing.agreeOn({ reader: readerOf(key) })}
+        {people}
+        {narrator}
+        bind:lasts={() => agreed.standing, (standing) => playing.agreeOn({ standing })}
+      />
+    {:else if mine && !isBusy}
+      <Agreed
+        lines={[mine.text]}
         onchange={(text) => void story.edit(mine.id, text)}
         bind:reader={() => reader, tell}
         {people}
@@ -232,6 +272,23 @@
   .after span {
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+  .over {
+    margin-bottom: 8px;
+  }
+  .past {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .again {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    margin-top: 4px;
+    color: var(--mut);
+    font-size: 13.5px;
   }
   .foot {
     display: grid;

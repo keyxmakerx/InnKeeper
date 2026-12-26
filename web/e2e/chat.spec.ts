@@ -238,6 +238,67 @@ test("a talk about the story ends with a last word that nobody answers, and the 
   await expect(beside).toHaveCount(0);
 });
 
+test("a talk comes to a few lines, which one can change before they go along in its place", async ({ page }) => {
+  await play(page);
+  service.answers = [
+    say("Shall the storm break tonight, with Pim still outside?", "\n[Agreed: The storm breaks tonight.]\n[Agreed: Pim stays outside until then.]\n[Agreed: Osric is asleep.]\n[Next: Marta Quill]"),
+    say("“There it is,” says Marta.", YOURS),
+  ];
+  await wish(page, "More weather, please.");
+  await allow(page);
+  const beside = talk(page);
+  const agreed = beside.getByRole("region", { name: "Goes along into the story" });
+  await expect(agreed).toContainText("The storm breaks tonight.");
+  await expect(beside.getByText("[Agreed")).toHaveCount(0);
+  await expect(agreed).not.toContainText("More weather");
+  await expect(agreed).toContainText("Once you go on, no AI reads the rest of this talk.");
+  await agreed.getByRole("button", { name: "Take away: What goes along, 3 of 3" }).click();
+  await agreed.getByRole("button", { name: "Change: What goes along, 1 of 2" }).click();
+  await agreed.getByRole("textbox").fill("The storm breaks before midnight.");
+  await agreed.getByRole("textbox").press("Enter");
+  await agreed.getByRole("radio", { name: "Marta Quill" }).check();
+  await expect(agreed).toContainText("Only Marta Quill hears it.");
+  await expectAccessible(page);
+  for (const [size, width, height] of process.env.PICTURES ? ([["phone", 411, 801], ["computer", 1280, 800]] as const) : []) {
+    await page.setViewportSize({ width, height });
+    for (const look of looks) {
+      await page.evaluate((look) => {
+        document.documentElement.dataset.look = look;
+        return document.fonts.ready;
+      }, look);
+      await agreed.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/${look}-agreed-${size}.png` });
+    }
+  }
+  await beside.getByRole("textbox", { name: "Your message about the story" }).fill("Yeap!");
+  await button(page, "Say “Yeap!” and go on").click();
+  await expect(newest(page)).toContainText("There it is");
+  await quiet(page);
+  const sent = JSON.stringify(service.asked[1]!.messages);
+  for (const words of ["The storm breaks before midnight.", "Pim stays outside until then.", "Yeap!"]) expect(sent).toContain(words);
+  for (const words of ["More weather", "Shall the storm", "Osric is asleep"]) expect(sent).not.toContain(words);
+  expect(service.asked).toHaveLength(2);
+
+  // The talk is over. It can be read, and opened again in place of the lines.
+  await button(page, "Talk about the story").click();
+  await expect(beside.getByRole("article")).toHaveCount(1);
+  await expect(beside.getByRole("article")).toContainText("before midnight");
+  await beside.getByRole("button", { name: /The talk before it/ }).click();
+  await expect(beside.getByText("More weather, please.")).toBeVisible();
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-over-computer.png` });
+  }
+  await button(page, "Open it again").click();
+  await expect(beside.getByText("More weather, please.")).toBeVisible();
+  await expect(beside.getByText("before midnight")).toHaveCount(0);
+  await expect(button(page, "Open it again")).toHaveCount(0);
+});
+
 test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
   await play(page);
   service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];

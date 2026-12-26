@@ -92,3 +92,63 @@ test("what is written last goes to whom the window says, whoever of one's own be
   for (const { id } of playing.talkedOver) await story.alter(id, (now) => ({ ...now, hidden: true }));
   expect(playing.readsNext).toBe("everyone");
 });
+
+const STORM = "[Agreed: The storm breaks tonight.]\n[Agreed: Pim stays outside.]";
+
+test("what a talk came to goes along in place of the talk, as the person has changed it", async () => {
+  const inn = await ask([`Shall it storm?\n${STORM}\n[Next: Marta Quill]`, `“Hear that?”${YOURS}`]);
+  const { playing, story, who } = inn;
+  expect(story.branch.at(-1)!.text).toBe("Shall it storm?");
+  expect(playing.agreement).toMatchObject({ lines: ["The storm breaks tonight.", "Pim stays outside."], reader: { only: "narrator" }, standing: false });
+  playing.agreeOn({ lines: ["A storm breaks before midnight."], reader: "everyone", standing: true });
+  playing.beside = "Yeap!";
+  await playing.goOnWithStory(playing.readsNext);
+  await quiet(inn);
+  const said = story.branch.findLast(({ out_of_character }) => out_of_character)!;
+  expect(said).toMatchObject({ text: "A storm breaks before midnight.\nYeap!", hidden: false, out_of_character: { reader: "everyone", standing: true } });
+  expect([playing.beside, playing.agreement]).toEqual(["", undefined]);
+  expect(story.branch.at(-1)).toMatchObject({ from: who.Marta, out_of_character: null });
+  // No AI is sent the talk any more, and it can be read again on wish.
+  const sent = JSON.stringify(inn.asked.at(-1));
+  expect(sent).toContain("before midnight");
+  for (const words of ["Could it get livelier?", "Shall it storm?", "Pim stays outside."]) expect(sent).not.toContain(words);
+  const talk = playing.putAway.get(said.id)!;
+  expect(talk.map((id) => story.find(id)!.text)).toEqual(["Could it get livelier?", "Shall it storm?"]);
+  await playing.reopen(said);
+  expect(talk.map((id) => story.find(id)!.hidden)).toEqual([false, false]);
+  expect(story.find(said.id)!.text).toBe("");
+  expect(playing.putAway.size).toBe(0);
+});
+
+test("without anything agreed the talk is read as it is, and so is one whose lines were taken out", async () => {
+  const inn = await ask([`Shall it storm?\n${STORM}`, `“Hear that?”${YOURS}`]);
+  const { playing, story } = inn;
+  playing.agreeOn({ lines: [] });
+  expect(playing.agreement).toBeUndefined();
+  await playing.goOnWithStory(playing.readsNext);
+  await quiet(inn);
+  expect(story.branch.some(({ hidden }) => hidden)).toBe(false);
+  expect(playing.putAway.size).toBe(0);
+});
+
+test("another answer replaces what was agreed, and what was hidden by hand is no such talk", async () => {
+  const inn = await ask([`Shall it storm?\n${STORM}`, "Then what?"]);
+  const { playing, story } = inn;
+  playing.beside = "Rather not.";
+  await playing.sendBeside({ only: "narrator" });
+  await quiet(inn);
+  expect(playing.agreement).toBeUndefined();
+  const [first] = playing.talkedOver;
+  await story.hide(first!.id, true);
+  expect(playing.putAway.size).toBe(0);
+});
+
+test("with others at the table nothing is made short", async () => {
+  const inn = await playInn([`Shall it storm?\n${STORM}`]);
+  inn.options.isShared = () => true;
+  inn.playing.beside = "Could it get livelier?";
+  await inn.playing.sendBeside({ only: "narrator" });
+  await quiet(inn);
+  expect(JSON.stringify(inn.asked.at(-1))).not.toContain("[Agreed:");
+  expect(inn.playing.agreement).toBeUndefined();
+});

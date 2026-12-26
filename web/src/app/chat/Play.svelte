@@ -888,7 +888,7 @@
     who={who(line)}
     name={several ? line.name || undefined : undefined}
     text={textOf(line)}
-    aside={line.out_of_character ? { readers: reads(line.out_of_character.reader) } : undefined}
+    aside={line.out_of_character ? { readers: line.hidden ? "no AI reads it" : reads(line.out_of_character.reader) } : undefined}
     mark={markText(line.mark)}
     hidden={line.hidden}
     picture={pictureOf(line)}

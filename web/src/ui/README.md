@@ -123,7 +123,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `People` | Who is here, what they do and wear, and the AI of each. `onout` sends somebody out, `away` and `onbring` are for whoever is not in the scene. Beside the story on a computer, in a sheet on a phone |
 | `BesideBox` | The dashed box one writes in beside the story |
 | `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
-| `Agreed` | Beside the story: the one line that goes along, who hears it, and whether it lasts. Who hears it is one press on a face with a check mark, unlike the faces in the scene |
+| `Agreed` | Beside the story: the few lines that go along, who hears them, and whether they last. Who hears them is one press on a face with a check mark, unlike the faces in the scene |
 | `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
