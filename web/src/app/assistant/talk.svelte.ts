@@ -64,7 +64,9 @@ const MOST_REPLY = 4_000;
 /** Asked for once more, in the same words. */
 const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
 /** Small models go on asking, and forget what they heard. */
-const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know, and make up the rest";
+const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
+/** It stands last, because small models lose it before the words. */
+const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well.]";
 const ON_SCREEN = "It is on the screen.";
 const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
 /** What a model leaves unanswered must still be answered. */
@@ -321,7 +323,7 @@ export class Talk {
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() || (desk.makesNew && !this.drafts.all.length) ? WRITE_NOW : ""}]\n${words}` };
+      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.makesNew && !this.drafts.all.length ? DRAFT_FIRST : ""}` };
       return this.answerTo([...this.messages, asked], choice, desk, signal);
     });
   }
@@ -484,6 +486,8 @@ export class Talk {
           this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
           if (this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         }
+        // A draft can be the whole answer.
+        if (!text.trim() && this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
         if (!text.trim() || isToolAnswer(text)) throw new NotAnswered(NO_WORDS);
         // Some that have tools write a draft in their answer all the same.

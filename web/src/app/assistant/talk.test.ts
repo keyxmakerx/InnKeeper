@@ -386,6 +386,30 @@ test("an AI that wants something else each time asks once, and then goes on with
   expect(ai.sent).not.toMatch(/Harrow|Inch|Jessamy/);
 });
 
+test("a draft without a word beside it is an answer", async () => {
+  const talk = begin();
+  ai.moves = [{ draft: { kind: "character", name: "Oda", line: "Guards the gate." } }, ""];
+  await talk.send("Make me a character");
+  expect(talk.drafts.all).toHaveLength(1);
+  expect(talk.problem).toBe("");
+});
+
+test("it can look again once the person asks something", async () => {
+  store.put("character", person("Ivo", { sections: [section("Looks", "A SCAR.")] }));
+  const talk = begin();
+  const canLook = () => JSON.stringify(ai.asked.at(-1)!.tools).includes('"name":"search"');
+  // A scene gets a name of ours if the AI gives none.
+  ai.moves = [{ draft: { kind: "scene", sections: [{ title: "Setting", text: "A mill." }] } }, "Here."];
+  await talk.send("make me a scene");
+  expect(talk.drafts.all).toHaveLength(1);
+  await talk.send("rain would be good");
+  expect(canLook()).toBe(false);
+  await talk.send("does ivo have a scar?");
+  expect(canLook()).toBe(true);
+  await talk.send("can you make me a new scene?");
+  expect(canLook()).toBe(false);
+});
+
 test("a no holds in the next message too, until the person names it", async () => {
   strangers();
   const talk = begin();
@@ -426,7 +450,7 @@ test("something new is drafted without a question, whatever the AI would like to
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(expect.arrayContaining(["The Gate", "Oda", "Pell"]));
   expect(JSON.stringify(ai.asked[0]!.tools)).not.toMatch(/"name":"(search|read|library)"/);
   expect(ai.asked).toHaveLength(6);
-  expect(ai.asked[0]!.messages.at(-1)!.content).toContain("write it now");
+  expect(ai.asked[0]!.messages.at(-1)!.content).toContain("Write the draft now");
   // What they have can still be looked for afterwards.
   ai.moves = ["Yes."];
   await talk.send("Put my knight in it");

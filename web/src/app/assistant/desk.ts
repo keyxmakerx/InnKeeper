@@ -371,7 +371,7 @@ export class Desk {
   /** The person wrote something of their own. */
   begin(words: string): void {
     this.words = words;
-    this.makesNew = wantsNew(words) || (this.makesNew && !points(words));
+    this.makesNew = wantsNew(words) || (this.makesNew && !points(words) && !words.includes("?"));
     this.saidNo = false;
     this.hasAsked = false;
     this.toldOf.clear();
@@ -769,7 +769,7 @@ export class Desk {
         return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
       }
       const tidied = tidy(wantedIn(wanted));
-      const name = tidied.name?.trim() || (kind === "scene" ? ownTitle(tidied) : undefined);
+      const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? "New scene" : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       draft = drafts.named(kind, name);
