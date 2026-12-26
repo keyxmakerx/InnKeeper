@@ -149,6 +149,7 @@ test("what the assistant wrote after reading private things is read over first",
   await page.getByRole("radio", { name: "Lore" }).check();
   await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
   await button(page, "Open the lorebook").click();
+  await button(page, "Share, save or delete").click();
   await button(page, "Save as a file").click();
   const save = button(page, "Save the file");
   await expect(save).toBeDisabled();
@@ -227,6 +228,7 @@ test("sexual content needs an age, which is then kept with the character", async
   await button(page, "Done").click();
   const share = async () => {
     await page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Wren" }).click();
+    await button(page, "Share, save or delete").click();
     await page.getByRole("link", { name: "Share privately" }).click();
     await answer(page, "Yes").check();
   };

@@ -26,6 +26,7 @@
 </script>
 
 <section aria-label="Ways in" bind:this={place}>
+  <h2>How it begins</h2>
   <ul>
     {#each ways as one (one.id)}
       <li>
@@ -35,9 +36,7 @@
           aria-expanded={one === way}
           onclick={() => (open = one === way ? undefined : one.id)}
         >
-          <span class="picture">
-            {#if one.src}<img src={one.src} alt="" />{:else}<Icon name="door" size={24} />{/if}
-          </span>
+          {#if one.src}<span class="picture"><img src={one.src} alt="" /></span>{/if}
           <span class="words">
             <b>{one.name || "A way in with no name"}</b>
             {#if one.line}<span>{one.line}</span>{/if}
@@ -60,36 +59,43 @@
 
 <style>
   section {
-    margin-top: 20px;
+    margin-top: 26px;
+  }
+  h2 {
+    margin-bottom: 12px;
   }
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 14px 18px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 10px;
   }
   button {
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
+    height: 100%;
     min-height: 62px;
+    padding: 12px 14px;
     border-radius: var(--r);
+    background: var(--soft);
     text-align: left;
+  }
+  button:active {
+    opacity: 0.7;
   }
   .picture {
     display: grid;
     flex: none;
     place-items: center;
     overflow: hidden;
-    width: 92px;
-    height: 62px;
-    border-radius: var(--r);
-    background: var(--soft);
-    color: var(--mut);
+    width: 58px;
+    height: 58px;
+    border-radius: var(--r-face);
   }
-  [aria-expanded="true"] .picture {
+  [aria-expanded="true"] {
     outline: 2.5px solid var(--acc);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   img {
     width: 100%;
@@ -104,25 +110,22 @@
     overflow-wrap: anywhere;
   }
   b {
-    font: 700 18px/1.1 var(--head);
+    font: 600 16px/1.25 var(--ui);
   }
   button:hover b {
     text-decoration: underline 1px;
     text-underline-offset: 3px;
   }
   .words span {
-    margin-top: 1px;
+    margin-top: 3px;
     color: var(--mut);
     font-size: 14px;
     line-height: 1.3;
   }
   .add button {
-    justify-content: center;
-    gap: 6px;
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--soft) 55%, #0000);
-    color: var(--acc);
-    font-size: 14px;
+    gap: 8px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--edge);
     font-weight: 600;
   }
   .add button:hover {
@@ -139,22 +142,6 @@
     animation: come var(--calm) var(--ease);
   }
   @media (max-width: 640px) {
-    /* A row to swipe, so that People is not far down. */
-    ul {
-      display: flex;
-      gap: 16px;
-      margin: 0 -16px;
-      padding: 3px 16px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      scroll-padding: 16px;
-    }
-    li {
-      flex: 0 0 250px;
-    }
-    .add {
-      flex-basis: 150px;
-    }
     .opened {
       margin-inline: -16px;
       padding: 16px;

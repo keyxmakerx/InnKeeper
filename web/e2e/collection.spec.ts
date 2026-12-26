@@ -57,6 +57,7 @@ test("a card is brought in, looked at, saved as a file and brought in again", as
   await expect(dialog(page)).toContainText("Keeps the lamps.[U+E0041] <b>Loud</b> <img src=x");
   await expect(dialog(page).locator("b, img")).toHaveCount(0);
   await expect(dialog(page)).toContainText("Only this character and the narrator");
+  await button(page, "Share, save or delete").click();
   await button(page, "Save as a file").click();
   const download = page.waitForEvent("download");
   await button(page, "Save the file").click();
@@ -80,6 +81,7 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await expect(rows.first()).toBeVisible();
   await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
   await button(page, "Open the lorebook").click();
+  await button(page, "Share, save or delete").click();
   await button(page, "Delete").click();
   await expect(dialog(page)).toContainText("No story uses it.");
   await button(page, "Back").click();
@@ -100,6 +102,7 @@ test("a story keeps a character that is deleted from the collection", async ({ p
   await page.goto("/#/collection");
   await page.getByRole("searchbox").fill("marta");
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await button(page, "Share, save or delete").click();
   await button(page, "Delete").click();
   await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
   await button(page, "Delete for good").click();
@@ -118,6 +121,7 @@ test("a file takes a lorebook and sections along only as ticked", async ({ page 
   await button(page, "Done").click();
   const save = async (withBook: boolean) => {
     await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+    await button(page, "Share, save or delete").click();
     await button(page, "Save as a file").click();
     const box = page.getByRole("checkbox", { name: "Put in their lorebook: Harbour" });
     await expect(box).toBeChecked();
@@ -153,6 +157,7 @@ test("a card in a picture keeps its portrait, there and back", async ({ page }) 
   const portrait = list(page, "Characters").locator("img");
   await expect(portrait).toHaveAttribute("src", /^blob:/);
   await list(page, "Characters").getByRole("button").click();
+  await button(page, "Share, save or delete").click();
   await button(page, "Save as a file").click();
   const download = page.waitForEvent("download");
   await button(page, "Save the file").click();
@@ -251,6 +256,7 @@ async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "
   await page.getByRole("searchbox").fill("marta");
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
   await look("one-character");
+  await button(page, "Share, save or delete").click();
   await button(page, "Save as a file").click();
   await look("export");
   await page.keyboard.press("Escape");
@@ -284,7 +290,7 @@ test("two with the same name say where they came from, and a scene is not cut", 
   const other = both.filter({ hasText: "In “Snowed In at the Lantern”" });
   await other.click();
   await expect(dialog(page)).toContainText("In “Snowed In at the Lantern”");
-  await button(page, "Done").click();
+  await button(page, "Close").click();
 
   await page.getByRole("searchbox").fill("");
   await page.getByRole("radio", { name: "Scenes" }).check();

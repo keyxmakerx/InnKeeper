@@ -22,6 +22,10 @@
   padding: 14px 22px 13px var(--side);
   background: var(--panel);
 }
+/* Two covers beside each other on a phone. The others are rows with a small picture. */
+:root[data-look="block"] {
+  --tile-least: 46%;
+}
 :root[data-look="block"] .tile .open {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -93,6 +97,26 @@
 :root[data-look="ink"] .front .title {
   padding: 9px 22px 8px 22px;
   translate: -14px;
+}
+/* The same strip as under the name of a page, for a name that is changed here. */
+:root[data-look="ink"] .front .paper {
+  position: relative;
+  z-index: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 6px -6px;
+  padding: 9px 22px 8px;
+  color: var(--onpaper);
+  rotate: -1.2deg;
+  translate: -14px;
+}
+:root[data-look="ink"] .front .paper::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--paper);
+  mask: var(--cut) 0 0 / 100% 100% no-repeat;
 }
 :root[data-look="ink"] .tile {
   padding-bottom: 5px;

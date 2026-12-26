@@ -13,6 +13,7 @@
   import SavedNote from "../../../ui/SavedNote.svelte";
   import SettingsForm from "../../../ui/SettingsForm.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
+  import { showPicture } from "../../../ui/picture";
   import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import { SCRIBE } from "../../ai/jobs";
@@ -77,6 +78,7 @@
   onDestroy(() => {
     page.close();
     pictures.close();
+    void showPicture(undefined);
   });
 
   // What was just typed goes into the store before the page can be closed.
@@ -97,6 +99,7 @@
   let unfolded = $state<Record<string, boolean>>({});
 
   $effect(() => pictures.want(story?.picture ?? null));
+  $effect(() => void showPicture(pictures.get(story?.picture ?? null)));
 
   // Rows
 

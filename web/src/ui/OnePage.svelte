@@ -18,7 +18,8 @@
     query: string;
     /** Where the arrow on a phone goes. */
     back: { label: string; href: string };
-    /** On a phone, beside the title: the one thing to do from here. */
+    /** On a phone, beside the title: the one thing to do from here. The first part has it
+        on the page, so it comes once that is out of sight. */
     action?: Snippet;
     /** Under the links on a computer, such as whether everything is saved. */
     note?: Snippet;
@@ -86,7 +87,7 @@
     <header>
       <a href={back.href} aria-label={back.label}><Icon name="back" size={20} /></a>
       <h1>{title}</h1>
-      <div class="action">{@render action?.()}</div>
+      <div class={["action", { away: current === parts[0]?.id }]}>{@render action?.()}</div>
     </header>
     <div class="search"><SearchField label="Find anything here" bind:value={query} /></div>
     <nav class="parts" aria-label="On this page" bind:this={strip}>
@@ -251,6 +252,9 @@
     }
     .action {
       display: block;
+    }
+    .away {
+      visibility: hidden;
     }
     .search {
       margin: 0 12px;

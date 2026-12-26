@@ -89,6 +89,15 @@
     personas = [...personas, one];
   }
 
+  let who = $state<HTMLElement>();
+  let asked = $state(false);
+  /** To the question that is still open. */
+  function askWho() {
+    asked = true;
+    who?.scrollIntoView({ block: "start" });
+    who?.focus({ preventScroll: true });
+  }
+
   async function begin() {
     // Whoever leaves meanwhile takes these from the page.
     const from = scene;
@@ -144,7 +153,11 @@
         line={scene.summary}
         src={pictures.src(scene.picture)}
         back={{ label: "Home", href: address.start }}
-      />
+      >
+        <Button look="main" icon="play" {busy} onclick={() => (played ? begin() : askWho())}>Begin the story</Button>
+        <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
+      </Front>
+      {#if failed}<Notice look="problem">The story could not be saved. Try again.</Notice>{/if}
       {#if cast.length || !scene.cast.length}
         <section aria-labelledby="begin-who">
           <h2 id="begin-who">Who is there</h2>
@@ -185,7 +198,8 @@
         </section>
       {/if}
       <section aria-labelledby="begin-you">
-        <h2 id="begin-you">Who you are</h2>
+        <h2 id="begin-you" tabindex="-1" bind:this={who}>Who you are</h2>
+        {#if asked && !persona}<p role="status">Say who you are first.</p>{/if}
         <PersonaPicker {personas} bind:value={persona} onadd={add} />
       </section>
       {#if ways.length}
@@ -217,10 +231,8 @@
           {/if}
         </section>
       {/if}
-      {#if failed}<Notice look="problem">The story could not be saved. Try again.</Notice>{/if}
       <div class="go">
-        <Button look="main" icon="play" {busy} disabled={!persona} onclick={begin}>Begin the story</Button>
-        <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
+        <Button look="main" icon="play" {busy} disabled={!persona} onclick={begin}>Begin</Button>
         {#if !persona}<span>Say who you are first.</span>{/if}
         <p class="more">
           It stays in <a href={address.collection}>Yours</a>, under Scenes. You can begin as many stories from it as
@@ -263,6 +275,10 @@
   }
   .text {
     min-width: 0;
+  }
+  h2 {
+    outline: 0;
+    scroll-margin-top: 12px;
   }
   h3 {
     margin: 0 0 6px;

@@ -13,6 +13,7 @@
   import SettingsForm from "../../../ui/SettingsForm.svelte";
   import SideBlock from "../../../ui/SideBlock.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
+  import { showPicture } from "../../../ui/picture";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
@@ -63,6 +64,7 @@
     page.close();
     shelf.close();
     pictures.close();
+    void showPicture(undefined);
   });
 
   // What was just typed goes into the store before the page can be closed.
@@ -75,6 +77,7 @@
 
   const scene = $derived(page.scene);
   $effect(() => pictures.want(scene?.picture ?? null));
+  $effect(() => void showPicture(pictures.get(scene?.picture ?? null)));
 
   /** The one that is unfolded, on the whole page. */
   let open = $state<string>();
@@ -234,7 +237,7 @@
     </div>
     <h1 class="unseen">{scene.name || "A scene with no name"}</h1>
     <PageNotices {data} {page} {problem} {id} what="scene" />
-    <div class="front">
+    <div class="first">
       <StoryFront
         title={scene.name}
         line={scene.summary}
@@ -399,9 +402,8 @@
     align-items: center;
     gap: 6px;
   }
-  /* The front page is made to reach over the edge of its own page. */
-  .front {
-    padding-inline: 34px;
+  .first {
+    --page-side: 28px;
   }
   .note {
     margin: 12px 0 0;
@@ -418,8 +420,8 @@
     max-width: 620px;
   }
   @media (max-width: 640px) {
-    .front {
-      padding-inline: 16px;
+    .first {
+      --page-side: 16px;
     }
   }
 </style>
