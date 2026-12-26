@@ -38,9 +38,12 @@ export type Screen =
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
-  | { name: "settings" }
+  /** The list, or one of the pages that it has itself. */
+  | { name: "settings"; page?: SettingsPage }
   | { name: "security" }
   | { name: "missing" };
+
+export type SettingsPage = "look" | "reading";
 
 /** Where someone is in the public library. */
 export type LibraryPage =
@@ -79,6 +82,8 @@ export const address = {
   libraryPublishMap: (story: string, map: string) => `#/library/publish/${story}/${map}`,
   services: "#/services",
   settings: "#/settings",
+  look: "#/settings/look",
+  reading: "#/settings/reading",
   taste: "#/settings/taste",
   worth: (story?: string) => (story ? `#/story/${story}/worth` : "#/worth"),
   security: "#/settings/security",
@@ -99,6 +104,8 @@ export function screenAt(hash: string): Screen {
   if (hash === address.somebody) return { name: "somebody" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
+  if (hash === address.look) return { name: "settings", page: "look" };
+  if (hash === address.reading) return { name: "settings", page: "reading" };
   if (hash === address.worth()) return { name: "worth" };
   if (hash === address.taste) return { name: "taste" };
   if (hash === address.security) return { name: "security" };

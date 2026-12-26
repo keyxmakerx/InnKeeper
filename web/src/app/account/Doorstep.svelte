@@ -10,12 +10,18 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import Brand from "../../ui/Brand.svelte";
+  import Icon from "../../ui/Icon.svelte";
   import SceneShow from "../../ui/SceneShow.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
 
+  const SAFE = "What you write is locked in your browser, and saved so only you can open it.";
+
   let { title, children }: { title: string; children: Snippet } = $props();
   let heading: HTMLElement;
+  /** The picture is above the form, and ends the way the look ends a picture. */
+  const above = new MediaQuery("max-width: 820px");
 
   onMount(() => {
     if (entered) heading.focus();
@@ -27,16 +33,18 @@
 
 <!-- Every page before the app itself: painted scenes and a form. -->
 <div class="doorstep">
-  <header>
-    <SceneShow>
+  <header class={{ melts: above.current }}>
+    <SceneShow calm>
       {#snippet top()}<Brand />{/snippet}
       <p class="line">Come in and close the door behind you.</p>
-      <p>What you write is locked in your browser, and saved so only you can open it.</p>
+      <p>{SAFE}</p>
     </SceneShow>
   </header>
   <main>
     <h1 bind:this={heading} tabindex="-1">{title}</h1>
     {@render children()}
+    <!-- On a phone the picture is too small for words. -->
+    <p class="safe"><Icon name="lock" size={18} />{SAFE}</p>
     <SourceLink />
   </main>
 </div>
@@ -69,6 +77,9 @@
     font: 600 clamp(29px, 3.4vw, 50px) / 1.06 var(--head);
     text-wrap: balance;
   }
+  .safe {
+    display: none;
+  }
   main {
     display: grid;
     align-content: center;
@@ -91,28 +102,38 @@
   @media (max-width: 820px) {
     .doorstep {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: max(330px, 46svh) 1fr;
+      grid-template-rows: clamp(190px, 34svh, 340px) 1fr;
     }
     header {
       position: relative;
       height: auto;
       min-height: 0;
-      margin: 0 0 -18px;
+      margin: 0;
       --beside: 0px;
-      --below: 18px;
+      --melt: 130px;
     }
     header::after {
-      inset: auto 0 0;
-      width: auto;
-      height: 64px;
-      background: linear-gradient(#0000, var(--bg));
+      display: none;
+    }
+    .safe {
+      display: flex;
+      gap: 10px;
+      color: var(--mut);
+      font-size: 14px;
+      line-height: 1.4;
     }
     main {
       align-content: start;
-      padding: 22px 16px 28px;
+      gap: 18px;
+      padding: 14px 18px 28px;
     }
     h1 {
-      font-size: 31px;
+      font-size: 32px;
+    }
+    /* One below the other, as wide as the fields. */
+    main :global(form .actions) {
+      display: grid;
+      gap: 8px;
     }
   }
 </style>
