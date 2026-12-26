@@ -453,11 +453,12 @@ export class StoryPlaces {
     const came = absent
       .map(({ piece }) => piece)
       .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from || isBack(one)));
-    if (came.length > 0) await this.comeIn(message, group, came);
+    if (came.length > 0) await this.comeIn(message, group, came, came.filter(isBack));
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }
 
-  private async comeIn(message: SavedMessage, group: string | null, came: string[]): Promise<void> {
+  /** `back` are those of them who were in that room all along, and have heard this message. */
+  private async comeIn(message: SavedMessage, group: string | null, came: string[], back: string[]): Promise<void> {
     if (this.options.isShared()) {
       // In the scene the others would get to know them, and that cannot be taken back.
       const others = this.news.filter((one) => !("who" in one) || !came.includes(one.who));
@@ -466,7 +467,11 @@ export class StoryPlaces {
       return;
     }
     const before = this.story.saved?.cast.filter(({ piece }) => came.includes(piece)) ?? [];
-    if (!(await this.story.trySave([], (now) => withIn(now, group, came)))) return;
+    const heard = () => {
+      const now = this.story.find(message.id);
+      return now && back.length > 0 ? [{ ...now, present: back.reduce(withArrival, now.present) }] : [];
+    };
+    if (!(await this.story.trySave(heard, (now) => withIn(now, group, came)))) return;
     this.metOnTheWay.set(message.id, { group, came: before });
     if (group !== null) return;
     const others = this.news.filter((one) => !("who" in one) || !came.includes(one.who));

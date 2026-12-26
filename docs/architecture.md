@@ -693,7 +693,8 @@ came or left and offers to take it back, and in a shared story the host lets the
 A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that
 the character was present for, so talk behind their back stays there. Someone
-who walks in because of a message counts as present at it. Presence is always
+who walks in because of a message counts as present at it. So does whoever
+was left in a room, at the reply that brings the story back there. Presence is always
 stored, as a list or as "unknown". Only an import writes "unknown", and such
 messages are sent to everyone, also to someone who joins later. The narrator is
 sent all of them.
@@ -1405,6 +1406,10 @@ slower pace. The message box has a switch for it, and a message that begins with
   plays everybody. With `Roleplay::agree` it also writes up to three lines of what was agreed,
   `[Agreed: ...]`. They reach the page apart from the answer (`ReplyEnd.agreed`), are to be
   shown to the user first, and no other voice reads them before the user goes on with them.
+- The narrator hears those lines, unless the user picks somebody else. Where every line names
+  the character who goes on, and nobody else but the user's persona, that character is picked
+  at the start, or they would do the opposite of what was agreed. A line that says what
+  somebody doesn't know stays with the narrator. The page shows who hears it before it goes.
 
 ### Scenes
 

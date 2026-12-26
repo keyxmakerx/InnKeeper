@@ -250,12 +250,25 @@ interface Got {
   thought: boolean;
 }
 
+const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Words of a line that may tell somebody what they do not know. */
+const SECRET = /\b(?:secret\w*|know\w*|unaware|unknown|hidden|hid(?:es?|ing)|notic\w*|suspect\w*|reali[sz]\w*|pretend\w*|l(?:ie|ies|ying))\b/i;
+/** The same in the last words that go along with what was agreed. */
+const ASIDE = /\b(?:tell\w*|told|see\w*|f(?:ind|ound)\w* out|surpris\w*|behind)\b/i;
+
+const characterOf = (reader: MessageReader): string | undefined =>
+  typeof reader === "object" && typeof reader.only === "object" && "character" in reader.only ? reader.only.character : undefined;
+
 /** What a talk about the story came to, before the user lets it into the story. */
 export interface Agreement {
   /** The answer that it came with. After another one it counts no more. */
   answer: string;
   lines: readonly string[];
+  /** Who hears it. Until the user picks that, whoever goes on, if it is about them alone. */
   reader: MessageReader;
+  /** Whoever hears it otherwise. Undefined once the user has picked. */
+  usual: MessageReader | undefined;
   /** From now on, and not only for what comes next. */
   standing: boolean;
 }
@@ -792,13 +805,55 @@ export class Playing {
    * of the kind, or the user took all of it out. */
   get agreement(): Agreement | undefined {
     const { agreed } = this.here;
-    return agreed && agreed.lines.length > 0 && agreed.answer === this.talkedOver.at(-1)?.id ? agreed : undefined;
+    if (!agreed || agreed.lines.length === 0 || agreed.answer !== this.talkedOver.at(-1)?.id) return undefined;
+    // What stands in the box goes along to the same reader.
+    const { reader, usual } = agreed;
+    const who = characterOf(reader);
+    const words = this.beside;
+    const isOpen = !who || !(this.namesOthers(words, who) || SECRET.test(words) || ASIDE.test(words));
+    return usual && !isOpen ? { ...agreed, reader: usual } : agreed;
   }
 
   /** Changes it before it goes along. No AI has read it like this. */
   agreeOn(how: Partial<Pick<Agreement, "lines" | "reader" | "standing">>): void {
     const { agreement } = this;
-    if (agreement) this.here.agreed = { ...agreement, ...how };
+    if (!agreement) return;
+    const now = { ...agreement, ...how, ...(how.reader ? { usual: undefined } : {}) };
+    // Other words can take a character out. They never bring one in, because a line is
+    // also saved by the press that goes on, and nobody would see who hears it now.
+    const who = characterOf(now.reader);
+    const isOut = now.usual && who && !this.isOnlyAbout(now.lines, who);
+    this.here.agreed = isOut ? { ...now, reader: now.usual! } : now;
+  }
+
+  /** `next` goes on in the story now. They have to be told what is agreed about them, or
+   * they do the opposite. A pick of the user's stays. */
+  tellWhoGoesOn(next: Audience | undefined): void {
+    const { agreement } = this;
+    if (!agreement?.usual) return;
+    const told = typeof next === "object" && "character" in next && this.isOnlyAbout(agreement.lines, next.character);
+    this.here.agreed = { ...agreement, reader: told ? { only: next } : agreement.usual };
+  }
+
+  /** Whether each of these lines names that character, and nobody but them and the user's
+   * own persona. The AI outside the story knows every secret, so no line may say what
+   * somebody does not know either. */
+  private isOnlyAbout(lines: readonly string[], who: string): boolean {
+    const { saved, stage } = this.story;
+    if (!saved || !stage.includes(who)) return false;
+    return lines.every((line) => this.isNamed(line, who) && !this.namesOthers(line, who) && !SECRET.test(line));
+  }
+
+  private isNamed(line: string, who: string): boolean {
+    const said = new Set(wordsOf(line));
+    const name = wordsOf(this.story.nameOf({ character: who }));
+    return name.some((word) => /^\p{Lu}/u.test(word) && word !== "The" && said.has(word));
+  }
+
+  /** Whether it names somebody of the cast besides `who` and the user's own persona. */
+  private namesOthers(line: string, who: string): boolean {
+    const { saved } = this.story;
+    return !!saved && saved.cast.some(({ piece }) => piece !== who && piece !== saved.playing && this.isNamed(line, piece));
   }
 
   /** The talks that were put away for the lines they came to, by the id of those lines. */
@@ -2084,7 +2139,11 @@ export class Playing {
       if (speaker === "outside") {
         group.named = next;
         const { agreed } = got;
-        group.agreed = agreed.length > 0 ? { answer: id, lines: agreed, reader: this.readsNext, standing: false } : undefined;
+        const reader = this.readsNext;
+        // Whoever was picked by hand stays, and so does everyone.
+        const usual = this.picked === undefined && typeof reader === "object" && reader.only === "narrator" ? reader : undefined;
+        group.agreed = agreed.length > 0 ? { answer: id, lines: agreed, reader, usual, standing: false } : undefined;
+        if (group === this.here) this.tellWhoGoesOn(this.afterTalk(reader));
       }
       stretch.nudged = (!task.push && task.directed) || null;
       stretch.nudge = undefined;
