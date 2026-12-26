@@ -19,6 +19,7 @@ const ALL: &[&str] = &[
     include_str!("stored/0.1.0-beta.1.json"),
     include_str!("stored/0.1.0-beta.2.json"),
     include_str!("stored/0.1.0-beta.3.json"),
+    include_str!("stored/0.1.0-beta.4.json"),
     NEWEST,
 ];
 
