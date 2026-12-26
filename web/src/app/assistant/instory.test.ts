@@ -673,3 +673,28 @@ test("on the page of a story a trait counts only there", async () => {
   await vi.waitFor(() => expect(names(story.pieces.get(marta))).toEqual(["Blunt"]));
   expect(names(original(store, marta))).toEqual([]);
 });
+
+test("a reply that is saved while a switch of the story is kept or undone is not lost", async () => {
+  const { story, data, marta } = await innRemembering();
+  const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] }, "ledger");
+  const get = data.get.bind(data);
+  for (const [how, on] of [["keep", true], ["undo", false]] as const) {
+    const reply = story.message({ from: "narrator", name: "", text: "The door creaks.", present: { known: [marta] } });
+    let replying: Promise<unknown> | undefined;
+    // It comes right after the draft has read the story, with time to be saved.
+    const between = vi.spyOn(data, "get").mockImplementation(async (id) => {
+      const item = await get(id);
+      if (id === story.id && !replying) {
+        replying = story.save([reply], (now) => ({ ...now, newest: reply.id }));
+        await new Promise((done) => setTimeout(done, 30));
+      }
+      return item;
+    });
+    await press(draft!, "Moods in this story", how);
+    await replying;
+    between.mockRestore();
+    expect(replying).toBeDefined();
+    expect(draft!.problem).toBe("");
+    expect(await get(story.id)).toMatchObject({ content: { newest: reply.id, moods: on } });
+  }
+});

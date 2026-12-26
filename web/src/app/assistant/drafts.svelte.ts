@@ -457,7 +457,11 @@ export class Drafts {
           return;
         }
         if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
-        else await this.write(draft, next(await this.read(draft)));
+        else {
+          const change = async () => this.write(draft, next(await this.read(draft)));
+          // Or a reply that is saved in between would be lost.
+          await (draft.collection === "chat" ? inTurnFor(this.data, draft.id, change) : change());
+        }
         await this.bringTogether();
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));

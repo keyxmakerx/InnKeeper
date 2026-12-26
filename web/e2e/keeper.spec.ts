@@ -734,7 +734,7 @@ for (const size of ["computer", "phone"] as const) {
     await expect(panel(page)).toContainText("Look at both drafts.");
     const drafts = panel(page).getByRole("region", { name: /^Draft: / });
     await expect(drafts).toHaveCount(2);
-    await expect(drafts.first()).toContainText("Says what others only think");
+    await expect(drafts.first()).toContainText("Trait: Blunt");
     await expect(drafts.last()).toContainText("Moods in this story");
     await settled(page);
     await expectAccessible(page);

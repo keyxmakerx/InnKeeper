@@ -4,6 +4,7 @@ import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import { traitList } from "../characters/trait-list";
 import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
@@ -1251,7 +1252,7 @@ test("a trait is kept by itself in the words of the app or of the AI, and can be
   expect(draft!.problem).toBe("");
   expect(await traitsOf(wren.id)).toEqual([
     "Personality: Night owl. Wakes up when others yawn.",
-    expect.stringMatching(/^Personality: Blunt\. Says what others only think/),
+    `Personality: Blunt. ${traitList.find(({ name }) => name === "Blunt")!.text}`,
   ]);
   await talk.drafts.undo(draft!, part(draft!, "Night owl").id);
   expect(await traitsOf(wren.id)).toHaveLength(1);
