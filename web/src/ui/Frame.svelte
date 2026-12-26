@@ -20,9 +20,6 @@
     /** On a phone, no navigation either: the page has its own way back. A page with a
         `WayBack` in it needs no word of this. */
     alone?: boolean;
-    /** Under the navigation on a computer, such as open stories. Hidden on a
-        phone and when slim, so nothing may be reachable only from here. */
-    aside?: Snippet;
     /** A `Strip` above the navigation on a phone, back to the story somebody is in. */
     strip?: Snippet;
     /** The assistant's `Helper`, on every page. */
@@ -30,7 +27,7 @@
     children: Snippet;
   };
 
-  let { note, items, current, slim = false, bare = false, alone = false, aside, strip, helper, children }: Props = $props();
+  let { note, items, current, slim = false, bare = false, alone = false, strip, helper, children }: Props = $props();
   let main: HTMLElement;
 </script>
 
@@ -51,7 +48,6 @@
         {/each}
       </ul>
     </nav>
-    {#if aside && !slim}<div class="aside">{@render aside()}</div>{/if}
   </header>
   <main bind:this={main} tabindex="-1" class={{ bare }}>{@render children()}</main>
   {@render helper?.()}
@@ -164,9 +160,6 @@
   a:active {
     background: color-mix(in srgb, var(--ink) 14%, #0000);
   }
-  .aside {
-    margin: 22px -10px 0;
-  }
   /* The assistant's own button stands in the gap before the last one. */
   @supports (anchor-name: --here) {
     .helped:has(> :global(.opener)) li:last-child {
@@ -220,8 +213,7 @@
       box-shadow: var(--bar-rise);
     }
     .brand,
-    .slim .brand,
-    .aside {
+    .slim .brand {
       display: none;
     }
     .strip {

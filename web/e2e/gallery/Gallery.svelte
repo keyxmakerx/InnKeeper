@@ -29,7 +29,6 @@
   import Everyone from "./Everyone.svelte";
   import Personas from "./Personas.svelte";
   import Pieces from "./Pieces.svelte";
-  import StoryShelf from "../../src/ui/StoryShelf.svelte";
   import inn from "./art/inn.webp";
   import Door from "./Door.svelte";
   import Home from "./Home.svelte";
@@ -41,10 +40,6 @@
     { id: "browse", label: "Find", icon: "browse", href: "#browse" },
     { id: "library", label: "Yours", icon: "library", href: "#library" },
     { id: "home", label: "Settings", icon: "settings", href: "#home" },
-  ];
-  const shelf = [
-    { id: "lantern", title: "The Last Room at the Lantern", when: "Tonight", src: inn, href: "#play" },
-    { id: "tide", title: "Slack Tide", when: "Last week", href: "#play" },
   ];
   const tools: NavItem[] = [
     { id: "people", label: "People", icon: "people", href: "#tools" },
@@ -109,12 +104,8 @@
   </TopFrame>
 {:else}
   <Frame items={nav} current={playing ? "stories" : page} slim={slim || playing || page === "stories"} bare={playing || page === "stories"} alone={playing}>
-    {#snippet aside()}
-      <StoryShelf stories={shelf} onnew={() => toast("A new story starts here")} />
-    {/snippet}
-
     {#snippet strip()}
-      {#if page === "home"}<Strip title={shelf[0]!.title} line="Played today" src={inn} href="#play" />{/if}
+      {#if page === "home"}<Strip title="The Last Room at the Lantern" line="Played today" src={inn} href="#play" />{/if}
     {/snippet}
     {#snippet helper()}
       <Helper title="Keeper" unseen={playing} bind:open={helping}>
@@ -123,7 +114,7 @@
       </Helper>
     {/snippet}
 
-    {#if playing}<Play long={page === "play-long"} cut={page === "play-cut"} fails={page === "play-fail"} size={Number(page.split("-")[1]) || 4} onhelper={() => (helping = true)} />
+    {#if playing}<Play long={page === "play-long"} size={Number(page.split("-")[1]) || 4} onhelper={() => (helping = true)} />
     {:else if page === "stories"}<Whole />
     {:else if page === "front"}<Home />
     {:else if page === "library"}<Pieces />

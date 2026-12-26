@@ -1,32 +1,31 @@
 <script lang="ts">
   import type { Speaker } from "../../../src/ui/cast";
-  import Compose from "../../../src/ui/Compose.svelte";
   import Dialog from "../../../src/ui/Dialog.svelte";
   import GoingTo from "../../../src/ui/GoingTo.svelte";
   import Here from "../../../src/ui/Here.svelte";
   import IconButton from "../../../src/ui/IconButton.svelte";
+  import Message from "../../../src/ui/Message.svelte";
   import type { MapPerson, MapPlace } from "../../../src/ui/map";
-  import Said from "../../../src/ui/Said.svelte";
-  import Stage from "../../../src/ui/Stage.svelte";
   import Stamp from "../../../src/ui/Stamp.svelte";
   import StoryMap from "../../../src/ui/StoryMap.svelte";
+  import StoryLog from "../../../src/ui/StoryLog.svelte";
   import StoryNote from "../../../src/ui/StoryNote.svelte";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import { faces, lantern } from "./data";
   import { themeOf } from "../../../src/ui/map-themes";
   import { start } from "./land";
   import { personas } from "./players";
+  import Playing from "../Playing.svelte";
 
   const all: Speaker[] = [
     { id: "wren", name: "Wren", accent: "orange", src: faces.wren.src, model: "Lantern 12B" },
     { ...personas.tam, model: "Lantern 12B" },
     { id: "ivo", name: "Ivo", accent: "purple", src: faces.ivo.src, model: "Quill 70B" },
   ];
-  type Line = { by?: string; text: string };
+  type Line = { id: string; by?: string; text: string };
   let lines = $state<Line[]>([
-    { by: "ivo", text: "“Then somebody ought to look at that boat,” says Ivo, and is already reaching for his coat. “I will see you at the harbour. Bring the *key*.”" },
+    { id: "a", by: "ivo", text: "“Then somebody ought to look at that boat,” says Ivo, and is already reaching for his coat. “I will see you at the harbour. Bring the *key*.”" },
   ]);
-  let at = $state(0);
   let place = $state("lantern");
   let stage = $state(["wren", "tam"]);
   let leaves = $state(true);
@@ -35,7 +34,6 @@
   let text = $state("");
   let going = $state.raw<Pick<MapPlace, "id" | "name">>();
   let comes = $state<Record<string, boolean>>({});
-  const beat = $derived(lines[at]!);
   const cast = $derived(all.filter((one) => stage.includes(one.id)));
   const people = $derived<MapPerson[]>([
     { ...personas.mara, place, self: true },
@@ -56,7 +54,7 @@
     here = false;
   }
   function send() {
-    lines.push({ text });
+    lines.push({ id: crypto.randomUUID(), text });
     text = "";
     if (going) {
       place = going.id;
@@ -66,26 +64,25 @@
       leaves = false;
     }
     going = undefined;
-    at = lines.length - 1;
   }
 </script>
 
-<Stage title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} {cast} lit={beat.by} oncall={(id) => toast(`${id} answers next`)}>
+<Playing title={lantern.title} src={lantern.src} bind:text onsend={send} people={cast.map((who) => ({ who }))} lit={lines.at(-1)!.by} oncall={(id) => toast(`${id} answers next`)}>
   {#snippet stamp()}<Stamp time="Day 3, evening" place={start.places.find((one) => one.id === place)!.name} onchange={() => toast("Changed")} onplace={() => (here = true)} />{/snippet}
-  {#snippet menu()}<IconButton icon="book" label="Ledger" onclick={() => (location.hash = "ledger")} /><IconButton icon="more" label="Cast, memory and scene" onclick={() => toast("The story’s menu opens here")} />{/snippet}
-  <Said who={all.find((one) => one.id === beat.by)} text={beat.text} at={at + 1} count={lines.length} onat={(to) => (at = to - 1)} onread={() => toast("The whole story opens here")}>
-    {#snippet after()}
+  {#snippet menu()}<IconButton icon="settings" label="Turns and settings" onclick={() => toast("The story’s settings open here")} />{/snippet}
+  <StoryLog items={lines} key={({ id }) => id}>
+    {#snippet row({ by, text })}<Message who={all.find((one) => one.id === by)} name="Mara" {text} />{/snippet}
+    {#snippet end()}
       {#if leaves}<StoryNote text="Ivo leaves for the harbour." action={{ label: "Not yet", onclick: () => { leaves = false; stage = [...stage, "ivo"]; } }} />
       {:else if arrived}<StoryNote text={arrived} action={{ label: "Leave somebody behind", onclick: () => toast("Tap who stays") }} also={{ label: "That’s wrong", onclick: () => (here = true) }} />{/if}
     {/snippet}
-  </Said>
-  {#snippet write()}
+  </StoryLog>
+  {#snippet above()}
     {#if going}
       <GoingTo place={plain(going)} people={cast.map((one) => ({ ...one, comes: !!comes[one.id] }))} onchange={(id, yes) => (comes[id] = yes)} onstay={() => { going = undefined; text = ""; }} />
     {/if}
-    <Compose bind:text aside={false} reader="narrator" readers={[]} onanyone={() => {}} onhelper={() => {}} helper="Keeper" onsend={send} ontalk={() => {}} narrator={{ name: "Narrator", next: false, onclick: () => {} }} turns={{ label: "Order: Natural", onclick: () => {} }} />
   {/snippet}
-</Stage>
+</Playing>
 
 <Dialog title="Here" side bind:open={here}>
   <Here here={spot(place)} company={cast} coming={people.filter((one) => one.heading?.to === place)} {people} near={near.map(spot)} onmap={() => (location.hash = "map-drawn")} ongo={go} onwrong={() => toast("Pick the place, or write a new one")}>

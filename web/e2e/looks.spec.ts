@@ -64,7 +64,6 @@ for (const look of looks) {
           look,
           set,
         ]);
-        await page.getByRole("button", { name: "Read back" }).click();
         await expectAccessible(page);
         expect(await cutOff(page), "words that are cut off").toEqual([]);
       });
