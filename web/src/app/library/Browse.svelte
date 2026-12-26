@@ -245,8 +245,8 @@
   .tags {
     display: flex;
     gap: 8px;
-    margin: 0 -30px;
-    padding: 12px 30px 6px;
+    margin: 0 -28px;
+    padding: 12px 28px 6px;
     overflow-x: auto;
     scrollbar-width: none;
   }
