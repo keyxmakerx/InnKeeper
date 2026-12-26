@@ -14,6 +14,7 @@
   import SettingsForm from "../../../ui/SettingsForm.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
   import { showPicture } from "../../../ui/picture";
+  import inn from "../../../ui/scenes/inn.webp";
   import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import { SCRIBE } from "../../ai/jobs";
@@ -99,7 +100,9 @@
   let unfolded = $state<Record<string, boolean>>({});
 
   $effect(() => pictures.want(story?.picture ?? null));
-  $effect(() => void showPicture(pictures.get(story?.picture ?? null), story?.colours));
+  /** Without a picture of its own, the one that stands behind it while playing. */
+  const cover = $derived(story && (story.picture ? pictures.get(story.picture) : inn));
+  $effect(() => void showPicture(cover, story?.colours));
 
   // Rows
 
@@ -305,7 +308,7 @@
     <StoryFront
       title={story.name}
       line={story.summary}
-      src={pictures.get(story.picture)}
+      src={cover}
       ontitle={(name) => page.edit("front", { name }, true)}
       online={(summary) => page.edit("front", { summary }, true)}
       onpicture={() => (painting = id)}

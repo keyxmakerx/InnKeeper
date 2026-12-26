@@ -10,6 +10,7 @@
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
   import { showPicture } from "../../ui/picture";
+  import inn from "../../ui/scenes/inn.webp";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import Shown from "../characters/Shown.svelte";
   import { shortened } from "../characters/personas";
@@ -82,7 +83,9 @@
     models.close();
     void showPicture(undefined);
   });
-  $effect(() => void showPicture(pictures.src(scene?.picture)));
+  /** Without a picture of its own, the one that stands behind it while playing. */
+  const cover = $derived(scene && (scene.picture ? pictures.src(scene.picture) : inn));
+  $effect(() => void showPicture(cover));
 
   async function add(one: Piece) {
     await data.save({ id: one.id, collection: "persona", parent: null, content: one });
@@ -151,7 +154,7 @@
       <Front
         title={scene.name}
         line={scene.summary}
-        src={pictures.src(scene.picture)}
+        src={cover}
         back={{ label: "Home", href: address.start }}
       >
         <Button look="main" icon="play" {busy} onclick={() => (played ? begin() : askWho())}>Begin the story</Button>
