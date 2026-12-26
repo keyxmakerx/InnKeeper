@@ -32,6 +32,7 @@
   import StoryShelf from "../../src/ui/StoryShelf.svelte";
   import inn from "./art/inn.webp";
   import Door from "./Door.svelte";
+  import Home from "./Home.svelte";
   import Play from "./Play.svelte";
   import Whole from "./Whole.svelte";
 
@@ -124,6 +125,7 @@
 
     {#if playing}<Play long={page === "play-long"} cut={page === "play-cut"} fails={page === "play-fail"} size={Number(page.split("-")[1]) || 4} onhelper={() => (helping = true)} />
     {:else if page === "stories"}<Whole />
+    {:else if page === "front"}<Home />
     {:else if page === "library"}<Pieces />
     {:else if page === "browse"}<Everyone />
     {:else if page === "personas"}<Personas />
@@ -132,7 +134,7 @@
       <header>
         <h1>Parts</h1>
         <p class="mut">Everything the screens are built from.</p>
-        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button></p>
+        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button><Button small href="#front">Home</Button></p>
       </header>
 
       <section class="row">

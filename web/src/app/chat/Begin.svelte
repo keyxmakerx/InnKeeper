@@ -4,12 +4,12 @@
   import type { Piece } from "../../protocol/Piece";
   import type { Scene } from "../../protocol/Scene";
   import type { SceneOpening } from "../../protocol/SceneOpening";
-  import Banner from "../../ui/Banner.svelte";
   import Button from "../../ui/Button.svelte";
+  import Faces from "../../ui/Faces.svelte";
+  import Front from "../../ui/Front.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
-  import Panel from "../../ui/Panel.svelte";
-  import Portrait from "../../ui/Portrait.svelte";
+  import { showPicture } from "../../ui/picture";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import Shown from "../characters/Shown.svelte";
   import { shortened } from "../characters/personas";
@@ -80,7 +80,9 @@
     close();
     pictures.close();
     models.close();
+    void showPicture(undefined);
   });
+  $effect(() => void showPicture(pictures.src(scene?.picture)));
 
   async function add(one: Piece) {
     await data.save({ id: one.id, collection: "persona", parent: null, content: one });
@@ -116,8 +118,9 @@
     }
   }
 
-  /** As many faces as the page shows before the story has begun. */
+  /** As many of the cast as the page says something about. */
   const MOST = 12;
+  const met = $derived(cast.filter(({ summary }) => summary.trim()));
   const LINE = 160;
 
   /** With names in it, as the narrator is told it. */
@@ -136,92 +139,93 @@
 {:then}
   {#if scene}
     <div class="begin">
-      <Banner title={scene.name} line={scene.summary} src={pictures.src(scene.picture)} />
-      <div class="kept">
-        <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
-        <p>
-          It is in <a href={address.collection}>your collection</a>, under Scenes. You can begin as many stories from it
-          as you like.
-        </p>
-      </div>
-      {#if written.length}
-        <Panel title="The situation" icon="book">
-          <div class="texts">
-            {#each situation as { id, title, text } (id)}
-              <section>
-                {#if title}<h3><Shown text={title} /></h3>{/if}
-                <Excerpt text={filled(text)} what={title || "The situation"} />
-              </section>
-            {/each}
-            {#if isKeptBack}<p class="more">Some of it is kept from whoever plays.</p>{/if}
-          </div>
-        </Panel>
-      {/if}
+      <Front
+        title={scene.name}
+        line={scene.summary}
+        src={pictures.src(scene.picture)}
+        back={{ label: "Home", href: address.start }}
+      />
       {#if cast.length || !scene.cast.length}
-        <Panel title="Who you will meet" icon="people">
+        <section aria-labelledby="begin-who">
+          <h2 id="begin-who">Who is there</h2>
           {#if !cast.length}
             <p>
               {scene.narrator.style === "none"
                 ? "Nobody is in it yet, and it has no narrator either, so nobody would answer you."
                 : "Nobody is in it yet. The narrator plays everybody you meet."}
             </p>
-            <div class="add"><Button icon="add" href={address.change(scene.id)}>Add people</Button></div>
+            <div><Button icon="add" href={address.change(scene.id)}>Add people</Button></div>
           {:else}
+            <Faces
+              label="Who is there"
+              items={cast.map((one) => ({
+                id: one.id,
+                name: one.name,
+                src: pictures.src(one.picture),
+                accent: one.accent ?? undefined,
+              }))}
+            />
             <ul>
-              {#each cast.slice(0, MOST) as one (one.id)}
-                <li>
-                  <Portrait
-                    name={one.name}
-                    src={pictures.src(one.picture)}
-                    accent={one.accent ?? undefined}
-                    size="full"
-                  />
-                  <strong>{one.name}</strong>
-                  <span>{one.summary}</span>
-                </li>
-              {/each}
+              {#each met.slice(0, MOST) as one (one.id)}<li><b>{one.name}</b> {one.summary}</li>{/each}
             </ul>
+            {#if met.length > MOST}<p class="more">And {met.length - MOST} more.</p>{/if}
           {/if}
-          {#if cast.length > MOST}<p class="more">And {cast.length - MOST} more.</p>{/if}
-        </Panel>
+        </section>
       {/if}
-      <Panel title="Who you are" icon="person">
+      {#if written.length}
+        <section aria-labelledby="begin-what">
+          <h2 id="begin-what">The situation</h2>
+          {#each situation as { id, title, text } (id)}
+            <div class="text">
+              {#if title}<h3><Shown text={title} /></h3>{/if}
+              <Excerpt text={filled(text)} what={title || "The situation"} />
+            </div>
+          {/each}
+          {#if isKeptBack}<p class="more">Some of it is kept from whoever plays.</p>{/if}
+        </section>
+      {/if}
+      <section aria-labelledby="begin-you">
+        <h2 id="begin-you">Who you are</h2>
         <PersonaPicker {personas} bind:value={persona} onadd={add} />
-      </Panel>
+      </section>
       {#if ways.length}
-        <Panel title="How it begins" icon="door">
-          <div class="texts">
-            {#if scene.openings.length > 1}
-              <OptionCards
-                label="How it begins"
-                options={scene.openings.map((one, index) => ({
-                  value: one.id,
-                  label: one.title || `Opening ${index + 1}`,
-                  about: shortened(openingOf(one), LINE),
-                }))}
-                bind:value={opening}
-              />
+        <section aria-labelledby="begin-how">
+          <h2 id="begin-how">How it begins</h2>
+          {#if scene.openings.length > 1}
+            <OptionCards
+              label="How it begins"
+              options={scene.openings.map((one, index) => ({
+                value: one.id,
+                label: one.title || `Opening ${index + 1}`,
+                about: shortened(openingOf(one), LINE),
+              }))}
+              bind:value={opening}
+            />
+          {/if}
+          {#if way}
+            {const text = $derived(openingOf(way))}
+            {const isCard = $derived(scene.openings.length > 1)}
+            <!-- A short one stands in its card whole. -->
+            {#if !isCard || shortened(text, LINE).endsWith("…")}
+              {#key way.id}
+                <div class="text">
+                  {#if way.title && !isCard}<h3><Shown text={way.title} /></h3>{/if}
+                  <Excerpt {text} what={way.title || "How it begins"} folded={isCard} />
+                </div>
+              {/key}
             {/if}
-            {#if way}
-              {const text = $derived(openingOf(way))}
-              {const isCard = $derived(scene.openings.length > 1)}
-              <!-- A short one stands in its card whole. -->
-              {#if !isCard || shortened(text, LINE).endsWith("…")}
-                {#key way.id}
-                  <section>
-                    {#if way.title && !isCard}<h3><Shown text={way.title} /></h3>{/if}
-                    <Excerpt {text} what={way.title || "How it begins"} folded={isCard} />
-                  </section>
-                {/key}
-              {/if}
-            {/if}
-          </div>
-        </Panel>
+          {/if}
+        </section>
       {/if}
       {#if failed}<Notice look="problem">The story could not be saved. Try again.</Notice>{/if}
       <div class="go">
         <Button look="main" icon="play" {busy} disabled={!persona} onclick={begin}>Begin the story</Button>
+        <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
         {#if !persona}<span>Say who you are first.</span>{/if}
+        <p class="more">
+          It stays in <a href={address.collection}>Yours</a>, under Scenes. You can begin as many stories from it as
+          you like.
+        </p>
       </div>
     </div>
   {:else if !closed}
@@ -249,28 +253,15 @@
   .begin {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    max-width: 900px;
+    gap: 28px;
+    max-width: 1080px;
   }
-  ul {
+  section {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-    gap: 20px 18px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
-  li {
-    display: grid;
-    align-content: start;
-    gap: 2px;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  strong {
-    margin-top: 8px;
-    font: 700 18px/1.12 var(--head);
-  }
-  .texts {
-    display: grid;
-    gap: 18px;
+  .text {
     min-width: 0;
   }
   h3 {
@@ -278,39 +269,35 @@
     font: 600 16px/1.4 var(--ui);
     overflow-wrap: anywhere;
   }
-  .kept {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 14px;
-  }
-  .kept p,
-  .more {
-    flex: 1 1 240px;
+  ul {
+    display: grid;
+    gap: 6px;
+    max-width: 68ch;
     margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .add {
-    margin-top: 14px;
+  li {
+    color: var(--mut);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
-  li span,
-  .kept,
+  b {
+    margin-right: 6px;
+    color: var(--ink);
+  }
   .more,
   .go span {
     color: var(--mut);
-    font-size: 14px;
-    line-height: 1.35;
+    font-size: 15px;
   }
   .go {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 14px;
-    margin-top: 4px;
+    gap: 10px;
   }
-  @media (max-width: 640px) {
-    ul {
-      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-      gap: 16px 12px;
-    }
+  .go :is(span, p) {
+    flex-basis: 100%;
   }
 </style>

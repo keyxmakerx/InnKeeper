@@ -73,7 +73,7 @@ test("lore is added to a scene, and what was done is taken back", async ({ page 
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(list(page, "World").getByRole("button", { name: /^The stable/ })).toBeVisible();
   await saved(page);
-  await page.getByRole("link", { name: "Your collection" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await page.getByRole("radio", { name: "Lore" }).check();
   await expect(list(page, "Lore").getByRole("button", { name: /^The stable/ })).toBeVisible();
 });
@@ -81,7 +81,7 @@ test("lore is added to a scene, and what was done is taken back", async ({ page 
 test("a scene that is gone says so", async ({ page }) => {
   await change(page);
   const address = page.url();
-  await page.getByRole("link", { name: "Your collection" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await page.getByRole("radio", { name: "Scenes" }).check();
   await list(page, "Scenes").getByRole("button").first().click();
   await button(page, "Delete").click();

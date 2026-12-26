@@ -10,20 +10,23 @@ import { readPlaces, savePlace } from "../chat/shelf";
 import { ownId } from "../chat/sources";
 import { readNotes, saveChoices, saveLink } from "../library/notes";
 import { bookmarks } from "../together/book";
+import { Taste } from "../taste/taste.svelte";
 import { newRecoveryCode, createVault, type Place, toBase64 } from "../vault";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Data, Draft, Item } from "./index";
 import { hashOf, isAboutOldKeys, OldVaults } from "./old";
-import stored from "./stored/0.1.0.json";
+import first from "./stored/0.1.0.json";
+import third from "./stored/0.1.0-beta.3.json";
 
 // The kinds of records that only the page knows. What people have stored has to open
-// in every later version, so never edit `stored/0.1.0.json`: something new goes into a
-// file of its own beside it. `crates/inn-engine/tests/stored.rs` has the other kinds.
+// in every later version, so never edit the files in `stored`: something new goes into a
+// file of its own beside them. `crates/inn-engine/tests/stored.rs` has the other kinds.
 
+const stored = [...first, ...third];
 const id = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const contentOf = (number: number) => stored.find((one) => one.id === id(number))!.content;
 
-/** The parts of the store that readers use, holding what 0.1.0 wrote. */
+/** The parts of the store that readers use, holding what these versions wrote. */
 function store() {
   const all = new Map<string, Item>(
     stored.map((one) => [one.id, { ...one, parent: null, synced: true, state: "open" } as Item]),
@@ -103,6 +106,16 @@ test("what the library remembers, and how often an AI was used", async () => {
   const uses = new Uses(data);
   await vi.waitFor(() => expect(uses.of(ownKey(id(1))).at(-1)?.count).toBe(3));
   uses.close();
+});
+
+test("what the user enjoys in stories", async () => {
+  const { data, now } = store();
+  const taste = new Taste(data);
+  await taste.loaded;
+  taste.setNotices(true);
+  await vi.waitFor(() => expect(now(13)).not.toBe(contentOf(13)));
+  expect(now(13)).toEqual(contentOf(13));
+  taste.close();
 });
 
 test("one's place in a story with others", async () => {

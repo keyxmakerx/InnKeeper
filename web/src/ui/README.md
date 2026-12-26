@@ -65,6 +65,8 @@ http://localhost:5176.
 | `Panel` | Things that belong together, on a surface of their own with a title and an icon. A form page is a few of these |
 | `Empty` | Where a list will be, while it has nothing: what is missing, and the buttons that put something there |
 | `Banner` | The top of a page about one story or scene: its picture with its name on it |
+| `Front` | The top of a page: a picture as wide as the page, the name at its foot, and what to do below. First in the page, since it reaches out over the page's padding |
+| `Steps` | How far somebody is, on something that takes a few pages |
 | `Dialog` | A question or short form. Comes up from the bottom on a phone |
 | `Toasts`, `toast()` | A short word about what just happened |
 | `Helper` | The assistant: a button on a computer, pulled up on a phone |
@@ -75,6 +77,8 @@ Characters, lore, events and rules are all pieces:
 | Part | For |
 |---|---|
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
+| `Tile` | A story among others, two beside each other on a phone |
+| `Faces` | People or places in one row that scrolls sideways, to go to or to choose one from |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker`, `Suggest` | Changing it. `Suggest` takes one of a long list or words of one's own |
 | `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
@@ -112,7 +116,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | Part | For |
 |---|---|
 | `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
-| `Faces` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
+| `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
 | `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
 | `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
 | `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |

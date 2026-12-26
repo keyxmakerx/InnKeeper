@@ -1,206 +1,180 @@
+<script lang="ts" module>
+  import type { Accent } from "./theme";
+
+  export interface Face {
+    id: string;
+    name: string;
+    src?: string;
+    accent?: Accent;
+    /** Leads to them, while nobody is chosen here. */
+    href?: string;
+  }
+</script>
+
 <script lang="ts">
-  import { asks, type Speaker } from "./cast";
-  import Icon from "./Icon.svelte";
+  import type { Snippet } from "svelte";
   import Portrait from "./Portrait.svelte";
   import { voiceClass } from "./theme";
 
   type Props = {
-    /** Everybody here. */
-    people: readonly Speaker[];
-    /** Who spoke last. They have the large picture where there is one. */
-    lit?: string;
-    /** Who was asked to answer next. */
-    called?: string;
-    oncall: (id: string) => void;
-    /** Shows everybody, where more are here than fit. */
-    onmore: () => void;
+    /** Read aloud, such as "Your people". */
+    label: string;
+    items: readonly Face[];
+    /** A place is wider than a face. */
+    shape?: "face" | "place";
+    /** One of them is chosen here, by its id. */
+    choosing?: boolean;
+    value?: string;
+    onchange?: (id: string) => void;
+    onclick?: (id: string) => void;
+    /** Without the names below. They are still read aloud. */
+    bare?: boolean;
+    /** At the front, such as a button to add one. */
+    first?: Snippet;
   };
 
-  let { people, lit, called, oncall, onmore }: Props = $props();
-
-  /** The most that fit beside the large one on a small phone. */
-  const MOST = 5;
-  const now = $derived(people.find(({ id }) => id === lit));
-  const shown = $derived.by(() => {
-    if (people.length <= MOST) return people;
-    const first = people.slice(0, MOST - 1);
-    return !now || first.includes(now) ? first : [...first.slice(0, -1), now];
-  });
-
-  /** Whose name a finger has asked for. */
-  let named = $state<string>();
-  /** Whom a mouse or the keyboard is on. */
-  let over = $state<string>();
-  const told = $derived(people.find(({ id }) => id === (named ?? over)));
-  let row = $state<HTMLElement>();
-
-  function pressed(event: MouseEvent, { id, player }: Speaker) {
-    // Somebody plays them, so nobody else can have them answer. Their name still shows.
-    if (player !== undefined) {
-      named = id;
-      return;
-    }
-    // A finger can't rest on a face to learn who it is, so its first press says that.
-    const isFinger = event instanceof PointerEvent && event.pointerType === "touch";
-    if (isFinger && named !== id) {
-      named = id;
-      return;
-    }
-    named = undefined;
-    oncall(id);
-  }
+  let {
+    label,
+    items,
+    shape = "face",
+    choosing = false,
+    value = $bindable(),
+    onchange,
+    onclick,
+    bare = false,
+    first,
+  }: Props = $props();
+  const name = $props.id();
 </script>
 
-<svelte:window
-  onpointerdown={({ target }) => {
-    if (named && !(target instanceof Node && row?.contains(target))) named = undefined;
-  }}
-/>
-
-{#snippet face(who: Speaker, large: boolean)}
-  <button
-    type="button"
-    class={[voiceClass(who.accent ?? "gray"), { large, now: !large && who === now && who.src, called: who.id === called, named: who === told }]}
-    aria-label={asks(who)}
-    aria-pressed={who.id === called}
-    aria-disabled={who.player !== undefined}
-    onclick={(event) => pressed(event, who)}
-    onpointerenter={({ pointerType }) => pointerType !== "touch" && (over = who.id)}
-    onpointerleave={() => (over = undefined)}
-    onfocus={({ currentTarget }) => currentTarget.matches(":focus-visible") && (over = who.id)}
-    onblur={() => (over = named = undefined)}
-  >
-    <Portrait name={who.name} src={who.src} accent={who.accent} size="full" />
-  </button>
+<!-- To choose from, all are fetched at once: a log would show how far somebody scrolled. -->
+{#snippet look(one: Face)}
+  <span class={["view", { unlit: shape === "place" && !one.src }]}>
+    {#if shape === "face"}<Portrait name={one.name} src={one.src} accent={one.accent} size="full" eager={choosing} />
+    {:else if one.src}<img src={one.src} alt="" loading={choosing ? "eager" : "lazy"} decoding="async" />{/if}
+  </span>
+  <span class={["called", { unseen: bare }]}>{one.name}</span>
 {/snippet}
 
-<!-- Everybody's face in the scene. A mouse or the keyboard shows the name and a press has them
-     answer next. A finger shows the name first, and its second press has them answer. -->
-<div class="faces" role="group" aria-label="Who is here" bind:this={row}>
-  <div class="row">
-    {#each shown as who (who.id)}{@render face(who, false)}{/each}
-    {#if shown.length < people.length}
-      <button type="button" class="more" aria-haspopup="dialog" aria-label="Everybody here" onclick={onmore}>
-        <Icon name="add" size={14} />{people.length - shown.length}
-      </button>
+<!-- People or places side by side, in one row that scrolls sideways. -->
+<svelte:element
+  this={choosing ? "fieldset" : "ul"}
+  class={["faces", shape]}
+  aria-label={choosing ? undefined : label}
+  role={choosing ? undefined : "list"}
+>
+  {#if choosing}<legend class="unseen">{label}</legend>{/if}
+  {#if first}<svelte:element this={choosing ? "div" : "li"} class="one">{@render first()}</svelte:element>{/if}
+  {#each items as one (one.id)}
+    {#if choosing}
+      <label class={["one", voiceClass(one.accent ?? "gray")]}>
+        <input type="radio" {name} value={one.id} bind:group={value} onchange={() => onchange?.(one.id)} />
+        {@render look(one)}
+      </label>
+    {:else}
+      <li class={["one", voiceClass(one.accent ?? "gray")]}>
+        {#if one.href}<a href={one.href}>{@render look(one)}</a>
+        {:else if onclick}<button type="button" onclick={() => onclick(one.id)}>{@render look(one)}</button>
+        {:else}{@render look(one)}{/if}
+      </li>
     {/if}
-  </div>
-  {#if now?.src}{#key now.id}{@render face(now, true)}{/key}{/if}
-  <p class={["tag", { unseen: !told }]} role="status">
-    {#if told}
-      <b>{told.name}</b>
-      <span>{told.player !== undefined ? `played by ${told.player}` : told.id === called ? "goes next" : named ? "Press again and they go next" : "Click and they go next"}</span>
-    {/if}
-  </p>
-</div>
+  {/each}
+</svelte:element>
 
 <style>
   .faces {
-    position: absolute;
-    inset: auto 14px var(--face-bottom, 30px);
+    --wide: 80px;
     display: flex;
-    align-items: flex-end;
-    pointer-events: none;
+    gap: 12px;
+    min-width: 0;
+    margin: -4px;
+    padding: 4px 4px 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-color: var(--edge) transparent;
+    scrollbar-width: thin;
   }
-  button {
+  .place {
+    --wide: 116px;
+  }
+  .one {
     position: relative;
     flex: none;
-    width: 44px;
-    border-radius: var(--r-pic);
-    pointer-events: auto;
+    width: var(--wide);
   }
-  button :global(.face) {
-    height: 48px;
-    aspect-ratio: auto;
-    border-radius: min(var(--r-face), 12px);
-    font-size: 21px;
-  }
-  .row {
-    display: flex;
-    gap: 5px;
-  }
-  .now {
-    display: none;
-  }
-  .large {
-    width: 88px;
-    margin-left: auto;
-    animation: fade var(--calm) ease-out;
-  }
-  .large :global(.face) {
-    height: 108px;
-    border-radius: var(--r-pic);
-    font-size: 40px;
-  }
-  .called,
-  .named {
-    outline: 3px solid var(--acc);
-    outline-offset: 2px;
-  }
-  .more {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 48px;
-    border-radius: min(var(--r-face), 12px);
-    background: var(--panel);
-    color: var(--ink);
-    font-weight: 700;
-  }
-  /* Above the row, so that no finger covers it. */
-  .tag {
-    position: absolute;
-    bottom: 56px;
-    left: 0;
-    max-width: calc(100% - 100px);
-    padding: 5px 11px 6px;
-    border-radius: var(--r);
-    background: var(--panel);
-    color: var(--ink);
-    font-size: 13.5px;
-    line-height: 1.3;
-  }
-  .tag b {
+  a,
+  button {
     display: block;
-    font: 700 16px/1.2 var(--head);
+    width: 100%;
+    border-radius: var(--r-face);
+    color: inherit;
+    text-align: inherit;
+    text-decoration: none;
+  }
+  .view {
+    display: block;
+    border-radius: var(--r-face);
+    transition: filter 0.3s;
+  }
+  .place .view {
+    height: 78px;
+    overflow: hidden;
+  }
+  .view :global(.face) {
+    font-size: 34px;
+  }
+  img {
+    width: 100%;
+    height: 100%;
+  }
+  .one:hover .view {
+    filter: brightness(1.1) saturate(1.06);
+  }
+  .one:active :is(.view, .called) {
+    opacity: 0.7;
+  }
+  .called {
+    display: -webkit-box;
+    overflow: hidden;
+    margin-top: 6px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font: 500 13.5px/1.2 var(--ui);
+    text-align: center;
     overflow-wrap: anywhere;
   }
-  .tag span {
-    color: var(--mut);
+  label {
+    cursor: pointer;
   }
-
-  /* No large picture where the lines are cards over the scene: a row below the name. */
+  input {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  :checked ~ .view {
+    outline: 3px solid var(--acc);
+    outline-offset: -1px;
+  }
+  :checked ~ .called {
+    color: var(--acc);
+    font-weight: 700;
+  }
+  :focus-visible ~ .view {
+    outline: 3px solid var(--ink);
+    outline-offset: 1px;
+  }
+  /* The row ends at the edge of the screen, so that a cut face says there is more. */
   @media (max-width: 640px) {
-    :global(:root[data-lines="cards"]) .faces {
-      inset: 68px 12px auto;
-      & .large {
-        display: none;
-      }
-      & .now {
-        display: block;
-      }
-      & .tag {
-        top: 54px;
-        bottom: auto;
-        z-index: 3;
-      }
-    }
-  }
-  @media (max-width: 640px) and (max-height: 520px) {
     .faces {
-      display: none;
-    }
-  }
-  @media (min-width: 641px) {
-    .faces {
-      bottom: 24px;
-      left: 24px;
-    }
-    .large {
-      display: none;
-    }
-    .now {
-      display: block;
+      margin-right: -16px;
+      padding-right: 16px;
+      scrollbar-width: none;
     }
   }
 </style>

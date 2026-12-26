@@ -139,7 +139,7 @@ that open them:
 
 - `crates/inn-engine/tests/stored/0.1.0.json`, and those of the test versions beside it, also with private shares, published items
   and what is in the records of a shared story,
-- `web/src/app/data/stored/0.1.0.json`, for what the page alone knows,
+- `web/src/app/data/stored/0.1.0.json`, and the file beside it with what came later, for what the page alone knows,
 - `web/src/app/backup/stored/0.1.0.json`, a person's own copy in a file.
 
 **Never edit them either.** What comes later follows these rules:

@@ -98,15 +98,17 @@ test("all stories are searched from the start page", async ({ page }) => {
   await page.goto("/#/");
   await field(page).fill("lantern");
   await expect(page.getByRole("status").filter({ hasText: "Found in one story." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Snowed In/ })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "What was found" }).getByRole("heading", { name: /Snowed In/ }),
+  ).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Stories to try" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Ready to play" })).toHaveCount(0);
   await field(page).fill("quiet hour");
   await button(page, "Show all 59 in this story").click();
   await expect(page.getByRole("button", { name: /Quiet hour/ })).toHaveCount(59);
   await button(page, "Clear the search").click();
   await expect(page.getByRole("link", { name: /Snowed In/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Stories to try" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ready to play" })).toBeVisible();
 
   // The first message of the other branch is another version of one on screen.
   await field(page).fill('"old violin"');

@@ -12,7 +12,7 @@
   import { outside, type Speaker as Shown } from "../../ui/cast";
   import Covered from "../../ui/Covered.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-  import Faces from "../../ui/Faces.svelte";
+  import Company from "../../ui/Company.svelte";
   import GoingTo from "../../ui/GoingTo.svelte";
   import Message from "../../ui/Message.svelte";
   import Ledger from "../../ui/Ledger.svelte";
@@ -619,8 +619,8 @@
   />
 {/snippet}
 
-{#snippet faces()}
-  <Faces people={cast} {lit} {called} oncall={call} onmore={() => (hereOpen = true)} />
+{#snippet company()}
+  <Company people={cast} {lit} {called} oncall={call} onmore={() => (hereOpen = true)} />
 {/snippet}
 
 {#snippet people()}
@@ -941,7 +941,7 @@
         {back}
         dot={isNew(noticed, unsure) ? WORTH : undefined}
         src={scene}
-        faces={wide.current ? undefined : faces}
+        company={wide.current ? undefined : company}
         stamp={saved.stamps === "shown" && story.stamp ? place : undefined}
         {menu}
         people={wide.current ? people : undefined}

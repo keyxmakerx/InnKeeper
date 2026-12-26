@@ -229,7 +229,7 @@
 {:else if page.state === "open" && scene}
   <div class="page">
     <div class="top">
-      <a href={address.collection}><Icon name="back" size={16} />Your collection</a>
+      <a href={address.collection}><Icon name="back" size={16} />Yours</a>
       <SavedNote waiting={page.waiting()} />
     </div>
     <h1 class="unseen">{scene.name || "A scene with no name"}</h1>
@@ -374,7 +374,7 @@
       {#if page.state === "newer"}
         <Button look="main" onclick={() => location.reload()}>Load again</Button>
       {/if}
-      <Button href={address.collection}>Your collection</Button>
+      <Button href={address.collection}>Yours</Button>
     </div>
   </div>
 {/if}
