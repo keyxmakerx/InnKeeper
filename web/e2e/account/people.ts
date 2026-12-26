@@ -50,6 +50,11 @@ export async function finish(page: Page) {
   await button(page, "Make my account").click();
 }
 
+/** The app once more, on the server of the email tests. No admin offers a model there. At the
+    first one the admin tests do for a moment, and a story begins with what the admin offers. */
+export const QUIET = "http://localhost:8097";
+export const joinQuiet = (page: Page) => join(page, someone(), "e2e-email-data");
+
 export async function join(page: Page, email = someone(), data?: string) {
   await page.goto(invite(data));
   await agree(page);
