@@ -6,6 +6,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+  import type { StoryColours as Colours } from "../../protocol/StoryColours";
   import type { TurnOrder as Order } from "../../protocol/TurnOrder";
   import type { Speaker } from "../../ui/cast";
   import Row from "../../ui/Row.svelte";
@@ -40,10 +41,10 @@
     models: readonly Choice[];
     deciders: readonly Choice[];
     writers: readonly Choice[];
-    /** The address of what the story shows behind it. */
-    picture: string | undefined;
+    /** Colours that are picked and not saved yet. */
+    picked: Colours | null | undefined;
   };
-  let { playing, saved, cast, at, shared, models, deciders, writers, picture }: Props = $props();
+  let { playing, saved, cast, at, shared, models, deciders, writers, picked = $bindable() }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -238,8 +239,8 @@
       />
       <StoryColours
         value={saved.colours}
-        src={picture}
-        onchange={(colours) => void story.trySave([], (now) => ({ ...now, colours }))}
+        bind:moved={picked}
+        onchange={(colours) => story.trySave([], (now) => ({ ...now, colours }))}
       />
     </div>
   </Row>

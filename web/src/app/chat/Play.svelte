@@ -6,6 +6,7 @@
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
   import type { Speaker } from "../../protocol/Speaker";
+  import type { StoryColours } from "../../protocol/StoryColours";
   import AsksYou from "../../ui/AsksYou.svelte";
   import Answers from "../../ui/Answers.svelte";
   import Button from "../../ui/Button.svelte";
@@ -350,8 +351,10 @@
 
   /** A story without a picture has a painted room, so that it never begins as a black field. */
   const scene = $derived(saved && (saved.picture ? pictures.src(saved.picture) : scenes[0]!.src));
+  /** Picked in the settings and not saved yet. */
+  let colours = $state.raw<StoryColours | null>();
   // The page takes the colours of the story's picture, and gives them back after it.
-  $effect(() => void showPicture(scene, saved?.colours));
+  $effect(() => void showPicture(scene, colours === undefined ? saved?.colours : colours));
   onDestroy(() => void showPicture(undefined));
 
   // The reply being written stands at the end until it is saved under its id.
@@ -1123,7 +1126,7 @@
         models={[...models.choices, ...models.deciders, ...models.painters]}
         deciders={models.deciders}
         writers={models.choices}
-        picture={scene}
+        bind:picked={colours}
       />
     {/if}
   </Dialog>
