@@ -1,0 +1,93 @@
+import { expect, type Page, test } from "@playwright/test";
+import { button, join, PASSWORD, password } from "./account/people";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+// Making a character in three steps, and a new story that begins with a line, in the real app.
+test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+/** In both sizes and colours. With PICTURES, a folder, also as pictures in all three looks. */
+async function looksRight(page: Page, name: string) {
+  const before = page.viewportSize()!;
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectAccessible(page);
+    }
+    if (!process.env.PICTURES) continue;
+    const size = viewport === sizes.phone ? "phone" : "computer";
+    for (const look of ["velvet", "block", "ink"]) {
+      await page.evaluate((to) => (document.documentElement.dataset.look = to), look);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${process.env.PICTURES}/${name}-${look}-${size}.png` });
+    }
+    await page.evaluate(() => (document.documentElement.dataset.look = "velvet"));
+  }
+  await page.setViewportSize(before);
+}
+
+test("somebody is made in three steps, with a painted face, and begins a story", async ({ page }) => {
+  test.slow();
+  await join(page);
+  const asked = new Set<string>();
+  await page.goto("/#/collection");
+  await page.getByRole("main").getByRole("link", { name: "Somebody new" }).click();
+  await page.getByLabel("Who is it?").fill("A night watchman who is afraid of the dark.");
+  await page.getByRole("radio", { name: "Face 3", exact: true }).check();
+  await looksRight(page, "somebody-1");
+
+  // What was typed is not lost by a tap beside it.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
+  await button(page, "Stay here").click();
+  await button(page, "Go on").click();
+  await page.getByLabel("Name", { exact: true }).fill("Bram Oakes");
+  await page.getByLabel("In one line").fill("Walks the wall at night.");
+  await page.getByLabel("Appearance").fill("Grey coat, two lanterns.");
+  await page.getByLabel("Secrets").fill("Sings so that nobody hears him breathe.");
+  await looksRight(page, "somebody-2");
+  await button(page, "Go on").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
+  await page.getByLabel("What they say first").fill("“Who’s there? Say it twice.”");
+  await looksRight(page, "somebody-3");
+  page.on("request", (request) => /\/assets\/.*\.webp$/.test(request.url()) && asked.add(request.url()));
+  await button(page, "Save").click();
+
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Appearance, text" })).toHaveValue("Grey coat, two lanterns.");
+  await expect(page.locator(".front img")).toBeVisible();
+  // The log of a proxy does not tell which face it was.
+  expect(asked.size).toBeGreaterThan(100);
+
+  await button(page, "Begin a story").click();
+  await expect(page.getByRole("list", { name: "Who is there" })).toContainText("Bram Oakes");
+  await page.getByRole("radio", { name: "A manor in the fog" }).check();
+  await page.getByLabel("What the narrator says first").fill("The gate is open, and it never is.");
+  await button(page, "Add a persona").click();
+  const adding = page.getByRole("dialog", { name: "Add a persona" });
+  await adding.getByLabel("Name").fill("Sam");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await looksRight(page, "new-story");
+  await button(page, "Begin").click();
+  await expect(page).toHaveURL(/#\/story\/[^/]+$/);
+  await expect(page.getByText("The gate is open, and it never is.")).toBeVisible();
+
+  // Home begins with it, and its picture.
+  await page.goto("/#/");
+  await expect(page.getByRole("heading", { level: 1, name: "A story with Bram Oakes" })).toBeVisible();
+  await expect(page.locator(".front img")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Your people" })).toContainText("Bram Oakes");
+  await looksRight(page, "home");
+  // Another tab locks while Home is open: no name, picture or colour of theirs stays.
+  const other = await page.context().newPage();
+  await other.goto("/#/settings");
+  await button(other, "Lock").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible();
+  expect(await page.content()).not.toMatch(/Bram Oakes|blob:|--hue-room/);
+  await other.close();
+  await password(page).fill(PASSWORD);
+  await button(page, "Unlock").click();
+  await page.getByRole("link", { name: "Carry on" }).click();
+  await expect(page.getByText("The gate is open, and it never is.")).toBeVisible();
+});

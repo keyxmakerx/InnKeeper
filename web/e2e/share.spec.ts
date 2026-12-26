@@ -117,7 +117,7 @@ test("a story is shared, opened by one person, kept and reported", async ({ brow
   await expect(button(there, "Report")).toHaveCount(0);
   await button(there, "Throw it away").click();
   await button(there, "Delete it").click();
-  await expect(heading(there, "Your collection")).toBeVisible();
+  await expect(heading(there, "Yours")).toBeVisible();
 });
 
 test("what the assistant wrote after reading private things is read over first", async ({ browser }) => {
@@ -214,7 +214,7 @@ test("a copy that fails the check shows nothing, and can be reported or thrown a
   await dialog(there).getByRole("button", { name: /^Look at it/ }).click();
   await button(there, "Throw it away").click();
   await button(there, "Delete it").click();
-  await expect(heading(there, "Your collection")).toBeVisible();
+  await expect(heading(there, "Yours")).toBeVisible();
 });
 
 test("sexual content needs an age, which is then kept with the character", async ({ browser }) => {
@@ -243,7 +243,7 @@ test("sexual content needs an age, which is then kept with the character", async
   await picture(page, "share-age-computer");
   await button(page, "See what they get").click();
   await expect(heading(page, "This is what they get")).toBeFocused();
-  await page.getByRole("link", { name: "Your collection" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await share();
   await expect(age).toHaveValue("31");
 });
@@ -270,7 +270,7 @@ test("a link can be pasted, stopped, or broken", async ({ browser }) => {
   await button(page, "Open it").click();
   await expect(main(page)).toContainText("This link does not work.");
   await button(page, "Not now").click();
-  await expect(heading(page, "Your collection")).toBeVisible();
+  await expect(heading(page, "Yours")).toBeVisible();
 
   // Typed into the address of an open page, and cut off.
   await page.evaluate(() => (location.hash = "share=abc"));

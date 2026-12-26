@@ -129,6 +129,9 @@
   .one:hover .view {
     filter: brightness(1.1) saturate(1.06);
   }
+  .one:active :is(.view, .called) {
+    opacity: 0.7;
+  }
   .called {
     display: -webkit-box;
     overflow: hidden;

@@ -405,14 +405,13 @@ test("locked stories are named before an address that is not confirmed", async (
   await join(page, undefined, DATA);
   const reminder = page.getByText("Your email address is not confirmed yet");
   await expect(reminder).toBeVisible();
-  await button(page, "Write a story of your own").click();
-  const story = page.getByRole("dialog", { name: "Write a story of your own" });
-  await story.getByLabel("What it is called").fill("The lamp in the mill");
-  await story.getByRole("button", { name: "Add a persona" }).click();
+  await page.getByRole("link", { name: "Write my own" }).click();
+  await page.getByLabel("What it is called").fill("The lamp in the mill");
+  await page.getByRole("button", { name: "Add a persona" }).click();
   const persona = page.getByRole("dialog", { name: "Add a persona" });
   await persona.getByLabel("Name").fill("Sam");
   await persona.getByRole("button", { name: "Add", exact: true }).click();
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("The lamp in the mill");
 
   await openSecurity(page);

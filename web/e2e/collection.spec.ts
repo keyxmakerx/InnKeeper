@@ -16,7 +16,7 @@ async function collection(page: Page, crowded = false) {
   await join(page, someone(), "e2e-story-data");
   if (crowded) await button(page, "Fill the collection").click();
   else await page.goto("/#/collection");
-  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours", exact: true })).toBeVisible();
 }
 
 async function bringIn(page: Page, ...files: Parameters<Page["setInputFiles"]>[1][]) {
@@ -92,8 +92,11 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
 test("a story keeps a character that is deleted from the collection", async ({ page }) => {
   await collection(page, true);
   await page.goto("/#/");
-  const story = page.getByRole("main").getByRole("link", { name: /cast of \d+/ });
-  const people = /cast of \d+/.exec(await story.innerText())![0];
+  const link = page.getByRole("main").getByRole("listitem").getByRole("link", { name: /Not played yet/ });
+  const story = `/${await link.getAttribute("href")}/write`;
+  await page.goto(story);
+  const people = page.locator('[data-part="people"]');
+  await expect(people).toContainText("Marta Quill");
   await page.goto("/#/collection");
   await page.getByRole("searchbox").fill("marta");
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
@@ -103,9 +106,8 @@ test("a story keeps a character that is deleted from the collection", async ({ p
   await expect(dialog(page)).toHaveCount(0);
   await expect(list(page, "Characters").getByRole("button", { name: "Marta Quill" })).toHaveCount(0);
 
-  await page.goto("/#/");
-  await expect(story).toHaveCount(1);
-  await expect(story).toContainText(people);
+  await page.goto(story);
+  await expect(people).toContainText("Marta Quill");
 });
 
 test("a file takes a lorebook and sections along only as ticked", async ({ page }) => {

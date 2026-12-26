@@ -30,8 +30,9 @@
     role={href === undefined ? undefined : "link"}
     {onclick}
   >
-    <span class={["cover", { unlit: !src }]}>
-      {#if src}<img {src} alt="" loading="lazy" decoding="async" />{/if}
+    <span class="cover">
+      {#if src}<img {src} alt="" loading="lazy" decoding="async" />
+      {:else}<span class="letter" aria-hidden="true">{[...title.trim()][0]?.toUpperCase()}</span>{/if}
     </span>
     <span class="words">
       <span class="title">{#if pinned}<Icon name="pin" size={14} /><span class="unseen">Pinned. </span>{/if}{title}</span>
@@ -77,6 +78,16 @@
     animation: fade 0.6s ease-out;
     transition: filter 0.3s;
   }
+  .letter {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    background: color-mix(in oklab, var(--acc) 24%, var(--bg));
+    font: 600 26px/1 var(--head);
+  }
+  .open:active {
+    opacity: 0.7;
+  }
   .open:hover img {
     filter: brightness(1.12) saturate(1.06);
   }
@@ -120,5 +131,14 @@
   .corner :global(button) {
     width: 28px;
     height: 44px;
+  }
+  /* Room for a thumb. It reaches into the space between two stories. */
+  @media (max-width: 640px) {
+    .corner {
+      margin-right: -8px;
+    }
+    .corner :global(button) {
+      width: 40px;
+    }
   }
 </style>

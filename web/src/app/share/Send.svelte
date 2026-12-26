@@ -351,7 +351,7 @@
 
 <div class="page" bind:this={form}>
   <a class="back" href={back}>
-    <Icon name="back" size={18} />{what === "story" ? all?.name || "The story" : "Your collection"}
+    <Icon name="back" size={18} />{what === "story" ? all?.name || "The story" : "Yours"}
   </a>
   {#if step === "choose"}
     <h1 tabindex="-1" bind:this={top}>Share with one person</h1>

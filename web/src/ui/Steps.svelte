@@ -38,7 +38,7 @@
     transition: background-color var(--calm);
   }
   .done {
-    background: var(--acc);
+    background: var(--done, var(--acc));
   }
   @media (forced-colors: active) {
     i {

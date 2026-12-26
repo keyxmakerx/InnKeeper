@@ -159,11 +159,11 @@
   let failed = $state(false);
 
   /** Saved at once, because its page saves by itself from then on. */
-  async function make(what: "character" | "persona" | "lorebook") {
+  async function make(what: "persona" | "lorebook") {
     const content = what === "persona" ? newPlayed() : undefined;
     const record = content
       ? { id: content.id, collection: "persona" as const, parent: null, content }
-      : newThing(what as "character" | "lorebook");
+      : newThing("lorebook");
     failed = false;
     try {
       await data.save(record);
@@ -172,6 +172,13 @@
       failed = true;
     }
   }
+
+  const add = {
+    characters: { label: "Somebody new", run: () => void (location.hash = address.somebody) },
+    you: { label: "Somebody new", run: () => make("persona") },
+    lore: { label: "New lorebook", run: () => make("lorebook") },
+    kinds: { label: "New kind", run: () => (shaping = "new") },
+  };
 
   // Private links
 
@@ -204,10 +211,14 @@
 
 <div class="page" bind:clientWidth={width}>
   <div class="top">
-    <h1>Your collection</h1>
-    <span class="room"></span>
-    <Button icon="share" onclick={() => (links = true)}>Private links</Button>
-    <Button look="main" icon="add" busy={waiting > 0} onclick={() => chooser.click()}>Bring in files</Button>
+    <header>
+      <h1>Yours</h1>
+      <p class="lead">Everything you made or brought in</p>
+    </header>
+    {#if !bare && part !== "scenes"}
+      <Button look="main" icon="add" onclick={add[part].run}>{add[part].label}</Button>
+    {/if}
+    <Button busy={waiting > 0} onclick={() => chooser.click()}>Bring in files</Button>
     <input
       bind:this={chooser}
       type="file"
@@ -240,25 +251,20 @@
     />
     <div class="search"><SearchField label="Search {names[part]}" bind:value={query} /></div>
   </div>
-  {#if part === "characters"}
+  {#if part === "characters" && tags.length}
     <div class="filter">
-      {#if tags.length}
         <Select
           label="With the tag"
           options={[{ value: "", label: "Any" }, ...tags.map((one) => ({ value: one, label: one }))]}
           bind:value={() => tagged, (value) => (tag = value ?? "")}
         />
-      {/if}
-      {#if !bare}<Button icon="add" onclick={() => make("character")}>New character</Button>{/if}
     </div>
   {:else if part === "you"}
     <div class="filter">
       <p class="about">Whom you play. Pick one of them when a story begins.</p>
-      {#if !bare}<Button icon="add" onclick={() => make("persona")}>Somebody new</Button>{/if}
     </div>
-  {:else if part === "lore"}
+  {:else if part === "lore" && shelf.books.length}
     <div class="filter">
-      {#if shelf.books.length}
         <Select
           label="Lorebook"
           options={[
@@ -268,8 +274,6 @@
           bind:value={() => inBook, (value) => (book = value ?? "")}
         />
         {#if inBook}<Button icon="book" onclick={() => (opened = inBook)}>Open the lorebook</Button>{/if}
-      {/if}
-      {#if !bare}<Button icon="add" onclick={() => make("lorebook")}>New lorebook</Button>{/if}
     </div>
   {/if}
 
@@ -279,15 +283,17 @@
         A kind says what a new thing of its sort looks like and starts with, such as a spell with its
         cost. Places, groups, things, events and rules are there already.
       </p>
-      {#if !bare}<Button icon="add" onclick={() => (shaping = "new")}>New kind</Button>{/if}
     </div>
   {/if}
 
-  <p class="count" role="status">
-    {#if shelf.opening}Opening your collection…
+  <div class="count">
+  <p role="status">
+    {#if shelf.opening}Opening what is yours…
     {:else if found !== total}{found} of {total} found
     {:else if total}{total} in all{/if}
   </p>
+  <Button small icon="share" onclick={() => (links = true)}>Private links</Button>
+  </div>
 
   {#if bare}
     {#if part === "characters"}
@@ -296,7 +302,7 @@
         title="No characters yet."
         line="Make one, or bring in cards from SillyTavern or another program: the pictures or the JSON files."
       >
-        <Button look="main" icon="add" onclick={() => make("character")}>New character</Button>
+        <Button look="main" icon="add" href={address.somebody}>Somebody new</Button>
         <Button icon="share" onclick={() => chooser.click()}>Bring in cards</Button>
       </Empty>
     {:else if part === "you"}
@@ -318,7 +324,7 @@
       </Empty>
     {:else}
       <Empty icon="picture" title="No scenes yet." line="They arrive with the stories you try or copy.">
-        <Button look="main" icon="stories" href={address.start}>Stories to try</Button>
+        <Button look="main" icon="stories" href={address.start}>Pick a story</Button>
       </Empty>
     {/if}
   {:else if part === "characters" || part === "you"}
@@ -437,8 +443,15 @@
     align-items: center;
     gap: 12px;
   }
-  .room {
-    flex: 1;
+  .top {
+    gap: 10px;
+  }
+  header {
+    flex: 1 1 260px;
+  }
+  .lead {
+    margin-top: 4px;
+    color: var(--mut);
   }
   .filter {
     align-items: end;
@@ -459,7 +472,11 @@
     }
   }
   .count {
-    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
     color: var(--mut);
     font-size: 14px;
   }

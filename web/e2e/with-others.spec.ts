@@ -471,6 +471,7 @@ test("somebody takes their request back, reports a message, and locks the app", 
   expect(await tom.content()).not.toMatch(/Mind your tongue|something rude|Half a thought|Lantern/);
   await button(host, "Close").click();
   await leave(host, "Lock");
+  await expect(heading(host, "Welcome back")).toBeVisible();
   expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
 });
 

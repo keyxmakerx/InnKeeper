@@ -37,11 +37,11 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
   // What is in it stands there before it begins.
   await expect(page.getByRole("region", { name: "The situation" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Who you will meet" })).toContainText("Marta");
+  await expect(page.getByRole("region", { name: "Who is there" })).toContainText("Marta");
   const start = page.getByRole("region", { name: "How it begins" });
   await expect(start).not.toContainText("{{");
   await expect(start).toContainText("The wind slams the door behind you");
-  await expect(page.getByRole("main").getByRole("link", { name: "your collection" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Yours", exact: true })).toBeVisible();
   // It can be changed first, and the way back leads here.
   await page.getByRole("link", { name: "Change it first" }).click();
   await expect(page.getByText("Marta Quill").first()).toBeVisible();

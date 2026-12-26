@@ -109,7 +109,7 @@ const LIBRARY_KINDS = ["character", "lorebook", "scene", "map"] as const;
 const PAGES = {
   start: { screen: "start", label: "Your stories", href: address.start },
   bring: { screen: "bring", label: "Bring in a chat", href: address.bring },
-  collection: { screen: "collection", label: "Your collection", href: address.collection },
+  collection: { screen: "collection", label: "Yours", href: address.collection },
   library: { screen: "library", label: "The library", href: address.library },
   maps: { screen: "library", label: "Maps in the library", href: address.libraryMaps },
   published: { screen: "library", label: "What you published", href: address.libraryYours },

@@ -53,6 +53,7 @@
   z-index: 1;
   top: 0;
   right: 0;
+  margin: 0;
   background: var(--panel);
 }
 :root[data-look="block"] .faces {
@@ -90,12 +91,12 @@
     url(./ink/foot.svg) 0 100% / 100% 27px no-repeat;
 }
 :root[data-look="ink"] .front .title {
+  padding: 9px 22px 8px 22px;
   translate: -14px;
 }
-:root[data-look="ink"] .tile .open {
+:root[data-look="ink"] .tile {
   padding-bottom: 5px;
   border-bottom: 2px solid var(--edge);
-  border-radius: 0;
 }
 :root[data-look="ink"] .tile .title {
   font: 400 17.5px/1.08 var(--head);
@@ -111,4 +112,9 @@
 :root[data-look="ink"] .faces .called {
   font: 400 17px/1.05 var(--head);
   letter-spacing: var(--tight);
+}
+
+/* What is done, in the light, where the accent of these two is a dark brown. */
+:root:is([data-look="block"], [data-look="ink"]) .steps {
+  --done: light-dark(var(--ink), var(--acc));
 }
