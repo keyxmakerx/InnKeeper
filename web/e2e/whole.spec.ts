@@ -497,15 +497,16 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await ada.getByRole("textbox", { name: "Pen name" }).fill("Harbour Light");
     await button(ada, "Make this name").click();
     await ada.getByRole("radio", { name: "SFW" }).first().check();
+    await button(ada, "Look it over").click();
     await expect(ada.getByText(/^Nothing of yours was found/)).toBeVisible();
     await ada.getByRole("checkbox", { name: "I have looked through it" }).check();
     await button(ada, "Publish").click();
     await expect(heading(ada, "It is on the shelf")).toBeVisible();
     await bo.goto("/#/library");
-    await bo.getByRole("radio", { name: "People" }).check();
+    await bo.getByRole("combobox", { name: "Kind" }).selectOption("People");
     await bo.getByRole("searchbox").fill("Juniper");
     await bo.getByRole("link", { name: "Juniper Ashlock" }).click();
-    await button(bo, "Make it mine").click();
+    await button(bo, "Keep for later").click();
     await expect(bo.getByText("It is in your collection")).toBeVisible();
   });
 
