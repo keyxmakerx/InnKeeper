@@ -49,7 +49,7 @@ mod same;
 mod shared;
 mod steps;
 mod wording;
-mod words;
+pub(crate) mod words;
 
 pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,

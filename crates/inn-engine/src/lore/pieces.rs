@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{ActiveEntry, DEFAULT_SCAN_DEPTH, Key, KeyStyle, Place, Recent, lore_cost};
+use crate::map::words::{is_short_for, short};
 use crate::prompt::{Part, PartKind, Sent};
 use crate::random::Random;
 use crate::text::find_word;
@@ -190,6 +191,18 @@ fn here(pieces: &[LorePiece], place: &str, macros: &Macros) -> Vec<bool> {
         words.find_map(|word| find(word.expose(), piece))
     };
     let mut found: Vec<Option<Range<usize>>> = pieces.iter().map(named).collect();
+    // "The Lantern" is the Lantern Inn, if no other place here is called that.
+    if found.iter().all(Option::is_none) {
+        let short_for = |piece: &LorePiece| {
+            let name = piece.macros(macros).expand(&piece.spot.as_ref()?.name);
+            let is_meant = short(&name).is_some_and(|short| is_short_for(&place, &short));
+            is_meant.then_some(0..place.len())
+        };
+        found = pieces.iter().map(short_for).collect();
+        if found.iter().flatten().count() > 1 {
+            found.fill(None);
+        }
+    }
     if found.iter().all(Option::is_none) {
         found = pieces.iter().map(worded).collect();
     }
@@ -434,6 +447,36 @@ mod tests {
         let sent = parts.iter().filter(|part| part.sent == Sent::All);
         assert_eq!(sent.count(), active.len());
         active.into_iter().map(|entry| entry.text).collect()
+    }
+
+    #[test]
+    fn the_short_name_of_a_house_is_its_place_too() {
+        let macros = Macros {
+            char: "Wren".into(),
+            user: "Sam".into(),
+            chat_seed: 1,
+            turn_seed: 1,
+        };
+        let place = |n, name: &str| LorePiece {
+            spot: Some(Spot {
+                name: name.into(),
+                ways: String::new(),
+            }),
+            ..lore(n, Usage::default())
+        };
+        let mut pieces = vec![place(1, "The Lantern Inn"), place(2, "Saltwick")];
+        for (at, expected) in [
+            ("The Lantern Inn, the common room", [true, false]),
+            ("The Lantern", [true, false]),
+            ("the Lantern's cellar", [true, false]),
+            ("Lantern Bridge", [false, false]),
+            ("Saltwick, near the Lantern", [false, true]),
+        ] {
+            assert_eq!(here(&pieces, at, &macros), expected, "{at}");
+        }
+        // It could be either.
+        pieces.push(place(3, "The Lantern Tavern"));
+        assert_eq!(here(&pieces, "The Lantern", &macros), [false; 3]);
     }
 
     #[test]

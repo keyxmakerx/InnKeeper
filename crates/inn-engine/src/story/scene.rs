@@ -244,6 +244,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         more_to_come: false,
         again: false,
         think: false,
+        agree: false,
         rewrite: None,
         nudge: None,
         own_nudge: None,

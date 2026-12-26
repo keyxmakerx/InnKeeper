@@ -163,6 +163,7 @@ test("our own lines come out of a streamed reply", () => {
     leaves: null,
     behind: [],
     missing: null,
+    agreed: [],
     thought: false,
     unsure: false,
   });
