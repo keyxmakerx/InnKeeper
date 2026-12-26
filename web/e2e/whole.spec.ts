@@ -555,7 +555,6 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await button(bo, "Send").click();
     for (const page of [ada, bo]) {
       await expect(page.getByText("lights the third lantern").first()).toBeVisible({ timeout: 25_000 });
-      if (page === bo) await button(page, "Read back").click();
       await expect(page.getByText("Wendeline counts the lanterns.")).toBeVisible();
     }
   });
