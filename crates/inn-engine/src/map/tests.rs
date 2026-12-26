@@ -1382,6 +1382,17 @@ fn two_groups_in_two_rooms_of_one_house_are_not_together() {
 }
 
 #[test]
+fn a_room_that_calls_the_house_is_the_house() {
+    let mut question = lantern();
+    question.pieces[0].usage.words.any = vec!["common room".to_owned().into()];
+    question.say("The common room", &[TOM, ILSE], "Two.");
+    question.say("Greywether Pass", &[TOM], "Three.");
+    assert!(!question.is_same_place(ILSE));
+    question.say("The Lantern Inn", &[TOM], "Four.");
+    assert!(question.is_same_place(ILSE));
+}
+
+#[test]
 fn a_room_does_not_say_which_hidden_house_it_is_in() {
     let mut question = question();
     question.pieces[1].name = "The Grey House".to_owned().into();
