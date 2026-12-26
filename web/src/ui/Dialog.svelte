@@ -9,6 +9,9 @@
     wide?: boolean;
     /** Along the right edge of the screen, as tall as it. */
     side?: boolean;
+    /** With `side`: where there is room it stands at the left edge and dims nothing, so
+     * that a story at the right can be read next to it. */
+    beside?: boolean;
     /** False when the person has to answer, such as after a recovery code is
         shown. There is then no close button, so the actions must close it. */
     dismissable?: boolean;
@@ -23,6 +26,7 @@
     title,
     wide = false,
     side = false,
+    beside = false,
     dismissable = true,
     onclose,
     children,
@@ -76,7 +80,7 @@
 
 <dialog
   bind:this={dialog}
-  class={{ wide, side }}
+  class={{ wide, side, beside }}
   aria-labelledby="{id}-title"
   oncancel={(event) => {
     if (event.target !== dialog) return;
@@ -261,6 +265,26 @@
     from {
       opacity: 0;
       translate: 40px 0;
+    }
+  }
+  @media (min-width: 900px) {
+    dialog.side.beside {
+      margin: 0 auto 0 0;
+      border-radius: 0 var(--r-big) var(--r-big) 0;
+      translate: -40px 0;
+    }
+    dialog.side.beside[open] {
+      translate: 0;
+      animation-name: slide-in;
+    }
+    dialog.beside::backdrop {
+      background: none;
+    }
+  }
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      translate: -40px 0;
     }
   }
 </style>

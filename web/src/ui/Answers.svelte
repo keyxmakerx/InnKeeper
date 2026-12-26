@@ -60,6 +60,8 @@
   // With a keyboard on screen, Enter is for a new line.
   const typing = new MediaQuery("(hover: hover) and (pointer: fine)");
   let box: HTMLTextAreaElement;
+  /** The box with one line in it, in pixels, and a little more. */
+  const ONE_LINE = 56;
 
   // The button that was pressed goes away. On a phone this would bring up the keyboard.
   export function back() {
@@ -76,21 +78,24 @@
     box.focus();
   }
 
+  /** On a phone what is written takes the whole width once it needs a second line,
+   * with the buttons below it. It keeps that until the box is empty again. */
+  let isLong = $state(false);
+  $effect(() => {
+    if (!text.trim()) isLong = false;
+    else if (!isLong) isLong = box.scrollHeight > ONE_LINE;
+  });
+
   type Way = { label: string; onclick?: () => void };
   /** Both keep their place while they cannot be pressed, so that nothing jumps under a finger. */
   const ways = $derived.by((): Way[] => {
     if (aside) return [];
-    if (talk) {
-      const now = talk.paused ? "" : talk.of ? `${talk.at} of ${talk.of}` : `Reply ${talk.at}`;
-      return [
-        { label: "My turn", onclick: mine && !mine.next ? () => (mine.onclick(), box.focus()) : undefined },
-        { label: now },
-      ];
-    }
+    if (talk) return [{ label: "My turn", onclick: mine && !mine.next ? () => (mine.onclick(), box.focus()) : undefined }];
     const all: Way[] = tabs || suggest === null ? [] : [suggest ? { ...suggest } : { label: "Suggest" }];
     if (narrator) all.push({ label: `Ask ${narrator.name}`, onclick: narrator.next ? undefined : then(narrator.onclick) });
     return all;
   });
+  const count = $derived(!talk || talk.paused ? "" : talk.of ? `${talk.at} of ${talk.of}` : `Reply ${talk.at}`);
   /** Said aloud, unlike the count. */
   const held = $derived(talk?.paused ? (talk.busy ? "Pausing…" : mine?.next ? "Your turn" : "Paused") : "");
 </script>
@@ -122,19 +127,21 @@
   {@render tabs?.()}
   <div class="rows">
     {#each ways as way, index (index)}
-      {#if way.onclick}
-        <button type="button" class="way" onclick={way.onclick}>
-          <span class="n" aria-hidden="true">{index + 1}</span><span>{way.label}</span>
-        </button>
-      {:else}
-        <div class="way still">
-          <span class="n" aria-hidden="true">{index + 1}</span>
-          {#if talk && index === 1}<span><span role="status">{held}</span>{way.label}</span>
-          {:else}<span aria-hidden="true">{way.label}</span>{/if}
-        </div>
-      {/if}
+      <div class="row">
+        {#if way.onclick}
+          <button type="button" class="way" onclick={way.onclick}>
+            <span class="n" aria-hidden="true">{index + 1}</span><span>{way.label}</span>
+          </button>
+        {:else}
+          <div class="way still">
+            <span class="n" aria-hidden="true">{index + 1}</span>
+            <span aria-hidden="true">{way.label}</span>
+          </div>
+        {/if}
+        {#if talk && index === 0 && !aside}<span class="count"><span role="status">{held}</span>{count}</span>{/if}
+      </div>
     {/each}
-    <div class="way write">
+    <div class={["way", "write", { long: isLong }]}>
       <span class="n" aria-hidden="true">{ways.length + 1}</span>
       {#if playing && !aside}
         <button type="button" class="playing" aria-label="You play {playing.name}. Change" title="You play {playing.name}" onclick={playing.onclick}>
@@ -245,6 +252,23 @@
     font: var(--weight) var(--answer-size, 16px) / 1.25 var(--told);
     text-align: left;
   }
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .row > .way {
+    flex: 1;
+    width: auto;
+  }
+  /* Beside the ways and not one of them. */
+  .count {
+    flex: none;
+    padding: 0 16px;
+    color: var(--mut);
+    font: 500 14px/1.25 var(--ui);
+    font-variant-numeric: tabular-nums;
+  }
   .n {
     flex: none;
     color: var(--acc);
@@ -252,7 +276,6 @@
   }
   .still {
     color: var(--mut);
-    font-variant-numeric: tabular-nums;
   }
   .still .n {
     color: inherit;
@@ -344,5 +367,22 @@
     margin: 0 0 3px;
     background: var(--fill);
     color: var(--onfill);
+  }
+  @media (max-width: 640px) {
+    .write.long {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .long textarea {
+      flex: 1 0 calc(100% - 60px);
+      padding-bottom: 2px;
+    }
+    .long .playing {
+      order: 1;
+      margin-right: auto;
+    }
+    .long :is(.ooc, .send) {
+      order: 2;
+    }
   }
 </style>

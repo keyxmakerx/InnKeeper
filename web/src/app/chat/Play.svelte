@@ -678,6 +678,7 @@
     {/if}
     <Button small icon="memory" aria-haspopup="dialog" onclick={() => fromHere(() => (remembering = true))}>What is remembered</Button>
     <Button small icon="sound" aria-haspopup="dialog" onclick={() => fromHere(() => (aloud.open = true))}>Voices</Button>
+    {#if screens.write}<Button small icon="add" href={address.write(story.id)}>Somebody new</Button>{/if}
   </People>
 {/snippet}
 
@@ -887,7 +888,7 @@
     who={who(line)}
     name={several ? line.name || undefined : undefined}
     text={textOf(line)}
-    aside={line.out_of_character ? { readers: reads(line.out_of_character.reader) } : undefined}
+    aside={line.out_of_character ? { readers: line.hidden ? "no AI reads it" : reads(line.out_of_character.reader) } : undefined}
     mark={markText(line.mark)}
     hidden={line.hidden}
     picture={pictureOf(line)}
@@ -999,6 +1000,8 @@
         people={wide.current ? people : undefined}
         {write}
         {bar}
+        stays={playing.stretch !== undefined || playing.draft.trim() !== "" || places.going !== undefined || asked !== undefined}
+        onplay={talk}
       >
         <StoryLog bind:this={log} items={steps(lines)} key={({ id }) => id} at={spot}>
           {#snippet top()}
