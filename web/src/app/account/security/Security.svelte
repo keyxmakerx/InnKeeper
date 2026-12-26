@@ -407,7 +407,7 @@
     place-items: center;
     width: 64px;
     height: 76px;
-    border-radius: 40px 40px 10px 10px;
+    border-radius: var(--r-face);
     background: var(--brass);
     color: var(--onbrass);
   }

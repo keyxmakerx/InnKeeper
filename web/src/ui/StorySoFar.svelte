@@ -51,7 +51,7 @@
     left: -6px;
     width: 10px;
     height: 10px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--brass);
   }
   p {

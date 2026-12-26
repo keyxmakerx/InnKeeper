@@ -25,8 +25,10 @@ const NO_TOOLS: &str = "This model cannot run the assistant when its maker is as
 
 /// GLM since 5.3 cannot be told not to think, and GLM since 4.7 does it by itself:
 /// <https://docs.z.ai/guides/capabilities/thinking-mode.md>. The lists of RedPill and
-/// OpenRouter say the same of these Kimi (25 December 2026).
-const ALWAYS_THINK: [&str; 9] = [
+/// OpenRouter say the same of these Kimi (25 December 2026) and gpt-oss (26 December
+/// 2026). They have these Qwen thinking by themselves too, some without a word on how
+/// to stop them.
+const ALWAYS_THINK: [&str; 15] = [
     "glm-4.7",
     "glm-5",
     "glm-latest",
@@ -36,11 +38,17 @@ const ALWAYS_THINK: [&str; 9] = [
     "kimi-k3",
     "kimi-latest",
     "kimi-pro-latest",
+    "qwen3.5-27b",
+    "qwen3.6-27b",
+    "qwen3.6-35b",
+    "qwen3.7-",
+    "qwen3.8-",
+    "gpt-oss-",
 ];
 
-/// The lists of RedPill and OpenRouter have "low" for these, and "high" or "max" as
-/// what they do by themselves (25 December 2026). Older GLM have no "low".
-const TAKE_LOW: [&str; 8] = [
+/// The lists of RedPill and OpenRouter have "low" for these, and more as what they do
+/// by themselves (26 December 2026). Older GLM have no "low".
+const TAKE_LOW: [&str; 11] = [
     "glm-5.3",
     "glm-5.4",
     "glm-latest",
@@ -49,6 +57,9 @@ const TAKE_LOW: [&str; 8] = [
     "kimi-k3",
     "kimi-latest",
     "kimi-pro-latest",
+    "qwen3.8-max",
+    "qwen3.8-2.4t",
+    "gpt-oss-",
 ];
 
 /// Who made the rules for this model.
@@ -144,9 +155,16 @@ impl Service {
     /// DeepSeek's since V4 think unless told not to, and then ignore the temperature:
     /// <https://api-docs.deepseek.com/guides/thinking_mode.md>. RedPill and OpenRouter
     /// list "none" among what they pass on for them (`reasoning` in
-    /// <https://api.redpill.ai/v1/models>, 25 December 2026).
+    /// <https://api.redpill.ai/v1/models>, 25 December 2026). They say the same of
+    /// these Qwen (26 December 2026), but RedPill not of its plain Qwen 3.8.
     pub(crate) fn can_skip_thinking(&self) -> bool {
-        self.open_model(&["deepseek-v4", "deepseek-flash", "deepseek-pro"])
+        self.open_model(&[
+            "deepseek-v4",
+            "deepseek-flash",
+            "deepseek-pro",
+            "qwen4-",
+            "qwen3.8-27b-uncensored",
+        ]) || self.is_at("openrouter.ai") && self.open_model(&["qwen3.8-27b"])
     }
 
     /// Whether the model's name begins with one of these, at a service that names
@@ -473,6 +491,12 @@ mod tests {
                 "z-ai/glm-5.2",
                 false,
             ),
+            (
+                OpenaiCompatible,
+                "https://api.redpill.ai/v1",
+                "openai/gpt-oss-120b",
+                true,
+            ),
         ] {
             assert_eq!(
                 service(kind, url, model).accepts().low_saves,
@@ -504,7 +528,23 @@ mod tests {
             (OpenaiCompatible, REDPILL, "phala/glm-5.3-uncensored", true),
             (OpenaiCompatible, REDPILL, "z-ai/glm-4.6", false),
             (OpenaiCompatible, ROUTER, "~moonshotai/kimi-latest", true),
+            (OpenaiCompatible, REDPILL, "openai/gpt-oss-120b", true),
+            (OpenaiCompatible, REDPILL, "qwen/qwen3.8-27b", true),
+            (
+                OpenaiCompatible,
+                REDPILL,
+                "qwen/qwen-2.5-7b-instruct",
+                false,
+            ),
+            (OpenaiCompatible, ROUTER, "qwen/qwen3.8-max-0902", true),
+            (
+                OpenaiCompatible,
+                ROUTER,
+                "qwen/qwen3-30b-a3b-instruct-2507",
+                false,
+            ),
             (OpenaiCompatible, HOME, "deepseek-v4.1-flash", false),
+            (OpenaiCompatible, HOME, "qwen4-35b-a3b", false),
             (OpenaiCompatible, HOME, "llama", false),
         ] {
             let accepts = service(kind, url, model).accepts();
@@ -516,6 +556,10 @@ mod tests {
             (REDPILL, "phala/deepseek-flash-uncensored-latest"),
             (ROUTER, "~deepseek/deepseek-pro-latest:tee"),
             ("https://api.deepseek.com", "deepseek-v4-pro"),
+            (REDPILL, "phala/qwen4-35b-a3b-uncensored"),
+            (REDPILL, "phala/qwen3.8-27b-uncensored"),
+            (ROUTER, "qwen/qwen4-max"),
+            (ROUTER, "qwen/qwen3.8-27b:tee"),
         ] {
             let accepts = service(OpenaiCompatible, url, model).accepts();
             assert!(accepts.thinks_first && accepts.can_skip_thinking, "{model}");

@@ -116,7 +116,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(#1a0a10d9, #1a0a1059 40%, #1a0a10e6);
+    background: linear-gradient(color-mix(in srgb, var(--night) 85%, #0000), color-mix(in srgb, var(--night) 35%, #0000) 40%, color-mix(in srgb, var(--night) 90%, #0000));
   }
   img {
     position: absolute;
@@ -158,7 +158,7 @@
     width: 76px;
     height: 86px;
     margin: 0 auto;
-    border-radius: 50% 50% 10px 10px / 44% 44% 10px 10px;
+    border-radius: var(--r-face);
     font-size: 17px;
   }
   .add {
@@ -210,7 +210,7 @@
     gap: 7px;
     min-height: 42px;
     padding: 0 15px 0 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--ink);
     box-shadow: var(--low);
     color: var(--bg);

@@ -51,13 +51,13 @@
     min-height: 52px;
     padding: 3px 12px 3px 5px;
     border: 1.5px solid transparent;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--knob) 70%, #0000);
+    border-radius: var(--r);
+    background: var(--soft);
     box-shadow: var(--low);
     font-weight: 600;
   }
   button:hover {
-    background: var(--soft);
+    background: var(--panel);
   }
   [aria-pressed="true"] {
     border-color: var(--voice);

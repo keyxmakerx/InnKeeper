@@ -26,7 +26,7 @@
     width: 100%;
     aspect-ratio: 1.12;
     padding: 6px;
-    border-radius: 11px;
+    border-radius: var(--r);
     background: var(--under, var(--m-land));
   }
   path {

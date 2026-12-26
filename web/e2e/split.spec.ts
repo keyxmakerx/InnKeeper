@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
+import { change } from "./chat/line";
 import { begin, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -84,16 +85,12 @@ test("whoever stays here has what the others did covered, and can read it anyway
   await button(page, "Cover it").click();
   await expect(page.getByText("old beacon")).toHaveCount(0);
 
-  await button(page, "Read back").click();
-  await expect(page.getByText("Sam wasn’t there")).toBeVisible();
-  await expect(page.getByText("old beacon")).toHaveCount(0);
   await button(page, "Turns and settings").first().click();
   const always = page.getByRole("switch", { name: "Always show what happens elsewhere" });
   await always.check();
   await page.keyboard.press("Escape");
   await expect(page.getByText("They climb up to the old beacon.")).toBeVisible();
   await page.reload();
-  await button(page, "Read back").click();
   await expect(page.getByText("They climb up to the old beacon.")).toBeVisible();
 
   // The story is where Sam is, for the AI too.
@@ -127,24 +124,28 @@ test("a reply says where it is being written, while the other place is on screen
   service.answers = [begin("The path is steep and full of loose")];
   await button(page, "Send").click();
   await expect(newest(page)).toContainText("The path is steep and full of loose");
-  await expect(newest(page).getByRole("paragraph").filter({ hasText: "Greywether Pass" })).toHaveCount(0);
+  const written = page.getByRole("listitem").filter({ has: newest(page) }).getByText("Greywether Pass", { exact: true });
+  await expect(written).toHaveCount(0);
   await button(page, "You play Lena. Change").click();
   await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
   await expect(place(page, "The common room")).toBeVisible();
   await expect(newest(page)).toContainText("The path is steep and full of loose");
-  await expect(newest(page).getByText("Greywether Pass", { exact: true })).toBeVisible();
+  await expect(written).toBeVisible();
 });
 
-test("on a phone the row above the message box fades where it goes on", async ({ page }) => {
+test("on a phone everybody who is here stands behind Here, and can be asked to answer", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await play(page);
-  const order = page.getByRole("button", { name: /^Order:/ });
-  const row = page.locator("[data-more]").filter({ has: order });
-  await expect(row).toHaveCount(1);
-  await order.focus();
-  await order.scrollIntoViewIfNeeded();
-  await expect(order).toBeInViewport({ ratio: 0.98 });
-  await expect(row).toHaveCount(0);
+  const here = page.getByRole("dialog", { name: "Here" });
+  const people = here.getByRole("list", { name: "In the scene" });
+  await button(page, "Here").click();
+  await expect(people.getByRole("listitem")).toHaveCount(4);
+  await expect(here.getByRole("button", { name: "You play Sam" })).toBeVisible();
+  service.answers = [say("“Not tonight.”", YOURS)];
+  await people.getByRole("button", { name: "Osric Vane answers next" }).click();
+  await expect(here).toHaveCount(0);
+  await expect(newest(page)).toHaveAccessibleName(/^Osric Vane/);
+  await expect(newest(page)).toContainText("Not tonight.");
 });
 
 test("what is covered is not read aloud, also when it is covered meanwhile", async ({ page }) => {
@@ -152,14 +153,12 @@ test("what is covered is not read aloud, also when it is covered meanwhile", asy
   await play(page, true);
   await stayBehind(page);
   await expect(page.getByText("Sam wasn’t there")).toBeVisible();
-  await expect(button(page, "Read aloud")).toHaveCount(0);
   await button(page, "Read it anyway").click();
-  await button(page, "Read aloud").last().click();
+  await change(page, "Read aloud", page.getByRole("article").filter({ hasText: "old beacon" }));
   await expect.poll(() => service.spoken.length).toBeGreaterThan(0);
-  await expect(button(page, "Stop reading aloud")).toBeVisible();
+  await expect(button(page, "Stop reading")).toBeVisible();
   await button(page, "Cover it").click();
-  await expect(page.getByText(/ is heard\.$/)).toHaveCount(0);
-  await expect(button(page, "Stop reading aloud")).toHaveCount(0);
+  await expect(button(page, "Stop reading")).toHaveCount(0);
   expect(service.spoken.map(({ input }) => input).join("\n")).toContain("old beacon");
 });
 
@@ -189,11 +188,8 @@ test("what somebody says is coloured too when nobody chose a colour for them", a
     await expect(page.locator("em").filter({ hasText: "shuts the door" })).toBeVisible();
     return hers;
   };
-  await button(page, "Earlier").click();
-  const onStage = await seen();
-  await button(page, "Read back").click();
-  expect(await seen()).toBe(onStage);
-  expect((await inkOf("“Good evening.”"))[0]).toBe(onStage);
+  const hers = await seen();
+  expect((await inkOf("“Good evening.”"))[0]).toBe(hers);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/speech.png` });
 });
 
@@ -252,22 +248,17 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   expect(last()).not.toMatch(/The wind howls|I go to Greywether/);
   await expect(page.getByText(/wasn’t there|Elsewhere,/)).toHaveCount(0);
 
-  // What is read back says where it was said.
-  await button(page, "Read back").click();
+  // The story says where each part of it was said.
   const log = page.getByRole("paragraph").filter({ hasText: /^First evening, / });
   await expect(log.last()).toHaveText("First evening, The common room");
   await expect(log.nth(-2)).toHaveText("First evening, Greywether Pass");
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/read-back-places.png` });
-  await button(page, "Back to the scene").click();
 
   // Sam comes back. The newest reply is still from the inn, and says so.
-  const where = (name: string) => newest(page).getByRole("paragraph").filter({ hasText: name });
-  await expect(where("Greywether Pass")).toHaveCount(0);
-  await expect(where("The common room")).toHaveCount(0);
   await playing("Lena", "Sam");
   await expect(place(page, "Greywether Pass")).toBeVisible();
   await expect(newest(page)).toContainText("Marta shrugs.");
-  await expect(where("The common room")).toHaveText("The common room");
+  await expect(log.last()).toHaveText("First evening, The common room");
   await expectAccessible(page);
   if (process.env.PICTURES) {
     await expect(page.getByText("You play Sam now")).toHaveCount(0, { timeout: 15_000 });
@@ -276,11 +267,6 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
     await page.screenshot({ path: `${process.env.PICTURES}/said-elsewhere-phone.png` });
     await page.setViewportSize({ width: 1280, height: 720 });
   }
-  // It goes by the message that is shown.
-  for (let turns = 0; turns < 2; turns++) await button(page, "Earlier").click();
-  await expect(newest(page)).toContainText("The wind howls.");
-  await expect(where("The common room")).toHaveCount(0);
-  for (let turns = 0; turns < 2; turns++) await button(page, "Later").click();
   service.answers = [say("Snow falls off the coat.", YOURS)];
   await goAlone("Greywether Pass", /^The Lantern Inn/);
   await expect(newest(page)).toContainText("Snow falls off the coat.");
@@ -292,7 +278,9 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
 
   // Both play, and neither counts as one of the cast.
   await page.goto("/#/");
-  await expect(page.getByRole("link", { name: /Snowed In.*cast of 3/ })).toBeVisible();
+  const faces = page.getByRole("list", { name: "Your people" });
+  await expect(faces).toContainText("Marta Quill");
+  await expect(faces).not.toContainText(/Sam|Lena/);
   await button(page, "Change Snowed In at the Lantern").click();
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/change-story.png` });
   await button(page, "Save as text").click();
@@ -321,8 +309,6 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await look("covered");
       await button(page, "Read it anyway").click();
       await look("uncovered");
-      await button(page, "Read back").click();
-      await look("read-back-covered");
       await button(page, "Turns and settings").first().click();
       await page.getByRole("switch", { name: "The group may split up" }).scrollIntoViewIfNeeded();
       await look("split-settings");

@@ -108,7 +108,7 @@
     width: 84px;
     height: 98px;
     border: 3px solid var(--brass);
-    border-radius: 60px 60px 12px 12px;
+    border-radius: var(--r-face);
   }
   .tear {
     position: relative;
@@ -122,7 +122,7 @@
     top: -11px;
     width: 20px;
     height: 20px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--behind);
   }
   .tear::before {
@@ -178,7 +178,7 @@
   }
   .facts span {
     padding: 3px 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--mark);
     color: var(--onmark);
     font-size: 13px;

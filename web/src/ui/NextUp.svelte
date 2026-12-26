@@ -76,7 +76,7 @@
     max-width: 120px;
     height: 3px;
     overflow: hidden;
-    border-radius: 2px;
+    border-radius: min(var(--r), 2px);
     background: var(--line);
   }
   .line span {

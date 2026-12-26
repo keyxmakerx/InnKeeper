@@ -2,12 +2,14 @@ import type { Component } from "svelte";
 import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
 import Begin from "../chat/Begin.svelte";
+import NewStory from "../chat/NewStory.svelte";
 import Play from "../together/PlayOwn.svelte";
-import Stories from "../chat/Stories.svelte";
+import LastStory from "../chat/LastStory.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/ChangeAny.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import Somebody from "../characters/somebody/Somebody.svelte";
 import Likes from "../characters/likes/Likes.svelte";
 import TastePage from "../taste/TastePage.svelte";
 import WorthPage from "../worth/WorthPage.svelte";
@@ -20,10 +22,9 @@ import type { LibraryPage, Shareable } from "./address";
 import Invite from "../together/Invite.svelte";
 import Invited from "../together/Invited.svelte";
 import Joined from "../together/Joined.svelte";
-import JoinedStories from "../together/JoinedStories.svelte";
 import Seat from "../together/Seat.svelte";
+import Examples from "../home/Examples.svelte";
 import Write from "../characters/story/Write.svelte";
-import Examples from "./Examples.svelte";
 
 /** What every screen gets. It is on the page only while the vault is open. */
 export interface Inside {
@@ -41,12 +42,14 @@ export interface Inside {
  * from `unsent.svelte.ts`, so that a link elsewhere does not lose it unasked.
  */
 interface Screens {
-  /** Own stories, on the start page. Shows nothing while there are none. */
-  stories?: Component<Inside>;
-  /** Stories to try, on the start page. Left out until there is a `begin`. */
-  examples?: Component<Inside>;
+  /** On a phone, the way back to the story played last. Shows nothing without one. */
+  last?: Component<Inside>;
+  /** Stories that are ready to play, on the start page. */
+  examples: Component<Inside>;
   /** Before the first message: who the person plays, and which opening. */
   begin?: Component<Inside & { scene: string }>;
+  /** Begins a story of the person's own, from no scene. */
+  new?: Component<Inside & { having?: string }>;
   /** Makes a story of a chat from another program. */
   bring?: Component<Inside>;
   /** Playing a story. Fills the window and has its own way back. `under` while the
@@ -60,6 +63,8 @@ interface Screens {
   collection?: Component<Inside>;
   /** Changes a character, a persona, a lorebook or a scene outside of any story. */
   change?: Component<Inside & { thing: string }>;
+  /** Makes a character in a few steps. */
+  somebody?: Component<Inside>;
   /** What the user hopes for and does not want when they play a persona. */
   likes?: Component<Inside & { persona: string }>;
   /** What the user enjoys in stories, whoever they play. */
@@ -78,8 +83,6 @@ interface Screens {
   joined?: Component<Inside & { place: string }>;
   /** Playing one of those. Fills the window. */
   seat?: Component<Inside & { place: string; map?: boolean }>;
-  /** Those stories, on the start page. Shows nothing while there are none. */
-  joinedStories?: Component<Inside>;
   /** What people on this server publish for each other. */
   library?: Component<Inside & { page: LibraryPage }>;
   /** The person's own AI services. */
@@ -87,13 +90,15 @@ interface Screens {
 }
 
 export const screens: Screens = {
-  stories: Stories,
+  last: LastStory,
   examples: Examples,
   begin: Begin,
+  new: NewStory,
   bring: Bring,
   play: Play,
   write: Write,
   change: Change,
+  somebody: Somebody,
   likes: Likes,
   taste: TastePage,
   worth: WorthPage,
@@ -107,5 +112,4 @@ export const screens: Screens = {
   invited: Invited,
   joined: Joined,
   seat: Seat,
-  joinedStories: JoinedStories,
 };

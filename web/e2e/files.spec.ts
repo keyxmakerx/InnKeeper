@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { button, heading, join } from "./account/people";
+import { beside } from "./chat/line";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -36,7 +37,7 @@ async function addService(page: Page) {
   await page.getByLabel("Address").fill(`${service.address}/v1`);
   await button(page, "Connect").click();
   await page.getByRole("checkbox", { name: "small-lantern" }).check();
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
 }
 
 const openBring = (page: Page) =>
@@ -83,7 +84,7 @@ test("a chat comes in, goes on here, and goes out as a text", async ({ page }) =
   expect(asked).toContain("It is late.");
   expect(asked).not.toMatch(/umbrella|Hidden from the AI|He offers food/);
 
-  await button(page, "What is remembered").click();
+  await beside(page, "What is remembered");
   await expect(page.getByText("Memory begins after the chat you brought in")).toBeVisible();
   await look(page, "bring-memory");
   await page.keyboard.press("Escape");

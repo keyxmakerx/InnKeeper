@@ -34,11 +34,9 @@
   .panel {
     width: 100%;
     min-width: 0;
-    padding: 22px 24px 24px;
+    padding: 18px 20px 20px;
     border-radius: var(--r-big);
-    /* Thins out towards the bottom, so that it ends without a line. */
-    background: linear-gradient(var(--panel) 40%, color-mix(in srgb, var(--panel) 62%, var(--bg)));
-    box-shadow: var(--low);
+    background: var(--panel);
   }
   header {
     display: flex;
@@ -51,8 +49,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--r);
     background: var(--soft);
     color: var(--acc);
@@ -61,13 +59,10 @@
     flex: 1;
     min-width: min(100%, 200px);
   }
-  h2 {
-    font-size: 23px;
-  }
   p {
     margin-top: 2px;
     color: var(--mut);
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.4;
   }
   .in {
@@ -77,10 +72,7 @@
   }
   @media (max-width: 640px) {
     .panel {
-      padding: 18px 18px 20px;
-    }
-    h2 {
-      font-size: 21px;
+      padding: 15px 16px 17px;
     }
   }
 </style>

@@ -302,7 +302,7 @@
     position: relative;
     overflow: hidden;
     min-height: 240px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--m-land) 38%, var(--panel));
   }
   .stage svg {
@@ -341,7 +341,7 @@
     vector-effect: non-scaling-stroke;
   }
   .frame {
-    stroke: var(--acc);
+    stroke: var(--ink);
     stroke-width: 2px;
     stroke-dasharray: 5 4;
   }
@@ -359,7 +359,7 @@
     fill: #0000;
   }
   .corner {
-    fill: var(--acc);
+    fill: var(--ink);
     stroke: var(--panel);
     stroke-width: 2.5px;
   }
@@ -386,13 +386,13 @@
     display: grid;
     justify-items: center;
     padding: 5px 2px 6px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--soft);
     font-size: 13px;
     line-height: 1.2;
   }
   .shapes button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   .shapes button:disabled {
     opacity: 0.45;
@@ -422,6 +422,7 @@
     border: 1.5px solid #0000;
     border-radius: var(--r);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     font-size: 14px;
     font-weight: 600;
@@ -434,7 +435,7 @@
     width: 22px;
     height: 22px;
     border: 1.5px solid var(--edge);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .sizes {
     display: grid;

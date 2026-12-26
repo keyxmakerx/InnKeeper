@@ -343,13 +343,13 @@
   }
   .colour {
     border-color: transparent;
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .colour::before {
     content: "";
     width: 28px;
     height: 28px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--voice);
   }
   .grid input {

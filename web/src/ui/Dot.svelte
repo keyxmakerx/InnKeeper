@@ -12,10 +12,10 @@
     right: var(--dot-right, 8px);
     width: 8px;
     height: 8px;
-    border-radius: 50%;
-    background: var(--brass);
+    border-radius: var(--r-round);
+    background: var(--fill);
     /* For where it stands on a picture. */
-    box-shadow: 0 0 0 2px #33101c80;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--night) 50%, #0000);
     opacity: 0.85;
   }
 </style>

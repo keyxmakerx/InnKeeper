@@ -86,7 +86,8 @@
   /** Where the page was when it last moved. */
   let last = 0;
 
-  function newest() {
+  /** Goes to the end and stays there, such as after writing something. */
+  export function newest() {
     pinned = true;
     // The page can get much shorter here, which is nobody going up.
     last = 0;
@@ -133,6 +134,8 @@
       if (pinned) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
+    // What stands below it can grow too, and then less of it is left.
+    watcher.observe(box);
     return () => {
       watcher.disconnect();
       clearTimeout(unlight);
@@ -183,14 +186,14 @@
   .column {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
     max-width: 660px;
     margin: 0 auto;
   }
   ol {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
   }
   .lit {
     border-radius: var(--r);
@@ -224,15 +227,16 @@
     height: 40px;
     margin-top: -48px;
     padding: 0 14px 0 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
   }
   .jump button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   @media (max-width: 640px) {
     .log {

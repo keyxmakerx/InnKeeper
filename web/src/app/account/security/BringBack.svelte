@@ -269,7 +269,7 @@
     border: 1.5px solid transparent;
     border-radius: var(--r);
     background: var(--knob);
-    color: inherit;
+    color: var(--onknob);
     font: inherit;
     font-weight: 600;
     cursor: pointer;

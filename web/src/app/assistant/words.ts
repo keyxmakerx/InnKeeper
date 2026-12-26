@@ -1,0 +1,43 @@
+import { fold, wordsIn } from "../search/words";
+
+// What the person's own words ask for. Never use these on what an AI wrote: the buttons
+// that it offers are its words too.
+
+const KIND = "(?:scenes?|scenarios?|characters?|personas?|people|person|somebody|someone|stories|story|places?|lore)";
+/** Up to three words between, none of which makes it a part of something that is there. */
+const BETWEEN = "(?:(?!of\\b|to\\b|for\\b|in\\b|the\\b|about\\b)[\\p{L}\\p{N}’'-]+[\\s,]+){0,3}";
+const MANY = "(?:an?|some|one|two|three|four|\\d)";
+const NEW = new RegExp(
+  `\\b(?:new|another)\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?${MANY}\\s+${BETWEEN}${KIND}\\b`,
+  "iu",
+);
+/** “Don't look at my other scenes” points at nothing. */
+const NOT = /\b(?:don['’]?t|do not|without|not|never|no|instead of|rather than|vs)\b[^.!?;\n]*/giu;
+/** Something that is there already, or a wish to look for it. */
+const THERE =
+  /\b(?:my|mine|our|ours|this|these|here|existing|already|saved|based on|the story|look|find|search|read|show|list|change|edit|which)\b/iu;
+/** “called Ondra” is a name to give, and not somebody to look for. */
+const GIVEN = /\b(?:called|named|names?(?: is| are)?)\s+\p{Lu}[\p{L}’'-]*(?:(?:,\s*|\s+and\s+|\s+)\p{Lu}[\p{L}’'-]*)*/gu;
+/** A name inside a sentence. */
+const NAME = /[\p{Ll}\p{N},;:]\s+["“']?(?!I\b)\p{Lu}\p{Ll}/u;
+
+/** Whether it points at something that the person has, so that a look at it may help. */
+export function points(words: string): boolean {
+  const rest = words.replace(NOT, " ");
+  return THERE.test(rest) || NAME.test(rest.replace(GIVEN, " "));
+}
+
+/** Asks for something new, and points at nothing. In doubt, and in other languages, it says no. */
+export const wantsNew = (words: string): boolean => NEW.test(words) && !points(words);
+
+/** Too common to name one thing by. */
+const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);
+
+/** Whether the person wrote its name or a word of it. */
+export function isNamedIn(name: string, words: string): boolean {
+  const written = new Set(wordsIn(words).map((one) => fold(one)));
+  return wordsIn(name).some((one) => {
+    const word = fold(one);
+    return [...word].length > 2 && !COMMON.has(word) && written.has(word);
+  });
+}

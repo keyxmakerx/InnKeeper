@@ -52,7 +52,7 @@
     display: block;
     width: 100%;
     padding-bottom: 4px;
-    border-radius: 60px 60px var(--r) var(--r);
+    border-radius: var(--r-face);
     text-align: center;
   }
   button:hover {
@@ -62,7 +62,7 @@
     display: block;
     height: 112px;
     overflow: hidden;
-    border-radius: 50% 50% 10px 10px / 44% 44% 10px 10px;
+    border-radius: var(--r-face);
     font-size: 20px;
   }
   .lit .arch {

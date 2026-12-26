@@ -14,6 +14,7 @@
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
   import type { Said, Talk } from "./talk.svelte";
+  import { wordsFor } from "./waiting";
 
   type Props = { talk: Talk; pictures: Pictures; screen: Screen };
   let { talk, pictures, screen }: Props = $props();
@@ -58,6 +59,15 @@
     watch.observe(one);
     return () => watch.disconnect();
   });
+
+  let now = $state(0);
+  $effect(() => {
+    if (!talk.waiting) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  const long = $derived(talk.waiting && talk.choice && wordsFor(talk.waiting, now, talk.choice.service));
 
   $effect(() => {
     talk.isInSight = (draft) => {
@@ -136,7 +146,7 @@
 {#snippet end()}
   <Asking {talk} />
   <p class="state" role="status">
-    {#if talk.busy && !talk.question && talk.taken === null}{NAME} is thinking…{:else}{talk.problem}{/if}
+    {#if talk.busy && !talk.question && talk.taken === null}{long || `${NAME} is thinking…`}{:else}{talk.problem}{/if}
   </p>
 {/snippet}
 
@@ -175,7 +185,7 @@
     justify-self: end;
     max-width: 84%;
     padding: 9px 14px;
-    border-radius: 16px 16px 5px;
+    border-radius: var(--r-big) var(--r-big) min(var(--r), 5px);
     background: var(--yours);
     color: var(--onyours);
   }
@@ -190,8 +200,9 @@
     min-height: 50px;
     padding: 6px 14px;
     border: 1.5px solid transparent;
-    border-radius: var(--r);
+    border-radius: var(--r-big) var(--r-big) min(var(--r), 5px);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     font-weight: 600;
     text-align: left;

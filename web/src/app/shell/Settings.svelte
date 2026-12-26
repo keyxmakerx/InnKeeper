@@ -1,28 +1,29 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-  import Panel from "../../ui/Panel.svelte";
-  import Segments from "../../ui/Segments.svelte";
+  import Row from "../../ui/Row.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { here, lock, signOut } from "../account";
   import { Taste } from "../taste/taste.svelte";
-  import { address } from "./address";
+  import { address, type SettingsPage } from "./address";
+  import HowItLooks from "./HowItLooks.svelte";
+  import Reading from "./Reading.svelte";
   import { type Inside, screens } from "./screens";
-  import { chooseTheme, savedTheme } from "./theme";
 
-  let { account, data }: Inside = $props();
+  let { account, data, page }: Inside & { page?: SettingsPage | undefined } = $props();
+
+  // Where there is room, one of them always stands beside the list. The same width as below.
+  const room = new MediaQuery("min-width: 961px");
+  const beside = $derived(page ?? "look");
+  const marked = $derived(room.current ? beside : page);
 
   // svelte-ignore state_referenced_locally
   const taste = new Taste(data);
   onDestroy(() => taste.close());
 
-  const themes = [
-    { value: "system", label: "Same as device" },
-    { value: "light", label: "Light" },
-    { value: "dark", label: "Dark" },
-  ] as const;
-  let theme = $state(savedTheme());
   let leaving = $state(false);
 
   /** Undefined if they could not be counted. */
@@ -57,52 +58,74 @@
   }
 </script>
 
-<div class="settings">
-  <h1>Settings</h1>
-  {#if taste.waiting}
-    <div class="first"><Button icon="star" href={address.worth()}>Worth a look</Button></div>
-  {/if}
-
-  <div class="panels">
-    <Panel title="Account" icon="person">
-      <p>Signed in as <b>{account.email}</b></p>
-      <div class="row">
-        <Button icon="lock" onclick={lock}>Lock</Button>
-        <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
-      </div>
-      <p class="mut">
-        Both close your stories in every tab. After locking, your {account.password ? "password" : "passkey"} opens them again.
-      </p>
-    </Panel>
-
-    <Panel title="Look" icon="moon">
-      <div>
-        <Segments label="Light or dark" options={themes} bind:value={theme} onchange={chooseTheme} />
-      </div>
-      <p class="mut">Only for this device.</p>
-    </Panel>
-
-    {#if screens.services}
-      <Panel title="AI services" icon="key">
-        <p>Which AI writes with you, with your own keys or on your own computer.</p>
-        <div><Button icon="key" href={address.services}>AI services</Button></div>
-      </Panel>
+<div class={["settings", { inside: page }]}>
+  <div class="list">
+    <header>
+      <h1>Settings</h1>
+      <p class="mut who">{account.email}</p>
+    </header>
+    {#if taste.waiting}
+      <div><Button icon="star" href={address.worth()}>Worth a look</Button></div>
     {/if}
-
-    {#if screens.taste}
-      <Panel title="Your taste" icon="heart">
-        <p>What you enjoy in a story and what you are tired of, whoever you play.</p>
-        <div><Button icon="heart" href={address.taste}>Your taste</Button></div>
-      </Panel>
-    {/if}
-
-    <Panel title="Security" icon="shield">
-      <p>What opens your stories, codes from your phone and where you are signed in.</p>
-      <div><Button icon="shield" href={address.security}>Security settings</Button></div>
-    </Panel>
+    <nav aria-label="Settings">
+      <Row
+        icon="palette"
+        title="How it looks"
+        line="Velvet, Block or Ink, light or dark"
+        href={address.look}
+        current={marked === "look"}
+      />
+      <Row
+        icon="book"
+        title="Reading"
+        line="Text size, speed and movement"
+        href={address.reading}
+        current={marked === "reading"}
+      />
+      {#if screens.services}
+        <Row
+          icon="computer"
+          title="AI services"
+          line="Which AI writes with you, with your own keys or on your own computer"
+          href={address.services}
+        />
+      {/if}
+      {#if screens.taste}
+        <Row
+          icon="heart"
+          title="Your taste"
+          line="What you enjoy in a story and what you are tired of"
+          href={address.taste}
+        />
+      {/if}
+      <Row
+        icon="shield"
+        title="Security"
+        line="What opens your stories, where you are signed in, and a copy of everything"
+        href={address.security}
+      />
+      {#if screens.bring}
+        <Row icon="box" title="Bring in a chat" line="From SillyTavern" href={address.bring} />
+      {/if}
+    </nav>
+    <div class="row">
+      <Button icon="lock" onclick={lock}>Lock</Button>
+      <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
+    </div>
+    <p class="mut">
+      Both close your stories in every tab. After locking, your {account.password ? "password" : "passkey"} opens them again.
+    </p>
+    <SourceLink />
   </div>
 
-  <SourceLink />
+  <section class="page">
+    {#if page}<div class="back"><WayBack label="Settings" href={address.settings} /></div>{/if}
+    {#if beside === "look"}
+      <HowItLooks />
+    {:else}
+      <Reading />
+    {/if}
+  </section>
 </div>
 
 <Dialog
@@ -130,16 +153,13 @@
 <style>
   .settings {
     display: grid;
-    gap: 22px;
-    max-width: 980px;
+    grid-template-columns: minmax(300px, 400px) minmax(0, 560px);
+    align-items: start;
+    gap: 20px 56px;
   }
-  .panels {
+  .list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-    gap: 16px;
-  }
-  .first {
-    margin-top: 14px;
+    gap: 18px;
   }
   .row {
     display: flex;
@@ -150,7 +170,35 @@
     color: var(--mut);
     font-size: 14px;
   }
-  b {
+  .who {
     overflow-wrap: anywhere;
+  }
+  .page {
+    display: grid;
+    gap: 22px;
+    padding: 24px 26px 28px;
+    border-radius: var(--r-big);
+    background: var(--panel);
+  }
+  .back {
+    display: none;
+    margin-bottom: -14px;
+  }
+  /* One at a time where there is no room for both. */
+  @media (max-width: 960px) {
+    .settings {
+      grid-template-columns: minmax(0, 560px);
+    }
+    .settings:not(.inside) .page,
+    .inside .list {
+      display: none;
+    }
+    .page {
+      padding: 0;
+      background: none;
+    }
+    .back {
+      display: block;
+    }
   }
 </style>

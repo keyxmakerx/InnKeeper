@@ -25,8 +25,10 @@
     display: flex;
     gap: 12px;
     padding: 12px 16px;
-    border-radius: calc(var(--r) + 2px);
-    background: linear-gradient(90deg, color-mix(in srgb, var(--glow, var(--acc)) 20%, var(--soft)), var(--soft) 45%);
+    border-radius: var(--r);
+    border-top: var(--slip) solid var(--slip-of, var(--ink));
+    background: var(--soft);
+    line-height: 1.4;
   }
   .notice :global(svg) {
     margin-top: 2px;
@@ -36,15 +38,15 @@
     display: block;
   }
   .warning {
-    --glow: var(--brass);
-    background: linear-gradient(90deg, color-mix(in srgb, var(--brass) 26%, var(--mark)), var(--mark) 45%);
+    --slip-of: var(--onmark);
+    background: var(--mark);
     color: var(--onmark);
   }
   .warning :global(svg) {
     color: inherit;
   }
   .problem {
-    --glow: var(--bad);
+    --slip-of: var(--bad);
   }
   .problem :global(svg),
   .problem strong {

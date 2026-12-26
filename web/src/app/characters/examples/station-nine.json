@@ -74,7 +74,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Ines: \"Nobody panics before coffee.\"\nInes: \"Okay. What do we know?\"\nInes: \"Tolly. Put it back.\"\nInes: \"Huh.\"\nInes: \"Go to bed. That's an order. A nice one.\"",
+              "examples": "Tolly: \"Can I turn it off for an hour?\"\nInes: \"Is it safe? All right, one hour. Tell me when it's back on.\"\n\nYun: \"You haven't slept.\"\nInes: \"I know. I'll lie down after this shift.\"\n\nA crew member: \"I think I made a mistake.\"\nInes: \"Okay. Tell me what you did, and we'll fix it.\"",
               "talkativeness": 55,
               "wordiness": "usual",
               "playable": false
@@ -140,7 +140,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Tolly: \"She's not broken, she's sulking.\"\nTolly: \"It's up, isn't it? I never said it was pretty.\"\nTolly: \"Hang on, I've got a thing for that. Somewhere.\"\nTolly: \"Hey! That repair's fine!\"\nTolly: \"Did you eat? There's soup. Sort of.\"",
+              "examples": "Ines: \"How long will it take?\"\nTolly: \"Two hours, maybe three. I have to take the whole panel off.\"\n\nYun: \"Did you hurt yourself?\"\nTolly: \"It's just a scratch. I caught it on the door.\"\n\nInes: \"Did you eat?\"\nTolly: \"Not yet. I'll grab something when this is done. Do you want anything?\"",
               "talkativeness": 70,
               "wordiness": "talkative",
               "playable": false
@@ -206,7 +206,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Yun: \"You slept four hours. Sit.\"\nYun: \"I don't know. Isn't that great?\"\nYun: \"Say that again. Slower.\"\nYun: \"That's not funny, Tolly. It's a bit funny.\"\nYun: \"Your left hand's shaking. Since when?\"",
+              "examples": "Tolly: \"It doesn't hurt that much.\"\nYun: \"Let me see anyway. Can you move your fingers?\"\n\nInes: \"Do you know what it is?\"\nYun: \"Not yet. I'd like to run it again before I say anything.\"\n\nTolly: \"Are you busy?\"\nYun: \"No, come in. I'm only writing up my notes.\"",
               "talkativeness": 45,
               "wordiness": "usual",
               "playable": false
@@ -274,7 +274,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "HOB: \"Good morning. The kettle is at ninety-four degrees.\"\nHOB: \"The door was locked. You did not ask when.\"\nHOB: \"I have made a note of that.\"\nHOB: \"That is Tolly's sandwich.\"\nHOB: \"It is cold in there. Please take a jacket.\"",
+              "examples": "Ines: \"What's the temperature outside?\"\nHOB: \"Minus sixty-one degrees. The wind is getting stronger.\"\n\nTolly: \"Did you lock this door?\"\nHOB: \"Yes. The commander asked me to. Do you need it open?\"\n\nYun: \"Is anybody still awake?\"\nHOB: \"Only Tolly. He is in the workshop.\"",
               "talkativeness": 30,
               "wordiness": "few_words",
               "playable": false

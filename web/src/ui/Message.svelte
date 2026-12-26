@@ -77,7 +77,9 @@
     draft = undefined;
   }
 
-  function tapped() {
+  function tapped({ target }: MouseEvent) {
+    // What has a use of its own, such as a picture or "Show all".
+    if (target instanceof Element && target.closest("button, textarea")) return;
     // Selecting words to copy is not a tap.
     if (!active && getSelection()?.isCollapsed !== false) onpick?.();
   }
@@ -101,82 +103,99 @@
   {#if mark}<p class="event"><Icon name="pin" size={15} />{mark}</p>{/if}
   {#if hidden}<p class="event out"><Icon name="hide" size={15} />Hidden. No AI is told about it.</p>{/if}
   {#if event}<p class="event"><Icon name="bell" size={15} />{event}</p>{/if}
-  <div class={["top", { unseen: !who && !aside }]}>
-    {#if who && !who.narrator && !aside}
-      <Portrait name={called} src={who.src} accent={who.accent} size="tiny" />
-    {/if}
-    <h2 id="{id}-name">{called}</h2>
-    {#if aside}<span class="note">{who ? "" : "Out of character, "}{aside.readers}</span>{/if}
-    {#if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
-    {#if who?.player}<PlayedBy player={who.player} />{/if}
-  </div>
-
-  {#if draft !== undefined}
-    <textarea
-      autocomplete="off"
-      bind:this={editor}
-      aria-label="Edit this message"
-      bind:value={draft}
-      onkeydown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          draft = undefined;
-        }
-      }}
-    ></textarea>
-    <div class="save">
-      <Button small onclick={() => (draft = undefined)}>Cancel</Button>
-      <Button small look="main" onclick={save}>Save</Button>
+  {#if who && !who.narrator && !aside}
+    <div class="side"><Portrait name={called} src={who.src} accent={who.accent} size="full" /></div>
+  {/if}
+  <div class="said">
+    <div class={["top", { unseen: !who && !aside }]}>
+      <h2 id="{id}-name">{called}</h2>
+      {#if aside}<span class="note">{who ? "" : "Out of character, "}{aside.readers}</span>{/if}
+      {#if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
+      {#if who?.player}<PlayedBy player={who.player} />{/if}
     </div>
-  {:else}
-    <Speech {text} {oncopy} arriving={writing} />
-    {#if picture?.onopen}
-      <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
-    {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
-    {#if writing}
-      <div class="row">
-        <p class="writing">{text ? "Still writing…" : "Thinking…"}</p>
-        {#if onall}<button type="button" class="share" onclick={onall}>Show all</button>{/if}
+
+    {#if draft !== undefined}
+      <textarea
+        autocomplete="off"
+        bind:this={editor}
+        aria-label="Edit this message"
+        bind:value={draft}
+        onkeydown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            draft = undefined;
+          }
+        }}
+      ></textarea>
+      <div class="save">
+        <Button small onclick={() => (draft = undefined)}>Cancel</Button>
+        <Button small look="main" onclick={save}>Save</Button>
       </div>
-    {/if}
-    {#if aside?.onshare}
-      <button type="button" class="share" onclick={aside.onshare}>Let everyone read it</button>
-    {/if}
-    {#if !writing && (tools || onedit || (versions && versions.count > 1))}
-      {#if active}
-        <div class="tools">
-          {#if versions && versions.count > 1}
-            <IconButton
-              icon="back"
-              label="Earlier version"
-              disabled={versions.at <= 1}
-              onclick={() => onversion?.(versions.at - 1)}
-            />
-            <span class="at" aria-live="polite">{versions.at} of {versions.count}</span>
-            <IconButton
-              icon="next"
-              label="Later version"
-              disabled={versions.at >= versions.count}
-              onclick={() => onversion?.(versions.at + 1)}
-            />
-          {/if}
-          <!-- First, away from whatever deletes. -->
-          {#if onedit}<IconButton icon="edit" label="Edit" onclick={() => (draft = text)} />{/if}
-          {@render tools?.()}
+    {:else}
+      <Speech {text} {oncopy} arriving={writing} />
+      {#if picture?.onopen}
+        <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
+      {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
+      {#if writing}
+        <div class="row">
+          <p class="writing">{text ? "Still writing…" : "Thinking…"}</p>
+          {#if onall}<button type="button" class="share" onclick={onall}>Show all</button>{/if}
         </div>
-      {:else if onpick}
-        <button type="button" class="pick" onclick={onpick}>Change this message</button>
       {/if}
+      {#if aside?.onshare}
+        <button type="button" class="share" onclick={aside.onshare}>Let everyone read it</button>
+      {/if}
+    {/if}
+  </div>
+  {#if draft === undefined}
+    {#if !writing && active && (tools || onedit || (versions && versions.count > 1))}
+      <div class="tools">
+        {#if versions && versions.count > 1}
+          <IconButton
+            icon="back"
+            label="Earlier version"
+            disabled={versions.at <= 1}
+            onclick={() => onversion?.(versions.at - 1)}
+          />
+          <span class="at" aria-live="polite">{versions.at} of {versions.count}</span>
+          <IconButton
+            icon="next"
+            label="Later version"
+            disabled={versions.at >= versions.count}
+            onclick={() => onversion?.(versions.at + 1)}
+          />
+        {/if}
+        <!-- First, away from whatever deletes. -->
+        {#if onedit}<IconButton icon="edit" label="Edit" onclick={() => (draft = text)} />{/if}
+        {@render tools?.()}
+      </div>
+    {:else if !writing && !active && onpick}
+      <button type="button" class="pick" onclick={onpick}>Change this message</button>
     {/if}
   {/if}
 </article>
 
 <style>
+  /* How a line stands is the reader's choice, `data-lines` on the page: as text, as
+     cards or as bubbles. Everything about it is here, and it is the same in each look. */
   article {
     position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-    font-size: 18px;
-    line-height: 1.62;
+    font: var(--weight) var(--told-size) / var(--told-high) var(--told);
+  }
+  .event,
+  .tools,
+  .pick {
+    grid-column: 1 / -1;
+  }
+  .said {
+    position: relative;
+    min-width: 0;
+  }
+  .side {
+    display: none;
   }
   .top {
     display: flex;
@@ -187,8 +206,7 @@
   }
   h2 {
     color: var(--voice);
-    font-size: 19px;
-    line-height: 1.3;
+    font: 700 1.04em / 1.3 var(--head);
     overflow-wrap: anywhere;
   }
   .narrator h2 {
@@ -211,7 +229,7 @@
     --ink: var(--mut);
     color: var(--mut);
   }
-  .hidden :global(.arch),
+  .hidden .side,
   .hidden .picture {
     filter: grayscale(1);
   }
@@ -220,7 +238,7 @@
     max-width: min(100%, 420px);
     margin: 10px 0 4px;
     overflow: hidden;
-    border-radius: 16px;
+    border-radius: var(--r);
   }
   .tools {
     display: flex;
@@ -278,15 +296,103 @@
     gap: 8px;
   }
 
-  .you {
-    margin-left: 60px;
-    padding-right: 16px;
-    border-right: 3px solid var(--brass);
-    border-image: linear-gradient(#0000, var(--brass) 20% 80%, #0000) 1;
-  }
   .you .tools {
     justify-content: flex-end;
     margin: 2px -9px -8px 0;
+  }
+
+  /* As text: the name begins the line, as in a play. */
+  :global(:root:not([data-lines="cards"], [data-lines="bubbles"])) article:not(.aside) {
+    & .top {
+      display: contents;
+    }
+    & h2 {
+      float: left;
+      /* No taller than the line, or the next one would stand beside it too. */
+      margin: 0 0.5em -5px 0;
+      line-height: inherit;
+    }
+    & .top > :global(:not(h2)) {
+      float: right;
+      margin: -4px 0 -4px 8px;
+    }
+    & .top > :global(button) {
+      margin-block: var(--tag-out, -4px);
+    }
+    /* What is said and what is done stay apart, also in one's own lines. */
+    &.you h2 {
+      color: var(--acc);
+    }
+  }
+
+  /* As cards: a face at the side, on a surface of its own. */
+  :global(:root[data-lines="cards"]) article:not(.aside) {
+    grid-template-columns: auto minmax(0, 1fr);
+    & .said {
+      grid-column: 1 / -1;
+      padding: 9px 14px 10px;
+      border-radius: var(--r-big);
+      background: var(--panel);
+    }
+    &:has(> .side) .said {
+      grid-column: 2;
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
+    }
+    & .side {
+      display: grid;
+      width: 62px;
+      --r-face: 0px;
+      overflow: hidden;
+      border-radius: var(--r-big) 0 0 var(--r-big);
+      background: var(--voice-deep);
+    }
+    &.narrator .said,
+    &.you .said {
+      border-left: 5px solid var(--gold);
+      border-start-start-radius: min(var(--r-big), 5px);
+      border-end-start-radius: min(var(--r-big), 5px);
+    }
+    &.you .said {
+      border-color: var(--acc);
+    }
+  }
+
+  /* As bubbles: whoever plays stands on the right. */
+  :global(:root[data-lines="bubbles"]) article:not(.aside) {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    & .side {
+      display: block;
+      align-self: end;
+      width: 40px;
+    }
+    & .said {
+      grid-column: 1 / -1;
+    }
+    &:not(.narrator) .said {
+      justify-self: start;
+      max-width: 88%;
+      padding: 8px 14px 9px;
+      border-radius: var(--r-big);
+      border-end-start-radius: min(var(--r-big), 6px);
+      background: var(--bubble, var(--voice-soft));
+    }
+    &:has(> .side) .said {
+      grid-column: 2;
+    }
+    &.you .said {
+      justify-self: end;
+      border-end-start-radius: var(--r-big);
+      border-end-end-radius: min(var(--r-big), 6px);
+      background: var(--bubble, var(--mine));
+    }
+  }
+  .narrator .said > :global(.text) {
+    font-style: italic;
+  }
+  .narrator .said > :global(.text em) {
+    font-style: normal;
   }
 
   /* Out of character: a slip of paper laid on the story, whoever wrote it. */
@@ -294,10 +400,9 @@
     margin: 0;
     padding: 9px 14px;
     border: 1.5px dashed var(--edge);
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--panel);
-    font-size: 16px;
-    line-height: 1.5;
+    font: var(--weight) 15.5px/1.45 var(--ui);
   }
   .aside h2 {
     color: var(--ink);
@@ -323,11 +428,7 @@
   }
   @media (max-width: 640px) {
     article {
-      font-size: 17px;
-      line-height: 1.58;
-    }
-    .you:not(.aside) {
-      margin-left: 40px;
+      --tag-out: -9px;
     }
     .share {
       min-height: 44px;

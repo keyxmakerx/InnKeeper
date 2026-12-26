@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, expect, test, vi } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
+import { type Answer, playInn } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+
+const YOURS = "\n[Next: Sam]";
+type Inn = Awaited<ReturnType<typeof playInn>>;
+const quiet = ({ playing }: Inn) => vi.waitFor(() => expect(playing.stretch).toBeUndefined(), 5000);
+const texts = ({ story }: Inn) => story.branch.map(({ text }) => text);
+
+async function ask(answers: Answer[], reader: Parameters<Inn["playing"]["sendBeside"]>[0] = { only: "narrator" }) {
+  const inn = await playInn(answers);
+  inn.playing.beside = "Could it get livelier?";
+  await inn.playing.sendBeside(reader);
+  await quiet(inn);
+  return inn;
+}
+
+test("whoever the AI names goes on after a talk about the story", async () => {
+  const inn = await ask(["Marta could speak up.\n[Next: Marta Quill]", `“Right!”${YOURS}`]);
+  const { playing, story, who } = inn;
+  // The name is never shown.
+  expect(story.branch.at(-1)).toMatchObject({ from: "outside", text: "Marta could speak up." });
+  expect(playing.afterTalk({ only: "narrator" })).toEqual(who.Marta);
+  await playing.goOnWithStory({ only: "narrator" });
+  await quiet(inn);
+  expect(story.branch.at(-1)).toMatchObject({ from: who.Marta, out_of_character: null });
+  expect(playing.talkedOver).toEqual([]);
+});
+
+test("a character who alone heard it goes before the name, and the person's pick before both", async () => {
+  const inn = await ask(["Osric then.\n[Next: Osric Vane]", `“Hm.”${YOURS}`]);
+  const { playing, story, who } = inn;
+  const reader = { only: who.Pim };
+  expect(playing.afterTalk(reader)).toEqual(who.Pim);
+  await playing.goOnWithStory(reader, who.Marta);
+  await quiet(inn);
+  expect(story.branch.at(-1)!.from).toEqual(who.Marta);
+});
+
+test("the person can also leave it to whoever fits", async () => {
+  const inn = await ask(["Gladly."]);
+  const { playing } = inn;
+  expect(playing.afterTalk({ only: "narrator" })).toBe("narrator");
+  const going = playing.goOnWithStory({ only: "narrator" }, null);
+  expect(playing.here.chosen).toBeUndefined();
+  await going;
+  await playing.stop();
+});
+
+test("without a name it is the narrator who read it, and nobody certain where everybody did", async () => {
+  const { playing } = await ask(["Gladly."]);
+  expect(playing.afterTalk({ only: "narrator" })).toBe("narrator");
+  expect(playing.afterTalk("everyone")).toBeUndefined();
+  expect(playing.afterTalk({ only: "outside" })).toBeUndefined();
+});
+
+test("a reply that is arriving in the story is finished before what is said beside it", async () => {
+  const inn = await playInn([{ begins: "“Soup” " }, "Of course."]);
+  const { playing } = inn;
+  playing.draft = "Marta, is there soup?";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(playing.writing?.text).toContain("Soup"));
+  playing.beside = "Slower, please.";
+  const sent = playing.sendBeside({ only: "narrator" });
+  await vi.waitFor(() => expect(playing.first).toBeDefined());
+  expect(texts(inn)).not.toContain("Slower, please.");
+  // Nobody needs to wait for it.
+  await playing.stop();
+  await sent;
+  await quiet(inn);
+  expect(texts(inn).slice(-3)).toEqual(["“Soup”", "Slower, please.", "Of course."]);
+  expect([playing.beside, playing.first]).toEqual(["", undefined]);
+});

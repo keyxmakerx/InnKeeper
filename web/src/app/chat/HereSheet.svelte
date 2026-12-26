@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import type { MapPlace as Place } from "../../protocol/MapPlace";
   import Button from "../../ui/Button.svelte";
   import type { Speaker as Shown } from "../../ui/cast";
@@ -17,8 +17,10 @@
     /** Someone as the shared parts show them. */
     face: (id: string) => Shown;
     ongo: (place: string) => void;
+    /** Who is here, where that has no place beside the story. */
+    people?: Snippet;
   };
-  let { playing, open = $bindable(), face, ongo }: Props = $props();
+  let { playing, open = $bindable(), face, ongo, people: who }: Props = $props();
 
   /** The most places to offer. The map has them all. */
   const MOST_NEAR = 8;
@@ -52,7 +54,7 @@
     return all.filter((one) => one !== here && one !== outside).slice(0, MOST_NEAR).map(shown);
   });
 
-  const company = $derived(story.stage.map(face));
+  const company = $derived(who ? [] : story.stage.map(face));
   const coming = $derived(people.filter((one) => one.heading?.to === here && !story.stage.includes(one.id)));
 
   let correcting = $state(false);
@@ -69,7 +71,8 @@
   }
 </script>
 
-<Dialog title="Here" side bind:open onclose={() => (correcting = false)}>
+<Dialog title="Here" side={!who} bind:open onclose={() => (correcting = false)}>
+  {#if open && who}<div class="who">{@render who()}</div>{/if}
   {#if open && here}
     <Here
       here={shown(here)}
@@ -110,6 +113,9 @@
 <style>
   h3 {
     font: 700 25px/1.2 var(--head);
+  }
+  .who:not(:last-child) {
+    margin-bottom: 22px;
   }
   .do {
     margin-top: 18px;

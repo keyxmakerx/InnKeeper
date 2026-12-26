@@ -74,7 +74,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Dev: \"I made buns. They're not a bribe. Okay, they are.\"\nDev: \"Sorry about the bike. I'm moving it. I'm moving it now.\"\nDev: \"The boiler always does that.\"\nDev: \"She used to sit there. It's fine. Sit.\"\nDev: \"I'm not upset, I'm just tired.\"",
+              "examples": "Noor: \"Did you bake these?\"\nDev: \"Yeah, last night. Have one. They're a bit burnt underneath, sorry.\"\n\nRuth: \"Your bicycle is in my way.\"\nDev: \"Oh, sorry, Ruth. I'll move it now.\"\n\nNoor: \"Are you all right?\"\nDev: \"Yeah, just tired. I was up until four.\"",
               "talkativeness": 60,
               "wordiness": "usual",
               "playable": false
@@ -142,7 +142,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Ruth: \"You're late. It's four minutes past.\"\nRuth: \"Hold this. Gently.\"\nRuth: \"I wasn't being rude. I was being quick.\"\nRuth: \"Hm. That's not a bad question.\"\nRuth: \"Put a scarf on. It's October.\"",
+              "examples": "Dev: \"How are you today?\"\nRuth: \"Cold, thank you. My heating is off again. How are you?\"\n\nNoor: \"Can you mend this watch?\"\nRuth: \"I think so. Leave it with me until Thursday.\"\n\nA customer: \"Have you been here long?\"\nRuth: \"Forty-one years. I moved in the week my son was born.\"",
               "talkativeness": 45,
               "wordiness": "usual",
               "playable": false
@@ -210,7 +210,7 @@
             "voice": {
               "called": "",
               "openings": [],
-              "examples": "Noor: \"I wasn't stealing it. I put it back every day!\"\nNoor: \"Look at the dust. Somebody's moved that.\"\nNoor: \"Wait, wait, wait. Page two hundred and six.\"\nNoor: \"I can pay. Not today, but I can.\"\nNoor: \"Can I help? I'm good at boring stuff.\"",
+              "examples": "Ruth: \"Shouldn't you be in class?\"\nNoor: \"It got cancelled. I've got until three.\"\n\nDev: \"You can keep that book, you know.\"\nNoor: \"Really? No, I can't. I'll pay for it next month.\"\n\nA customer: \"What are you reading?\"\nNoor: \"It's about a shipwreck. I'm only halfway, so don't tell me how it ends.\"",
               "talkativeness": 65,
               "wordiness": "usual",
               "playable": false

@@ -10,12 +10,9 @@ async function openMap(page: Page) {
   await button(page, "Write a story").click();
   await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
 }
-async function add(page: Page) {
-  await button(page, "Add").click();
-  await button(page, "Thing").click();
-}
+const add = (page: Page) => button(page, "Thing").click();
 /** What is drawn on the map, and not in a sheet. */
 const things = (page: Page) => page.locator(".hold .thing");
 const picked = (page: Page, what: string) =>
@@ -71,7 +68,7 @@ test("a house in other colours stays, and all of them change with it", async ({ 
   await saved(page);
   await page.reload();
   await expect(water).toHaveCount(1);
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   await add(page);
   await button(page, "Blue house").click();
   await expect(water).toHaveCount(2);
@@ -86,9 +83,8 @@ test("a house in other colours stays, and all of them change with it", async ({ 
   await expect(things(page)).toHaveCount(2);
 
   // The brush has it too.
-  await button(page, "Add").click();
-  await button(page, "Paint").click();
-  await page.getByRole("button", { name: /^Paints/ }).click();
+  await add(page);
+  await button(page, "Many at once, with a brush").click();
   await expect(page.getByRole("button", { name: /^Blue house/ })).toBeVisible();
   await button(page, "Finished painting").click();
 
@@ -185,7 +181,7 @@ test("what a finger draws is cut out, and a small picture can be a sign", async 
   await expect(page.getByRole("img", { name: "Your mark" }).locator("img")).toHaveJSProperty("naturalWidth", 256);
 
   // It is on offer as a thing too.
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   await add(page);
   await button(page, "Go here").click();
   await expect(things(page).locator("image")).toHaveCount(1);
@@ -213,7 +209,7 @@ test("what was made for one story can be had in another, as a copy", async ({ pa
   const title = page.getByRole("textbox", { name: "Title" });
   await expect(title).not.toHaveValue("");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   await add(page);
   await page.getByRole("button", { name: /^From your other stories/ }).click();
   const sheet = page.getByRole("dialog");
@@ -271,7 +267,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await page.getByRole("radio", { name: "Above" }).check();
     await page.getByRole("button", { name: /^Cone, part/ }).first().focus();
     await page.keyboard.press("Enter");
-    await button(page, "Colour").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Colour", exact: true }).click();
     await seen("above");
     await button(page, "Size").click();
     await seen("sizes");

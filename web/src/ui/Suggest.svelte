@@ -168,7 +168,7 @@
     gap: 0 10px;
     min-height: 44px;
     padding: 7px 9px;
-    border-radius: 4px;
+    border-radius: min(var(--r), 4px);
     font-size: 15px;
     line-height: 1.35;
     cursor: pointer;

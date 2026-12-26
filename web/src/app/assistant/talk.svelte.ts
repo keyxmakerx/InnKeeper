@@ -30,6 +30,7 @@ import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
+import type { Waiting } from "./waiting";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -64,6 +65,8 @@ const MOST_REPLY = 4_000;
 const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
 /** Small models go on asking, and forget what they heard. */
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
+/** It stands last, because small models lose it before the words. */
+const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well.]";
 const ON_SCREEN = "It is on the screen.";
 const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
 /** What a model leaves unanswered must still be answered. */
@@ -94,6 +97,8 @@ export class Talk {
    * say whether it goes on. */
   taken = $state<number | null>(null);
   busy = $state(false);
+  /** Only while an answer is on its way. */
+  waiting = $state.raw<Waiting | null>(null);
   /** Why the last answer did not come, in words. */
   problem = $state("");
 
@@ -256,6 +261,7 @@ export class Talk {
     this.aloud.stop();
     this.stopper = undefined;
     this.busy = false;
+    this.waiting = null;
     this.running = undefined;
     this.said = [];
     this.messages = [];
@@ -280,6 +286,7 @@ export class Talk {
     this.answer = undefined;
     this.question = null;
     this.taken = null;
+    if (answer) this.waitAnew();
     answer?.(yes);
   }
 
@@ -316,7 +323,7 @@ export class Talk {
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}` };
+      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.makesNew && !this.drafts.all.length ? DRAFT_FIRST : ""}` };
       return this.answerTo([...this.messages, asked], choice, desk, signal);
     });
   }
@@ -342,8 +349,9 @@ export class Talk {
       ];
       const asked: ChatMessage = { role: "user", content: words };
       for (let isLast = false; ; isLast = true) {
-        const { text, reason } = await this.oneReply(choice, { messages, params: { max_tokens: reply } }, signal);
-        if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal);
+        const { text, reason } = one;
+        if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
         const { said, changes } = readChanges(text);
         const { shown, problems } = desk.proposeOnMap(changes ?? text);
         const isQuestion = changes === undefined && !shown;
@@ -379,10 +387,11 @@ export class Talk {
     this.busy = true;
     this.running = choice;
     this.problem = "";
+    this.waiting = { since: Date.now(), thinks: false };
     this.add("person", words);
     this.add("assistant", "");
     const { desk } = this;
-    if (!pressed) desk.begin();
+    if (!pressed) desk.begin(words);
     try {
       const messages = await answer(words, choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();
@@ -409,6 +418,7 @@ export class Talk {
       if (this.stopper === stopper) {
         this.stopper = undefined;
         this.busy = false;
+        this.waiting = null;
         this.running = undefined;
         this.said = this.said.filter(
           (one) => one.from === "person" || PARTS.some((part) => one[part].length > 0),
@@ -476,7 +486,10 @@ export class Talk {
           this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
           if (this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         }
-        if (!text.trim() || isToolAnswer(text)) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        // A draft can be the whole answer.
+        if (!text.trim() && this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
+        if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
+        if (!text.trim() || isToolAnswer(text)) throw new NotAnswered(NO_WORDS);
         // Some that have tools write a draft in their answer all the same.
         if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
@@ -546,12 +559,15 @@ export class Talk {
     return {
       messages: [system, ...shorten(said, room)],
       params: { max_tokens: reply },
+      // Somebody waits, and each step would begin with thoughts of its own.
+      background: "form",
+      context: context - sizeOfTools({ tools }),
       ...(this.plain ? {} : { tools }),
     };
   }
 
   private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal): Promise<Reply> {
-    const reply: Reply = { text: "", calls: [], reason: "other" };
+    const reply: Reply = { text: "", calls: [], reason: "other", thought: false };
     let before: string | undefined;
     // `mayContinue` has just asked for everything that the conversation holds.
     const readers = [readerOf(choice.target)];
@@ -560,17 +576,26 @@ export class Talk {
       if (event.type === "delta") {
         reply.text += event.text;
         if (!reply.text.trim()) continue;
+        this.waitAnew();
         if (before === undefined) {
           this.goBelow("text");
           before = this.said.at(-1)?.text ?? "";
         }
         this.update(() => ({ text: [before, reply.text.trimStart()].filter(Boolean).join("\n\n") }));
+      } else if (event.type === "reasoning") {
+        reply.thought = true;
+        if (this.waiting && !this.waiting.thinks) this.waiting = { ...this.waiting, thinks: true };
       } else if (event.type === "tool_call") {
         const { type: _, ...call } = event;
         reply.calls.push(call);
       } else if (event.type === "done") reply.reason = event.reason;
     }
     return reply;
+  }
+
+  /** The person has just seen or done something. */
+  private waitAnew(): void {
+    if (this.waiting) this.waiting = { since: Date.now(), thinks: false };
   }
 
   private askPerson(question: Question): Promise<boolean> {
@@ -612,6 +637,7 @@ export class Talk {
   /** Puts something new under all that is there. */
   private show<P extends "found" | "published" | "drafts" | "links">(part: P, more: readonly Said[P][number][]): void {
     if (!more.length) return;
+    this.waitAnew();
     this.goBelow(part);
     this.update((one) => ({ [part]: [...one[part], ...more] }));
   }
@@ -644,12 +670,16 @@ interface Reply {
   text: string;
   calls: ToolCall[];
   reason: FinishReason;
+  /** It sent thoughts, which the person does not see. */
+  thought: boolean;
 }
 
 /** The person did that, so nobody has to be told. */
 export const STOPPED = "Stopped.";
 const NOT_OPEN =
   "Something that you changed in this story does not open. Look at the note in the story first.";
+const NO_WORDS = "No words came back. Try again, or pick another AI.";
+const ONLY_THOUGHT = "The AI thought for so long that no room was left for its answer. Ask for a smaller part, or pick another AI.";
 const NOT_READ = "The AI did not answer in a way that can be drawn. Say it differently, or pick another AI.";
 const TOO_LONG = `${NAME} stopped, because this took too many steps. Ask for a smaller part of it.`;
 

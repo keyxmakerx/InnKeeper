@@ -243,14 +243,14 @@
     margin: 5px 0 3px;
     overflow: hidden;
     border: 1px solid var(--edge);
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--field);
   }
   .bar span {
     display: block;
     height: 100%;
     background: var(--voice);
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     transition: width 0.7s var(--ease);
   }
   .set {

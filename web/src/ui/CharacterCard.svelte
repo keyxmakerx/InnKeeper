@@ -42,7 +42,7 @@
   .door {
     display: block;
     width: 100%;
-    border-radius: 80px 80px 10px 10px;
+    border-radius: var(--r-face);
     color: inherit;
     text-align: left;
     text-decoration: none;
@@ -53,8 +53,8 @@
     overflow-wrap: anywhere;
   }
   .name {
-    margin-top: 8px;
-    font: 700 18px/1.12 var(--head);
+    margin-top: 7px;
+    font: 700 16.5px/1.15 var(--head);
   }
   .door :global(img) {
     transition: filter 0.3s;
@@ -74,7 +74,7 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     color: var(--mut);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1.3;
   }
 </style>

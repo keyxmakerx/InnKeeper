@@ -3,7 +3,7 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "scribe", "scribe-history", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "scribe", "scribe-history", "personas", "security", "conflict", "sent", "ledger", "clothes", "beside", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
   "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone", "map-shapes", "map-shapes-city-rich"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
@@ -66,6 +66,15 @@ for (const [size, viewport] of Object.entries(sizes)) {
         await page.getByRole("button", { name: /^Wool scarf/ }).click();
         await expectAccessible(page);
 
+        await go(page, "beside");
+        await page.getByRole("button", { name: "Where do I write what?" }).click();
+        await expectAccessible(page);
+        await page.getByRole("button", { name: "Close" }).click();
+        await page.getByRole("button", { name: "With many people" }).click();
+        await expect(page.getByRole("dialog").getByText("Only Maren hears it.")).toBeVisible();
+        await expect(page.getByRole("dialog").getByText("Maren", { exact: true })).toBeInViewport({ ratio: 1 });
+        await expectAccessible(page);
+
         await go(page, "publish");
         await page.getByRole("radio", { name: "Edge" }).check();
         await expectAccessible(page);
@@ -73,6 +82,34 @@ for (const [size, viewport] of Object.entries(sizes)) {
     });
   }
 }
+
+test("what was agreed is changed where it stands, and one press says who hears it", async ({ page }) => {
+  await go(page, "beside");
+  const card = page.getByRole("region", { name: "Goes along into the story" });
+  await card.getByRole("radio", { name: "Tam" }).check();
+  await expect(card.getByText("Only Tam hears it.")).toBeVisible();
+
+  const box = card.getByRole("textbox", { name: "What goes along" });
+  const pencil = card.getByRole("button", { name: "Change: What goes along" });
+  await pencil.click();
+  await box.fill("The door stays shut.");
+  await box.press("Enter");
+  await expect(card.getByText("The door stays shut.")).toBeVisible();
+  await expect(pencil).toBeFocused();
+  // Nothing is not a wish, so the old one stays.
+  await pencil.click();
+  await box.fill("  ");
+  await box.press("Enter");
+  await expect(card.getByText("The door stays shut.")).toBeVisible();
+
+  // Escape gives up the change, and leaves the window around it open.
+  await page.getByRole("button", { name: "With many people" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Change: What goes along" }).click();
+  await sheet.getByRole("textbox").fill("Something else");
+  await sheet.getByRole("textbox").press("Escape");
+  await expect(sheet.getByText("The door stays shut.")).toBeVisible();
+});
 
 test("each part of a draft is kept or left by keyboard, and can be taken back", async ({ page }) => {
   await go(page, "assistant");

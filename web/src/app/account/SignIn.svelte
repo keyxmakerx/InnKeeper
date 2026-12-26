@@ -120,13 +120,19 @@
         {/if}
       </div>
     </form>
-    <div><Button small onclick={() => (forgot = true)}>I forgot my password</Button></div>
-    {#if info?.open}
-      <p>New here? Make an account, or open the link of your invite if you have one.</p>
-      <div><Button small icon="add" onclick={() => (joining = true)}>Make an account</Button></div>
-    {:else}
-      <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
-    {/if}
+    <div class="ways">
+      <button type="button" onclick={() => (forgot = true)}>I forgot my password</button>
+      {#if info?.open}
+        <button type="button" onclick={() => (joining = true)}>Make an account</button>
+      {/if}
+    </div>
+    <p>
+      {#if info?.open}
+        New here? Make an account, or open the link of your invite if you have one.
+      {:else}
+        New here? You need an invite from whoever runs this server. Open its link to begin.
+      {/if}
+    </p>
     <p>
       Do you run it? The admin account doesn't work here. To play, send yourself an invite from the
       admin pages.
@@ -137,5 +143,25 @@
 <style>
   p {
     color: var(--mut);
+    font-size: 14.5px;
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 20px;
+    margin: -8px 0;
+  }
+  .ways button {
+    min-height: 44px;
+    color: var(--acc);
+    font-weight: 600;
+  }
+  .ways button:active {
+    opacity: 0.7;
+  }
+  .ways button:hover {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
   }
 </style>

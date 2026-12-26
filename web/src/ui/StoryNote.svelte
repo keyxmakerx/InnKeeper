@@ -21,7 +21,7 @@
 <style>
   p {
     color: var(--mut);
-    font-size: 15px;
+    font-size: calc(var(--told-size) * 0.9);
   }
   button {
     margin-right: 10px;

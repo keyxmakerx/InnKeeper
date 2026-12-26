@@ -86,13 +86,13 @@
     min-height: 210px;
     padding: 14px;
     border: 2px dashed var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     color: var(--mut);
     cursor: pointer;
   }
   label:hover,
   .over {
-    border-color: var(--acc);
+    border-color: var(--ink);
     background: var(--soft);
   }
   label:has(:focus-visible) {

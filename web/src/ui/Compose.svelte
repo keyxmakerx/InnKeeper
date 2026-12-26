@@ -263,7 +263,7 @@
     min-width: 0;
     padding: 4px;
     border: 1px solid var(--edge);
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--field);
     transition:
       border-color var(--quick),
@@ -292,7 +292,7 @@
     gap: 3px;
     height: 44px;
     padding: 0 5px 0 3px;
-    border-radius: 12px;
+    border-radius: var(--r);
   }
   .playing:hover {
     background: var(--soft);
@@ -319,7 +319,7 @@
     margin: 0 6px 0 4px;
     padding: 0 9px;
     border: 1px solid var(--edge);
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     color: var(--mut);
     font-size: 12px;
     font-weight: 700;
@@ -347,12 +347,12 @@
     place-items: center;
     width: 46px;
     height: 44px;
-    border-radius: 14px;
-    background: var(--acc);
-    color: var(--onacc);
+    border-radius: var(--r);
+    background: var(--fill);
+    color: var(--onfill);
   }
   .go:hover {
-    background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+    background: color-mix(in srgb, var(--fill) 88%, var(--ink));
   }
   .go:active {
     scale: 0.94;
@@ -376,10 +376,10 @@
     gap: 6px;
     min-height: 34px;
     padding: 0 14px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--knob);
     box-shadow: var(--low);
-    color: var(--ink);
+    color: var(--onknob);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;

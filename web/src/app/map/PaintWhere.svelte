@@ -93,7 +93,7 @@
     width: min(100%, 460px);
     margin: 0 auto 8px;
     padding: 12px;
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--panel);
     box-shadow: 0 3px 24px #0004;
   }

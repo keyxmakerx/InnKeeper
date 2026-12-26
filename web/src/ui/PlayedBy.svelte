@@ -17,7 +17,7 @@
     min-height: 26px;
     padding: 0 9px 0 7px;
     border: 1.5px solid var(--edge);
-    border-radius: 13px;
+    border-radius: var(--r);
     color: var(--ink);
     font: 600 13px/1.1 var(--ui);
     overflow-wrap: anywhere;

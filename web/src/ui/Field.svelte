@@ -55,13 +55,13 @@
     margin-bottom: 5px;
   }
   label {
-    font-weight: 700;
+    font: 600 var(--label-size) / 1.3 var(--knob-font);
   }
   .hint,
   .error {
     margin-top: 5px;
-    font-size: 14px;
-    line-height: 1.4;
+    font-size: 13.5px;
+    line-height: 1.38;
   }
   .hint {
     color: var(--mut);

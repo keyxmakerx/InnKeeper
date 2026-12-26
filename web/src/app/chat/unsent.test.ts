@@ -44,10 +44,10 @@ test("what was typed and not sent is back when the story is opened again", async
 
 test("words about the story do not come back as part of it", async () => {
   const inn = await playInn();
-  Object.assign(inn.playing, { draft: "Is this too dark?", aside: true, picked: "narrator" });
+  Object.assign(inn.playing, { beside: "Is this too dark?", picked: "narrator" });
   inn.playing.close();
-  const { draft, aside, picked } = await comeBack(inn);
-  expect({ draft, aside, picked }).toEqual({ draft: "Is this too dark?", aside: true, picked: "narrator" });
+  const { draft, beside, picked } = await comeBack(inn);
+  expect({ draft, beside, picked }).toEqual({ draft: "", beside: "Is this too dark?", picked: "narrator" });
 });
 
 test("nothing typed is left once the vault has locked", async () => {

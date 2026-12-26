@@ -9,7 +9,6 @@
   import { readerNames } from "../../../ui/readers";
   import Segments from "../../../ui/Segments.svelte";
   import Switch from "../../../ui/Switch.svelte";
-  import NewStory from "../../chat/NewStory.svelte";
   import type { Data } from "../../data";
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
@@ -48,7 +47,6 @@
   let include = $state<string[]>([]);
   let exclude = $state<string[]>([]);
   let withBook = $state(true);
-  let beginning = $state(false);
   let format = $state<"png" | "json">("png");
   let busy = $state(false);
   let failed = $state("");
@@ -248,7 +246,7 @@
       {/if}
       {#if screens.change}<Button icon="edit" href={address.change(id)}>Change</Button>{/if}
       {#if screens.write && piece?.voice && !persona}
-        <Button icon="play" onclick={() => (beginning = true)}>Begin a story</Button>
+        <Button icon="play" href={address.newStory(id)}>Begin a story</Button>
       {/if}
       <Button look="main" onclick={close}>Done</Button>
     {:else}
@@ -261,9 +259,6 @@
     {/if}
   {/snippet}
 </Dialog>
-{#if beginning && piece}
-  <NewStory {data} having={[piece]} onclose={() => (beginning = false)} />
-{/if}
 
 <style>
   .top {
