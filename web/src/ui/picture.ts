@@ -5,12 +5,14 @@ import { showBright } from "./theme";
 export interface Colours {
   /** The hue of the room, in degrees. */
   room: number;
+  /** The same for a look with a coloured page. Without it, a brown room turns to wine there. */
+  soft?: number;
   /** The hue of what lights it: buttons, links and marks. */
   lit: number;
   /** How vivid it is, from 0.3 to 1.25. */
   vivid: number;
-  /** A bright picture, such as a morning. */
-  bright: boolean;
+  /** A bright picture, such as a morning. Undefined when there is none. */
+  bright: boolean | undefined;
 }
 
 const SIDE = 48;
@@ -89,30 +91,72 @@ export function showColours(colours?: Colours): void {
   else {
     const { room, lit, vivid } = colours;
     const isBrown = room > 20 && room < 80;
-    const values = [room, isBrown ? (room + 315) % 360 : room, lit, vivid];
+    const { soft = isBrown ? (room + 315) % 360 : room } = colours;
+    const values = [room, soft, lit, vivid];
     names.forEach((name, at) => style.setProperty(name, String(values[at])));
   }
   showBright(colours?.bright);
 }
 
+/** What somebody picked for a story, as it is stored: hues in degrees, strength in percent. */
+export interface Picked {
+  room: number;
+  light: number;
+  strength: number;
+}
+/** Words were tried on every ground between these. */
+export const strengths = { least: 30, most: 125 };
+const byHand = ({ room, light, strength }: Picked, bright: boolean | undefined): Colours => ({
+  room: room % 360,
+  soft: room % 360, // Whoever picks brown gets it.
+  lit: light % 360,
+  vivid: Math.min(strengths.most, Math.max(strengths.least, strength)) / 100,
+  bright,
+});
+
 let newest = 0;
+/** The last picture that was read, for whoever moves a slider over it. */
+let last: { src: string; colours: Colours | undefined } | undefined;
+
 /**
  * Gives the page the colours of this picture, at an address made from the decrypted
- * file. They are worked out here, sent nowhere and kept nowhere but on the page.
+ * file, or those that somebody `picked`. They are worked out here, sent nowhere and kept
+ * nowhere but on the page.
  */
-export async function showPicture(src: string | undefined): Promise<void> {
+export async function showPicture(src: string | undefined, picked?: Picked | null): Promise<void> {
   const mine = ++newest;
-  let colours: Colours | undefined;
-  if (src) {
-    const picture = new Image();
-    picture.src = src;
-    try {
-      await picture.decode();
-      const dots = dotsOf(picture);
-      colours = dots && coloursIn(dots);
-    } catch {
-      // It cannot be read, and the house has colours too.
-    }
+  if (last?.src !== src) last = undefined;
+  if (src && !last) {
+    const colours = await read(src);
+    if (mine !== newest) return;
+    last = { src, colours };
   }
-  if (mine === newest) showColours(colours);
+  const found = last?.colours;
+  showColours(picked ? byHand(picked, found?.bright) : found);
+}
+
+/** The colours that the page has now, to begin with when picking. */
+export function toPick(): Picked {
+  const now = getComputedStyle(document.documentElement);
+  const number = (name: string, without: number) => {
+    const found = Number.parseFloat(now.getPropertyValue(name));
+    return Number.isFinite(found) ? found : without;
+  };
+  return {
+    room: Math.round(number("--hue", 265)),
+    light: Math.round(number("--lit", 75)),
+    strength: Math.round(number("--vivid", 1) * 100),
+  };
+}
+
+async function read(src: string): Promise<Colours | undefined> {
+  const picture = new Image();
+  picture.src = src;
+  try {
+    await picture.decode();
+    const dots = dotsOf(picture);
+    return dots && coloursIn(dots);
+  } catch {
+    return undefined; // It cannot be read, and the house has colours too.
+  }
 }

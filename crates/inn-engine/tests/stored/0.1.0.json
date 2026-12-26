@@ -1043,6 +1043,11 @@
    "skip_dull": false,
    "traits": true,
    "moods": false,
+   "colours": {
+    "room": 265,
+    "light": 75,
+    "strength": 90
+   },
    "instructions": "Stay in the harbour.",
    "closing": "One paragraph.",
    "note": {

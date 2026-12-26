@@ -1,0 +1,87 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import type { StoryColours } from "../../protocol/StoryColours";
+  import { showPicture, strengths, toPick } from "../../ui/picture";
+  import Slider from "../../ui/Slider.svelte";
+  import Switch from "../../ui/Switch.svelte";
+
+  type Props = {
+    value: StoryColours | null;
+    /** The address of what the story shows behind it, once that is loaded. */
+    src: string | undefined;
+    onchange: (to: StoryColours | null) => void;
+  };
+  let { value, src, onchange }: Props = $props();
+
+  // What a slider says before it is saved, since it passes many numbers on its way.
+  let moved = $state.raw<StoryColours>();
+  const now = $derived(moved ?? value);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function save() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (moved) onchange(moved);
+  }
+  onDestroy(() => {
+    if (timer !== undefined) save();
+  });
+  function move(part: Partial<StoryColours>) {
+    if (!now) return;
+    moved = { ...now, ...part };
+    void showPicture(src, moved);
+    clearTimeout(timer);
+    timer = setTimeout(save, 400);
+  }
+  function follow(on: boolean) {
+    clearTimeout(timer);
+    timer = moved = undefined;
+    onchange(on ? null : toPick());
+  }
+
+  /** Where each colour ends on the way around, for whoever hears the number. */
+  const names = [
+    [12, "Pink"],
+    [42, "Red"],
+    [72, "Orange"],
+    [112, "Yellow"],
+    [165, "Green"],
+    [225, "Teal"],
+    [272, "Blue"],
+    [325, "Violet"],
+    [360, "Pink"],
+  ] as const;
+  const nameOf = (hue: number) => names.find(([end]) => hue < end)?.[1] ?? "Pink";
+</script>
+
+<fieldset>
+  <legend>Colours of the page</legend>
+  <Switch
+    label="From the picture"
+    hint="The page takes the colours of the picture behind the story."
+    bind:checked={() => !now, follow}
+  />
+  {#if now}
+    <Slider label="The room" min={0} max={359} format={nameOf} bind:value={() => now.room, (room) => move({ room })} />
+    <Slider label="Its light" min={0} max={359} format={nameOf} bind:value={() => now.light, (light) => move({ light })} />
+    <Slider
+      label="How strong"
+      min={strengths.least}
+      max={strengths.most}
+      step={5}
+      format={(percent) => `${percent}%`}
+      bind:value={() => now.strength, (strength) => move({ strength })}
+    />
+    <p>Only you see these colours, in this story.</p>
+  {/if}
+</fieldset>
+
+<style>
+  legend {
+    margin-bottom: 4px;
+    font: 600 var(--label-size) / 1.3 var(--knob-font);
+  }
+  p {
+    color: var(--mut);
+    font-size: 14px;
+  }
+</style>

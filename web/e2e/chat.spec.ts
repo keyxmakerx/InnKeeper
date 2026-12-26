@@ -1054,6 +1054,51 @@ test("the page takes the colours of the story's picture, and nothing of either i
   expect(kept).not.toMatch(/hue|vivid|Lantern/);
 });
 
+test("the colours of a story are picked by hand, kept, and given back to its picture", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const lit = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--lit"));
+  await expect.poll(lit).not.toBe("");
+  const own = await lit();
+  await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
+  const group = page.getByRole("group", { name: "Colours of the page" });
+  await expect(group.getByRole("slider")).toHaveCount(0);
+  await group.getByRole("switch", { name: "From the picture" }).uncheck();
+  const light = group.getByRole("slider", { name: "Its light" });
+  await light.fill("150");
+  await expect(light).toHaveAttribute("aria-valuetext", "Green");
+  expect(await lit()).toBe("150");
+  await expectAccessible(page);
+  const kept = () =>
+    page.evaluate(async () => {
+      const [story] = await (window as unknown as { data: Data }).data.list<SavedRoleplay>("chat");
+      return story?.state === "open" ? story.content.colours : undefined;
+    });
+  await expect.poll(async () => (await kept())?.light).toBe(150);
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await expect.poll(lit).toBe("150");
+  // Home begins with this story, so it has them too. On other pages they are the inn's again.
+  await page.getByRole("link", { name: "Your stories" }).click();
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  await expect.poll(lit).toBe("150");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  expect(await lit()).toBe("");
+  await page.goBack();
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  await page.waitForFunction(() => "data" in window);
+  await page.goBack();
+  await expect.poll(lit).toBe("150");
+  await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/colours.png` });
+  await group.getByRole("switch", { name: "From the picture" }).check();
+  await expect.poll(kept).toBeNull();
+  await expect.poll(lit).toBe(own);
+});
+
 test("a picture of one's own, and one that an AI paints of this moment", async ({ page }) => {
   const picture = async (name: string) => {
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
