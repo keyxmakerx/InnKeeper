@@ -457,6 +457,29 @@ test("something new is drafted without a question, whatever the AI would like to
   expect(JSON.stringify(ai.asked.at(-1)!.tools)).toMatch(/"name":"search"/);
 });
 
+test("a second person is drafted at once too, and a change of the first asks for none", async () => {
+  strangers();
+  const talk = begin();
+  const last = () => ai.asked.at(-1)!.messages.findLast(({ role }) => role === "user")!.content;
+  ai.moves = [{ draft: { kind: "character", name: "Vera", line: "Mends nets." } }, "Here she is."];
+  await talk.send("make a new character");
+  ai.moves = ["Older now."];
+  await talk.send("make her older");
+  expect(last()).not.toContain("Write the draft now");
+
+  ai.moves = ["What does he do?"];
+  await talk.send("Now another character, the brother of Vera");
+  expect(last()).toContain("Write the draft now");
+  // Still owed, because nothing was drafted yet.
+  ai.moves = [{ draft: { kind: "character", name: "Joss", line: "Builds boats." } }, "Here he is."];
+  await talk.send("he builds boats");
+  expect(last()).toContain("Write the draft now");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Vera", "Joss"]);
+  ai.moves = ["Done."];
+  await talk.send("make him taller");
+  expect(last()).not.toContain("Write the draft now");
+});
+
 test("a story counts as a stranger's text once it is read, because an AI wrote in it", async () => {
   story("The Lantern", [{ own: HOME }]);
   store.put("character", person("Wren", { summary: "SECRET LINE" }));

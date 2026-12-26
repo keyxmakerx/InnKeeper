@@ -19,6 +19,7 @@
   import { address } from "../shell/address";
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
+  import { hadOthers } from "./groups";
   import { eventsIn } from "./happens";
   import Level, { levels } from "../characters/Level.svelte";
   import type { Playing } from "./playing.svelte";
@@ -156,7 +157,7 @@
           bind:checked={() => saved.think_first,
           (think_first) => void story.trySave([], (now) => ({ ...now, think_first }))}
         />
-        {#if !shared && !minors}
+        {#if !shared && !minors && !hadOthers(saved)}
           <Switch
             label="Use my taste"
             hint="Now and then the narrator makes room for something you enjoy. No extra AI request for that. About every twentieth message of yours, one request looks for what you like."

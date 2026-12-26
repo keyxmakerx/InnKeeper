@@ -8,7 +8,7 @@ const KIND = "(?:scenes?|scenarios?|characters?|personas?|people|person|somebody
 const BETWEEN = "(?:(?!of\\b|to\\b|for\\b|in\\b|the\\b|about\\b)[\\p{L}\\p{N}’'-]+[\\s,]+){0,3}";
 const MANY = "(?:an?|some|one|two|three|four|\\d)";
 const NEW = new RegExp(
-  `\\b(?:new|another)\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?${MANY}\\s+${BETWEEN}${KIND}\\b`,
+  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?${MANY}\\s+${BETWEEN}${KIND}\\b`,
   "iu",
 );
 /** “Don't look at my other scenes” points at nothing. */
@@ -29,6 +29,12 @@ export function points(words: string): boolean {
 
 /** Asks for something new, and points at nothing. In doubt, and in other languages, it says no. */
 export const wantsNew = (words: string): boolean => NEW.test(words) && !points(words);
+
+/** The words without these names, as they are written there. */
+export function withoutNames(words: string, names: Iterable<string>): string {
+  const all = new Set([...names].flatMap((name) => name.match(/[\p{L}\p{N}]+/gu) ?? []));
+  return words.replace(/[\p{L}\p{N}]+/gu, (word) => (all.has(word) ? "" : word));
+}
 
 /** Too common to name one thing by. */
 const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);

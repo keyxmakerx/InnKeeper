@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, wantsNew } from "./words";
+import { isNamedIn, wantsNew, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -8,6 +8,8 @@ test.each([
   "create a character",
   "I want a new character, a baker who is afraid of bread",
   "Another scene please, in a harbour",
+  "Now a second character, her rival",
+  "One more person for the crew",
   "Come up with three people for a heist",
   "Make a character: Sister Odile, a nun who brings bread to the prison",
   "write a new scene with a girl called Vera Holt",
@@ -29,6 +31,14 @@ test.each([
   "Mach mir eine neue Szene",
 ])("may be about something that is there: %s", (words) => {
   expect(wantsNew(words)).toBe(false);
+});
+
+test("somebody new may belong to somebody who is only drafted", () => {
+  const words = "Another character, the brother of Vera Holt";
+  expect(wantsNew(words)).toBe(false);
+  expect(wantsNew(withoutNames(words, ["Vera Holt"]))).toBe(true);
+  expect(wantsNew(withoutNames(words, ["Vera"]))).toBe(false);
+  expect(withoutNames("Verity knows Vera", ["Vera"])).toBe("Verity knows ");
 });
 
 test("knows a thing by a word of its name, and not by a common one", () => {
