@@ -134,6 +134,8 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await expect(tag).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toHaveCount(0);
   await expect(page.getByRole("link", { name: `A lighthouse with no picture ${word}` })).toBeVisible();
+  // It shows what will stand behind it while it is played.
+  await expect(page.getByRole("link", { name: `A lighthouse with no picture ${word}` }).locator("img")).toBeVisible();
   await tag.click();
   await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toBeVisible();
 

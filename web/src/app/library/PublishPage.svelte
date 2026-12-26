@@ -16,6 +16,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Row from "../../ui/Row.svelte";
   import SceneCard from "../../ui/SceneCard.svelte";
+  import inn from "../../ui/scenes/inn.webp";
   import SearchField from "../../ui/SearchField.svelte";
   import Segments from "../../ui/Segments.svelte";
   import Select from "../../ui/Select.svelte";
@@ -627,7 +628,7 @@
           <CharacterCard name={front.name} line={readable(front.summary, front.name)} {...src && { src }} {...href && { href }} />
         </div>
       {:else}
-        <SceneCard title={front.name} line="by {penName || "…"}" {...src && { src }} {...href && { href }} />
+        <SceneCard title={front.name} line="by {penName || "…"}" src={src ?? (barePlace(made!.story) ? inn : undefined)} {...href && { href }} />
       {/if}
     </div>
   {/if}

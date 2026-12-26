@@ -2,6 +2,7 @@
   import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
   import type { WallItem } from "../../ui/library";
   import LibraryWall from "../../ui/LibraryWall.svelte";
+  import inn from "../../ui/scenes/inn.webp";
   import { accents } from "../../ui/theme";
   import { address } from "../shell/address";
   import type { Library } from "./library.svelte";
@@ -28,7 +29,8 @@
 
   const items = $derived(
     some.map((entry): WallItem => {
-      const src = library.picture(entry.picture);
+      // Without a picture, what stands behind it while it is played.
+      const src = entry.kind === "scene" && !entry.picture ? inn : library.picture(entry.picture);
       const mine = taken.get(entry.id);
       return {
         id: entry.id,

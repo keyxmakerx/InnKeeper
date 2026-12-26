@@ -8,6 +8,7 @@
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Portrait from "../../ui/Portrait.svelte";
+  import inn from "../../ui/scenes/inn.webp";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import Back from "./Back.svelte";
@@ -219,11 +220,13 @@
   </div>
 {:else}
   <article>
-    {const top = $derived(isMap ? undefined : library.picture(entry.picture))}
+    <!-- A scene without a picture shows what stands behind it while it is played. -->
+    {const plain = $derived(entry.kind === "scene" && !entry.picture)}
+    {const top = $derived(isMap ? undefined : plain ? inn : library.picture(entry.picture))}
     {const mine = $derived(copied ?? taken)}
-    <header class={{ face: entry.kind === "character", bare: !entry.picture || isMap }}>
+    <header class={{ face: entry.kind === "character", bare: (!entry.picture && !plain) || isMap }}>
       <!-- A map is drawn right below, so its small picture would only say it twice. -->
-      {#if entry.picture && !isMap}
+      {#if (entry.picture || plain) && !isMap}
         <div class={["view", "melts", { unlit: !top }]}>{#if top}<img src={top} alt="" />{/if}</div>
       {/if}
       <a class="back" href={address.library} aria-label="Back to Find"><Icon name="back" /></a>
