@@ -29,6 +29,15 @@
     text-align: left;
     text-decoration: none;
   }
+  /* On a phone the assistant's round button stands at the end of its line. */
+  @media (max-width: 640px) {
+    .way-back {
+      anchor-name: --way-back;
+    }
+    :global(.helped) .way-back {
+      max-width: calc(100% - 52px);
+    }
+  }
   .way-back:hover {
     color: var(--ink);
     text-decoration: underline;
