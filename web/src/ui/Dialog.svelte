@@ -9,6 +9,9 @@
     wide?: boolean;
     /** Along the right edge of the screen, as tall as it. */
     side?: boolean;
+    /** With `side`: where there is room it stands at the left edge and dims nothing, so
+     * that a story at the right can be read next to it. */
+    beside?: boolean;
     /** False when the person has to answer, such as after a recovery code is
         shown. There is then no close button, so the actions must close it. */
     dismissable?: boolean;
@@ -23,6 +26,7 @@
     title,
     wide = false,
     side = false,
+    beside = false,
     dismissable = true,
     onclose,
     children,
@@ -76,7 +80,7 @@
 
 <dialog
   bind:this={dialog}
-  class={{ wide, side }}
+  class={{ wide, side, beside }}
   aria-labelledby="{id}-title"
   oncancel={(event) => {
     if (event.target !== dialog) return;
@@ -112,7 +116,7 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: calc(var(--r-big) + 2px);
+    border-radius: var(--r-big);
     background: var(--drawer);
     color: var(--ink);
     box-shadow: var(--high);
@@ -135,7 +139,7 @@
   }
   /* Darkest at the edges, so that what is behind it sinks away. */
   dialog::backdrop {
-    background: radial-gradient(circle at 50% 45%, #1a0a1080, #120509d9 85%);
+    background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--night) 50%, #0000), color-mix(in srgb, var(--night) 85%, #0000) 85%);
     opacity: 0;
     transition:
       opacity 0.18s,
@@ -147,6 +151,7 @@
     animation: dim 0.36s ease-out;
   }
   .inside {
+    border-top: var(--slip) solid var(--ink);
     position: relative;
     display: flex;
     flex: 1;
@@ -155,7 +160,7 @@
   }
   h2 {
     padding: 20px 22px 12px;
-    font-size: 27px;
+    font-size: 24px;
   }
   .room {
     padding-right: 62px;
@@ -213,7 +218,7 @@
       width: 100%;
       max-height: calc(100dvh - 40px);
       margin-bottom: 0;
-      border-radius: 24px 24px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
     dialog:not(.side) {
       opacity: 1;
@@ -260,6 +265,26 @@
     from {
       opacity: 0;
       translate: 40px 0;
+    }
+  }
+  @media (min-width: 900px) {
+    dialog.side.beside {
+      margin: 0 auto 0 0;
+      border-radius: 0 var(--r-big) var(--r-big) 0;
+      translate: -40px 0;
+    }
+    dialog.side.beside[open] {
+      translate: 0;
+      animation-name: slide-in;
+    }
+    dialog.beside::backdrop {
+      background: none;
+    }
+  }
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      translate: -40px 0;
     }
   }
 </style>

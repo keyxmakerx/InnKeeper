@@ -15,7 +15,7 @@
     width: fit-content;
     margin: 12px 0;
     padding: 10px 18px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--mark);
     color: var(--onmark);
     font: 700 25px/1.2 var(--ui);

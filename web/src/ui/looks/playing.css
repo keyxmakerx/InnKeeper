@@ -1,0 +1,286 @@
+/* What differs between the looks while playing a story, in `Room`, `Answers`,
+   `PlayBar` and `People`. Where things stand is the same in all of them. */
+
+/* Velvet: a soft shade under the name, the newest line leads and the others step back. */
+:root {
+  --top: linear-gradient(rgb(0 0 0 / 0.66), rgb(0 0 0 / 0.5) 62%, #0000);
+  --ontop: #fff;
+}
+:root:not([data-look="block"], [data-look="ink"]) .room .view {
+  margin-bottom: -18px;
+}
+:root:not([data-look="block"], [data-look="ink"]) .room .company .face {
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.38);
+}
+:root:not([data-look="block"], [data-look="ink"]) .answers .row + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--line);
+}
+:root:not([data-look="block"], [data-look="ink"], [data-lines="cards"], [data-lines="bubbles"]) .room .log li:not(:last-child) article:not(.aside) {
+  --ink: var(--mut);
+  color: var(--mut);
+}
+:root:not([data-look="block"], [data-look="ink"], [data-lines="cards"], [data-lines="bubbles"]) .room .log li:last-child article:not(.aside) {
+  font-size: calc(var(--told-size) * 1.16);
+  line-height: 1.38;
+}
+:root:not([data-look="block"], [data-look="ink"]) .playbar .busy {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    box-shadow: 0 0 0 9px color-mix(in srgb, var(--fill) 24%, #0000);
+  }
+}
+/* Once when a story opens, and then it rests. */
+:root:not([data-look="block"], [data-look="ink"]) .room .pic img {
+  animation: drift 26s ease-in-out both;
+  transform-origin: 35% 60%;
+}
+@keyframes drift {
+  from {
+    scale: 1.02;
+  }
+  to {
+    scale: 1.12;
+    translate: -1.5% -1%;
+  }
+}
+
+/* Block: solid slabs with a number at the front, and five tiles along the bottom. */
+:root[data-look="block"] {
+  --top: var(--panel);
+  --ontop: var(--ink);
+  --top-wide: var(--panel);
+  --top-pad: 0 4px 0 0;
+  --top-size: 16px;
+  --face-bottom: 12px;
+  --row: var(--soft);
+  --row-gap: 3px;
+}
+:root[data-look="block"] .room {
+  & .top {
+    align-items: center;
+    padding-bottom: 0;
+  }
+  & .top .out {
+    width: 52px;
+    height: 54px;
+    margin-right: 8px;
+    background: var(--soft);
+  }
+  & .name {
+    padding: 0 4px;
+  }
+  & .company .large .face {
+    border-left: 6px solid var(--voice);
+  }
+}
+:root[data-look="block"] .answers {
+  & .rows {
+    gap: 4px;
+    background: none;
+  }
+  & .way {
+    padding-left: 0;
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 700;
+  }
+  & .n {
+    display: grid;
+    place-items: center;
+    align-self: stretch;
+    width: 46px;
+    background: var(--fill);
+    color: var(--onfill);
+  }
+  & .still,
+  & .write {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 500;
+  }
+  & .still {
+    color: var(--mut);
+  }
+  & .write {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  & :is(.still, .write) .n {
+    align-self: stretch;
+    margin: 0 8px 0 0;
+    background: var(--soft);
+    color: var(--ink);
+  }
+}
+:root[data-look="block"] .playbar {
+  gap: 2px;
+  margin-top: 8px;
+  padding: 0 0 env(safe-area-inset-bottom);
+  background: var(--panel);
+  & > * {
+    height: 66px;
+    background: var(--bg);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  & .go {
+    justify-self: stretch;
+    width: auto;
+    border-radius: 0;
+    background: var(--fill);
+    color: var(--onfill);
+  }
+  & .busy::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 6px;
+    background: var(--onfill);
+    transform-origin: 0 0;
+    animation: load 1.1s linear infinite;
+  }
+}
+@keyframes load {
+  from {
+    transform: scaleX(0);
+  }
+}
+:root[data-look="block"] .here-now .face {
+  border-left: 5px solid var(--voice);
+}
+
+/* Ink: a strip of paper with the name, one brush stroke, a stamp, and a torn column. */
+:root[data-look="ink"] {
+  --top: none;
+  --ontop: var(--ink);
+  --top-pad: 10px 0 0;
+  --top-size: 18.5px;
+  --face-bottom: 22px;
+}
+:root[data-look="ink"] .room {
+  & .top {
+    align-items: stretch;
+  }
+  & :is(.top .out, .menu) {
+    height: 44px;
+    margin-top: 3px;
+    background: var(--panel);
+  }
+  & .name {
+    position: relative;
+    z-index: 0;
+    flex: 0 1 auto;
+    margin: 0 auto 0 -4px;
+    padding: 4px 18px 7px 15px;
+    color: var(--onpaper);
+    rotate: -1.4deg;
+  }
+  & .name::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--paper);
+    mask: var(--cut) 0 0 / 100% 100% no-repeat;
+  }
+  & h1 {
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    rotate: none;
+  }
+  & h1::before {
+    content: none;
+  }
+  & .company .face {
+    border: 2px solid var(--paper);
+  }
+  & .company .large .face {
+    border-width: 5px;
+    rotate: 2.5deg;
+  }
+}
+:root[data-look="ink"] .answers {
+  & .rows {
+    background: none;
+  }
+  & .way {
+    z-index: 0;
+    padding-left: 10px;
+  }
+  & button.way {
+    color: var(--acc);
+  }
+  & .row:first-child button.way {
+    color: var(--onfill);
+  }
+  & .row:first-child button.way .n {
+    color: inherit;
+  }
+  & .row:first-child button.way::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px -8px;
+    background: var(--fill);
+    mask: var(--cut-main) 0 0 / 100% 100% no-repeat;
+  }
+  & .n {
+    font-size: 21px;
+  }
+  & .write {
+    border-top: 2px solid var(--edge);
+  }
+}
+:root[data-look="ink"] .playbar {
+  & > :not(.go) {
+    color: var(--ink);
+  }
+  & .go {
+    width: 68px;
+    height: 68px;
+    background: var(--mark-fill);
+    color: #fff;
+    rotate: -6deg;
+  }
+  & .go::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border: 2px solid rgb(255 255 255 / 0.65);
+    border-radius: 50%;
+  }
+  & .busy {
+    animation: stamp 0.34s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+}
+@keyframes stamp {
+  from {
+    scale: 1.4;
+    opacity: 0.5;
+  }
+  60% {
+    scale: 0.94;
+  }
+}
+:root[data-look="ink"] .here-now .face {
+  border: 3px solid var(--paper);
+}
+@media (min-width: 641px) {
+  :root[data-look="ink"] .room .col {
+    background: none;
+  }
+  :root[data-look="ink"] .room .col::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 -16px;
+    background: var(--bg);
+    mask: url(./ink/column.svg) 0 0 / 100% 100% no-repeat;
+  }
+}

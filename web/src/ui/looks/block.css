@@ -1,0 +1,194 @@
+/* Block: square and modern. Solid cards, large covers, a colour under every
+   face, and quick movements from the side. */
+@font-face {
+  font-family: "Archivo";
+  src: url(../fonts/archivo-latin-wdth-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
+    U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url(../fonts/archivo-latin-wght-italic.woff2) format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
+    U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+@font-face {
+  font-family: "Archivo Wide";
+  src: url(../fonts/archivo-latin-wdth-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-stretch: 118%;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
+    U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url(../fonts/archivo-latin-ext-wdth-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+D, U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+19D,
+    U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233,
+    U+237, U+259, U+272, U+2B9-2BA, U+2BC, U+2C7, U+2C9, U+2DD, U+300-301, U+303-304, U+308-309,
+    U+323, U+1E24-1E25, U+1E62-1E63, U+1E6C-1E6D, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020,
+    U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA,
+    U+20BC-20BD, U+2113;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url(../fonts/archivo-latin-ext-wght-italic.woff2) format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+D, U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+19D,
+    U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233,
+    U+237, U+259, U+272, U+2B9-2BA, U+2BC, U+2C7, U+2C9, U+2DD, U+300-301, U+303-304, U+308-309,
+    U+323, U+1E24-1E25, U+1E62-1E63, U+1E6C-1E6D, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020,
+    U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA,
+    U+20BC-20BD, U+2113;
+}
+@font-face {
+  font-family: "Archivo Wide";
+  src: url(../fonts/archivo-latin-ext-wdth-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-stretch: 118%;
+  font-display: swap;
+  unicode-range: U+D, U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+19D,
+    U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233,
+    U+237, U+259, U+272, U+2B9-2BA, U+2BC, U+2C7, U+2C9, U+2DD, U+300-301, U+303-304, U+308-309,
+    U+323, U+1E24-1E25, U+1E62-1E63, U+1E6C-1E6D, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020,
+    U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA,
+    U+20BC-20BD, U+2113;
+}
+
+:root[data-look="block"],
+:root[data-look="block"] .darkroom {
+  --hue: var(--hue-room);
+
+  --bg: light-dark(oklch(0.95 calc(0.012 * var(--vivid)) var(--hue)), oklch(0.215 calc(0.028 * var(--vivid)) var(--hue)));
+  --panel: light-dark(oklch(1 0 0), oklch(0.165 calc(0.022 * var(--vivid)) var(--hue)));
+  --soft: light-dark(oklch(0.9 calc(0.02 * var(--vivid)) var(--hue)), oklch(0.29 calc(0.036 * var(--vivid)) var(--hue)));
+  --field: light-dark(oklch(0.9 calc(0.02 * var(--vivid)) var(--hue)), oklch(0.29 calc(0.036 * var(--vivid)) var(--hue)));
+  --bar: var(--panel);
+  --onhere: var(--onfill);
+  --here: var(--fill);
+  --bar-rise: 0 0 0 0 #0000;
+  --bar-fall: 0 0 0 0 #0000;
+  --strip: var(--soft);
+  --onstrip: var(--ink);
+  --strip-go: var(--fill);
+  --onstrip-go: var(--onfill);
+
+  --ink: light-dark(oklch(0.2 0.025 var(--hue)), oklch(0.975 0.004 var(--hue)));
+  --mut: light-dark(oklch(0.4 0.025 var(--hue)), oklch(0.82 0.015 var(--hue)));
+  --acc: light-dark(oklch(0.44 0.13 var(--lit)), oklch(0.87 0.185 var(--lit)));
+  /* What marks the chosen one of several, where nobody has to read it as a word. A light
+     page would make a brown of lamplight. */
+  --pick: light-dark(var(--ink), var(--acc));
+
+  --fill: oklch(0.87 0.185 var(--lit));
+  --onfill: oklch(0.19 0.04 var(--lit));
+  --knob: light-dark(oklch(0.88 calc(0.024 * var(--vivid)) var(--hue)), oklch(0.33 calc(0.038 * var(--vivid)) var(--hue)));
+  --knob-over: light-dark(oklch(0.84 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.39 calc(0.042 * var(--vivid)) var(--hue)));
+  /* A button on something that has its colour */
+  --knob-raised: var(--bg);
+
+  --line: light-dark(oklch(0.8 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.38 calc(0.035 * var(--vivid)) var(--hue)));
+  --edge: light-dark(oklch(0.5 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.7 calc(0.02 * var(--vivid)) var(--hue)));
+
+  --high: 0 18px 50px -10px light-dark(#00000059, #000d);
+}
+:root[data-look="block"] {
+  /* The inn at night, with its lamps lit */
+  --hue-room: 265;
+  --lit: 75;
+
+  --ui: "Archivo", system-ui, sans-serif;
+  --head: "Archivo Wide", "Archivo", system-ui, sans-serif;
+  --told: "Archivo", system-ui, sans-serif;
+  --weight: 500;
+  --tight: -0.025em;
+
+  --r-tag: 0px;
+  --r: 0px;
+  --r-big: 0px;
+  --r-pill: 0px;
+  --r-round: 0px;
+  --r-face: 0px;
+  --r-pic: 0px;
+  --r-knob: 0px;
+
+  --strip-out: 0;
+
+  --told-base: 15.5px;
+  --told-high: 1.45;
+  --told-gap: 9px;
+
+  --box: 0px;
+  --box-foot: 3px;
+
+  --track: 13px;
+  --mark-wide: 13px;
+
+  --calm: 0.24s;
+  --ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+/* A picture ends in a straight edge. */
+:root[data-look="block"] .melts {
+  mask: none;
+}
+/* Every line of a list stands on a surface of its own. */
+:root[data-look="block"] .row:has(> .head) {
+  margin-bottom: 4px;
+  padding-inline: 10px;
+  border: 0;
+  background: var(--panel);
+}
+:root[data-look="block"] .row.current {
+  --mut: var(--onfill);
+  background: var(--fill);
+  color: var(--onfill);
+}
+:root[data-look="block"] .row.current :is(.title, .icon) {
+  color: inherit;
+}
+/* A story is a large cover with its name on it, not under it. */
+:root[data-look="block"] .window {
+  display: grid;
+}
+:root[data-look="block"] :is(.window .view, .window .title) {
+  grid-area: 1 / 1;
+}
+:root[data-look="block"] .window .title {
+  z-index: 1;
+  place-self: end start;
+  max-width: 92%;
+  margin: 0;
+  padding: 6px 10px 7px;
+  background: var(--panel);
+}
+:root[data-look="block"] .window .cast {
+  top: 0;
+  bottom: auto;
+  left: 0;
+}
+/* The name of a model is a plain label, not a key's tag. */
+:root[data-look="block"] .keytag {
+  padding-left: 9px;
+  background: var(--brass);
+  clip-path: none;
+}
+/* Where one is on a long page: a bar, not a glow. */
+:root[data-look="block"] .parts:has([aria-current])::before {
+  top: auto;
+  height: 3px;
+  border-radius: 0;
+  background: var(--fill);
+}

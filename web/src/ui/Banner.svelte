@@ -64,7 +64,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, #1a0a1000 10%, #1a0a10a8 55%, #1a0a10eb);
+    background: linear-gradient(180deg, #0000 10%, color-mix(in srgb, var(--night) 66%, #0000) 55%, color-mix(in srgb, var(--night) 92%, #0000));
   }
   .kind {
     color: var(--lamplight);
@@ -75,13 +75,14 @@
   }
   .title {
     max-width: 22ch;
+    font-size: 29px;
     overflow-wrap: anywhere;
     outline: 0;
     text-shadow: 0 1px 12px #000a;
   }
   .line {
     max-width: 56ch;
-    font-size: 17px;
+    font-size: 16px;
     text-shadow: 0 1px 8px #000c;
   }
   .do {

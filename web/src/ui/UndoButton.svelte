@@ -31,11 +31,11 @@
     box-shadow: var(--low);
     animation: come 0.3s var(--ease);
     border-radius: var(--r);
-    color: var(--ink);
+    color: var(--onknob);
     font: 600 13px/1 var(--ui);
   }
   button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   @media (max-width: 640px) {
     button {

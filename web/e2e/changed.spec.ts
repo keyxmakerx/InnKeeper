@@ -1,5 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { button, heading, invite, join, PASSWORD, signIn, someone } from "./account/people";
+import { button, heading, invite, join, PASSWORD, settings, signIn, someone } from "./account/people";
 import type {} from "./data/main";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -242,7 +242,7 @@ test("the app says so on every page, and nothing about it stands in the address"
   const page = await (await browser.newContext(app)).newPage();
   const { email } = await join(page);
   const services = async (on: Page) => {
-    await on.getByRole("link", { name: "Settings", exact: true }).click();
+    await settings(on).click();
     await on.getByRole("main").getByRole("link", { name: "AI services" }).click();
   };
   await services(page);

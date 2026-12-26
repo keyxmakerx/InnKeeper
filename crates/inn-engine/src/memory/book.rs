@@ -219,6 +219,11 @@ pub struct Run {
     /// They count as read until the user asks for a fresh reading.
     #[serde(default)]
     pub skipped: bool,
+    /// By whom these messages were read once more in vain, or skipped: a word of the
+    /// app's own that is another one for another model. Nobody has the same one try
+    /// again by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_by: Option<String>,
     /// The user asked for these messages to be read again.
     #[serde(default)]
     pub retired: bool,
@@ -282,6 +287,7 @@ impl Run {
             built_on: Vec::new(),
             outcome: false,
             skipped: false,
+            looked_by: None,
             retired: false,
         }
     }
@@ -907,6 +913,15 @@ impl Book {
                 change.undone = undone;
             }
         })
+    }
+
+    pub(super) fn set_retired(&mut self, run: &str, retired: bool) {
+        self.change_run(run, |run| run.retired = retired);
+    }
+
+    /// Notes who read the messages of a run once more. See [`Run::looked_by`].
+    pub fn looked(&mut self, run: &str, by: &str) -> Touched {
+        self.change_run(run, |run| run.looked_by = Some(by.to_owned()))
     }
 
     /// Has the messages of a run read afresh. What the user edited, pinned or

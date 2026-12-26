@@ -61,6 +61,12 @@
       font-size: 12.5px;
     }
   }
+  /* Beside a wide text: every second word a line lower, so that none runs into the next. */
+  @container steps (max-width: 330px) {
+    label:nth-child(even) {
+      padding-top: 46px;
+    }
+  }
   label:hover {
     color: var(--ink);
   }
@@ -101,7 +107,7 @@
     left: calc(50% - 8px);
     width: 16px;
     height: 16px;
-    border-radius: 2px;
+    border-radius: min(var(--r), 2px);
     background: var(--edge);
     rotate: 45deg;
   }

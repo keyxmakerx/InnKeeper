@@ -46,6 +46,7 @@
     border: 1.5px solid #0000;
     border-radius: var(--r);
     background: var(--knob);
+    color: var(--onknob);
     box-shadow: var(--low);
     font-size: 15px;
     font-weight: 600;

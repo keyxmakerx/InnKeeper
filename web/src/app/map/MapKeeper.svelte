@@ -71,7 +71,7 @@
   .note,
   .goes {
     padding: 5px 14px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--panel);
     font-size: 14px;
     overflow-wrap: anywhere;

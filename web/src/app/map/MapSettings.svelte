@@ -40,14 +40,17 @@
 
 <Dialog title="The map" side bind:open>
   <div class="all">
-    <Segments
-      label="How to look at it"
-      options={[
-        { value: "map", label: "Map" },
-        { value: "list", label: "List" },
-      ]}
-      bind:value={view}
-    />
+    <!-- Otherwise the page itself has a button for each. -->
+    {#if maps.changing}
+      <Segments
+        label="How to look at it"
+        options={[
+          { value: "map", label: "Map" },
+          { value: "list", label: "List" },
+        ]}
+        bind:value={view}
+      />
+    {/if}
     {#if view === "map"}<HowDrawn {page} onlaid={() => (open = false)} />{/if}
     {#if maps.canChange}
       <TextField

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { button, join } from "./account/people";
 import { PretendService, say } from "./chat/service";
+import { unfold } from "./chat/line";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // Everything has to work where whoever runs the server offers no AI at all.
@@ -9,8 +10,6 @@ test.use({ contextOptions: { reducedMotion: "reduce" } });
 let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
 test.afterEach(() => service.stop());
-
-const JOBS = ["Writes the story", "Scene director", "Scribe", "Keeper", "Makes pictures"];
 
 test("a model for explicit stories says so where it is picked, and one without the tick says nothing", async ({
   page,
@@ -42,17 +41,23 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await join(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   const jobs = page.getByRole("region", { name: "Which AI does what" });
-  await expect(jobs.getByRole("listitem").filter({ hasText: "None yet" })).toHaveCount(JOBS.length);
+  // Adding one stands first, and one sentence is in place of the jobs.
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText([
+    "Your own",
+    "Offered by this server",
+    "Which AI does what",
+  ]);
+  await expect(jobs.getByRole("listitem")).toHaveCount(0);
   const look = async (name: string) => {
     for (const [size, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(viewport);
       await expectAccessible(page);
       const folder = process.env.PICTURES;
-      if (folder) await jobs.screenshot({ path: `${folder}/${name}-${size}.png` });
+      if (folder) await page.screenshot({ path: `${folder}/${name}-${size}.png`, fullPage: true });
     }
   };
   await look("jobs-none");
-  await button(page, "Add an AI service").click();
+  await button(page, "Add a service").click();
   await expect(page.getByLabel("Service", { exact: true })).toBeFocused();
   await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
   await page.getByLabel("Address").fill(`${service.address}/v1`);
@@ -72,7 +77,9 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await look("jobs-own");
 
   // A story takes the scene director along, and asks before it reads anything.
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  // On a phone a page in Settings has the way back in place of the bar.
+  await page.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
@@ -82,6 +89,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await expect(page.getByText("would read along to pick who speaks next")).toBeVisible();
   expect(service.directing).toEqual([]);
   await button(page, "Turns and settings").click();
+  await unfold(page, "Who speaks when");
   await expect(
     page.getByRole("combobox", { name: "Scene director" }).locator("option:checked"),
   ).toHaveText("small-lantern, run by Ollama, made for this");

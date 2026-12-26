@@ -66,7 +66,8 @@
     linkable: readonly Linkable[];
     onpicture: (id: string) => void;
     onvisit: (id: string) => void;
-    onopen: (id: string | undefined) => void;
+    /** Opens another, or nothing. Leave it out where this has a page of its own. */
+    onopen?: (id: string | undefined) => void;
     /** What a scene says of how important they are in it. */
     importance?: { value: Importance; set: (value: Importance) => void };
     /** What the page adds at the side. */
@@ -136,7 +137,7 @@
   });
 
   function takeOut() {
-    onopen(undefined);
+    onopen?.(undefined);
     inside?.takeOut(id);
   }
 
@@ -144,7 +145,7 @@
     const cast = story!.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
     inside?.edit(`${id}/${where}`, { cast });
     // It may stand in another list now, which has to be unfolded.
-    onopen(id);
+    onopen?.(id);
   }
 </script>
 
@@ -164,7 +165,7 @@
       : "Everyone in the scene may be told this line.",
     ...(summary && isTooLong(summary) ? [adviceOn(summary)] : []),
   ].join(" ")}
-  ondone={() => onopen(undefined)}
+  ondone={onopen && (() => onopen(undefined))}
 >
   {#snippet undo()}{@render back("name", piece.name)}{/snippet}
   {#if refused}
@@ -335,7 +336,7 @@
               value={group}
               onchange={(event) => {
                 inside?.edit(`${id}/group`, putInGroup(story!, id, event.currentTarget.value));
-                onopen(id);
+                onopen?.(id);
               }}
             />
           {/snippet}

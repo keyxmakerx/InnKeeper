@@ -10,6 +10,7 @@ import {
   PASSWORD,
   press,
   pretendDevice,
+  settings,
   shownCode,
   signIn,
 } from "./account/people";
@@ -22,8 +23,7 @@ const now = (page: Page) => page.getByLabel("Your password now", { exact: true }
 const service = (page: Page) => page.getByRole("article", { name: "Ollama" });
 
 async function openServices(page: Page) {
-  const main = page.getByRole("navigation", { name: "Main" });
-  await main.getByRole("link", { name: "Settings", exact: true }).click();
+  await settings(page).click();
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
 }
 

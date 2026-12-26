@@ -16,14 +16,12 @@
   type Props = {
     playing: Playing;
     models: Models;
-    /** What stands in the box is said out of character. */
-    aside: boolean;
     /** The button for it, which the message box shows. Undefined while there is none. */
     offer: { label: string; onclick: () => void } | undefined;
     /** Goes back to the message box. */
     onback: () => void;
   };
-  let { playing, models, aside, offer = $bindable(), onback }: Props = $props();
+  let { playing, models, offer = $bindable(), onback }: Props = $props();
 
   const suggesting = untrack(
     () =>
@@ -40,7 +38,7 @@
   const { asking } = $derived(suggesting);
   /** Somebody else's turn, or nothing for the story. */
   const isOver = $derived(
-    aside || playing.stretch !== undefined || typedOutOfCharacter(playing.draft) !== undefined,
+    playing.stretch !== undefined || typedOutOfCharacter(playing.draft) !== undefined,
   );
   const label = $derived(playing.draft.trim() ? "Write it out" : "Suggest");
   const isFree = $derived(!isOver && !suggesting.busy && !suggesting.canUndo && !telling);

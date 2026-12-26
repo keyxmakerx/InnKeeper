@@ -29,6 +29,8 @@
   let to = $state(untrack(() => items.length));
   /** At the newest, and staying there while it grows. */
   let pinned = $state(true);
+  /** Only its first text is there: one begins to read that at its top. */
+  let opening = $state(untrack(() => items.length === 1));
   let seen = untrack(() => items.length);
   let moving = false;
   /** What `at` led to last. */
@@ -47,7 +49,8 @@
     untrack(() => {
       const before = seen;
       seen = now;
-      if (pinned || from >= now) newest();
+      if (opening && now === before) return;
+      if (pinned || opening || from >= now) newest();
       else if (to > now) to = now;
       else if (to === before && to - from < MOST) to = now;
     });
@@ -61,6 +64,7 @@
   async function goTo(wanted: string) {
     const index = items.findIndex((item) => key(item) === wanted);
     if (index < 0) return;
+    opening = false;
     pinned = false;
     moving = true;
     from = Math.max(0, index - STEP);
@@ -86,7 +90,9 @@
   /** Where the page was when it last moved. */
   let last = 0;
 
-  function newest() {
+  /** Goes to the end and stays there, such as after writing something. */
+  export function newest() {
+    opening = false;
     pinned = true;
     // The page can get much shorter here, which is nobody going up.
     last = 0;
@@ -111,6 +117,7 @@
   }
 
   function look() {
+    if (!box) return; // A last call can come when the page is gone already.
     const below = box.scrollHeight - box.scrollTop - box.clientHeight;
     // A picture that has just arrived makes the page longer below. Only going up leaves the end.
     const stays = below < 40 || (pinned && box.scrollTop >= last);
@@ -130,9 +137,11 @@
   onMount(() => {
     // A reply that is being written makes the page longer all the time.
     const watcher = new ResizeObserver(() => {
-      if (pinned) box.scrollTop = box.scrollHeight;
+      if (pinned && !opening) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
+    // What stands below it can grow too, and then less of it is left.
+    watcher.observe(box);
     return () => {
       watcher.disconnect();
       clearTimeout(unlight);
@@ -160,7 +169,7 @@
     {#if to >= items.length}{@render end?.()}{/if}
   </div>
 </div>
-{#if !pinned}
+{#if !pinned && !opening}
   <div class="jump">
     <button type="button" onclick={newest}><Icon name="down" size={15} />Newest</button>
   </div>
@@ -183,14 +192,14 @@
   .column {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
     max-width: 660px;
     margin: 0 auto;
   }
   ol {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
   }
   .lit {
     border-radius: var(--r);
@@ -210,37 +219,35 @@
       box-shadow: 0 0 0 8px var(--soft);
     }
   }
+  /* Has a strip of its own, so that it never lies on the words. */
   .jump {
-    display: grid;
-    justify-content: center;
-    height: 0;
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: 2px 16px;
   }
   .jump button {
-    position: relative;
-    z-index: 1;
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 40px;
-    margin-top: -48px;
+    height: 36px;
     padding: 0 14px 0 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--knob);
-    box-shadow: var(--low);
+    color: var(--onknob);
     animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
   }
   .jump button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   @media (max-width: 640px) {
     .log {
       padding: 16px 18px 8px;
     }
     .jump button {
-      height: 44px;
-      margin-top: -52px;
+      height: 40px;
     }
   }
 </style>

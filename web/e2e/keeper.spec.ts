@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
-import { expectAccessible, settled, sizes } from "./gallery/checks";
+import { beside, unfold } from "./chat/line";
+import { cutOff, expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
 
@@ -114,7 +115,7 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Begin a story").click();
 
     // The page where it begins shows what Keeper wrote, and then its people answer.
-    await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Who is there" })).toBeVisible();
     for (const text of [saltGate.sections[0]!.text, saltGate.opening.text, barges.line, harbour.line]) {
       await expect(main).toContainText(text);
     }
@@ -132,11 +133,11 @@ for (const size of ["computer", "phone"] as const) {
     await say("Ondra, how many barges are yours?");
     await button(page, "Allow for this story").click();
     await expect(newest).toContainText("Six, and not one to spare.");
-    await expect(newest).toHaveAccessibleName(/^Ondra,/);
+    await expect(newest).toHaveAccessibleName("Ondra");
     ai.moves = ["“Two rings. We wait for the third.”\n[Next: Sam]"];
     await say("Pell, what did the bell say?");
     await expect(newest).toContainText("We wait for the third.");
-    await expect(newest).toHaveAccessibleName(/^Pell,/);
+    await expect(newest).toHaveAccessibleName("Pell");
     // Each knows what Keeper wrote of the scene and of the other one.
     const asked = JSON.stringify(ai.asked.at(-1));
     expect(asked).toContain(saltGate.sections[0]!.text);
@@ -161,7 +162,7 @@ test("a story with nobody in it says so, and Keeper makes its people", async ({ 
 
   // Beginning leads to a story in which she is.
   await scene.getByRole("link", { name: "Begin a story from it" }).click();
-  await expect(page.getByRole("heading", { name: "Who you will meet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who is there" })).toBeVisible();
   await expect(page.locator("main")).toContainText("Owns six barges.");
 });
 
@@ -287,7 +288,7 @@ test("without an AI it says where to choose one", async ({ page }) => {
   // What was typed for the map waits until there is one.
   await page.keyboard.press("Escape");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   await button(page, "Say what to change").click();
   const words = page.getByRole("textbox", { name: "Say what to change" });
   await words.fill("A river and a mill");
@@ -309,21 +310,29 @@ for (const [name, size] of Object.entries(sizes)) {
       await enter(page);
       await button(page, "Ask Keeper").click();
       await expect(panel(page).getByRole("button", { name: "What happened so far?" })).toBeVisible();
-      await expectAccessible(page);
-      await picture("begin");
+      const inEachLook = async (of: string) => {
+        for (const look of ["velvet", "block", "ink"]) {
+          await page.evaluate((look) => {
+            document.documentElement.dataset.look = look;
+            return document.fonts.ready;
+          }, look);
+          await expectAccessible(page);
+          expect(await cutOff(page), "words that are cut off").toEqual([]);
+          await picture(`${of}-${look}`);
+        }
+      };
+      await inEachLook("begin");
       ai.moves = [
         { search: { words: "lantern" } },
         "I can see nothing by that name. The list shows what The Attic may not read.",
       ];
       await ask(page, "Find the Lantern");
       await expect(panel(page)).toContainText("nothing by that name");
-      await expectAccessible(page);
-      await picture("found");
+      await inEachLook("found");
       ai.moves = [{ read: { ref: "story-1" } }];
       await ask(page, "What happened so far?");
       await expect(panel(page).getByRole("button", { name: "Let it read", exact: true })).toBeInViewport();
-      await expectAccessible(page);
-      await picture("question");
+      await inEachLook("question");
       await panel(page).getByRole("button", { name: "Not now" }).click();
       // It answers first, or that would take the next moves.
       await expect(panel(page)).toContainText("Done.");
@@ -333,8 +342,7 @@ for (const [name, size] of Object.entries(sizes)) {
       ];
       await ask(page, "Make a nun who carries letters");
       await expect(panel(page).getByRole("button", { name: "Their voice" })).toBeVisible();
-      await expectAccessible(page);
-      await picture("draft");
+      await inEachLook("draft");
       const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
       await draft.getByRole("button", { name: "Keep Appearance" }).click();
       await draft.getByRole("button", { name: "Throw away Secrets" }).click();
@@ -345,6 +353,94 @@ for (const [name, size] of Object.entries(sizes)) {
     });
   }
 }
+
+test("somebody new is written from one sentence, and only that sentence is sent", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/collection/new");
+  const sentence = "A ferrywoman who rowed the thief across.";
+  await page.getByLabel("Who is it?").fill(sentence);
+  await expect(page.getByText("The Attic gets this sentence, and nothing else of yours.")).toBeVisible();
+  const before = ai.asked.length;
+  let answer = () => {};
+  ai.meanwhile = () => new Promise((resolve) => (answer = resolve));
+  await button(page, "Go on").click();
+  await expect(button(page, "Keeper is writing")).toBeVisible();
+  await expect.poll(() => ai.asked.length).toBe(before + 1);
+  await button(page, "Stop").click();
+  answer();
+  ai.meanwhile = async () => {};
+  await expect(button(page, "Go on")).toBeVisible();
+  await expect(page.getByLabel("Who is it?")).toHaveValue(sentence);
+
+  ai.moves = [
+    `DRAFT character
+Name: Marta Quill
+Age: 52
+Line: She runs the ferry at Low Harbour.
+Traits: Blunt
+## Appearance
+Broad hands, a grey braid.
+## Secrets
+She rowed the thief across.
+## Example lines
+Sam: "Did you sleep?"
+Marta: "Not much. The wind kept me up."
+## Opening
+Marta holds out a hand for the fare.
+END`,
+  ];
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Marta Quill");
+  await expect(page.getByLabel("Age")).toHaveValue("52");
+  await expect(page.getByLabel("Appearance")).toHaveValue("Broad hands, a grey braid.");
+  await expect(page.getByLabel("Secrets")).toHaveValue("She rowed the thief across.");
+  await expectAccessible(page);
+  const { messages, tools } = ai.asked.at(-1)!;
+  expect(messages.map(({ role }) => role)).toEqual(["system", "user"]);
+  expect(messages[1]!.content).toBe(sentence);
+  expect(tools).toBeUndefined();
+  // The line gives nothing away yet.
+  await expect(page.getByText(/The line may/)).toHaveCount(0);
+  await page.getByLabel("In one line").fill("She rowed the thief across.");
+  await expect(page.getByText("The line may give away what stands in “Secrets”.")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByLabel("In one line").fill("Runs the ferry.");
+
+  // Going back and on again writes nothing over.
+  await button(page, "Back").click();
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("In one line")).toHaveValue("Runs the ferry.");
+  expect(ai.asked).toHaveLength(before + 2);
+  await button(page, "Back").click();
+  await page.getByLabel("Who is it?").fill("Somebody else.");
+  await expect(page.getByText("what you changed on the next pages goes")).toBeVisible();
+  await page.getByLabel("Who is it?").fill(sentence);
+  await button(page, "Go on").click();
+  // The person has a story, and nothing of it goes along.
+  expect(JSON.stringify(messages)).not.toMatch(/Lantern|Greywether/);
+
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("How they talk")).toHaveValue(/The wind kept me up/);
+  await expect(page.getByLabel("What they say first")).toHaveValue("Marta holds out a hand for the fare.");
+  await button(page, "Save").click();
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByRole("textbox", { name: "Secrets, text" })).toHaveValue("She rowed the thief across.");
+  await expect(page.getByText("Blunt", { exact: true }).first()).toBeVisible();
+});
+
+test("a sentence that was meant for Keeper does not become what everybody is told", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/collection/new");
+  const sentence = "A watchman who is afraid of the dark and has told nobody.";
+  await page.getByLabel("Who is it?").fill(sentence);
+  await expect(page.getByText("The Attic gets this sentence, and nothing else of yours.")).toBeVisible();
+  const before = ai.asked.length;
+  await button(page, "Write it all myself").click();
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByRole("textbox", { name: "Secrets, text" })).toHaveValue(sentence);
+  await expect(page.getByLabel("In one line")).toHaveValue("");
+  expect(ai.asked).toHaveLength(before);
+});
 
 test("it finds what others published, and our server learns nothing of the search", async ({ page }) => {
   const id = "7c1f0a52-3b7e-4f0d-9a34-2f6f7f1f0c11";
@@ -473,7 +569,7 @@ for (const size of ["computer", "phone"] as const) {
 test("a map is changed in words: it shows as a draft, and only a press keeps it", async ({ page }) => {
   await enter(page);
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
   const say = async (words: string) => {
     await button(page, "Say what to change").click();
@@ -531,7 +627,7 @@ test("a map is changed in words: it shows as a draft, and only a press keeps it"
   await say("A wood");
   await expect(panel(page)).toContainText("Which side should it be on?");
 
-  // The bar covers Keeper's own button, so it has one too.
+  // On the map its button stands above it.
   await panel(page).getByRole("button", { name: "Close" }).click();
   await expect(button(page, "Ask Keeper")).toHaveCount(1);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/bar-phone.png` });
@@ -558,7 +654,7 @@ test("after Keeper read text by others, only the changes that are ticked are kep
   await panel(page).getByRole("button", { name: "Close" }).click();
 
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
   ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Watchtower, in the east\nEND"];
   await button(page, "Say what to change").click();
@@ -700,7 +796,7 @@ for (const size of ["computer", "phone"] as const) {
     await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
     await button(page, "Close Keeper").click();
 
-    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    await beside(page, "Ledger");
     const ledger = page.getByRole("dialog", { name: "Ledger" });
     if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
     await expect(ledger).toContainText("wrapped twice");
@@ -747,9 +843,10 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Close Keeper").click();
 
     await page.getByRole("button", { name: /^Turns and settings/ }).first().click();
+    await unfold(page, "How it is told");
     await expect(page.getByRole("switch", { name: "Moods" })).toBeChecked();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    await beside(page, "Ledger");
     const ledger = page.getByRole("dialog", { name: "Ledger" });
     if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
     await expect(ledger).toContainText("nervous");

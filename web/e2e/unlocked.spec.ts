@@ -35,15 +35,14 @@ const title = (page: Page) => page.getByRole("textbox", { name: "Title" });
 
 async function writeStory(page: Page, name: string) {
   await page.goto("/#/");
-  await button(page, "Write a story of your own").click();
-  const dialog = page.getByRole("dialog", { name: "Write a story of your own" });
-  await dialog.getByLabel("What it is called").fill(name);
-  await dialog.getByRole("button", { name: "Add a persona" }).click();
+  await page.getByRole("link", { name: "Write my own" }).click();
+  await page.getByLabel("What it is called").fill(name);
+  await page.getByRole("button", { name: "Add a persona" }).click();
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill("Sam");
   await adding.getByRole("button", { name: "Add", exact: true }).click();
   await expect(adding).toHaveCount(0);
-  await button(page, "Make the story").click();
+  await button(page, "Set it up first").click();
   await expect(title(page)).toHaveValue(name);
 }
 

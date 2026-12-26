@@ -10,7 +10,10 @@
   import Notice from "../../ui/Notice.svelte";
   import Parcel from "../../ui/Parcel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
+  import { showPicture } from "../../ui/picture";
+  import hall from "../../ui/scenes/hall.webp";
   import { toast } from "../../ui/toasts.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { ApiError, type Data } from "../data";
   import { dayText } from "../share/days";
@@ -44,6 +47,10 @@
     own.close();
     shown?.pictures.close();
   });
+
+  // Once it has ended, its picture is here to give the page its colours.
+  $effect(() => void showPicture(shown?.pictures.src(shown.story.picture)));
+  onDestroy(() => void showPicture(undefined));
 
   const at = $derived(waiting?.now);
   const isOver = $derived(at?.at === "in" && at.state === "ended");
@@ -136,6 +143,7 @@
 {/snippet}
 
 <div class="page">
+  {#if book}<WayBack label="Your stories" href={address.start} />{/if}
   {#await opening}
     <p role="status">Opening…</p>
   {:then}
@@ -145,7 +153,7 @@
       {:else}<Notice title="This is not here">You are not in this story, or it was taken off your stories.</Notice>{/if}
       <div class="row"><Button look="main" href={address.start}>Your stories</Button></div>
     {:else if copy}
-      <Banner kind="Played with {host}" {title} />
+      <Banner kind="Played with {host}" {title} src={hall} />
       <p class="ok">
         <Icon name="done" size={19} />
         Your copy is with your stories. Nobody else is in it. The others stand by, until you let an AI play them.
@@ -155,14 +163,14 @@
         {#if at?.at !== "in" || isOver}{@render away()}{/if}
       </div>
     {:else if at?.at === "in" && !isOver}
-      <Banner kind="Played with {host}" {title} line="You play {persona?.name}." />
+      <Banner kind="Played with {host}" {title} src={hall} line="You play {persona?.name}." />
       <p class="lead">You are in.</p>
       <div class="row"><Button look="main" icon="play" href={address.seat(place)}>Play</Button></div>
     {:else if at?.at === "in"}
       <Banner
         kind="Played with {host}"
         {title}
-        src={shown?.pictures.src(shown.story.picture)}
+        src={shown && !shown.story.picture ? hall : shown?.pictures.src(shown.story.picture)}
         line="{host} has ended this story."
       />
       {#if at.last_day !== null}
@@ -190,7 +198,7 @@
         {@render away()}
       </div>
     {:else if at?.at === "waiting" || (!at && book.now.state === "asking")}
-      <Banner kind="{host} invites you to play" {title} />
+      <Banner kind="{host} invites you to play" {title} src={hall} />
       <div class="wait">
         <Portrait name={persona!.name} src={own.src(persona!.picture)} accent={persona!.accent ?? undefined} size="large" />
         <div>
@@ -200,12 +208,12 @@
             in person. It shows them that it is you.
           </p>
           <Code letters={code.replaceAll("-", "")} />
-          <p class="mut">You can close this page. The story stays under Stories, and opens once you are in.</p>
+          <p class="mut">You can close this page. The story stays under Home, and opens once you are in.</p>
           <Button {busy} onclick={takeBack}>Take it back</Button>
         </div>
       </div>
     {:else if at?.at === "gone"}
-      <Banner {title} />
+      <Banner {title} src={hall} />
       {#if book.now.state === "asking"}
         <p class="lead">
           Nobody waits at this door any more. {host} did not let you in, or the link ran out. Ask for a new
@@ -273,7 +281,7 @@
     font-size: 27px;
   }
   .mut {
-    margin: 8px 0 0;
+    margin: 8px 0 14px;
     color: var(--mut);
     font-size: 15px;
   }

@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export const levels = { none: "As I write", sfw: "SFW", nsfw: "NSFW", edge: "Edge" } as const;
+</script>
+
 <script lang="ts">
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
   import Segments from "../../ui/Segments.svelte";
@@ -12,13 +16,8 @@
   };
   let { value, minors, shared, onchange }: Props = $props();
 
-  const options = [
-    { value: "none", label: "As I write" },
-    { value: "sfw", label: "SFW" },
-    { value: "nsfw", label: "NSFW" },
-    { value: "edge", label: "Edge" },
-  ] as const;
-  type Choice = (typeof options)[number]["value"];
+  type Choice = keyof typeof levels;
+  const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
 
   const says: Record<Choice, string> = {
     none: "Romance and violence are told as openly as you write them.",

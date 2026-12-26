@@ -3,7 +3,7 @@
   import type { AdminInfo } from "../../protocol/AdminInfo";
   import AccountName from "../../ui/AccountName.svelte";
   import Button from "../../ui/Button.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
@@ -54,65 +54,70 @@
 </script>
 
 <h1>Admins</h1>
-<Panel title="Who can open these pages" icon="shield">
-  {#if loading.problem}
-    <Notice look="problem">{loading.problem}</Notice>
-    <p><Button icon="retry" onclick={load}>Try again</Button></p>
-  {/if}
-  {#if remove.problem}<Notice look="problem">{remove.problem}</Notice>{/if}
-  {#if admins}
-    <Rows label="Admins" items={admins}>
-      {#snippet row(admin)}
-        <span>{admin.email}{admin.you ? " (you)" : ""}</span>
-        <span class="when">Since {day(admin.created_at)}</span>
-        {#if !admin.you}
-          <Button
-            small
-            look="danger"
-            aria-label="Remove {admin.email}"
-            busy={remove.busy}
-            onclick={() => (removing = admin)}>Remove</Button
-          >
-        {/if}
-      {/snippet}
-    </Rows>
-  {/if}
-  <details>
-    <summary>Add another admin</summary>
-    <p>It takes a link that only whoever runs this server can get.</p>
-    <NewLink />
-  </details>
-</Panel>
-
-<Passkeys />
-
-<Panel title="Your password" icon="lock">
-  <form onsubmit={(event) => change.run(event, changePassword)}>
-    {#if change.problem}<Notice look="problem">{change.problem}</Notice>{/if}
-    {#if desk.place.at === "desk"}<AccountName email={desk.place.account.email} />{/if}
-    <TextField
-      label="New password"
-      type="password"
-      name="new-password"
-      autocomplete="new-password"
-      hint="At least 14 characters. Four or five unrelated words work well. Your passkeys above keep working, so remove any that is not yours."
-      minlength={14}
-      required
-      bind:value={password}
-    />
-    <div><Button type="submit" busy={change.busy}>Change password</Button></div>
-  </form>
-</Panel>
-
-<Panel title="Signed in somewhere else?" icon="computer">
-  <p>This signs you out everywhere but here.</p>
-  {#if ending.problem}<Notice look="problem">{ending.problem}</Notice>{/if}
+<div class="cols">
   <div>
-    <Button icon="leave" busy={ending.busy} onclick={() => ending.run(undefined, endOthers)}>
-      End other sessions
-    </Button>
+    <Part title="Who can open these pages">
+      {#if loading.problem}
+        <Notice look="problem">{loading.problem}</Notice>
+        <p><Button icon="retry" onclick={load}>Try again</Button></p>
+      {/if}
+      {#if remove.problem}<Notice look="problem">{remove.problem}</Notice>{/if}
+      {#if admins}
+        <Rows label="Admins" icon="shield" items={admins}>
+          {#snippet row(admin)}
+            <span>{admin.email}{admin.you ? " (you)" : ""}</span>
+            <span class="when">Since {day(admin.created_at)}</span>
+            {#if !admin.you}
+              <Button
+                small
+                look="danger"
+                aria-label="Remove {admin.email}"
+                busy={remove.busy}
+                onclick={() => (removing = admin)}>Remove</Button
+              >
+            {/if}
+          {/snippet}
+        </Rows>
+      {/if}
+      <details>
+        <summary>Add another admin</summary>
+        <p>It takes a link that only whoever runs this server can get.</p>
+        <NewLink />
+      </details>
+    </Part>
+
+    <Part title="Signed in somewhere else?">
+      <p>This signs you out everywhere but here.</p>
+      {#if ending.problem}<Notice look="problem">{ending.problem}</Notice>{/if}
+      <div>
+        <Button icon="leave" busy={ending.busy} onclick={() => ending.run(undefined, endOthers)}>
+          End other sessions
+        </Button>
+      </div>
+    </Part>
   </div>
-</Panel>
+  <div>
+    <Passkeys />
+
+    <Part title="Your password">
+      <form onsubmit={(event) => change.run(event, changePassword)}>
+        {#if change.problem}<Notice look="problem">{change.problem}</Notice>{/if}
+        {#if desk.place.at === "desk"}<AccountName email={desk.place.account.email} />{/if}
+        <TextField
+          label="New password"
+          type="password"
+          name="new-password"
+          autocomplete="new-password"
+          hint="At least 14 characters. Four or five unrelated words work well. Your passkeys above keep working, so remove any that is not yours."
+          minlength={14}
+          required
+          bind:value={password}
+        />
+        <div><Button type="submit" busy={change.busy}>Change password</Button></div>
+      </form>
+    </Part>
+  </div>
+</div>
 
 <Dialog
   title="Remove this admin?"

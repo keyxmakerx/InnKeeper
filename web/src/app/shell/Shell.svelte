@@ -19,7 +19,7 @@
   import { Conflicts } from "./clash/conflicts.svelte";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
-  import Start from "./Start.svelte";
+  import Start from "../home/Start.svelte";
   import SyncNotice from "./SyncNotice.svelte";
   import { Leaving, somethingTyped } from "./unsent.svelte";
 
@@ -72,11 +72,13 @@
   const inside = $derived(data && { account, vault, data });
   const {
     begin: Begin,
+    new: NewStory,
     bring: Bring,
     play: Play,
     write: Write,
     collection: Collection,
     change: Change,
+    somebody: Somebody,
     likes: Likes,
     taste: TastePage,
     worth: WorthPage,
@@ -89,6 +91,7 @@
     invited: Invited,
     joined: Joined,
     seat: Seat,
+    last: LastStory,
   } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
@@ -103,32 +106,25 @@
   let played = $state(untrack(() => (screen.name === "play" ? screen.story : undefined)));
 
   const items: NavItem[] = [
-    { id: "start", label: "Stories", icon: "stories", href: address.start },
+    { id: "start", label: "Home", icon: "stories", href: address.start },
+    ...(Library ? [{ id: "library", label: "Find", icon: "browse", href: address.library } as const] : []),
     ...(Collection
-      ? [{ id: "collection", label: "Collection", icon: "people", href: address.collection } as const]
-      : []),
-    ...(Library
-      ? [{ id: "library", label: "Library", icon: "library", href: address.library } as const]
+      ? [{ id: "collection", label: "Yours", icon: "library", href: address.collection } as const]
       : []),
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
 
-  // In a story it has a dot of its own, and there is never more than one.
   const taste = $derived(data && new Taste(data));
   $effect(() => {
     const now = taste;
     return () => now?.close();
   });
-  const dotted = $derived(
-    items.map((item) =>
-      item.id === "settings" && !full && taste && isNew(taste.waiting) ? { ...item, dot: WORTH } : item,
-    ),
-  );
 
   /** No story's title, because the browser keeps page titles in its history. */
   const titles = {
     start: "Your stories",
     begin: "Begin a story",
+    new: "A new story",
     bring: "Bring in a chat",
     play: "Story",
     write: "Story",
@@ -137,9 +133,10 @@
     seat: "Story",
     map: "Map",
     changed: "Changed in two places",
-    collection: "Your collection",
-    change: "Your collection",
-    likes: "Your collection",
+    collection: "Yours",
+    somebody: "Somebody new",
+    change: "Yours",
+    likes: "Yours",
     taste: "Your taste",
     worth: "Worth a look",
     share: "Share with one person",
@@ -158,12 +155,18 @@
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   /** It uses the whole window, and says itself what stands in the way of saving. */
   const full = $derived(playing || writing || mapping);
+  const worth = $derived(taste !== undefined && isNew(taste.waiting));
+  // In a story it has a dot of its own, and Home says it in words. There is never more than one.
+  const atHome = $derived(screen.name === "start" && !arrived);
+  const dotted = $derived(
+    items.map((item) => (item.id === "settings" && worth && !full && !atHome ? { ...item, dot: WORTH } : item)),
+  );
   const current = $derived.by(() => {
     if (arrived) return "";
-    if (screen.name === "change" || screen.name === "likes") return "collection";
+    if (screen.name === "somebody" || screen.name === "change" || screen.name === "likes") return "collection";
     if (screen.name === "worth" && screen.story) return "start";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
-    const inStories = ["begin", "bring", "changed", "together", "joined"].includes(screen.name);
+    const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
     return ["security", "services", "taste", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
@@ -228,8 +231,8 @@
     </div>
   {:else if asked && Invited}{#key invited.link}<Invited {...inside} />{/key}
   {:else if arrived && Followed}<Followed {...inside} />
-  {:else if screen.name === "start"}<Start {...inside} />
-  {:else if screen.name === "settings"}<Settings {...inside} />
+  {:else if screen.name === "start"}<Start {...inside} {worth} />
+  {:else if screen.name === "settings"}<Settings {...inside} page={screen.page} />
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
@@ -237,6 +240,7 @@
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "change" && Change}
     {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
+  {:else if screen.name === "somebody" && Somebody}<Somebody {...inside} />
   {:else if screen.name === "likes" && Likes}
     {#key screen.persona}<Likes {...inside} persona={screen.persona} />{/key}
   {:else if screen.name === "taste" && TastePage}<TastePage {...inside} />
@@ -246,6 +250,8 @@
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}
+  {:else if screen.name === "new" && NewStory}
+    {#key screen.having}<NewStory {...inside} {...(screen.having && { having: screen.having })} />{/key}
   {:else if screen.name === "bring" && Bring}
     <Bring {...inside} />
   {:else if screen.name === "together" && Together}
@@ -274,6 +280,10 @@
       <div><Button look="main" href={address.start}>Your stories</Button></div>
     </div>
   {/if}
+  {#snippet strip()}
+    <!-- Home shows the stories themselves. -->
+    {#if inside && LastStory && !full && !arrived && current !== "start"}<LastStory {...inside} />{/if}
+  {/snippet}
   {#snippet helper()}
     {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
   {/snippet}
@@ -293,6 +303,10 @@
   }
   .notices > :global(*) {
     margin-bottom: 22px;
+  }
+  /* A picture at the top of a page reaches up by that much. */
+  .notices:has(> :global(*)) {
+    margin-bottom: 24px;
   }
   .played:not([hidden]) {
     display: contents;

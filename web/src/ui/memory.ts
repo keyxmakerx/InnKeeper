@@ -63,7 +63,6 @@ export type MemoryChange =
   | { type: "tell"; who: string; knows: boolean }
   | { type: "undo"; version: string; undone: boolean }
   | { type: "held"; change: string; accept: boolean }
-  | { type: "read-again" }
   | { type: "open"; message: string }
   /** With `hide`, also the messages it came from, so that it does not come up again. */
   | { type: "remove"; hide: boolean };

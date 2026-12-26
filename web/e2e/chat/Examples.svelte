@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Examples from "../../src/app/shell/Examples.svelte";
+  import Examples from "../../src/app/home/Examples.svelte";
   import type { Inside } from "../../src/app/shell/screens";
 
   let inside: Inside = $props();

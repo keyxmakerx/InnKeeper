@@ -13,8 +13,10 @@ test("from an invite to two replies, and our server never sees a word", async ({
   const said: string[] = [];
   page.on("console", (message) => said.push(message.text()));
   const sent: string[] = [];
+  // The page may ask for something while the test ends, and then the service has none.
+  const { address } = service;
   const note = (request: Request) => {
-    if (request.url().startsWith(service.address)) return;
+    if (request.url().startsWith(address)) return;
     const body = request.postDataBuffer()?.toString("latin1") ?? "";
     sent.push(request.url() + JSON.stringify(request.headers()) + body);
   };
@@ -33,15 +35,15 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await button(page, "How it writes: small-lantern").click();
   await page.getByRole("slider", { name: "Temperature" }).fill("0.4");
 
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByText("Snowed In at the Lantern").first().click();
   // What is in it stands there before it begins.
   await expect(page.getByRole("region", { name: "The situation" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Who you will meet" })).toContainText("Marta");
+  await expect(page.getByRole("region", { name: "Who is there" })).toContainText("Marta");
   const start = page.getByRole("region", { name: "How it begins" });
   await expect(start).not.toContainText("{{");
   await expect(start).toContainText("The wind slams the door behind you");
-  await expect(page.getByRole("main").getByRole("link", { name: "your collection" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Yours", exact: true })).toBeVisible();
   // It can be changed first, and the way back leads here.
   await page.getByRole("link", { name: "Change it first" }).click();
   await expect(page.getByText("Marta Quill").first()).toBeVisible();
@@ -70,10 +72,9 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await leave(page, "Lock");
   await password(page).fill(PASSWORD);
   await button(page, "Unlock").click();
-  await page.getByRole("link", { name: "Stories", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expect(page.getByText("“Soup?”")).toBeVisible();
-  await button(page, "Read back").click();
   await expect(page.getByText("I shake the walnuts off my coat.")).toBeVisible();
 
   expect(sent.some((request) => request.includes("/api/records"))).toBe(true);

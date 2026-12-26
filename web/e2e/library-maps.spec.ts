@@ -58,7 +58,6 @@ async function storyWith(page: Page, place: string) {
   await button(page, "Write a story").click();
   await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
   await button(page, "Add").click();
   await button(page, "Place").click();
   await beside(page, "New place").getByRole("button", { name: "Name" }).click();
@@ -73,15 +72,19 @@ async function storyWith(page: Page, place: string) {
 
 const settings = (page: Page) => button(page, "Settings of the map").click();
 
-async function publish(page: Page, name: string) {
-  const sent: Request[] = [];
-  page.on("request", (request) => {
-    if (request.url().includes("/api/library/publish")) sent.push(request);
-  });
+async function describe(page: Page, name: string) {
   await page.getByRole("textbox", { name: "Pen name" }).fill(`Ada ${own()}`);
   await button(page, "Make this name").click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
   await page.getByRole("radio", { name: "SFW" }).first().check();
+}
+
+async function publish(page: Page) {
+  const sent: Request[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/library/publish")) sent.push(request);
+  });
+  await button(page, "Look it over").click();
   await page.waitForTimeout(700);
   await expect(page.getByText("Looking for your private things in it…")).toHaveCount(0);
   const all = page.getByRole("button", { name: /^Leave (it|all)/ });
@@ -103,11 +106,10 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   ada.page.on("console", (one) => one.type() === "error" && complaints.push(one.text()));
 
   const story = (await storyWith(ada.page, mill)).match(/story\/([^/]+)/)![1]!;
-  await button(ada.page, "Change the map").click();
-  await button(ada.page, "Add").click();
-  await button(ada.page, "Paint").click();
-  await ada.page.getByRole("button", { name: /^Paints/ }).click();
-  await ada.page.getByRole("radio", { name: "Ground" }).check();
+  // Room for a stroke between the places, wherever chance puts them.
+  await ada.page.setViewportSize({ width: 1280, height: 960 });
+  await button(ada.page, "Draw").click();
+  await button(ada.page, "Shape").click();
   await button(ada.page, "Water").click();
   const ground = (await ada.page.locator(".hold").boundingBox())!;
   // Chance lays out the places, so she paints where none of them is.
@@ -145,16 +147,20 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   // The water goes along, and what it is called only if she says so.
   // The drawing leaves out a name that has no room, so the list says it.
   const seen = ada.page.getByRole("region", { name: "Everything that goes along" });
+  await describe(ada.page, name);
   await expect(box(ada.page, lake)).not.toBeChecked();
-  await expect(seen).not.toContainText(lake);
-  await box(ada.page, lake).check();
-  await expect(seen).toContainText(lake);
-  await box(ada.page, lake).uncheck();
-  await expect(seen).not.toContainText(lake);
-  await expect(ada.page.getByRole("img").first()).toBeVisible();
+  for (const goes of [false, true, false]) {
+    await box(ada.page, lake).setChecked(goes);
+    await button(ada.page, "Look it over").click();
+    await expect(seen).toContainText(mill);
+    if (goes) await expect(seen).toContainText(lake);
+    else await expect(seen).not.toContainText(lake);
+    await expect(ada.page.getByRole("img").first()).toBeVisible();
+    await button(ada.page, "Change how it is described").click();
+  }
   await shot(ada.page, "map-publish");
   await accessible(ada.page);
-  const body = await publish(ada.page, name);
+  const body = await publish(ada.page);
   expect(body).toContain(mill);
   expect(body).not.toContain(lake);
   expect(complaints).toEqual([]);
@@ -175,7 +181,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await shot(sam.page, "map-item");
   await accessible(sam.page);
 
-  await button(sam.page, "Make it mine").click();
+  await button(sam.page, "Put it in a story").click();
   await dialog(sam.page).getByRole("listitem").getByRole("button").first().click();
   await expect(box(sam.page, `${mill} is the same place`)).toBeVisible();
   await shot(sam.page, "map-into");
@@ -201,7 +207,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await sam.page.getByRole("link", { name: "Open your copy" }).click();
   await expect(mark(sam.page, mill)).toBeVisible();
   await expect(mark(sam.page, "The Lantern Inn")).toBeVisible();
-  await button(sam.page, "Change the map").click();
+  await button(sam.page, "Draw").click();
   await sam.page.reload();
   await expect(mark(sam.page, mill)).toBeVisible();
   expect([...ada.problems, ...sam.problems]).toEqual([]);

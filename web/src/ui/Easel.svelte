@@ -115,7 +115,7 @@
   }
   .arch .canvas {
     aspect-ratio: 1 / 1.1;
-    border-radius: 50% 50% var(--r-big) var(--r-big) / 45% 45% var(--r-big) var(--r-big);
+    border-radius: var(--r-pic);
   }
   .over {
     outline: 3px dashed var(--acc);
@@ -191,7 +191,7 @@
     border-radius: var(--r);
     background: var(--knob);
     box-shadow: var(--low);
-    color: #fff;
+    color: var(--onknob);
     transition: background-color var(--quick);
   }
   label:hover b {
@@ -205,12 +205,12 @@
   label.over {
     align-content: end;
     padding-top: 40%;
-    background: linear-gradient(180deg, #1a0a1000 35%, #1a0a10e0 78%);
+    background: linear-gradient(180deg, #0000 35%, color-mix(in srgb, var(--night) 88%, #0000) 78%);
   }
   .tag {
     padding: 2px 10px;
-    border-radius: 99px;
-    background: #1a0a10c4;
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--night) 77%, #0000);
     font-size: 13px;
     font-weight: 700;
   }
@@ -230,7 +230,7 @@
   .arch li button {
     width: 54px;
     height: 62px;
-    border-radius: 40px 40px 8px 8px;
+    border-radius: var(--r-pic);
   }
   li img {
     width: 100%;

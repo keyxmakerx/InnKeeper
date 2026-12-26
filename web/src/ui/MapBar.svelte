@@ -1,61 +1,74 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import type { IconName } from "./icons";
+  import MapTools from "./MapTools.svelte";
 
   type New = "place" | "room" | "part" | "stairs" | "floor";
+  type Use = "shape" | "thing" | "colour" | "picture" | "rub";
   type Props = {
-    /** What fits this map: ground outdoors, floors in a building. In this order. */
-    offers: readonly (New | "paint" | "thing")[];
-    /** Begins to paint: things, ground or colour. */
-    onpaint: () => void;
-    /** Opens the choice of things and signs. */
-    onthing: () => void;
+    /** What fits this map, and in this order. */
+    offers: readonly (New | Use)[];
+    /** What is in use now. */
+    using?: Use | undefined;
+    /** Shapes, colours and rubbing out begin to paint. Things and pictures open a choice. */
+    onuse: (what: Use) => void;
     /** Puts it there at once, where it fits. `count` for several rooms. */
     onadd: (what: New, count: number) => void;
-    onundo?: () => void;
+    onundo?: (() => void) | undefined;
     ondone: () => void;
     /** Asks the assistant. Leave out where there is none. */
     onsay?: (words: string) => void;
-    /** Opens the assistant, whose own button this bar covers. */
-    onask?: () => void;
     /** Who gets the words, in a sentence. */
-    goes?: string;
+    goes?: string | undefined;
     /** It is thinking. */
-    asking?: boolean;
+    asking?: boolean | undefined;
     /** What it could be asked, to tap. */
     ideas?: readonly string[];
     /** Begins with the line to write in, and with these words in it. */
-    saying?: boolean | string;
+    saying?: boolean | string | undefined;
+    /** What belongs to the one in use, such as the `MapBrush`. It takes the place of the line below. */
+    children?: Snippet | undefined;
   };
-  let { offers, onpaint, onthing, onadd, onundo, ondone, onsay, onask, goes, asking = false, ideas = [], saying = false }: Props = $props();
-  let part = $state<"add" | "room" | "say" | undefined>(untrack(() => (saying === undefined || saying === false ? undefined : "say")));
+  let { offers, using, onuse, onadd, onundo, ondone, onsay, goes, asking = false, ideas = [], saying = false, children }: Props = $props();
+  let part = $state<"room" | "say" | undefined>(untrack(() => (saying === undefined || saying === false ? undefined : "say")));
   let words = $state(untrack(() => (typeof saying === "string" ? saying : "")));
   let field = $state<HTMLInputElement>();
 
-  type Entry = { icon: IconName; label: string; go: () => void };
-  const put = (what: New, count = 1) => {
+  const all: Record<New | Use, { icon: IconName; label: string }> = {
+    place: { icon: "place", label: "Place" },
+    shape: { icon: "edit", label: "Shape" },
+    thing: { icon: "house", label: "Thing" },
+    colour: { icon: "palette", label: "Colour" },
+    picture: { icon: "picture", label: "Picture" },
+    rub: { icon: "rubber", label: "Rub out" },
+    room: { icon: "grid", label: "Room" },
+    part: { icon: "box", label: "Platform" },
+    stairs: { icon: "stairs", label: "Stairs" },
+    floor: { icon: "up", label: "Floor" },
+  };
+  const isNew = (what: New | Use): what is New => ["place", "room", "part", "stairs", "floor"].includes(what);
+  function put(what: New, count = 1) {
     part = undefined;
     onadd(what, count);
-  };
-  const all: Record<New | "paint" | "thing", Entry> = {
-    place: { icon: "place", label: "Place", go: () => put("place") },
-    paint: { icon: "picture", label: "Paint", go: () => onpaint() },
-    thing: {
-      icon: "house",
-      label: "Thing",
-      go: () => {
-        part = undefined;
-        onthing();
-      },
-    },
-    room: { icon: "grid", label: "Room", go: () => (part = "room") },
-    part: { icon: "box", label: "Platform", go: () => put("part") },
-    stairs: { icon: "stairs", label: "Stairs", go: () => put("stairs") },
-    floor: { icon: "up", label: "Floor", go: () => put("floor") },
-  };
+  }
+  function use(what: New | Use) {
+    if (what === "room") part = part === "room" ? undefined : "room";
+    else if (isNew(what)) put(what);
+    else {
+      part = undefined;
+      onuse(what);
+    }
+  }
+  const tools = $derived(
+    offers.map((what) => ({
+      ...all[what],
+      ...(what === "room" ? { open: part === "room" } : ["shape", "colour", "rub"].includes(what) || using === what ? { on: using === what } : {}),
+      go: () => use(what),
+    })),
+  );
   function shut() {
     part = undefined;
   }
@@ -70,9 +83,11 @@
   });
 </script>
 
-<!-- While a map is being changed. One button for everything new, and one line to ask for it in words. -->
+<!-- While a map is being changed: what can be drawn or put there, and one line to ask for it in words. -->
 <div class="bar">
-  {#if part === "say"}
+  <MapTools label="What to draw with" {tools} />
+  {#if children}{@render children()}
+  {:else if part === "say"}
     <form onsubmit={(event) => { event.preventDefault(); say(words); }}>
       <input autocomplete="off" bind:this={field} bind:value={words} aria-label="Say what to change" placeholder="Say what to change" enterkeyhint="send" />
       <IconButton icon="send" label="Send" disabled={!words.trim()} onclick={() => say(words)} />
@@ -81,39 +96,27 @@
     {#if goes}<p class="goes">{goes}</p>{/if}
     {#if ideas.length}<div class="ideas">{#each ideas as idea (idea)}<button type="button" onclick={() => say(idea)}>{idea}</button>{/each}</div>{/if}
   {:else}
-    {#if part}
-      <div class="head"><p>{part === "room" ? "How many rooms?" : "What is new?"}</p><IconButton icon="close" label="Close" onclick={shut} /></div>
+    {#if part === "room"}
+      <div class="head"><p>How many rooms?</p><IconButton icon="close" label="Close" onclick={shut} /></div>
       <div class="row">
-        {#if part === "room"}
-          {#each [1, 2, 3, 4, 6] as count (count)}<button type="button" class="big count" aria-label="{count} {count === 1 ? 'room' : 'rooms'}" onclick={() => put("room", count)}>{count}</button>{/each}
-        {:else}
-          {#each offers.map((one) => all[one]) as { icon, label, go } (label)}<button type="button" class="big" onclick={go}><Icon name={icon} size={24} />{label}</button>{/each}
-        {/if}
-      </div>
-    {:else if onsay || onask}
-      <div class="words">
-        {#if onsay}<button type="button" class="say" disabled={asking} onclick={() => (part = "say")}><Icon name="edit" size={20} /><span>{asking ? "Keeper is drawing it…" : "Say what to change"}</span></button>{/if}
-        {#if onask}<IconButton icon="lamp" label="Ask Keeper" onclick={onask} />{/if}
+        {#each [1, 2, 3, 4, 6] as count (count)}<button type="button" class="big" aria-label="{count} {count === 1 ? 'room' : 'rooms'}" onclick={() => put("room", count)}>{count}</button>{/each}
       </div>
     {/if}
     <div class="end">
-      <Button icon="undo" disabled={!onundo} onclick={() => onundo?.()}>Undo</Button>
-      <Button icon="add" look="main" aria-expanded={!!part} onclick={() => (part = part ? undefined : "add")}>Add</Button>
-      <Button icon="done" onclick={ondone}>Done</Button>
+      <IconButton icon="undo" label="Undo" disabled={!onundo} onclick={() => onundo?.()} />
+      {#if onsay}<button type="button" class="say" disabled={asking} onclick={() => (part = "say")}><Icon name="lamp" size={20} /><span>{asking ? "Keeper is drawing it…" : "Say what to change"}</span></button>{/if}
+      <Button look="main" onclick={ondone}>Done</Button>
     </div>
   {/if}
 </div>
 
 <style>
   .bar {
+    position: relative;
     display: grid;
     gap: 10px;
     width: min(100%, 540px);
     margin: 0 auto;
-    padding: 12px;
-    border-radius: 18px;
-    background: var(--panel);
-    box-shadow: 0 3px 24px #0004;
   }
   .goes {
     color: var(--mut);
@@ -134,7 +137,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
     gap: 8px;
     animation: unfold 0.25s ease;
   }
@@ -145,28 +148,14 @@
     }
   }
   .big {
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    gap: 5px;
-    min-height: 70px;
-    border-radius: 14px;
+    min-height: 60px;
+    border-radius: var(--r);
     background: var(--soft);
-    font-weight: 600;
-    line-height: 1.15;
+    font: 700 24px/1 var(--head);
     transition: background-color 0.2s ease;
-  }
-  .count {
-    font: 600 26px/1 var(--head);
   }
   .big:hover {
     background: color-mix(in srgb, var(--soft) 80%, var(--ink) 12%);
-  }
-  .words {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
   }
   .say,
   form {
@@ -174,13 +163,15 @@
     align-items: center;
     gap: 9px;
     min-height: 46px;
-    border-radius: 23px;
+    border-radius: var(--r-big);
     background: var(--soft);
   }
   .say {
     flex: 1;
-    padding: 0 16px;
+    min-width: 0;
+    padding: 0 14px;
     color: var(--mut);
+    line-height: 1.2;
     text-align: left;
   }
   .say:hover {
@@ -210,7 +201,7 @@
     min-height: 44px;
     padding: 4px 14px;
     border: 1.5px solid var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     font-weight: 600;
     text-align: left;
   }
@@ -219,13 +210,9 @@
   }
   .end {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
-  }
-  @media (max-width: 640px) {
-    .bar {
-      border-radius: 20px 20px 0 0;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .row {

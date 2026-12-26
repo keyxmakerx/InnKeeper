@@ -236,7 +236,7 @@
     border: 1.5px solid #0000;
     border-radius: var(--r);
     background: var(--knob);
-    color: inherit;
+    color: var(--onknob);
     font: inherit;
     text-align: left;
     overflow-wrap: anywhere;

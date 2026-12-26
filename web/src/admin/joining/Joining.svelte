@@ -5,7 +5,7 @@
   import type { Joining } from "../../protocol/Joining";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
@@ -62,55 +62,59 @@
 {:else if !joining || !limits}
   <p>Opening…</p>
 {:else}
-  <Panel title="Who can join" icon="people">
-    {#if switching.problem}<Notice look="problem">{switching.problem}</Notice>{/if}
-    <Switch
-      label="Anyone can sign up"
-      hint="Off, people join only with an invite from you."
-      disabled={switching.busy || (!joining.sends_email && !open)}
-      bind:checked={open}
-      onchange={turn}
-    />
-    {#if !joining.sends_email}
-      <Notice look="warning" title={joining.settings.open ? "Nobody can sign up right now" : "Set up email first"}>
+  <div class="cols">
+    <div>
+      <Part title="Who can join">
+        {#if switching.problem}<Notice look="problem">{switching.problem}</Notice>{/if}
+        <Switch
+          label="Anyone can sign up"
+          hint="Off, people join only with an invite from you."
+          disabled={switching.busy || (!joining.sends_email && !open)}
+          bind:checked={open}
+          onchange={turn}
+        />
+        {#if !joining.sends_email}
+          <Notice look="warning" title={joining.settings.open ? "Nobody can sign up right now" : "Set up email first"}>
+            <p>
+              Whoever signs up gets a link by email, which shows that the address is theirs. Your server
+              can't send email yet.
+            </p>
+            <p><Button small icon="mail" href="#email">Set up email</Button></p>
+          </Notice>
+        {/if}
         <p>
-          Whoever signs up gets a link by email, which shows that the address is theirs. Your server
-          can't send email yet.
+          When this is on, the sign-in page has “Make an account”. Those people are your visitors, and what
+          they may use stands under “Visitors”. They can look around the library, also at what your members published
+          before. If you switch it off later, the visitors who are here stay.
         </p>
-        <p><Button small icon="mail" href="#email">Set up email</Button></p>
-      </Notice>
-    {/if}
-    <p>
-      When this is on, the sign-in page has “Make an account”. Those people are your visitors, and what
-      they may use stands below. They can look around the library, also at what your members published
-      before. If you switch it off later, the visitors who are here stay.
-    </p>
-    {#if joining.settings.open || joining.visitors}
-      <p>
-        <b>{joining.visitors} of {joining.settings.places}</b> places for visitors are taken.
-        {#if full && joining.settings.open}Nobody else can sign up until there is room.{/if}
-      </p>
-    {/if}
-  </Panel>
+        {#if joining.settings.open || joining.visitors}
+          <p>
+            <b>{joining.visitors} of {joining.settings.places}</b> places for visitors are taken.
+            {#if full && joining.settings.open}Nobody else can sign up until there is room.{/if}
+          </p>
+        {/if}
+      </Part>
 
-  <Panel title="Members" line="People you invited, and visitors you made members." icon="mail">
-    <p>
-      What each of them can use of your shared AI: {inADay(limits.tokens.everyone, "tokens")} for text,
-      and {inADay(limits.pictures.everyone, "pictures")} for pictures. It starts again at midnight UTC.
-      Services of their own do not count.
-    </p>
-    <div class="both">
-      <Button onclick={() => (limiting = "tokens")}>Change the text limit</Button>
-      <Button onclick={() => (limiting = "pictures")}>Change the picture limit</Button>
+      <Part title="Members" line="People you invited, and visitors you made members.">
+        <p>
+          What each of them can use of your shared AI: {inADay(limits.tokens.everyone, "tokens")} for text,
+          and {inADay(limits.pictures.everyone, "pictures")} for pictures. It starts again at midnight UTC.
+          Services of their own do not count.
+        </p>
+        <div class="both">
+          <Button onclick={() => (limiting = "tokens")}>Change the text limit</Button>
+          <Button onclick={() => (limiting = "pictures")}>Change the picture limit</Button>
+        </div>
+      </Part>
+
     </div>
-  </Panel>
-
-  <Panel title="Visitors" line="People who signed up without an invite." icon="door">
-    <Visitors settings={joining.settings} {save} />
-    <p class="quiet">
-      To give one of them what members have, open them under <a href="#people">People</a>.
-    </p>
-  </Panel>
+    <Part title="Visitors" line="People who signed up without an invite.">
+      <Visitors settings={joining.settings} {save} />
+      <p class="quiet">
+        To give one of them what members have, open them under <a href="#people">People</a>.
+      </p>
+    </Part>
+  </div>
   {#if limiting}
     <AllowanceForm of={limiting} now={limits[limiting]} onclose={() => (limiting = undefined)} saved={load} />
   {/if}

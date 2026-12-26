@@ -114,6 +114,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .view {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
       height: 150px;
     }
     .stub {

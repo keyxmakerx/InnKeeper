@@ -353,7 +353,7 @@
       {:else if page.state === "damaged"}What the server sent could not be opened. It may have been changed or damaged.
       {:else}It was deleted, or the link is from another account.{/if}
     </p>
-    <div><Button href={address.collection}>Your collection</Button></div>
+    <div><Button href={address.collection}>Yours</Button></div>
   </div>
 {/if}
 

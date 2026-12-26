@@ -93,7 +93,7 @@
   .tag {
     flex: none;
     padding: 1px 7px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--mark);
     color: var(--onmark);
     font-size: 13px;

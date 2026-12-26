@@ -506,6 +506,43 @@ test("a secret that was written by hand stays one in another version", async () 
   expect(story.branch.some(({ ledger }) => ledger.changes.some((one) => one.secret))).toBe(true);
 });
 
+test("whoever is sent out does not finish what they were saying", async () => {
+  const inn = await playInn([NIGHT, { begins: "“Wait, I " }]);
+  const { playing, story, who, answers } = inn;
+  playing.talk();
+  await later(4000);
+  await vi.waitFor(() => expect(playing.writing?.text).toContain("Wait"));
+  const { from } = playing.writing!;
+  const { character } = from as { character: string };
+  const count = story.branch.length;
+  answers.push(NIGHT);
+  const sent = playing.sendOut(character);
+  await later(200);
+  await sent;
+  expect(story.stage).not.toContain(character);
+  expect(playing.stretch).toBeUndefined();
+  // What was on the screen stays, as when one presses stop.
+  expect(story.branch.length).toBe(count + 1);
+  await later(20_000);
+  expect(story.branch.length).toBe(count + 1);
+  expect(Object.values(who)).toContainEqual(from);
+});
+
+test("somebody else is next when the one who was about to speak is sent out", async () => {
+  const inn = await playInn([NIGHT, "never", NIGHT], { limit: 5, pause: 0 });
+  const { playing, story } = inn;
+  playing.talk();
+  await later(4000);
+  await vi.waitFor(() => expect(playing.coming?.from).toMatchObject({ character: expect.any(String) }));
+  const { character } = playing.coming!.from as { character: string };
+  const sent = playing.sendOut(character);
+  await later(20_000);
+  await sent;
+  expect(story.branch.at(-1)?.from).not.toEqual({ character });
+  expect(inn.asked.length).toBeGreaterThan(2);
+  expect(inn.asked.at(-1)).not.toBe(inn.asked[1]);
+});
+
 test("a service that lost its permission is asked about before it reads more", async () => {
   const inn = await playInn();
   const { story, playing, asked } = inn;

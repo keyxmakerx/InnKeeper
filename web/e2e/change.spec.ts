@@ -9,7 +9,11 @@ const dialog = (page: Page) => page.getByRole("dialog");
 const list = (page: Page, name: string) => page.getByRole("list", { name, exact: true });
 const nameField = (page: Page) => page.getByRole("textbox", { name: "Name", exact: true });
 const show = (page: Page, part: string) => page.getByRole("radio", { name: part, exact: true }).check();
-const back = (page: Page) => page.getByRole("link", { name: "Your collection" }).click();
+const back = (page: Page) => page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
+async function newCharacter(page: Page) {
+  await page.getByRole("main").getByText("Somebody new", { exact: true }).click();
+  await button(page, "Write it all myself").click();
+}
 /** The page says so only when the server has every change. */
 const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 
@@ -17,7 +21,7 @@ async function collection(page: Page, filled = false) {
   await join(page, someone(), "e2e-story-data");
   if (filled) await button(page, "Fill the collection").click();
   else await page.goto("/#/collection");
-  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours", exact: true })).toBeVisible();
 }
 
 test("a new character is written without a story, with a lorebook and tags", async ({ page }) => {
@@ -34,7 +38,7 @@ test("a new character is written without a story, with a lorebook and tags", asy
   await back(page);
 
   await show(page, "Characters");
-  await button(page, "New character").click();
+  await newCharacter(page);
   await expect(nameField(page)).toBeFocused();
   await page.keyboard.type("Wren");
   await expect(page.getByRole("heading", { level: 1, name: "Wren" })).toBeVisible();
@@ -60,11 +64,11 @@ test("a new character is written without a story, with a lorebook and tags", asy
 
 test("going back without writing leaves nobody empty behind", async ({ page }) => {
   await collection(page);
-  await button(page, "New character").click();
+  await newCharacter(page);
   await expect(nameField(page)).toHaveValue("New person");
   await expect(nameField(page)).toBeFocused();
   await back(page);
-  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours", exact: true })).toBeVisible();
   await expect(page.getByText("New person")).toHaveCount(0);
 });
 
@@ -76,7 +80,7 @@ test("a character that a story uses says so, and the change shows there", async 
   await expect(page.getByText("One story uses this. Changes show there too.")).toBeVisible();
   await nameField(page).fill("Marta the Elder");
   await saved(page);
-  await button(page, "Done").click();
+  await back(page);
   await page.getByRole("searchbox").fill("marta");
   await expect(list(page, "Characters").getByRole("button", { name: "Marta the Elder" })).toBeVisible();
 });
@@ -166,7 +170,7 @@ async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
   await dialog(page).getByRole("link", { name: "Change" }).click();
   await expect(nameField(page)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Your collection" })).toBeInViewport();
+  await expect(page.getByRole("main").getByRole("link", { name: "Yours", exact: true })).toBeInViewport();
   await look("change-character");
   await back(page);
   await show(page, "Lore");
@@ -227,7 +231,7 @@ test("what somebody wears when a story begins, and their outfits, are kept", asy
 
 test("traits are picked by typing, changed, and offered to the next character", async ({ page }) => {
   await collection(page);
-  await button(page, "New character").click();
+  await newCharacter(page);
   await nameField(page).fill("Wren");
   const one = page.getByRole("region", { name: "Personality" });
   const typed = one.getByRole("combobox", { name: /^Add a/ });
@@ -268,7 +272,7 @@ test("traits are picked by typing, changed, and offered to the next character", 
   await expect(one.getByRole("textbox", { name: "What Dry humour means" })).toHaveValue("Jokes only when it is serious.");
 
   await page.goto("/#/collection");
-  await button(page, "New character").click();
+  await newCharacter(page);
   await nameField(page).fill("Teodor");
   await typed.fill("hum");
   await expect(suggested.first()).toContainText(/Hums.*Yours.*Hums while thinking\./s);
@@ -276,7 +280,7 @@ test("traits are picked by typing, changed, and offered to the next character", 
 
 test("a personality shows as a hint until the user says otherwise", async ({ page }) => {
   await collection(page);
-  await button(page, "New character").click();
+  await newCharacter(page);
   await nameField(page).fill("Wren");
   const one = page.getByRole("region", { name: "Personality" });
   await expect(one.getByRole("textbox", { name: "Personality, text" })).toHaveAttribute("placeholder", /who gets the softer one/);

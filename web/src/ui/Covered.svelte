@@ -37,15 +37,14 @@
     background: var(--panel);
   }
   .cloth {
+    /* The cloth has the colour a button has elsewhere. */
+    --knob: var(--knob-raised);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 13px;
     padding: 11px 14px;
     background: repeating-linear-gradient(90deg, var(--soft) 0 22px, color-mix(in srgb, var(--soft) 88%, var(--ink)) 34px, var(--soft) 46px);
-    /* In the dark the cloth has the colour of a button. */
-    --knob: light-dark(#fffdfc, #523943);
-    --knob-over: light-dark(#f7ece6, #60444f);
   }
   .open .cloth {
     background: linear-gradient(var(--soft) 45%, #0000);

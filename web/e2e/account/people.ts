@@ -60,8 +60,8 @@ export async function join(page: Page, email = someone(), data?: string) {
   return { email, code };
 }
 
-export const settings = (page: Page) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" });
+/** The tab, or on a phone the way back from a page behind the settings, where the tabs are away. */
+export const settings = (page: Page) => page.getByRole("link", { name: /^Settings/ }).first();
 
 /** Lock and sign out are in the settings. */
 export async function leave(page: Page, how: "Lock" | "Sign out") {
@@ -153,8 +153,8 @@ export const pretendManager = (page: Page) =>
 export async function openSecurity(page: Page) {
   await settings(page).click();
   // A notice above the page can have the same link.
-  const section = page.getByRole("region", { name: "Security" });
-  await section.getByRole("link", { name: "Security settings" }).click();
+  const list = page.getByRole("navigation", { name: "Settings" });
+  await list.getByRole("link", { name: "Security" }).click();
   await expect(heading(page, "Security")).toBeVisible();
   await expect(page.getByText("your stories.", { exact: false }).first()).toBeVisible();
 }

@@ -34,7 +34,7 @@
   role={href === undefined ? undefined : "link"}
   {onclick}
 >
-  <span class="view">
+  <span class={["view", { unlit: !src }]}>
     {#if src}<img {src} alt="" loading="lazy" decoding="async" />{/if}
     <span class="cast">
       {#each shown as one, index (index)}
@@ -62,7 +62,7 @@
     top: 6px;
     right: 6px;
     border-radius: var(--r);
-    background: #1a0a10c4;
+    background: color-mix(in srgb, var(--night) 77%, #0000);
   }
   .corner :global(button) {
     display: grid;
@@ -87,9 +87,7 @@
     position: relative;
     display: block;
     aspect-ratio: 16 / 9.5;
-    border-radius: 16px;
-    background: linear-gradient(#230912, var(--wine));
-    box-shadow: var(--low);
+    border-radius: var(--r);
   }
   img {
     width: 100%;
@@ -115,7 +113,7 @@
   }
   .title {
     margin-top: 17px;
-    font: 700 21px/1.12 var(--head);
+    font: 700 18px/1.15 var(--head);
   }
   .window:hover .title {
     text-decoration: underline 1px;
@@ -123,6 +121,6 @@
   }
   .line {
     color: var(--mut);
-    font-size: 14px;
+    font-size: 13.5px;
   }
 </style>

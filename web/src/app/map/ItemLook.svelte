@@ -271,7 +271,7 @@
   .sign img {
     width: 100%;
     max-height: 200px;
-    border-radius: 14px;
+    border-radius: var(--r);
     object-fit: cover;
   }
 </style>

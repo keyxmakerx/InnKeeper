@@ -7,6 +7,8 @@
 export type Screen =
   | { name: "start" }
   | { name: "begin"; scene: string }
+  /** A story of one's own. With an id, that character is in it from the start. */
+  | { name: "new"; having?: string }
   /** A chat from another program becomes a story. */
   | { name: "bring" }
   | { name: "play"; story: string }
@@ -23,6 +25,8 @@ export type Screen =
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
+  /** Making a character in a few steps. */
+  | { name: "somebody" }
   /** A character, a persona, a lorebook or a scene, changed outside of any story. */
   | { name: "change"; thing: string }
   /** What the user hopes for and does not want when they play this persona. */
@@ -34,9 +38,12 @@ export type Screen =
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
-  | { name: "settings" }
+  /** The list, or one of the pages that it has itself. */
+  | { name: "settings"; page?: SettingsPage }
   | { name: "security" }
   | { name: "missing" };
+
+export type SettingsPage = "look" | "reading";
 
 /** Where someone is in the public library. */
 export type LibraryPage =
@@ -50,6 +57,7 @@ export type LibraryPage =
 export const address = {
   start: "#/",
   begin: (scene: string) => `#/begin/${scene}`,
+  newStory: (having?: string) => (having ? `#/new/${having}` : "#/new"),
   bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
   write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
@@ -61,6 +69,7 @@ export const address = {
   seatMap: (place: string) => `#/together/${place}/map`,
   changed: "#/changed",
   collection: "#/collection",
+  somebody: "#/collection/new",
   change: (thing: string) => `#/collection/${thing}/change`,
   likes: (persona: string) => `#/collection/${persona}/likes`,
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
@@ -73,6 +82,8 @@ export const address = {
   libraryPublishMap: (story: string, map: string) => `#/library/publish/${story}/${map}`,
   services: "#/services",
   settings: "#/settings",
+  look: "#/settings/look",
+  reading: "#/settings/reading",
   taste: "#/settings/taste",
   worth: (story?: string) => (story ? `#/story/${story}/worth` : "#/worth"),
   security: "#/settings/security",
@@ -86,11 +97,15 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.newStory()) return { name: "new" };
   if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
+  if (hash === address.somebody) return { name: "somebody" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
+  if (hash === address.look) return { name: "settings", page: "look" };
+  if (hash === address.reading) return { name: "settings", page: "reading" };
   if (hash === address.worth()) return { name: "worth" };
   if (hash === address.taste) return { name: "taste" };
   if (hash === address.security) return { name: "security" };
@@ -111,6 +126,7 @@ export function screenAt(hash: string): Screen {
   }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
+    if (kind === "new" && page === undefined) return { name: "new", having: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "collection" && page === "likes") return { name: "likes", persona: id };

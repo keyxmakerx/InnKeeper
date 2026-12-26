@@ -268,6 +268,18 @@ const OWN_LINES: usize = 3;
 /// More would run into the limit for suggestions.
 const LONGEST_SUGGESTION: usize = 8;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
+/// What a talk beside the story comes to, so that nobody has to read all of it later.
+const AGREED_CUE: &str = "[After the answer, write down what {{user}} has agreed to for the story so far, one to three lines, each in exactly this form:
+[Agreed: what happens or changes]
+Take only what {{user}} asked for or said yes to in this talk with you, not what was said in the story. Say in one short, plain sentence each how it is from now on, such as \"The rain has stopped.\" Leave out questions, what is only an idea, and any secret of the story that {{user}} has not been told. If nothing is agreed yet, write no such line.]";
+/// The voice beside the story is the only one that has read the whole talk, so it says
+/// who goes on afterwards. They have not heard the talk.
+const AFTER_CUE: &str = "[First write the answer. Then end with one last line in exactly this form, to say who should go on with the story after this talk:
+[Next: name]
+Give {{names}}. Take whoever the talk was about or whoever would naturally act now, and only somebody who can go on with what they know already.{{narrator}}]";
+/// More would cost more than the line is worth.
+const MOST_NAMED_AFTER: usize = 8;
+const AFTER_NARRATOR: &str = " Write [Next: narrator] if the time, the place, the weather or somebody new has to come first.";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
 /// What is told and not said.
@@ -1355,6 +1367,27 @@ impl Build<'_> {
         estimate_tokens(&quiet_cue(members.into_iter().take(MOST_QUIET))) + MOST_QUIET
     }
 
+    /// Who goes on after a talk beside the story. Nothing if only one could.
+    fn after_cue(&self) -> String {
+        let narrator = !self.scene.one_voice() && self.scene.has_narrator();
+        let names: Vec<String> = self
+            .scene
+            .who_can_speak()
+            .map(|one| plain_name(one.name()))
+            .collect();
+        let alone = names.len() + usize::from(narrator) < 2;
+        if self.voice != Audience::Outside || self.scene.one_voice() || alone {
+            return String::new();
+        }
+        let names = match names.len() {
+            ..=MOST_NAMED_AFTER => format!("one of these: {}", names.join(", ")),
+            _ => "the name of somebody in the scene".to_owned(),
+        };
+        AFTER_CUE
+            .replace("{{names}}", &names)
+            .replace("{{narrator}}", if narrator { AFTER_NARRATOR } else { "" })
+    }
+
     fn next_cue(&self) -> String {
         let waits = |cue: &str| {
             let several = cue.replace("waits for {{user}}", "waits for {{users}}");
@@ -2288,7 +2321,13 @@ impl Build<'_> {
 
     fn closing(&self, aim: Aim, last: Option<Speaker>, chosen: Option<&Member>) -> String {
         if aim == Aim::Answer {
-            return ANSWER_CUE.to_owned();
+            let agreed = match self.scene.agree && self.voice == Audience::Outside {
+                true => self.shared_opening(AGREED_CUE),
+                false => String::new(),
+            };
+            let mut cues = vec![ANSWER_CUE.to_owned(), agreed, self.after_cue()];
+            cues.retain(|cue| !cue.is_empty());
+            return cues.join("\n\n");
         }
         if self.suggests {
             return self.suggest_cue();
@@ -3676,7 +3715,11 @@ mod tests {
                 .iter()
                 .find(|m| m.role == ChatRole::Assistant);
             assert_eq!(own.unwrap().content.expose(), "She is.");
-            assert!(sent.ends_with(ANSWER_CUE) && prompt.stop.is_empty());
+            // One voice for everybody goes on by itself.
+            let names = sent.contains("Give one of these: Ilse, Teodor.");
+            assert_eq!(names, style == NarratorStyle::None);
+            assert!(sent.contains(ANSWER_CUE) && prompt.stop.is_empty());
+            assert!(!sent.contains("[Next: narrator]"));
             let mark = prompt.out_of_character.unwrap();
             assert_eq!((mark.reader, mark.standing), (reader, false));
         }

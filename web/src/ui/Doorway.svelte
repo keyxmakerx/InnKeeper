@@ -22,7 +22,7 @@
     place-items: center;
     width: 100%;
     height: 100%;
-    background: color-mix(in srgb, var(--voice, var(--gray)) 30%, #1a0a10);
+    background: color-mix(in srgb, var(--voice, var(--gray)) 30%, var(--night));
     color: var(--voice);
     font: 700 2em/1 var(--head);
   }

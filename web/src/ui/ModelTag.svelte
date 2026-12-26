@@ -10,7 +10,7 @@
   let { model, who, onclick }: Props = $props();
 </script>
 
-{#snippet tag()}<span class="tag">{model}</span>{/snippet}
+{#snippet tag()}<span class="tag keytag">{model}</span>{/snippet}
 
 {#if onclick}
   <button type="button" aria-label="{model}. Change the model for {who}" {onclick}>{@render tag()}</button>

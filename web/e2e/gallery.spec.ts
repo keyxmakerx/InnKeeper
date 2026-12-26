@@ -48,17 +48,23 @@ test("our own fonts load under the content policy", async ({ page }) => {
     await document.fonts.ready;
     return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family);
   });
-  expect(loaded.join()).toContain("Grenze");
-  expect(loaded.join()).toContain("Hanken Grotesk");
+  expect(loaded.join()).toContain("Figtree");
+  expect(loaded.join()).toContain("Alegreya Sans");
+  // Each look brings its own, and nobody loads those of the others.
+  expect(loaded.join()).not.toMatch(/Archivo|Bitter|Londrina/);
 });
 
 test("a chosen theme wins over the device", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(await background()).toBe("rgb(235, 229, 227)");
+  const light = await background();
   await page.getByRole("radio", { name: "Dark" }).check();
-  expect(await background()).toBe("rgb(26, 17, 21)");
+  const dark = await background();
+  expect(dark).not.toBe(light);
+  await page.getByRole("radio", { name: "Device" }).check();
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await background()).toBe(dark);
 });
 
 test("the skip button jumps past the navigation", async ({ page }) => {
@@ -72,16 +78,16 @@ test("the skip button jumps past the navigation", async ({ page }) => {
 test("the navigation says which page is open", async ({ page }) => {
   await open(page);
   const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("link", { name: "Library" }).focus();
+  await nav.getByRole("link", { name: "Yours" }).focus();
   await page.keyboard.press("Enter");
-  await expect(nav.locator("[aria-current=page]")).toHaveText("Library");
+  await expect(nav.locator("[aria-current=page]")).toHaveText("Yours");
 });
 
 test("the arrow keys move between segments", async ({ page }) => {
   await open(page);
-  await page.getByRole("radio", { name: "Ember" }).focus();
+  await page.getByRole("radio", { name: "Velvet" }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("radio", { name: "Brass" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Block" })).toBeChecked();
 });
 
 test("sliders and switches work from the keyboard", async ({ page }) => {

@@ -4,7 +4,7 @@
   import type { MailSetup } from "../../protocol/MailSetup";
   import type { MailTest } from "../../protocol/MailTest";
   import Button from "../../ui/Button.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
@@ -120,103 +120,107 @@
 {:else if !setup}
   <p>Opening…</p>
 {:else}
-  <Panel title="Mail server" icon="mail">
-  <form aria-label="Mail server" onsubmit={(event) => saving.run(event, save)}>
-    {#if !setup.settings}
-      <p>None is set up yet. Your email provider lists what to enter here under “SMTP”.</p>
-    {/if}
-    {#if saving.problem}<Notice look="problem">{saving.problem}</Notice>{/if}
-    <TextField
-      label="Server"
-      hint="Such as smtp.example.com"
-      autocomplete="off"
-      autocapitalize="none"
-      required
-      bind:value={host}
-    />
-    <Select
-      label="Connection"
-      options={WAYS}
-      bind:value={security}
-      onchange={() => (port = PORTS[security as MailSecurity])}
-    />
-    {#if plain}
-      <Notice look="warning">
-        Anyone on the way to the mail server could read the links and use them to get into an
-        account. Choose this only for a mail server on this machine or in your own network.
-      </Notice>
-    {/if}
-    <TextField
-      label="Port"
-      inputmode="numeric"
-      pattern="[0-9]+"
-      autocomplete="off"
-      required
-      bind:value={port}
-    />
-    {#if !plain}
+  <div class="cols">
+    <Part title="Mail server">
+    <form aria-label="Mail server" onsubmit={(event) => saving.run(event, save)}>
+      {#if !setup.settings}
+        <p>None is set up yet. Your email provider lists what to enter here under “SMTP”.</p>
+      {/if}
+      {#if saving.problem}<Notice look="problem">{saving.problem}</Notice>{/if}
       <TextField
-        label="User name"
-        hint="Leave this empty if the server needs none."
+        label="Server"
+        hint="Such as smtp.example.com"
         autocomplete="off"
         autocapitalize="none"
-        bind:value={username}
+        required
+        bind:value={host}
       />
-      {#if username}
-        <!-- Browsers ignore "off" on a password field and fill in a saved password. -->
-        <TextField
-          label="Password"
-          type="password"
-          hint={keeps
-            ? "One is stored. Leave this empty to keep it."
-            : "Many providers want an app password here. It is stored encrypted and never shown again."}
-          notLogin
-          autocomplete="new-password"
-          required={!keeps}
-          bind:value={password}
-        />
+      <Select
+        label="Connection"
+        options={WAYS}
+        bind:value={security}
+        onchange={() => (port = PORTS[security as MailSecurity])}
+      />
+      {#if plain}
+        <Notice look="warning">
+          Anyone on the way to the mail server could read the links and use them to get into an
+          account. Choose this only for a mail server on this machine or in your own network.
+        </Notice>
       {/if}
-    {/if}
-    <TextField
-      label="Send from"
-      type="email"
-      hint="The address people see. Most servers accept only your own."
-      autocomplete="off"
-      required
-      bind:value={sender}
-    />
-    <div><Button look="main" type="submit" busy={saving.busy}>Save</Button></div>
-  </form>
-  </Panel>
-
-  {#if setup.settings}
-    <Panel title="Try it" icon="send">
-      <p>This sends a message to your own address, with the settings you saved last.</p>
-      {#if testing.problem}<Notice look="problem">{testing.problem}</Notice>{/if}
-      <div role="status">
-        {#if tested}
-          <Notice look={tested === "sent" ? "info" : "warning"}>{RESULTS[tested]}</Notice>
+      <TextField
+        label="Port"
+        inputmode="numeric"
+        pattern="[0-9]+"
+        autocomplete="off"
+        required
+        bind:value={port}
+      />
+      {#if !plain}
+        <TextField
+          label="User name"
+          hint="Leave this empty if the server needs none."
+          autocomplete="off"
+          autocapitalize="none"
+          bind:value={username}
+        />
+        {#if username}
+          <!-- Browsers ignore "off" on a password field and fill in a saved password. -->
+          <TextField
+            label="Password"
+            type="password"
+            hint={keeps
+              ? "One is stored. Leave this empty to keep it."
+              : "Many providers want an app password here. It is stored encrypted and never shown again."}
+            notLogin
+            autocomplete="new-password"
+            required={!keeps}
+            bind:value={password}
+          />
         {/if}
-      </div>
+      {/if}
+      <TextField
+        label="Send from"
+        type="email"
+        hint="The address people see. Most servers accept only your own."
+        autocomplete="off"
+        required
+        bind:value={sender}
+      />
+      <div><Button look="main" type="submit" busy={saving.busy}>Save</Button></div>
+    </form>
+    </Part>
+
+    {#if setup.settings}
       <div>
-        <Button icon="send" busy={testing.busy} onclick={() => testing.run(undefined, test)}
-          >Send a test message</Button
-        >
+        <Part title="Try it">
+          <p>This sends a message to your own address, with the settings you saved last.</p>
+          {#if testing.problem}<Notice look="problem">{testing.problem}</Notice>{/if}
+          <div role="status">
+            {#if tested}
+              <Notice look={tested === "sent" ? "info" : "warning"}>{RESULTS[tested]}</Notice>
+            {/if}
+          </div>
+          <div>
+            <Button icon="send" busy={testing.busy} onclick={() => testing.run(undefined, test)}
+              >Send a test message</Button
+            >
+          </div>
+        </Part>
+        <Part title="Stop sending email">
+          <p>
+            People who forget their password then need a passkey, or a link for a new password that you
+            make for them under “People”.
+          </p>
+          {#if taking.problem}<Notice look="problem">{taking.problem}</Notice>{/if}
+          <div>
+            <Button look="danger" busy={taking.busy} onclick={() => (removing = true)}
+              >Remove the mail server</Button
+            >
+          </div>
+        </Part>
       </div>
-    </Panel>
-    <Panel title="Stop sending email" icon="stop">
-      <p>
-        People who forget their password then need a passkey, or a link for a new password that you
-        make for them under “People”.
-      </p>
-      {#if taking.problem}<Notice look="problem">{taking.problem}</Notice>{/if}
-      <div>
-        <Button look="danger" busy={taking.busy} onclick={() => (removing = true)}
-          >Remove the mail server</Button
-        >
-      </div>
-    </Panel>
-  {/if}
+    {/if}
+  </div>
 {/if}
 
 <Dialog title="Remove the mail server?" bind:open={removing}>

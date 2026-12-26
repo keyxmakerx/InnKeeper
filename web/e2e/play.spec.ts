@@ -602,33 +602,43 @@ test("in the light theme, what stands on a picture keeps its light colours", asy
   await page.emulateMedia({ colorScheme: "light" });
   await open(page, "/#play-long");
   const letter = page.locator("[data-initial]").first();
-  await expect(letter).toHaveCSS("color", "rgb(201, 188, 192)");
+  const colour = () => letter.evaluate((one) => getComputedStyle(one).color);
+  const light = await colour();
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await colour()).toBe(light);
+  await page.emulateMedia({ colorScheme: "light" });
   await readBack(page);
-  await expect(letter).toHaveCSS("color", "rgb(201, 188, 192)");
+  expect(await colour()).toBe(light);
 });
 
 test("a dark part follows the nearest colour around it", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page, "/#play");
   // Each pair both ways round, so that the order in the style sheet cannot decide.
-  const colours = await page.evaluate(() =>
-    ["tint", "voice"].flatMap((kind) =>
-      [["red", "blue"], ["blue", "red"]].map(([outer, inner]) => {
-        const [out, near, dark] = [`${kind}-${outer}`, `${kind}-${inner}`, "darkroom"].map((name) => {
-          const part = document.createElement("div");
-          part.className = name;
-          return part;
-        });
-        out!.append(near!);
-        near!.append(dark!);
-        document.body.append(out!);
-        dark!.style.color = `var(--${kind === "tint" ? "acc" : "voice"})`;
-        return getComputedStyle(dark!).color;
-      }),
-    ),
-  );
-  const [red, blue] = ["rgb(255, 156, 148)", "rgb(165, 201, 238)"];
-  expect(colours).toEqual([blue, red, blue, red]);
+  const colours = await page.evaluate(() => {
+    const colourIn = (...names: string[]) => {
+      let inside = document.body;
+      for (const name of names) {
+        const part = document.createElement("div");
+        part.className = name;
+        inside.append(part);
+        inside = part;
+      }
+      inside.style.color = "var(--voice)";
+      return getComputedStyle(inside).color;
+    };
+    return {
+      red: colourIn("voice-red", "darkroom"),
+      blue: colourIn("voice-blue", "darkroom"),
+      redInBlue: colourIn("voice-blue", "voice-red", "darkroom"),
+      blueInRed: colourIn("voice-red", "voice-blue", "darkroom"),
+      onPaper: colourIn("voice-red"),
+    };
+  });
+  expect(colours.red).not.toBe(colours.blue);
+  expect(colours.red).not.toBe(colours.onPaper);
+  expect(colours.redInBlue).toBe(colours.red);
+  expect(colours.blueInRed).toBe(colours.blue);
 });
 
 test("a line or a piece can be kept secret, and starts so for someone away", async ({ page }) => {

@@ -46,17 +46,18 @@
     align-content: start;
     gap: 2px 12px;
     padding: 14px 16px 15px;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--panel) 72%, #0000);
-    box-shadow: var(--low);
+    border-radius: var(--r);
+    background: var(--soft);
     cursor: pointer;
   }
   label:hover {
-    background: var(--soft);
+    background: color-mix(in srgb, var(--soft) 90%, var(--ink));
+  }
+  label:active {
+    background: color-mix(in srgb, var(--soft) 82%, var(--ink));
   }
   label:has(:checked) {
-    background: linear-gradient(100deg, color-mix(in srgb, var(--acc) 15%, var(--panel)), var(--panel) 70%);
-    box-shadow: inset 0 0 0 1.5px var(--acc), var(--low);
+    box-shadow: inset 0 0 0 2px var(--pick);
   }
   label:has(:focus-visible) {
     outline: 2px solid var(--acc);
@@ -68,21 +69,21 @@
     height: 18px;
     margin: 2px 0 0;
     border: 1.5px solid var(--edge);
-    border-radius: 50%;
+    border-radius: var(--r-round);
     outline: 0;
     background: var(--field);
     cursor: pointer;
   }
   input:checked {
-    border: 5.5px solid var(--acc);
+    border: 5.5px solid var(--pick);
     background: var(--onacc);
   }
   input {
     transition: border-width var(--quick) var(--ease), border-color var(--quick);
   }
   .name {
-    font-weight: 700;
-    line-height: 1.35;
+    font: 700 16px/1.3 var(--head);
+    letter-spacing: var(--tight);
   }
   .about {
     grid-column: 2;

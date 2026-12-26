@@ -83,22 +83,22 @@
     gap: 8px;
     min-height: 44px;
     padding: 4px 14px 4px 8px;
-    border-radius: 22px;
+    border-radius: var(--r-big);
     background: var(--soft);
     font-weight: 600;
   }
   button:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   button[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
   i {
     width: 26px;
     height: 26px;
     border: 2px solid var(--panel);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .apart {
     justify-self: start;

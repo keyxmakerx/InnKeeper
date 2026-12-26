@@ -685,7 +685,8 @@ named just then, whether they were close by or away. Whoever is with another gro
 there. Small models forget people, so whoever leaves at once must be the only one missing,
 and be named or be the speaker. If the time and place line says that the story is
 somewhere else now, everybody who is missing has stayed behind, and is not present at
-that reply, so the map leaves them where they were. Otherwise whoever is
+that reply, so the map leaves them where they were. With a map, they are in the scene
+again as soon as the story is back in that room, also inside one house. Otherwise whoever is
 missing in two replies in a row has left. A line that is half there or fits nobody changes nothing. The screen says who
 came or left and offers to take it back, and in a shared story the host lets them in.
 
@@ -1133,7 +1134,8 @@ whatever else matters, such as a wound.
   at once when somebody came or left, the place changed or the user opens the
   Ledger. One request holds only messages that the same people were present at.
   After three answers in a row that make no sense, those messages are left alone until
-  one is edited, the user asks again or the story is opened anew. The Ledger says so.
+  one is edited, the user asks again or another model does the work. The Ledger says so.
+  Which messages these are is kept on the device, as random ids.
   It asks for a **filled-in form** for each person, as things stand now, and the
   engine finds what changed, because small models that are asked what changed
   mostly say nothing. With more than four people it asks only for those who
@@ -1211,6 +1213,36 @@ templates that can be changed and added to.
   ("asks too casually who else was there") worked, and one that says what somebody is
   like inside did not.
 
+### How people talk in a story's world
+
+The owner asked for it on 2026-12-26: example talk for fantasy, the city and so on, that
+any model can be given. It is a choice in "Turns and settings" that starts off
+(`TalkHere.svelte`), and nobody but the person switches it on.
+
+- **It is an ordinary rule**, called "How people talk here", made with a ready-made text
+  (`talk-worlds.ts`): a note, and three samples of ordinary talk. It is a version of the
+  story's own without an original (`Story.addHere`), so no lorebook and no other story gets
+  it. It can be read, changed and shared like any rule, and the engine knows
+  nothing of it. Which world is picked follows from the text alone.
+- Off only rests the rule (`usage.enabled`). Words that a person changed are never written
+  over: the list then offers only them.
+- **Three samples that stay the same**, at the top with the instructions, about 150 tokens.
+  Samples picked for each moment gave no clear gain, and a service can't keep a changing
+  text in its cache.
+- **Samples are questions and answers**, never single lines. The sample lines of the
+  ready-made characters were loose one-liners once. A small GLM recited them in 3 of 8
+  replies, and no exchange in 8. For the same reason a description says what somebody is
+  like and never what they say: with "has walked the pass eleven times and will mention
+  it", Gemma 4 E4B said so in 4 of 6 replies about tea and sleep, without it in none of 6.
+- **It makes little difference, so it starts off.** The plain wording in `CAST` and the
+  exchanges do most of the work. With both, on Gemma 4 E4B and read blind, fantasy and the
+  city were preferred in 12 of 24 pairs and nothing in 8. Before that, replies of
+  GLM-4.7-Flash got shorter and plainer with it (52 words, from 69), those of a larger GLM
+  for two of four people.
+- **Six more worlds were tried and left out:** a court, a small town, space, crime, a
+  hundred years ago, old houses. In 36 pairs the text was preferred 9 times and nothing 14
+  times. A new one needs such a round first.
+
 ### Bringing a chat in, and taking one out
 
 Both happen in the browser (`web/src/app/files`). Of a chat brought in the server gets
@@ -1239,6 +1271,9 @@ keeps the persona who sent it.
   played. The screen then offers "Answer as Tom".
 - Each knows only what they were present for, with a Ledger page and memories of
   their own.
+- **The user can send somebody out of the scene, and bring in whoever is not in it**,
+  under "Here". No AI is asked for either. Whoever was sent out does not come back by a
+  reply until the user has written on. Whom a person plays only that person takes away.
 - **What others are told of them**, and of everyone on stage who is not the
   speaker: always the name, the one line and the first open section, up to 150
   tokens **[default]**. Their other open sections share up to 300 tokens
@@ -1365,6 +1400,11 @@ slower pace. The message box has a switch for it, and a message that begins with
   prompt tells the models what they mean, and automatic memory leaves them out.
 - Hiding these messages on the screen does not stop them being sent, and the
   screen says so.
+- The answer ends with `[Next: name]`: who is best suited to go on with the story after the
+  talk. That voice is the only one that has read all of it. It is not asked where one voice
+  plays everybody. With `Roleplay::agree` it also writes up to three lines of what was agreed,
+  `[Agreed: ...]`. They reach the page apart from the answer (`ReplyEnd.agreed`), are to be
+  shown to the user first, and no other voice reads them before the user goes on with them.
 
 ### Scenes
 
@@ -1652,9 +1692,15 @@ which one.
   the later one holds.
 - **An answer that leaves out many of the messages is refused** and asked for
   again. If the AI keeps refusing, or only its last try is usable in part, the
-  rest is marked as not read, and memory goes on with what comes after. The
-  screen shows such a part and offers to read it again, also with another model.
-  If that is a service that was never allowed to read this roleplay, the app
+  rest is marked as not read. Memory goes on with what comes after only if the round
+  before was understood. Otherwise it waits with that model until a whole round of
+  messages is new, and then asks once, because every request is paid for. The Scribe
+  reads what is marked once more by itself, one request for each model that the user
+  picks for it, two at most after a round and never ahead of a reply. The
+  record says who has tried, as a short number that does not name the model. What is out
+  of date because an older message changed waits for the button "Have the Scribe look it
+  over": what somebody deleted or undid there can come back with a new reading.
+  If a model belongs to a service that was never allowed to read this roleplay, the app
   asks once, as always.
   The word search below still finds it.
 - **Old summaries are condensed** when they no longer fit. A character who does

@@ -504,6 +504,15 @@ export class Story {
     });
   }
 
+  /** Adds lore that is only in this story, without an original anywhere. Two devices that
+   * add the same `what` at the same time make one of it. */
+  addHere(what: string, piece: Piece): Promise<void> {
+    return this.inTurn(async () => {
+      const id = await this.data.idFor(`only here ${this.id} ${what}`);
+      await this.store([await this.versionWith({ ...piece, id })]);
+    });
+  }
+
   /** The person has read a piece as it is here, and nothing private is in it. Any other
    * change keeps the mark. */
   readOver(id: string): Promise<void> {
@@ -757,6 +766,16 @@ export class Story {
   /** Changes a message that is there already. */
   alter(id: string, change: (now: SavedMessage) => SavedMessage): Promise<boolean> {
     return this.trySave(() => this.tree.some([id]).map(change));
+  }
+
+  /** Says of what was said about the story who hears it, or whether it holds from now on. */
+  regard(ids: readonly string[], how: Partial<NonNullable<SavedMessage["out_of_character"]>>): Promise<boolean> {
+    return this.trySave(() =>
+      this.tree.some(ids).map((now) => {
+        const { out_of_character: aside } = now;
+        return aside ? { ...now, out_of_character: { ...aside, ...how } } : now;
+      }),
+    );
   }
 
   /** Puts other words in place of a message. What was made from the old ones,

@@ -118,7 +118,7 @@
     display: block;
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--m-land);
     cursor: crosshair;
     touch-action: none;
@@ -167,7 +167,7 @@
   button {
     width: 52px;
     padding: 5px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--m-land);
   }
   button:hover {

@@ -5,9 +5,10 @@ import { fade, type SlideParams, slide, type TransitionConfig } from "svelte/tra
 /*
  * For what CSS alone cannot do: something that has to stay on the page until it
  * has gone. Everything here stands still for people who ask their device for
- * less motion, and in the browser tests.
+ * less motion or turned movement off here, and in the browser tests.
  */
-const still = (node: Element) => prefersReducedMotion.current || !("animate" in node);
+export const still = (node: Element = document.documentElement) =>
+  prefersReducedMotion.current || "still" in document.documentElement.dataset || !("animate" in node);
 
 /** Unfolds a thing where it stands, and folds it again. */
 export const unfold = (node: Element, options: SlideParams = {}): TransitionConfig =>

@@ -1,3 +1,4 @@
+import { SvelteSet } from "svelte/reactivity";
 import { joinGroups, splitGroup, unheard } from "../../engine";
 import { isRoom, isSamePlace, storyMap } from "../../engine/map";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
@@ -89,6 +90,25 @@ export function isSaidCloser(one: string, two: string): boolean {
   return /^(?: (?:of|in|inside) |[,:]| \()/.test(rest);
 }
 
+/** The rooms in a name: "the common room" in "The Lantern Inn, the common room". */
+const roomsIn = (place: string): string[] => place.split(/,|\b(?:of|in|inside|at)\b/i).filter(isRoom).map(plain);
+
+/** Whether somebody was left in one of these rooms when the story went on elsewhere
+ * without them. Whoever went away by themselves was not. */
+function wasLeftIn(who: string, place: string, earlier: readonly SavedMessage[]): boolean {
+  const rooms = roomsIn(place);
+  const isThere = (at: string) => roomsIn(at).some((room) => rooms.includes(room));
+  let at = "";
+  let last: string | undefined;
+  let since: string | undefined;
+  for (const { stamp, present } of earlier) {
+    at = stamp?.stamp.place || at;
+    if (present === "unknown" || present.known.includes(who)) [last, since] = [at, undefined];
+    else since ??= at;
+  }
+  return !!last && !!since && isThere(last) && !isThere(since);
+}
+
 /** The name of a place inside a sentence: "the harbour" and not "The harbour". */
 export const placeInWords = (name: string): string =>
   name.replace(/^(The|An?) /, (article) => article.toLowerCase());
@@ -137,7 +157,7 @@ export class StoryPlaces {
    * were before. */
   private readonly metOnTheWay = new Map<string, { group: string | null; came: SavedRoleplay["cast"] }>();
   /** Whom the user has just kept out. They don't come straight back. */
-  private readonly keptOut = new Set<string>();
+  private readonly keptOut = new SvelteSet<string>();
   /** Who was not in the last list of those who are here, and which reply it was. */
   private readonly missing = new Map<string | null, { message: string; who: readonly string[] }>();
   private hasSplit = false;
@@ -426,10 +446,13 @@ export class StoryPlaces {
       const moved = { what: "moved" as const, message: message.id, place, before };
       this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
     }
-    // Whoever was beside the persona all along and is not in the scene stays out.
+    // Back in the room where somebody was left, they are there, though the house is one place.
+    const isBack = (one: string) =>
+      isElsewhere && others.size === 0 && !this.keptOut.has(one) && wasLeftIn(one, place, earlier);
+    // Whoever else was beside the persona all along and is not in the scene stays out.
     const came = absent
       .map(({ piece }) => piece)
-      .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from));
+      .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from || isBack(one)));
     if (came.length > 0) await this.comeIn(message, group, came);
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }
@@ -544,6 +567,29 @@ export class StoryPlaces {
       return one.what === "left" ? withIn(now, null, [one.who]) : goneFrom(now, [one.who]);
     };
     if (await this.story.trySave(heard, change)) this.drop(one);
+  }
+
+  /**
+   * The user sends somebody out of the scene. They have heard all that was said until
+   * now. Gives the way back, or nothing if it was not saved. Whom a person plays only
+   * that person can take away.
+   */
+  async sendOut(who: string): Promise<(() => Promise<void>) | undefined> {
+    const { story } = this;
+    if (!story.saved || !story.stage.includes(who) || isPersona(story.saved, who)) return undefined;
+    if (!(await story.trySave([], (now) => goneFrom(now, [who])))) return undefined;
+    this.keptOut.add(who);
+    this.forgetMoves([who]);
+    this.drop(...this.news.filter((one) => "who" in one && one.who === who));
+    return async () => {
+      this.keptOut.delete(who);
+      await story.bring(who);
+    };
+  }
+
+  /** The user has just kept them out, so nobody need be told that they were called. */
+  isKeptOut(who: string): boolean {
+    return this.keptOut.has(who);
   }
 
   /** What the user has put right is no more taken back with a reply. */

@@ -13,7 +13,9 @@
   import Panel from "../../ui/Panel.svelte";
   import TextArea from "../../ui/TextArea.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import { showPicture } from "../../ui/picture";
   import { toast } from "../../ui/toasts.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { Models } from "../ai/mine.svelte";
   import Drafted from "../characters/Drafted.svelte";
   import { marked } from "../characters/drafted";
@@ -104,6 +106,10 @@
   }
   const look = () => (book = room?.book.now);
 
+  // The page belongs to the story, so it keeps the colours of its picture.
+  $effect(() => void showPicture(pictures.src(story?.picture), story?.colours));
+  onDestroy(() => void showPicture(undefined));
+
   /** It is still shared, and could not be opened or closed. */
   let isStuck = $state(false);
   const reading = read()
@@ -138,6 +144,8 @@
     return shown.every((one) => one !== undefined) ? (shown as Described[]) : undefined;
   });
 
+  const readers = $derived([...new Set(services?.map(({ name }) => name))]);
+
   async function makeLink() {
     if (!story) return;
     busy = true;
@@ -170,6 +178,8 @@
       busy = false;
     }
   }
+
+  let seeing = $state(false);
 
   // Ending it
 
@@ -214,12 +224,15 @@
 </script>
 
 <div class="page">
-  <a class="back" href={address.play(id)}><Icon name="back" size={18} />{story?.name || "The story"}</a>
-  <h1>Play it with others</h1>
-  <p class="lead">
-    You stay the host. The characters answer through your AI, and wait while you are away. Up to five
-    people can join you, each with somebody of their own.
-  </p>
+  <WayBack label={story?.name || "The story"} href={address.play(id)} />
+  <header>
+    <h1>Play it with others</h1>
+    <p class="mut">You stay the host</p>
+  </header>
+  <Notice>
+    The characters answer through your AI, and wait while you are away. Up to five people can join you,
+    each with somebody of their own.
+  </Notice>
 
   {#await reading}
     <p role="status">Opening…</p>
@@ -227,16 +240,15 @@
     {#if story}
       {#if room && book}
         <Door {room} onchange={look} />
-        <Panel title="Who plays" icon="people">
+        <section>
+          <h2>Who plays</h2>
           <WhoIsIn {room} />
-        </Panel>
+        </section>
       {/if}
 
-      <Panel
-        title="Invite somebody"
-        line="One link for each person. It opens once and ends after 7 days."
-        icon="mail"
-      >
+      <section class="invite">
+        <h2>Invite somebody</h2>
+        <p>One link for each person. It opens once and ends after 7 days.</p>
         {#if room && book}
           <Links {room} {links} title={story.name} src={pictures.src(story.picture)} {cast} onchange={look} />
         {:else}
@@ -277,7 +289,9 @@
             {:else}
               <details>
                 <summary>Read over what they get</summary>
-                <ol>
+                <!-- A keyboard can scroll it too. -->
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <ol tabindex="0">
                   {#each messages as one (one.id)}
                     <li><b>{nameOf(one)}</b> <Shown text={one.text} /></li>
                   {/each}
@@ -303,15 +317,18 @@
             maxlength={LONGEST_NAME}
             bind:value={label}
           />
-          <Button
-            look={links.length ? "plain" : "main"}
-            icon="add"
-            {busy}
-            disabled={!isReady || isStuck || !services?.length || unread.length > 0}
-            onclick={makeLink}
-          >
-            {links.length ? "A link for somebody else" : "Make a link"}
-          </Button>
+          <div class="do">
+            <Button
+              look={links.length ? "plain" : "main"}
+              icon="add"
+              {busy}
+              disabled={!isReady || isStuck || !services?.length || unread.length > 0}
+              onclick={makeLink}
+            >
+              {links.length ? "A link for somebody else" : "Make a link"}
+            </Button>
+            <Button aria-haspopup="dialog" onclick={() => (seeing = true)}>What they may see</Button>
+          </div>
           {#if services && !services.length}
             <Notice look="warning">
               No AI can answer in this story yet. <a href={address.services}>Add an AI service</a> first.
@@ -321,26 +338,15 @@
           {/if}
         </div>
         {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-      </Panel>
-
-      <Panel title="What they see" icon="eye">
-        <ul class="sees">
-          <li><Icon name="done" size={18} /><span>The story, the time and place, and the Ledger as their own person knows it</span></li>
-          <li><Icon name="done" size={18} /><span>Scenes without their person are covered. A tap opens them</span></li>
-          <li class="off">
-            <Icon name="lock" size={18} />
-            <span>The characters’ secrets, the narrator’s plans, all memories and your notes stay with you. The AI knows the secrets and may let one slip</span>
-          </li>
-        </ul>
         {#if services?.length}
           <p class="reads">
             What they write is read by
-            {#each [...new Set(services.map(({ name }) => name))] as name, at (name)}{at ? ", " : ""}<ModelTag model={name} who="The story" />{/each}.
+            {#each readers as name, at (name)}<span><ModelTag model={name} who="The story" />{at < readers.length - 1 ? "," : "."}</span>{" "}{/each}
             They agree to it first.
           </p>
         {/if}
         <Notice>{ADMIN}</Notice>
-      </Panel>
+      </section>
 
       {#if room && book}
         <Panel title="Sexual content" icon="shield">
@@ -351,6 +357,17 @@
     {:else if problem}<Notice look="problem">{problem}</Notice>{/if}
   {/await}
 </div>
+
+<Dialog title="What they may see" side bind:open={seeing}>
+  <ul class="sees">
+    <li><Icon name="done" size={18} /><span>The story, the time and place, and the Ledger as their own person knows it</span></li>
+    <li><Icon name="done" size={18} /><span>Scenes without their person are covered. A tap opens them</span></li>
+    <li class="off">
+      <Icon name="lock" size={18} />
+      <span>The characters’ secrets, the narrator’s plans, all memories and your notes stay with you. The AI knows the secrets and may let one slip</span>
+    </li>
+  </ul>
+</Dialog>
 
 <Dialog title="End it for everyone?" bind:open={ending}>
   <p>
@@ -367,26 +384,28 @@
 <style>
   .page {
     display: grid;
-    gap: 18px;
+    gap: 22px;
     max-width: 760px;
   }
   .page > * {
     min-width: 0;
+  }
+  header > *,
+  h2,
+  .invite > p {
     margin: 0;
   }
-  .back {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    width: fit-content;
-    min-height: 44px;
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: none;
+  .invite {
+    display: grid;
+    gap: 14px;
   }
-  .lead {
-    max-width: 60ch;
-    font-size: 17px;
+  .invite > :global(*) {
+    min-width: 0;
+  }
+  .do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
   h3 {
     margin: 0 0 8px;
@@ -402,16 +421,17 @@
     display: grid;
     gap: 18px;
   }
-  .questions {
-    margin-bottom: 18px;
-  }
   .make {
     justify-items: start;
+  }
+  .reads span {
+    /* The point stays with the name. */
+    white-space: nowrap;
   }
   .sees {
     display: grid;
     gap: 9px;
-    margin: 0 0 14px;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -426,9 +446,6 @@
   }
   .sees .off :global(svg) {
     color: var(--mut);
-  }
-  .reads {
-    margin: 0 0 14px;
   }
   summary {
     min-height: 44px;

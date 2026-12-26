@@ -40,7 +40,7 @@
   .lift {
     display: flex;
     max-width: 100%;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
   }
@@ -49,13 +49,13 @@
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-    border-radius: 12px;
+    border-radius: var(--r);
   }
   button {
     flex: none;
     min-height: 44px;
     padding: 0 13px;
-    border-radius: 12px;
+    border-radius: var(--r);
     font: 600 16px/1 var(--head);
     white-space: nowrap;
     transition: background-color 0.25s ease;
@@ -64,18 +64,27 @@
     background: var(--soft);
   }
   button[aria-pressed="true"] {
-    background: var(--wine);
-    color: var(--onwine);
+    background: var(--fill);
+    color: var(--onfill);
   }
-  /* A lamp burns on the floor where you are. */
+  /* A lamp burns on the floor where you are, dark on the one that is lit already. */
   .self::before {
     display: inline-block;
     width: 8px;
     height: 8px;
     margin-right: 7px;
-    border-radius: 50%;
-    background: var(--brass);
+    border-radius: var(--r-round);
+    background: currentColor;
     content: "";
+  }
+  [aria-pressed="true"].self::before {
+    background: currentColor;
+  }
+  @media (max-width: 640px) {
+    button {
+      padding: 0 10px;
+      font-size: 14px;
+    }
   }
   button:focus-visible {
     outline-offset: -3px;

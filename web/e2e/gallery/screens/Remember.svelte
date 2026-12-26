@@ -5,7 +5,6 @@
   import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName, type MemoryView } from "../../../src/ui/memory";
   import MemoryNews from "../../../src/ui/MemoryNews.svelte";
   import NotSure from "../../../src/ui/NotSure.svelte";
-  import Notice from "../../../src/ui/Notice.svelte";
   import Remembered from "../../../src/ui/Remembered.svelte";
   import SearchField from "../../../src/ui/SearchField.svelte";
   import Select from "../../../src/ui/Select.svelte";
@@ -53,7 +52,6 @@
     { id: "f", text: "The cellar window is broken from the inside." },
     { id: "e", text: "Ottoline trusts Wren again, a little.", before: "Ottoline does not trust Wren." },
   ]);
-  let unread = $state(true);
   let reader = $state("quill");
   const person = $derived(people.find((one) => one.id === who));
   const shown = $derived(memoriesFor(memories, { who, words }));
@@ -77,10 +75,11 @@
     } else if (what.type === "undo") {
       memory.versions = memory.versions?.map((one) => (one.id === what.version ? { ...one, undone: what.undone } : one));
       memory.text = memory.versions?.findLast(({ undone }) => !undone)?.text ?? memory.text;
-    } else if (what.type === "read-again") {
-      memory.doubtful = memory.withheld = false;
-      toast("Read again");
     } else toast("Goes to that message");
+  }
+  function lookOver() {
+    for (const one of memories) one.doubtful = one.withheld = false;
+    toast("Up to date");
   }
   function undo(id: string) {
     const memory = memories.find((one) => one.id === id);
@@ -101,9 +100,6 @@
 
   {#if !scribe && news.length && !who && !words}
     <div class="gap"><MemoryNews items={news} onundo={undo} ondone={() => (news = [])} /></div>
-  {/if}
-  {#if !scribe && unread && !who && !words}
-    <div class="gap"><Notice look="warning" title="One part could not be read">Messages 61 to 90, on day 2. Nothing in them is lost, only not remembered. <span class="do"><Button small onclick={() => { unread = false; toast("Read. 3 new memories."); }}>Read it again</Button></span></Notice></div>
   {/if}
 
   {#if scribe && !who && !words}
@@ -138,7 +134,7 @@
   <section class="who">
     <h2>Who does the remembering</h2>
     <Select label="Read by" bind:value={reader} options={[{ value: "quill", label: "Quill 70B, the same as the story" }, { value: "lantern", label: "Lantern 12B, on this computer" }]} hint="After every 30 messages or so, while InnKeeper is open." />
-    <Button onclick={() => toast("Reading the last 14 messages")}>Remember now</Button>
+    <Button onclick={lookOver}>Have the Scribe look it over</Button>
   </section>
 </div>
 
@@ -153,7 +149,6 @@
   section { padding-top: 32px; }
   h2 { margin-bottom: 6px; }
   .gap { margin-top: 18px; }
-  .do { display: block; margin-top: 8px; }
   .who { display: grid; justify-items: start; gap: 12px; }
   .none { padding: 40px 0; color: var(--mut); }
 </style>

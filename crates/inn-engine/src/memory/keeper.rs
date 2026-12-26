@@ -237,6 +237,15 @@ pub struct SkippedRound {
     pub messages: Vec<String>,
 }
 
+/// A round that is worth reading once more, and its places on the branch.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct AnotherLook {
+    pub run: String,
+    pub from: usize,
+    pub to: usize,
+}
+
 /// See the module.
 #[derive(Default)]
 pub struct Keeper {
@@ -260,6 +269,7 @@ private_debug!(
     ShownVersion,
     HeldChange,
     SkippedRound,
+    AnotherLook,
     Keeper,
 );
 
@@ -419,13 +429,13 @@ impl Keeper {
 
     /// Goes past messages that no model would read, after the last try failed.
     /// See [`Book::skip`].
-    pub fn skip(&mut self, run: &str) -> Touched {
+    pub fn skip(&mut self, run: &str, by: &str) -> Touched {
         let at = self.waiting.iter().position(|pending| pending.run == run);
         let Some(at) = at.filter(|at| self.waiting[*at].is_last_try()) else {
             return Touched::default();
         };
         let pending = self.waiting.remove(at);
-        self.book.skip(&pending)
+        self.book.skip(&pending, by)
     }
 
     /// What was skipped on this branch, for the screen.
@@ -440,6 +450,73 @@ impl Keeper {
                 })
                 .collect()
         })
+    }
+
+    /// Rounds on this branch that are worth reading once more, the oldest first. With
+    /// `by`, those that were skipped and that it has not tried yet: they can be read
+    /// without asking the user. Without it, all that were skipped, and those behind a
+    /// memory that is withheld or doubtful. These are for the user to ask for, because
+    /// what they deleted or undid there can come back.
+    ///
+    /// Ask about each with [`Keeper::ask_again`]. After a good answer do
+    /// [`Action::ReadAgain`] to it, so that the new round takes its place. Until then
+    /// everything it brought counts. Say with [`Keeper::looked`] who it was: of the new
+    /// round if there is one, or else of this one. So each is tried once by itself.
+    pub fn worth_another_look(&self, by: Option<&str>) -> Vec<AnotherLook> {
+        self.look(|view| {
+            let versions = view.memories.iter().flat_map(|memory| &memory.versions);
+            let unsure = versions.filter(|one| !one.undone && (one.doubtful || one.withheld));
+            let unsure: HashSet<&str> = match by {
+                Some(_) => HashSet::new(),
+                None => unsure.filter_map(|one| one.run).collect(),
+            };
+            let whole = view.runs.iter().filter(|(_, whole)| *whole);
+            let runs = whole.filter_map(|(id, _)| self.book.run(id));
+            let runs = runs.filter(|run| {
+                (run.skipped || unsure.contains(run.id.as_str()))
+                    && run.level == 0
+                    && !run.outcome
+                    && (by.is_none() || run.looked_by.as_deref() != by)
+            });
+            let mut all: Vec<AnotherLook> = runs
+                .filter_map(|run| {
+                    let place = |at: &MessageRef| self.refs.iter().position(|one| one.id == at.id);
+                    let from = place(run.messages.first()?)?;
+                    let to = place(run.messages.last()?)? + 1;
+                    Some(AnotherLook {
+                        run: run.id.clone(),
+                        from,
+                        to,
+                    })
+                })
+                .collect();
+            all.sort_by_key(|one| one.from);
+            all
+        })
+    }
+
+    /// Asks about a round of [`Keeper::worth_another_look`], as if nobody had read it.
+    /// `run` is the id of the new one.
+    pub fn ask_again(
+        &mut self,
+        run: String,
+        old: &str,
+        pieces: &[PieceRef],
+        tokens: usize,
+    ) -> Option<Asked> {
+        let mut looks = self.worth_another_look(None).into_iter();
+        let AnotherLook { from, to, .. } = looks.find(|one| one.run == old)?;
+        // Else its own memories would stand in the request as known, and the answer
+        // would leave them out.
+        self.book.set_retired(old, true);
+        let asked = self.ask(run, from..to, pieces, tokens, 0);
+        self.book.set_retired(old, false);
+        asked
+    }
+
+    /// See [`Keeper::worth_another_look`].
+    pub fn looked(&mut self, run: &str, by: &str) -> Touched {
+        self.book.looked(run, by)
     }
 
     /// The memories for the next prompt, most important first.
@@ -778,16 +855,72 @@ mod tests {
         let chat = (0..8).map(|n| message(&format!("a{n}"), "mara", "Hello.", &["mara"]));
         keeper.set_chat(0, chat.collect(), Vec::new());
         for tries in 0..3 {
-            assert!(keeper.skip("r1").saved.is_empty());
+            assert!(keeper.skip("r1", "small").saved.is_empty());
             keeper.ask("r1".into(), 0..8, &pieces(), 8_000, tries);
             let refused = keeper.answer("r1", "I can't.", &pieces(), ids("x"));
             assert_eq!(refused, Err(AnswerError::NotUsable));
         }
         assert!(keeper.ask("r1".into(), 0..8, &pieces(), 8_000, 3).is_none());
-        assert_eq!(keeper.skip("r1").saved, ["r1"]);
+        assert_eq!(keeper.skip("r1", "small").saved, ["r1"]);
         assert_eq!(keeper.skipped()[0].messages, ["a0", "a1"]);
+        // Another model gets a try, and each only one.
+        let looks = |keeper: &Keeper, by| keeper.worth_another_look(by).len();
+        assert_eq!(looks(&keeper, Some("small")), 0);
+        assert_eq!(looks(&keeper, Some("large")), 1);
+        assert_eq!(keeper.looked("r1", "large").saved, ["r1"]);
+        assert_eq!(looks(&keeper, Some("large")), 0);
+        // Whoever asks for it themselves gets it all the same.
+        let again = keeper.worth_another_look(None).remove(0);
+        assert_eq!((again.from, again.to), (0, 2));
+        let asked = keeper.ask_again("r2".into(), &again.run, &pieces(), 8_000);
+        assert_eq!(asked.unwrap().covers, 2);
         act(&mut keeper, json!({"type": "read_again", "run": "r1"}));
         assert!(keeper.skipped().is_empty());
+    }
+
+    #[test]
+    fn a_round_in_doubt_is_read_once_more_only_for_the_user() {
+        let mut keeper = Keeper::default();
+        let chat = |revision| {
+            let chat = (0..12).map(|n| message(&format!("a{n}"), "mara", "The key.", &["mara"]));
+            let mut chat: Vec<Message> = chat.collect();
+            chat[1].at.revision = revision;
+            chat
+        };
+        keeper.set_chat(0, chat(0), Vec::new());
+        let says = |text: &str| {
+            json!({"scenes": [{"text": "They talked."}],
+                "memories": [{"title": "Key", "text": text, "about": ["Key"], "kind": "item"}]})
+            .to_string()
+        };
+        let read = |keeper: &mut Keeper, run: &str, from: usize, text: &str| {
+            keeper
+                .ask(run.into(), from..from + 6, &pieces(), 8_000, 0)
+                .unwrap();
+            keeper
+                .answer(run, &says(text), &pieces(), ids(run))
+                .unwrap();
+        };
+        read(&mut keeper, "r1", 0, "It is in the well.");
+        read(&mut keeper, "r2", 6, "Mara has it.");
+        assert!(keeper.worth_another_look(None).is_empty());
+        keeper.set_chat(0, chat(1), Vec::new());
+        read(&mut keeper, "r3", 0, "It is in the mill.");
+        assert!(keeper.worth_another_look(Some("large")).is_empty());
+        let looks = keeper.worth_another_look(None);
+        assert_eq!(looks.len(), 1);
+        assert_eq!((looks[0].run.as_str(), looks[0].from), ("r2", 6));
+        // What it said itself is not in the request, or the answer would leave it out.
+        let asked = keeper
+            .ask_again("r4".into(), "r2", &pieces(), 8_000)
+            .unwrap();
+        assert!(asked.request.user.contains("in the mill"));
+        assert!(!asked.request.user.contains("Mara has it"));
+        keeper
+            .answer("r4", &says("Mara has it."), &pieces(), ids("r4"))
+            .unwrap();
+        act(&mut keeper, json!({"type": "read_again", "run": "r2"}));
+        assert!(keeper.worth_another_look(None).is_empty());
     }
 
     #[test]

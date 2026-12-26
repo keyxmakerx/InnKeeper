@@ -38,7 +38,7 @@
     gap: 6px 11px;
     margin-bottom: 7px;
     padding: 5px 13px 5px 9px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--glass);
     color: var(--ink);
     font-size: 15px;
@@ -74,7 +74,7 @@
   i {
     width: 5px;
     height: 5px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--mut);
     animation: dip 1.2s infinite;
   }

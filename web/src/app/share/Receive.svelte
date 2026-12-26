@@ -7,6 +7,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import Icon from "../../ui/Icon.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Switch from "../../ui/Switch.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import { openKind, openPiece } from "../../engine";
@@ -195,18 +196,17 @@
 
 <div class="page">
   {#if step === "all" && share}
-    <h1 tabindex="-1" bind:this={top}><Shown text={nameOf(share) || "No name"} /></h1>
     {#if cover !== undefined && pictures?.get(cover)}
       <img class="cover" src={pictures.get(cover)} alt="" />
     {/if}
+    <h1 tabindex="-1" bind:this={top}><Shown text={nameOf(share) || "No name"} /></h1>
     <p>Read it over. Nothing in it is among your things until you keep it, and no AI has read it.</p>
     {#if one?.reported}{@render reported()}{/if}
     {#if one?.taken}<Notice>You have kept it before. Keeping it again makes another copy.</Notice>{/if}
     {#if share.play}
-      <section>
-        <h2>Who you are</h2>
+      <Panel title="Who you are" icon="person">
         <PersonaPicker {personas} bind:value={persona} onadd={addPersona} />
-      </section>
+      </Panel>
     {/if}
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     <div class="row">
@@ -215,75 +215,76 @@
       <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
       {#if kept}<Button onclick={onclose}>Close</Button>{/if}
     </div>
-    <section>
-      <h2>Everything in it</h2>
+    <Panel title="Everything in it" icon="list">
       <Contents {share} src={(number) => pictures?.get(number)} />
-    </section>
+    </Panel>
   {:else}
     <div class="parcel">
-      <div class="arch unlit" aria-hidden="true">
+      <div class="view unlit" aria-hidden="true">
         <Icon name={failed ? "warning" : step === "ask" ? "lock" : "unlock"} size={44} />
       </div>
-      {#if failed}
-        <h1 tabindex="-1" bind:this={top}>This copy cannot be shown</h1>
-        <p>It did not pass a check that every copy goes through, so you see nothing of it.</p>
-      {:else if step === "says" && says}
-        <h1 tabindex="-1" bind:this={top}>Before you look</h1>
-        <ul class="told">
-          <li><Icon name="stories" /><span>{inside}</span></li>
-          <li>
-            <Icon name={says.explicit ? "warning" : "done"} />
-            <span>{says.explicit ? "Some of it is sexual" : "Nothing in it is sexual"}</span>
-          </li>
-          {#if youngest !== undefined}
-            <li>
-              <Icon name="people" />
-              <span>
-                {says.ages.length === 1
-                  ? `One person in it is said to be ${youngest}`
-                  : `${says.ages.length} people in it are said to be ${youngest} or older`}
-              </span>
-            </li>
-          {/if}
-          {#if says.without_age}
-            <li>
-              <Icon name="people" />
-              <span>{says.without_age === 1 ? "One person has" : `${says.without_age} people have`} no stated age</span>
-            </li>
-          {/if}
-        </ul>
-        <p class="mut">
-          This is what the sender says about it. Nobody has checked it. If it is not true, you can
-          report it.
-          {#if says.messages}People who appear only in the messages are not counted.{/if}
-        </p>
-      {:else if kept}
-        <h1 tabindex="-1" bind:this={top}>What you opened before</h1>
-        {#if !problem}<p role="status">Opening your copy…</p>{/if}
-      {:else}
-        <h1 tabindex="-1" bind:this={top}>Someone shared something with you</h1>
-        <p>
-          Opening it uses up the link. What is inside becomes yours, and is saved so that only you
-          can open it.
-        </p>
-        <p class="mut">A link cannot prove who made it. Ask the person who sent it to you.</p>
-      {/if}
-      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-      {#if failed && one?.reported}{@render reported()}{/if}
-      <div class="row">
+      <div class="stub">
         {#if failed}
-          {@render reportIt()}
-          <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
-          <Button onclick={onclose}>Close</Button>
-        {:else if step === "says"}
-          <Button look="main" {busy} onclick={show}>Show it</Button>
-          <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+          <h1 tabindex="-1" bind:this={top}>This copy cannot be shown</h1>
+          <p>It did not pass a check that every copy goes through, so you see nothing of it.</p>
+        {:else if step === "says" && says}
+          <h1 tabindex="-1" bind:this={top}>Before you look</h1>
+          <ul class="told">
+            <li><Icon name="stories" /><span>{inside}</span></li>
+            <li>
+              <Icon name={says.explicit ? "warning" : "done"} />
+              <span>{says.explicit ? "Some of it is sexual" : "Nothing in it is sexual"}</span>
+            </li>
+            {#if youngest !== undefined}
+              <li>
+                <Icon name="people" />
+                <span>
+                  {says.ages.length === 1
+                    ? `One person in it is said to be ${youngest}`
+                    : `${says.ages.length} people in it are said to be ${youngest} or older`}
+                </span>
+              </li>
+            {/if}
+            {#if says.without_age}
+              <li>
+                <Icon name="people" />
+                <span>{says.without_age === 1 ? "One person has" : `${says.without_age} people have`} no stated age</span>
+              </li>
+            {/if}
+          </ul>
+          <p class="mut">
+            This is what the sender says about it. Nobody has checked it. If it is not true, you can
+            report it.
+            {#if says.messages}People who appear only in the messages are not counted.{/if}
+          </p>
+        {:else if kept}
+          <h1 tabindex="-1" bind:this={top}>What you opened before</h1>
+          {#if !problem}<p role="status">Opening your copy…</p>{/if}
         {:else}
-          {#if !kept || problem}
-            <Button look="main" {busy} onclick={start}>{problem ? "Try again" : "Open it"}</Button>
-          {/if}
-          <Button onclick={onclose}>{kept ? "Close" : "Not now"}</Button>
+          <h1 tabindex="-1" bind:this={top}>Someone shared something with you</h1>
+          <p>
+            Opening it uses up the link. What is inside becomes yours, and is saved so that only you
+            can open it.
+          </p>
+          <p class="mut">A link cannot prove who made it. Ask the person who sent it to you.</p>
         {/if}
+        {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+        {#if failed && one?.reported}{@render reported()}{/if}
+        <div class="row">
+          {#if failed}
+            {@render reportIt()}
+            <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+            <Button onclick={onclose}>Close</Button>
+          {:else if step === "says"}
+            <Button look="main" {busy} onclick={show}>Show it</Button>
+            <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+          {:else}
+            {#if !kept || problem}
+              <Button look="main" {busy} onclick={start}>{problem ? "Try again" : "Open it"}</Button>
+            {/if}
+            <Button onclick={onclose}>{kept ? "Close" : "Not now"}</Button>
+          {/if}
+        </div>
       </div>
     </div>
   {/if}
@@ -327,23 +328,28 @@
     gap: 14px;
     max-width: 720px;
   }
+  /* The ticket that its sender saw, with nothing of it shown yet. */
   .parcel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    gap: 14px;
-    max-width: 480px;
-    margin: 5vh auto 0;
-    text-align: center;
+    overflow: hidden;
+    width: 100%;
+    max-width: 560px;
+    margin: 4vh auto 0;
+    border-radius: var(--r-big);
+    background: var(--panel);
+    box-shadow: var(--low);
   }
-  .arch {
+  .view {
     display: grid;
     place-items: center;
-    width: 150px;
-    height: 180px;
-    border: 4px solid var(--brass);
-    border-radius: 100px 100px 20px 20px;
+    height: 150px;
     color: var(--lamplight);
+  }
+  .stub {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 20px 22px 22px;
+    border-top: 2px dashed var(--edge);
   }
   h1 {
     overflow-wrap: anywhere;
@@ -361,14 +367,10 @@
     gap: 10px;
     margin-top: 6px;
   }
-  .parcel .row {
-    justify-content: center;
-  }
   .told {
     display: grid;
     gap: 10px;
     width: 100%;
-    text-align: left;
   }
   .told li {
     display: flex;
@@ -376,7 +378,7 @@
     gap: 12px;
     padding: 12px 14px;
     border-radius: var(--r);
-    background: var(--panel);
+    background: var(--soft);
     font-weight: 600;
   }
   .told :global(svg) {
@@ -389,14 +391,10 @@
     border-radius: var(--r);
     object-fit: cover;
   }
-  section,
   .form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-  }
-  section {
-    padding-top: 12px;
   }
   @media (max-width: 640px) {
     .cover {

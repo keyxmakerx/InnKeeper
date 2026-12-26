@@ -89,7 +89,7 @@
 </script>
 
 <div class="page">
-  <Back href={address.library}>Library</Back>
+  <Back />
   <div class="top">
     <h1>What you published</h1>
     {#if mine && !mine.stopped}

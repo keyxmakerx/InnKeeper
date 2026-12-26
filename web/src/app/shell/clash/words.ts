@@ -63,6 +63,7 @@ const FIELDS: Record<string, string> = {
   skip_dull: "Skipping dull parts",
   traits: "Traits",
   moods: "Moods",
+  colours: "Colours of the page",
   plan: "How the event goes",
   cast: "Who is in it",
   groups: "Groups",

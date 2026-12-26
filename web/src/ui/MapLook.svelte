@@ -94,17 +94,17 @@
   .themes svg {
     display: block;
     width: 100%;
-    border-radius: 14px;
+    border-radius: var(--r);
     box-shadow: 0 1px 8px #0002;
   }
   :has(> :checked) svg {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   label:has(:focus-visible) {
     outline: 3px solid var(--acc);
     outline-offset: 6px;
-    border-radius: 14px;
+    border-radius: var(--r);
   }
   .back {
     fill: var(--m-back);
@@ -161,7 +161,7 @@
   }
   .forms svg {
     width: 62px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--m-land);
   }
   p {

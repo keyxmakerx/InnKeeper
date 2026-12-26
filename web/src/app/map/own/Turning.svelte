@@ -125,7 +125,7 @@
     position: relative;
     overflow: hidden;
     aspect-ratio: 1;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--m-back);
     cursor: grab;
     /* Along the page a finger still scrolls. */

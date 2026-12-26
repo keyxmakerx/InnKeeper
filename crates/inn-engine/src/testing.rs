@@ -77,6 +77,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         more_to_come: false,
         again: false,
         think: false,
+        agree: false,
         rewrite: None,
         nudge: None,
         own_nudge: None,

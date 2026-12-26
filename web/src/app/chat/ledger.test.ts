@@ -8,7 +8,7 @@ import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
 import { AiError, askAgain } from "../ai";
 import { failed } from "../ai/spent";
-import { YOU } from "./ledger.svelte";
+import { StoryLedger, YOU } from "./ledger.svelte";
 import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
@@ -462,9 +462,33 @@ test("messages are given up after three answers that make no sense, and later on
   expect(garments(inn, inn.who.Marta.character)).toMatchObject([{ name: "apron", state: "torn" }]);
   expect(ledger.isBehind).toBe(false);
 
+  // Opening the story anew does not pay for the others again.
+  const again = new StoryLedger(ledger["options"]);
+  await again.read(true);
+  expect([inn.read.length, again.hasGivenUp]).toEqual([5, true]);
+  again.close();
+
   // The user can have the others read again.
-  await ledger.readAgain();
+  await ledger.lookOver();
   expect(inn.read[5]).toContain("First.");
+  expect(ledger.hasGivenUp).toBe(false);
+});
+
+test("what one model could not read, another one tries by itself", async () => {
+  const inn = await playInn(Array.from({ length: 12 }, (_, at) => `Reply ${at}.\n[Next: Sam]`));
+  const { ledger } = inn.playing;
+  const { options } = ledger as unknown as { options: ConstructorParameters<typeof StoryLedger>[0] };
+  inn.changes.push("Hm.", "Hm.", "Hm.");
+  await say(inn, "First.");
+  await ledger.read(true);
+  expect([inn.read.length, ledger.hasGivenUp]).toEqual([3, true]);
+  const [model] = options.models();
+  const another = { ...model!, ref: { ...model!.ref, model: "another" } };
+  await inn.story.allow(another.ref);
+  await inn.story.trySave([], (now) => ({ ...now, background_model: another.ref }));
+  options.models = () => [model!, another];
+  await ledger.read(true);
+  expect(inn.read[3]).toContain("First.");
   expect(ledger.hasGivenUp).toBe(false);
 });
 

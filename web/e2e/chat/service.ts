@@ -108,6 +108,8 @@ export class PretendService {
   /** What memory asked, and what it is told to remember, one for each request. */
   readonly remembering: Asked[] = [];
   finds: object[][] = [];
+  /** So many answers to the two above make no sense. */
+  nonsense = { ledger: 0, memory: 0 };
   /** What was asked about the user's taste, and what it says it noticed. */
   readonly noticing: Asked[] = [];
   noticed = "NONE";
@@ -157,10 +159,12 @@ export class PretendService {
         const asked = JSON.parse(body) as Asked;
         if (asked.max_tokens === 1250) {
           service.read.push(asked);
+          if ((service.nonsense.ledger -= 1) >= 0) return void say("Hm.")(response, asked);
           return void say(JSON.stringify(service.forms.shift() ?? NOTHING_NEW))(response, asked);
         }
         if (asked.max_tokens === 2000 && !asked.tools) {
           service.remembering.push(asked);
+          if ((service.nonsense.memory -= 1) >= 0) return void say("Hm.")(response, asked);
           const found = { scenes: [{ text: "They talked by the fire." }], memories: service.finds.shift() ?? [] };
           return void say(JSON.stringify(found))(response, asked);
         }

@@ -68,7 +68,7 @@
     height: 12px;
     margin: 12px 0 6px;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     background: var(--soft);
   }
   .bar span {

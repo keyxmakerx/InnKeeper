@@ -41,6 +41,9 @@ export class PretendKeeping implements Keeping {
   }
   shown = () => this.current().shown();
   skipped = () => this.current().skipped();
+  /** What the button says that it takes. */
+  costs = $state(0);
+  lookCosts = () => this.costs;
   oldPart = () => (this.story.saved!.memory.skips_imported ? this.old : undefined);
   act: Keeping["act"] = async (action) => {
     if (!this.saves) return false;
@@ -61,6 +64,13 @@ export class PretendKeeping implements Keeping {
       this.core.ask(run, due, this.pieces, 8000, 0);
       const answer = this.answers.shift() ?? { scenes: [{ text: "They talked." }] };
       this.core.answer(run, JSON.stringify(answer), this.pieces);
+      this.version += 1;
+    }
+    for (const { run: old } of this.current().worthAnotherLook(null)) {
+      const run = crypto.randomUUID();
+      this.core.askAgain(run, old, this.pieces, 8000);
+      this.core.answer(run, JSON.stringify(this.answers.shift() ?? { scenes: [{ text: "They talked." }] }), this.pieces);
+      this.core.act({ type: "read_again", run: old });
       this.version += 1;
     }
   };

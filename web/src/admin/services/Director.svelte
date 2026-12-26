@@ -2,7 +2,7 @@
   import type { DirectorTime } from "../../protocol/DirectorTime";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import Button from "../../ui/Button.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Notice from "../../ui/Notice.svelte";
   import * as api from "../api";
   import CopyButton from "../CopyButton.svelte";
@@ -52,9 +52,9 @@
     });
 </script>
 
-<Panel title="Your own small scene director" icon="idea">
+<Part title="Your own small scene director">
   <p>
-    One way to fill the job “Scene director” above, for which any model that writes will do too. This
+    One way to fill the job “Scene director”, for which any model that writes will do too. This
     is a small AI that only decides who speaks next and when a scene has ended. It writes nothing. The
     app works without it: the model that writes the story then decides that too.
   </p>
@@ -74,7 +74,7 @@
   {/if}
   {#if added}
     <p class="quiet">
-      If you switch its container off, remove the service “{containerName}” above too. Otherwise
+      If you switch its container off, remove the service “{containerName}” too. Otherwise
       InnKeeper goes on sending scenes to that address.
     </p>
   {:else}
@@ -129,7 +129,7 @@
   {#if !added && timed && !timed.model && timed.time.type === "chose"}
     <div><Button look="main" busy={adding.busy} onclick={add}>Let everyone use it</Button></div>
   {/if}
-</Panel>
+</Part>
 
 <style>
   ol,

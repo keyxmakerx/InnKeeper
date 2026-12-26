@@ -53,51 +53,64 @@
 </svelte:element>
 
 <style>
+  /* The colour lies behind the words, so that a look can cut a shape out of it. */
   .button {
+    position: relative;
+    z-index: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     min-height: 44px;
     padding: 6px 18px;
-    border: 1.5px solid transparent;
-    border-radius: var(--r);
-    background: var(--knob);
-    box-shadow: var(--low);
-    color: var(--ink);
-    font-weight: 600;
-    line-height: 1.2;
+    border-radius: var(--r-knob);
+    color: var(--onknob);
+    font: 700 var(--knob-size) / 1.2 var(--knob-font);
     text-align: center;
     text-decoration: none;
   }
-  .button:hover {
+  .button::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--knob);
+    mask: var(--cut) 0 0 / 100% 100% no-repeat;
+    transition: background-color var(--quick);
+  }
+  .button:hover::before {
     background: var(--knob-over);
   }
   .button:active {
     scale: 0.97;
   }
   .main {
-    background: var(--acc);
-    color: var(--onacc);
-    font-weight: 700;
+    color: var(--onfill);
   }
-  .main:hover {
-    background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+  .main::before {
+    inset: var(--cut-out);
+    background: var(--fill);
+    mask-image: var(--cut-main);
+  }
+  .main:hover::before {
+    background: color-mix(in srgb, var(--fill) 86%, var(--onfill));
   }
   .danger {
-    color: var(--bad);
+    color: var(--onknob-bad);
   }
   .small {
     gap: 6px;
     min-height: 36px;
-    padding: 4px 12px;
-    font-size: 14px;
+    padding: 4px 13px;
+    font-size: calc(var(--knob-size) - 1px);
   }
   .button:disabled {
-    background: var(--soft);
-    box-shadow: none;
     color: var(--mut);
     cursor: not-allowed;
+  }
+  .button:disabled::before {
+    background: var(--soft);
   }
   .busy {
     cursor: progress;

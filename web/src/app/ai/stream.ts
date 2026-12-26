@@ -5,9 +5,10 @@ import { AiError } from "./problem";
 
 /** What to say, without who says it. */
 export type Chat = Omit<ChatRequest, "model" | "reader"> & {
-  /** Work in the background, and Keeper's answers. To remember "facts" the model is asked to think little,
-   * where that costs less than leaving it alone. For a "form", such as the Ledger's or a
-   * few answers to pick from, it is told not to think at all, if it can do that. One that
+  /** Work in the background, and Keeper's answers. For "facts" the model is asked to think
+   * little, where that costs less than leaving it alone. For a "form", such as the Ledger's,
+   * what is to be remembered or a few answers to pick from, it is told not to think at all,
+   * if it can do that: a small Qwen thought past 6,000 tokens and remembered nothing. One that
    * thinks all the same gets room for it beside `max_tokens`, as far as `context` allows. */
   background?: "facts" | "form" | undefined;
   /** How many tokens the model reads and writes together, if that is known. */

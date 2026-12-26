@@ -10,7 +10,7 @@
 
 <style>
   mark {
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     background: var(--soft);
     color: var(--mut);
     font-size: 0.8em;

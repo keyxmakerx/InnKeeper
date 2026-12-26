@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { EngineError } from "../../../engine";
   import type { ImportedBook } from "../../../engine/types/ImportedBook";
   import type { Piece } from "../../../protocol/Piece";
@@ -9,7 +10,6 @@
   import { readerNames } from "../../../ui/readers";
   import Segments from "../../../ui/Segments.svelte";
   import Switch from "../../../ui/Switch.svelte";
-  import NewStory from "../../chat/NewStory.svelte";
   import type { Data } from "../../data";
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
@@ -36,19 +36,22 @@
     /** Where it came from, if another one has the same name. */
     origin?: string;
     uses: () => Promise<number>;
+    /** From their page, for what can be done with them as a whole. */
+    whole?: boolean;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, whole = false, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
   const close = () => (open = false);
+  /** What is not done every day stands behind one button. */
+  let more = $state(untrack(() => whole));
   let doing = $state<"look" | "export" | "delete">("look");
   /** Sections for no AI that go into the file, and others that stay out. */
   let include = $state<string[]>([]);
   let exclude = $state<string[]>([]);
   let withBook = $state(true);
-  let beginning = $state(false);
   let format = $state<"png" | "json">("png");
   let busy = $state(false);
   let failed = $state("");
@@ -238,19 +241,22 @@
   {#if failed}<Notice look="problem">{failed}</Notice>{/if}
 
   {#snippet actions()}
-    {#if doing === "look"}
-      {#if !lore}
-        <Button icon="remove" onclick={askToDelete}>Delete</Button>
-        {#if !persona}
-          <Button onclick={() => (doing = "export")}>Save as a file</Button>
-          <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
-        {/if}
+    {#if doing === "look" && (more || persona)}
+      {#if !lore}<Button icon="remove" onclick={askToDelete}>Delete</Button>{/if}
+      {#if !lore && !persona}
+        <Button onclick={() => (doing = "export")}>Save as a file</Button>
+        <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
+        {#if !whole}<Button onclick={() => (more = false)}>Back</Button>{/if}
+      {:else if !whole && screens.change}
+        <Button look="main" icon="edit" href={address.change(id)}>Change</Button>
       {/if}
-      {#if screens.change}<Button icon="edit" href={address.change(id)}>Change</Button>{/if}
-      {#if screens.write && piece?.voice && !persona}
-        <Button icon="play" onclick={() => (beginning = true)}>Begin a story</Button>
+    {:else if doing === "look"}
+      {const begins = $derived(screens.write !== undefined && !!piece?.voice)}
+      {#if !lore}<Button onclick={() => (more = true)}>Share, save or delete</Button>{/if}
+      {#if screens.change}
+        <Button look={begins ? "plain" : "main"} icon="edit" href={address.change(id)}>Change</Button>
       {/if}
-      <Button look="main" onclick={close}>Done</Button>
+      {#if begins}<Button look="main" icon="play" href={address.newStory(id)}>Begin a story</Button>{/if}
     {:else}
       <Button onclick={() => ((doing = "look"), (failed = ""))}>Back</Button>
       {#if doing === "export"}
@@ -261,9 +267,6 @@
     {/if}
   {/snippet}
 </Dialog>
-{#if beginning && piece}
-  <NewStory {data} having={[piece]} onclose={() => (beginning = false)} />
-{/if}
 
 <style>
   .top {

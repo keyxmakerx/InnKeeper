@@ -1,6 +1,6 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { button, join, someone } from "./account/people";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 const ORIGIN = "http://localhost:8094";
 test.use({ baseURL: ORIGIN, contextOptions: { reducedMotion: "reduce" } });
@@ -32,7 +32,7 @@ async function picture(page: Page, name: string) {
 
 /** From the first page to the link. */
 async function finish(page: Page): Promise<string> {
-  await button(page, "See what they get").click();
+  await button(page, "Look it over").click();
   await expect(heading(page, "This is what they get")).toBeFocused();
   await button(page, "Make the link").click();
   await expect(heading(page, "Pass this on")).toBeFocused();
@@ -51,7 +51,7 @@ test("a story is shared, opened by one person, kept and reported", async ({ brow
   await button(here, "Share privately").click();
   await expect(heading(here, "Share with one person")).toBeVisible();
   await expect(here.getByRole("switch", { name: /^The lorebook/ })).toBeChecked();
-  await button(here, "See what they get").click();
+  await button(here, "Look it over").click();
   await expect(main(here)).toContainText("Please answer this one.");
   await expect(answer(here, "No")).toBeFocused();
   await expectAccessible(here);
@@ -117,7 +117,7 @@ test("a story is shared, opened by one person, kept and reported", async ({ brow
   await expect(button(there, "Report")).toHaveCount(0);
   await button(there, "Throw it away").click();
   await button(there, "Delete it").click();
-  await expect(heading(there, "Your collection")).toBeVisible();
+  await expect(heading(there, "Yours")).toBeVisible();
 });
 
 test("what the assistant wrote after reading private things is read over first", async ({ browser }) => {
@@ -125,7 +125,7 @@ test("what the assistant wrote after reading private things is read over first",
   await writeStory(page, "Write a story with the assistant");
   await button(page, "Share privately").click();
   await answer(page, "No").check();
-  await button(page, "See what they get").click();
+  await button(page, "Look it over").click();
   const make = button(page, "Make the link");
   const read = () => button(page, "I have read it, nothing private is in it");
   // Marta, the story itself and the lorebook.
@@ -141,7 +141,7 @@ test("what the assistant wrote after reading private things is read over first",
   // Not the lorebook: it need not be read if it stays behind.
   await button(page, "Change something").click();
   await page.getByRole("switch", { name: /^The lorebook/ }).uncheck();
-  await button(page, "See what they get").click();
+  await button(page, "Look it over").click();
   await expect(read()).toHaveCount(0);
   await expect(make).toBeEnabled();
 
@@ -149,6 +149,7 @@ test("what the assistant wrote after reading private things is read over first",
   await page.getByRole("radio", { name: "Lore" }).check();
   await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
   await button(page, "Open the lorebook").click();
+  await button(page, "Share, save or delete").click();
   await button(page, "Save as a file").click();
   const save = button(page, "Save the file");
   await expect(save).toBeDisabled();
@@ -167,7 +168,7 @@ test("what changes while something is read over goes along as it is now", async 
   await other.goto(page.url());
   await button(page, "Share privately").click();
   await answer(page, "No").check();
-  await button(page, "See what they get").click();
+  await button(page, "Look it over").click();
   const read = button(page, "I have read it, nothing private is in it");
   await expect(read).toHaveCount(3);
 
@@ -214,7 +215,7 @@ test("a copy that fails the check shows nothing, and can be reported or thrown a
   await dialog(there).getByRole("button", { name: /^Look at it/ }).click();
   await button(there, "Throw it away").click();
   await button(there, "Delete it").click();
-  await expect(heading(there, "Your collection")).toBeVisible();
+  await expect(heading(there, "Yours")).toBeVisible();
 });
 
 test("sexual content needs an age, which is then kept with the character", async ({ browser }) => {
@@ -227,6 +228,7 @@ test("sexual content needs an age, which is then kept with the character", async
   await button(page, "Done").click();
   const share = async () => {
     await page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Wren" }).click();
+    await button(page, "Share, save or delete").click();
     await page.getByRole("link", { name: "Share privately" }).click();
     await answer(page, "Yes").check();
   };
@@ -234,16 +236,17 @@ test("sexual content needs an age, which is then kept with the character", async
   const age = page.getByRole("textbox", { name: "Age of Wren" });
   for (const typed of ["", "17"]) {
     await age.fill(typed);
-    await button(page, "See what they get").click();
+    await button(page, "Look it over").click();
     await expect(main(page)).toContainText("Everyone needs an age of 18 or over.");
     await expect(age).toBeFocused();
   }
   await age.fill("31");
   await expectAccessible(page);
   await picture(page, "share-age-computer");
-  await button(page, "See what they get").click();
+  await button(page, "Look it over").click();
   await expect(heading(page, "This is what they get")).toBeFocused();
-  await page.getByRole("link", { name: "Your collection" }).click();
+  await button(page, "Share with one person").click();
+  await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await share();
   await expect(age).toHaveValue("31");
 });
@@ -270,7 +273,7 @@ test("a link can be pasted, stopped, or broken", async ({ browser }) => {
   await button(page, "Open it").click();
   await expect(main(page)).toContainText("This link does not work.");
   await button(page, "Not now").click();
-  await expect(heading(page, "Your collection")).toBeVisible();
+  await expect(heading(page, "Yours")).toBeVisible();
 
   // Typed into the address of an open page, and cut off.
   await page.evaluate(() => (location.hash = "share=abc"));
@@ -293,30 +296,60 @@ test("a link can be stopped where it was made", async ({ browser }) => {
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`the screens fit a phone: ${colorScheme}`, async ({ browser }) => {
-    const page = await person(browser, {
-      viewport: sizes.phone,
-      colorScheme,
-      deviceScaleFactor: process.env.PICTURES ? 2 : 1,
-    });
-    const look = async (name: string) => {
-      await expectAccessible(page);
-      await picture(page, `share-${name}-phone-${colorScheme}`);
-      const wide = await page.evaluate(() => {
-        const it = document.querySelector("main")!;
-        return it.scrollWidth - it.clientWidth;
-      });
-      expect(wide).toBeLessThanOrEqual(0);
+  test(`the screens fit in every look, on a phone and a computer: ${colorScheme}`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const options = { viewport: sizes.phone, colorScheme, deviceScaleFactor: process.env.PICTURES ? 2 : 1 };
+    const page = await person(browser, options);
+    const look = async (page: Page, name: string) => {
+      for (const look of ["velvet", "block", "ink"]) {
+        for (const [size, box] of [["phone", sizes.phone], ["computer", sizes.computer]] as const) {
+          await page.setViewportSize(box);
+          await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+          await page.evaluate(() => document.fonts.ready);
+          await page.waitForTimeout(150);
+          const where = `${name}, ${look}, ${size}`;
+          expect(await cutOff(page), where).toEqual([]);
+          const wide = await main(page).evaluate((it) => it.scrollWidth - it.clientWidth);
+          expect(wide, where).toBeLessThanOrEqual(0);
+          await expectAccessible(page);
+          await picture(page, `share-${name}-${look}-${size}-${colorScheme}`);
+        }
+      }
+      await page.setViewportSize(sizes.phone);
     };
     await writeStory(page);
     await button(page, "Share privately").click();
+    await expect(heading(page, "Share with one person")).toBeVisible();
+    // The choices come before the copy that they change, also on a phone.
+    const [choices, copy] = [page.getByRole("switch").first(), page.getByRole("complementary", { name: "The copy as it stands" })];
+    await expect(copy).toBeVisible();
+    const top = async (it: typeof copy) => (await it.boundingBox())!.y;
+    expect(await top(choices)).toBeLessThan(await top(copy));
     await answer(page, "No").check();
-    await look("choose");
-    await button(page, "See what they get").click();
+    await look(page, "choose");
+    await button(page, "Look it over").click();
     await expect(heading(page, "This is what they get")).toBeVisible();
-    await look("look");
+    // The way back leads one step back, and everything chosen is still there.
+    await button(page, "Share with one person").click();
+    await expect(answer(page, "No")).toBeChecked();
+    await button(page, "Look it over").click();
+    await expect(heading(page, "This is what they get")).toBeVisible();
+    await look(page, "look");
     await button(page, "Make the link").click();
     await expect(heading(page, "Pass this on")).toBeVisible();
-    await look("link");
+    await look(page, "link");
+    await button(page, "Copy link").click();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+
+    const other = await person(browser, options);
+    await other.goto(link);
+    await expect(button(other, "Open it")).toBeVisible();
+    await look(other, "arrived");
+    await button(other, "Open it").click();
+    await expect(heading(other, "Before you look")).toBeVisible();
+    await look(other, "says");
+    await button(other, "Show it").click();
+    await expect(button(other, "Keep it")).toBeVisible();
+    await look(other, "received");
   });
 }

@@ -8,12 +8,12 @@
   import AgesField from "../../ui/AgesField.svelte";
   import Button from "../../ui/Button.svelte";
   import CharacterCard from "../../ui/CharacterCard.svelte";
+  import Empty from "../../ui/Empty.svelte";
   import Icon from "../../ui/Icon.svelte";
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import { grown, levelNames, levels } from "../../ui/library";
   import LongList from "../../ui/LongList.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import OptionCards from "../../ui/OptionCards.svelte";
   import Row from "../../ui/Row.svelte";
   import SceneCard from "../../ui/SceneCard.svelte";
   import SearchField from "../../ui/SearchField.svelte";
@@ -27,6 +27,7 @@
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { askBeforeLeaving } from "../shell/unsent.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import Back from "./Back.svelte";
   import { pictureOf as cardOf } from "./card";
   import { common } from "./catalogue";
@@ -38,6 +39,7 @@
   import { type Link, saveLink, type Source } from "./notes";
   import { OwnMaps, pickAgain, stillThere, usualPick, withoutNames } from "./own-map.svelte";
   import PenNames from "./PenNames.svelte";
+  import { barePlace, painted, paintings } from "./painted";
   import PickMap from "./PickMap.svelte";
   import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
   import PublicMap from "./PublicMap.svelte";
@@ -254,6 +256,9 @@
     without = [...(words.without ?? [])];
     left = [];
     withCard = true;
+    noPicture = barePlace(first.story) !== undefined;
+    painting = painted.find(({ id }) => link?.pictures[id])?.id ?? "";
+    looking = false;
     made = undefined;
     sure = false;
     const offered = booksOf(next, owned.all).map(({ book }) => book.id);
@@ -273,7 +278,7 @@
   /** The fields as `choose` left them, to tell whether the person has changed one since. */
   let asChosen = "";
   const fields = () =>
-    JSON.stringify([creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
+    JSON.stringify([painting, creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
   askBeforeLeaving(() => source !== undefined && sent === undefined && fields() !== asChosen);
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
@@ -286,6 +291,7 @@
     return othersIn([...maps, ...makersOf(own, owned.all, books)], mine?.creators ?? []);
   });
   const highest = $derived(mine?.highest_level ?? "edge");
+  const allowed = $derived(levels.filter(({ value }) => !isAbove(value, highest)));
   const mature = $derived(level === "nsfw" || level === "edge");
   /** The rule holds for the level that readers will see. */
   const needAges = $derived(mature || (correction?.level !== undefined && correction.level !== null && correction.level !== "sfw"));
@@ -330,7 +336,7 @@
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [mineChanged, owned.all, own, withCard, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [mineChanged, owned.all, own, withCard, painting, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
@@ -341,9 +347,19 @@
   let withCard = $state(true);
   let card: { of: string; id: string } | undefined;
   let hasNoCard = $state(false);
+  /** The story has no picture of its own, and the painted scene that stands in for it. */
+  let noPicture = $state(false);
+  let painting = $state("");
   /** Adds that picture to the draft. The same one for the same map. */
   async function withPicture(next: Draft): Promise<ReadonlyMap<string, Uint8Array<ArrayBuffer>>> {
     const { body } = next.story;
+    const bare = barePlace(next.story);
+    if (bare && painting) {
+      const all = drawn.has(painting) ? drawn : await redrawAll(paintings, [painting]);
+      bare.picture = next.pictures.length;
+      next.pictures.push(painting);
+      return new Map([[painting, all.get(painting)!]]);
+    }
     if (body === "lorebook" || !("map" in body) || !withCard) return new Map();
     // A place that is hidden now may not stay in an older drawing.
     const of = JSON.stringify([body.map.maps, body.map.own, mapSecrets(next.story)]);
@@ -452,8 +468,18 @@
     }
   });
   const isMap = $derived((before?.entry.kind ?? own?.kind) === "map");
+  /** First it is described, then looked over. */
+  let looking = $state(false);
+  async function step(on: boolean) {
+    looking = on;
+    // Somebody who goes back may change what they looked at.
+    if (!on) sure = false;
+    await tick();
+    document.querySelector("main")?.scrollTo(0, 0);
+    top?.focus();
+  }
   /** What still stands in the way, in the order it is on the page. */
-  const missing = $derived(
+  const toDescribe = $derived(
     [
       isMap && !name.trim() && "Give it a name",
       !creator && "Pick a pen name",
@@ -461,6 +487,11 @@
       level === "edge" && !themes.length && "Name at least one theme",
       young && "Give everyone an age of 18 or over",
       mature && !young && !adults && "Confirm that everyone is an adult",
+    ].filter((one) => typeof one === "string"),
+  );
+  const missing = $derived(
+    [
+      ...toDescribe,
       unread.length > 0 && "Read over what the assistant wrote",
       undecided.length > 0 && "Decide about what was found",
       !sure && "Say that you have looked through it",
@@ -579,11 +610,11 @@
 </script>
 
 <div class={["page", { done: sent }]}>
-  <Back href={sent || !update ? address.library : address.libraryYours}>
-    {sent || !update ? "Library" : "What you published"}
-  </Back>
+  {#if sent}<Back />
+  {:else if update}<WayBack label="What you published" href={address.libraryYours} />
+  {:else}<Back />{/if}
   <h1 bind:this={top} tabindex="-1">
-    {#if sent}It is on the shelf{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
+    {#if sent}It is on the shelf{:else if own && looking}Look it over{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
       something{/if}
   </h1>
 
@@ -671,22 +702,46 @@
           </button>
         {/snippet}
       </LongList>
-    {:else}<p role="status">Nothing here{query ? " with these words" : ""}.</p>{/if}
-  {:else}
-    <Notice title="This makes a copy that others can read">
-      Everyone on this server can read and copy it, also people who join later, and so can whoever runs it. Your chats and the
-      characters you play never go along. Nothing is sent before you press Publish.
-    </Notice>
+    {:else if query.trim()}<p role="status">Nothing here with these words.</p>
+    {:else if from === "character"}
+      <Empty icon="people" title="No characters yet." line="Somebody you make shows up here, and others can then put them into their own stories.">
+        <Button look="main" icon="add" href={address.somebody}>Somebody new</Button>
+      </Empty>
+    {:else if from === "lorebook"}
+      <Empty icon="book" title="No lore yet." line="A lorebook you make or bring in shows up here.">
+        <Button look="main" href={address.collection}>Go to Yours</Button>
+      </Empty>
+    {:else if from === "map"}
+      <Empty icon="map" title="No maps yet." line="A map belongs to a story. Those of your stories that have one show up here.">
+        <Button look="main" icon="stories" href={address.start}>Go to your stories</Button>
+      </Empty>
+    {:else}
+      <Empty
+        icon="stories"
+        title={from === "scene" ? "No scenes yet." : "No stories yet."}
+        line={from === "scene" ? "They arrive with the stories you try or copy." : "A story you wrote or tried shows up here."}
+      >
+        <Button look="main" icon="stories" href={address.start}>Pick a story</Button>
+      </Empty>
+    {/if}
+  {:else if !looking}
+    <p class="mut">Everyone with an account here can read it afterwards.</p>
+    <div class="chosen">
+      <span class={["small", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</span>
+      <div>
+        <b><Shown text={name || nameOf(own) || "Untitled"} /></b>
+        {#if penName}<span class="mut">As “<Shown text={penName} />”</span>{/if}
+      </div>
+      {#if !(link && before)}
+        <Button small onclick={() => (source = undefined)}>Pick something else</Button>
+      {/if}
+    </div>
     {#if makers.length}
       <Notice look="warning" title="Someone else had a hand in it">
         It says that it was made by <Shown text={makers.join(", ")} />. Publish it only if they agree.
         Their name is not shown in the library.
       </Notice>
     {/if}
-    {#if !(link && before)}
-      <div><Button small onclick={() => (source = undefined)}>Pick something else</Button></div>
-    {/if}
-
     {#if isMap && ownMaps && offer && pick}
       <section aria-labelledby="which">
         <h2 id="which">What goes along</h2>
@@ -727,57 +782,70 @@
       </section>
     {/if}
 
-    <section aria-labelledby="front">
-      <h2 id="front">How it will look</h2>
-      <div class="look">
-        {@render card()}
-        <div class="fields">
-          {#if !before}
-            {#if mine.creators.length}
-              <Select
-                label="Published by"
-                hint="Others see only this name. Whoever runs the server can see it is you."
-                options={[
-                  ...(creator || naming ? [] : [{ value: "", label: "Pick a name", disabled: true }]),
-                  ...mine.creators.map(({ id, name }) => ({ value: id, label: name })),
-                  ...(mine.creators.length < 5 ? [{ value: NEW, label: "A new pen name…" }] : []),
-                ]}
-                bind:value={
-                  () => (naming ? NEW : creator),
-                  (value) => {
-                    naming = value === NEW;
-                    creator = naming ? "" : (value ?? "");
-                  }
-                }
-              />
-            {/if}
-            {#if naming || !mine.creators.length}
-              <PenNames
-                {library}
-                ondone={({ id }) => {
-                  creator = id;
-                  naming = false;
-                }}
-              />
-            {/if}
-          {/if}
-          <TextField label="Name" maxlength={100} autocomplete="off" bind:value={name} />
-          <TextField label="In a few words" maxlength={300} autocomplete="off" bind:value={summary} />
-          <WordsField
-            label="Tags"
-            placeholder="Add a tag"
-            words={tags}
-            onchange={(words) => (tags = tidy(words).slice(0, 12))}
+    <div class="fields">
+      {#if !before}
+        {#if mine.creators.length}
+          <Select
+            label="Published by"
+            hint="Others see only this name. Whoever runs the server can see it is you."
+            options={[
+              ...(creator || naming ? [] : [{ value: "", label: "Pick a name", disabled: true }]),
+              ...mine.creators.map(({ id, name }) => ({ value: id, label: name })),
+              ...(mine.creators.length < 5 ? [{ value: NEW, label: "A new pen name…" }] : []),
+            ]}
+            bind:value={
+              () => (naming ? NEW : creator),
+              (value) => {
+                naming = value === NEW;
+                creator = naming ? "" : (value ?? "");
+              }
+            }
           />
-          {#if tagsLeftOut.length}
-            <p class="mut">
-              The library has no spelling or no room for these tags: <Shown text={tagsLeftOut.join(", ")} />.
-            </p>
-          {/if}
-          <p class="mut">What you change here is for the library only. Your own stays as it is.</p>
-        </div>
-      </div>
-    </section>
+        {/if}
+        {#if naming || !mine.creators.length}
+          <PenNames
+            {library}
+            ondone={({ id }) => {
+              creator = id;
+              naming = false;
+            }}
+          />
+        {/if}
+      {/if}
+      <TextField label="Name" maxlength={100} autocomplete="off" bind:value={name} />
+      <!-- One line in the library, however it is written here. -->
+      <TextArea
+        label="In a few words"
+        maxlength={300}
+        rows={2}
+        bind:value={() => summary, (words) => (summary = words.replace(/\s*\n\s*/g, " "))}
+      />
+      {#if noPicture}
+        <fieldset class="paintings">
+          <legend>A picture for it</legend>
+          {#each [{ id: "", name: "None", src: "" }, ...painted] as { id, name, src } (id)}
+            <label>
+              <input type="radio" name="painting" value={id} bind:group={painting} />
+              <span class={["small", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</span>
+              <span>{name}</span>
+            </label>
+          {/each}
+        </fieldset>
+        <p class="mut">It has none of its own. These come with the app.</p>
+      {/if}
+      <WordsField
+        label="Tags"
+        placeholder="Add a tag"
+        words={tags}
+        onchange={(words) => (tags = tidy(words).slice(0, 12))}
+      />
+      {#if tagsLeftOut.length}
+        <p class="mut">
+          The library has no spelling or no room for these tags: <Shown text={tagsLeftOut.join(", ")} />.
+        </p>
+      {/if}
+      <p class="mut">What you change here is for the library only. Your own stays as it is.</p>
+    </div>
 
     <section aria-labelledby="level">
       <h2 id="level">Who should come across it?</h2>
@@ -787,12 +855,18 @@
           level, whatever you pick.
         </Notice>
       {/if}
-      <OptionCards
-        label="Level"
-        options={levels.filter(({ value }) => !isAbove(value, highest))}
-        bind:value={level}
-        onchange={() => (adults = false)}
-      />
+      <div>
+        <Segments
+          label="Level"
+          options={allowed}
+          bind:value={() => level as LibraryLevel, (value) => (level = value)}
+          onchange={() => (adults = false)}
+        />
+      </div>
+      <!-- What each one means, until one is chosen. -->
+      {#each allowed.filter(({ value }) => !level || value === level) as { value, label, about } (value)}
+        <p class="mut">{#if !level}<b>{label}.</b>{/if} {about}</p>
+      {/each}
       {#if highest !== "edge"}
         <p class="mut">This server takes nothing above {levelNames[highest]}.</p>
       {/if}
@@ -830,6 +904,23 @@
           {/if}
         </div>
       {/if}
+    </section>
+
+    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+    {#if toDescribe.length}<p class="mut" role="status">Still to do: {toDescribe.join(". ")}.</p>{/if}
+    <div class="row">
+      <Button look="main" disabled={toDescribe.length > 0 || !made} onclick={() => step(true)}>Look it over</Button>
+      <Button href={update ? address.libraryYours : address.library}>Not yet</Button>
+    </div>
+  {:else}
+    <div><Button small icon="back" onclick={() => step(false)}>Change how it is described</Button></div>
+    <Notice title="This makes a copy that others can read">
+      Everyone on this server can read and copy it, also people who join later, and so can whoever runs it. Your chats and the
+      characters you play never go along. Nothing is sent before you press Publish.
+    </Notice>
+    <section aria-labelledby="front">
+      <h2 id="front">How it will look</h2>
+      {@render card()}
     </section>
 
     <section aria-labelledby="private">
@@ -1062,10 +1153,88 @@
   .arch {
     max-width: 200px;
   }
-  .look {
+  .chosen {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
+  }
+  .chosen > div {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    gap: 28px;
+    flex: 1 1 150px;
+    min-width: 0;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .chosen b {
+    font: 700 18px/1.2 var(--head);
+  }
+  .small {
+    flex: none;
+    width: 60px;
+    height: 60px;
+    overflow: hidden;
+    border-radius: var(--r-pic);
+  }
+  .paintings {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .paintings legend {
+    padding: 0 0 6px;
+    font: 600 var(--label-size) / 1.3 var(--knob-font);
+  }
+  .paintings label {
+    position: relative;
+    flex: none;
+    width: 104px;
+    padding: 5px 5px 8px;
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: center;
+    cursor: pointer;
+  }
+  .paintings .small {
+    display: block;
+    width: 94px;
+    height: 70px;
+    margin-bottom: 6px;
+  }
+  .paintings input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .paintings :checked + .small {
+    outline: 3px solid var(--acc);
+    outline-offset: 1px;
+  }
+  .paintings :checked ~ span:last-child {
+    font-weight: 700;
+  }
+  .paintings label:has(:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+  .small img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 20%;
   }
   .fields,
   .more {
@@ -1142,10 +1311,5 @@
   .line {
     color: var(--mut);
     font-size: 14px;
-  }
-  @media (max-width: 640px) {
-    .look {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 </style>

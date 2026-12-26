@@ -16,6 +16,7 @@ import type { SceneOpening } from "./SceneOpening";
 import type { Section } from "./Section";
 import type { ServiceRef } from "./ServiceRef";
 import type { Stamps } from "./Stamps";
+import type { StoryColours } from "./StoryColours";
 import type { Talk } from "./Talk";
 import type { Tidying } from "./Tidying";
 import type { Turns } from "./Turns";
@@ -164,6 +165,11 @@ traits: boolean | null,
  * the app does by itself.
  */
 moods: boolean | null, 
+/**
+ * The colours of the page, set by hand. None takes them from the story's picture.
+ * Only for whoever plays, and never shared.
+ */
+colours: StoryColours | null, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

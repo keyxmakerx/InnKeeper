@@ -3,6 +3,7 @@ import type { SavedService } from "../src/app/ai/mine.svelte";
 import { TRY } from "../src/app/aloud/try";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
+import { beside, change } from "./chat/line";
 import { call, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -70,6 +71,7 @@ async function play(page: Page, reply: string, speaks = true) {
   await box(page).fill("I shake off the snow. Marta looks up.");
   await button(page, "Send").click();
   await button(page, "Allow for this story").click();
+  await expect(page.getByRole("article")).toHaveCount(3);
   await expect(newest(page)).toContainText(reply.slice(0, 12));
   await expect(button(page, "Stop")).toHaveCount(0);
 }
@@ -77,7 +79,7 @@ async function play(page: Page, reply: string, speaks = true) {
 test("a reply is read in two voices, and a voice can be changed", async ({ page }) => {
   await play(page, "Marta looks up. “Boots off,” she says. *She points at the mat.*");
   expect(service.spoken).toEqual([]);
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect
     .poll(heard)
     .toEqual([
@@ -85,10 +87,9 @@ test("a reply is read in two voices, and a voice can be changed", async ({ page 
       "am_michael: Boots off,",
       "af_heart: she says. She points at the mat.",
     ]);
-  await expect(button(page, "Read aloud")).toBeVisible();
+  await expect(button(page, "Stop reading")).toHaveCount(0);
 
-  await button(page, "Turns and settings").click();
-  await button(page, "Voices").click();
+  await beside(page, "Voices");
   await expect(voices(page)).toContainText("Lamp under the stairs gets the text of each message");
   const marta = voices(page).getByLabel("Voice of Marta Quill", { exact: true });
   await expect(marta).toHaveValue("am_michael");
@@ -106,7 +107,7 @@ test("a reply is read in two voices, and a voice can be changed", async ({ page 
   // It is remembered, and nothing of it is anywhere but in the encrypted records.
   await page.reload();
   service.spoken.length = 0;
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect.poll(heard).toContain("bf_emma: Boots off,");
   await expect.poll(() => service.spoken.length).toBe(3);
   const kept = await page.evaluate(() =>
@@ -119,13 +120,13 @@ test("a reply is read in two voices, and a voice can be changed", async ({ page 
 test("a tap stops it, and so does leaving. Only the next part is made ahead", async ({ page }) => {
   service.seconds = 20;
   await play(page, "Marta looks up. “Boots off,” she says. *She points at the mat.*");
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect(page.getByText("The narrator is heard.")).toBeVisible();
   await expect.poll(() => service.spoken.length).toBe(2);
-  await button(page, "Stop reading aloud").click();
+  await button(page, "Stop reading").click();
   await expect(page.getByText("The narrator is heard.")).toHaveCount(0);
 
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect(page.getByText("The narrator is heard.")).toBeVisible();
   await page.evaluate(() => void (location.hash = "#/"));
   await expect(page.getByText("The narrator is heard.")).toHaveCount(0);
@@ -141,20 +142,18 @@ for (const how of ["Hide from the AI", "Delete"]) {
         `Marta counts the ${kind} boots that stand along the wall by the door of the inn, and then she shakes her head.`,
     );
     await play(page, boots.join(" "));
-    await button(page, "Read back").first().click();
-    await newest(page).click();
     // It would take half a minute to appear.
     await button(page, "Show all").click();
-    await button(page, "Read aloud").last().click();
+    await change(page, "Read aloud");
     await expect.poll(() => service.spoken.length).toBeGreaterThan(1);
-    await button(page, how).last().click();
+    await change(page, how);
     if (how === "Delete")
       await page
         .getByRole("dialog")
         .getByRole("button", { name: /Delete/ })
         .last()
         .click();
-    await expect(button(page, "Stop reading aloud")).toHaveCount(0);
+    await expect(button(page, "Stop reading")).toHaveCount(0);
     const before = service.spoken.length;
     // Long enough for several more.
     await page.waitForTimeout(4000);
@@ -165,8 +164,7 @@ for (const how of ["Hide from the AI", "Delete"]) {
 
 test("new replies are read by themselves once that is switched on", async ({ page }) => {
   await play(page, "“One.”");
-  await button(page, "Turns and settings").click();
-  await button(page, "Voices").click();
+  await beside(page, "Voices");
   await page.getByLabel("Read new replies aloud").check();
   await button(page, "Close").click();
   await page.waitForTimeout(300);
@@ -199,7 +197,7 @@ test("a service that may not read this story yet gets nothing of it", async ({ p
         }),
       content,
     );
-    await button(page, "Read aloud").click();
+    await change(page, "Read aloud");
     await expect(voices(page)).toContainText("New for this story");
     await expect(voices(page).getByLabel("Voice of Marta Quill", { exact: true })).toBeVisible();
     expect(other.spoken).toEqual([]);
@@ -222,7 +220,7 @@ test("without a service and without a voice of the device, it says what to do", 
       ] as SpeechSynthesisVoice[];
   });
   await play(page, "“One.”", false);
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect(voices(page)).toContainText("Nothing here can read aloud yet");
   await expect(voices(page).getByRole("link", { name: "Add your own" })).toBeVisible();
 });
@@ -231,8 +229,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
   test(`the page with the voices works on a ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await play(page, "Marta looks up. “Boots off,” she says.");
-    await button(page, "Turns and settings").click();
-    await button(page, "Voices").click();
+    await beside(page, "Voices");
     await button(page, "Change how Marta Quill sounds").click();
     await expect(page.getByLabel("Pace of Marta Quill")).toBeVisible();
     await expectAccessible(page);
@@ -242,7 +239,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
       await page.screenshot({ path: `${process.env.PICTURES}/voices-${name}.png` });
       service.seconds = 5;
       await button(page, "Close").click();
-      await button(page, "Read aloud").click();
+      await change(page, "Read aloud");
       await expect(page.getByText("The narrator is heard.")).toBeVisible();
       await page.screenshot({ path: `${process.env.PICTURES}/reading-${name}.png` });
     }
@@ -289,7 +286,7 @@ test("Keeper gives everybody a voice: each is heard and kept or left, and then t
 
   service.seconds = 0.2;
   service.spoken.length = 0;
-  await button(page, "Read aloud").click();
+  await change(page, "Read aloud");
   await expect.poll(heard).toEqual(["af_heart: Marta looks up.", "bf_emma+af_heart: Boots off,", "af_heart: she says."]);
   expect(said.join("\n")).not.toMatch(/Marta|Boots|emma/i);
 });

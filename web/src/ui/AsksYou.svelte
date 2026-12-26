@@ -27,7 +27,7 @@
     gap: 12px;
     margin-bottom: 10px;
     padding: 6px 10px 6px 8px;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--glass);
   }
   span {

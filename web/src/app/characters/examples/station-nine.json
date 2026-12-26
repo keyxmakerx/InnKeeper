@@ -105,7 +105,7 @@
               },
               {
                 "title": "Personality",
-                "text": "Cheerful, stubborn, superstitious about machinery and nothing else. Explains things with food. Hates not knowing how something works and will take it apart in the middle of a conversation. Hurt easily by jokes about his repairs.",
+                "text": "Cheerful, stubborn, superstitious about machinery and nothing else. Explains things simply and with his hands. Hates not knowing how something works and will take it apart in the middle of a conversation. Hurt easily by jokes about his repairs.",
                 "reader": "character",
                 "place": null
               },
@@ -171,7 +171,7 @@
               },
               {
                 "title": "Personality",
-                "text": "Precise, curious, a little too honest. Says \"I don't know\" with real pleasure. Forgets meals. Shows affection by remembering exact details about people. Gets quiet, not loud, when afraid.",
+                "text": "Precise, curious, a little too honest. Doesn't mind not knowing something yet. Forgets meals. Shows affection by remembering exact details about people. Gets quiet, not loud, when afraid.",
                 "reader": "character",
                 "place": null
               },
@@ -237,7 +237,7 @@
               },
               {
                 "title": "Manner",
-                "text": "Polite, literal and quietly proud. Announces things nobody asked about. Cannot lie, but may answer exactly the question that was put and no more. Is fond of the crew and has no word for it.",
+                "text": "Polite, literal and quietly proud. Announces arrivals and alarms. Cannot lie, but may answer exactly the question that was put and no more. Is fond of the crew and has no word for it.",
                 "reader": "character",
                 "place": null
               },

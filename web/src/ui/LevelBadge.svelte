@@ -19,7 +19,7 @@
     min-height: 26px;
     padding: 0 11px 0 8px;
     border: 1px solid;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     box-shadow: 0 2px 10px -2px #0009;
     font: 700 13px/1 var(--ui);
     letter-spacing: 0.04em;

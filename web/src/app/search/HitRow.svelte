@@ -54,7 +54,7 @@
     line-height: 1.45;
   }
   mark {
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     background: color-mix(in srgb, var(--acc) 26%, transparent);
     color: inherit;
     font-weight: 600;

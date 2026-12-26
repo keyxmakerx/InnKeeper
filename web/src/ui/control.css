@@ -4,7 +4,8 @@
   width: 100%;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--edge);
+  border: var(--box) solid color-mix(in srgb, var(--edge) 55%, var(--field));
+  border-bottom: var(--box-foot) solid var(--edge);
   border-radius: var(--r);
   background: var(--field);
   color: var(--ink);
@@ -14,7 +15,7 @@
 }
 .control:focus-visible {
   border-color: var(--acc);
-  outline: 1px solid var(--acc);
+  outline: 1.5px solid var(--acc);
   outline-offset: 0;
   box-shadow: var(--ring);
 }
@@ -29,4 +30,9 @@
 .control:disabled {
   color: var(--mut);
   cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .control {
+    font-size: 16px; /* smaller makes some phones zoom in */
+  }
 }

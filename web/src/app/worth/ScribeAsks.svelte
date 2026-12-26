@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Notice from "../../ui/Notice.svelte";
   import NotSure from "../../ui/NotSure.svelte";
+  import { showPicture } from "../../ui/picture";
   import type { Models } from "../ai/mine.svelte";
+  import { Pictures } from "../chat/pictures.svelte";
   import { StoryPage } from "../characters/story/page.svelte";
   import { waitingIn } from "../characters/story/scribe";
   import type { Data } from "../data";
@@ -24,7 +26,16 @@
   const page = new StoryPage(data, id, (service) => describe(models, service));
   let opened = $state(false);
   void page.open().finally(() => (opened = true));
-  onDestroy(() => page.close());
+  const pictures = untrack(() => new Pictures(data));
+  onDestroy(() => {
+    page.close();
+    pictures.close();
+    void showPicture(undefined);
+  });
+
+  // The page belongs to the story, so it keeps the colours of its picture.
+  $effect(() => pictures.want([page.story?.picture]));
+  $effect(() => void showPicture(pictures.src(page.story?.picture), page.story?.colours));
 
   const asked = $derived(
     page.story?.elsewhere.length === 0

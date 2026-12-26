@@ -63,7 +63,7 @@
     height: 18px;
     margin: 0;
     border: 1.5px solid var(--edge);
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--field);
     cursor: pointer;
   }

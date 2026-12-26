@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
@@ -5,12 +6,14 @@ import type { Piece } from "../src/protocol/Piece";
 import type { SavedMessage } from "../src/protocol/SavedMessage";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
+import { change, talk, touch } from "./chat/line";
 import { PretendService, say } from "./chat/service";
-import { expectAccessible } from "./gallery/checks";
+import { looks } from "../src/ui/theme";
+import { cutOff, expectAccessible } from "./gallery/checks";
 
 const ORIGIN = "http://localhost:8095";
 test.use({ baseURL: ORIGIN });
-test.setTimeout(90_000);
+test.setTimeout(150_000);
 
 let service: PretendService;
 test.beforeEach(async () => {
@@ -28,6 +31,31 @@ async function picture(page: Page, name: string) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${process.env.PICTURES}/${name}.png`, fullPage: true });
 }
+
+/** In each look: nothing cut off, outside the screen or hard to read, on a computer and on a phone. */
+async function expectWhole(page: Page) {
+  const before = page.viewportSize()!;
+  for (const viewport of [before, before.width > 640 ? { width: 411, height: 801 } : { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    for (const look of looks) {
+      await page.evaluate((look) => {
+        document.documentElement.dataset.look = look;
+        return document.fonts.ready;
+      }, look);
+      await test.step(`${look}, ${viewport.width} wide`, async () => {
+        await expectAccessible(page);
+        expect(await cutOff(page), "words that are cut off").toEqual([]);
+        const wide = await main(page).evaluate((main) => main.scrollWidth - main.clientWidth);
+        expect(wide, "scrolls sideways").toBe(0);
+      });
+    }
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.look);
+  await page.setViewportSize(before);
+}
+
+/** Whether the page has taken colours from a picture. */
+const colours = (page: Page) => page.evaluate(() => document.documentElement.style.getPropertyValue("--lit"));
 
 /** What went out of a guest's browser to anywhere but this server. */
 const outside: string[] = [];
@@ -61,6 +89,19 @@ const ownService = (): SavedService => ({
   no_retention: true,
 });
 
+/** Gives the story a picture of its own, and the page its colours. */
+async function paint(page: Page) {
+  const bytes = [...readFileSync("e2e/gallery/art/inn.webp")];
+  await page.evaluate(async (bytes) => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<SavedRoleplay>("chat");
+    if (story?.state !== "open") throw new Error("There is no story");
+    const picture = await data.savePicture(story.id, new Uint8Array(bytes));
+    await data.save({ id: story.id, collection: "chat", parent: null, content: { ...story.content, picture } });
+  }, bytes);
+  await expect.poll(() => colours(page)).not.toBe("");
+}
+
 /** Begins the inn story as Sam, with one answer in it. */
 async function begin(page: Page) {
   await page.waitForFunction(() => "data" in window);
@@ -76,6 +117,7 @@ async function begin(page: Page) {
   await write(page, "I shake off the snow.");
   await button(page, "Allow for this story").click();
   await expect(newest(page)).toContainText("Boots off");
+  await paint(page);
 }
 
 async function write(page: Page, text: string) {
@@ -84,15 +126,14 @@ async function write(page: Page, text: string) {
 }
 
 /** For whoever spoke in the message on screen, who then answers next. */
-async function chooseModel(page: Page, name: string) {
-  const speaker = await newest(page).getByRole("heading").textContent();
+async function chooseModel(page: Page, speaker: string, name: string) {
   await page.getByRole("button", { name: `Change the model for ${speaker}` }).click();
   await page.getByRole("dialog").getByRole("radio", { name: new RegExp(name) }).check();
   await button(page, "Use this model").click();
   await button(page, `${speaker} answers next`).click();
 }
 
-/** Searches the story on screen. The host has it in the settings. */
+/** Searches the story on screen. The host has it in the settings, and a guest under the story. */
 async function searchFor(page: Page, words: string): Promise<Locator> {
   if (!(await button(page, "Search this story").isVisible())) await button(page, "Turns and settings").click();
   await button(page, "Search this story").click();
@@ -135,6 +176,8 @@ async function knock(page: Page, link: string, name: string, persona: string, ag
     await page.getByLabel("I am 18 or older, and so is whom I play").check();
     await expect(button(page, "Ask to join")).toBeDisabled();
     await page.getByLabel(`Age of ${persona}`).fill(String(age));
+    await expectWhole(page);
+    await picture(page, "invited");
   }
   await button(page, "Ask to join").click();
   await expect(page.getByRole("heading", { name: "Waiting for Robin to let you in" })).toBeVisible();
@@ -185,7 +228,11 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await begin(host);
   await toInvites(host);
   await expect(button(host, "Make a link")).toBeDisabled();
+  await expectWhole(host);
+  await button(host, "What they may see").click();
+  await expect(host.getByRole("dialog", { name: "What they may see" })).toContainText("all memories and your notes stay with you");
   await expectAccessible(host);
+  await button(host, "Close").click();
   await host.getByLabel("What the others call you").fill("Robin");
   await host.getByRole("radio", { name: "No", exact: true }).check();
   await host.getByLabel("What happened so far").fill("Snow has closed the road.");
@@ -196,10 +243,10 @@ test("three people play one story, one leaves with a copy, and the host ends it"
 
   const [tomsCode, unasCode] = [await knock(tom, forTom, "Tom", "Tam"), await knock(una, forUna, "Una", "Ilse")];
   await picture(una, "waiting-phone");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await expect(host.getByRole("region", { name: "Una asks to join" })).toBeVisible({ timeout: 15_000 });
   await picture(host, "door");
-  await expectAccessible(host);
+  await expectWhole(host);
   expect(tomsCode).not.toBe(unasCode);
   await letIn(host, "Tom", tomsCode);
   await letIn(host, "Una", unasCode);
@@ -218,9 +265,33 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await picture(tom, "playing");
   await picture(una, "playing-phone");
   await picture(host, "playing-host");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await expectAccessible(una);
+  // A guest's page takes its colours from the picture that came along.
+  for (const page of [tom, una]) await expect.poll(() => colours(page)).toBe(await colours(host));
   expect(service.asked.at(-1)!.messages.map(({ content }) => content).join("\n")).toContain("Tam stamps");
+
+  // Tom changes his own words for everybody, and nobody else's.
+  await touch(tom, tom.getByRole("article").filter({ hasText: "Another one?" }));
+  await expect(button(tom, "Change the words")).toHaveCount(0);
+  await expect(button(tom, "Delete")).toHaveCount(0);
+  await button(tom, "Close").click();
+  await change(tom, "Change the words", tom.getByRole("article").filter({ hasText: "Tam stamps" }));
+  await picture(tom, "own-line");
+  await expectAccessible(tom);
+  await tom.getByLabel("Edit this message").fill("Tam stamps the snow from both boots.");
+  await button(tom, "Save").click();
+  for (const page of [host, tom, una]) await expect(page.getByText("from both boots")).toBeVisible({ timeout: 15_000 });
+  // On a phone a tap on a face says who plays them, and another who is here.
+  await una.getByRole("group", { name: "Who is here" }).getByRole("button", { name: "Tam, played by Tom" }).click({ force: true });
+  await expect(una.getByRole("group", { name: "Who is here" }).getByRole("status")).toContainText("played by Tom");
+  await button(una, "Here").click();
+  await expect(una.getByRole("dialog", { name: "Here" })).toContainText("The Lantern Inn, the common room");
+  await expect(una.getByRole("dialog", { name: "Here" })).toContainText("You play Ilse");
+  await expect(una.getByRole("dialog", { name: "Here" }).getByRole("listitem").filter({ hasText: "Tam" })).toContainText(/Played by\s*Tom/);
+  await picture(una, "here-phone");
+  await expectWhole(una);
+  await button(una, "Close").click();
 
   // Each searches the story as they have it, and a hit leads there.
   service.answers = [say("“Shut the door!” says Marta.\n[Next: Sam]")];
@@ -232,14 +303,25 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(una);
   await search.getByRole("button", { name: /Another one/ }).click();
   await expect(search).toHaveCount(0);
-  await expect(newest(una)).toContainText("“Another one?”");
+  await expect(una.getByRole("article").filter({ hasText: "“Another one?”" })).toBeInViewport();
   await una.reload();
   await expect(box(una)).toBeVisible({ timeout: 15_000 });
+  // On a phone the box makes room while they read back, and a press brings it up again.
+  await una.setViewportSize({ width: 411, height: 600 });
+  await una.getByRole("article").last().hover();
+  await una.mouse.wheel(0, -200);
+  const handle = button(una, "Swipe up to write");
+  await expect(handle).toBeInViewport({ ratio: 1 });
+  await expect(box(una)).not.toBeInViewport();
+  await picture(una, "reading-back-phone");
+  await expectAccessible(una);
+  await handle.click();
+  await expect(box(una)).toBeInViewport();
+  await una.setViewportSize({ width: 411, height: 801 });
 
   // What the host finds on another branch takes everybody there, so they are asked.
   service.answers = [say("“Close it!” says Marta.\n[Next: Sam]")];
-  await button(host, "Write again").click();
-  await button(host, "Again").click();
+  await change(host, "Write again");
   for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Close it", { timeout: 25_000 });
   const found = await searchFor(host, "shut the door");
   await found.getByRole("button", { name: /Another version/ }).click();
@@ -289,7 +371,13 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(host);
   service.answers = [say("As long as you like.")];
   await button(host, "Ask for a reply").click();
-  for (const page of [host, una]) await expect(newest(page)).toContainText("As long as you like.", { timeout: 25_000 });
+  await expect(newest(una)).toContainText("As long as you like.", { timeout: 25_000 });
+  // The host has it beside the story, with a dot until it is read.
+  await host.getByRole("button", { name: /^Talk about the story.*Something new was said/ }).click({ timeout: 15_000 });
+  await expect(talk(host).getByRole("article").last()).toContainText("As long as you like.");
+  await picture(host, "answer-host");
+  await expectAccessible(host);
+  await talk(host).getByRole("button", { name: "Close", exact: true }).click();
   await expect(host.getByText("Una asked something")).toHaveCount(0);
   await una.getByRole("button", { name: "OOC" }).click();
 
@@ -302,13 +390,15 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expect(button(una, "Keep a copy")).toBeVisible();
   await expect(main(una)).toContainText("Robin has ended this story.");
   await picture(una, "ended-phone");
-  await expectAccessible(una);
+  await expectWhole(una);
   await button(una, "Keep a copy").click();
   await una.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
-  await expect(newest(una)).toContainText("As long as you like.");
+  await button(una, "Talk on").click();
+  await expect(talk(una).getByRole("article").last()).toContainText("As long as you like.");
   // The host's story goes on without them.
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
-  await expect(newest(host)).toContainText("As long as you like.");
+  await button(host, "Talk on").click();
+  await expect(talk(host).getByRole("article").last()).toContainText("As long as you like.");
   // Only the host's browser speaks with an AI.
   expect(outside).toEqual([]);
 });
@@ -332,7 +422,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await host.getByRole("radio", { name: /^Everything/ }).check();
   await host.getByText("Read over what they get").click();
   await expect(host.getByRole("listitem").filter({ hasText: "Boots off" })).toBeVisible();
-  await expectAccessible(host);
+  await expectWhole(host);
   await picture(host, "invite-everything");
   const first = await linkFrom(host, "Tom");
   await button(host, "Stop it").click();
@@ -351,9 +441,9 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   // Tam was not there yet.
   await expect(tom.getByText("Tam wasn’t there")).toBeVisible();
   await expect(tom.getByText("Boots off")).toHaveCount(0);
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await picture(tom, "covered");
-  await expect(button(tom, "Read aloud")).toHaveCount(0);
+  await expect(tom.getByRole("article")).toHaveCount(0);
   const search = await searchFor(tom, "boots");
   await expect(search.getByText("Something that is covered for you has this too.")).toBeVisible();
   await expect(search).not.toContainText(/Boots off|Marta|Found/);
@@ -364,13 +454,12 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await button(tom, "Read it anyway").click();
   await expect(tom.getByText("Boots off")).toBeVisible();
   // Only his own device may read to him, and this one has no voice.
-  await button(tom, "Read aloud").click();
+  await change(tom, "Read aloud");
   const voices = tom.getByRole("dialog", { name: "Voices" });
   await expect(voices).toContainText("no service can read aloud");
   await button(tom, "Close").click();
-  await button(tom, "Read back").click();
-  await picture(tom, "covered-read-back");
-  await expectAccessible(tom);
+  await picture(tom, "covered-opened");
+  await expectWhole(tom);
   // All that happened without Tam in a row is one, open or covered on both screens.
   await expect(tom.getByText("Elsewhere, 3 messages")).toBeVisible();
   await button(tom, "Cover it").click();
@@ -389,7 +478,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
 
   await host.getByRole("button", { name: /^Who plays/ }).click();
   await picture(host, "who-plays-host");
-  await expectAccessible(host);
+  await expectWhole(host);
   await button(host, "Take out: Tom").click();
   await host.getByRole("dialog", { name: "Take Tom out?" }).getByRole("button", { name: "Take Tom out" }).click();
   await expect(playedBy(host)).toHaveCount(1, { timeout: 15_000 });
@@ -452,7 +541,7 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await expect(report.getByRole("button", { name: "Report", exact: true })).toBeDisabled();
   await report.getByRole("checkbox", { name: "Sam" }).check();
   await picture(tom, "report");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   const answer = tom.waitForResponse("**/api/together/report");
   await report.getByRole("button", { name: "Report 1" }).click();
   expect((await answer).ok()).toBe(true);
@@ -462,16 +551,21 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await box(tom).fill("Half a thought");
   await tom.evaluate(() => (location.hash = "#/settings"));
   await expect.poll(() => open.size).toBe(0);
+  // So do the colours of its picture.
+  await expect.poll(() => colours(tom)).toBe("");
   await tom.goBack();
   await expect(newest(tom)).toContainText("“Mind your tongue,”", { timeout: 15_000 });
   await expect(box(tom)).toHaveValue("");
+  await expect.poll(() => colours(tom)).not.toBe("");
   await box(tom).fill("Half a thought");
   await leave(tom, "Lock");
   await expect.poll(() => open.size).toBe(0);
+  expect(await colours(tom)).toBe("");
   expect(await tom.content()).not.toMatch(/Mind your tongue|something rude|Half a thought|Lantern/);
   await button(host, "Close").click();
   await leave(host, "Lock");
-  expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
+  await expect(heading(host, "Welcome back")).toBeVisible();
+  await expect.poll(() => host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
 });
 
 test("the host keeps somebody out of sight, and asks for another AI and for ages", async ({ browser }) => {
@@ -516,8 +610,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
     (content) => (window as unknown as { data: Data }).data.save({ collection: "provider", parent: null, content }),
     { ...ownService(), name: "Lamp in the attic", models: [{ id: "tall-lantern", name: "tall-lantern", context_tokens: 8000 }] },
   );
-  await button(host, "Earlier").click();
-  await chooseModel(host, "tall-lantern");
+  await chooseModel(host, "Marta Quill", "tall-lantern");
   service.answers = [say("“Bless you,” says Marta.\n[Next: Sam]")];
   await write(host, "Sam looks around.");
   await button(host, "Allow for this story").click();
@@ -525,7 +618,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   await expect(tom.getByText("Robin wants to use another AI.")).toBeVisible({ timeout: 15_000 });
   await picture(tom, "another-ai");
   await picture(host, "another-ai-host");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   expect(service.asked).toHaveLength(asked);
   await button(tom, "Allow it").click();
   await expect(host.getByText(/Waiting for Tom to allow/)).toHaveCount(0, { timeout: 15_000 });
@@ -540,7 +633,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   }
   await button(host, "Ask everybody").click();
   await expect(part).toContainText("Waiting for Tom to say that they are 18 or older.");
-  await expectAccessible(host);
+  await expectWhole(host);
   await picture(host, "sexual-later");
   await expect(tom.getByText("Robin says that this story will be sexual.")).toBeVisible({ timeout: 15_000 });
   await picture(tom, "sexual-asked");
@@ -573,7 +666,6 @@ test("a new lock takes a player out with their words, and ends what a host has o
   service.answers = [say("“Another one?” says Marta.\n[Next: Sam]")];
   await write(tom, "Tam stamps the snow from his boots.");
   await expect(newest(host)).toContainText("“Another one?”", { timeout: 25_000 });
-  await button(host, "Read back").click();
   await expect(host.getByText("Tam stamps")).toBeVisible();
 
   await changeLock(tom, async (page) => {
@@ -604,7 +696,6 @@ test("a new lock takes a player out with their words, and ends what a host has o
   await host.goto("/");
   await host.getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expect(newest(host)).toContainText("Ilse hums", { timeout: 20_000 });
-  await button(host, "Read back").click();
   await expect(host.getByText("“Another one?”")).toBeVisible();
 });
 
@@ -630,17 +721,16 @@ test("each sees the host's map as their persona knows it, and the host can show 
   // They know only where they have been, though the story has more places.
   const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
   for (const page of [tom, una]) {
-    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await page.getByRole("link", { name: "Map", exact: true }).click();
     await expect(page.locator("[data-mark]")).toHaveCount(1);
     await expect(mark(page, "The Lantern Inn")).toBeVisible();
   }
   await expect(tom.getByText("As Tam knows it")).toBeVisible();
-  await expect(button(tom, "Change the map")).toHaveCount(0);
+  for (const name of ["Draw", "Add"]) await expect(button(tom, name)).toHaveCount(0);
 
   // The host draws a place that nobody has heard of, and somebody speaks of another.
   await host.getByRole("button", { name: /^Place: / }).click();
   await host.getByRole("dialog", { name: "Here" }).getByRole("button", { name: "Whole map" }).click();
-  await button(host, "Change the map").click();
   await button(host, "Add").click();
   await button(host, "Place").click();
   await host.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
@@ -651,7 +741,7 @@ test("each sees the host's map as their persona knows it, and the host can show 
   await button(host, "Make it a place of this story").click();
   await expect(button(host, "Make it a place of this story")).toHaveCount(0);
   await picture(host, "map-host");
-  await host.getByRole("link", { name: "Back" }).click();
+  await host.locator(".way-back").click();
   service.answers = [say("“Greywether Pass is closed,” says Osric.\n[Next: Sam]")];
   await write(host, "Sam asks about the road.");
   for (const page of [tom, una]) await expect(mark(page, "Greywether Pass")).toBeVisible({ timeout: 25_000 });
@@ -760,9 +850,8 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await write(tom, "Tam stamps the snow from his boots.");
   for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Pass is closed", { timeout: 25_000 });
 
-  const placeOf = (page: Page, name: string) => page.getByRole("button", { name: "Map", exact: true }).or(page.getByRole("button", { name: `Place: ${name}` }));
   const goAlone = async (page: Page, to: string) => {
-    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await page.getByRole("link", { name: "Map", exact: true }).click();
     await page.locator("[data-mark]").filter({ hasText: to }).click();
     await button(page, "Go there").click();
     await expect(page.getByText(`Going to ${to}`)).toBeVisible();
@@ -776,31 +865,26 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   service.answers = [say("The wind howls up there.\n[Next: Tam]")];
   await button(tom, "Send").click();
   await expect(newest(tom)).toContainText("The wind howls", { timeout: 25_000 });
-  // It stands one step on, and takes her away from nothing.
+  // It stands covered below what she reads, and takes her away from nothing.
   await expect(una.getByText("Tam leaves.")).toBeVisible({ timeout: 15_000 });
   await expect(newest(una)).toContainText("Pass is closed");
   await picture(una, "apart-stays-phone");
-  await expect(button(una, "Later")).toBeEnabled({ timeout: 15_000 });
-  await button(una, "Later").click();
-  await expect(una.getByText("Ilse wasn’t there")).toBeVisible();
+  await expect(una.getByText("Ilse wasn’t there")).toBeVisible({ timeout: 15_000 });
   // The host's page does the same.
   await expect(newest(host)).toContainText("Pass is closed");
   await expect(host.getByText("Tam leaves.")).toBeVisible();
-  await expect(host.getByText("Sam wasn’t there")).toHaveCount(0);
   await picture(host, "apart-stays-host");
-  await button(host, "Later").click();
   await expect(host.getByText("Sam wasn’t there")).toBeVisible();
   for (const page of [host, una]) await expect(page.getByText("The wind howls")).toHaveCount(0);
-  await expect(placeOf(host, "The common room").first()).toBeVisible();
+  await expect(host.getByRole("button", { name: "Place: The common room" })).toBeVisible();
   await picture(host, "apart-host");
   await picture(una, "apart-phone");
   // What is told under the button has room.
   for (const page of [host, una]) {
-    const [above, under] = [await button(page, "Read back").boundingBox(), await page.getByText("Tam leaves.").boundingBox()];
+    const [above, under] = [await button(page, "Read it anyway").boundingBox(), await page.getByText("Tam leaves.").boundingBox()];
     expect(under!.y - above!.y - above!.height).toBeGreaterThanOrEqual(6);
   }
   await expectAccessible(una);
-  await button(host, "Earlier").click();
 
   service.answers = [say("Marta shrugs.\n[Next: Ilse]")];
   await write(una, "Ilse asks where he went.");
@@ -808,26 +892,22 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   const asked = service.asked.at(-1)!.messages.map(({ content }) => content).join("\n");
   expect(asked).toContain("Ilse asks where he went.");
   expect(asked).not.toMatch(/The wind howls|I go to Greywether/);
-  await expect(button(tom, "Later")).toBeEnabled({ timeout: 15_000 });
+  await expect(tom.getByText("Tam wasn’t there")).toBeVisible({ timeout: 15_000 });
   await expect(newest(tom)).toContainText("The wind howls");
-  await button(tom, "Later").click();
-  await expect(tom.getByText("Tam wasn’t there")).toBeVisible();
   await expect(tom.getByText("Marta shrugs.")).toHaveCount(0);
 
   // It is covered for the suspense, and one may look.
-  await button(una, "Read back").click();
   await expect(una.getByText("The wind howls")).toHaveCount(0);
   await button(una, "Read it anyway").click();
   await expect(una.getByText("The wind howls")).toBeVisible();
-  await picture(una, "apart-read-back-phone");
+  await picture(una, "apart-opened-phone");
+  await expectWhole(una);
   // It says where it goes on for her, and not where she was not.
   await expect(una.getByText("First evening, The common room")).toHaveCount(1);
   await expect(una.getByText("First evening, Greywether Pass")).toHaveCount(0);
-  await button(tom, "Read back").click();
   await expect(tom.getByText("First evening, The common room")).toHaveCount(1);
   await expect(tom.getByText("First evening, Greywether Pass")).toHaveCount(1);
-  await picture(tom, "apart-read-back");
-  await button(tom, "Back to the scene").click();
+  await picture(tom, "apart-opened");
 
   service.answers = [say("Snow falls off his coat.\n[Next: Sam]")];
   await goAlone(tom, "The Lantern Inn");
@@ -841,7 +921,6 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await button(tom, "Leave").click();
   await tom.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
   await expect(newest(tom)).toContainText("Snow falls off his coat.");
-  await button(tom, "Read back").click();
   await expect(tom.getByText("Tam wasn’t there")).toBeVisible();
   await expect(tom.getByText("The wind howls")).toBeVisible();
   await expect(tom.getByText("Marta shrugs.")).toHaveCount(0);

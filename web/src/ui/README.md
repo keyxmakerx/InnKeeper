@@ -1,46 +1,59 @@
 # Shared parts
 
-The Hearthlight look, for the app and for /admin. `npm run gallery` shows every
-part on one page at http://localhost:5176.
+For the app and for /admin. `npm run gallery` shows every part on one page at
+http://localhost:5176.
 
+- There are three looks, Velvet, Block and Ink, and people choose one in Settings.
+  Each is one file in `looks/` with values for the names below. A look may change
+  colours, letters, corners, edges, movement and how a line is set. It never
+  changes where something stands, what it is called or whether it is there, and no
+  part or screen asks which look is on. What values cannot say is a rule at the
+  end of the look's own file.
 - Parts take plain values and report changes. Nothing here imports from
   `src/app`, `src/admin` or `src/protocol`.
-- Colours come from the variables in `theme.css`, never written into a screen.
-  `--line` only divides. `--edge` outlines something you can use.
-- Give the part of a page that belongs to a scene a tint class (`tintClass`), and
-  anything about one character a voice class (`voiceClass`). Then use `--acc` and
-  `--voice`.
+- Colours come from variables, never written into a screen. `--line` only
+  divides. `--edge` outlines something you can use. `--fill` with `--onfill` is
+  the main button, `--knob` with `--onknob` any other: always give both, since a
+  button can be dark on a light page.
+- The page follows the picture of the story that is open. `picture.ts` takes two
+  hues and a strength from it, and the look decides how light each colour is, so
+  that `theme.test.ts` can check every pair of colours on every picture. Those
+  colours say something about a private picture: they stay on the page and are
+  never stored. What somebody picks by hand instead (`SavedRoleplay.colours`)
+  is part of their story, so it is encrypted with it, and left out when shared. Without a picture, or in a browser that does not let a page read
+  one, it has the colours of the inn.
+- Give anything about one character a voice class (`voiceClass`), and use `--voice`.
 - What stands on a picture stays dark in the light theme: give it the class
   `darkroom`, not only `color-scheme`.
 - Where a picture will be and there is none, the class `unlit` draws a dark room
-  with one lamp lit. A flat block of wine reads as something that failed to load.
-- Edges are soft. Corners take `--r` (`--r-tag` for a word on a colour, `--r-big`
-  for a panel), a surface rests on `--low` or `--high` instead of in a frame, and
-  a dividing line fades at its ends: `border-image: var(--rule) 1`, or
-  `--rule-down` for an upright one. A button that is not the main one is filled
-  with `--knob`. Only what is typed or ticked in keeps an `--edge`.
-- A picture never ends in a cut: `melts` on the box around it fades its bottom
-  into the page, over `--melt`. Text stands on a solid colour or on the picture's
-  own shade, never on the part that fades.
-- A portrait wears `framed`: a thin, half see-through line in that character's
-  colour, all the way around. `--rim-of` and `--rim-wide` make it stronger, for
-  whoever speaks. No glow around it beyond the faint one behind the speaker.
+  with one lamp lit. A flat block of colour reads as something that failed to load.
+- Corners take `--r` (`--r-tag` for a word on a colour, `--r-big` for a panel,
+  `--r-pill`, `--r-face`, `--r-pic`, and `--r-round` for what is round where a look
+  has round things). A dividing line is `border-image: var(--rule) 1`, or
+  `--rule-down` for an upright one. A box to type in has `--box` around it and
+  `--box-foot` under it.
+- `melts` on the box around a picture ends it the way of the look: it fades, is
+  torn, or stops at an edge. Text stands on a solid colour or on the picture's own
+  shade, never on the part that ends.
+- Torn paper and brush strokes are drawings used as masks (`looks/ink`), and no
+  filter lies on anything that scrolls: that is slow on a phone.
 - What appears on a page wears `comes`, and a list of cards `comes-each`, so that
   they settle one after another. `--quick` is for what is under a finger and
   `--calm` for what comes and goes, both with `--ease`. What has to fade or fold
   before it leaves uses `unfold` or `dissolve` from `motion.ts`.
 - Nothing lifts under the pointer, nothing moves for ever beside text that is
   read, and nobody waits for a movement before they can type or tap. All of it
-  stands still for people whose device asks for less motion.
+  stands still for people whose device asks for less motion, or who switched it off.
 - Below 640px wide is a phone.
-- Characters are shown in arches and scenes in rectangles. A character's model is
-  always visible beside its name.
+- A character's model is always visible beside its name.
 
 | Part | For |
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
+| `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
+| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button at the end of its line. `onclick` in place of `href` for a step back that stays on the page |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
-| `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each |
+| `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each. `calm` leaves only the picture on a phone |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
 | `TextField`, `TextArea`, `Select`, `Slider` | Fields, with label, hint and error. `type="key"` for a secret that is not the person's password |
 | `Field` | The label, hint and error around a control of your own |
@@ -53,8 +66,10 @@ part on one page at http://localhost:5176.
 | `Panel` | Things that belong together, on a surface of their own with a title and an icon. A form page is a few of these |
 | `Empty` | Where a list will be, while it has nothing: what is missing, and the buttons that put something there |
 | `Banner` | The top of a page about one story or scene: its picture with its name on it |
+| `Front` | The top of a page: a picture as wide as the page, the name at its foot, and what to do below. First in the page, since it reaches out over the page's padding |
+| `Steps` | How far somebody is, on something that takes a few pages |
 | `Dialog` | A question or short form. Comes up from the bottom on a phone |
-| `Toasts`, `toast()` | A short word about what just happened |
+| `Toasts`, `toast()` | A short word about what just happened, also above an open window |
 | `Helper` | The assistant: a button on a computer, pulled up on a phone |
 | `Icon` | Our own drawings, listed in `icons.ts` |
 
@@ -63,6 +78,8 @@ Characters, lore, events and rules are all pieces:
 | Part | For |
 |---|---|
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
+| `Tile` | A story among others, two beside each other on a phone |
+| `Faces` | People or places in one row that scrolls sideways, to go to or to choose one from |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker`, `Suggest` | Changing it. `Suggest` takes one of a long list or words of one's own |
 | `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `hint` is what an empty one asks for, and `more` a line below the text of those that `has` names. `below` draws something right below each text. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
@@ -99,10 +116,19 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 
 | Part | For |
 |---|---|
+| `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
+| `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
+| `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
+| `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
+| `People` | Who is here, what they do and wear, and the AI of each. `onout` sends somebody out, `away` and `onbring` are for whoever is not in the scene. Beside the story on a computer, in a sheet on a phone |
+| `BesideBox` | The dashed box one writes in beside the story |
+| `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
+| `Agreed` | Beside the story: the few lines that go along, who hears them, and whether they last. Who hears them is one press on a face with a check mark, unlike the faces in the scene |
+| `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
-| `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. A story with one text in it begins at its top. `at` takes it to one message |
+| `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says. Whether it stands as text, as a card or as a bubble is the reader's choice, `data-lines` on the page, and only `Message` knows about it. The words of a story take `--told`, `--told-size` and `--told-high` |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet. `wait` says how long that usually takes |
 | `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
@@ -126,7 +152,7 @@ gallery, or `/?screens#memory` for one of them.
 
 | Part | For |
 |---|---|
-| `Row` | One line that unfolds where it stands: a passkey, a memory, part of a prompt |
+| `Row` | One line that unfolds where it stands: a passkey, a memory, part of a prompt. With `href` it leads to a page instead, as in Settings |
 | `LibraryWall` | What others published. `library.ts` has the levels, `isSeen` and `grown`, the ages an adult item needs |
 | `LevelBadge` | SFW, NSFW or Edge. `LibraryWall` puts it on every card, `large` stands above the title of an item |
 | `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
@@ -154,6 +180,8 @@ gallery, or `/?screens#memory` for one of them.
 |---|---|
 | `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
 | `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `MapTools` | The row under a map: each tool a drawing with its word. `on` for one that stays on |
+| `MapBar`, `MapBrush` | While a map is changed: its tools, the line to ask for a change in words, and what the brush holds. The `MapBrush` stands inside the `MapBar` |
 | `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away. Only fetched once a map is looked at in 3D, so import it with `import("./solid")`; where something is on the screen is in `camera.ts` |
 | `pace.ts` | Says when a device draws too slowly to follow the finger. `StoryMap` then leaves out the floor below, and after that calls `onslow` |
 | `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme. A new thing is one recipe and one line in `catalogue`, see `/?screens#map-shapes` |
@@ -165,10 +193,12 @@ gallery, or `/?screens#memory` for one of them.
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and
-a phone.
+a phone. `e2e/looks.spec.ts` goes over the main screens in each look, also for
+words that are cut off.
 
-Fonts: Grenze and Hanken Grotesk, both under the SIL Open Font License, kept
-beside them in `fonts/`.
+Fonts, all under the SIL Open Font License, which is kept beside them in `fonts/`:
+Alegreya Sans and Figtree for Velvet, Archivo for Block, Londrina Solid and Bitter
+for Ink. A browser loads only those of the look it shows.
 
 The lantern in `mark/` is the icon of the app and of `/admin`: `tab.svg` in a
 browser tab, `home.png` on a phone's home screen. The second is the first at 180

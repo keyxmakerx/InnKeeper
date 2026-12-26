@@ -44,7 +44,7 @@
     gap: 2px 10px;
     margin-bottom: 7px;
     padding: 3px 52px 3px 13px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--mark);
     color: var(--onmark);
     font-size: 15px;
@@ -97,7 +97,7 @@
     place-items: center;
     width: 17px;
     height: 17px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--onmark);
     color: var(--mark);
   }

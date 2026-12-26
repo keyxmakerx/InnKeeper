@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import type { AdminPasskeyInfo } from "../../protocol/AdminPasskeyInfo";
   import Button from "../../ui/Button.svelte";
-  import Panel from "../../ui/Panel.svelte";
+  import Part from "../Part.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { toast } from "../../ui/toasts.svelte";
@@ -49,7 +49,7 @@
   }
 </script>
 
-<Panel title="Your passkeys" icon="key">
+<Part title="Your passkeys">
   <p>
     A passkey signs you in with your fingerprint, face or PIN, in place of your password and a code.
     Those keep working too.
@@ -57,7 +57,7 @@
   {#if loading.problem}<Notice look="problem">{loading.problem}</Notice>{/if}
   {#if remove.problem}<Notice look="problem">{remove.problem}</Notice>{/if}
   {#if passkeys?.length}
-    <Rows label="Your passkeys" items={passkeys}>
+    <Rows label="Your passkeys" icon="key" items={passkeys}>
       {#snippet row(passkey)}
         <span>Added {day(passkey.created_at)}</span>
         <span class="when">
@@ -81,7 +81,7 @@
       <p>This browser is too old for passkeys, or the page is not opened over https.</p>
     {/if}
   </div>
-</Panel>
+</Part>
 
 <Dialog
   title="Remove this passkey?"

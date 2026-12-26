@@ -16,8 +16,11 @@ export interface Keeping {
   skipped(): readonly SkippedRound[];
   /** False if it could not be saved. */
   act(action: MemoryAction): Promise<boolean>;
-  /** Reads what is not read yet, without waiting for more messages. */
+  /** Reads what is not read yet, without waiting for more messages, and once more what
+   * could not be read or may be out of date. */
   remember(): Promise<void>;
+  /** About how many tokens the second part of that takes. */
+  lookCosts(): number;
   /** What it would take to read a chat that was brought in from a file, where memory
    * begins after it. */
   oldPart(): { messages: number; requests: number; tokens: number } | undefined;

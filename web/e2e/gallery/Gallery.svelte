@@ -17,10 +17,11 @@
   import Segments from "../../src/ui/Segments.svelte";
   import Select from "../../src/ui/Select.svelte";
   import Slider from "../../src/ui/Slider.svelte";
+  import Strip from "../../src/ui/Strip.svelte";
   import Switch from "../../src/ui/Switch.svelte";
   import TextArea from "../../src/ui/TextArea.svelte";
   import TextField from "../../src/ui/TextField.svelte";
-  import { type Accent, accentNames, accents, showTheme, type Theme, tintClass, voiceClass } from "../../src/ui/theme";
+  import { accentNames, accents, lines, type Lines, lookNames, looks, type Look, showLook, showTheme, type Theme, voiceClass } from "../../src/ui/theme";
   import Helper from "../../src/ui/Helper.svelte";
   import Toasts from "../../src/ui/Toasts.svelte";
   import { toast } from "../../src/ui/toasts.svelte.ts";
@@ -31,14 +32,15 @@
   import StoryShelf from "../../src/ui/StoryShelf.svelte";
   import inn from "./art/inn.webp";
   import Door from "./Door.svelte";
+  import Home from "./Home.svelte";
   import Play from "./Play.svelte";
   import Whole from "./Whole.svelte";
 
   const nav: NavItem[] = [
-    { id: "stories", label: "Stories", icon: "stories", href: "#stories" },
-    { id: "browse", label: "Browse", icon: "browse", href: "#browse" },
-    { id: "library", label: "Library", icon: "library", href: "#library" },
-    { id: "home", label: "You", icon: "people", href: "#home" },
+    { id: "stories", label: "Home", icon: "stories", href: "#stories" },
+    { id: "browse", label: "Find", icon: "browse", href: "#browse" },
+    { id: "library", label: "Yours", icon: "library", href: "#library" },
+    { id: "home", label: "Settings", icon: "settings", href: "#home" },
   ];
   const shelf = [
     { id: "lantern", title: "The Last Room at the Lantern", when: "Tonight", src: inn, href: "#play" },
@@ -66,12 +68,14 @@
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
   ] as const;
-  const accentChoices = accents.map((value) => ({ value, label: accentNames[value] }));
+  const lineChoices = lines.map((value) => ({ value, label: `${value[0]!.toUpperCase()}${value.slice(1)}` }));
+  const lookChoices = looks.map((value) => ({ value, label: lookNames[value].label }));
 
   let page = $state(location.hash.slice(1) || "home");
   const playing = $derived(page.startsWith("play"));
   let theme = $state<Theme>("system");
-  let tint = $state<Accent>("orange");
+  let look = $state<Look>("velvet");
+  let set = $state<Lines>("text");
   let slim = $state(false);
 
   let name = $state("Wren Aldous");
@@ -109,6 +113,9 @@
       <StoryShelf stories={shelf} onnew={() => toast("A new story starts here")} />
     {/snippet}
 
+    {#snippet strip()}
+      {#if page === "home"}<Strip title={shelf[0]!.title} line="Played today" src={inn} href="#play" />{/if}
+    {/snippet}
     {#snippet helper()}
       <Helper title="Keeper" unseen={playing} bind:open={helping}>
         <p>Ask me to find someone, or to draft something for you to keep or leave.</p>
@@ -118,20 +125,22 @@
 
     {#if playing}<Play long={page === "play-long"} cut={page === "play-cut"} fails={page === "play-fail"} size={Number(page.split("-")[1]) || 4} onhelper={() => (helping = true)} />
     {:else if page === "stories"}<Whole />
+    {:else if page === "front"}<Home />
     {:else if page === "library"}<Pieces />
     {:else if page === "browse"}<Everyone />
     {:else if page === "personas"}<Personas />
     {:else}
-    <div class={["page", tintClass(tint)]}>
+    <div class="page">
       <header>
         <h1>Parts</h1>
         <p class="mut">Everything the screens are built from.</p>
-        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button></p>
+        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button><Button small href="#front">Home</Button></p>
       </header>
 
       <section class="row">
         <Segments label="Theme" options={themes} bind:value={theme} onchange={showTheme} />
-        <Segments label="Accent" options={accentChoices} bind:value={tint} />
+        <Segments label="Look" options={lookChoices} bind:value={look} onchange={(to) => showLook(to, set)} />
+        <Segments label="Lines of a story" options={lineChoices} bind:value={set} onchange={(to) => showLook(look, to)} />
       </section>
       <Switch label="Slim navigation" bind:checked={slim} />
 

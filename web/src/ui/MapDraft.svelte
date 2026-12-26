@@ -43,7 +43,7 @@
     width: min(100%, 540px);
     margin: 0 auto;
     padding: 14px;
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--panel);
     box-shadow: 0 3px 24px #0004;
   }
@@ -80,13 +80,13 @@
     min-height: 44px;
     padding: 0 14px;
     border: 1.5px dashed var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     color: var(--mut);
     font-weight: 600;
   }
   input:checked + span {
-    border: 1.5px solid var(--acc);
-    background: color-mix(in srgb, var(--acc) 13%, #0000);
+    border: 1.5px solid var(--ink);
+    background: var(--soft);
     color: var(--ink);
   }
   input:focus-visible + span {
@@ -108,7 +108,7 @@
   }
   @media (max-width: 640px) {
     section {
-      border-radius: 20px 20px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
   }
 </style>

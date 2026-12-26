@@ -62,7 +62,7 @@
     height: 5px;
     margin-top: 10px;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     background: var(--line);
   }
   svg {

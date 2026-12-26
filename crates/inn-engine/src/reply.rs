@@ -13,8 +13,15 @@ use crate::thoughts::ThoughtReader;
 use crate::turns::{name_words, named_in};
 use crate::{Member, Roleplay, Speaker, private_debug};
 
-const MARKS: [(Line, &str); 2] = [(Line::Next, "[next:"), (Line::Here, "[here:")];
+const MARKS: [(Line, &str); 3] = [
+    (Line::Next, "[next:"),
+    (Line::Here, "[here:"),
+    (Line::Agreed, "[agreed:"),
+];
 const MOST: usize = STORY_LIMITS.name as usize;
+/// Lines of what was agreed, and letters in each.
+const MOST_AGREED: usize = 3;
+const LONGEST_AGREED: usize = 400;
 
 /// What is left when a reply has ended.
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
@@ -38,6 +45,10 @@ pub struct ReplyEnd {
     /// them: whoever is missing in two replies in a row has left. None if there was no
     /// line that says who is here.
     pub missing: Option<Vec<Uuid>>,
+    /// What the user and the voice beside the story have agreed on, in up to three short
+    /// lines. For the user to see and change before any other voice reads it. Empty
+    /// unless [`Roleplay::agree`] asked for it.
+    pub agreed: Vec<String>,
     /// The model wrote down thoughts, which are gone. If there is no reply behind them,
     /// ask again without [`Roleplay::think`].
     pub thought: bool,
@@ -114,7 +125,7 @@ impl ReplyReader {
         let lines = Lines {
             stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             who: Who::new(scene, speaker),
-            next: LineReader::new(scene),
+            next: LineReader::new(scene, speaker),
             last: LastLine::new(asked),
         };
         Self {
@@ -172,6 +183,7 @@ impl ReplyReader {
             leaves,
             behind,
             missing,
+            agreed: said.agreed,
             thought: self.thoughts.found(),
             unsure,
         }
@@ -313,6 +325,7 @@ enum Line {
     Next,
     /// Everybody who is in the scene after the reply.
     Here,
+    Agreed,
 }
 
 /// What the lines said.
@@ -320,6 +333,15 @@ enum Line {
 struct Told {
     next: Option<String>,
     here: Option<String>,
+    agreed: Vec<String>,
+}
+
+/// Small models fill in the line although nothing was agreed.
+fn says_nothing(line: &str) -> bool {
+    let small = line.to_lowercase();
+    let mut words = small.split(|c: char| !c.is_alphanumeric());
+    let first = words.find(|word| !word.is_empty());
+    first.is_none_or(|word| matches!(word, "none" | "nothing"))
 }
 
 impl Told {
@@ -327,6 +349,8 @@ impl Told {
         match line {
             Line::Next => self.next = (!name.is_empty()).then_some(name),
             Line::Here => self.here = Some(name),
+            Line::Agreed if says_nothing(&name) || self.agreed.len() >= MOST_AGREED => {}
+            Line::Agreed => self.agreed.push(name),
         }
     }
 }
@@ -339,6 +363,7 @@ struct LineReader {
     fresh: bool,
     /// Whom a line without its brackets can name, in small letters.
     names: Vec<String>,
+    agrees: bool,
 }
 
 enum Found {
@@ -363,7 +388,7 @@ enum Found {
 }
 
 impl LineReader {
-    fn new(scene: &Roleplay) -> Self {
+    fn new(scene: &Roleplay, speaker: Speaker) -> Self {
         let cast = scene
             .cast
             .iter()
@@ -383,6 +408,7 @@ impl LineReader {
             told: Told::default(),
             fresh: true,
             names,
+            agrees: scene.agree && speaker == Speaker::Outside,
         }
     }
 
@@ -394,7 +420,7 @@ impl LineReader {
                 *starts
             }
         };
-        let (marked, bare) = (look(&self.held), self.look_bare());
+        let (marked, bare) = (look(&self.held, self.agrees), self.look_bare());
         if starts(&bare) < starts(&marked) {
             bare
         } else {
@@ -445,6 +471,7 @@ impl LineReader {
             let mut all: Vec<&str> = match line {
                 Line::Next => vec![name],
                 Line::Here => name.split(',').collect(),
+                Line::Agreed => continue,
             };
             let last = all.pop().unwrap_or_default();
             if !all.iter().all(|name| known(name)) {
@@ -534,7 +561,8 @@ fn is_dressing(c: char) -> bool {
     matches!(c, '*' | '_' | '`')
 }
 
-fn look(text: &str) -> Found {
+/// `agrees` says whether what was agreed can be among them. Elsewhere that is story.
+fn look(text: &str, agrees: bool) -> Found {
     for (at, _) in text.match_indices('[') {
         let rest = &text[at..];
         let begins = |mark: &str| {
@@ -544,9 +572,14 @@ fn look(text: &str) -> Found {
         // Some models set the line in bold or as code.
         let bare = text[..at].trim_end_matches(is_dressing).len();
         let dressing = &text[bare..at];
-        let marked = MARKS.iter().find(|(_, mark)| begins(mark) == mark.len());
+        let marks = || {
+            MARKS
+                .iter()
+                .filter(|(line, _)| agrees || *line != Line::Agreed)
+        };
+        let marked = marks().find(|(_, mark)| begins(mark) == mark.len());
         let Some((line, mark)) = marked else {
-            if MARKS.iter().any(|(_, mark)| begins(mark) == rest.len()) {
+            if marks().any(|(_, mark)| begins(mark) == rest.len()) {
                 return Found::Unsure(bare);
             }
             continue;
@@ -559,6 +592,7 @@ fn look(text: &str) -> Found {
             Line::Next => MOST + 20,
             // A crowd.
             Line::Here => 5 * MOST,
+            Line::Agreed => LONGEST_AGREED,
         };
         if name.chars().count() > most {
             continue;
@@ -798,6 +832,7 @@ mod tests {
             leaves,
             behind: Vec::new(),
             missing: None,
+            agreed: Vec::new(),
             thought: false,
             unsure: false,
         };
@@ -1004,6 +1039,36 @@ mod tests {
         scene.branch[0].present = Present::Known(vec![scene.persona.id, scene.cast[2].id]);
         let (_, end) = moves(&scene, Speaker::Narrator, "Hm.\n[Here: Ilse, Teodor]");
         assert_eq!(end.enters, None);
+    }
+
+    #[test]
+    fn what_was_agreed_beside_the_story_is_kept_apart() {
+        let mut scene = at_the_inn();
+        let answer = "Then the storm breaks.\n\n[Agreed: The storm breaks tonight.]\n[Agreed: Marta, who is out, stays there.]\n[Agreed: Nothing else.]\n[Agreed: ]\n[Next: Marta Vale]";
+        for agree in [true, false] {
+            scene.agree = agree;
+            for pieces in [vec![answer], letters(answer)] {
+                for speaker in [Speaker::Outside, Speaker::Narrator] {
+                    let mut reader = ReplyReader::new(&scene, speaker);
+                    let shown: String = pieces.iter().map(|piece| reader.push(piece)).collect();
+                    let end = reader.finish();
+                    let shown = shown + &end.rest;
+                    assert_eq!(end.next.as_deref(), Some("Marta Vale"));
+                    if agree && speaker == Speaker::Outside {
+                        assert_eq!(shown.trim(), "Then the storm breaks.");
+                        assert_eq!(
+                            end.agreed,
+                            [
+                                "The storm breaks tonight.",
+                                "Marta, who is out, stays there."
+                            ]
+                        );
+                    } else {
+                        assert!(shown.contains("[Agreed: The storm") && end.agreed.is_empty());
+                    }
+                }
+            }
+        }
     }
 
     #[test]

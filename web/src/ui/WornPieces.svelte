@@ -69,7 +69,7 @@
     display: inline-block;
     padding: 1px 9px;
     border: 1.5px solid var(--voice);
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     font-size: 15px;
     font-weight: 600;
   }

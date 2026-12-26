@@ -24,6 +24,7 @@
     if (matchMedia("(max-width: 640px)").matches) opener.open = false;
   };
 
+  const uid = $props.id();
   let page: HTMLElement;
   /** What the person wrote, each with its answers. */
   const exchanges = $derived.by(() => {
@@ -89,11 +90,7 @@
         {talk.choice.service} gets what you write here. It may also read your characters and lore,
         except those from a story that it may not read.
       </p>
-      <div class="starts">
-        {#each ideasFor(screen) as { icon, text } (text)}
-          <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
-        {/each}
-      </div>
+      {@render ideas()}
     {/if}
   {/if}
   {#if !talk.choice && talk.isReady}
@@ -105,10 +102,10 @@
     <div class={["exchange", { now: id === exchanges.at(-1)!.id }]}>
       {#each said as one (one.id)}
         {#if one.from === "person"}
-          <p class="mine"><span class="unseen">You: </span>{one.text}</p>
+          <p class="mine"><b class="who">You</b> {one.text}</p>
         {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length}
           <div class="answer">
-            {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
+            {#if one.text}<p><b class="who">{NAME}</b> <Shown text={one.text} /></p>{/if}
             {#if one.found.length}
               <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
             {/if}
@@ -143,11 +140,26 @@
   {/if}
 </div>
 
+{#snippet ideas()}
+  <div class="starts">
+    {#each ideasFor(screen) as { icon, text } (text)}
+      <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet end()}
   <Asking {talk} />
   <p class="state" role="status">
     {#if talk.busy && !talk.question && talk.taken === null}{long || `${NAME} is thinking…`}{:else}{talk.problem}{/if}
   </p>
+  <!-- Last, and only once the answer is there, so that it pushes nothing away. -->
+  {#if talk.choice && talk.said.length && !talk.busy}
+    <section aria-labelledby="{uid}-else">
+      <h3 id="{uid}-else">Ask for something else</h3>
+      {@render ideas()}
+    </section>
+  {/if}
 {/snippet}
 
 <style>
@@ -182,36 +194,41 @@
   }
   .mine {
     scroll-margin-top: 8px;
-    justify-self: end;
-    max-width: 84%;
-    padding: 9px 14px;
-    border-radius: 16px 16px 5px;
-    background: var(--yours);
-    color: var(--onyours);
+  }
+  /* The name begins the line, as in a story. */
+  .who {
+    margin-right: 0.25em;
+    color: var(--acc);
+    font: 700 1.04em / 1 var(--head);
+  }
+  .mine .who {
+    color: var(--ink);
+  }
+  section {
+    margin-top: 10px;
+  }
+  h3 {
+    margin-bottom: 4px;
+    font: 700 19px / 1.2 var(--head);
   }
   .starts {
     display: grid;
-    gap: 8px;
   }
   .starts button {
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 50px;
-    padding: 6px 14px;
-    border: 1.5px solid transparent;
+    min-height: 46px;
+    margin-inline: -8px;
+    padding: 6px 8px;
     border-radius: var(--r);
-    background: var(--knob);
-    box-shadow: var(--low);
-    font-weight: 600;
     text-align: left;
   }
   .starts button:hover {
-    background: var(--knob-over);
+    background: var(--soft);
   }
   .starts :global(svg) {
     flex: none;
-    color: var(--mut);
   }
   .ideas {
     display: flex;

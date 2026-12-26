@@ -2,13 +2,15 @@
   import { onDestroy, untrack } from "svelte";
   import type { LibraryPage } from "../shell/address";
   import type { Inside } from "../shell/screens";
+  import Examples from "../home/Examples.svelte";
   import Browse from "./Browse.svelte";
   import ItemPage from "./ItemPage.svelte";
   import { Library } from "./library.svelte";
   import PublishPage from "./PublishPage.svelte";
   import Yours from "./Yours.svelte";
 
-  let { account, data, page }: Inside & { page: LibraryPage } = $props();
+  let { page, ...inside }: Inside & { page: LibraryPage } = $props();
+  const { account, data } = $derived(inside);
 
   // The shell makes a new screen for another store.
   // svelte-ignore state_referenced_locally
@@ -23,7 +25,9 @@
   });
 </script>
 
-{#if page.at === "browse"}<Browse {library} only={page.only} />
+{#snippet ready()}<Examples {...inside} />{/snippet}
+
+{#if page.at === "browse"}<Browse {library} only={page.only} {ready} />
 {:else if page.at === "yours"}<Yours {library} />
 {:else if page.at === "item"}
   {#key page.id}<ItemPage {library} id={page.id} />{/key}
