@@ -1,12 +1,16 @@
 name: CI
 
 # Three workflows check a change: this one, `image.yml` and `secrets.yml`. On main
-# all three always run.
+# all three run, but this one leaves out what the pull request has just passed with
+# exactly the same content. The audit of dependencies always runs there. Before a
+# release this one is started by hand on main: then it runs everything, trusts no
+# earlier result and takes nothing from a stored cache.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,11 +30,17 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     concurrency:
-      group: ci-changes-${{ github.ref }}
+      group: ci-changes-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
       code: ${{ steps.files.outputs.code }}
+      tree: ${{ steps.files.outputs.tree }}
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 2 }
@@ -43,6 +53,13 @@ jobs:
             grep -qvE '^(docs/.*|[^/]*\.md)$' <<< "$files" || code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - id: passed
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: echo "passed=$(scripts/passed-before.sh)" >> "$GITHUB_OUTPUT"
 
   # "not false": if the job above fails, everything runs. If it was cancelled, there
   # is a newer commit, and jobs started late here would stop that one's.
@@ -52,17 +69,22 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     concurrency:
-      group: ci-rust-${{ github.ref }}
+      group: ci-rust-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        if: ${{ needs.changes.outputs.passed != 'true' && github.event_name != 'workflow_dispatch' }}
       - run: cargo fmt --all --check
+        if: ${{ needs.changes.outputs.passed != 'true' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: ${{ needs.changes.outputs.passed != 'true' }}
       - run: cargo test --workspace --locked
+        if: ${{ needs.changes.outputs.passed != 'true' }}
       - name: TypeScript copies of the Rust types are up to date
+        if: ${{ needs.changes.outputs.passed != 'true' }}
         run: |
           git add --intent-to-add web/src/protocol web/src/engine/types
           git diff --exit-code -- web/src/protocol web/src/engine/types
@@ -80,27 +102,29 @@ jobs:
   web-units:
     name: Web types and unit tests
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' && needs.changes.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     concurrency:
-      group: ci-web-units-${{ github.ref }}
+      group: ci-web-units-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with: { shared-key: web, save-if: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
       # The script compares the hash of what comes from here too.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           path: web/src/models
           key: models-${{ hashFiles('scripts/get-models.mjs') }}
@@ -117,12 +141,12 @@ jobs:
   web-browser:
     name: Browser tests (${{ matrix.part }} of 3)
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' && needs.changes.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     concurrency:
-      group: ci-web-browser-${{ matrix.part }}-${{ github.ref }}
+      group: ci-web-browser-${{ matrix.part }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       # One run shows everything that fails.
       fail-fast: false
@@ -132,17 +156,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with: { shared-key: web }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with: { tool: "wasm-bindgen@0.2.130" }
       - run: scripts/build-wasm.sh
       # The script compares the hash of what comes from here too.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           path: web/src/models
           key: models-${{ hashFiles('scripts/get-models.mjs') }}
@@ -170,6 +196,34 @@ jobs:
         env:
           UNITS: ${{ needs.web-units.result }}
           BROWSER: ${{ needs.web-browser.result }}
+          PASSED: ${{ needs.changes.outputs.passed }}
         run: |
+          if [ "$PASSED" = true ]; then
+            echo "passed in the pull request, see the summary of \"What to check\""
+            exit 0
+          fi
           echo "types and unit tests: $UNITS, browser tests: $BROWSER"
           [ "$UNITS" = success ] && [ "$BROWSER" = success ]
+
+  # Its name says what was tested: the pull request joined with main. After the
+  # merge, `scripts/passed-before.sh` compares that with what main holds then.
+  passed:
+    name: Passed ${{ needs.changes.outputs.tree }}
+    needs: [changes, rust, web]
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "Main need not test this again."
+
+  # `release.yml` asks for this name, which only a run started by hand on main gives.
+  full:
+    name: Everything without stored results
+    needs: [rust, web-units, web-browser, web]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "This commit may be released."

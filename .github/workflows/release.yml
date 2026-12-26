@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -51,9 +52,15 @@ jobs:
         run: |
           passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
             --jq '.check_runs[] | select(.conclusion == "success") | .name')
-          for name in "Rust and dependency audit" "Web" "Docker image" "Secret scan"; do
+          for name in "Rust and dependency audit" "Web" "Docker image" "Secret scan" \
+            "Everything without stored results"; do
             grep -qxF "$name" <<< "$passed" || { echo "$name has not passed" >&2; exit 1; }
           done
+          # Another workflow could give a job that last name, but not such a run.
+          by_hand=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f event=workflow_dispatch -f branch=main -f status=success \
+            -f head_sha="$GITHUB_SHA" --jq .total_count)
+          [ "$by_hand" -ge 1 ] || { echo "start CI by hand on main first" >&2; exit 1; }
 
   # Each kind of processor on a machine of its own: imitating one takes hours.
   build:
