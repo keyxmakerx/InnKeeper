@@ -47,10 +47,11 @@
   const name = $props.id();
 </script>
 
+<!-- To choose from, all are fetched at once: a log would show how far somebody scrolled. -->
 {#snippet look(one: Face)}
   <span class={["view", { unlit: shape === "place" && !one.src }]}>
-    {#if shape === "face"}<Portrait name={one.name} src={one.src} accent={one.accent} size="full" />
-    {:else if one.src}<img src={one.src} alt="" loading="lazy" decoding="async" />{/if}
+    {#if shape === "face"}<Portrait name={one.name} src={one.src} accent={one.accent} size="full" eager={choosing} />
+    {:else if one.src}<img src={one.src} alt="" loading={choosing ? "eager" : "lazy"} decoding="async" />{/if}
   </span>
   <span class={["called", { unseen: bare }]}>{one.name}</span>
 {/snippet}

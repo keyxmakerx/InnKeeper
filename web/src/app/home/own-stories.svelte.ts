@@ -3,6 +3,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Data } from "../data";
 import { inShelfOrder, NOWHERE, type Place, readPlaces } from "../chat/shelf";
+import { isStampHere } from "../chat/stamps";
 
 /** One story of the person's own, as a list needs it. */
 export interface Row {
@@ -16,10 +17,6 @@ export interface Row {
   place: Place;
   /** Who is in it, by id. */
   cast: readonly string[];
-  newest: string | null;
-  /** Its place and time are not shown while it is played, or the group has split up and
-   * nobody can say here which part of it a message is about. */
-  quiet: boolean;
 }
 
 /** So far back somebody looks for where the story is. It is said only when it changes. */
@@ -100,13 +97,14 @@ export class OwnStories {
     this.rows = rows.sort(inShelfOrder);
     this.ready = true;
     const { last } = this;
-    const line = last && !last.quiet ? await this.whereIs(last) : "";
+    const chat = open.find(({ id }) => id === last?.id);
+    const line = chat ? await this.whereIs(chat) : "";
     if (this.closed) return this.empty();
     this.now = last && { story: last.id, line };
   }
 
   private async rowOf(chat: SavedRoleplay, place: Place): Promise<Row> {
-    const { id, name, picture, cast, newest, stamps, elsewhere } = chat;
+    const { id, name, picture, cast, newest } = chat;
     const last = newest ? await this.data.get<SavedMessage>(newest) : undefined;
     return {
       id,
@@ -116,8 +114,6 @@ export class OwnStories {
       played: last?.state === "open" ? last.content.written : 0,
       place,
       cast: cast.map(({ piece }) => piece),
-      newest,
-      quiet: stamps !== "shown" || elsewhere.length > 0,
     };
   }
 
@@ -129,13 +125,18 @@ export class OwnStories {
     return null;
   }
 
-  private async whereIs({ newest }: Row): Promise<string> {
-    let id = newest;
+  /** Nothing if it is not shown while the story is played, or if the group has split up
+   * and nobody can say here which part of it a message is about. What is covered there,
+   * because nobody of the person's own was with them, is not told here either. */
+  private async whereIs(chat: SavedRoleplay): Promise<string> {
+    if (chat.stamps !== "shown" || chat.elsewhere.length > 0) return "";
+    const isHere = isStampHere(chat);
+    let id = chat.newest;
     for (let step = 0; id && step < STEPS_BACK; step++) {
       const item = await this.data.get<SavedMessage>(id);
       if (item?.state !== "open") return "";
       const { stamp, after } = item.content;
-      if (stamp) return [stamp.stamp.place, stamp.stamp.time].filter(Boolean).join(" · ");
+      if (stamp && isHere(item.content)) return [stamp.stamp.place, stamp.stamp.time].filter(Boolean).join(" · ");
       id = after;
     }
     return "";

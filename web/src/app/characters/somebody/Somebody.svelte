@@ -77,8 +77,19 @@
     top.scrollIntoView({ block: "start" });
   }
 
+  /** What stands in their line only because it was the first sentence. */
+  let brought = "";
+  /** The first sentence goes along as their line, until the person writes another one. */
+  function bring() {
+    if (draft.line.trim() && draft.line !== brought) return;
+    draft.line = brought = sentence.trim().replace(/\s+/g, " ");
+  }
+
   async function goOn() {
-    if (!canWrite || !choice || !sentence.trim()) return go(2);
+    if (!canWrite || !choice || !sentence.trim()) {
+      bring();
+      return go(2);
+    }
     const stop = new AbortController();
     writing = stop;
     problem = "";
@@ -154,10 +165,12 @@
       label="Who is it?"
       rows={3}
       maxlength={2000}
-      placeholder="A night watchman who is afraid of the dark and has told nobody."
+      placeholder={canWrite
+        ? "A night watchman who is afraid of the dark and has told nobody."
+        : "A night watchman with a grey coat and two lanterns."}
       hint={canWrite
         ? "One sentence is enough. Keeper writes the rest, and you change what you like."
-        : "One sentence is enough to begin with. You write the rest on the next pages."}
+        : "One sentence is enough to begin with. Everyone in the story may be told it. Secrets have a place of their own on the next page."}
       bind:value={sentence}
     />
     {#if canWrite && choice}

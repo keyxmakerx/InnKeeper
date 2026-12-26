@@ -30,9 +30,12 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   test.slow();
   await join(page);
   const asked = new Set<string>();
+  page.on("request", (request) => /\/assets\/.*\.webp$/.test(request.url()) && asked.add(request.url()));
   await page.goto("/#/collection");
   await page.getByRole("main").getByRole("link", { name: "Somebody new" }).click();
   await page.getByLabel("Who is it?").fill("A night watchman who is afraid of the dark.");
+  // The log of a proxy does not tell how far somebody scrolled, nor which face it was.
+  await expect.poll(() => asked.size).toBeGreaterThanOrEqual(128);
   await page.getByRole("radio", { name: "Face 3", exact: true }).check();
   await looksRight(page, "somebody-1");
 
@@ -49,15 +52,12 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
   await page.getByLabel("What they say first").fill("“Who’s there? Say it twice.”");
   await looksRight(page, "somebody-3");
-  page.on("request", (request) => /\/assets\/.*\.webp$/.test(request.url()) && asked.add(request.url()));
   await button(page, "Save").click();
 
   await expect(page).toHaveURL(/\/change$/);
   await expect(page.getByRole("heading", { level: 1, name: "Bram Oakes" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Appearance, text" })).toHaveValue("Grey coat, two lanterns.");
   await expect(page.locator(".front img")).toBeVisible();
-  // The log of a proxy does not tell which face it was.
-  expect(asked.size).toBeGreaterThan(100);
 
   await button(page, "Begin a story").click();
   await expect(page.getByRole("list", { name: "Who is there" })).toContainText("Bram Oakes");
@@ -90,4 +90,32 @@ test("somebody is made in three steps, with a painted face, and begins a story",
   await button(page, "Unlock").click();
   await page.getByRole("link", { name: "Carry on" }).click();
   await expect(page.getByText("The gate is open, and it never is.")).toBeVisible();
+});
+
+test("the first sentence is kept as their line, and another one takes its place", async ({ page }) => {
+  await join(page);
+  await page.goto("/#/collection/new");
+  const sentence = page.getByLabel("Who is it?");
+  const line = page.getByLabel("In one line");
+  await sentence.fill("A night watchman.");
+  await button(page, "Go on").click();
+  await expect(line).toHaveValue("A night watchman.");
+  await button(page, "Back").click();
+  await sentence.fill("A night watchman with a grey coat.");
+  await button(page, "Go on").click();
+  await expect(line).toHaveValue("A night watchman with a grey coat.");
+  await button(page, "Go on").click();
+  await button(page, "Save").click();
+  await expect(page).toHaveURL(/\/change$/);
+  await expect(page.getByLabel("In one line")).toHaveValue("A night watchman with a grey coat.");
+
+  // What the person wrote there themselves stays.
+  await page.goto("/#/collection/new");
+  await sentence.fill("A baker.");
+  await button(page, "Go on").click();
+  await line.fill("Bakes at night.");
+  await button(page, "Back").click();
+  await sentence.fill("A baker with a secret door.");
+  await button(page, "Go on").click();
+  await expect(line).toHaveValue("Bakes at night.");
 });
