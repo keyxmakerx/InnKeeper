@@ -153,6 +153,28 @@ test("when somebody else signs in, the other tabs close", async ({ context }) =>
   await expect(there.getByRole("navigation", { name: "Main" })).toBeHidden();
 });
 
+test("a late answer from before signing out does not open the next person's page", async ({ context }) => {
+  const here = await context.newPage();
+  await join(here);
+  let release = () => {};
+  const signedOut = new Promise<void>((resolve) => (release = resolve));
+  await here.route("**/api/auth/passkeys", async (route) => {
+    await signedOut;
+    await route.continue();
+  });
+  const asked = here.waitForRequest("**/api/auth/passkeys");
+  await here.goto("/#/settings/security");
+  const late = (await asked).response();
+  await here.goto("/#/settings");
+  await button(here, "Sign out").click();
+  await expect(heading(here, "Sign in")).toBeVisible();
+  release();
+  expect((await late)?.status()).toBe(401);
+  // Somebody signed out here, so this tab stays, whoever comes in elsewhere.
+  await join(await context.newPage());
+  await expect(heading(here, "Sign in")).toBeVisible();
+});
+
 test("when somebody else joins, the other tabs close", async ({ context }) => {
   const here = await context.newPage();
   await here.goto(invite());
