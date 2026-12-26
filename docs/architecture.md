@@ -1686,13 +1686,15 @@ which one.
   the later one holds.
 - **An answer that leaves out many of the messages is refused** and asked for
   again. If the AI keeps refusing, or only its last try is usable in part, the
-  rest is marked as not read, and memory goes on with what comes after. The
-  Scribe reads such a part once more by itself, one request for each model that the user
+  rest is marked as not read. Memory goes on with what comes after only if the round
+  before was understood. Otherwise it waits with that model until a whole round of
+  messages is new, and then asks once, because every request is paid for. The Scribe
+  reads what is marked once more by itself, one request for each model that the user
   picks for it, two at most after a round and never ahead of a reply. The
   record says who has tried, as a short number that does not name the model. What is out
   of date because an older message changed waits for the button "Have the Scribe look it
   over": what somebody deleted or undid there can come back with a new reading.
-  If that is a service that was never allowed to read this roleplay, the app
+  If a model belongs to a service that was never allowed to read this roleplay, the app
   asks once, as always.
   The word search below still finds it.
 - **Old summaries are condensed** when they no longer fit. A character who does

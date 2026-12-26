@@ -781,7 +781,7 @@ test("what is remembered is read, shown with who knows it, and corrected", async
 
 test("what the Scribe could not read is said in a quiet line, and one button has it read", async ({ page }) => {
   await play(page);
-  service.nonsense = { ledger: 99, memory: 3 };
+  service.nonsense = { ledger: 99, memory: 2 };
   service.answers = [say("Marta nods.", YOURS), say("Marta smiles.", YOURS), say("Marta yawns.", YOURS)];
   await write(page, "Marta, the silver ring is under the third stair.");
   await allow(page);
@@ -799,13 +799,13 @@ test("what the Scribe could not read is said in a quiet line, and one button has
 
   await button(page, "Ledger").click();
   const ledger = page.getByRole("dialog", { name: "Ledger" });
-  await expect(ledger.getByText("is not noted here yet")).toBeVisible();
+  await expect(ledger.getByText("is missing here")).toBeVisible();
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/ledger-missed.png` });
   const { length } = service.read;
   service.nonsense.ledger = 0;
   await ledger.getByRole("button", again).click();
-  await expect(ledger.getByText("is not noted here yet")).toHaveCount(0);
+  await expect(ledger.getByText("is missing here")).toHaveCount(0);
   expect(service.read).toHaveLength(length + 1);
   await page.keyboard.press("Escape");
 

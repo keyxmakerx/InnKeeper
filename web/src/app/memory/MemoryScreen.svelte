@@ -475,7 +475,7 @@
   {#if skipped.length}
     <p class="said">
       Not remembered yet: {skipped.length > 3 ? `${skipped.length} parts of the story` : skipped.map((one) => page.where(one)).join("; ")}.
-      The {SCRIBE} tries again by itself with each AI that you pick for it.
+      The {SCRIBE} tries again by itself, or pick another AI for it.
     </p>
   {/if}
   {#if isInDoubt}

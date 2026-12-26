@@ -1210,8 +1210,7 @@
       {#if ledger.hasGivenUp}
         <div class="missed">
           <p>
-            Something from the last messages is not noted here yet. The {SCRIBE} tries again by itself
-            with each AI that you pick for it.
+            Something from the last messages is missing here. The {SCRIBE} tries again by itself.
           </p>
           <Button small onclick={() => ledger.lookOver()}>Have the {SCRIBE} look it over</Button>
         </div>

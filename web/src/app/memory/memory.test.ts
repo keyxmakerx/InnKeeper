@@ -264,8 +264,8 @@ test("a failure waits for the next round, and what no model reads is passed by",
   expect(evening.remembering).toHaveLength(1);
   expect(evening.memory.skipped()).toEqual([]);
   expect(evening.memory.reading).toBe(false);
-  // Each try asks about fewer messages, and what is left is read after it.
-  evening.finds.push("No.", "No.", "No.");
+  // The second try asks about fewer messages.
+  evening.finds.push("No.", "No.");
   await evening.memory.remember();
   const [round] = evening.memory.skipped();
   expect(round?.messages.length).toBeGreaterThan(0);
@@ -277,17 +277,65 @@ test("a failure waits for the next round, and what no model reads is passed by",
   // The user can want that.
   expect(evening.memory.lookCosts()).toBeGreaterThan(0);
   await evening.memory.remember();
-  expect(evening.remembering).toHaveLength(length + 1);
+  // What was left unread, and once more what was not understood.
+  expect(evening.remembering).toHaveLength(length + 2);
   expect(evening.memory.skipped()).toEqual([]);
   expect(evening.memory.lookCosts()).toBe(0);
+});
+
+test("a model that never makes sense is not paid for a whole story, nor after every reply", async () => {
+  const evening = await inn();
+  const { memory, finds, remembering, story } = evening;
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, every: 10 } }));
+  await long(evening, "The snow falls on this and that. ");
+  await memory.remember();
+  const read = remembering.length;
+  const says = async (count: number) => {
+    const present = story.branch.at(-1)!.present;
+    for (let at = 0; at < count; at += 1) {
+      const next = story.message({ from: "narrator", name: "", text: "More snow falls. ".repeat(20), present });
+      await story.save([next], (now) => ({ ...now, newest: next.id }));
+    }
+  };
+  // JSON, but of another shape.
+  finds.push(...Array.from({ length: 60 }, () => `{"weather": "Snow"}`));
+  await says(40);
+  await memory.read();
+  expect(remembering).toHaveLength(read + 2);
+  expect(memory.skipped()).toHaveLength(1);
+  for (let at = 0; at < 3; at += 1) {
+    await says(1);
+    await memory.read();
+  }
+  expect(remembering).toHaveLength(read + 2);
+  expect(memory.isBehind).toBe(false);
+  // One try with each round of new messages, or when the story is opened anew.
+  await says(10);
+  await memory.read();
+  await memory.read();
+  expect(remembering).toHaveLength(read + 3);
+  memory["resting"] = undefined;
+  await memory.read();
+  await memory.read();
+  expect(remembering).toHaveLength(read + 4);
+  // Whoever asks for it gets it, and that ends too.
+  await memory.remember();
+  expect(remembering).toHaveLength(read + 6);
+
+  // Once it makes sense again, it goes on to the end.
+  finds.length = 0;
+  await memory.remember();
+  expect(memory.skipped()).toEqual([]);
 });
 
 test("what was lost before is read once more by itself, once for each model", async () => {
   const evening = await inn();
   const { memory, finds, remembering } = evening;
   await evening.say("Marta, I hid the silver ring under the third stair.");
-  finds.push("No.", "No.", "No.");
+  finds.push("No.", "No.");
   await memory.remember();
+  // As after opening the story anew.
+  memory["resting"] = undefined;
   const lost = memory.skipped();
   expect(lost).toHaveLength(1);
   // As an InnKeeper stored it that did not note who had tried.

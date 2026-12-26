@@ -59,6 +59,19 @@ const EACH_MESSAGE = 10;
 /** For a yes or a no, and for a model that thinks before it. */
 export const MOST_COMPARED = 501;
 
+interface Answered {
+  text: string;
+  /** It ended at the most that an answer may have. */
+  isCut?: boolean;
+}
+
+/** What came of an answer. One that is cut can do with fewer messages. */
+type Came = "taken" | "cut" | "unusable" | "stop";
+const isUseless = (came: Came): boolean => came === "cut" || came === "unusable";
+
+/** The engine takes no more tries at the same messages. Each asks about half as many. */
+const TRIES = 3;
+
 interface How {
   on: boolean;
   /** How many of the oldest messages do not wait for a full round. */
@@ -138,6 +151,9 @@ export class StoryMemory {
   private readonly stopping = new AbortController();
   /** The request that is on its way. */
   private round: AbortController | undefined;
+  /** The model that made no sense last, and how long the story was. It rests until a round
+   * of messages is new, or somebody asks for it. */
+  private resting: { by: string; since: number } | undefined;
   /** How often in a row a request was ended for a reply. */
   private interrupted = 0;
   private unsubscribe: (() => void) | undefined;
@@ -408,7 +424,7 @@ export class StoryMemory {
     const { story, models, fallback, background } = this.options;
     const { saved } = story;
     const model = saved && backgroundModel(saved, models(), fallback(), background?.());
-    return model !== undefined && !story.unsure && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
+    return model !== undefined && !story.unsure && mayRead(saved!, model.ref) && !this.rests(model) && this.forgotten() !== undefined;
   }
 
   /** What the engine needs to say which messages are next. */
@@ -450,8 +466,31 @@ export class StoryMemory {
         (core, tokens) => core.ask(run, due, this.pieces(), tokens, 0),
         signal,
       );
-      if (typeof answered === "object") await this.take(run, answered);
+      if (typeof answered !== "object") return;
+      if (isUseless(await this.take(run, answered))) this.rest(tryOf(this.wanted!.ref));
     });
+  }
+
+  private rest(by: string): void {
+    this.resting = { by, since: this.known.length };
+  }
+
+  private rests({ ref }: Choice): boolean {
+    const { resting } = this;
+    const every = this.options.story.saved?.memory.every ?? 0;
+    const { length } = this.options.story.told;
+    // A shorter story is another version of it, or something was taken back.
+    return resting !== undefined && resting.by === tryOf(ref) && Math.abs(length - resting.since) < every;
+  }
+
+  /** Whether this model gave up on the message before that one, or on the last that it read. */
+  private hasFailedBefore(at: number, by: string): boolean {
+    if (this.resting?.by === by) return true;
+    const core = this.current();
+    const before = this.known[at - 1]?.id;
+    if (!core || before === undefined) return false;
+    const untried = new Set(core.worthAnotherLook(by).map(({ run }) => run));
+    return core.skipped().some(({ run, messages }) => !untried.has(run) && messages.includes(before));
   }
 
   private go(how: () => How): Promise<void> {
@@ -479,14 +518,17 @@ export class StoryMemory {
   private async readAll(how: () => How): Promise<void> {
     const { story } = this.options;
     let tries = 0;
-    let last: string | undefined;
+    /** Nothing made sense so far, or since the last part that was given up. */
+    let isInVain = true;
     const done = new Set<string>();
     /** Skipped just now, so nobody pays for another try at once. */
     const skippedNow = new Set<string>();
     for (;;) {
       const use = story.saved?.memory;
       if (!use) return;
-      const { on, leftOut } = how();
+      const { on, leftOut, all } = how();
+      const reader = this.asked();
+      if (reader && !all && this.rests(reader)) return;
       const due = this.current()?.due(this.settings(use, on), leftOut);
       if (!due) break;
       const round = printOfRound(this.known, ...due);
@@ -497,23 +539,32 @@ export class StoryMemory {
         core.ask(run, due, this.pieces(), tokens, tries),
       );
       if (answered === "stop") return;
-      if (answered === "nothing") {
-        // No model reads these. They stay marked as not read.
-        if (last === undefined) return;
-        const skipped = last;
-        const by = tryOf(this.wanted!.ref);
-        if (!(await this.change((core) => core.skip(skipped, by)))) return;
-        skippedNow.add(skipped);
-        done.add(round);
-        tries = 0;
-        last = undefined;
-        continue;
-      }
+      if (answered === "nothing") return;
+      const by = tryOf(this.wanted!.ref);
       const came = await this.take(run, answered);
       if (came === "stop") return;
-      if (came === "taken") done.add(round);
-      tries = came === "taken" ? 0 : tries + 1;
-      last = came === "taken" ? undefined : run;
+      if (came === "taken") {
+        done.add(round);
+        tries = 0;
+        isInVain = false;
+        this.resting = undefined;
+        continue;
+      }
+      if (!all && isInVain && this.hasFailedBefore(due[0], by)) return this.rest(by);
+      // Fewer messages help an answer that was cut off. Any other gets one more try, at the
+      // fewest, and that is the last one that the engine lets go.
+      if (tries < TRIES - 1) {
+        tries = came === "cut" ? tries + 1 : TRIES - 1;
+        continue;
+      }
+      // These stay marked as not read.
+      if (!(await this.change((core) => core.skip(run, by)))) return;
+      // It would go on like that through the whole story, and each request is paid for.
+      if (isInVain) return this.rest(by);
+      skippedNow.add(run);
+      done.add(round);
+      tries = 0;
+      isInVain = true;
     }
     const { on, all } = how();
     if (on && !(await this.lookAgain(skippedNow, all))) return;
@@ -530,7 +581,10 @@ export class StoryMemory {
     const by = tryOf(first.ref);
     const found = this.current()?.worthAnotherLook(all ? null : by) ?? [];
     const looks = found.filter(({ run }) => !except.has(run));
+    let inVain = 0;
     for (const { run: old } of all ? looks : looks.slice(0, MOST_LOOKS)) {
+      // Whoever asked for all of them does not want to pay for nothing either.
+      if (inVain === MOST_LOOKS) return false;
       if (!(await this.isWhole())) return false;
       const run = crypto.randomUUID();
       const answered = await this.ask((core, tokens) => core.askAgain(run, old, this.pieces(), tokens)).catch((error: unknown) => {
@@ -543,7 +597,8 @@ export class StoryMemory {
       if (answered === "nothing") continue;
       const came = answered === "refused" ? "unusable" : await this.take(run, answered, { old, by });
       if (came === "stop") return false;
-      if (came === "unusable" && !(await this.change((core) => core.looked(old, by)))) return false;
+      inVain = isUseless(came) ? inVain + 1 : 0;
+      if (isUseless(came) && !(await this.change((core) => core.looked(old, by)))) return false;
     }
     return true;
   }
@@ -640,7 +695,7 @@ export class StoryMemory {
   private async ask(
     write: (core: RoleplayMemory, tokens: number) => MemoryAsked | null,
     ahead?: AbortSignal,
-  ): Promise<{ text: string } | "nothing" | "stop"> {
+  ): Promise<Answered | "nothing" | "stop"> {
     const core = this.current();
     const model = this.asked(ahead);
     if (!core || !model) return "stop";
@@ -671,7 +726,7 @@ export class StoryMemory {
     user: string,
     max_tokens: number,
     ahead?: AbortSignal,
-  ): Promise<{ text: string } | "stop"> {
+  ): Promise<Answered | "stop"> {
     const { saved } = this.options.story;
     const model = this.asked(ahead);
     if (!saved || !model) return "stop";
@@ -685,26 +740,28 @@ export class StoryMemory {
     ];
     const chat = { messages, params: { max_tokens }, background: "form" as const, context: model.context_tokens };
     let text = "";
+    let isCut = false;
     const round = (this.round = new AbortController());
     const signal = AbortSignal.any([this.stopping.signal, round.signal, ...(ahead ? [ahead] : [])]);
     try {
       for await (const event of this.options.stream(model.target, chat, saved.readers, signal)) {
         if (event.type === "delta") text += event.text;
+        else if (event.type === "done") isCut = event.reason === "length";
       }
     } catch (error) {
       if (round.signal.aborted || ahead?.aborted) this.interrupted += 1;
       throw error;
     }
     this.interrupted = 0;
-    return this.isClosed ? "stop" : { text };
+    return this.isClosed ? "stop" : { text, isCut };
   }
 
   /** Reads an answer and stores what came of it, in place of an `old` round if there is one. */
   private take(
     run: string,
-    { text }: { text: string },
+    { text, isCut }: Answered,
     again?: { old: string; by: string },
-  ): Promise<"taken" | "unusable" | "stop"> {
+  ): Promise<Came> {
     return this.inTurn(async () => {
       // The story may have changed since. The engine then says so.
       const core = this.current();
@@ -714,7 +771,8 @@ export class StoryMemory {
       } catch (error) {
         if (!(error instanceof EngineError)) throw error;
         const isLate = error.problem === "outdated" || error.problem === "already_read";
-        return isLate ? "stop" : "unusable";
+        if (isLate) return "stop";
+        return isCut || error.problem === "cut_short" || error.problem === "leaves_out" ? "cut" : "unusable";
       }
       if (again) {
         core.act({ type: "read_again", run: again.old });
