@@ -79,7 +79,7 @@ nothing to type into a terminal.
    can be downloaded,** because only the test version is out:
 
    ```
-   INNKEEPER_VERSION=0.1.0-beta.2
+   INNKEEPER_VERSION=0.1.0-beta.4
    ```
 
 3. Follow [the guide](docs/install.md#first-start) from its step 3. It leads you through

@@ -8,7 +8,10 @@
    tested against a database of this version. If another migration comes in
    before the tag, write the file again. After the tag, never change or delete
    it, or a migration it was made with.
-2. When it is merged and every check on main has passed, tag that commit:
+2. When it is merged, start "CI" by hand on main: on GitHub under Actions, CI,
+   Run workflow. Main trusts what a pull request has passed, and this run does
+   not: it tests everything again, without a stored cache. When it and every
+   check on main have passed, tag that commit:
    `git tag v0.1.0 COMMIT && git push origin v0.1.0`
 3. `release.yml` checks the tag, builds and tries the image on both kinds of
    processor, and publishes `ghcr.io/keyxmakerx/innkeeper` with a signature and
@@ -19,7 +22,7 @@
    for innkeeper-voice.
 
 To let somebody try a version before it is ready, tag a commit on main such as
-`v0.1.0-beta.1`. It passes the same checks and is published under that name, but
+`v0.1.0-beta.1`. It passes the same checks, also the run by hand, and is published under that name, but
 never as `latest`: whoever wants it sets `INNKEEPER_VERSION=0.1.0-beta.1`. A mend
 of it that can't wait for the next one is `v0.1.0-beta.1.1`. From
 then on no migration in it may change, because a database out there has run it. If
