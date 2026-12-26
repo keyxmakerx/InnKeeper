@@ -208,7 +208,26 @@ test("back in the room where somebody was left, they are there, and whoever went
   await say(inn, "In the morning we go down again.");
   expect([...story.stage].sort()).toEqual([marta, osric].sort());
   expect(places.news).toContainEqual({ what: "came", who: marta, message: story.saved!.newest });
-  // What was said before they were back they have not heard.
+  // They have heard the reply that is told in their room, and nothing before it.
+  expect(known()).toContain(marta);
+  for (const { present } of story.branch.slice(-5, -1)) expect(present).toEqual({ known: expect.not.arrayContaining([marta]) });
+  const [came] = places.news.filter((one) => one.what === "came");
+  await places.notYet(came!);
+  expect(known()).not.toContain(marta);
+  expect(story.stage).toEqual([osric]);
+});
+
+test("at a table with others whoever is back waits for the host, and has heard nothing until then", async () => {
+  const inn = await inTheInn([
+    at("The attic, The Lantern Inn", "Dust.").replace("\n[Next", "\n[Here: Sam, Osric Vane]\n[Next"),
+    at("Common room, The Lantern Inn", "Porridge is on."),
+  ]);
+  const { places, story, known, marta } = inn;
+  await say(inn, "Osric and I go upstairs.");
+  expect(story.stage).not.toContain(marta);
+  inn.options.isShared = () => true;
+  await say(inn, "In the morning we go down again.");
+  expect(places.news).toContainEqual({ what: "waits", who: marta, message: story.saved!.newest });
   expect(known()).not.toContain(marta);
 });
 

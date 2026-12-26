@@ -99,6 +99,17 @@
     untrack(() => (picked = undefined));
   });
 
+  const goesOn = (key: string): Audience | null => (key === "anyone" ? null : key === "narrator" ? key : { character: key });
+  function pick(key: string) {
+    picked = key;
+    playing.tellWhoGoesOn(goesOn(key) ?? undefined);
+  }
+  function change(lines: readonly string[]) {
+    const next = goesOn(goes) ?? undefined;
+    playing.agreeOn({ lines });
+    playing.tellWhoGoesOn(next);
+  }
+
   const isBusy = $derived(playing.isSending || playing.writing?.from === "outside" || playing.coming?.from === "outside");
   /** What it says before it is pressed, with the last word that goes along. */
   const goesAlong = $derived.by(() => {
@@ -107,7 +118,7 @@
     return words ? `Say “${short}” and go on` : "Go on with the story";
   });
   function go() {
-    const who: Audience | null = goes === "anyone" ? null : goes === "narrator" ? goes : { character: goes };
+    const who = goesOn(goes);
     open = false;
     ongo(who);
   }
@@ -205,8 +216,8 @@
       <Agreed
         alone
         lines={agreed.lines}
-        onchange={(text, at) => playing.agreeOn({ lines: agreed.lines.with(at, text) })}
-        onremove={(at) => playing.agreeOn({ lines: agreed.lines.filter((_, index) => index !== at) })}
+        onchange={(text, at) => change(agreed.lines.with(at, text))}
+        onremove={(at) => change(agreed.lines.filter((_, index) => index !== at))}
         bind:reader={() => readerKey(agreed.reader), (key) => playing.agreeOn({ reader: readerOf(key) })}
         {people}
         {narrator}
@@ -235,7 +246,7 @@
             {#if face}<Portrait name={face.name} src={face.src} accent={face.accent} size="tiny" />
             {:else}<Icon name={goes === "narrator" ? "quill" : "people"} size={20} />{/if}
             <span class="unseen">Who goes next</span>
-            <select bind:value={() => goes, (to) => (picked = to)}>
+            <select bind:value={() => goes, pick}>
               <option value="anyone">Whoever fits goes next</option>
               {#if narrator}<option value="narrator">Narrator goes next</option>{/if}
               {#each people as { id, name } (id)}<option value={id}>{name} goes next</option>{/each}
