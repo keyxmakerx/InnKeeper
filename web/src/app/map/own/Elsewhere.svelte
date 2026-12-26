@@ -82,7 +82,7 @@
     overflow-wrap: anywhere;
   }
   .grid button:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   small {
     display: -webkit-box;

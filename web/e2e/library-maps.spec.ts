@@ -58,7 +58,6 @@ async function storyWith(page: Page, place: string) {
   await button(page, "Write a story").click();
   await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
   await button(page, "Add").click();
   await button(page, "Place").click();
   await beside(page, "New place").getByRole("button", { name: "Name" }).click();
@@ -107,11 +106,10 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   ada.page.on("console", (one) => one.type() === "error" && complaints.push(one.text()));
 
   const story = (await storyWith(ada.page, mill)).match(/story\/([^/]+)/)![1]!;
-  await button(ada.page, "Change the map").click();
-  await button(ada.page, "Add").click();
-  await button(ada.page, "Paint").click();
-  await ada.page.getByRole("button", { name: /^Paints/ }).click();
-  await ada.page.getByRole("radio", { name: "Ground" }).check();
+  // Room for a stroke between the places, wherever chance puts them.
+  await ada.page.setViewportSize({ width: 1280, height: 960 });
+  await button(ada.page, "Draw").click();
+  await button(ada.page, "Shape").click();
   await button(ada.page, "Water").click();
   const ground = (await ada.page.locator(".hold").boundingBox())!;
   // Chance lays out the places, so she paints where none of them is.
@@ -209,7 +207,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await sam.page.getByRole("link", { name: "Open your copy" }).click();
   await expect(mark(sam.page, mill)).toBeVisible();
   await expect(mark(sam.page, "The Lantern Inn")).toBeVisible();
-  await button(sam.page, "Change the map").click();
+  await button(sam.page, "Draw").click();
   await sam.page.reload();
   await expect(mark(sam.page, mill)).toBeVisible();
   expect([...ada.problems, ...sam.problems]).toEqual([]);

@@ -92,7 +92,7 @@
   }
   label:hover,
   .over {
-    border-color: var(--acc);
+    border-color: var(--ink);
     background: var(--soft);
   }
   label:has(:focus-visible) {

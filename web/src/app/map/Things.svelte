@@ -22,6 +22,8 @@
     made: readonly MapOwnThing[];
     pictures: Readonly<Record<string, string>>;
     onthing: (offer: Pick<ThingOffer, "form"> & { thing: MapThingKind }) => void;
+    /** Lays many of them with a brush. Leave out where there is no ground for it. */
+    onbrush?: (() => void) | undefined;
     onsign: (sign: string) => void;
     onownsign: (own: string) => void;
     /** Makes a new one, for the map or as a sign. */
@@ -40,6 +42,7 @@
     made,
     pictures,
     onthing,
+    onbrush,
     onsign,
     onownsign,
     onmake,
@@ -96,6 +99,9 @@
     />
     <SearchField label={hold === "things" ? "Search things" : "Search signs"} bind:value={query} />
     {#if hold === "things"}
+      {#if onbrush && !query.trim() && !isChanging}
+        <div><Button icon="leaf" onclick={() => done(onbrush)}>Many at once, with a brush</Button></div>
+      {/if}
       {#if own.length || !query.trim()}
         <section>
           <div class="head">
@@ -203,7 +209,7 @@
     line-height: 1.2;
   }
   .grid button:hover {
-    background: color-mix(in srgb, var(--acc) 14%, var(--soft));
+    background: color-mix(in srgb, var(--ink) 9%, var(--soft));
   }
   .grid .thing {
     padding: 4px 4px 7px;
@@ -214,7 +220,7 @@
     font-weight: 600;
   }
   .changing {
-    outline: 2px dashed var(--acc);
+    outline: 2px dashed var(--ink);
     outline-offset: -2px;
   }
   .head {

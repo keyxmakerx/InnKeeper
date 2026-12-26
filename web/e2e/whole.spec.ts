@@ -273,15 +273,13 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   await test.step("Ada draws a map with a place of her own", async () => {
     await ada.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
     await expect(ada.getByText("As Quillon knows it")).toBeVisible();
-    await expect(heading(ada, "The Long Ferry")).toBeVisible();
-    await button(ada, "Change the map").click();
-    await button(ada, "Add").click();
+    await expect(heading(ada, "Map")).toBeVisible();
+    await button(ada, "Begin the map").click();
     await button(ada, "Place").click();
     await ada.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
     await nameField(ada).fill("Kelder Jetty");
     await ada.keyboard.press("Enter");
     await expect(ada.locator("[data-mark]").filter({ hasText: "Kelder Jetty" })).toBeVisible();
-    await button(ada, "Add").click();
     await button(ada, "Place").click();
     await ada.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
     await nameField(ada).fill("Far Lighthouse");
@@ -353,11 +351,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   await test.step("the map shows Tobias where the story is", async () => {
     await button(ada, "Turns and settings").click();
     await ada.getByRole("link", { name: "Map", exact: true }).click();
-    const asList = async () => {
-      await button(ada, "Settings of the map").click();
-      await ada.getByRole("radio", { name: "List", exact: true }).check();
-      await ada.keyboard.press("Escape");
-    };
+    const asList = () => button(ada, "Who is where").click();
     await asList();
     const place = (name: string) => ada.getByRole("listitem").filter({ has: ada.getByRole("heading", { name }) });
     await expect(place("Kelder Jetty")).toContainText("Tobias Fenn");

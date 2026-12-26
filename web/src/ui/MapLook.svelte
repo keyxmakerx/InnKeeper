@@ -98,7 +98,7 @@
     box-shadow: 0 1px 8px #0002;
   }
   :has(> :checked) svg {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   label:has(:focus-visible) {

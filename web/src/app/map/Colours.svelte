@@ -87,7 +87,7 @@
     background: var(--card);
   }
   button[aria-pressed="true"] {
-    outline: 3px solid var(--acc);
+    outline: 3px solid var(--ink);
     outline-offset: 2px;
   }
   label {

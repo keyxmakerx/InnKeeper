@@ -71,7 +71,7 @@
   {/if}
   {#if maps.canChange}
     <p class="mut">
-      Move the places to fit it with “Change the map”. Your drawn map is kept, and “Drawn” shows it
+      Move the places to fit it with “Draw”. Your drawn map is kept, and “Drawn” shows it
       again.
     </p>
     <div>
