@@ -1327,3 +1327,35 @@ test("somebody new comes with traits, also from a model without tools, and lore 
   expect(await traitsOf(ivo.id)).toEqual([expect.stringMatching(/^Personality: Curious/)]);
   expect(said(-1)).toContain("Only a character or a persona has traits");
 });
+
+test("a trait that was taken off comes back where it stood, not where more can read it", async () => {
+  const { wren, draft } = await withTraits(["off: Jealous"], {
+    sections: [
+      section("Personality", "Kind.", "everyone"),
+      { ...section("Secrets", "Hides it.", "narrator"), traits: [{ name: "Jealous", text: "Watches the mill." }] },
+    ],
+  });
+  await keep(draft!, "Jealous");
+  expect(await traitsOf(wren.id)).toEqual([]);
+  await talk.drafts.undo(draft!, part(draft!, "Jealous").id);
+  expect(draft!.problem).toBe("");
+  expect(await traitsOf(wren.id)).toEqual(["Secrets: Jealous. Watches the mill."]);
+});
+
+test("a trait goes to nobody whom the card did not name, until the person saw who reads it now", async () => {
+  const { wren, draft } = await withTraits(["Jealous: Watches the mill."], {
+    sections: [
+      section("Personality", "Kind.", "everyone"),
+      { ...section("Secrets", "Hides it.", "narrator"), traits: [{ name: "Calm", text: "Hums." }] },
+    ],
+  });
+  expect(part(draft!, "Jealous").reader).toBe("narrator");
+  const without: Piece = { ...wren, sections: wren.sections.map((one) => ({ ...one, traits: [] })) };
+  store.put("character", without);
+  await keep(draft!, "Jealous");
+  expect(draft!.problem).toContain("changed");
+  expect(await traitsOf(wren.id)).toEqual([]);
+  expect(part(draft!, "Jealous").reader).toBe("everyone");
+  await keep(draft!, "Jealous");
+  expect(await traitsOf(wren.id)).toEqual(["Personality: Jealous. Watches the mill."]);
+});

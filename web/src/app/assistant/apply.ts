@@ -15,8 +15,9 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
 import type { ThingKind } from "./things";
-import { findTrait, homeOfTraits, isFull, withTrait } from "./traits";
+import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, withTrait, withTraitIn } from "./traits";
 import { LONGEST_TRAIT } from "../characters/traits";
+import { isNamed } from "../../ui/suggest";
 import { isOn } from "../chat/talk-starts";
 import type { Voicing } from "./voicing.svelte";
 
@@ -47,6 +48,8 @@ export interface Field {
   known?: string;
   /** A trait that is taken off. */
   off?: boolean;
+  /** The section that it is taken from, so that it comes back there and nowhere else. */
+  home?: string;
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
   state?: "kept" | "gone";
@@ -145,8 +148,17 @@ export function takeBack(content: Content, field: Field): Content {
   if (target || (what !== "section" && what !== "opening")) {
     // A trait that was new goes again, and one that was taken off comes back.
     if (what === "trait") {
-      const { off, before, text } = field;
-      return put(content, { ...field, off: !off && !before }, off ? "" : text, before);
+      const { off, before, text, home } = field;
+      if (off) {
+        const piece = pieceOf(content)!;
+        const section = piece.sections.find((one) => one.id === home);
+        if (!section) throw new NotApplied("gone");
+        if (section.locked) throw new NotApplied("locked");
+        if (isFull(section)) throw new NotApplied("too_many_traits");
+        if (piece.sections.some(({ traits }) => traits?.some((one) => isNamed(one, field.title)))) throw new NotApplied("changed");
+        return { ...piece, sections: withTraitIn(piece.sections, section, { name: field.title, text: before }) };
+      }
+      return put(content, { ...field, off: !before }, text, before);
     }
     return put(content, field, field.text, field.before);
   }
@@ -203,6 +215,12 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       const { sections } = piece!;
       const there = findTrait(sections, title);
       const home = there?.section ?? homeOfTraits(sections);
+      // Others would read it than the card said. The person looks at that first.
+      const isUndone = field.state === "kept";
+      const { reader } = home ?? TRAITS_GO_TO;
+      if (!isUndone && (reader !== field.reader || (field.off && home?.id !== field.home))) {
+        throw new NotApplied("changed", { reader, ...(field.off && home ? { home: home.id } : {}) });
+      }
       if (home?.locked) throw new NotApplied("locked");
       if (!field.off && !there && isFull(home)) throw new NotApplied("too_many_traits");
       if ([...to].length > LONGEST_TRAIT) throw new NotApplied("trait_too_long");

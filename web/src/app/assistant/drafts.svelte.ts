@@ -317,7 +317,7 @@ export class Drafts {
     if (home?.locked) return void problems.push(`The traits stand in “${home.title}”, which is locked, so they stay as they are.`);
     const { title, reader } = home ?? TRAITS_GO_TO;
     const twin = !home && piece.sections.some((one) => isSame(one.title, title)) ? { twin: true } : {};
-    if (wanted.off) return add({ what: "trait", title: there!.trait.name, text: "Taken off", off: true, reader });
+    if (wanted.off) return add({ what: "trait", title: there!.trait.name, text: "Taken off", off: true, home: there!.section.id, reader });
     const drafted = fields.find(({ what, state }) => what === "age" && state !== "gone")?.text ?? "";
     const words = wordsForTrait(wanted, /^\d+$/.test(drafted) ? Number(drafted) : piece.age);
     if ("problem" in words) return void problems.push(words.problem);

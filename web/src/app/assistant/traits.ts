@@ -59,6 +59,10 @@ export function withTrait(sections: Sections, name: string, text: string | undef
     : [...sections, { id: made, ...TRAITS_GO_TO, text: "", traits: put(), locked: false, place: null, shows: null }];
 }
 
+/** Puts a trait into exactly this section. */
+export const withTraitIn = (sections: Sections, home: Section, trait: Trait): Section[] =>
+  sections.map((one) => (one === home ? { ...one, traits: [...(one.traits ?? []), trait] } : one));
+
 /** The words for a trait: those of the AI, or else the app's own. Otherwise what is
  * wrong, for the AI. */
 export function wordsForTrait({ name, text }: WantedTrait, age: number | null): { name: string; text: string } | { problem: string } {
