@@ -89,11 +89,16 @@
   --ink: light-dark(oklch(0.2 0.025 var(--hue)), oklch(0.975 0.004 var(--hue)));
   --mut: light-dark(oklch(0.4 0.025 var(--hue)), oklch(0.82 0.015 var(--hue)));
   --acc: light-dark(oklch(0.44 0.13 var(--lit)), oklch(0.87 0.185 var(--lit)));
+  /* What marks the chosen one of several, where nobody has to read it as a word. A light
+     page would make a brown of lamplight. */
+  --pick: light-dark(var(--ink), var(--acc));
 
   --fill: oklch(0.87 0.185 var(--lit));
   --onfill: oklch(0.19 0.04 var(--lit));
   --knob: light-dark(oklch(0.88 calc(0.024 * var(--vivid)) var(--hue)), oklch(0.33 calc(0.038 * var(--vivid)) var(--hue)));
   --knob-over: light-dark(oklch(0.84 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.39 calc(0.042 * var(--vivid)) var(--hue)));
+  /* A button on something that has its colour */
+  --knob-raised: var(--bg);
 
   --line: light-dark(oklch(0.8 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.38 calc(0.035 * var(--vivid)) var(--hue)));
   --edge: light-dark(oklch(0.5 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.7 calc(0.02 * var(--vivid)) var(--hue)));
@@ -145,6 +150,14 @@
   padding-inline: 10px;
   border: 0;
   background: var(--panel);
+}
+:root[data-look="block"] .row.current {
+  --mut: var(--onfill);
+  background: var(--fill);
+  color: var(--onfill);
+}
+:root[data-look="block"] .row.current :is(.title, .icon) {
+  color: inherit;
 }
 /* A story is a large cover with its name on it, not under it. */
 :root[data-look="block"] .window {
