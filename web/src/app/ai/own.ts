@@ -61,7 +61,11 @@ export async function* streamOwn(
     for await (const piece of pieces(response, silence.signal)) {
       // Whoever reads the events may take their time.
       silence.stop();
-      yield* checked(JSON.parse(reader.push(piece)) as ChatEvent[]);
+      for (const event of checked(JSON.parse(reader.push(piece)) as ChatEvent[])) {
+        yield event;
+        // Some services leave the connection open after the last word.
+        if (event.type === "done") return;
+      }
       silence.allow(reader.patience());
     }
     silence.stop();

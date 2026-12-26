@@ -343,7 +343,8 @@ test("after a stranger's text every other private thing needs a press", async ()
   const sending = talk.send("Who is the stranger?");
   const seen: string[][] = [];
   // The first is about the stranger's own page: it was only listed so far.
-  for (const yes of [true, false, true, false]) {
+  // And after a no it asks for nothing else.
+  for (const yes of [true, false]) {
     await asks(talk);
     expect(talk.question!.fromOutside).toBe(true);
     seen.push(talk.question!.things.map(({ name }) => name));
@@ -354,10 +355,8 @@ test("after a stranger's text every other private thing needs a press", async ()
   expect(seen).toEqual([
     ["Stranger"],
     ["Wren"],
-    ["Tolly"],
-    expect.arrayContaining(["The Lantern", "Marta of The Lantern"]),
   ]);
-  expect(ai.sent).toContain("Tolly");
+  // Before that it was told of nobody else.
   expect(ai.sent).not.toMatch(/SECRET LINE|DEEP WATER|RADIOS|The Lantern/);
   expect(ai.results).toEqual([
     { problem: "There is no such tool." },
@@ -365,6 +364,73 @@ test("after a stranger's text every other private thing needs a press", async ()
   ]);
   // Nothing was changed.
   expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
+});
+
+/** Several things that need a yes each, once the conversation holds text by a stranger. */
+function strangers(): void {
+  for (const name of ["Gable", "Harrow", "Inch", "Jessamy"]) store.put("character", person(name, { creator: "Gull", sections: [section("About", `ALL OF ${name}`)] }));
+}
+const look = (words: string) => ({ search: { words } });
+
+test("an AI that wants something else each time asks once, and then goes on without", async () => {
+  strangers();
+  const talk = begin();
+  ai.moves = [look("gable"), { read: { ref: "character-1" } }, look("harrow"), look("inch"), look("jessamy"), "Then without."];
+  const sending = talk.send("who would like the harbour?");
+  await asks(talk);
+  expect(talk.question!.things.map(({ name }) => name)).toEqual(["Gable"]);
+  talk.reply(true);
+  await sending;
+  expect(talk.said.at(-1)!.text).toBe("Then without.");
+  expect(ai.sent).toContain("ALL OF Gable");
+  expect(ai.sent).not.toMatch(/Harrow|Inch|Jessamy/);
+});
+
+test("a no holds in the next message too, until the person names it", async () => {
+  strangers();
+  const talk = begin();
+  ai.moves = [look("gable"), { read: { ref: "character-1" } }, "All right."];
+  let sending = talk.send("who would like the harbour?");
+  await asks(talk);
+  talk.reply(false);
+  await sending;
+  // The buttons that an AI offers are its own words, so they name nothing.
+  ai.moves = [{ read: { ref: "character-1" } }, "All right."];
+  await talk.press("Read Gable");
+  await talk.send("and who would like the hills?");
+  ai.moves = [{ read: { ref: "character-1" } }, "All right."];
+  await talk.send("somebody has to");
+  expect(ai.sent).not.toContain("ALL OF");
+  ai.moves = [{ read: { ref: "character-1" } }, "Gable would."];
+  sending = talk.send("Then read gable");
+  await asks(talk);
+  talk.reply(true);
+  await sending;
+  expect(ai.sent).toContain("ALL OF Gable");
+});
+
+test("something new is drafted without a question, whatever the AI would like to read", async () => {
+  strangers();
+  const talk = begin();
+  const gate = { kind: "scene", name: "The Gate", sections: [{ title: "Situation", text: "Two guards wait." }], cast: ["Oda", "Pell"] };
+  ai.moves = [
+    look("gable"),
+    { read: { ref: "character-1" } },
+    { draft: gate },
+    { draft: { kind: "character", name: "Oda", line: "Guards the gate." } },
+    { draft: { kind: "character", name: "Pell", line: "Guards it with her." } },
+    "Here.",
+  ];
+  await talk.send("make a new scene with two characters");
+  expect(talk.said.at(-1)!.text).toBe("Here.");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(expect.arrayContaining(["The Gate", "Oda", "Pell"]));
+  expect(JSON.stringify(ai.asked[0]!.tools)).not.toMatch(/"name":"(search|read|library)"/);
+  expect(ai.asked).toHaveLength(6);
+  expect(ai.asked[0]!.messages.at(-1)!.content).toContain("write it now");
+  // What they have can still be looked for afterwards.
+  ai.moves = ["Yes."];
+  await talk.send("Put my knight in it");
+  expect(JSON.stringify(ai.asked.at(-1)!.tools)).toMatch(/"name":"search"/);
 });
 
 test("a story counts as a stranger's text once it is read, because an AI wrote in it", async () => {
