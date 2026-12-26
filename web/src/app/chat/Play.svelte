@@ -78,6 +78,7 @@
   import { inWords } from "./waits";
   import { askedNarrator } from "./askedNarrator.svelte";
   import { besideCast } from "./begin";
+  import { showPicture } from "../../ui/picture";
   import { uncovered } from "./uncovered.svelte";
 
   /** Other people in the story, who play along from their own browsers. */
@@ -321,6 +322,10 @@
     const own = hereOpen ? [story.persona?.picture] : [];
     pictures.want([saved?.picture, ...own, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
+
+  // The page takes the colours of the story's picture, and gives them back after it.
+  $effect(() => void showPicture(pictures.src(saved?.picture)));
+  onDestroy(() => void showPicture(undefined));
 
   // The reply being written stands at the end until it is saved under its id.
   const lines = $derived.by(() => {

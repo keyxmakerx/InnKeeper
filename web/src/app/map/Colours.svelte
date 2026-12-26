@@ -79,7 +79,7 @@
     width: 44px;
     height: 44px;
     border: 2px solid var(--edge);
-    border-radius: 12px;
+    border-radius: var(--r);
   }
   .usual {
     width: auto;

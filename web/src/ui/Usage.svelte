@@ -97,8 +97,8 @@
 
 <style>
   .usage {
-    --fill: light-dark(#a8741c, var(--brass));
-    border-radius: 12px;
+    --full: light-dark(#a8741c, var(--brass));
+    border-radius: var(--r);
     transition: background 0.25s;
   }
   .usage + :global(.usage) {
@@ -119,7 +119,7 @@
     min-height: 44px;
     padding: 0 10px 0 12px;
     text-align: left;
-    border-radius: 12px;
+    border-radius: var(--r);
   }
   .line:hover {
     background: color-mix(in srgb, var(--brass) 10%, #0000);
@@ -150,14 +150,14 @@
     width: 72px;
     height: 6px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--fill) 24%, #0000);
-    border-radius: 3px;
+    background: color-mix(in srgb, var(--full) 24%, #0000);
+    border-radius: min(var(--r), 3px);
   }
   .bar > span {
     display: block;
     height: 100%;
-    background: var(--fill);
-    border-radius: 3px;
+    background: var(--full);
+    border-radius: min(var(--r), 3px);
     transition: width 0.5s ease-out;
   }
   .bar.low > span {
@@ -179,12 +179,12 @@
   .well > span {
     flex: 1;
     min-height: 2px;
-    background: var(--fill);
+    background: var(--full);
     border-radius: 2px 2px 0 0;
     transition: height 0.5s ease-out;
   }
   .none.none {
-    background: color-mix(in srgb, var(--fill) 34%, #0000);
+    background: color-mix(in srgb, var(--full) 34%, #0000);
   }
   .arrow {
     display: grid;

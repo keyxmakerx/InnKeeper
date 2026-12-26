@@ -73,7 +73,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 46%, #1a0a1000 80%);
+    background: linear-gradient(78deg, color-mix(in srgb, var(--night) 94%, #0000) 5%, color-mix(in srgb, var(--night) 75%, #0000) 46%, #0000 80%);
   }
   img {
     width: 100%;
@@ -133,7 +133,7 @@
       --melt: 76px;
     }
     .view::after {
-      background: linear-gradient(#1a0a1000 5%, #1a0a10e0 50%);
+      background: linear-gradient(#0000 5%, color-mix(in srgb, var(--night) 88%, #0000) 50%);
     }
     .over {
       padding: 70px 16px 28px;

@@ -197,7 +197,7 @@
     gap: 4px;
     min-height: 88px;
     padding: 10px 4px 8px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--soft);
     font-size: 14px;
     line-height: 1.2;

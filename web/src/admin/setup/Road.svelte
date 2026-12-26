@@ -115,7 +115,7 @@
     width: 30px;
     height: 30px;
     border: 2px solid #ffffff80;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: #160b10cc;
     font-size: 14px;
     font-weight: 700;
@@ -187,7 +187,7 @@
       flex: 1;
       height: 6px;
       padding: 0;
-      border-radius: 3px;
+      border-radius: min(var(--r), 3px);
       background: #ffffff59;
     }
     li.done,

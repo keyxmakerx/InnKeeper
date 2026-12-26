@@ -441,7 +441,7 @@
   .shaded::after {
     position: absolute;
     inset: 0;
-    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
+    background: linear-gradient(78deg, color-mix(in srgb, var(--night) 94%, #0000) 5%, color-mix(in srgb, var(--night) 75%, #0000) 48%, #0000 80%);
     content: "";
   }
   img {
@@ -455,7 +455,7 @@
     inset: 24px 8% 0 auto;
     width: 300px;
     height: calc(100% - 24px);
-    border-radius: 200px 200px 0 0;
+    border-radius: var(--r-pic);
     object-position: 50% 0;
   }
   .over {
@@ -599,7 +599,7 @@
       padding-top: 230px;
     }
     .view::after {
-      background: linear-gradient(#1a0a1090, #1a0a1000 18%, #1a0a1000 30%, #1a0a10e8 62%);
+      background: linear-gradient(color-mix(in srgb, var(--night) 56%, #0000), #0000 18%, #0000 30%, color-mix(in srgb, var(--night) 91%, #0000) 62%);
     }
     img,
     img.character {

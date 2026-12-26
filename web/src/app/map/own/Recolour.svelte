@@ -83,7 +83,7 @@
     gap: 8px;
     min-height: 44px;
     padding: 4px 14px 4px 8px;
-    border-radius: 22px;
+    border-radius: var(--r-big);
     background: var(--soft);
     font-weight: 600;
   }
@@ -98,7 +98,7 @@
     width: 26px;
     height: 26px;
     border: 2px solid var(--panel);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .apart {
     justify-self: start;

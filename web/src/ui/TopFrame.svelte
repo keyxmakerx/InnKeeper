@@ -46,21 +46,9 @@
     align-items: center;
     gap: 6px 28px;
     padding: 9px 28px;
-    background: linear-gradient(95deg, color-mix(in srgb, var(--wine) 88%, #a3452f), var(--wine) 42%);
-    color: var(--onwine);
-    --wall: light-dark(#4b152642, #33101cb0);
-  }
-  /* As in Frame: the wine bar fades into the room, and lamplight falls in from above. */
-  header::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 100% 0 auto;
-    height: min(340px, 50dvh);
-    background:
-      linear-gradient(var(--wall), #0000 24px),
-      radial-gradient(110% 130% at 34% -30%, color-mix(in srgb, var(--acc) 15%, #0000), #0000);
-    pointer-events: none;
+    background: var(--bar);
+    box-shadow: var(--bar-fall);
+    color: var(--mut);
   }
   ul {
     display: flex;
@@ -75,23 +63,20 @@
     padding: 0 14px;
     border-radius: var(--r);
     color: inherit;
-    font-weight: 600;
+    font: 600 15.5px/1.2 var(--knob-font);
     text-decoration: none;
   }
   a:hover {
-    background: #ffffff12;
-  }
-  a[aria-current] {
-    background: var(--bg);
     color: var(--ink);
   }
-  a:focus-visible {
-    outline-color: var(--lamplight);
+  a[aria-current] {
+    background: var(--here);
+    color: var(--onhere);
   }
   main {
     width: min(1080px, 100%);
     margin-inline: auto;
-    padding: 34px 28px;
+    padding: 28px;
     outline: 0;
   }
   @media (max-width: 640px) {
@@ -103,7 +88,6 @@
     }
     a {
       padding: 0 10px;
-      font-size: 15px;
     }
     a :global(svg) {
       display: none;

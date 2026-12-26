@@ -1,15 +1,52 @@
 import "./theme.css";
 
-/** Follow the device, or stay light or dark. Where the choice is kept is up to the caller. */
-export type Theme = "system" | "light" | "dark";
+/** Follow the device or the picture of the story, or stay light or dark. Where the choice
+ * is kept is up to the caller. */
+export type Theme = "system" | "picture" | "light" | "dark";
 
-export function showTheme(theme: Theme): void {
+let theme: Theme = "system";
+let isBright: boolean | undefined;
+
+function light(): void {
   const page = document.documentElement;
-  if (theme === "system") delete page.dataset.theme;
-  else page.dataset.theme = theme;
+  if (theme === "light" || theme === "dark") page.dataset.theme = theme;
+  else if (theme === "picture" && isBright !== undefined) page.dataset.theme = isBright ? "light" : "dark";
+  else delete page.dataset.theme;
 }
 
-/** The colours people choose from, for a scene, a character or a kind of lore. */
+export function showTheme(to: Theme): void {
+  theme = to;
+  light();
+}
+
+/** Whether the picture is a bright one. Undefined while there is none. */
+export function showBright(bright: boolean | undefined): void {
+  isBright = bright;
+  light();
+}
+
+/** How it all looks. Each is one file in `looks/`, and every screen stands the same in all of them. */
+export const looks = ["velvet", "block", "ink"] as const;
+export type Look = (typeof looks)[number];
+export const lookNames: Record<Look, { label: string; about: string }> = {
+  velvet: { label: "Velvet", about: "Calm, with soft edges. The picture melts into the page." },
+  block: { label: "Block", about: "Square and modern, with solid cards and large covers." },
+  ink: { label: "Ink", about: "Torn paper and brush strokes, like a page printed by hand." },
+};
+
+export function showLook(look: Look): void {
+  const page = document.documentElement;
+  // The first one needs no name, so pages where nobody has chosen are in it.
+  if (look === looks[0]) delete page.dataset.look;
+  else page.dataset.look = look;
+}
+
+/** Off for whoever wants everything to stand still, whatever the device says. */
+export function showMovement(on: boolean): void {
+  document.documentElement.toggleAttribute("data-still", !on);
+}
+
+/** The colours people choose from, for a character or a kind of lore. */
 export const accents = [
   "gray",
   "red",
@@ -23,8 +60,6 @@ export const accents = [
 ] as const;
 export type Accent = (typeof accents)[number];
 
-/** Buttons and links inside follow this colour, as `--acc`. */
-export const tintClass = (accent: Accent) => `tint-${accent}`;
 /** For anything about one character or piece, as `--voice`. */
 export const voiceClass = (accent: Accent) => `voice-${accent}`;
 

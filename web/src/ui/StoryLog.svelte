@@ -224,7 +224,7 @@
     height: 40px;
     margin-top: -48px;
     padding: 0 14px 0 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--knob);
     box-shadow: var(--low);
     animation: come 0.3s var(--ease);

@@ -140,7 +140,7 @@
   .tag {
     margin-left: auto;
     padding: 0 6px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--mark);
     color: var(--onmark);
     font-size: 12px;

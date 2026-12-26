@@ -62,7 +62,7 @@
   li {
     padding: 10px;
     border: 1.5px solid transparent;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--panel) 72%, #0000);
     box-shadow: var(--low);
   }

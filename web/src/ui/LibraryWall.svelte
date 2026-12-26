@@ -63,7 +63,7 @@
     gap: 6px;
     min-height: 200px;
     padding: 14px 14px 14px 22px;
-    border-radius: 8px 16px 16px 8px;
+    border-radius: var(--r-pic);
     /* A book: its spine turns into the cover. */
     background: linear-gradient(90deg, color-mix(in srgb, var(--voice) 62%, var(--panel)), color-mix(in srgb, var(--voice) 18%, var(--panel)) 13px 55%, color-mix(in srgb, var(--voice) 10%, var(--panel)));
     box-shadow: var(--low);
@@ -95,7 +95,7 @@
   }
   p b {
     padding: 2px 10px;
-    border-radius: 99px;
+    border-radius: var(--r-pill);
     background: var(--soft);
     font-size: 13px;
     font-weight: 600;

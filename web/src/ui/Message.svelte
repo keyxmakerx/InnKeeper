@@ -220,7 +220,7 @@
     max-width: min(100%, 420px);
     margin: 10px 0 4px;
     overflow: hidden;
-    border-radius: 16px;
+    border-radius: var(--r);
   }
   .tools {
     display: flex;
@@ -294,7 +294,7 @@
     margin: 0;
     padding: 9px 14px;
     border: 1.5px dashed var(--edge);
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--panel);
     font-size: 16px;
     line-height: 1.5;

@@ -28,9 +28,9 @@
     display: grid;
     justify-items: center;
     gap: 12px;
-    padding: 30px 22px 32px;
+    padding: 24px 20px 26px;
     border-radius: var(--r-big);
-    background: radial-gradient(75% 100% at 50% 0, var(--panel), #0000);
+    background: var(--panel);
     text-align: center;
   }
   .icon {
@@ -38,7 +38,7 @@
     place-items: center;
     width: 44px;
     height: 44px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--soft);
     color: var(--acc);
   }
@@ -50,7 +50,7 @@
   b {
     display: block;
     color: var(--ink);
-    font: 600 21px/1.25 var(--head);
+    font: 700 20px/1.25 var(--head);
   }
   .do {
     display: flex;

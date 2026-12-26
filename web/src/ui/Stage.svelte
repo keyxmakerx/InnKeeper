@@ -114,7 +114,7 @@
     height: 100%;
     overflow: clip;
     container-type: inline-size;
-    background: linear-gradient(100deg, var(--wine), #1a0a10 60%);
+    background: linear-gradient(100deg, var(--wine), var(--night) 60%);
   }
   /* The picture comes out of the wall at the side, and moves only when somebody
      else begins to speak. */
@@ -146,7 +146,7 @@
     height: 100%;
     background:
       linear-gradient(90deg, var(--wine), #33101c00 56px),
-      linear-gradient(#1a0a10c0, #1a0a1000 26%, #1a0a1000 46%, #1a0a10b0 80%, #1a0a10d9);
+      linear-gradient(color-mix(in srgb, var(--night) 75%, #0000), #0000 26%, #0000 46%, color-mix(in srgb, var(--night) 69%, #0000) 80%, color-mix(in srgb, var(--night) 85%, #0000));
   }
   ul {
     display: flex;
@@ -168,7 +168,7 @@
     min-width: 0;
     height: min(190px, 100%);
     margin: 0 -6px;
-    border-radius: 50% 50% 16px 16px / 38% 38% 16px 16px;
+    border-radius: var(--r-pic);
     font-size: 26px;
     /* The next speaker steps forward while the last one steps back. */
     transition:
@@ -244,8 +244,8 @@
     bottom: 6px;
     left: calc(50% - 13px);
     width: 26px;
-    border-radius: 13px;
-    background: #1a0a10e0;
+    border-radius: var(--r);
+    background: color-mix(in srgb, var(--night) 88%, #0000);
     color: #fff;
     font: 700 14px/26px var(--ui);
     text-align: center;
@@ -260,8 +260,8 @@
     width: 48px;
     height: 44px;
     border: 0;
-    border-radius: 99px;
-    background: #1a0a10b8;
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--night) 72%, #0000);
     color: #fff;
   }
   /* What is said and what is written stand on the same ground. It rises like

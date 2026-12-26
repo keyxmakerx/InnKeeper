@@ -185,7 +185,7 @@
     align-items: center;
     gap: 14px;
     padding: 8px 14px 8px 8px;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--soft);
     color: var(--mut);
     font-size: 15px;
@@ -204,7 +204,7 @@
     display: grid;
     place-items: center;
     aspect-ratio: 1.12;
-    border-radius: 11px;
+    border-radius: var(--r);
     background: var(--m-land);
     color: var(--m-trunk);
   }
@@ -219,7 +219,7 @@
     justify-items: center;
     gap: 4px;
     padding: 4px 4px 7px;
-    border-radius: 14px;
+    border-radius: var(--r);
     font-size: 14px;
     line-height: 1.2;
   }

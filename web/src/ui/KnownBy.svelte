@@ -51,7 +51,7 @@
     min-height: 52px;
     padding: 3px 12px 3px 5px;
     border: 1.5px solid transparent;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--knob) 70%, #0000);
     box-shadow: var(--low);
     font-weight: 600;

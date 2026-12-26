@@ -173,7 +173,7 @@
     width: 76px;
     height: 88px;
     border: 3px solid var(--voice);
-    border-radius: 60px 60px 14px 14px;
+    border-radius: var(--r-face);
     color: var(--voice);
     font: 700 44px/1 var(--head);
   }

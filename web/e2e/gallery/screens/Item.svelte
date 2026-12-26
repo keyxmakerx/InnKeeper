@@ -6,7 +6,6 @@
   import Icon from "../../../src/ui/Icon.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
   import OptionCards from "../../../src/ui/OptionCards.svelte";
-  import { tintClass } from "../../../src/ui/theme";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import LevelBadge from "../../../src/ui/LevelBadge.svelte";
   import type { Item } from "./data";
@@ -48,7 +47,7 @@
   ];
 </script>
 
-<article class={tintClass(item.accent)}>
+<article>
   {#if gate && !shown}
     <div class="gate">
       <div class="badge"><LevelBadge level={item.level} large /></div>

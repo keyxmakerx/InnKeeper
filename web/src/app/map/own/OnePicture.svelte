@@ -86,7 +86,7 @@
     min-height: 210px;
     padding: 14px;
     border: 2px dashed var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     color: var(--mut);
     cursor: pointer;
   }

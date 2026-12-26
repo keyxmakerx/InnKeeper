@@ -67,7 +67,7 @@
     min-height: 28px;
     padding: 0 24px 0 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: min(var(--r), 8px);
     background: none;
     color: var(--mut);
     font-size: 13px;

@@ -121,7 +121,7 @@
     min-height: 48px;
     margin: 0 -10px;
     padding: 7px 10px;
-    border-radius: 10px;
+    border-radius: var(--r);
     text-align: left;
     transition: background 0.2s ease;
   }

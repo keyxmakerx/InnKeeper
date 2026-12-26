@@ -78,7 +78,7 @@
     width: 9px;
     height: 9px;
     border: 2px solid var(--mut);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .here i,
   .writing i {

@@ -144,7 +144,7 @@
     width: 46px;
     height: 54px;
     border: 2px solid #ffffff80;
-    border-radius: 30px 30px 4px 4px;
+    border-radius: var(--r-pic);
   }
   .door img {
     display: block;

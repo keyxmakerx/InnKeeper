@@ -112,7 +112,7 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: calc(var(--r-big) + 2px);
+    border-radius: var(--r-big);
     background: var(--drawer);
     color: var(--ink);
     box-shadow: var(--high);
@@ -135,7 +135,7 @@
   }
   /* Darkest at the edges, so that what is behind it sinks away. */
   dialog::backdrop {
-    background: radial-gradient(circle at 50% 45%, #1a0a1080, #120509d9 85%);
+    background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--night) 50%, #0000), color-mix(in srgb, var(--night) 85%, #0000) 85%);
     opacity: 0;
     transition:
       opacity 0.18s,
@@ -147,6 +147,7 @@
     animation: dim 0.36s ease-out;
   }
   .inside {
+    border-top: var(--slip) solid var(--ink);
     position: relative;
     display: flex;
     flex: 1;
@@ -155,7 +156,7 @@
   }
   h2 {
     padding: 20px 22px 12px;
-    font-size: 27px;
+    font-size: 24px;
   }
   .room {
     padding-right: 62px;
@@ -213,7 +214,7 @@
       width: 100%;
       max-height: calc(100dvh - 40px);
       margin-bottom: 0;
-      border-radius: 24px 24px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
     dialog:not(.side) {
       opacity: 1;

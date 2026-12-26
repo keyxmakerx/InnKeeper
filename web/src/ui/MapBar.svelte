@@ -111,7 +111,7 @@
     width: min(100%, 540px);
     margin: 0 auto;
     padding: 12px;
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--panel);
     box-shadow: 0 3px 24px #0004;
   }
@@ -150,7 +150,7 @@
     align-content: center;
     gap: 5px;
     min-height: 70px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--soft);
     font-weight: 600;
     line-height: 1.15;
@@ -174,7 +174,7 @@
     align-items: center;
     gap: 9px;
     min-height: 46px;
-    border-radius: 23px;
+    border-radius: var(--r-big);
     background: var(--soft);
   }
   .say {
@@ -210,7 +210,7 @@
     min-height: 44px;
     padding: 4px 14px;
     border: 1.5px solid var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     font-weight: 600;
     text-align: left;
   }
@@ -224,7 +224,7 @@
   }
   @media (max-width: 640px) {
     .bar {
-      border-radius: 20px 20px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
   }
   @media (prefers-reduced-motion: reduce) {

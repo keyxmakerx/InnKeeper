@@ -804,7 +804,7 @@
     width: min(100% - 24px - 2 * var(--free-right, 0px) - var(--free-left, 0px), 460px);
     margin: 0 auto 12px;
     padding: 6px 8px 6px 14px;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
     font-size: 15px;

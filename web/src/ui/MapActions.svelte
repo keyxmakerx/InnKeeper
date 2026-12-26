@@ -22,7 +22,7 @@
   .actions {
     display: flex;
     padding: 4px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 4px 22px #0005;
   }
@@ -34,7 +34,7 @@
     min-width: 60px;
     min-height: 50px;
     padding: 0 6px;
-    border-radius: 10px;
+    border-radius: var(--r);
     font: 600 13px/1.2 var(--ui);
     white-space: nowrap;
   }

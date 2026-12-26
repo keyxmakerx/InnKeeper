@@ -89,6 +89,7 @@
     invited: Invited,
     joined: Joined,
     seat: Seat,
+    last: LastStory,
   } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
@@ -103,12 +104,10 @@
   let played = $state(untrack(() => (screen.name === "play" ? screen.story : undefined)));
 
   const items: NavItem[] = [
-    { id: "start", label: "Stories", icon: "stories", href: address.start },
+    { id: "start", label: "Home", icon: "stories", href: address.start },
+    ...(Library ? [{ id: "library", label: "Find", icon: "browse", href: address.library } as const] : []),
     ...(Collection
-      ? [{ id: "collection", label: "Collection", icon: "people", href: address.collection } as const]
-      : []),
-    ...(Library
-      ? [{ id: "library", label: "Library", icon: "library", href: address.library } as const]
+      ? [{ id: "collection", label: "Yours", icon: "library", href: address.collection } as const]
       : []),
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
@@ -274,6 +273,10 @@
       <div><Button look="main" href={address.start}>Your stories</Button></div>
     </div>
   {/if}
+  {#snippet strip()}
+    <!-- Home shows the stories themselves. -->
+    {#if inside && LastStory && !full && !arrived && current !== "start"}<LastStory {...inside} />{/if}
+  {/snippet}
   {#snippet helper()}
     {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
   {/snippet}

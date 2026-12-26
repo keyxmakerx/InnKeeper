@@ -76,7 +76,7 @@
     gap: 4px;
     min-width: 0;
     padding: 4px 4px 7px;
-    border-radius: 14px;
+    border-radius: var(--r);
     font-size: 14px;
     line-height: 1.2;
     overflow-wrap: anywhere;

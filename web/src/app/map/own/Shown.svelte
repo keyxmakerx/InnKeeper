@@ -68,7 +68,7 @@
     display: block;
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--m-land);
   }
   figcaption {

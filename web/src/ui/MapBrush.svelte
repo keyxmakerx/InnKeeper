@@ -161,7 +161,7 @@
     width: min(100%, 460px);
     margin: 0 auto;
     padding: 8px;
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--panel);
     box-shadow: 0 3px 24px #0004;
   }
@@ -172,7 +172,7 @@
   }
   .widths {
     display: flex;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--soft);
   }
   .tool {
@@ -180,11 +180,11 @@
     place-items: center;
     width: 44px;
     height: 48px;
-    border-radius: 14px;
+    border-radius: var(--r);
   }
   .tool span {
     aspect-ratio: 1;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: currentColor;
   }
   .tool:hover {
@@ -209,7 +209,7 @@
     width: 58px;
     height: 50px;
     border: 2px solid var(--edge);
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--m-land);
   }
   .drawing {
@@ -223,7 +223,7 @@
     right: 2px;
     bottom: 1px;
     padding: 0 4px;
-    border-radius: 7px;
+    border-radius: min(var(--r), 7px);
     background: var(--panel);
     font: 700 12px/1.3 var(--ui);
   }
@@ -232,7 +232,7 @@
     width: 34px;
     height: 34px;
     border: 2px solid var(--panel);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .choice {
     display: grid;
@@ -284,7 +284,7 @@
     min-height: 44px;
     padding: 2px 14px 2px 8px;
     border: 2px solid #0000;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--soft);
     font-weight: 600;
   }
@@ -313,7 +313,7 @@
     height: 44px;
     padding: 0 14px;
     border: 1.5px solid var(--edge);
-    border-radius: 12px;
+    border-radius: var(--r);
     color: var(--ink);
     font-size: 17px;
   }
@@ -333,7 +333,7 @@
     min-height: 84px;
     padding: 5px;
     border: 2px solid #0000;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--soft);
     font-size: 15px;
     font-weight: 600;
@@ -361,7 +361,7 @@
   .colours button {
     height: 44px;
     border: 2px solid color-mix(in srgb, var(--ink) 25%, #0000);
-    border-radius: 12px;
+    border-radius: var(--r);
   }
   .colours [aria-pressed="true"] {
     outline: 3px solid var(--acc);
@@ -381,7 +381,7 @@
   }
   @media (max-width: 640px) {
     .brush {
-      border-radius: 20px 20px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
   }
   @media (prefers-reduced-motion: reduce) {

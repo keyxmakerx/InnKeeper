@@ -2,14 +2,17 @@
   import { onDestroy } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import OptionCards from "../../ui/OptionCards.svelte";
   import Panel from "../../ui/Panel.svelte";
   import Segments from "../../ui/Segments.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import { lookNames, looks } from "../../ui/theme";
   import { here, lock, signOut } from "../account";
   import { Taste } from "../taste/taste.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
-  import { chooseTheme, savedTheme } from "./theme";
+  import { chooseLook, chooseMovement, chooseTheme, savedLook, savedMovement, savedTheme } from "./theme";
 
   let { account, data }: Inside = $props();
 
@@ -18,11 +21,15 @@
   onDestroy(() => taste.close());
 
   const themes = [
-    { value: "system", label: "Same as device" },
+    { value: "system", label: "Device" },
+    { value: "picture", label: "Story" },
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
   ] as const;
+  const lookCards = looks.map((value) => ({ value, ...lookNames[value] }));
   let theme = $state(savedTheme());
+  let look = $state(savedLook());
+  let moves = $state(savedMovement());
   let leaving = $state(false);
 
   /** Undefined if they could not be counted. */
@@ -75,11 +82,18 @@
       </p>
     </Panel>
 
-    <Panel title="Look" icon="moon">
+    <Panel title="How it looks" line="Only for this device." icon="moon">
+      <OptionCards label="Look" options={lookCards} bind:value={look} onchange={chooseLook} />
       <div>
         <Segments label="Light or dark" options={themes} bind:value={theme} onchange={chooseTheme} />
       </div>
-      <p class="mut">Only for this device.</p>
+      <p class="mut">With “Story” it is light when the picture of your story is bright. The colours follow that picture either way.</p>
+      <Switch
+        label="Movement"
+        hint="Things glide, rise and slide into place."
+        bind:checked={moves}
+        onchange={() => chooseMovement(moves)}
+      />
     </Panel>
 
     {#if screens.services}

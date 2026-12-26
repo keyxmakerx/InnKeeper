@@ -152,7 +152,7 @@
     margin: 0 -20px 8px;
     padding: 12px 20px 4px;
     border: 1.5px dashed var(--edge);
-    border-radius: 18px;
+    border-radius: var(--r-big);
     background: var(--panel);
   }
   .aside::after {

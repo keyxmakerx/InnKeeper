@@ -43,14 +43,13 @@
   }
   label {
     display: block;
-    font-weight: 600;
-    line-height: 26px;
+    font: 600 var(--label-size) / 26px var(--knob-font);
     cursor: pointer;
   }
   p {
     color: var(--mut);
-    font-size: 14px;
-    line-height: 1.4;
+    font-size: 13.5px;
+    line-height: 1.38;
   }
   input {
     flex: none;
@@ -64,15 +63,15 @@
     width: 20px;
     height: 20px;
     margin-top: 3px;
-    border: 1.5px solid var(--edge);
-    border-radius: 6px;
+    border: 2px solid var(--edge);
+    border-radius: min(var(--r), 6px);
     background: var(--field);
   }
   .box input::after {
     content: "";
     width: 12px;
     height: 10px;
-    background: var(--onacc);
+    background: var(--onfill);
     clip-path: polygon(0 52%, 14% 36%, 38% 62%, 86% 4%, 100% 20%, 38% 96%);
     scale: 0;
     transition: scale var(--quick) var(--ease);
@@ -80,11 +79,11 @@
   .switch input {
     position: relative;
     appearance: none;
-    width: 40px;
-    height: 24px;
-    margin-top: 1px;
+    width: 46px;
+    height: 28px;
+    margin-top: -1px;
     border: 1.5px solid var(--edge);
-    border-radius: 12px;
+    border-radius: var(--r-pill);
     background: var(--field);
   }
   .switch input::after {
@@ -92,9 +91,9 @@
     position: absolute;
     top: 3px;
     left: 3px;
-    width: 15px;
-    height: 15px;
-    border-radius: 50%;
+    width: 19px;
+    height: 19px;
+    border-radius: var(--r-round);
     background: var(--edge);
     transition:
       translate 0.24s var(--ease),
@@ -107,21 +106,21 @@
   .row input:checked,
   .row:hover input:checked:not(:disabled) {
     border-color: var(--acc);
-    background: var(--acc);
+    background: var(--fill);
   }
   .box input:checked::after {
     scale: 1;
   }
   .switch input:checked::after {
-    background: var(--onacc);
-    translate: 16px 0;
+    background: var(--onfill);
+    translate: 18px 0;
   }
   /* The knob gives a little under a finger. */
   .switch input:active:not(:disabled)::after {
-    width: 18px;
+    width: 22px;
   }
   .switch input:checked:active:not(:disabled)::after {
-    translate: 13px 0;
+    translate: 15px 0;
   }
   .bare {
     position: relative;

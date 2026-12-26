@@ -30,7 +30,7 @@
     place-items: center;
     width: 36px;
     height: 36px;
-    border-radius: var(--r);
+    border-radius: var(--r-round);
     color: var(--mut);
   }
   button:hover {

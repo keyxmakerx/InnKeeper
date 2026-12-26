@@ -20,7 +20,7 @@
   import Switch from "../../src/ui/Switch.svelte";
   import TextArea from "../../src/ui/TextArea.svelte";
   import TextField from "../../src/ui/TextField.svelte";
-  import { type Accent, accentNames, accents, showTheme, type Theme, tintClass, voiceClass } from "../../src/ui/theme";
+  import { accentNames, accents, lookNames, looks, type Look, showLook, showTheme, type Theme, voiceClass } from "../../src/ui/theme";
   import Helper from "../../src/ui/Helper.svelte";
   import Toasts from "../../src/ui/Toasts.svelte";
   import { toast } from "../../src/ui/toasts.svelte.ts";
@@ -35,10 +35,10 @@
   import Whole from "./Whole.svelte";
 
   const nav: NavItem[] = [
-    { id: "stories", label: "Stories", icon: "stories", href: "#stories" },
-    { id: "browse", label: "Browse", icon: "browse", href: "#browse" },
-    { id: "library", label: "Library", icon: "library", href: "#library" },
-    { id: "home", label: "You", icon: "people", href: "#home" },
+    { id: "stories", label: "Home", icon: "stories", href: "#stories" },
+    { id: "browse", label: "Find", icon: "browse", href: "#browse" },
+    { id: "library", label: "Yours", icon: "library", href: "#library" },
+    { id: "home", label: "Settings", icon: "settings", href: "#home" },
   ];
   const shelf = [
     { id: "lantern", title: "The Last Room at the Lantern", when: "Tonight", src: inn, href: "#play" },
@@ -66,12 +66,12 @@
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
   ] as const;
-  const accentChoices = accents.map((value) => ({ value, label: accentNames[value] }));
+  const lookChoices = looks.map((value) => ({ value, label: lookNames[value].label }));
 
   let page = $state(location.hash.slice(1) || "home");
   const playing = $derived(page.startsWith("play"));
   let theme = $state<Theme>("system");
-  let tint = $state<Accent>("orange");
+  let look = $state<Look>("velvet");
   let slim = $state(false);
 
   let name = $state("Wren Aldous");
@@ -122,7 +122,7 @@
     {:else if page === "browse"}<Everyone />
     {:else if page === "personas"}<Personas />
     {:else}
-    <div class={["page", tintClass(tint)]}>
+    <div class="page">
       <header>
         <h1>Parts</h1>
         <p class="mut">Everything the screens are built from.</p>
@@ -131,7 +131,7 @@
 
       <section class="row">
         <Segments label="Theme" options={themes} bind:value={theme} onchange={showTheme} />
-        <Segments label="Accent" options={accentChoices} bind:value={tint} />
+        <Segments label="Look" options={lookChoices} bind:value={look} onchange={showLook} />
       </section>
       <Switch label="Slim navigation" bind:checked={slim} />
 

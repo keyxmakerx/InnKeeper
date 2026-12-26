@@ -45,7 +45,7 @@
     color: inherit;
   }
   .top :global(button:hover) {
-    background: #ffffff1f;
+    background: var(--soft);
   }
   h2 {
     font: 600 14px var(--ui);
@@ -62,15 +62,15 @@
     text-decoration: none;
   }
   a:hover {
-    background: #ffffff12;
+    background: var(--soft);
   }
   .picture {
     flex: none;
     overflow: hidden;
     width: 46px;
     height: 52px;
-    border-radius: 9px;
-    background: #ffffff1a;
+    border-radius: min(var(--r), 9px);
+    background: var(--soft);
   }
   img {
     width: 100%;

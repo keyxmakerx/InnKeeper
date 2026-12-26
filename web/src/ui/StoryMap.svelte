@@ -1169,7 +1169,7 @@
     gap: 2px;
     margin-left: 5px;
     padding: 0 5px;
-    border-radius: 7px;
+    border-radius: min(var(--r), 7px);
     background: var(--brass);
     color: #2a1410;
     font: 700 13px/19px var(--ui);
@@ -1189,7 +1189,7 @@
     z-index: -1;
     width: 32px;
     height: 32px;
-    border-radius: 9px;
+    border-radius: min(var(--r), 9px);
     background: var(--panel);
     box-shadow: 0 1px 7px #0004;
     content: "";
@@ -1410,7 +1410,7 @@
     max-width: calc(100% - 90px - var(--free-right, 0px) - var(--free-left, 0px));
     margin: 0;
     padding: 5px 13px 5px 7px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
     font-size: 14px;
@@ -1427,7 +1427,7 @@
     height: 48px;
     overflow: hidden;
     border: 2px solid var(--panel);
-    border-radius: 9px;
+    border-radius: min(var(--r), 9px);
     background: var(--wine);
     box-shadow: 0 3px 12px #0005;
     color: var(--lamplight);
@@ -1476,7 +1476,7 @@
   .name {
     margin-top: 3px;
     padding: 1px 8px;
-    border-radius: 9px;
+    border-radius: min(var(--r), 9px);
     background: var(--panel);
     box-shadow: 0 1px 7px #0003;
     color: var(--ink);
@@ -1498,7 +1498,7 @@
   .crowd b {
     margin-left: 3px;
     padding: 0 5px;
-    border-radius: 4px;
+    border-radius: min(var(--r), 4px);
     background: var(--panel);
     font-size: 14px;
   }
@@ -1523,7 +1523,7 @@
     bottom: 12px;
     display: flex;
     z-index: 3000;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
     cursor: default;
@@ -1537,7 +1537,7 @@
     gap: 6px;
     min-height: 44px;
     padding: 0 14px 0 11px;
-    border-radius: 12px;
+    border-radius: var(--r);
     font-size: 15px;
     font-weight: 600;
   }
@@ -1555,7 +1555,7 @@
     margin: 8px 12px calc(12px + var(--free-below, 0px)) 0;
     padding: 14px 18px 22px;
     overflow-y: auto;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 4px 26px #0003;
     animation: rise 0.35s ease;
@@ -1586,7 +1586,7 @@
     width: 100%;
     height: 170px;
     margin: 8px 0 10px;
-    border-radius: 5px;
+    border-radius: min(var(--r), 5px);
     object-fit: cover;
   }
   p {
@@ -1662,7 +1662,7 @@
   }
   .list > li {
     padding: 14px 16px 16px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--panel);
     box-shadow: 0 2px 14px #0002;
   }
@@ -1686,7 +1686,7 @@
       width: auto;
       max-height: 52%;
       margin: 0;
-      border-radius: 18px 18px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
     .note > :global(img) {
       height: 120px;

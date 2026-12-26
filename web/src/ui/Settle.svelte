@@ -148,7 +148,7 @@
     height: 18px;
     margin: 3px 0 0;
     border: 1.5px solid var(--edge);
-    border-radius: 50%;
+    border-radius: var(--r-round);
     outline: 0;
     background: var(--field);
     cursor: pointer;

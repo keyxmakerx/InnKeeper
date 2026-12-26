@@ -91,8 +91,8 @@
       dragged = false;
     }}
   >
-    <span class="lamp"><Icon name="lamp" size={32} /></span>
-    <span class="word">Ask</span>
+    <Icon name="lamp" size={20} />
+    <span class="word">{title}</span>
   </button>
 {/if}
 
@@ -138,40 +138,53 @@
 </dialog>
 
 <style>
+  /* Stands in the navigation, in the gap that Frame leaves for it. */
   .opener {
     position: absolute;
     right: 22px;
     bottom: 20px;
     z-index: 3;
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    border-radius: 30px 30px 14px 14px;
-    background: radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--brass) 55%, #fff4d6), var(--brass) 68%);
-    box-shadow: 0 8px 26px -6px #0008, 0 0 26px color-mix(in srgb, var(--brass) 38%, #0000);
-    color: var(--onbrass);
+    display: flex;
+    flex-direction: var(--item-way);
+    align-items: center;
+    justify-content: var(--item-put, start);
+    gap: var(--item-gap);
+    height: var(--item-high);
+    padding: 0 var(--item-pad);
+    border-radius: var(--r);
+    color: var(--mut);
+    font: 600 var(--item-size) / 1.15 var(--knob-font);
   }
-  /* The lamp burns a little brighter. */
+  @supports (anchor-name: --keeper) {
+    .opener:not(.lone) {
+      position-anchor: --keeper;
+      inset: anchor(top) anchor(right) auto anchor(left);
+    }
+  }
+  @supports not (anchor-name: --keeper) {
+    .opener {
+      background: var(--panel);
+      box-shadow: var(--high);
+    }
+  }
   .opener:hover {
-    box-shadow: 0 8px 26px -6px #0008, 0 0 40px 4px color-mix(in srgb, var(--brass) 62%, #0000);
+    color: var(--ink);
   }
-  .opener:active {
-    scale: 0.96;
+  .opener[aria-expanded="true"] {
+    color: var(--acc);
   }
-  .word,
+  .opener:focus-visible {
+    outline-offset: -3px;
+  }
   .handle {
     display: none;
-  }
-  .lamp {
-    display: grid;
   }
   .grip {
     display: block;
     width: 44px;
     height: 5px;
     margin: 0 auto;
-    border-radius: 3px;
+    border-radius: min(var(--r), 3px);
     background: var(--mut);
   }
 
@@ -187,16 +200,16 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: calc(var(--r-big) + 2px);
+    border-radius: var(--r-big);
     background: var(--drawer);
-    box-shadow: var(--high), 0 0 0 1px light-dark(#2b182014, #ffffff14);
+    box-shadow: var(--high), 0 0 0 1px var(--line);
     color: var(--ink);
   }
   dialog[open] {
     animation: rise 0.4s var(--ease);
   }
   dialog::backdrop {
-    background: radial-gradient(circle at 50% 45%, #1a0a1080, #120509d9 85%);
+    background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--night) 50%, #0000), color-mix(in srgb, var(--night) 85%, #0000) 85%);
     animation: dim 0.4s ease-out;
   }
   .inside {
@@ -255,62 +268,30 @@
   }
 
   @media (max-width: 640px) {
-    /* In the middle of the navigation, in the gap that Frame leaves. */
-    .opener {
-      right: auto;
-      bottom: env(safe-area-inset-bottom);
-      left: 40%;
-      display: grid;
-      align-content: end;
-      justify-items: center;
+    /* The one before the last in the row at the bottom. */
+    .opener:not(.lone) {
+      inset: auto 20% env(safe-area-inset-bottom) auto;
       width: 20%;
-      height: 70px;
-      padding-bottom: 7px;
-      background: none;
-      box-shadow: none;
-      color: var(--lamplight);
       touch-action: none;
-    }
-    .opener:hover {
-      box-shadow: none;
-    }
-    .opener:focus-visible {
-      outline-color: var(--lamplight);
-      outline-offset: -3px;
     }
     .handle {
       display: block;
     }
-    .lamp {
-      place-items: center;
-      width: 50px;
-      height: 46px;
-      border-radius: 30px 30px 14px 14px;
-      background: radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--brass) 55%, #fff4d6), var(--brass) 68%);
-      box-shadow: 0 0 0 4px var(--wine), 0 -4px 26px 4px color-mix(in srgb, var(--brass) 34%, #0000);
-      color: var(--onbrass);
-    }
-    .word {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.2;
-    }
+    /* No navigation there, so it is a round one in the corner. */
     .lone {
+      right: auto;
       bottom: calc(12px + env(safe-area-inset-bottom));
       left: 12px;
-      align-content: center;
       width: 50px;
       height: 50px;
-      padding: 0;
-    }
-    .lone:focus-visible {
-      outline-color: var(--acc);
-      outline-offset: 3px;
-    }
-    .lone .lamp {
-      height: 50px;
+      border-radius: var(--r-round);
+      background: var(--fill);
       box-shadow: 0 2px 14px #0005;
+      color: var(--onfill);
+      touch-action: none;
+    }
+    .lone:hover {
+      color: var(--onfill);
     }
     .lone .word {
       display: none;
@@ -325,7 +306,7 @@
       width: 100%;
       max-width: none;
       height: 82dvh;
-      border-radius: 24px 24px 0 0;
+      border-radius: var(--r-big) var(--r-big) 0 0;
     }
     .top {
       padding-top: 0;

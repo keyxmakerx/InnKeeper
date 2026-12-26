@@ -47,7 +47,7 @@
     align-items: center;
     gap: 14px;
     width: 100%;
-    min-height: 62px;
+    min-height: 56px;
     padding: 9px 4px;
     text-align: left;
   }
@@ -61,8 +61,7 @@
     overflow-wrap: anywhere;
   }
   .title {
-    font-weight: 600;
-    line-height: 1.35;
+    font: 600 var(--label-size) / 1.3 var(--knob-font);
   }
   button:hover .title {
     text-decoration: underline 1px;
@@ -70,7 +69,7 @@
   }
   .line {
     color: var(--mut);
-    font-size: 14px;
+    font-size: 13.5px;
     line-height: 1.4;
   }
   .warn .line {

@@ -37,9 +37,8 @@
     overflow-x: auto; /* many choices scroll sideways on a phone */
     scrollbar-width: none;
     padding: 3px;
-    border-radius: calc(var(--r) + 2px);
+    border-radius: var(--r);
     background: var(--soft);
-    box-shadow: inset 0 1px 3px light-dark(#2b182024, #0005);
     anchor-scope: --chosen;
   }
   /* Glides from one choice to the next. */
@@ -47,9 +46,8 @@
     content: "";
     position: absolute;
     inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
-    border-radius: calc(var(--r) - 2px);
-    background: var(--ink);
-    box-shadow: var(--low);
+    border-radius: max(0px, var(--r) - 3px);
+    background: var(--fill);
     position-anchor: --chosen;
     transition: inset 0.28s var(--ease);
   }
@@ -82,10 +80,8 @@
     place-items: center;
     min-height: 38px;
     padding: 4px 15px;
-    border-radius: calc(var(--r) - 2px);
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1.2;
+    border-radius: max(0px, var(--r) - 3px);
+    font: 600 var(--label-size) / 1.2 var(--knob-font);
     text-align: center;
   }
   /* Five short ones fit on a phone. Nothing would say that there are more behind the edge. */
@@ -112,14 +108,14 @@
     background: color-mix(in srgb, var(--ink) 7%, #0000);
   }
   label :checked + span {
-    color: var(--bg);
+    color: var(--onfill);
   }
   @supports not (anchor-name: --chosen) {
     fieldset::before {
       display: none;
     }
     label :checked + span {
-      background: var(--ink);
+      background: var(--fill);
     }
   }
   :focus-visible + span {

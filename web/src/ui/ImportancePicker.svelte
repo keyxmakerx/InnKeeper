@@ -101,7 +101,7 @@
     left: calc(50% - 8px);
     width: 16px;
     height: 16px;
-    border-radius: 2px;
+    border-radius: min(var(--r), 2px);
     background: var(--edge);
     rotate: 45deg;
   }

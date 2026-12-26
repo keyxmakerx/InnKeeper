@@ -32,7 +32,7 @@
     min-height: 32px;
     padding: 3px 12px;
     border: 1px solid transparent;
-    border-radius: 16px;
+    border-radius: var(--r);
     background: var(--knob);
     box-shadow: var(--low);
     color: var(--ink);

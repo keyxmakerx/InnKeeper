@@ -302,7 +302,7 @@
     position: relative;
     overflow: hidden;
     min-height: 240px;
-    border-radius: 14px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--m-land) 38%, var(--panel));
   }
   .stage svg {
@@ -386,7 +386,7 @@
     display: grid;
     justify-items: center;
     padding: 5px 2px 6px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--soft);
     font-size: 13px;
     line-height: 1.2;
@@ -434,7 +434,7 @@
     width: 22px;
     height: 22px;
     border: 1.5px solid var(--edge);
-    border-radius: 50%;
+    border-radius: var(--r-round);
   }
   .sizes {
     display: grid;

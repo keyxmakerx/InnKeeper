@@ -50,54 +50,52 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
-  /* The filled part ends under the middle of the mark, which is 14px wide. */
+  /* The filled part ends under the middle of the mark. */
   input {
-    --reach: calc(7px + (100% - 14px) * var(--filled));
+    --reach: calc(var(--mark-wide) / 2 + (100% - var(--mark-wide)) * var(--filled));
     display: block;
     appearance: none;
     width: 100%;
     height: 32px;
     margin: 0;
-    border-radius: 4px;
+    border-radius: min(var(--r), 4px);
     background: none;
     cursor: pointer;
   }
   input::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 2px;
-    background: linear-gradient(var(--acc) 0 0) 0 0 / var(--reach) 100% no-repeat var(--edge);
+    height: var(--track);
+    border-radius: min(var(--r), 4px);
+    background: linear-gradient(var(--fill) 0 0) 0 0 / var(--reach) 100% no-repeat var(--groove);
   }
   input::-moz-range-track {
-    height: 4px;
-    border-radius: 2px;
-    background: linear-gradient(var(--acc) 0 0) 0 0 / var(--reach) 100% no-repeat var(--edge);
+    height: var(--track);
+    border-radius: min(var(--r), 4px);
+    background: linear-gradient(var(--fill) 0 0) 0 0 / var(--reach) 100% no-repeat var(--groove);
   }
-  /* The same mark as in the importance picker. */
   input::-webkit-slider-thumb {
     appearance: none;
-    width: 14px;
-    height: 14px;
-    margin-top: -5px;
-    border-radius: 2px;
-    background: var(--acc);
-    rotate: 45deg;
+    width: var(--mark-wide);
+    height: 24px;
+    margin-top: calc((var(--track) - 24px) / 2);
+    border-radius: var(--r-round);
+    background: var(--mark-fill);
   }
   input::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
+    width: var(--mark-wide);
+    height: 24px;
     border: 0;
-    border-radius: 2px;
-    background: var(--acc);
-    rotate: 45deg;
+    border-radius: var(--r-round);
+    background: var(--mark-fill);
   }
   input:hover:not(:disabled)::-webkit-slider-thumb {
-    scale: 1.15;
+    scale: 1.1;
   }
   input:hover:not(:disabled)::-moz-range-thumb {
-    scale: 1.15;
+    scale: 1.1;
   }
   input:disabled {
-    --acc: var(--edge);
+    --fill: var(--edge);
+    --mark-fill: var(--edge);
     cursor: not-allowed;
   }
   @media (max-width: 640px) {

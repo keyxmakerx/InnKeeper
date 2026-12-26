@@ -226,7 +226,7 @@
     gap: 14px;
     min-height: 42px;
     padding: 0 9px;
-    border-radius: 4px;
+    border-radius: min(var(--r), 4px);
     background: none;
     font-size: 15px;
     cursor: pointer;

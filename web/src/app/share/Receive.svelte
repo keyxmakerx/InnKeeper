@@ -342,7 +342,7 @@
     width: 150px;
     height: 180px;
     border: 4px solid var(--brass);
-    border-radius: 100px 100px 20px 20px;
+    border-radius: var(--r-pic);
     color: var(--lamplight);
   }
   h1 {
