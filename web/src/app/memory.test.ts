@@ -84,13 +84,15 @@ test("messages that no model reads are skipped and can be read later", () => {
   memory.setChat(0, chat, []);
   const run = crypto.randomUUID();
   for (const tries of [0, 1, 2]) {
-    expect(memory.skip(run).saved).toEqual([]);
+    expect(memory.skip(run, "small").saved).toEqual([]);
     expect(memory.ask(run, [0, 10], pieces, 8000, tries)).not.toBeNull();
     expect(() => memory.answer(run, "I cannot do that.", pieces)).toThrow("not_usable");
   }
   expect(memory.ask(run, [0, 10], pieces, 8000, 3)).toBeNull();
-  expect(memory.skip(run).saved).toEqual([run]);
+  expect(memory.skip(run, "small").saved).toEqual([run]);
   expect(memory.skipped()).toEqual([{ run, messages: ["a0", "a1"] }]);
+  expect(memory.worthAnotherLook("small")).toEqual([]);
+  expect(memory.worthAnotherLook("large")).toEqual([{ run, from: 0, to: 2 }]);
   memory.act({ type: "read_again", run });
   expect(memory.due(settings, 0)).toEqual([0, 10]);
   memory.close();

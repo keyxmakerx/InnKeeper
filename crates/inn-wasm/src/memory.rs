@@ -111,8 +111,23 @@ impl MemoryKeeper {
         write(&outcome.map_err(failed)?)
     }
 
-    pub fn skip(&mut self, run: &str) -> Answer {
-        write(&self.0.skip(run))
+    pub fn skip(&mut self, run: &str, by: &str) -> Answer {
+        write(&self.0.skip(run, by))
+    }
+
+    #[wasm_bindgen(js_name = worthAnotherLook)]
+    pub fn worth_another_look(&self, by: Option<String>) -> Answer {
+        write(&self.0.worth_another_look(by.as_deref()))
+    }
+
+    #[wasm_bindgen(js_name = askAgain)]
+    pub fn ask_again(&mut self, run: String, old: &str, pieces: &str, tokens: usize) -> Answer {
+        let pieces: Vec<PieceRef> = read(pieces)?;
+        write(&self.0.ask_again(run, old, &pieces, tokens))
+    }
+
+    pub fn looked(&mut self, run: &str, by: &str) -> Answer {
+        write(&self.0.looked(run, by))
     }
 
     pub fn skipped(&self) -> Answer {

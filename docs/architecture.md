@@ -1133,7 +1133,8 @@ whatever else matters, such as a wound.
   at once when somebody came or left, the place changed or the user opens the
   Ledger. One request holds only messages that the same people were present at.
   After three answers in a row that make no sense, those messages are left alone until
-  one is edited, the user asks again or the story is opened anew. The Ledger says so.
+  one is edited, the user asks again or another model does the work. The Ledger says so.
+  Which messages these are is kept on the device, as random ids.
   It asks for a **filled-in form** for each person, as things stand now, and the
   engine finds what changed, because small models that are asked what changed
   mostly say nothing. With more than four people it asks only for those who
@@ -1661,7 +1662,11 @@ which one.
 - **An answer that leaves out many of the messages is refused** and asked for
   again. If the AI keeps refusing, or only its last try is usable in part, the
   rest is marked as not read, and memory goes on with what comes after. The
-  screen shows such a part and offers to read it again, also with another model.
+  Scribe reads such a part once more by itself, one request for each model that the user
+  picks for it, two at most after a round and never ahead of a reply. The
+  record says who has tried, as a short number that does not name the model. What is out
+  of date because an older message changed waits for the button "Have the Scribe look it
+  over": what somebody deleted or undid there can come back with a new reading.
   If that is a service that was never allowed to read this roleplay, the app
   asks once, as always.
   The word search below still finds it.

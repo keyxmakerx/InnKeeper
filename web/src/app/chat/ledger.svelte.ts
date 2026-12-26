@@ -22,7 +22,8 @@ import { type Garment, type LedgerLine as ShownLine, type LedgerPage as Shown, l
 import { AiError, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { MapOthers } from "../map/page.svelte";
-import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "./models";
+import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, tryOf, wantedInBackground } from "./models";
+import { triedBefore } from "./givenUp";
 import type { Heading } from "./places.svelte";
 import { printOfRound } from "./rounds";
 import { calledIn, hereIn, type Moment } from "./scene";
@@ -126,6 +127,8 @@ export class StoryLedger {
   private senseless = 0;
   /** Those that were given up, as they were worded then. An edited one is read again. */
   private givenUp = $state.raw<ReadonlySet<string>>(new Set());
+  /** Whose tries these are. Another model gets its own. */
+  private by: string | undefined;
   /** Why the user's last change was not taken. */
   problem = $state<string>();
 
@@ -166,6 +169,7 @@ export class StoryLedger {
     this.asking = this.problem = this.stuck = this.settings = undefined;
     this.givenUp = new Set();
     this.senseless = 0;
+    this.by = undefined;
   }
 
   /** Ends the round that is running. A reply goes first. Its messages wait. */
@@ -282,12 +286,26 @@ export class StoryLedger {
     return this.options.story.told.slice(-NEWEST).some(this.isGivenUp);
   }
 
-  /** Reads those again, because the user wants to. */
-  readAgain(): Promise<void> {
-    this.givenUp = new Set();
-    // If that makes no sense either, the notice is back at once.
+  /** Reads those once more, because the user wants to. */
+  lookOver(): Promise<void> {
+    this.giveUp([]);
+    // If that makes no sense either, it stays at this one try.
     this.senseless = TRIES - 1;
     return this.read(true);
+  }
+
+  private giveUp(messages: readonly string[]): void {
+    this.givenUp = new Set(messages);
+    if (this.by !== undefined) triedBefore.keep(this.options.story.id, this.by, [...messages]);
+  }
+
+  /** What others could not read, this model has not tried yet. */
+  private startTries({ ref }: Choice): void {
+    const by = tryOf(ref);
+    if (by === this.by) return;
+    this.by = by;
+    this.senseless = 0;
+    this.givenUp = new Set(triedBefore.by(this.options.story.id, by));
   }
 
   /** Reads what is new, once a few messages have come together or somebody came, left
@@ -331,6 +349,8 @@ export class StoryLedger {
   private async readAll(atLeast: number, ahead?: AbortSignal): Promise<void> {
     const { story, models, fallback, background } = this.options;
     const done = new Set<string>();
+    const reader = story.saved && backgroundModel(story.saved, models(), fallback(), background?.());
+    if (reader) this.startTries(reader);
     let isFirst = true;
     for (let from = 0; ; ) {
       from = this.start(from);
@@ -384,7 +404,7 @@ export class StoryLedger {
           this.senseless += 1;
           // Without an end they would be asked about after every reply. Later ones are
           // still read, once each, until an answer makes sense.
-          if (this.senseless >= TRIES) this.givenUp = new Set([...this.givenUp, ...asked.map(asWorded)]);
+          if (this.senseless >= TRIES) this.giveUp([...new Set([...this.givenUp, ...asked.map(asWorded)])].slice(-NEWEST));
         }
         isFirst = this.senseless >= TRIES;
         from = to;

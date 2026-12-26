@@ -344,7 +344,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
       [{ title: "The whistle", kind: "item", text: "Tobias keeps a brass whistle.", about: ["Tobias Fenn"], known_by: ["everyone"], messages: [2] }],
     ];
     await button(ada, "What is remembered").click();
-    await button(ada, "Remember now").click();
+    await button(ada, "Have the Scribe look it over").click();
     await expect(dialog(ada, "What is remembered").getByText(/brass whistle|The whistle/).first()).toBeVisible();
     await ada.keyboard.press("Escape");
   });

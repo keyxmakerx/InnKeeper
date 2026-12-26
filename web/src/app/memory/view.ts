@@ -319,8 +319,6 @@ export class MemoryPage {
         const type = change.accept ? "accept_held" : "dismiss_held";
         return { type, memory, run: change.change };
       }
-      case "read-again":
-        return run === null ? undefined : { type: "read_again", run };
       case "remove":
         // The other wordings of a memory can be known to other people.
         if (line.shared && run !== null) return { type: "undo", memory, run, undone: true };

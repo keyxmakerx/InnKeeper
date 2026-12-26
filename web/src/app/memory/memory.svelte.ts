@@ -15,9 +15,9 @@ import type { Audience } from "../../protocol/Audience";
 import type { MemoryUse } from "../../protocol/MemoryUse";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import { askAgain, checkWorks, explain, lasts, type stream } from "../ai";
+import { AiError, askAgain, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
-import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "../chat/models";
+import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, tryOf, wantedInBackground } from "../chat/models";
 import { printOfRound } from "../chat/rounds";
 import { calledIn, hereIn, type Moment, peopleIn } from "../chat/scene";
 import {
@@ -48,6 +48,8 @@ export const MOST_REMEMBERED = 2_000;
 const LEAVE = 4;
 /** Old summaries that are joined after one round, so that it ends. */
 const MOST_JOINED = 3;
+/** Rounds that went wrong and are read once more by themselves after one that did not. */
+const MOST_LOOKS = 2;
 
 /** Rough, for telling the user beforehand: what one request carries of the story, and
  * what it needs besides, with its answer. */
@@ -61,6 +63,8 @@ interface How {
   on: boolean;
   /** How many of the oldest messages do not wait for a full round. */
   leftOut: number;
+  /** The user wants everything read once more that went wrong. */
+  all?: boolean;
 }
 
 interface Options {
@@ -375,10 +379,19 @@ export class StoryMemory {
     return this.go(() => ({ on: this.options.story.saved!.memory.on, leftOut: this.leftOut }));
   }
 
-  /** Reads everything that is new right now, also while it does not by itself. */
+  /** Reads everything that is new right now, also while it does not by itself, and once
+   * more what went wrong. */
   remember(): Promise<void> {
     askAgain();
-    return this.go(() => ({ on: true, leftOut: this.options.story.branch.length }));
+    return this.go(() => ({ on: true, leftOut: this.options.story.branch.length, all: true }));
+  }
+
+  /** About how many tokens it takes to read once more what went wrong. */
+  lookCosts(): number {
+    void this.version;
+    const { told } = this.options.story;
+    const looks = this.current()?.worthAnotherLook(null) ?? [];
+    return looks.reduce((all, { from, to }) => all + wordsIn(told.slice(from, to)) + EACH_REQUEST, 0);
   }
 
   /** The user agreed that this AI service reads the story. */
@@ -413,7 +426,7 @@ export class StoryMemory {
     if (!saved?.memory.skips_imported) return undefined;
     const old = branch.slice(0, this.imported()).filter(({ hidden }) => !hidden);
     if (old.length === 0) return undefined;
-    const words = old.reduce((all, { text }) => all + estimateTokens(text) + EACH_MESSAGE, 0);
+    const words = wordsIn(old);
     const requests = Math.ceil(Math.max(old.length / saved.memory.every, words / MOST_TEXT));
     return { messages: old.length, requests, tokens: Math.ceil((words + requests * EACH_REQUEST) / 1000) * 1000 };
   }
@@ -468,6 +481,8 @@ export class StoryMemory {
     let tries = 0;
     let last: string | undefined;
     const done = new Set<string>();
+    /** Skipped just now, so nobody pays for another try at once. */
+    const skippedNow = new Set<string>();
     for (;;) {
       const use = story.saved?.memory;
       if (!use) return;
@@ -486,7 +501,9 @@ export class StoryMemory {
         // No model reads these. They stay marked as not read.
         if (last === undefined) return;
         const skipped = last;
-        if (!(await this.change((core) => core.skip(skipped)))) return;
+        const by = tryOf(this.wanted!.ref);
+        if (!(await this.change((core) => core.skip(skipped, by)))) return;
+        skippedNow.add(skipped);
         done.add(round);
         tries = 0;
         last = undefined;
@@ -498,8 +515,37 @@ export class StoryMemory {
       tries = came === "taken" ? 0 : tries + 1;
       last = came === "taken" ? undefined : run;
     }
+    const { on, all } = how();
+    if (on && !(await this.lookAgain(skippedNow, all))) return;
     await this.join();
     await this.tidy();
+  }
+
+  /** Reads once more what no answer made sense about, each part once for each model. With
+   * `all`, for the user, whoever has tried it, and also what may be out of date. False if
+   * nothing more may be asked now. */
+  private async lookAgain(except: ReadonlySet<string>, all = false): Promise<boolean> {
+    const first = this.asked();
+    if (!first) return true;
+    const by = tryOf(first.ref);
+    const found = this.current()?.worthAnotherLook(all ? null : by) ?? [];
+    const looks = found.filter(({ run }) => !except.has(run));
+    for (const { run: old } of all ? looks : looks.slice(0, MOST_LOOKS)) {
+      if (!(await this.isWhole())) return false;
+      const run = crypto.randomUUID();
+      const answered = await this.ask((core, tokens) => core.askAgain(run, old, this.pieces(), tokens)).catch((error: unknown) => {
+        // The service would do the next one, but not this.
+        if (error instanceof AiError && error.problem === "refused") return "refused" as const;
+        throw error;
+      });
+      if (answered === "stop") return false;
+      // It is not in this version of the story any more.
+      if (answered === "nothing") continue;
+      const came = answered === "refused" ? "unusable" : await this.take(run, answered, { old, by });
+      if (came === "stop") return false;
+      if (came === "unusable" && !(await this.change((core) => core.looked(old, by)))) return false;
+    }
+    return true;
   }
 
   // The Scribe's part in lore
@@ -653,8 +699,12 @@ export class StoryMemory {
     return this.isClosed ? "stop" : { text };
   }
 
-  /** Reads an answer and stores what came of it. */
-  private take(run: string, { text }: { text: string }): Promise<"taken" | "unusable" | "stop"> {
+  /** Reads an answer and stores what came of it, in place of an `old` round if there is one. */
+  private take(
+    run: string,
+    { text }: { text: string },
+    again?: { old: string; by: string },
+  ): Promise<"taken" | "unusable" | "stop"> {
     return this.inTurn(async () => {
       // The story may have changed since. The engine then says so.
       const core = this.current();
@@ -666,7 +716,12 @@ export class StoryMemory {
         const isLate = error.problem === "outdated" || error.problem === "already_read";
         return isLate ? "stop" : "unusable";
       }
-      if (!(await this.store({ saved: [run], deleted: [] }))) return "stop";
+      if (again) {
+        core.act({ type: "read_again", run: again.old });
+        core.looked(run, again.by);
+      }
+      const saved = again ? [run, again.old] : [run];
+      if (!(await this.store({ saved, deleted: [] }))) return "stop";
       this.fresh.push(run);
       return "taken";
     });
@@ -687,7 +742,7 @@ export class StoryMemory {
     return this.current()?.knownTo(who) ?? [];
   }
 
-  /** Messages that no model would read. `read_again` has them read after all. */
+  /** Messages that no model has made sense of so far. */
   skipped(): SkippedRound[] {
     void this.version;
     return this.current()?.skipped() ?? [];
@@ -749,6 +804,10 @@ export class StoryMemory {
     }
   }
 }
+
+/** About how many tokens these take in a request. */
+const wordsIn = (messages: readonly SavedMessage[]): number =>
+  messages.reduce((all, { text }) => all + estimateTokens(text) + EACH_MESSAGE, 0);
 
 /** Whoever turned out to be the same as others knows what each of them knew. */
 function readerFor(voice: Audience, same: readonly Same[]): MemoryReader {
