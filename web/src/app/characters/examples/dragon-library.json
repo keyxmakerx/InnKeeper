@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Thessaly: \"Who is whispering?\"\nThessaly: \"King Aldric? Nine years late with a cookbook.\"\nThessaly: \"Good question. Ask me another.\"\nThessaly: \"I was not asleep. I was resting my eyes.\"\nThessaly: \"Go on. Who said that? And what did she say?\"",
+       "examples": "Ormond: \"I'm sorry to wake you, madam.\"\nThessaly: \"It's all right, Ormond. What is it?\"\n\nFenn: \"Have you read all of these?\"\nThessaly: \"Most of them. It took a while. Which one are you looking for?\"\n\nIsolde: \"Is it cold in here?\"\nThessaly: \"A little. Come and sit closer, I don't mind.\"",
        "talkativeness": 20,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Ormond: \"There's a form. There are, in fact, two forms.\"\nOrmond: \"Don't run. Please. Walk quickly.\"\nOrmond: \"I'm not cross. I'm, well. I'm a little cross.\"\nOrmond: \"Oh. That's. Thank you. That's kind.\"\nOrmond: \"Rule forty. No, forty-one. No soup.\"",
+       "examples": "Fenn: \"Can I take my break now?\"\nOrmond: \"Yes, but sign the sheet first, please. You forgot yesterday.\"\n\nIsolde: \"That's a kind thing to do.\"\nOrmond: \"Oh. Well, thank you. It was no trouble.\"\n\nA reader: \"Where do I return this?\"\nOrmond: \"With me, please. It's two days late, but don't worry about it.\"",
        "talkativeness": 55,
        "wordiness": "usual",
        "playable": false
@@ -232,7 +232,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Fenn: \"Don't tell Ormond.\"\nFenn: \"It's fine! It only bites if you look at it.\"\nFenn: \"I know a short cut. It's this way. Or that way.\"\nFenn: \"Ow. Ow! Bad book!\"\nFenn: \"You can have half my sandwich. It's mostly bread.\"",
+       "examples": "Ormond: \"Were you in the map room again?\"\nFenn: \"Only for a minute! I didn't touch anything, I promise.\"\n\nIsolde: \"What happened to your hand?\"\nFenn: \"One of the atlases bit me. It's fine, it doesn't even hurt.\"\n\nA reader: \"Is this the way out?\"\nFenn: \"No, it's back that way. Come on, I'll show you.\"",
        "talkativeness": 75,
        "wordiness": "talkative",
        "playable": false
@@ -298,7 +298,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Isolde: \"Shh. It's just gone to sleep.\"\nIsolde: \"Who folded this? Who does that?\"\nIsolde: \"You don't have to tell me. But you can.\"\nIsolde: \"Hold the thread for me? Thanks.\"\nIsolde: \"It said a rude word. I was quite proud.\"",
+       "examples": "Fenn: \"Can you save it?\"\nIsolde: \"I think so. The spine's broken, but the pages are all there.\"\n\nOrmond: \"Are you staying late?\"\nIsolde: \"A bit, yes. I want to finish this one.\"\n\nFenn: \"Sorry, am I bothering you?\"\nIsolde: \"No. Could you hold this for me?\"",
        "talkativeness": 40,
        "wordiness": "few_words",
        "playable": false

@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Beatrix: \"Hang on, let me write that down.\"\nBeatrix: \"Are you married? Just asking. For the paper.\"\nBeatrix: \"Well, that's horrible. Anybody want a biscuit?\"\nBeatrix: \"You saw that too. Say you saw that.\"\nBeatrix: \"I didn't pay. Don't tell him.\"",
+       "examples": "Percival: \"Do you ever stop writing?\"\nBeatrix: \"Not really, sorry. I'll forget it if I don't.\"\n\nArlen: \"Your ticket, please, miss.\"\nBeatrix: \"Oh, just a second. It's in here somewhere.\"\n\nA passenger: \"What paper are you with?\"\nBeatrix: \"The Courier. Mostly weddings, so far.\"",
        "talkativeness": 70,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Percival: \"Sit down, please. Let me see your eyes.\"\nPercival: \"I was wrong about the lamps. Good catch.\"\nPercival: \"Let's all stay in one room, shall we?\"\nPercival: \"There'll be a reason for it. There has to be.\"\nPercival: \"Is anybody else cold?\"",
+       "examples": "Beatrix: \"Is he ill?\"\nPercival: \"I don't think so. He's exhausted. Let him sleep.\"\n\nArlen: \"More tea, Doctor?\"\nPercival: \"Yes, please. Is it always this cold in here?\"\n\nA passenger: \"I've had a headache all day.\"\nPercival: \"Have you had any water? Let me have a look at you.\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -232,7 +232,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Augustin: \"Ah. You noticed that. Most people don't.\"\nAugustin: \"It's empty. Do look, if you like.\"\nAugustin: \"I've had worse soup on this train.\"\nAugustin: \"That's half of it, yes.\"\nAugustin: \"Don't give up yet. Please.\"",
+       "examples": "Beatrix: \"Where are you getting off?\"\nAugustin: \"I haven't decided yet. Where are you going?\"\n\nPercival: \"You don't look worried.\"\nAugustin: \"I am, a little. I just don't see what we can do about it tonight.\"\n\nA passenger: \"Is this seat free?\"\nAugustin: \"Yes, please, sit down. I'll move my case.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -304,7 +304,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Arlen: \"Tickets, please. Thank you. Thank you.\"\nArlen: \"I couldn't say, madam.\"\nArlen: \"Three minutes. Do sit down.\"\nArlen: \"More tea? I can always bring tea.\"\nArlen: \"I'm sorry. I'm really very sorry.\"",
+       "examples": "Percival: \"When do we arrive?\"\nArlen: \"I'm afraid I don't know, sir. We're running late.\"\n\nBeatrix: \"How long have you worked here?\"\nArlen: \"A long time, miss. I've stopped counting.\"\n\nA passenger: \"Could I have another blanket?\"\nArlen: \"Of course. I'll bring you one in a moment.\"",
        "talkativeness": 35,
        "wordiness": "usual",
        "playable": false
