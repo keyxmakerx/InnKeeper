@@ -38,6 +38,8 @@ test("every address leads to its own screen", () => {
   });
   expect(screenAt(address.services)).toEqual({ name: "services" });
   expect(screenAt(address.settings)).toEqual({ name: "settings" });
+  expect(screenAt(address.look)).toEqual({ name: "settings", page: "look" });
+  expect(screenAt(address.reading)).toEqual({ name: "settings", page: "reading" });
   expect(screenAt(address.security)).toEqual({ name: "security" });
 });
 

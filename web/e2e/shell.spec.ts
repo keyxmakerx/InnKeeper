@@ -133,9 +133,10 @@ test("light or dark is kept on the device, also before signing in", async ({ pag
 
 test("a look and standing still are kept on the device", async ({ page }) => {
   await join(page);
+  await page.goto("/#/settings/reading");
+  await page.getByRole("switch", { name: "Movement" }).uncheck();
   await link(page, "Settings").click();
   await page.getByRole("radio", { name: "Ink" }).check();
-  await page.getByRole("switch", { name: "Movement" }).uncheck();
   const told = () =>
     page.evaluate(() => {
       const { dataset } = document.documentElement;

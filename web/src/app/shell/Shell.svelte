@@ -228,7 +228,7 @@
   {:else if asked && Invited}{#key invited.link}<Invited {...inside} />{/key}
   {:else if arrived && Followed}<Followed {...inside} />
   {:else if screen.name === "start"}<Start {...inside} />
-  {:else if screen.name === "settings"}<Settings {...inside} />
+  {:else if screen.name === "settings"}<Settings {...inside} page={screen.page} />
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
