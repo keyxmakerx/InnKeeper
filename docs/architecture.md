@@ -655,7 +655,8 @@ outside of quotation marks if they use them, and not after a question), first in
 "When needed" is the default. It is told not to write for characters who have
 their own voice, nor for the user. After the narrator, somebody who is part of the talk
 still answers the user's message, also if the narrator's line says that it is the user's
-turn.
+turn. Whomever that message names or means goes first, whatever the narrator tells and
+whomever a model names.
 
 When a message names nobody, it can still mean somebody: "the man with the chessboard" is
 found by comparing its words with each short line and with what the persona sees of them.
@@ -694,7 +695,7 @@ A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that
 the character was present for, so talk behind their back stays there. Someone
 who walks in because of a message counts as present at it. So does whoever
-was left in a room, at the reply that brings the story back there. Presence is always
+was left somewhere, at the reply that brings the story back there. Presence is always
 stored, as a list or as "unknown". Only an import writes "unknown", and such
 messages are sent to everyone, also to someone who joins later. The narrator is
 sent all of them.
