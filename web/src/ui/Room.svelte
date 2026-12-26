@@ -1,11 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { Speaker } from "./cast";
-  import Doorway from "./Doorway.svelte";
   import Dot from "./Dot.svelte";
   import Icon from "./Icon.svelte";
   import { dissolve } from "./motion";
-  import { voiceClass } from "./theme";
 
   type Props = {
     title: string;
@@ -14,8 +11,8 @@
     dot?: string;
     /** The scene's picture. */
     src?: string;
-    /** Who spoke last. Their picture stands in the scene on a phone. */
-    now?: Speaker;
+    /** `Faces`, in the scene. Leave out where `people` has them. */
+    faces?: Snippet;
     /** A `Stamp`, unless it is hidden. */
     stamp?: Snippet;
     /** At the end of the line at the top. */
@@ -30,7 +27,7 @@
     bar: Snippet;
   };
 
-  let { title, back, dot, src, now, stamp, menu, people, children, write, bar }: Props = $props();
+  let { title, back, dot, src, faces, stamp, menu, people, children, write, bar }: Props = $props();
 </script>
 
 <!-- Playing a story. On a phone the picture stands over the lines, or behind them when
@@ -41,11 +38,7 @@
     {#if src}
       {#key src}<div class="pic melts" out:dissolve={{ duration: 600 }}><img {src} alt="" /></div>{/key}
     {/if}
-    {#if now?.src}
-      {#key now.id}
-        <div class={["face darkroom", voiceClass(now.accent ?? "gray")]}><Doorway who={now} /></div>
-      {/key}
-    {/if}
+    {@render faces?.()}
   </div>
   <div class="col">
     <header class="top">
@@ -92,16 +85,6 @@
     width: 100%;
     height: 100%;
     object-position: 50% 60%;
-  }
-  .face {
-    position: absolute;
-    right: var(--face-right, 18px);
-    bottom: var(--face-bottom, 30px);
-    width: 88px;
-    height: 108px;
-    overflow: hidden;
-    border-radius: var(--r-pic);
-    animation: fade var(--calm) ease-out;
   }
   .col {
     display: contents;
@@ -206,11 +189,8 @@
       & .pic {
         mask: none !important;
       }
-      & .face {
-        display: none;
-      }
       & .say {
-        margin-top: 74px;
+        margin-top: 124px;
       }
       & .say :global(.log) {
         padding-inline: 12px;
@@ -229,9 +209,6 @@
   @media (max-width: 640px) and (max-height: 520px) {
     .view {
       flex-basis: 62px;
-    }
-    .face {
-      display: none;
     }
   }
 
@@ -252,9 +229,6 @@
     }
     .pic {
       mask: none !important;
-    }
-    .face {
-      display: none;
     }
     .col {
       position: relative;

@@ -156,7 +156,7 @@
     position: relative;
     display: grid;
     min-height: 380px;
-    margin: -26px -30px 0;
+    margin: -24px -28px 0;
     color: var(--ink);
   }
   .view {
