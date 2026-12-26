@@ -23,7 +23,7 @@ import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { isNamedIn, points, wantsNew } from "./words";
+import { isNamedIn, points, wantsNew, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -346,6 +346,8 @@ export class Desk {
   private words = "";
   /** They want something new, so the AI has nothing to look for. */
   makesNew = false;
+  /** They asked for something new, and no draft was begun since. */
+  awaitsDraft = false;
   /** What is on the screen now. */
   private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
@@ -371,7 +373,11 @@ export class Desk {
   /** The person wrote something of their own. */
   begin(words: string): void {
     this.words = words;
-    this.makesNew = wantsNew(words) || (this.makesNew && !points(words) && !words.includes("?"));
+    // “A brother for Vera” is new too, and what is drafted here needs no look.
+    const drafted = this.options.drafts.all.flatMap(({ kind, names }) => (kind ? [...names] : []));
+    const isNew = wantsNew(withoutNames(words, drafted));
+    this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
+    this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
     this.hasAsked = false;
     this.toldOf.clear();
@@ -823,6 +829,7 @@ export class Desk {
   private beginNew(kind: NewKind): Draft {
     const { things, drafts } = this.options;
     const draft = drafts.begin(kind);
+    this.awaitsDraft = false;
     const home = this.home === undefined ? undefined : things.get(this.home);
     if (draft.collection === "lore" && home?.collection === "chat") {
       draft.home = { id: home.id, name: home.name };

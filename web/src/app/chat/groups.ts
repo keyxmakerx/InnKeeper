@@ -52,6 +52,10 @@ export function isHeardIn(
 export const isPlayers = ({ personas }: SavedRoleplay, id: string): boolean =>
   personas.some((one) => one.id === id && one.kind === "player");
 
+/** Whether somebody else plays in it, or did while it was open to others. */
+export const hadOthers = ({ personas }: SavedRoleplay): boolean =>
+  personas.some(({ kind }) => kind === "player" || kind === "left");
+
 /** The roleplay with these gone from wherever they are. */
 export function goneFrom(now: SavedRoleplay, who: readonly string[]): SavedRoleplay {
   const left = now.elsewhere

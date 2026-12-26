@@ -142,6 +142,16 @@ async function searchFor(page: Page, words: string): Promise<Locator> {
   return search;
 }
 
+/** The story's settings offer the taste, or not. */
+async function expectTaste(host: Page, isOffered: boolean) {
+  await button(host, "Turns and settings").click();
+  const settings = host.getByRole("dialog", { name: "Turns and settings" });
+  await settings.getByRole("button", { name: /^How it is told/ }).click();
+  await expect(settings.getByRole("switch", { name: "Skip dull parts" })).toBeVisible();
+  await expect(settings.getByRole("switch", { name: "Use my taste" })).toHaveCount(isOffered ? 1 : 0);
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+}
+
 /** From the playing screen to the page for inviting. */
 async function toInvites(host: Page) {
   await button(host, "Turns and settings").click();
@@ -226,6 +236,7 @@ async function sit(page: Page) {
 test("three people play one story, one leaves with a copy, and the host ends it", async ({ browser }) => {
   const [host, tom, una] = await Promise.all([person(browser), person(browser), person(browser, { width: 411, height: 801 })]);
   await begin(host);
+  await expectTaste(host, true);
   await toInvites(host);
   await expect(button(host, "Make a link")).toBeDisabled();
   await expectWhole(host);
@@ -399,6 +410,9 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
   await button(host, "Talk on").click();
   await expect(talk(host).getByRole("article").last()).toContainText("As long as you like.");
+  await talk(host).getByRole("button", { name: "Close", exact: true }).click();
+  // It would do nothing where somebody else has played.
+  await expectTaste(host, false);
   // Only the host's browser speaks with an AI.
   expect(outside).toEqual([]);
 });
