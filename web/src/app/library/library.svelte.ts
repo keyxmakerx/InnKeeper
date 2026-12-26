@@ -6,6 +6,7 @@ import type { Data } from "../data";
 import { isSeen, type Seen } from "../../ui/library";
 import { LibraryApi, LibraryError, type LibraryProblem } from "./api";
 import { type Catalogue, EMPTY, follow, type Search, START } from "./catalogue";
+import { laterFor } from "./later";
 import { dropFollow, type Notes, readNotes, saveChoices, saveFollow, saveTaken, type Taken } from "./notes";
 import { explain } from "./words";
 
@@ -63,14 +64,15 @@ export class Library {
   private readonly asked = new Set<string>();
   private readonly unsubscribe: () => void;
   private running: Promise<void> | undefined;
-  private noting: Promise<void> = Promise.resolve();
   private reading: Promise<void> = Promise.resolve();
   private closed = false;
+  private readonly later: ReturnType<typeof laterFor>;
 
   constructor(
     readonly data: Data,
     readonly api: LibraryApi = new LibraryApi(),
   ) {
+    this.later = laterFor(data);
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem !== "closed" && changes.some(({ collection }) => collection === "settings")) {
         void this.read();
@@ -123,7 +125,11 @@ export class Library {
         // A copy that was deleted needs no update.
         const there = await Promise.all(notes.taken.map(({ record }) => this.data.get(record)));
         if (this.closed) return;
-        this.notes = { ...notes, taken: notes.taken.filter((_, at) => there[at]) };
+        this.notes = {
+          ...notes,
+          taken: notes.taken.filter((_, at) => there[at]),
+          follows: this.later.over(notes.follows),
+        };
         this.ready = true;
       } catch (error) {
         // The store closed, and the shell takes the page away.
@@ -147,11 +153,8 @@ export class Library {
 
   follows = (creator: string) => this.notes.follows.some((one) => one.creator === creator);
 
-  /** One change after the other, because each reads what is there first. */
   private note(change: () => Promise<void>): Promise<void> {
-    const next = this.noting.then(change);
-    this.noting = next.catch(() => {});
-    return next.then(() => this.read());
+    return this.later.inTurn(change).then(() => this.read());
   }
 
   /** What there is now counts as seen, also what the choices hide: turning a level on
@@ -167,20 +170,34 @@ export class Library {
     return this.note(() => dropFollow(this.data, creator));
   }
 
-  /** The user looked at these. */
-  async saw(entries: readonly CatalogueEntry[]): Promise<void> {
-    const seen = new Map<string, Map<string, number>>();
+  /** Those of them that are news, by who made them. */
+  private unseen(entries: readonly CatalogueEntry[]): Map<string, Map<string, number>> {
+    const unseen = new Map<string, Map<string, number>>();
     for (const { id, revision, creator } of entries) {
       const known = this.notes.follows.find((one) => one.creator === creator.id)?.seen;
       if (!known || (known.get(id) ?? 0) >= revision) continue;
-      const some = seen.get(creator.id) ?? new Map<string, number>();
-      seen.set(creator.id, some.set(id, revision));
+      const some = unseen.get(creator.id) ?? new Map<string, number>();
+      unseen.set(creator.id, some.set(id, revision));
     }
-    if (!seen.size) return;
-    const { entries: all } = this.catalogue;
-    const still = (item: string) => all.has(item) || entries.some(({ id }) => id === item);
+    return unseen;
+  }
+
+  /** The user looked at these. They are no news any more, and that is saved later. */
+  saw(entries: readonly CatalogueEntry[]): void {
+    const unseen = this.unseen(entries);
+    if (!unseen.size) return;
+    this.later.add(unseen);
+    this.notes = { ...this.notes, follows: this.later.over(this.notes.follows) };
+  }
+
+  /** The user said so for all the news, which is saved at once. */
+  async sawNews(): Promise<void> {
+    const unseen = this.unseen(this.news.map(({ entry }) => entry));
+    if (!unseen.size) return;
+    const { entries } = this.catalogue;
+    const still = (item: string) => entries.has(item);
     await this.note(async () => {
-      for (const [creator, some] of seen) await saveFollow(this.data, { creator, seen: some }, { still });
+      for (const [creator, seen] of unseen) await saveFollow(this.data, { creator, seen }, { still });
     });
   }
 

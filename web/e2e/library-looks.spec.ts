@@ -208,6 +208,8 @@ test("whoever follows a creator is told what is new, and nobody else learns of i
       if (pictures) await sam.screenshot({ path: `${pictures}/news-${look}-${size}.png` });
     }
   }
+  const saves = () => asked.filter((one) => one.includes("/api/records/batch")).length;
+  const before = saves();
   await news.getByRole("link").click();
   await expect(sam.getByRole("heading", { level: 1, name: `Red Buoy ${word}` })).toBeVisible();
   // Seen is what has arrived, and the name was in the list already.
@@ -216,12 +218,21 @@ test("whoever follows a creator is told what is new, and nobody else learns of i
   await sam.goto("/#/library");
   await expect(sam.getByRole("button", { name: /^People you follow/ })).toBeVisible();
   await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+  // Looking saves nothing by itself.
+  await sam.waitForTimeout(1000);
+  expect(saves()).toBe(before);
 
   // With NSFW turned on, only what came since is new, and not what was there already.
   await sam.getByRole("button", { name: /You see/ }).click();
   await sam.getByRole("switch", { name: /NSFW/ }).check();
   await sam.keyboard.press("Escape");
   await expect(news).toContainText(`Late Ferry ${word}`);
+  await expect(news.getByRole("link")).toHaveCount(1);
+  await button(sam, "I have seen these").click();
+  await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+  await sam.reload();
+  // What was only looked at had not been saved yet, so it is new once more. The rest stays seen.
+  await expect(news).toContainText(`Red Buoy ${word}`);
   await expect(news.getByRole("link")).toHaveCount(1);
   await button(sam, "I have seen these").click();
   await expect(sam.getByText("New from people you follow")).toHaveCount(0);
