@@ -1003,7 +1003,7 @@
         company={wide.current ? undefined : company}
         stamp={saved.stamps === "shown" && story.stamp ? place : undefined}
         {menu}
-        people={wide.current ? people : undefined}
+        people={wide.current && !talking ? people : undefined}
         {write}
         {bar}
         stays={playing.stretch !== undefined || playing.draft.trim() !== "" || places.going !== undefined || asked !== undefined}
