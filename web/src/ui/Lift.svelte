@@ -77,6 +77,12 @@
     background: var(--brass);
     content: "";
   }
+  @media (max-width: 640px) {
+    button {
+      padding: 0 10px;
+      font-size: 14px;
+    }
+  }
   button:focus-visible {
     outline-offset: -3px;
   }

@@ -635,12 +635,11 @@ test("each sees the host's map as their persona knows it, and the host can show 
     await expect(mark(page, "The Lantern Inn")).toBeVisible();
   }
   await expect(tom.getByText("As Tam knows it")).toBeVisible();
-  await expect(button(tom, "Change the map")).toHaveCount(0);
+  for (const name of ["Draw", "Add"]) await expect(button(tom, name)).toHaveCount(0);
 
   // The host draws a place that nobody has heard of, and somebody speaks of another.
   await host.getByRole("button", { name: /^Place: / }).click();
   await host.getByRole("dialog", { name: "Here" }).getByRole("button", { name: "Whole map" }).click();
-  await button(host, "Change the map").click();
   await button(host, "Add").click();
   await button(host, "Place").click();
   await host.getByRole("group", { name: "New place", exact: true }).getByRole("button", { name: "Name" }).click();
@@ -651,7 +650,7 @@ test("each sees the host's map as their persona knows it, and the host can show 
   await button(host, "Make it a place of this story").click();
   await expect(button(host, "Make it a place of this story")).toHaveCount(0);
   await picture(host, "map-host");
-  await host.getByRole("link", { name: "Back" }).click();
+  await host.locator(".way-back").click();
   service.answers = [say("“Greywether Pass is closed,” says Osric.\n[Next: Sam]")];
   await write(host, "Sam asks about the road.");
   for (const page of [tom, una]) await expect(mark(page, "Greywether Pass")).toBeVisible({ timeout: 25_000 });

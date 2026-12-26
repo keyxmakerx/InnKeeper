@@ -287,7 +287,7 @@ test("without an AI it says where to choose one", async ({ page }) => {
   // What was typed for the map waits until there is one.
   await page.keyboard.press("Escape");
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   await button(page, "Say what to change").click();
   const words = page.getByRole("textbox", { name: "Say what to change" });
   await words.fill("A river and a mill");
@@ -473,7 +473,7 @@ for (const size of ["computer", "phone"] as const) {
 test("a map is changed in words: it shows as a draft, and only a press keeps it", async ({ page }) => {
   await enter(page);
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
   const say = async (words: string) => {
     await button(page, "Say what to change").click();
@@ -531,7 +531,7 @@ test("a map is changed in words: it shows as a draft, and only a press keeps it"
   await say("A wood");
   await expect(panel(page)).toContainText("Which side should it be on?");
 
-  // The bar covers Keeper's own button, so it has one too.
+  // On the map its button stands above it.
   await panel(page).getByRole("button", { name: "Close" }).click();
   await expect(button(page, "Ask Keeper")).toHaveCount(1);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/bar-phone.png` });
@@ -558,7 +558,7 @@ test("after Keeper read text by others, only the changes that are ticked are kep
   await panel(page).getByRole("button", { name: "Close" }).click();
 
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await button(page, "Change the map").click();
+  await button(page, "Draw").click();
   const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
   ai.moves = ["MAP\nadd place: Old Mill, north of The Lantern Inn\nadd place: Watchtower, in the east\nEND"];
   await button(page, "Say what to change").click();

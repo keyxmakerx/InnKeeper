@@ -50,7 +50,7 @@ http://localhost:5176.
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
 | `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
-| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner |
+| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner. `onclick` in place of `href` for a step back that stays on the page |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each. `calm` leaves only the picture on a phone |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
@@ -166,6 +166,8 @@ gallery, or `/?screens#memory` for one of them.
 |---|---|
 | `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
 | `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `MapTools` | The row under a map: each tool a drawing with its word. `on` for one that stays on |
+| `MapBar`, `MapBrush` | While a map is changed: its tools, the line to ask for a change in words, and what the brush holds. The `MapBrush` stands inside the `MapBar` |
 | `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away. Only fetched once a map is looked at in 3D, so import it with `import("./solid")`; where something is on the screen is in `camera.ts` |
 | `pace.ts` | Says when a device draws too slowly to follow the finger. `StoryMap` then leaves out the floor below, and after that calls `onslow` |
 | `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme. A new thing is one recipe and one line in `catalogue`, see `/?screens#map-shapes` |

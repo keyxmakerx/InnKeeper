@@ -1,29 +1,35 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
 
-  /** Where it leads, in the words of the page there, such as "Yours". */
-  type Props = { label: string; href: string };
+  type Props = {
+    /** Where it leads, in the words of the page there, such as "Yours". */
+    label: string;
+    href?: string;
+    /** In place of `href`, for one that does not leave the page, such as from one map to another. */
+    onclick?: () => void;
+  };
 
-  let { label, href }: Props = $props();
+  let { label, href, onclick }: Props = $props();
 </script>
 
 <!-- First on a page that lies behind another one. On a phone the `Frame` then leaves out
      the navigation, so nobody is torn out of what they are doing. -->
-<a class="way-back" {href}><Icon name="back" size={20} />{label}</a>
+<svelte:element this={href ? "a" : "button"} class="way-back" type={href ? undefined : "button"} role={href ? undefined : "button"} {href} {onclick}><Icon name="back" size={20} />{label}</svelte:element>
 
 <style>
-  a {
+  .way-back {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-height: 44px;
     margin: -10px 0 4px -6px;
-    padding-right: 12px;
+    padding: 0 12px 0 0;
     color: var(--mut);
     font: 600 var(--label-size) / 1.2 var(--knob-font);
+    text-align: left;
     text-decoration: none;
   }
-  a:hover {
+  .way-back:hover {
     color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 3px;

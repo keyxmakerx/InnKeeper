@@ -12,7 +12,7 @@
   type Props = {
     brush: Brush;
     theme: MapTheme;
-    /** What it can lay down. */
+    /** What it can lay down. With only one there is nothing to choose between. */
     offers?: readonly Brush["hold"][];
     /** Every thing that can be laid, the likeliest first. */
     things?: readonly Sowable[];
@@ -29,11 +29,12 @@
     note?: string | undefined;
     onundo?: () => void;
     ondone: () => void;
+    /** Begins with the choice of what it holds. */
+    choosing?: boolean;
   };
   let {
-    brush = $bindable(), theme, offers = ["things", "ground", "colour"], things = [], mixes = [], onkeep, onforget, used = [], moving = $bindable(false), note, onundo, ondone,
+    brush = $bindable(), theme, offers = ["things", "ground", "colour"], things = [], mixes = [], onkeep, onforget, used = [], moving = $bindable(false), note, onundo, ondone, choosing = $bindable(false),
   }: Props = $props();
-  let choosing = $state(false);
   let naming = $state(false);
   let name = $state("");
   /** So many kinds go into one mix. */
@@ -77,10 +78,13 @@
 {/snippet}
 
 <div class="brush" style={styleOf(theme)}>
-  {#if choosing}
+  {#if brush.wipe}
+    <Segments label="What to rub out" options={offers.map((value) => ({ value, label: holdNames[value] }))} bind:value={() => brush.hold, (hold) => (brush = { ...brush, hold })} />
+  {:else if choosing}
     <div class="choice">
       <div class="top">
-        <Segments label="What to paint" options={offers.map((value) => ({ value, label: holdNames[value] }))} bind:value={() => brush.hold, (hold) => (brush = { ...brush, hold, wipe: false })} />
+        {#if offers.length > 1}<Segments label="What to paint" options={offers.map((value) => ({ value, label: holdNames[value] }))} bind:value={() => brush.hold, (hold) => (brush = { ...brush, hold })} />
+        {:else}<p>{ { things: "What should grow or stand there?", ground: "What should be there?", colour: "Which colour?" }[brush.hold] }</p>{/if}
         <IconButton icon="close" label="Close the choice" onclick={() => (choosing = false)} />
       </div>
       {#if brush.hold === "things"}
@@ -137,17 +141,16 @@
   {/if}
   {#if note}<p class="note"><Icon name="eye" size={18} />{note}</p>{/if}
   <div class="row" role="group" aria-label="Paint">
-    <button type="button" class="holds" aria-expanded={choosing} onclick={() => (choosing = !choosing)}>
+    {#if !brush.wipe}<button type="button" class="holds" aria-expanded={choosing} onclick={() => (choosing = !choosing)}>
       <span class="unseen">Paints {holds}. Choose something else</span>
       {#if brush.hold === "things"}{#if held[0]}{@render drawing(held[0])}{/if}{#if held.length > 1}<small aria-hidden="true">+{held.length - 1}</small>{/if}
       {:else}<i style:background={paintOf(brush.hold === "colour" ? { colour: brush.colour } : { ground: brush.ground })}></i>{/if}
-    </button>
+    </button>{/if}
     <span class="widths" role="group" aria-label="How wide">
       {#each widths as [label, wide] (label)}
         <button type="button" class="tool" aria-label={label} aria-pressed={brush.wide === wide} onclick={() => (brush = { ...brush, wide })}><span style:width="{6 + wide * 15}px"></span></button>
       {/each}
     </span>
-    {@render tool("rubber", "Rubber", brush.wipe, () => { brush = { ...brush, wipe: !brush.wipe }; moving = false; })}
     {@render tool("hand", "One finger moves the map", moving, () => (moving = !moving))}
     <IconButton icon="undo" label="Undo" disabled={!onundo} onclick={() => onundo?.()} />
     <button type="button" class="tool done" aria-label="Finished painting" onclick={ondone}><Icon name="done" size={22} /></button>
@@ -158,12 +161,6 @@
   .brush {
     display: grid;
     gap: 10px;
-    width: min(100%, 460px);
-    margin: 0 auto;
-    padding: 8px;
-    border-radius: var(--r-big);
-    background: var(--panel);
-    box-shadow: 0 3px 24px #0004;
   }
   .row {
     display: flex;
@@ -195,11 +192,11 @@
     color: var(--onwine);
   }
   .done {
-    background: var(--acc);
-    color: var(--onacc, #fff);
+    background: var(--fill);
+    color: var(--onfill);
   }
   .done:hover {
-    background: var(--acc);
+    background: var(--fill);
     filter: brightness(1.08);
   }
   .holds {
@@ -234,10 +231,19 @@
     border: 2px solid var(--panel);
     border-radius: var(--r-round);
   }
+  /* Lies over the lower part of the map, so that the map does not move under it. It
+     stands above whatever holds the brush, which has to be its frame. */
   .choice {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    left: 0;
     display: grid;
     gap: 12px;
-    padding: 6px;
+    padding: 6px 12px 12px;
+    border-radius: var(--r-big);
+    background: var(--panel);
+    box-shadow: 0 3px 24px #0004;
     animation: unfold 0.22s ease;
   }
   @keyframes unfold {
@@ -250,6 +256,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+  .top p {
+    font-weight: 600;
   }
   .many {
     display: grid;
@@ -378,11 +387,6 @@
     width: 52px;
     height: 40px;
     background: none;
-  }
-  @media (max-width: 640px) {
-    .brush {
-      border-radius: var(--r-big) var(--r-big) 0 0;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .choice {
