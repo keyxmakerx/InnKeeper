@@ -1,5 +1,5 @@
 import { joinGroups, splitGroup, unheard } from "../../engine";
-import { isSamePlace, storyMap } from "../../engine/map";
+import { isRoom, isSamePlace, storyMap } from "../../engine/map";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MessageStamp } from "../../protocol/MessageStamp";
@@ -388,7 +388,9 @@ export class StoryPlaces {
     const [from, to] = [then?.get(who), now?.get(who)];
     if (!then || !now || !to) return;
     const hasMoved = from !== to;
-    if (hasMoved && isElsewhere && before?.place && !byHand && isHere && !this.isReworded(place, before.place, from, to)) {
+    // From one room to another somebody can stay behind too, though the house is one place.
+    const isNews = isElsewhere && (hasMoved || isRoom(place));
+    if (isNews && before?.place && !byHand && isHere && !this.isReworded(place, before.place, from, to)) {
       const moved = { what: "moved" as const, message: message.id, place, before };
       this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
     }

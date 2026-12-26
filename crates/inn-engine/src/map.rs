@@ -69,7 +69,8 @@ pub use steps::{
 };
 pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
 
-use words::{bare, main_part, ways};
+pub use words::is_room;
+use words::{bare, is_building, is_short_for, main_part, only_house, short, ways};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
@@ -369,6 +370,19 @@ fn thought_of(maps: &[StoryMap]) -> Vec<(&MapPlace, &str)> {
     named.collect()
 }
 
+/// The places that the user named, put a map or another place into, or that have a spot
+/// inside of another one.
+fn kept(maps: &[StoryMap]) -> HashSet<&MapPlace> {
+    let named = maps.iter().flat_map(|map| &map.called);
+    let named = named.map(|one| &one.place);
+    let with_map = maps.iter().filter_map(|map| map.inside.as_ref());
+    let within = maps.iter().flat_map(|map| &map.within);
+    let within = within.flat_map(|one| [&one.place, &one.inside]);
+    let inner = maps.iter().filter(|map| map.inside.is_some());
+    let rooms = inner.flat_map(|map| &map.spots).map(|spot| &spot.place);
+    named.chain(with_map).chain(within).chain(rooms).collect()
+}
+
 /// The places that one reader knows.
 struct Gazetteer<'a> {
     /// By id. Without spoilers that the reader has not heard of there is still
@@ -376,7 +390,9 @@ struct Gazetteer<'a> {
     pieces: Vec<&'a Piece>,
     /// Their names, without articles.
     names: Vec<String>,
-    /// The same, to look for all at once.
+    /// What people call them for short.
+    short: Vec<Option<String>>,
+    /// The names again, to look for all at once.
     called: Names,
     /// What they were called before, without articles.
     former: Vec<Vec<String>>,
@@ -391,6 +407,9 @@ struct Gazetteer<'a> {
     /// Those that the user put on a map, by their words. The stored id has the
     /// article too, and the story may leave it out.
     own: HashMap<String, MapPlace>,
+    /// Those of which the user made something, see [`kept`]. They stay what they are, also
+    /// where the story only seems to mean another place by them.
+    kept: HashSet<&'a MapPlace>,
     /// Where the reader is now.
     scene: Option<MapPlace>,
     /// The position of the message that is being read.
@@ -419,6 +438,7 @@ impl<'a> Gazetteer<'a> {
         let mut places = Self {
             former: former.collect(),
             called: Names::new(names.iter().map(String::as_str)),
+            short: names.iter().map(|name| short(name)).collect(),
             names,
             found: Vec::new(),
             positions: HashMap::new(),
@@ -428,6 +448,7 @@ impl<'a> Gazetteer<'a> {
                 .into_iter()
                 .map(|(id, name)| (bare(main_part(name)), id.clone()))
                 .collect(),
+            kept: kept(sources.maps),
             scene: None,
             reading: None,
             macros: Macros {
@@ -552,6 +573,68 @@ impl<'a> Gazetteer<'a> {
         (!small.is_empty()).then(|| MapPlace::loose(&small))
     }
 
+    /// The place that these words stand for, on the map or not. `house` is where the
+    /// story was, in words, before it only named a room.
+    fn meant(&mut self, place: &str, house: &str) -> Option<MapPlace> {
+        if let Some(piece) = self.fit(place) {
+            return Some(MapPlace::Piece(self.pieces[piece].id));
+        }
+        let loose = self.loose(place)?;
+        let is_own = self.own.contains_key(&bare(main_part(place))) || self.kept.contains(&loose);
+        if is_own || self.position(&loose).is_some() {
+            return Some(loose);
+        }
+        if is_room(place) && !house.is_empty() && !is_room(house) {
+            let around = self.meant(house, "");
+            return around
+                .filter(|around| self.has_rooms(around, house))
+                .or(Some(loose));
+        }
+        Some(self.alike(place).unwrap_or(loose))
+    }
+
+    fn has_rooms(&self, place: &MapPlace, words: &str) -> bool {
+        let found = self.position(place).map(|at| &self.found[at]);
+        is_building(words)
+            || found.is_some_and(|found| is_building(&found.name))
+            || self.maps.inside.values().any(|inside| inside == place)
+    }
+
+    /// The known place that an AI calls by less than its name, or by more. If it could be
+    /// one of several, only where the reader is now counts.
+    fn alike(&self, place: &str) -> Option<MapPlace> {
+        let small = place.to_lowercase();
+        let house = only_house(place).map(|house| format!(" {house}"));
+        let longer = short(place);
+        let is_meant = |name: &str, short: Option<&String>, id: &MapPlace| match &house {
+            Some(house) => name.ends_with(house) && self.was_there(id),
+            None => short.is_some_and(|short| is_short_for(&small, short)),
+        };
+        let pieces = (0..self.pieces.len()).filter(|&at| self.is_plain(at));
+        let pieces = pieces.filter_map(|at| {
+            let id = MapPlace::Piece(self.pieces[at].id);
+            is_meant(&self.names[at], self.short[at].as_ref(), &id).then_some(id)
+        });
+        let loose = self.found.iter().filter(|found| found.piece.is_none());
+        let loose = loose.filter(|found| {
+            let name = bare(&found.name);
+            let is_shorter = longer.as_ref() == Some(&name) && name.len() < found.name.trim().len();
+            is_shorter || is_meant(&name, short(&name).as_ref(), &found.id)
+        });
+        let mut all: Vec<MapPlace> = pieces.chain(loose.map(|found| found.id.clone())).collect();
+        let here = all.iter().position(|one| Some(one) == self.scene.as_ref());
+        match (here, all.len()) {
+            (Some(here), _) => Some(all.swap_remove(here)),
+            (None, 1) => all.pop(),
+            _ => None,
+        }
+    }
+
+    fn was_there(&self, place: &MapPlace) -> bool {
+        let found = self.position(place).map(|at| &self.found[at]);
+        found.is_some_and(|found| found.known == MapKnown::Visited)
+    }
+
     /// Those that the user thought of. They are no secret, whoever goes there.
     fn add_own(&mut self, maps: &'a [StoryMap]) {
         for (id, name) in thought_of(maps) {
@@ -588,25 +671,24 @@ impl<'a> Gazetteer<'a> {
     }
 
     /// The place that a player's own words lead to. They open nothing that is shut.
-    fn at_by_player(&mut self, place: &str, known: MapKnown) -> Option<usize> {
-        let id = match self.fit(place) {
-            Some(piece) => MapPlace::Piece(self.pieces[piece].id),
-            None => self.loose(place)?,
-        };
+    fn at_by_player(&mut self, place: &str, house: &str, known: MapKnown) -> Option<usize> {
+        let id = self.meant(place, house)?;
         if !self.is_shut(&id) {
-            return self.at(place, known);
+            return self.at(place, house, known);
         }
         let heard = |at: &usize| self.found[*at].known >= MapKnown::Named;
         self.position(&id).filter(heard)
     }
 
     /// The place that these words stand for. It is on the map from now on.
-    fn at(&mut self, place: &str, known: MapKnown) -> Option<usize> {
-        if let Some(piece) = self.fit(place) {
+    fn at(&mut self, place: &str, house: &str, known: MapKnown) -> Option<usize> {
+        let id = self.meant(place, house)?;
+        if let MapPlace::Piece(id) = id {
+            let piece = self.pieces.iter().position(|piece| piece.id == id)?;
             return Some(self.add_piece(piece, known));
         }
         Some(self.add(Found {
-            id: self.loose(place)?,
+            id,
             name: main_part(place).to_owned(),
             piece: None,
             known,
@@ -654,10 +736,8 @@ impl<'a> Gazetteer<'a> {
 
     /// The place on this map that a stamp means, without adding any.
     fn look(&mut self, stamp: &str) -> Option<usize> {
-        match self.fit(stamp) {
-            Some(piece) => self.position(&MapPlace::Piece(self.pieces[piece].id)),
-            None => self.position(&self.loose(stamp)?),
-        }
+        let meant = self.meant(stamp, "")?;
+        self.position(&meant)
     }
 
     /// Where on this map a place of the whole truth is. None if it is a spoiler
@@ -667,7 +747,7 @@ impl<'a> Gazetteer<'a> {
         if same.is_some() || truth.piece.is_some() {
             return same;
         }
-        self.at(&truth.words, MapKnown::Shown)
+        self.at(&truth.words, "", MapKnown::Shown)
     }
 
     fn pairs(&self, ways: &BTreeSet<(usize, usize)>) -> Vec<[MapPlace; 2]> {
@@ -922,6 +1002,8 @@ fn is_seen(message: &LedgerMessage, who: Uuid) -> bool {
 pub(crate) struct Scene<'a> {
     pub time: &'a str,
     pub place: &'a str,
+    /// The last place that was more than a room. "The bedroom" lies in it.
+    pub house: &'a str,
 }
 
 /// For each message. A stamp that leaves time or place out says nothing about it, so
@@ -942,6 +1024,9 @@ pub(crate) fn scenes(messages: &[LedgerMessage]) -> Vec<Scene<'_>> {
                     if !new.expose().is_empty() {
                         *now = new.expose();
                     }
+                }
+                if !is_room(scene.place) {
+                    scene.house = scene.place;
                 }
             }
         }
@@ -1006,6 +1091,8 @@ impl<'a> Chart<'a> {
         let mut notes = ledger.headings(reader).into_iter().peekable();
         // Where the reader was last. A way comes from going, not from hearing.
         let mut last: Option<usize> = None;
+        // And in which house. Only then "the cellar" tells them whose it is.
+        let mut last_house = "";
         let mut now = None;
         let scenes = scenes(messages);
         for (at, message) in messages.iter().enumerate() {
@@ -1015,7 +1102,10 @@ impl<'a> Chart<'a> {
             if !reads(message) {
                 continue;
             }
-            let Scene { time, place } = scenes[at];
+            let Scene { time, place, house } = scenes[at];
+            let is_known = own.is_none() || !is_room(place) || last_house == house;
+            let house = if is_known { house } else { "" };
+            last_house = house;
             places.reading = Some(at);
             // No more than the host, a character or the narrator has told them.
             let is_player = |at: usize| {
@@ -1037,8 +1127,8 @@ impl<'a> Chart<'a> {
             // Whoever comes in sees where they are, also if the story went there
             // without them.
             let here = match by_player {
-                true => places.at_by_player(place, MapKnown::Visited),
-                false => places.at(place, MapKnown::Visited),
+                true => places.at_by_player(place, house, MapKnown::Visited),
+                false => places.at(place, house, MapKnown::Visited),
             };
             if let Some(here) = here {
                 places.found[here].stamped = true;
@@ -1069,8 +1159,8 @@ impl<'a> Chart<'a> {
             places.scene = last.map(|at| places.found[at].id.clone());
             while let Some(note) = notes.next_if(|note| note.at <= at) {
                 let to = note.to.and_then(|to| match is_player(note.at) {
-                    true => places.at_by_player(to, MapKnown::Named),
-                    false => places.at(to, MapKnown::Named),
+                    true => places.at_by_player(to, house, MapKnown::Named),
+                    false => places.at(to, house, MapKnown::Named),
                 });
                 leaves.entry(note.whose).or_default().push(Leaves {
                     since: note.at,
@@ -1347,8 +1437,14 @@ impl MapQuestion {
             let seen = &chart.people.get(&who)?.seen;
             let found = &chart.places.found[seen.place?];
             // The room has a place of its own, or it is only in the words.
-            let room = seen.stamp.trim().strip_prefix(main_part(&seen.stamp));
-            let room = crate::memory::text::words(room.unwrap_or_default());
+            // Or it is all that the words say.
+            let house = if is_room(&seen.stamp) {
+                ""
+            } else {
+                main_part(&seen.stamp)
+            };
+            let room = seen.stamp.trim().strip_prefix(house);
+            let room = bare(&crate::memory::text::words(room.unwrap_or_default()));
             let own = find_word(&room, &bare(&found.name)).is_some();
             Some((seen.place, if own { String::new() } else { room }))
         };
