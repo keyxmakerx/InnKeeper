@@ -20,6 +20,7 @@
     MAPLE_SAYS,
     originOf,
     PRESETS,
+    purposesAt,
     SAYS,
     tidyAddress,
   } from "./service";
@@ -27,12 +28,14 @@
   type Props = {
     /** The service to change. Leave out to add one. */
     service?: MyService;
+    /** How "Use it for my stories" begins, for a new service. */
+    forStories?: boolean;
     /** `found` are the models it has, if it said so. */
-    onsave: (service: MyService, found: ModelInfo[]) => void;
+    onsave: (service: MyService, found: ModelInfo[], forStories: boolean) => void;
     oncancel: () => void;
   };
 
-  let { service, onsave, oncancel }: Props = $props();
+  let { service, forStories = false, onsave, oncancel }: Props = $props();
 
   const OTHER = "other";
   const presets = [
@@ -64,6 +67,8 @@
   let address = $state(before?.base_url ?? "");
   let key = $state("");
   let noRetention = $state(before?.no_retention ?? true);
+  // svelte-ignore state_referenced_locally
+  let wanted = $state(forStories);
 
   let busy = $state(false);
   let failure = $state.raw<AiError>();
@@ -84,6 +89,7 @@
   const url = $derived(tidyAddress(typed) ?? "");
   const origin = $derived(originOf(url));
   const local = $derived(isLocal(url));
+  const writes = $derived(purposesAt(speaks, url).includes("chat"));
   /** Maple's program hands the text on, so what is true for others here is not for it. */
   const through = $derived(before ? before.through : preset?.through);
   /** A key belongs to the address it was entered for. */
@@ -131,13 +137,13 @@
     event.preventDefault();
     if (busy) return;
     failure = undefined;
-    const wanted = filled();
-    if (!wanted) return;
+    const next = filled();
+    if (!next) return;
     busy = true;
     try {
-      const found = await listOwnModels(ownTarget(wanted, ""), stop.signal);
-      await checkKey(wanted);
-      onsave(wanted, found);
+      const found = await listOwnModels(ownTarget(next, ""), stop.signal);
+      await checkKey(next);
+      onsave(next, found, writes && wanted);
     } catch (thrown) {
       if (stop.signal.aborted) return;
       failure = thrown instanceof AiError ? thrown : new AiError("service_failed");
@@ -147,9 +153,9 @@
   }
 
   /** Some lists of models are public. This question needs the key, where it exists. */
-  async function checkKey(wanted: MyService) {
+  async function checkKey(next: MyService) {
     try {
-      await askUsage(ownTarget(wanted, ""), stop.signal);
+      await askUsage(ownTarget(next, ""), stop.signal);
     } catch (thrown) {
       if (stop.signal.aborted) throw thrown;
       const refused = ["bad_credentials", "not_allowed"];
@@ -158,8 +164,8 @@
   }
 
   function saveAnyway() {
-    const wanted = filled();
-    if (wanted) onsave(wanted, []);
+    const next = filled();
+    if (next) onsave(next, [], writes && wanted);
   }
 </script>
 
@@ -234,6 +240,14 @@
       label="Only use companies that do not keep the text"
       hint={KEEPS_NOTHING[origin]}
       bind:checked={noRetention}
+    />
+  {/if}
+  {#if !before && writes}
+    <Switch
+      look="box"
+      label="Use it for my stories"
+      hint="Its first model that writes becomes your usual one. Stories with a model of their own keep it, and each story asks before a new service reads it."
+      bind:checked={wanted}
     />
   {/if}
   {#if moved}

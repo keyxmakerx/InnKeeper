@@ -13,6 +13,7 @@
   import type { ModelInfo } from "./own";
   import { explain } from "./problem";
   import ServiceForm from "./ServiceForm.svelte";
+  import { purposesAt } from "./service";
   import ServiceRow from "./ServiceRow.svelte";
   import { aloudKey, offeredKey, ownKey, type Uses } from "./uses.svelte";
 
@@ -70,9 +71,13 @@
     else if (models.isWhole || models.offerProblem !== null) isFirst = true;
   });
 
-  function add(service: MyService, seen: ModelInfo[]) {
+  function add(service: MyService, seen: ModelInfo[], forStories: boolean) {
     // With a single model there is nothing to pick.
-    models.put(seen.length === 1 ? { ...service, models: seen } : service);
+    const purpose = purposesAt(service.kind, service.base_url)[0]!;
+    const only = seen.length === 1 ? seen.map((model) => ({ purpose, ...model })) : [];
+    const whole = { ...service, models: only };
+    if (forStories) models.addForStories(whole);
+    else models.put(whole);
     added = { id: service.id, seen };
     adding = false;
   }
@@ -137,7 +142,11 @@
     {#if adding}
       <div class="new" bind:this={own}>
         <h3>Add a service</h3>
-        <ServiceForm onsave={add} oncancel={() => (adding = false)} />
+        <ServiceForm
+          forStories={!models.chosenDefault}
+          onsave={add}
+          oncancel={() => (adding = false)}
+        />
       </div>
     {:else if models.ready}
       <div>

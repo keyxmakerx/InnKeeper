@@ -332,3 +332,116 @@ test("a job goes to what the user picked, then to what the admin begins with", a
   models.close();
   again.close();
 });
+
+/** One model of the admin's that writes. */
+const offered = (starts_as: OfferedModel["starts_as"]): OfferedModel => ({
+  id: "theirs",
+  reader: S3,
+  service_name: "Inn",
+  local: false,
+  name: "theirs",
+  purpose: "chat",
+  context_tokens: null,
+  explicit_allowed: true,
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false, thinks_first: false, can_skip_thinking: false },
+  starts_as,
+});
+const S3 = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a13";
+const own = (model: string, id = S1) => ({ service: { own: id }, model });
+const admins = { service: { global: S3 }, model: "theirs" };
+
+/** A person with these models of the admin's, and what is saved of theirs. */
+async function person(starts_as: OfferedModel["starts_as"], ...start: Item[]) {
+  const { records } = memory(...start);
+  const models = new Models(records);
+  await settled();
+  models.offered = [offered(starts_as)];
+  /** The default as another tab reads it. */
+  const saved = async () => {
+    await settled();
+    const again = new Models(records);
+    await settled();
+    again.offered = models.offered;
+    again.close();
+    return again.default;
+  };
+  return { models, saved };
+}
+
+test.each([[[]], [["story"]]] as OfferedModel["starts_as"][][])(
+  "a service added for the stories writes them, where the admin's begins with %j",
+  async (starts_as) => {
+    const { models, saved } = await person(starts_as);
+    expect(models.default).toEqual(admins);
+    // Its models are picked after it was added.
+    models.addForStories(service(S1, "Home", []));
+    expect(models.default).toEqual(admins);
+    models.put(service(S1, "Home", ["b"]));
+    models.put(service(S1, "Home", ["b", "a"]));
+    expect(models.default).toEqual(own("b"));
+    expect(await saved()).toEqual(own("b"));
+    // Not the one that turned out to only direct scenes.
+    const next = service(S1, "Home", ["b", "a"]);
+    next.models[0]!.purpose = "decisions";
+    models.put(next);
+    expect(models.default).toEqual(own("a"));
+    // Nor one at an address that is not used any more.
+    models.move(S1, { ...service(S2, "Home", ["a", "c"]), base_url: "http://localhost:2/v1" });
+    expect(models.default).toEqual(own("a", S2));
+    models.put({ ...service(S2, "Home", ["c"]), base_url: "http://localhost:2/v1" });
+    expect(models.default).toEqual(own("c", S2));
+    // Whoever takes it away at once has what they had before.
+    models.remove(S2);
+    expect(models.default).toEqual(admins);
+    expect(await saved()).toEqual(admins);
+    models.close();
+  },
+);
+
+test.each([[[]], [["story"]]] as OfferedModel["starts_as"][][])(
+  "a service that is not for the stories leaves the admin's, where it begins with %j",
+  async (starts_as) => {
+    const { models, saved } = await person(starts_as);
+    models.put(service(S1, "Home", []));
+    models.put(service(S1, "Home", ["a"]));
+    expect(models.default).toEqual(admins);
+    expect(await saved()).toEqual(admins);
+    models.close();
+  },
+);
+
+test("a default from before gives way only to a service that is for the stories", async () => {
+  const { models, saved } = await person(
+    ["story"],
+    settings("0", { about: "ai", default_model: admins }),
+  );
+  expect(models.chosenDefault).toEqual(admins);
+  models.put(service(S1, "Home", ["a"]));
+  expect(await saved()).toEqual(admins);
+  models.addForStories(service(S2, "Yard", ["c"]));
+  expect(await saved()).toEqual(own("c", S2));
+  // Picked by hand, so the service has no say in it any more.
+  models.setDefault(own("a"));
+  models.put(service(S2, "Yard", ["d", "c"]));
+  expect(await saved()).toEqual(own("a"));
+  models.close();
+});
+
+test("a service that makes pictures or only directs settles nothing about who writes", async () => {
+  const { models, saved } = await person([]);
+  for (const [id, purpose] of [[S1, "pictures"], [S2, "decisions"]] as const) {
+    const one = service(id, purpose);
+    one.models[0]!.purpose = purpose;
+    models.put(one);
+  }
+  await settled();
+  expect(models.chosenDefault).toBeUndefined();
+  expect(await saved()).toEqual(admins);
+  // Marked as for the stories before it was clear what it does.
+  models.addForStories(service(S3, "Tiny", []));
+  const tiny = service(S3, "Tiny");
+  tiny.models[0]!.purpose = "decisions";
+  models.put(tiny);
+  expect(models.chosenDefault).toBeUndefined();
+  models.close();
+});
