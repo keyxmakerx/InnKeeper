@@ -77,7 +77,9 @@
     draft = undefined;
   }
 
-  function tapped() {
+  function tapped({ target }: MouseEvent) {
+    // What has a use of its own, such as a picture or "Show all".
+    if (target instanceof Element && target.closest("button, textarea")) return;
     // Selecting words to copy is not a tap.
     if (!active && getSelection()?.isCollapsed !== false) onpick?.();
   }
@@ -317,9 +319,9 @@
     & .top > :global(button) {
       margin-block: var(--tag-out, -4px);
     }
-    &.you {
-      --ink: var(--acc);
-      color: var(--ink);
+    /* What is said and what is done stay apart, also in one's own lines. */
+    &.you h2 {
+      color: var(--acc);
     }
   }
 

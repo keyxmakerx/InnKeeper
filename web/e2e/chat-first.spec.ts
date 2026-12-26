@@ -73,7 +73,6 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("main").getByRole("link", { name: /Snowed In at the Lantern/ }).click();
   await expect(page.getByText("“Soup?”")).toBeVisible();
-  await button(page, "Read back").click();
   await expect(page.getByText("I shake the walnuts off my coat.")).toBeVisible();
 
   expect(sent.some((request) => request.includes("/api/records"))).toBe(true);

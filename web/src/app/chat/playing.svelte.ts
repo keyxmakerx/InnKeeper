@@ -745,6 +745,31 @@ export class Playing {
     this.answer(null, isDue || !this.here.chosen ? look : undefined);
   }
 
+  /** The last word was said about the story, by the AI, and not in it. */
+  get isBeside(): boolean {
+    const { last } = this;
+    return last?.out_of_character != null && !isPerson(last.from) && !this.here.stretch;
+  }
+
+  /**
+   * Ends the talk about the story, and lets the story go on. What is still in the
+   * message box goes along for `aside`, and nobody answers it.
+   */
+  async goOnWithStory(aside: MessageReader): Promise<void> {
+    if (this.isSending) return;
+    if (this.draft.trim()) {
+      this.isSending = true;
+      const sent = await this.saveDraft(aside).finally(() => (this.isSending = false));
+      if (!sent) return;
+    }
+    this.aside = false;
+    // The narrator carries out what was agreed. Without one it is whoever is next.
+    const { here } = this;
+    if (this.story.saved?.narrator.style !== "none") here.chosen ??= "narrator";
+    // Then it runs on, as after a message of one's own.
+    this.begin(new Stretch(here, null, this.newest));
+  }
+
   /** Whether it is in the story now. */
   private async saveDraft(aside: MessageReader | undefined): Promise<boolean> {
     const typed = this.draft;

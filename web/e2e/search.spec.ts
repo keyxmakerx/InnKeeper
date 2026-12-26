@@ -66,9 +66,9 @@ test("a story is searched, and a hit leads to its message", async ({ page }) => 
   await dialog.getByRole("searchbox").fill("quiet hour 30");
   await dialog.getByRole("button", { name: /Quiet hour 30/ }).click();
   await expect(dialog).toBeHidden();
-  await expect(newest(page)).toContainText("Quiet hour 30.");
+  await expect(page.getByText("Quiet hour 30.")).toBeInViewport();
 
-  // What no AI is sent stands only in the whole story.
+  // What no AI is sent is found too.
   dialog = await openSearch(page);
   await expect(dialog.getByRole("searchbox")).toHaveValue("");
   await dialog.getByRole("searchbox").fill("secret drawer");
@@ -114,7 +114,7 @@ test("all stories are searched from the start page", async ({ page }) => {
   await field(page).fill('"old violin"');
   await page.getByRole("button", { name: /Another version/ }).click();
   await expect(page.getByText("This is another version.")).toBeVisible();
-  await expect(newest(page)).toContainText("The old violin lies under the bed.");
+  await expect(page.getByText("The old violin lies under the bed.")).toBeInViewport();
   expect(page.url()).toMatch(/#\/story\/[\da-f-]{36}$/);
   // Its Undo goes with the story.
   await page.goto("/#/");
