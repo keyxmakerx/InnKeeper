@@ -191,3 +191,25 @@ test("who hears what is agreed stays as the person has picked it", async () => {
   const all = await ask(["Gladly.\n[Agreed: Pim is shyer now.]\n[Next: Pim Hallow]"], "everyone");
   expect(all.playing.agreement!.reader).toBe("everyone");
 });
+
+test("a changed line and the last words never bring in somebody who was not going to hear it", async () => {
+  const pim = "Pim is shyer now.";
+  const { playing, who } = await ask([`Gladly.\n[Agreed: ${pim}]\n[Agreed: The storm breaks tonight.]\n[Next: Pim Hallow]`]);
+  const reader = () => playing.agreement!.reader;
+  expect(reader()).toEqual({ only: "narrator" });
+  // It is saved by the very press that goes on, so nobody would see another face.
+  playing.agreeOn({ lines: [pim] });
+  expect(reader()).toEqual({ only: "narrator" });
+  playing.tellWhoGoesOn(who.Pim);
+  expect(reader()).toEqual({ only: who.Pim });
+  playing.beside = "Yeap!";
+  expect(reader()).toEqual({ only: who.Pim });
+  for (const words of ["Just don't tell him that the parcel is empty.", "Marta is up to something."]) {
+    playing.beside = words;
+    expect(reader()).toEqual({ only: "narrator" });
+  }
+  playing.beside = "";
+  expect(reader()).toEqual({ only: who.Pim });
+  playing.agreeOn({ lines: ["Pim has no idea that Marta is outside."] });
+  expect(reader()).toEqual({ only: "narrator" });
+});

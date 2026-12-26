@@ -104,11 +104,6 @@
     picked = key;
     playing.tellWhoGoesOn(goesOn(key) ?? undefined);
   }
-  function change(lines: readonly string[]) {
-    const next = goesOn(goes) ?? undefined;
-    playing.agreeOn({ lines });
-    playing.tellWhoGoesOn(next);
-  }
 
   const isBusy = $derived(playing.isSending || playing.writing?.from === "outside" || playing.coming?.from === "outside");
   /** What it says before it is pressed, with the last word that goes along. */
@@ -216,8 +211,8 @@
       <Agreed
         alone
         lines={agreed.lines}
-        onchange={(text, at) => change(agreed.lines.with(at, text))}
-        onremove={(at) => change(agreed.lines.filter((_, index) => index !== at))}
+        onchange={(text, at) => playing.agreeOn({ lines: agreed.lines.with(at, text) })}
+        onremove={(at) => playing.agreeOn({ lines: agreed.lines.filter((_, index) => index !== at) })}
         bind:reader={() => readerKey(agreed.reader), (key) => playing.agreeOn({ reader: readerOf(key) })}
         {people}
         {narrator}
