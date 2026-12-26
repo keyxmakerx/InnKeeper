@@ -1,10 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
-import { button, join } from "./account/people";
+import { button, joinQuiet, QUIET } from "./account/people";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // Stories that come from no example and no scene, in the real app.
-test.use({ contextOptions: { reducedMotion: "reduce" } });
+test.use({ baseURL: QUIET, contextOptions: { reducedMotion: "reduce" } });
 
 let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
@@ -48,7 +48,7 @@ async function looksRight(page: Page, name: string) {
 
 test("a story of one's own begins with nobody in it, and is written and played", async ({ page }) => {
   test.slow();
-  await join(page);
+  await joinQuiet(page);
   await addService(page);
   await page.goto("/#/");
   await page.getByRole("link", { name: "Write my own" }).click();
@@ -93,7 +93,7 @@ test("a story of one's own begins with nobody in it, and is written and played",
 });
 
 test("without anybody else the narrator answers", async ({ page }) => {
-  await join(page);
+  await joinQuiet(page);
   await addService(page);
   await page.goto("/#/");
   await page.getByRole("link", { name: "Write my own" }).click();
@@ -110,7 +110,7 @@ test("without anybody else the narrator answers", async ({ page }) => {
 
 test("a story whose narrator plays everyone offers once to let them speak", async ({ page }) => {
   test.slow();
-  await join(page);
+  await joinQuiet(page);
   await addService(page);
   await page.goto("/#/");
   await page.getByRole("link", { name: "Write my own" }).click();
@@ -145,7 +145,7 @@ test("a story whose narrator plays everyone offers once to let them speak", asyn
 });
 
 test("a character that was brought in begins a story with their own greeting", async ({ page }) => {
-  await join(page);
+  await joinQuiet(page);
   await page.goto("/#/collection");
   const card = {
     spec: "chara_card_v2",

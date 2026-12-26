@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { button, join } from "./account/people";
+import { button, joinQuiet, QUIET } from "./account/people";
 import { PretendService, say } from "./chat/service";
 import { unfold } from "./chat/line";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // Everything has to work where whoever runs the server offers no AI at all.
-test.use({ contextOptions: { reducedMotion: "reduce" } });
+test.use({ baseURL: QUIET, contextOptions: { reducedMotion: "reduce" } });
 
 let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
@@ -21,7 +21,7 @@ test("a model for explicit stories says so where it is picked, and one without t
     { ...model, id: "m2", name: "Hearth", explicit_allowed: true },
   ];
   await page.route("/api/relay/models", (route) => route.fulfill({ json: models }));
-  await join(page);
+  await joinQuiet(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   const jobs = page.getByRole("region", { name: "Which AI does what" });
   const story = jobs.getByRole("combobox", { name: "Writes the story" });
@@ -38,7 +38,7 @@ test("a model for explicit stories says so where it is picked, and one without t
 });
 
 test("with nothing from the admin, each job leads to an AI of one's own", async ({ page }) => {
-  await join(page);
+  await joinQuiet(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   const jobs = page.getByRole("region", { name: "Which AI does what" });
   // Adding one stands first, and one sentence is in place of the jobs.

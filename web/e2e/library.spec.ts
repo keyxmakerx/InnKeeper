@@ -183,7 +183,11 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   await expect(dialog(ada.page)).toContainText("Copies that people took stay theirs.");
   await dialog(ada.page).getByRole("button", { name: "Withdraw" }).click();
   await expect(ada.page.getByText("Nothing yet. What you publish stands here.")).toBeVisible();
-  await search(sam.page, "People", name);
+  // He still looks for her name. If nobody else published anything, there is nothing to look through.
+  await sam.page.goto("/#/library");
+  await expect(
+    sam.page.getByText(/^(Nothing matches\.|Nobody here has published anything yet\.|Nothing from others to show\.)/),
+  ).toBeVisible();
   await expect(link(sam.page, name)).toHaveCount(0);
   expect([...ada.problems, ...sam.problems]).toEqual([]);
 });

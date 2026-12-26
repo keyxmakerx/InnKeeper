@@ -1,9 +1,9 @@
 import { expect, type Request, test } from "@playwright/test";
-import { button, join, leave, password, PASSWORD } from "./account/people";
+import { button, joinQuiet, leave, password, PASSWORD, QUIET } from "./account/people";
 import { PretendService, say } from "./chat/service";
 
 // The whole way in the real app, with nothing put in place by a test page.
-test.use({ contextOptions: { reducedMotion: "reduce" } });
+test.use({ baseURL: QUIET, contextOptions: { reducedMotion: "reduce" } });
 
 let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
@@ -24,7 +24,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   page.on("websocket", (socket) =>
     socket.on("framesent", ({ payload }) => sent.push(payload.toString())),
   );
-  await join(page);
+  await joinQuiet(page);
 
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   await button(page, "Add a service").click();
