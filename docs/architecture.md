@@ -682,6 +682,9 @@ it counts most. Lines that show how somebody talks do more than any rule, so the
 assistant writes some for each new character. All voices are told the same tense, and
 whether characters tell of themselves as "I". Both are taken from the first
 message that the voice reads, by a few English words. In another language they are only asked for one tense.
+A character asked for a name, a number or a day that was never told may say that they
+don't remember. Small models make one up all the same in about a third of such replies.
+One voice that plays everybody isn't told so, because it hardly helped there.
 A first message with quotation marks also asks for them. None of this is sent to a voice with main instructions of the user's or the card's own.
 
 **Coming and going.** A reply ends with a line that says who is in the scene then,
