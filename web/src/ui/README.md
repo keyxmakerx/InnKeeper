@@ -107,42 +107,35 @@ Everything is changed where it stands: no tabs, no second screen, no Save button
 
 ## Playing a story
 
-`Stage` is for playing and `ReadBack` for reading the whole story, with the same
-people, stamp and message box. `e2e/gallery/Play.svelte` (`#play` in the gallery)
-puts them together, `#play-5`, `#play-8` and `#play-12` with more people, and
-`#play-cut` with a reply that reached the length limit, and `#play-fail` with an AI
-that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alone`, with a
-`Helper` that is `unseen`, because the message box opens it.
+`Room` holds it all together. `e2e/gallery/Playing.svelte` does so for every page
+of the gallery that shows a story being played: `#play`, `#play-12` with a dozen
+people and `#play-long` with 10,000 messages. What the characters do there is
+pretended. It fills a `Frame` that is `slim`, `bare` and `alone`, with a `Helper`
+that is `unseen`, because the story's menu opens it.
 
 | Part | For |
 |---|---|
 | `Room` | Playing a story: the picture, the lines, what is written and the bar. The same in every look, and `looks/playing.css` has what differs. It takes a `StoryLog`, `Answers`, a `PlayBar` and, on a computer, `People` |
 | `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
-| `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
+| `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box. `aside` is out of character, and says who else reads it: `outside` in `cast.ts` answers it, never someone in the story. `talk` counts while they talk among themselves, and `mine` asks for the person's turn |
 | `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
 | `People` | Who is here, what they do and wear, and the AI of each. `onout` sends somebody out, `away` and `onbring` are for whoever is not in the scene. Beside the story on a computer, in a sheet on a phone |
 | `BesideBox` | The dashed box one writes in beside the story |
 | `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
 | `Agreed` | Beside the story: the few lines that go along, who hears them, and whether they last. Who hears them is one press on a face with a check mark, unlike the faces in the scene |
 | `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
-| `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
-| `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. A story with one text in it begins at its top. `at` takes it to one message |
+| `StoryLog` | In a `Room`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. A story with one text in it begins at its top. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says. Whether it stands as text, as a card or as a bubble is the reader's choice, `data-lines` on the page, and only `Message` knows about it. The words of a story take `--told`, `--told-size` and `--told-high` |
-| `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet. `wait` says how long that usually takes |
-| `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
+| `TurnOrder` | Who speaks after whom, and the order for turn by turn. `People` numbers them with it, as `order` |
 | `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
-| `Rewrite` | On a reply: write it again, shorter or longer, as another version |
 | `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes. With `onoutfit` it can put on the `outfits` of a page and save what is worn under a name |
 | `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
 | `LedgerNews` | After a round: what the Ledger took from it. Opens it. With the Scribe's changes among its `news`, give it `label="Written down"` and open a `Dialog` with `WrittenDown` instead |
 | `WrittenDown` | What the Ledger and the Scribe wrote down by themselves, each with Undo. One `Written` (`written.ts`) for each change |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
-| `Ideas` | What the person could do next |
 | `Speech` | A message's words. Colours what is said aloud, also for whoever has no colour of their own, and never makes a link or HTML |
-| `StoryShelf` | The newest stories, under the navigation on a computer |
 
 ## Screens around the stories
 
@@ -168,7 +161,7 @@ gallery, or `/?screens#memory` for one of them.
 | `NotSure` | On the memory page, closed: what the Scribe would do but left alone. Keep it on the page when it is empty |
 | `Differing` | A text with what changed in it marked |
 | `Settle` | Two devices changed the same thing: choose for each part |
-| `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
+| `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Answers` opens it |
 | `AsksYou` | A character spoke to another one of yours |
 | `SourceLink` | Where the source code is, and the terms. The licence asks for the first: on the pages before signing in, in Settings and in the admin pages |
 | `Terms`, `Agree` | The terms everybody agrees to, and the same with the two boxes: when joining, for each admin, and once for an account from before |

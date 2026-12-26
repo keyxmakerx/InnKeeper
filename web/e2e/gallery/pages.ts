@@ -55,16 +55,10 @@ export function pages(here: readonly Speaker[], away: readonly Speaker[], place:
   ];
 }
 
-/** What an AI might take from the first and the second round. */
-export const rounds: { who: string; line: string; piece?: string; set: string | number; name?: string; news: string }[][] = [
-  [
-    { who: "ivo", line: "worn", piece: "White shirt", set: "open at the collar", news: "Ivo’s shirt is open at the collar" },
-    { who: "wren", line: "key", name: "Carries", set: "The key to the one room left", news: "New for Wren: Carries" },
-    { who: "wren", line: "doing", set: "Holding the ledger out to you", news: "Wren holds the ledger out to you" },
-    { who: "you", line: "health", set: 16, news: "Your health went up by 2" },
-  ],
-  [
-    { who: "tam", line: "worn", piece: "Brown cloak", set: "off", news: "Tam’s cloak is off" },
-    { who: "ivo", line: "doing", set: "Looking up at the ceiling", news: "Ivo looks up at the ceiling" },
-  ],
+/** What an AI might take from a round. */
+export const changes: { who: string; line: LedgerLine; news: string }[] = [
+  { who: "ivo", line: { id: "worn", name: "Clothing", pieces: pieces(about.ivo!.wears).map((one) => (one.name === "White shirt" ? { ...one, state: "open at the collar", fresh: "changed" } : one)) }, news: "Ivo’s shirt is open at the collar" },
+  { who: "wren", line: { id: "key", name: "Carries", text: "The key to the one room left", fresh: "new" }, news: "New for Wren: Carries" },
+  { who: "wren", line: { id: "doing", name: "Doing", text: "Holding the ledger out to you", fixed: true, fresh: "changed", was: about.wren!.doing }, news: "Wren holds the ledger out to you" },
+  { who: "you", line: { id: "health", name: "Health", now: 16, most: 20, fresh: "changed", was: "14" }, news: "Your health went up by 2" },
 ];

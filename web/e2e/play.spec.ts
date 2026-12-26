@@ -1,33 +1,41 @@
 import { expect, type Page, test } from "@playwright/test";
-import { expectAccessible, open, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
+/** The parts one plays with, as the app puts them together. What the characters do is
+    pretended here: who speaks when is tested in the chat tests, with the real engine. */
 const log = (page: Page) => page.getByRole("region", { name: "The story", exact: true });
 const box = (page: Page) => page.getByRole("textbox", { name: /^Your message/ });
 const ledger = (page: Page) => page.getByRole("dialog", { name: "Ledger" });
-const readBack = (page: Page) => page.getByRole("button", { name: "Read back" }).click();
+const bar = (page: Page) => page.getByRole("group", { name: "While you play" });
+const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+
+/** Opens the Ledger, on a phone through "Here", and there somebody's page. */
+async function look(page: Page, name?: string) {
+  if (page.viewportSize()!.width < 1000) await press(page, "Here");
+  await press(page, "Ledger");
+  if (name) await ledger(page).getByRole("button", { name: new RegExp(`^${name}`) }).click();
+}
 
 for (const [size, viewport] of Object.entries(sizes)) {
   for (const colorScheme of ["light", "dark"] as const) {
     test.describe(`${size}, ${colorScheme}`, () => {
       test.use({ viewport, colorScheme });
 
-      test("the stage and reading back are readable, labelled and fit", async ({ page }) => {
+      test("playing is readable, labelled and fits", async ({ page }) => {
         const problems = await open(page, "/#play");
         await expectAccessible(page);
         await expect(box(page)).toBeInViewport({ ratio: 1 });
-        await page.getByRole("button", { name: "OOC" }).click();
-        await expectAccessible(page);
-        await readBack(page);
+        await press(page, "OOC, out of character");
         await expectAccessible(page);
         await expect(box(page)).toBeInViewport({ ratio: 1 });
         expect(await log(page).evaluate((part) => part.scrollWidth - part.clientWidth)).toBe(0);
-        await page.getByRole("button", { name: "Cast, memory and scene" }).click();
-        await expect(page.getByRole("dialog", { name: "This story" })).toBeVisible();
+        await press(page, "Turns and settings");
+        await expect(page.getByRole("dialog", { name: "Turns and settings" })).toBeVisible();
         await expectAccessible(page);
         await page.keyboard.press("Escape");
-        await page.getByRole("button", { name: "Ledger", exact: true }).click();
+        await look(page);
         await expectAccessible(page);
         await ledger(page).getByRole("button", { name: /^Tam/ }).click();
         await ledger(page).getByRole("button", { name: /^Brown cloak/ }).click();
@@ -35,68 +43,109 @@ for (const [size, viewport] of Object.entries(sizes)) {
         expect(await ledger(page).evaluate((part) => part.scrollWidth - part.clientWidth)).toBe(0);
         expect(problems).toEqual([]);
       });
+
+      test("a dozen people fit, and each of them can be asked", async ({ page }) => {
+        await open(page, "/#play-12");
+        if (size === "phone") {
+          const faces = page.getByRole("group", { name: "Who is here" });
+          await expect(faces.getByRole("button", { name: "Tam answers next" })).toBeVisible();
+          await expect(faces.getByRole("button", { name: "Maren answers next" })).toHaveCount(0);
+          await expectAccessible(page);
+          await faces.getByRole("button", { name: "Everybody here, 8 more" }).press("Enter");
+        }
+        const people = page.getByRole("list", { name: "In the scene" });
+        await expect(people.getByRole("button", { name: /answers next$/ })).toHaveCount(12);
+        await expectAccessible(page);
+        await people.getByRole("button", { name: "Maren answers next" }).press("Enter");
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(page.getByText("Maren speaks next.")).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      });
+
+      test("whoever writes next is readable, and what is said beside the story looks unlike it", async ({ page }) => {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await open(page, "/#play");
+        await press(page, "Let them talk");
+        await box(page).fill("Hold on");
+        await expect(page.getByText("Wren waits while you write")).toBeVisible();
+        await expectAccessible(page);
+        await press(page, "OOC, out of character");
+        await press(page, "Send");
+        const answer = page.getByRole("article", { name: "AI, out of character" }).last();
+        await expect(answer).toContainText("the narrator reads it too");
+        await expect(answer).toContainText("stay in this scene?");
+        await expect(answer).toHaveClass(/aside/);
+        await expectAccessible(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      });
     });
   }
 }
 
-test("the buttons under the words stay on one line, down to a small phone", async ({ page }) => {
+test("the buttons under the box stay on one line, down to a small phone", async ({ page }) => {
   await open(page, "/#play");
   for (const width of [360, 390, 412, 450, 480]) {
     await page.setViewportSize({ width, height: 780 });
-    const [first, last] = await Promise.all(["Read back", "Picture of this moment"].map((name) => page.getByRole("button", { name }).boundingBox()));
-    expect(Math.abs(first!.y + first!.height / 2 - last!.y - last!.height / 2)).toBeLessThan(3);
-    expect(last!.x + last!.width).toBeLessThanOrEqual(width);
+    const buttons = await bar(page).locator("button, a").all();
+    expect(buttons).toHaveLength(5);
+    const boxes = await Promise.all(buttons.map(async (one) => (await one.boundingBox())!));
+    const middles = boxes.map(({ y, height }) => y + height / 2);
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(3);
+    for (const [index, { x }] of boxes.entries()) {
+      expect(x).toBeGreaterThanOrEqual(index ? boxes[index - 1]!.x + boxes[index - 1]!.width - 1 : 0);
+    }
+    expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeLessThanOrEqual(width);
+    expect(await cutOff(page)).toEqual([]);
   }
 });
 
-test("the stage steps back through the story", async ({ page }) => {
-  await open(page, "/#play");
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
-  await page.getByRole("button", { name: "Earlier" }).press("Enter");
-  await expect(page.getByRole("article", { name: "You, 3 of 4" })).toBeVisible();
-  await page.getByRole("button", { name: "Earlier" }).click();
-  await expect(page.getByRole("article", { name: "Wren, 2 of 4" })).toBeVisible();
-});
-
-test("someone who is tapped speaks next, once, and can be let go again", async ({ page }) => {
+test("whoever is asked is marked and named, and can be let go again", async ({ page }) => {
   await open(page, "/#play");
   const tam = page.getByRole("button", { name: "Tam answers next" });
+  const told = page.getByText("Tam speaks next.", { exact: true });
   await tam.press("Enter");
   await expect(tam).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Tam speaks next", { exact: true })).toBeVisible();
+  await expect(told).toBeVisible();
   await tam.press("Enter");
   await expect(tam).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("Tam speaks next", { exact: true })).toHaveCount(0);
+  await expect(told).toHaveCount(0);
 
-  await tam.click();
-  await expect(page.getByRole("article", { name: "Tam, 5 of 5" })).toContainText("Tam nods.", { timeout: 8000 });
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  const ask = page.getByRole("button", { name: "Ask the narrator" });
+  await ask.press("Enter");
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByText("Narrator speaks next.", { exact: true })).toBeVisible();
+  // The button that was pressed goes away, and one can type on.
+  await expect(box(page)).toBeFocused();
+  await page.getByRole("button", { name: "Undo" }).press("Enter");
+  await expect(ask).toBeVisible();
 });
 
-test("someone who is tapped answers what is written", async ({ page }) => {
+test("my turn holds them, and the box is ready to write in", async ({ page }) => {
   await open(page, "/#play");
-  await page.getByRole("button", { name: "Tam answers next" }).click();
-  await box(page).fill("Tam?");
-  await expect(page.getByText("Tam waits while you write")).toBeVisible();
-  await box(page).press("Enter");
-  await expect(page.getByRole("article", { name: "Tam, 6 of 6" })).toContainText("Tam nods.");
+  await page.getByRole("button", { name: "Let them talk" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Wren is about to write." })).toBeAttached();
+  await page.getByRole("button", { name: "My turn" }).press("Enter");
+  await expect(page.getByText("Your turn. Wren waits.")).toBeVisible();
+  await expect(box(page)).toBeFocused();
+  await expect(page.getByRole("button", { name: "My turn" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "My turn" })).toBeVisible();
 });
 
-test("Enter sends, Shift and Enter makes a line, and writing can be stopped", async ({ page }) => {
+test("Enter sends, and Shift and Enter makes a line", async ({ page }) => {
   await open(page, "/#play");
+  const all = await page.getByRole("article").count();
   await box(page).click();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(all);
   await page.keyboard.type("One");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Two");
   await page.keyboard.press("Enter");
   await expect(box(page)).toHaveValue("");
   await expect(box(page)).toBeFocused();
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
-  await page.getByRole("button", { name: "Earlier" }).click();
-  await expect(page.getByRole("article", { name: "You, 5 of 6" })).toContainText(/One\s+Two/);
+  await expect(page.getByRole("article").last()).toContainText(/One\s+Two/);
 });
 
 test.describe("with fingers", () => {
@@ -128,9 +177,7 @@ test.describe("with fingers", () => {
 
 test("out of character says who reads it, before and after sending", async ({ page }) => {
   await open(page, "/#play");
-  await readBack(page);
-  const ooc = page.getByRole("button", { name: "OOC" });
-  await ooc.press("Enter");
+  await page.getByRole("button", { name: "OOC, out of character" }).press("Enter");
   await expect(page.getByText("Not part of the story. An AI outside it answers.")).toBeVisible();
   await page.getByLabel("Also read by").selectOption("Everyone");
   await box(page).fill("Slower, please.");
@@ -138,18 +185,6 @@ test("out of character says who reads it, before and after sending", async ({ pa
   const mine = page.getByRole("article", { name: "You" }).filter({ hasText: "Slower, please." });
   await expect(mine).toContainText("Out of character, everyone in the scene reads it");
   await expect(page.getByRole("article", { name: "AI, out of character" }).last()).toContainText("everyone in the scene reads it");
-});
-
-test("hidden out-of-character messages are still counted", async ({ page }) => {
-  await open(page, "/#play");
-  await readBack(page);
-  await page.getByRole("button", { name: "Cast, memory and scene" }).click();
-  await page.getByRole("switch", { name: "Hide out-of-character messages" }).check();
-  await page.keyboard.press("Escape");
-  await expect(page.getByText("Can we slow down")).toHaveCount(0);
-  await expect(page.getByText("2 out-of-character messages are hidden. The AI is still sent them.")).toBeVisible();
-  await page.getByRole("button", { name: "Show them" }).click();
-  await expect(page.getByText("Can we slow down")).toBeVisible();
 });
 
 test("time and place can be corrected", async ({ page }) => {
@@ -164,7 +199,6 @@ test("time and place can be corrected", async ({ page }) => {
 
 test("a message shows its buttons when it is tapped or reached by Tab", async ({ page }) => {
   await open(page, "/#play");
-  await readBack(page);
   const mine = page.getByRole("article", { name: "You" }).filter({ hasText: "Is there a room left" });
   await expect(mine.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await mine.click();
@@ -176,21 +210,24 @@ test("a message shows its buttons when it is tapped or reached by Tab", async ({
   const wren = page.getByRole("article", { name: "Wren" }).first();
   await wren.getByRole("button", { name: "Change this message" }).press("Enter");
   await expect(wren.getByRole("button", { name: "Edit" })).toBeVisible();
+
+  const ivo = page.getByRole("article", { name: "Ivo" });
+  await ivo.getByRole("button", { name: "Change this message" }).press("Enter");
+  await ivo.getByRole("button", { name: "Earlier version" }).click();
+  await expect(ivo).toContainText("“No,” says Ivo.");
+  await expect(ivo.getByText("1 of 2")).toBeVisible();
 });
 
 test("text is never a link or HTML", async ({ page }) => {
   await open(page, "/#play");
   await box(page).fill("<b>bold</b> https://notes.example/x");
   await page.getByRole("button", { name: "Send" }).click();
-  await readBack(page);
   await expect(log(page).getByText("<b>bold</b>")).toBeVisible();
   await expect(log(page).getByRole("link")).toHaveCount(0);
 });
 
 test("10,000 messages keep the place while reading back", async ({ page }) => {
   await open(page, "/#play-long");
-  await expect(page.getByRole("button", { name: "Show all 24 in the scene" })).toBeVisible();
-  await readBack(page);
   const last = page.getByText("Message 10000.");
   await expect(last).toBeInViewport();
   const rows = log(page).locator("ol > li");
@@ -218,71 +255,15 @@ test("10,000 messages keep the place while reading back", async ({ page }) => {
   const before = await seen();
   await box(page).fill("Still here.");
   await box(page).press("Enter");
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  await expect(rows.last()).not.toContainText("Still here.");
   expect(await seen()).toBe(before);
   await page.getByRole("button", { name: "Newest" }).click();
   await expect(page.getByText("Still here.")).toBeInViewport();
 });
 
-const talk = (page: Page) => page.getByRole("button", { name: "Let them talk" }).press("Enter");
-const set = async (page: Page, name: string, value: string) => {
-  await page.getByRole("button", { name: "Order:" }).click();
-  await page.getByRole("slider", { name }).fill(value);
-  await page.keyboard.press("Escape");
-};
-
-test("one press lets them talk until the scene comes to rest, and it can all be taken back", async ({ page }) => {
-  await open(page, "/#play");
-  await set(page, "Pause before each reply", "0");
-  await talk(page);
-  await expect(page.getByRole("status").filter({ hasText: "Wren is about to write." })).toBeAttached();
-  await expect(page.getByText("Reply 2", { exact: true })).toBeVisible();
-  await expect(page.getByText("The scene has come to rest.")).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByRole("article", { name: "Ottoline, 8 of 8" })).toBeVisible();
-  await page.getByRole("button", { name: "Take back all 4" }).click();
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
-});
-
-test("the limit ends them and says so", async ({ page }) => {
-  await open(page, "/#play-8");
-  await set(page, "Pause before each reply", "0");
-  await set(page, "Limit for “Let them talk”", "5");
-  await talk(page);
-  await expect(page.getByText("They stopped at your limit of 5 replies.")).toBeVisible({ timeout: 25_000 });
-  await page.getByRole("button", { name: "Keep going" }).click();
-  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-});
-
-test("the next one waits while something is being written", async ({ page }) => {
-  await open(page, "/#play");
-  await talk(page);
-  await box(page).fill("Wait");
-  await expect(page.getByText("Wren waits while you write")).toBeVisible();
-  // Longer than the pause.
-  await page.waitForTimeout(3600);
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
-  await box(page).fill("");
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
-});
-
-test("sending cuts in on a reply, and what was written stays", async ({ page }) => {
-  await open(page, "/#play");
-  await box(page).fill("One");
-  await box(page).press("Enter");
-  await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Wren, 6 of 6" })).toContainText("Wren turns");
-  await box(page).fill("Two");
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("article", { name: "Wren, 8 of 8" })).toBeVisible();
-  await page.getByRole("button", { name: "Earlier" }).click();
-  await page.getByRole("button", { name: "Earlier" }).click();
-  await expect(page.getByRole("article", { name: "Wren, 6 of 8" })).toContainText("Wren turns");
-});
-
 test("a message is marked as worth remembering, with a reason or without", async ({ page }) => {
   await open(page, "/#play");
-  await readBack(page);
   const ivo = page.getByRole("article", { name: "Ivo" });
   await ivo.getByRole("button", { name: "Worth remembering" }).press("Enter");
   await expect(ivo.getByText("Worth remembering", { exact: true })).toBeVisible();
@@ -293,159 +274,10 @@ test("a message is marked as worth remembering, with a reason or without", async
   await expect(ivo.getByText("Worth remembering", { exact: false })).toHaveCount(0);
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`a stretch of replies is readable on a phone, ${colorScheme}`, async ({ page }) => {
-    await page.setViewportSize(sizes.phone);
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await open(page, "/#play");
-    await readBack(page);
-    await talk(page);
-    await box(page).fill("Hold on");
-    await expect(page.getByText("Wren waits while you write")).toBeVisible();
-    await expectAccessible(page);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-  });
-}
-
-for (const [size, viewport] of Object.entries(sizes)) {
-  test(`a dozen people fit on the stage, ${size}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await open(page, "/#play-12");
-    const stage = page.getByRole("list", { name: "In the scene" });
-    const places = () =>
-      stage.getByRole("button", { name: /answers next/ }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
-    const before = await places();
-    expect(before).toHaveLength(size === "phone" ? 4 : 8);
-    expect(before).not.toContain("Maren answers next");
-    await expectAccessible(page);
-
-    // Someone who is not on the stage steps in, and only one other leaves.
-    await page.getByRole("button", { name: "Show all 12 in the scene" }).press("Enter");
-    const all = page.getByRole("dialog", { name: "Everyone in the scene" });
-    await expectAccessible(page);
-    await all.getByRole("button", { name: "Maren answers next" }).press("Enter");
-    await expect(all).toBeHidden();
-    await expect(stage.getByRole("button", { name: "Maren answers next" })).toHaveAttribute("aria-pressed", "true");
-    const now = await places();
-    expect(now.filter((name, index) => name !== before[index])).toEqual(["Maren answers next"]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-  });
-}
-
-test("a nod stays small, and a long tale makes room and then scrolls", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page, "/#play");
-  const words = page.getByRole("group", { name: "What is said" });
-  const height = async () => (await words.boundingBox())!.height;
-  await talk(page);
-  await expect(page.getByRole("article", { name: "Tam, 7 of 7" })).toContainText("Tam nods.", { timeout: 30_000 });
-  await expect(words.getByRole("status")).toHaveText("");
-  const small = await height();
-  await expect(page.getByText("The scene has come to rest.")).toBeVisible({ timeout: 30_000 });
-  expect(await height()).toBeGreaterThan(small * 3);
-  expect(await words.evaluate((part) => part.scrollTop)).toBe(0);
-  await words.focus();
-  await page.keyboard.press("End");
-  await expect(page.getByText("leave the window alone")).toBeInViewport({ ratio: 1 });
-  await expect(box(page)).toBeInViewport({ ratio: 1 });
-});
-
-test("a reply is written again, shorter or longer, beside the first", async ({ page }) => {
-  await open(page, "/#play");
-  await readBack(page);
-  const ivo = page.getByRole("article", { name: "Ivo" });
-  await expect(ivo.getByText("2 of 2")).toBeVisible();
-  await ivo.getByRole("button", { name: "Write again" }).press("Enter");
-  await expectAccessible(page);
-  await ivo.getByRole("button", { name: "Shorter" }).click();
-  await expect(ivo.getByText("3 of 3")).toBeVisible();
-  await expect(ivo).not.toContainText("a door unlocks");
-  await ivo.getByRole("button", { name: "Earlier version" }).click();
-  await expect(ivo).toContainText("a door unlocks");
-});
-
-test("a reply that reached the limit keeps its words and can go on", async ({ page }) => {
-  await open(page, "/#play-cut");
-  await expect(page.getByText("This reply reached the length limit.")).toBeVisible();
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toContainText("a door unlocks");
-  await page.getByRole("button", { name: "Finish this reply" }).click();
-  await expect(page.getByText("This reply reached the length limit.")).toHaveCount(0);
-});
-
-test("they can be paused without writing, and go on where they were", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page, "/#play");
-  await talk(page);
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
-  await page.getByRole("button", { name: "Pause", exact: true }).press("Enter");
-  await expect(page.getByText("Pausing…")).toBeVisible();
-  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("asking for you");
-  // Emptying the box ends only the pause that writing began.
-  await box(page).fill("Hm");
-  await box(page).fill("");
-  await page.waitForTimeout(3600);
-  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
-  await expectAccessible(page);
-
-  // Someone else goes first, and the count stays.
-  await page.getByRole("button", { name: "Ottoline answers next" }).click();
-  await expect(page.getByText("Ottoline speaks next")).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).press("Enter");
-  await expect(page.getByRole("article", { name: "Ottoline, 6 of 6" })).toBeVisible({ timeout: 8000 });
-  await page.getByRole("button", { name: "My turn" }).click();
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.getByText("You stopped them.")).toBeVisible();
-  await page.getByRole("button", { name: "Keep going" }).click();
-  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-});
-
-test("my turn next holds them after the reply being written", async ({ page }) => {
-  await open(page, "/#play");
-  await talk(page);
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
-  await page.getByRole("button", { name: "My turn" }).press("Enter");
-  await expect(page.getByText("Your turn. Ivo waits.")).toBeVisible();
-  await expect(box(page)).toBeFocused();
-});
-
-test("the narrator is asked in words, uses its own AI, and can be undone", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page, "/#play");
-  const ask = page.getByRole("button", { name: "Ask narrator" });
-  await ask.press("Enter");
-  await expect(ask).toHaveCount(0);
-  await expect(page.getByText("Narrator speaks next", { exact: true })).toBeVisible();
-  await expect(page.getByRole("article")).toContainText("Narrator uses Harbour Large");
-  await box(page).fill("Hm");
-  await expectAccessible(page);
-  await box(page).fill("");
-  await page.getByRole("button", { name: "Undo" }).press("Enter");
-  await expect(page.getByText("Narrator speaks next", { exact: true })).toHaveCount(0);
-  await ask.click();
-  await expect(page.getByRole("article", { name: "Narrator, 5 of 5" })).toContainText("the fifth one", { timeout: 8000 });
-});
-
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`an answer out of character does not look like the story, ${colorScheme}`, async ({ page }) => {
-    await page.setViewportSize(sizes.phone);
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await open(page, "/#play");
-    await page.getByRole("button", { name: "OOC" }).click();
-    await box(page).fill("Slower, please.");
-    await page.getByRole("button", { name: "Send" }).click();
-    const answer = page.getByRole("article", { name: "AI, out of character, 6 of 6" });
-    await expect(answer).toContainText("Not part of the story, and the narrator reads it too.");
-    await expect(answer).toContainText("stay in this scene?");
-    await expectAccessible(page);
-  });
-}
-
-test("turn by turn, everyone speaks once in my order", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+test("the order of turns is changed by keyboard", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await open(page, "/#play");
-  await page.getByRole("button", { name: "Order: Natural" }).press("Enter");
+  await page.getByRole("button", { name: "Turns and settings" }).press("Enter");
   await page.getByRole("radio", { name: "Turn by turn" }).check();
   const order = page.getByRole("list", { name: "The order of turns" });
   // Focus stays with whoever is moved, so that they can be moved again.
@@ -457,92 +289,24 @@ test("turn by turn, everyone speaks once in my order", async ({ page }) => {
   await expect(order.getByRole("button", { name: "Tam later" })).toBeFocused();
   await expectAccessible(page);
   await page.getByRole("slider", { name: "Pause before each reply" }).fill("0");
-  await page.keyboard.press("Escape");
+  await page.getByRole("slider", { name: "Limit for “Let them talk”" }).fill("5");
   await expectAccessible(page);
-
-  await box(page).fill("Good evening.");
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("article", { name: "Tam, 6 of 6" })).toBeVisible();
-  await expect(page.getByText("Everyone has spoken. Your turn.")).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByRole("article", { name: "Ottoline, 9 of 9" })).toBeVisible();
 });
 
-test("when I choose, nobody speaks until someone is tapped", async ({ page }) => {
+test("the Ledger marks what a round changed until it was seen", async ({ page }) => {
   await open(page, "/#play");
-  await page.getByRole("button", { name: "Order: Natural" }).click();
-  await page.getByRole("radio", { name: "I choose" }).check();
-  await page.keyboard.press("Escape");
   await box(page).fill("Good evening.");
-  await box(page).press("Enter");
-  await expect(page.getByText("Tap who speaks next.")).toBeVisible();
-  await page.getByRole("button", { name: "Ivo answers next" }).click();
-  await expect(page.getByRole("article", { name: "Ivo, 6 of 6" })).toBeVisible({ timeout: 8000 });
-});
-
-test("nothing goes on behind an open panel", async ({ page }) => {
-  await open(page, "/#play");
-  await talk(page);
-  await page.getByRole("button", { name: "Cast, memory and scene" }).click();
-  await page.waitForTimeout(3600);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
-});
-
-test("an AI that is slow and fails says so, and can be tried again", async ({ page }) => {
-  await open(page, "/#play-fail");
-  await set(page, "Pause before each reply", "0");
-  await talk(page);
-  await expect(page.getByText("Wren is thinking…")).toBeVisible();
-  await expect(page.getByText("Wren’s AI is still reading.")).toBeVisible();
-  await expect(page.getByText("Wren’s AI did not answer.")).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole("button", { name: "Use another model" })).toBeVisible();
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("Wren’s AI declined to write this.")).toBeVisible({ timeout: 9000 });
-  await expectAccessible(page);
-  // The next one would answer at once and take the finished reply off the stage. The end looks for its beginning.
-  await set(page, "Pause before each reply", "5");
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("Wren turns the", { timeout: 15_000 });
-});
-
-test("the replies to a message can be taken back together", async ({ page }) => {
-  await open(page, "/#play");
-  await set(page, "Pause before each reply", "0");
-  await box(page).fill("Good evening.");
-  await page.getByRole("button", { name: "Send" }).click();
-  await page.getByRole("button", { name: "Take back all 3" }).click({ timeout: 15_000 });
-  await expect(page.getByRole("article", { name: "You, 5 of 5" })).toBeVisible();
-});
-
-/** Opens the Ledger at someone's page. */
-async function look(page: Page, name: string) {
-  await page.getByRole("button", { name: "Ledger", exact: true }).click();
-  await ledger(page).getByRole("button", { name: new RegExp(`^${name}`) }).click();
-}
-async function round(page: Page) {
-  await set(page, "Pause before each reply", "0");
-  await box(page).fill("Good evening.");
-  await page.getByRole("button", { name: "Send" }).click();
-}
-
-test("the Ledger takes in what a round changed, and marks it until it was seen", async ({ page }) => {
-  await open(page, "/#play");
-  await round(page);
-  await page.getByRole("button", { name: "Ledger: Ivo’s shirt is open at the collar" }).click({ timeout: 15_000 });
+  await press(page, "Send");
+  await page.getByRole("button", { name: "Ledger: Ivo’s shirt is open at the collar" }).click();
   await expect(ledger(page).getByRole("button", { name: "White shirt open at the collar Changed" })).toBeVisible();
   await ledger(page).getByRole("button", { name: /^Wren/ }).click();
   await expect(ledger(page).getByRole("button", { name: "Carries The key to the one room left New" })).toBeVisible();
   await page.keyboard.press("Escape");
   await look(page, "Wren");
   await expect(ledger(page).getByText("New", { exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Take back all 3" }).click();
-  await look(page, "Wren");
-  await expect(ledger(page).getByRole("button", { name: /^Carries/ })).toHaveCount(0);
 });
 
-test("a line can be corrected and locked, and then stays as it is", async ({ page }) => {
+test("a line can be corrected and locked", async ({ page }) => {
   await open(page, "/#play");
   await look(page, "Wren");
   const doing = ledger(page).getByRole("button", { name: /^Doing/ });
@@ -550,11 +314,6 @@ test("a line can be corrected and locked, and then stays as it is", async ({ pag
   await ledger(page).getByRole("textbox", { name: "Doing" }).fill("Hiding the good bottle");
   await ledger(page).getByRole("switch", { name: "Lock" }).click();
   await expect(doing).toHaveText(/Hiding the good bottle.*Locked/);
-  await page.keyboard.press("Escape");
-  await round(page);
-  await expect(page.getByRole("button", { name: /^Ledger: / })).toBeVisible({ timeout: 15_000 });
-  await look(page, "Wren");
-  await expect(doing).toHaveText(/Hiding the good bottle/);
 });
 
 test("clothing can be taken off, described and added to", async ({ page }) => {
@@ -585,10 +344,33 @@ test("a removed line stays away until it is allowed again", async ({ page }) => 
   await expect(ledger(page).getByRole("textbox", { name: "Owes" })).toBeFocused();
 });
 
+test("a line or a piece can be kept secret, and starts so for someone away", async ({ page }) => {
+  await open(page, "/#play");
+  await look(page, "Ivo");
+  const only = ledger(page).getByRole("switch", { name: "Only Ivo and the narrator know" });
+  const knife = ledger(page).getByRole("button", { name: /^Thin knife/ });
+  await expect(knife).toHaveText(/Only Ivo and the narrator know/);
+  await knife.click();
+  await only.click();
+  await expect(knife).not.toHaveText(/Only Ivo/);
+  await ledger(page).getByRole("button", { name: /^Feeling/ }).click();
+  await expect(ledger(page).getByRole("switch", { name: "Lock" })).toBeVisible();
+  await expect(only).toHaveCount(0);
+  const doing = ledger(page).getByRole("button", { name: /^Doing/ });
+  await doing.click();
+  await only.click();
+  await expect(doing).toHaveText(/Only Ivo and the narrator know/);
+
+  await ledger(page).getByRole("button", { name: /^Pell/ }).click();
+  await ledger(page).getByRole("textbox", { name: "Add a line" }).fill("Owes");
+  await page.keyboard.press("Enter");
+  await expect(ledger(page).getByRole("switch", { name: "Only Pell and the narrator know" })).toBeChecked();
+});
+
 test("on a phone the Ledger goes from everyone to one page and back", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await open(page, "/#play-12");
-  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  await look(page);
   const pell = ledger(page).getByRole("button", { name: "Pell Last seen 14 messages ago" });
   await pell.press("Enter");
   await expect(ledger(page).getByText("The stable, last seen 14 messages ago")).toBeVisible();
@@ -600,15 +382,24 @@ test("on a phone the Ledger goes from everyone to one page and back", async ({ p
 
 test("in the light theme, what stands on a picture keeps its light colours", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await open(page, "/#play-long");
-  const letter = page.locator("[data-initial]").first();
-  const colour = () => letter.evaluate((one) => getComputedStyle(one).color);
-  const light = await colour();
+  await open(page);
+  /** The colour of words on a picture, and on the page around it. */
+  const colours = () =>
+    page.locator("header.darkroom").first().evaluate((picture) =>
+      [picture, picture.parentElement!].map((part) => {
+        const words = document.createElement("i");
+        words.style.color = "var(--ink)";
+        part.append(words);
+        const { color } = getComputedStyle(words);
+        words.remove();
+        return color;
+      }),
+    );
+  const [onPicture, onPage] = await colours();
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await colour()).toBe(light);
-  await page.emulateMedia({ colorScheme: "light" });
-  await readBack(page);
-  expect(await colour()).toBe(light);
+  const [stays, changes] = await colours();
+  expect(stays).toBe(onPicture);
+  expect(changes).not.toBe(onPage);
 });
 
 test("a dark part follows the nearest colour around it", async ({ page }) => {
@@ -639,27 +430,4 @@ test("a dark part follows the nearest colour around it", async ({ page }) => {
   expect(colours.red).not.toBe(colours.onPaper);
   expect(colours.redInBlue).toBe(colours.red);
   expect(colours.blueInRed).toBe(colours.blue);
-});
-
-test("a line or a piece can be kept secret, and starts so for someone away", async ({ page }) => {
-  await open(page, "/#play");
-  await look(page, "Ivo");
-  const only = ledger(page).getByRole("switch", { name: "Only Ivo and the narrator know" });
-  const knife = ledger(page).getByRole("button", { name: /^Thin knife/ });
-  await expect(knife).toHaveText(/Only Ivo and the narrator know/);
-  await knife.click();
-  await only.click();
-  await expect(knife).not.toHaveText(/Only Ivo/);
-  await ledger(page).getByRole("button", { name: /^Feeling/ }).click();
-  await expect(ledger(page).getByRole("switch", { name: "Lock" })).toBeVisible();
-  await expect(only).toHaveCount(0);
-  const doing = ledger(page).getByRole("button", { name: /^Doing/ });
-  await doing.click();
-  await only.click();
-  await expect(doing).toHaveText(/Only Ivo and the narrator know/);
-
-  await ledger(page).getByRole("button", { name: /^Pell/ }).click();
-  await ledger(page).getByRole("textbox", { name: "Add a line" }).fill("Owes");
-  await page.keyboard.press("Enter");
-  await expect(ledger(page).getByRole("switch", { name: "Only Pell and the narrator know" })).toBeChecked();
 });

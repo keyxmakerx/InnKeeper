@@ -84,7 +84,7 @@
   <div class="row">
     {#each shown as who (who.id)}{@render face(who, false)}{/each}
     {#if shown.length < people.length}
-      <button type="button" class="more" aria-haspopup="dialog" aria-label="Everybody here" onclick={onmore}>
+      <button type="button" class="more" aria-haspopup="dialog" aria-label="Everybody here, {people.length - shown.length} more" onclick={onmore}>
         <Icon name="add" size={14} />{people.length - shown.length}
       </button>
     {/if}

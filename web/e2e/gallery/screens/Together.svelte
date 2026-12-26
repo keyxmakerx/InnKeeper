@@ -2,7 +2,6 @@
   import { untrack } from "svelte";
   import Button from "../../../src/ui/Button.svelte";
   import type { Speaker } from "../../../src/ui/cast";
-  import Compose from "../../../src/ui/Compose.svelte";
   import Covered from "../../../src/ui/Covered.svelte";
   import Dialog from "../../../src/ui/Dialog.svelte";
   import HereNow from "../../../src/ui/HereNow.svelte";
@@ -10,9 +9,6 @@
   import Message from "../../../src/ui/Message.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
   import Players, { type Player } from "../../../src/ui/Players.svelte";
-  import ReadBack from "../../../src/ui/ReadBack.svelte";
-  import Said from "../../../src/ui/Said.svelte";
-  import Stage from "../../../src/ui/Stage.svelte";
   import Stamp from "../../../src/ui/Stamp.svelte";
   import StoryLog from "../../../src/ui/StoryLog.svelte";
   import StoryNote from "../../../src/ui/StoryNote.svelte";
@@ -20,6 +16,7 @@
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import { faces, lantern } from "./data";
   import { admin, personas, table } from "./players";
+  import Playing from "../Playing.svelte";
 
   type Props = { now?: "here" | "covered" | "away" | "left" | "asks" | "host" | "apart" };
   let { now = "here" }: Props = $props();
@@ -58,7 +55,6 @@
     along = false;
     stayed = true;
     lines = lines.map((one) => (one.id === "t" ? { ...one, covered: true } : one));
-    where = "w";
     timer = setTimeout(() => {
       lines.push(
         { id: "t2", by: "dario", covered: true, text: "Dario holds the lantern over the side. “This rope was cut,” he says." },
@@ -66,8 +62,6 @@
       );
     }, 2500);
   }
-  let where = $state<string | undefined>(untrack(() => (now === "covered" ? "c" : undefined)));
-  let reading = $state(false);
   let text = $state("");
   let who = $state(untrack(() => now === "host"));
   let first = $state(false);
@@ -88,8 +82,7 @@
     if (last && hidden(line) && hidden(last.lines[0]!)) return [...all.slice(0, -1), { ...last, lines: [...last.lines, line] }];
     return [...all, { id: line.id, lines: [line] }];
   }, []));
-  const at = $derived(Math.max(0, where ? beats.findIndex((one) => one.id === where) : beats.length - 1));
-  const beat = $derived(beats[at]!.lines[0]!);
+  const newest = $derived(beats.at(-1)!.lines[0]!);
   const nearby = $derived(stayed ? others.filter((one) => one.id === "wren") : others);
   let players = $state<Player[]>(untrack(() => table.map((one) => ({
     ...one,
@@ -100,7 +93,6 @@
   function send() {
     lines.push({ id: crypto.randomUUID(), text: text.trim() });
     text = "";
-    where = undefined;
     along = false;
     stage = "wait";
     clearTimeout(timer);
@@ -121,7 +113,7 @@
 {#snippet more()}
   <IconButton icon="people" label="Who plays, {players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
 {/snippet}
-{#snippet write()}
+{#snippet above()}
   {#if now === "left"}
     <HereNow icon="hourglass" text="Waiting for Robin." more="Juno has left the story. Nobody can write until Robin is back, because Robin’s browser first changes the lock." />
   {:else}
@@ -137,51 +129,41 @@
     {:else if stage === "wait"}
       <HereNow people={[personas.tam, personas.dario]} text="The characters answer once nobody is writing." />
     {/if}
-    <Compose
-      bind:text
-      aside={false}
-      reader="everyone"
-      readers={[{ value: "everyone", label: "Everyone" }, { value: "narrator", label: "The narrator" }]}
-      onanyone={() => {}}
-      onhelper={() => {}}
-      helper="Keeper"
-      onsend={send}
-      ontalk={now === "away" ? undefined : () => toast("They talk among themselves until somebody writes")}
-      narrator={now === "away" ? undefined : { name: "Narrator", next: false, onclick: () => toast("The narrator goes next") }}
-      playing={{ name: me.name, src: me.src, accent: me.accent, onclick: () => toast("You bring one person to a shared story") }}
-    />
   {/if}
 {/snippet}
 
-{#if reading}
-  <ReadBack title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={[...nearby, narrator]} lit={beat.by} oncall={() => {}} onbring={() => toast("The list of people opens here")} onscene={() => (reading = false)} {write}>
-    <StoryLog items={beats} key={(one) => one.id}>
-      {#snippet row(one)}
-        {const line = $derived(one.lines[0]!)}
-        {#if hidden(line)}
-          <Covered persona={me.name} count={one.lines.length} bind:open={() => opened.includes(line.id), (open) => cover(line.id, open)}>{#each one.lines as each (each.id)}<Message who={speaker(each.by)} text={each.text} />{/each}</Covered>
-        {:else}<Message who={speaker(line.by)} name={me.name} text={line.text} />{@render quiet(line)}{/if}
-      {/snippet}
-    </StoryLog>
-  </ReadBack>
-{:else}
-  <Stage title={lantern.title} back={{ label: "Your stories", href: "#list" }} src={lantern.src} stamp={place} menu={more} cast={nearby} lit={hidden(beat) && !opened.includes(beat.id) ? undefined : beat.by} oncall={(id) => toast(speaker(id)?.player ? `${speaker(id)!.player} is asked to write for ${speaker(id)!.name}` : `${speaker(id)?.name} answers next`)} {write}>
-    {#if hidden(beat)}
-      <div class="cover">
-        <Covered persona={me.name} count={beats[at]!.lines.length} bind:open={() => opened.includes(beat.id), (open) => cover(beat.id, open)}>{#each beats[at]!.lines as each (each.id)}<Message who={speaker(each.by)} text={each.text} />{/each}</Covered>
-        <div class="steps">
-          <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
-          <span>{at + 1} of {beats.length}</span>
-          <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 1]!.id)} />
-        </div>
-      </div>
-    {:else}
-      <Said who={speaker(beat.by)} text={beat.text} at={at + 1} count={beats.length} onat={(to) => (where = beats[to - 1]!.id)} onread={() => (reading = true)}>
-        {#snippet after()}{@render quiet(beat)}{/snippet}
-      </Said>
-    {/if}
-  </Stage>
-{/if}
+<Playing
+  title={lantern.title}
+  src={lantern.src}
+  bind:text
+  reader="everyone"
+  onsend={send}
+  people={nearby.map((who) => ({ who }))}
+  lit={hidden(newest) && !opened.includes(newest.id) ? undefined : newest.by}
+  oncall={(id) => toast(speaker(id)?.player ? `${speaker(id)!.player} is asked to write for ${speaker(id)!.name}` : `${speaker(id)?.name} answers next`)}
+  stamp={place}
+  menu={more}
+  {above}
+  shut={now === "left"}
+  answers={{
+    readers: [{ value: "everyone", label: "Everyone" }, { value: "narrator", label: "The narrator" }],
+    narrator: now === "away" ? undefined : { name: "the narrator", next: false, onclick: () => toast("The narrator goes next") },
+    suggest: null,
+  }}
+  bar={{
+    second: { icon: "search", word: "Search", label: "Search this story", onclick: () => toast("The search opens here") },
+    play: { state: "ready", onclick: now === "away" || now === "left" ? undefined : () => toast("They talk among themselves until somebody writes") },
+  }}
+>
+  <StoryLog items={beats} key={(one) => one.id}>
+    {#snippet row(one)}
+      {const line = $derived(one.lines[0]!)}
+      {#if hidden(line)}
+        <Covered persona={me.name} count={one.lines.length} bind:open={() => opened.includes(line.id), (open) => cover(line.id, open)}>{#each one.lines as each (each.id)}<Message who={speaker(each.by)} text={each.text} />{/each}</Covered>
+      {:else}<Message who={speaker(line.by)} name={me.name} text={line.text} />{@render quiet(line)}{/if}
+    {/snippet}
+  </StoryLog>
+</Playing>
 
 <Dialog title="Who plays" side bind:open={who}>
   <Players label="Who plays" {players}>
@@ -229,10 +211,7 @@
 </Dialog>
 
 <style>
-  .cover { width: min(820px, 100% - 44px); max-height: 46dvh; margin: 0 auto; overflow-y: auto; }
-  .steps { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; margin: 6px auto 0; padding: 0 6px; border-radius: 22px; background: var(--glass); font-size: 14px; }
   .stack { display: grid; gap: 14px; margin-top: 18px; justify-items: start; }
   .gap { margin-top: 12px; }
   .picks { display: grid; gap: 8px; margin: 14px 0; }
-  @media (max-width: 640px) { .cover { width: auto; margin: 0 8px; } }
 </style>

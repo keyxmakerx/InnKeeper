@@ -531,9 +531,6 @@ test("whoever stays is told that something happened elsewhere, in one line", asy
   await expect(page.getByText("You went along to the harbour.")).toBeVisible();
   await page.getByRole("button", { name: "Stay at the common room" }).click();
   await expect(page.getByText("Tam leaves.")).toBeVisible();
-  const later = page.getByRole("button", { name: /^(Later|Next)/ }).first();
-  await expect(later).toBeEnabled();
-  await later.click();
   await expect(page.getByText("Elsewhere, 3 messages")).toBeVisible();
   await expect(page.getByText("This rope was cut")).toHaveCount(0);
   await expectAccessible(page);
