@@ -1432,13 +1432,14 @@ impl MapQuestion {
     /// screen: that two groups are close can be a secret.
     pub fn is_same_place(&self, other: Uuid) -> bool {
         let ledger = self.open_ledger();
-        let chart = Chart::new(&ledger, &self.sources(), LedgerReader::Narrator);
-        let place = |who: Uuid| {
+        let mut chart = Chart::new(&ledger, &self.sources(), LedgerReader::Narrator);
+        let mut place = |who: Uuid| {
             let seen = &chart.people.get(&who)?.seen;
+            // The room has a place of its own, or it is only in the words. Or it is all
+            // that the words say, unless the house itself is also called by it.
+            let is_only_room = is_room(&seen.stamp) && chart.places.fit(&seen.stamp).is_none();
             let found = &chart.places.found[seen.place?];
-            // The room has a place of its own, or it is only in the words.
-            // Or it is all that the words say.
-            let house = if is_room(&seen.stamp) {
+            let house = if is_only_room {
                 ""
             } else {
                 main_part(&seen.stamp)
