@@ -817,6 +817,28 @@ test.each([
   expect(sent[0]?.params).toEqual({ max_tokens: 300, ...more });
 });
 
+test.each([
+  ["that nobody knew to think", false, {}],
+  ["that thinks although it is told not to", true, { no_thoughts: true }],
+] as const)("a model %s gets room for it from the second request on", async (name, can_skip_thinking, more) => {
+  const sent: { params: unknown }[] = [];
+  await serveApi(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    sent.push(JSON.parse(body) as { params: unknown });
+    response.write('data: {"type":"reasoning","text":"Bread or soup?"}\n\n');
+    response.end('data: {"type":"done","reason":"length"}\n\n');
+  });
+  const accepts = { ...offered.accepts, can_skip_thinking };
+  const target = { global: { ...offered, id: name, accepts } };
+  for (let i = 0; i < 2; i++)
+    await collect(stream(target, { ...chat, background: "form", context: 32_000 }, [readerOf(target)]));
+  expect(sent.map(({ params }) => params)).toEqual([
+    { max_tokens: 300, ...more },
+    { max_tokens: 4_300, ...more },
+  ]);
+});
+
 test("streams from a model the admin offers", async () => {
   const seen: unknown[] = [];
   await serveApi((request, response) => {

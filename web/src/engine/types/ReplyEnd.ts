@@ -25,6 +25,16 @@ next: string | null,
  */
 enters: string | null, leaves: string | null, 
 /**
+ * The story has moved to another place without them, so they are not `present`.
+ */
+behind: Array<string>, 
+/**
+ * Who else is in the scene but was not in the line. The model may have forgotten
+ * them: whoever is missing in two replies in a row has left. None if there was no
+ * line that says who is here.
+ */
+missing: Array<string> | null, 
+/**
  * The model wrote down thoughts, which are gone. If there is no reply behind them,
  * ask again without [`Roleplay::think`].
  */

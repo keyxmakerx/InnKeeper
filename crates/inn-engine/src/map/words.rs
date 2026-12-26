@@ -1,6 +1,7 @@
 //! Reading places out of short texts.
 
 use crate::memory::text::{sentences, words};
+use crate::text::find_word;
 
 /// In small letters and without its article: "The Old Mill" is "old mill".
 pub fn bare(name: &str) -> String {
@@ -24,6 +25,235 @@ pub fn main_part(place: &str) -> &str {
     });
     let main = place[..end.unwrap_or(place.len())].trim();
     if main.is_empty() { place.trim() } else { main }
+}
+
+/// A house that people also call without this word: "The Lantern" is the Lantern Inn.
+const HOUSES: [&str; 15] = [
+    "inn",
+    "tavern",
+    "pub",
+    "alehouse",
+    "hotel",
+    "motel",
+    "hostel",
+    "guesthouse",
+    "lodge",
+    "saloon",
+    "bar",
+    "cafe",
+    "café",
+    "restaurant",
+    "club",
+];
+/// Other places that have rooms.
+const BUILDINGS: [&str; 20] = [
+    "house",
+    "cottage",
+    "cabin",
+    "hut",
+    "farm",
+    "farmhouse",
+    "castle",
+    "palace",
+    "manor",
+    "mansion",
+    "villa",
+    "tower",
+    "keep",
+    "fortress",
+    "temple",
+    "monastery",
+    "school",
+    "academy",
+    "hospital",
+    "apartment",
+];
+/// What stands by itself. "The Harbour" is not the Harbour Inn.
+const LANDMARKS: [&str; 40] = [
+    "harbour",
+    "harbor",
+    "port",
+    "dock",
+    "docks",
+    "pier",
+    "quay",
+    "beach",
+    "sea",
+    "lake",
+    "river",
+    "bay",
+    "island",
+    "bridge",
+    "ford",
+    "mill",
+    "mine",
+    "market",
+    "square",
+    "park",
+    "garden",
+    "station",
+    "airport",
+    "church",
+    "chapel",
+    "cathedral",
+    "crossroads",
+    "road",
+    "street",
+    "gate",
+    "town",
+    "city",
+    "village",
+    "wood",
+    "woods",
+    "forest",
+    "mountain",
+    "hill",
+    "valley",
+    "pass",
+];
+/// A part of a house. It says nothing of which house it is.
+const ROOMS: [&str; 31] = [
+    "room",
+    "rooms",
+    "bedroom",
+    "bedrooms",
+    "bathroom",
+    "washroom",
+    "bath",
+    "kitchen",
+    "pantry",
+    "larder",
+    "cellar",
+    "basement",
+    "attic",
+    "loft",
+    "parlour",
+    "parlor",
+    "lounge",
+    "lobby",
+    "hallway",
+    "corridor",
+    "landing",
+    "stairs",
+    "staircase",
+    "stairwell",
+    "balcony",
+    "upstairs",
+    "downstairs",
+    "floor",
+    "chamber",
+    "chambers",
+    "bed",
+];
+/// What may stand before the room without saying whose it is, or in which house.
+const ANY_ROOM: [&str; 46] = [
+    "the",
+    "a",
+    "an",
+    "my",
+    "his",
+    "her",
+    "their",
+    "our",
+    "your",
+    "own",
+    "shared",
+    "common",
+    "guest",
+    "guests",
+    "private",
+    "main",
+    "back",
+    "front",
+    "side",
+    "dining",
+    "living",
+    "sitting",
+    "small",
+    "large",
+    "big",
+    "tiny",
+    "warm",
+    "dark",
+    "quiet",
+    "empty",
+    "spare",
+    "other",
+    "same",
+    "upstairs",
+    "downstairs",
+    "upper",
+    "lower",
+    "ground",
+    "first",
+    "second",
+    "third",
+    "top",
+    "in",
+    "on",
+    "of",
+    "up",
+];
+/// What may follow a house's short name, besides one of its rooms.
+const BESIDES: [&str; 16] = [
+    "at", "in", "on", "by", "near", "after", "before", "during", "with", "and", "again", "common",
+    "guest", "dining", "back", "front",
+];
+
+/// What people call this house for short, in small letters: "lantern" for "The Lantern
+/// Inn". None if that would be another place, or no name at all.
+pub fn short(name: &str) -> Option<String> {
+    let name = words(&bare(main_part(name)));
+    let (short, house) = name.rsplit_once(' ')?;
+    let last = short.rsplit(' ').next()?;
+    let is_other = |word| {
+        let lists: [&[&str]; 4] = [&HOUSES, &BUILDINGS, &LANDMARKS, &ROOMS];
+        lists.iter().any(|list| list.contains(&word))
+    };
+    (HOUSES.contains(&house) && !is_other(last)).then(|| short.to_owned())
+}
+
+/// Whether a place in words, in small letters, is this house by its [`short`] name. It
+/// needs its article: "Saltwick" can be the town around the Saltwick Inn.
+pub fn is_short_for(place: &str, short: &str) -> bool {
+    let name = format!("the {short}");
+    let Some(at) = find_word(place, &name) else {
+        return false;
+    };
+    let rest = &place[at + name.len()..];
+    let next = rest.trim_start();
+    // "The Lantern Bridge" is something else. "The Lantern's cellar" is not.
+    let next = next
+        .strip_prefix("'s ")
+        .or_else(|| next.strip_prefix("’s "));
+    let next = next.unwrap_or(rest).trim_start();
+    let word = next.split(|c: char| !c.is_alphanumeric()).next();
+    word.is_none_or(|word| word.is_empty() || ROOMS.contains(&word) || BESIDES.contains(&word))
+}
+
+/// "The inn" and nothing more: which one, the story has said before. The word itself.
+pub fn only_house(place: &str) -> Option<String> {
+    let word = bare(main_part(place));
+    HOUSES.contains(&word.as_str()).then_some(word)
+}
+
+/// "The bedroom" is a part of the house where the story is, and no place on the way.
+pub fn is_room(place: &str) -> bool {
+    let place = words(main_part(place));
+    let mut room = false;
+    let plain = place.split(' ').all(|word| {
+        let is_number = word.chars().all(|c| c.is_ascii_digit());
+        room |= ROOMS.contains(&word);
+        ROOMS.contains(&word) || ANY_ROOM.contains(&word) || is_number
+    });
+    room && plain
+}
+
+/// Whether a place of this name has rooms.
+pub fn is_building(name: &str) -> bool {
+    let name = words(main_part(name));
+    let mut words = name.split(' ');
+    words.any(|word| HOUSES.contains(&word) || BUILDINGS.contains(&word))
 }
 
 const MOVES: [&str; 16] = [
@@ -137,6 +367,61 @@ mod tests {
         assert_eq!(main_part("Half-moon Bay"), "Half-moon Bay");
         assert_eq!(main_part("(somewhere)"), "(somewhere)");
         assert_eq!(main_part(" "), "");
+    }
+
+    #[test]
+    fn a_house_is_known_by_its_short_name() {
+        assert_eq!(short("The Lantern Inn").as_deref(), Some("lantern"));
+        assert_eq!(short("Lantern Inn, upstairs").as_deref(), Some("lantern"));
+        for other in ["The Inn", "The Harbour Inn", "Saltwick Harbour", "Lantern"] {
+            assert_eq!(short(other), None, "{other}");
+        }
+        for place in [
+            "The Lantern",
+            "the lantern, bedroom upstairs",
+            "Upstairs at the Lantern",
+            "The Lantern's cellar",
+            "The Lantern’s cellar",
+            "The Lantern common room",
+            "The Lantern - kitchen",
+        ] {
+            assert!(is_short_for(&place.to_lowercase(), "lantern"), "{place}");
+        }
+        for place in [
+            "Lantern",
+            "The Lantern Bridge",
+            "The Lanterns",
+            "The Red Lantern",
+        ] {
+            assert!(!is_short_for(&place.to_lowercase(), "lantern"), "{place}");
+        }
+        assert_eq!(only_house("The inn, by the fire").as_deref(), Some("inn"));
+        assert_eq!(only_house("The Red Inn"), None);
+    }
+
+    #[test]
+    fn a_room_that_names_no_house() {
+        for place in [
+            "The bedroom",
+            "Upstairs",
+            "Their room, by the window",
+            "Guest room 3",
+            "The upstairs hallway",
+        ] {
+            assert!(is_room(place), "{place}");
+        }
+        for place in [
+            "Mara's bedroom",
+            "The throne room",
+            "Harbour",
+            "The ground",
+            "2",
+            "",
+        ] {
+            assert!(!is_room(place), "{place}");
+        }
+        assert!(is_building("The Lantern Inn, upstairs") && is_building("Castle Carrow"));
+        assert!(!is_building("Greywether Pass"));
     }
 
     #[test]

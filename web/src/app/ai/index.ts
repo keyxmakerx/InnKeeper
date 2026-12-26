@@ -18,6 +18,7 @@ import { AiError } from "./problem";
 import type { OwnService } from "./service";
 import { failed, worked } from "./spent";
 import type { Chat, Readers, ReplyEvent } from "./stream";
+import { alwaysThinks, lookUpThinking, sawThinking } from "./thinks";
 
 export { limitsUsed, listGlobalModels } from "./global";
 export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
@@ -73,12 +74,12 @@ export async function* stream(
     const { can_skip_thinking, low_saves, thinks_first } = await accepts(target);
     const params = { ...chat.params };
     if (background === "form" && can_skip_thinking) params.no_thoughts = true;
-    else {
-      if (low_saves) params.reasoning_effort = "low";
-      // A service counts thoughts and answer together.
-      const answer = params.max_tokens;
-      if (thinks_first && answer) params.max_tokens = answer + roomToThink(chat, answer, context ?? SMALL_CONTEXT);
-    }
+    else if (low_saves) params.reasoning_effort = "low";
+    await lookUpThinking(target);
+    const thinks = alwaysThinks(target) || (thinks_first && !params.no_thoughts);
+    // A service counts thoughts and answer together.
+    const answer = params.max_tokens;
+    if (thinks && answer) params.max_tokens = answer + roomToThink(chat, answer, context ?? SMALL_CONTEXT);
     chat.params = params;
   }
   let first = true;
@@ -90,6 +91,8 @@ export async function* stream(
     for await (const event of events) {
       if (first) answered(target);
       first = false;
+      // Without room for them, thoughts use up the whole answer, each time anew.
+      if (background && event.type === "reasoning") sawThinking(target, chat.params.no_thoughts);
       yield event;
     }
   } catch (thrown) {

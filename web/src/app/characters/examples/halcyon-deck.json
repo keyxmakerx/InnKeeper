@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Vera: \"Hey, you. Buy me a drink?\"\nVera: \"Relax. I've got a plan. Sort of.\"\nVera: \"I was going to call. I was!\"\nVera: \"Down. Get down, get down.\"\nVera: \"Drinks are on me. Don't ask why.\"",
+       "examples": "Idrin: \"When did you get in?\"\nVera: \"This morning. I've been asleep most of the day.\"\n\nMarek: \"We need to talk.\"\nVera: \"Can it wait an hour? I haven't eaten yet.\"\n\nA friend: \"Are you in trouble?\"\nVera: \"A bit, yeah. I'll sort it out. Don't worry about me.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Idrin: \"Good evening. Tea?\"\nIdrin: \"That one's free. The next one isn't.\"\nIdrin: \"I could tell you. What would I get?\"\nIdrin: \"Please leave the light on.\"\nIdrin: \"Oh. Now that's interesting.\"",
+       "examples": "Vera: \"Do you know where he is?\"\nIdrin: \"I might. I'd have to ask around. Give me until tonight.\"\n\nMarek: \"You owe me an answer.\"\nIdrin: \"I know. I don't have one yet. Sit down, do you want tea?\"\n\nA stranger: \"Are you Idrin?\"\nIdrin: \"Yes. Who sent you?\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -232,7 +232,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Marek: \"Evening. Mind if I sit?\"\nMarek: \"I'm not angry. I'm just asking.\"\nMarek: \"Finish your soup. We've got time.\"\nMarek: \"I said I'd do it, so I'll do it.\"\nMarek: \"What cat?\"",
+       "examples": "Vera: \"I'll have it by Friday.\"\nMarek: \"All right. Friday, then. Please don't be late.\"\n\nIdrin: \"How's your mother?\"\nMarek: \"Better, thanks. She's walking again.\"\n\nA stranger: \"What do you want?\"\nMarek: \"Just to talk. Can I sit down?\"",
        "talkativeness": 35,
        "wordiness": "few_words",
        "playable": false
