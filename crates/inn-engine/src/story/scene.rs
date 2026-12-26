@@ -1272,6 +1272,17 @@ impl<'a> Telling<'a> {
         words.look_back = words.look_back.or(book.look_back);
 
         let mut texts = self.placed(piece, owner, |_| true);
+        let is_written = |section: &Section| !section.text.expose().trim().is_empty();
+        if piece.plan.is_some() && !piece.sections.iter().any(is_written) && self.may_name(piece) {
+            // Its line or its name says what happens, or nobody would hear of it.
+            let line = readable_summary(piece, self.voice).unwrap_or_default();
+            let line = Some(line.trim()).filter(|line| !line.is_empty());
+            let text = one_line(line.unwrap_or(called(piece)));
+            if !text.is_empty() {
+                let place = piece.place;
+                texts.push(PlacedText { place, text });
+            }
+        }
         // A piece without text can still bring in what it links to.
         let known = self.may_name(piece);
         let name = one_line(called(piece));

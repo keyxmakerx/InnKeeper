@@ -140,6 +140,15 @@ fn records_of_every_version_open_and_lose_nothing() {
 }
 
 /// What the person said about a memory, such as who is not told it.
+/// An older page must not save an event without the time that it can't read.
+#[test]
+fn an_event_refuses_a_way_to_start_that_it_does_not_know() {
+    let start = |start: Value| serde_json::from_value::<Start<Uuid>>(start);
+    assert!(start(json!({ "at_time": { "day": 3 } })).is_ok());
+    assert!(start(json!({ "at_time": { "time": { "part": "teatime" } } })).is_err());
+    assert!(start(json!({ "from_a_newer_version": { "day": 3 } })).is_err());
+}
+
 #[test]
 fn a_note_on_a_memory_refuses_what_it_does_not_know() {
     let newest: Value = serde_json::from_str(NEWEST).unwrap();
@@ -197,6 +206,7 @@ fn every_word_that_was_stored_is_still_known() {
         Block<Uuid>,
         BuiltInKind,
         Collection,
+        DayPart,
         Destination,
         EventStep,
         Firmness,
@@ -250,6 +260,7 @@ fn every_word_that_was_stored_is_still_known() {
         Stamps,
         Start<Uuid>,
         Tidying,
+        TimeOfDay,
         TogetherAuthor,
         TogetherReader,
         TogetherSpeaker,

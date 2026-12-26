@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::Audience;
 use super::apart::as_seen;
+use super::clock::{Clock, StoryTime, clocks};
 use super::events::{EventTurn, Reached, advance_events, event_states, may_start};
 use super::scene::Story;
 use crate::lore::calls_in;
@@ -93,6 +94,7 @@ pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
     let turn = EventTurn {
         events: &events,
         branch: &branch,
+        times: &times(&told),
         found,
     };
     advance_events(&turn, &appears, &mut || random.fraction() * 100.0)
@@ -103,6 +105,22 @@ pub fn what_events_do(story: &Story, found: &[Reached]) -> Vec<EventChange> {
 pub fn where_events_stand(story: &Story) -> HashMap<Uuid, EventState> {
     let story = as_seen(story, Audience::Narrator);
     event_states(told(&story).iter().map(|one| one.events.as_slice()))
+}
+
+/// When the story is after its last message, for the user's screen. None if no message
+/// said that in words that can be read.
+pub fn time_in_story(story: &Story) -> Option<StoryTime> {
+    let story = as_seen(story, Audience::Narrator);
+    let times = times(&told(&story));
+    times.last()?.0.map(|clock| clock.time())
+}
+
+/// And whether the user set it by hand.
+fn times(told: &[&SavedMessage]) -> Vec<(Option<Clock>, bool)> {
+    let stamps = || told.iter().map(|message| message.stamp.as_ref());
+    let clocks = clocks(stamps().map(|stamp| stamp.map(|one| &one.stamp)));
+    let by_hand = stamps().map(|stamp| stamp.is_some_and(|one| one.by_hand));
+    clocks.into_iter().zip(by_hand).collect()
 }
 
 /// None if nothing is watched for that could come now. `most` is how many questions

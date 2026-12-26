@@ -1,10 +1,11 @@
-import { arrivalsIn, whatEventsDo } from "../../engine";
+import { arrivalsIn, timeInStory, whatEventsDo } from "../../engine";
 import type { Reached } from "../../engine/types/Reached";
 import type { EventChange } from "../../protocol/EventChange";
 import type { HintNote } from "../../protocol/HintNote";
 import type { Outcome } from "../../protocol/Outcome";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { Today } from "../../ui/plan";
 import type { StoryMemory } from "../memory/memory.svelte";
 import { type Moment, newSeed, storyOf } from "./scene";
 import type { Story } from "./story.svelte";
@@ -21,6 +22,20 @@ export function eventsOf(moment: Moment, message: SavedMessage, found: Reached[]
   } catch {
     // Nobody's words may be lost over this.
     return [];
+  }
+}
+
+/** What day and time it is in the story, for planning. */
+export function todayIn(moment: Pick<Moment, "roleplay" | "branch"> | undefined): Today {
+  if (moment?.roleplay.stamps === "off") return "off";
+  if (!moment) return "unknown";
+  try {
+    // Without their words, because a long story takes a while to hand over.
+    const branch = moment.branch.map((one) => ({ ...one, text: "" }));
+    const { roleplay } = moment;
+    return timeInStory(storyOf({ roleplay, branch, pieces: new Map(), books: [] }, 0)) ?? "unknown";
+  } catch {
+    return "unknown";
   }
 }
 

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::clock::{Clock, from_the_first, minute_of};
+
 /// A described point that the story has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -64,6 +66,9 @@ pub struct EventTurn<'a> {
     /// The changes stored with each message, as for [`event_states`]. What
     /// the user did by hand is already in the last one.
     pub branch: &'a [&'a [EventChange]],
+    /// When the story is after each of these messages, and whether the user set that
+    /// by hand. As long as `branch`.
+    pub times: &'a [(Option<Clock>, bool)],
     /// What the scene director noticed, if there is one.
     pub found: &'a [Reached],
 }
@@ -124,8 +129,16 @@ pub fn advance_events(
         })
         .collect();
 
-    // Otherwise all of them would begin at once in a story that is long already.
+    // Otherwise all of them would begin at once in a story that is long already, or that
+    // skips many days.
     let mut one_by_count = false;
+    let due = plans().filter_map(|(piece, plan)| {
+        let state = states.get(&piece.id).copied().unwrap_or_default();
+        let is_free = piece.usage.enabled && may_start(plan, state);
+        let due = is_free.then(|| due_since(turn, piece.id, plan, state))??;
+        Some((due, piece.id))
+    });
+    let by_time = due.min_by_key(|(due, _)| *due).map(|(_, event)| event);
     for (piece, plan) in plans() {
         let state = states.get(&piece.id).copied().unwrap_or_default();
         if !piece.usage.enabled || !may_start(plan, state) {
@@ -141,6 +154,7 @@ pub fn advance_events(
                 .any(|(which, how)| which == event && (outcome.is_none() || outcome == how)),
             Start::Reached { .. } => turn.found.contains(&Reached::Start { event: piece.id }),
             Start::Chance { .. } | Start::AfterMessages { .. } => false,
+            Start::AtTime { .. } => by_time == Some(piece.id),
         });
         let count = turn.branch.len();
         let by_count = !sure
@@ -172,6 +186,84 @@ pub fn advance_events(
         });
     }
     changes
+}
+
+/// The time for which an event is planned, if the story has come to it just now. Many of
+/// them can be put in order by it.
+///
+/// Nobody notes when an event was written, so a day that was over by then must not
+/// begin it. Hence it counts when the story came there.
+fn due_since(turn: &EventTurn, event: Uuid, plan: &Plan<Uuid>, state: EventState) -> Option<u64> {
+    let last = turn.times.len().checked_sub(1)?;
+    let now = turn.times[last].0.filter(|now| !now.looks_back())?;
+    if begins_by_time(turn, turn.branch[last]) {
+        return None;
+    }
+    // Whether it came there with the newest message, or could not begin before: another
+    // one did, or the user corrected the time afterwards.
+    let came_now = |is_there: &dyn Fn(&Clock) -> bool| {
+        let known = |at: &usize| turn.times[*at].0.filter(|clock| !clock.looks_back());
+        let is_there = |at: &usize| known(at).is_some_and(|clock| is_there(&clock));
+        let elsewhere = (0..=last)
+            .rev()
+            .find(|at| known(at).is_some() && !is_there(at))?;
+        let came = (elsewhere + 1..=last).find(is_there)?;
+        (came..last)
+            .all(|at| turn.times[at].1 || begins_by_time(turn, turn.branch[at]))
+            .then_some(())
+    };
+    let due = plan.starts.iter().filter_map(|start| match *start {
+        Start::AtTime {
+            day: Some(day),
+            time,
+        } => {
+            let day = u32::from(day);
+            if state != EventState::NotStarted || !now.has_come_to(day, time) {
+                return None;
+            }
+            if now.day() != day {
+                came_now(&|clock| clock.has_come_to(day, time))?;
+            }
+            Some(from_the_first(day, time.map_or(0, minute_of)))
+        }
+        Start::AtTime {
+            day: None,
+            time: Some(time),
+        } => {
+            let today = now.day_at(time)?;
+            let is_there = |clock: &Clock| clock.day_at(time) == Some(today);
+            let did_today = turn
+                .branch
+                .iter()
+                .zip(turn.times)
+                .any(|(changes, (at, _))| {
+                    at.as_ref().is_some_and(is_there) && begins(changes, event)
+                });
+            if did_today {
+                return None;
+            }
+            came_now(&is_there)?;
+            Some(from_the_first(today, minute_of(time)))
+        }
+        _ => None,
+    });
+    due.min()
+}
+
+fn begins(changes: &[EventChange], event: Uuid) -> bool {
+    let start = EventChange {
+        event,
+        change: EventStep::Started,
+    };
+    changes.contains(&start)
+}
+
+fn begins_by_time(turn: &EventTurn, changes: &[EventChange]) -> bool {
+    let mut events = turn.events.iter().filter(|piece| begins(changes, piece.id));
+    events.any(|piece| {
+        let mut starts = piece.plan.iter().flat_map(|plan| &plan.starts);
+        starts.any(|start| matches!(start, Start::AtTime { .. }))
+    })
 }
 
 /// Whether an event may start by itself. By hand it always may.
@@ -248,6 +340,7 @@ mod tests {
             let turn = EventTurn {
                 events,
                 branch: &branch,
+                times: &vec![(None, false); branch.len()],
                 found,
             };
             advance_events(&turn, &|words| !words.any.is_empty(), &mut || rolled)

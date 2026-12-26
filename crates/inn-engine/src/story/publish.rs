@@ -298,6 +298,10 @@ impl Publisher<'_> {
                 },
                 Start::Words(words) => Start::Words(triggers(words)),
                 Start::Chance { percent } => Start::Chance { percent: *percent },
+                Start::AtTime { day, time } => Start::AtTime {
+                    day: *day,
+                    time: *time,
+                },
                 Start::Reached { point, watched } => Start::Reached {
                     point: text(point),
                     watched: *watched,

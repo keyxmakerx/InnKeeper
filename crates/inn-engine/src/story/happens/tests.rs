@@ -1,4 +1,4 @@
-use inn_protocol::{Again, EventStep, Outcome, Plan, SavedRoleplay, Speaker};
+use inn_protocol::{Again, DayPart, EventStep, Outcome, Plan, SavedRoleplay, Speaker, TimeOfDay};
 use serde_json::json;
 
 use super::super::StoryBook;
@@ -218,4 +218,204 @@ fn chance_depends_on_the_seed_alone() {
         began += usize::from(changes[0].change == EventStep::Started);
     }
     assert!((70..130).contains(&began), "{began}");
+}
+
+fn at(day: Option<u16>, time: Option<TimeOfDay>) -> Start<Uuid> {
+    Start::AtTime { day, time }
+}
+
+const EVENING: Option<TimeOfDay> = Some(TimeOfDay::Part(DayPart::Evening));
+const STARTED: EventStep = EventStep::Started;
+
+/// A message after which the story is at this time.
+fn stamped(n: u128, time: &str) -> SavedMessage {
+    SavedMessage {
+        stamp: Some(serde_json::from_value(json!({ "stamp": { "time": time } })).unwrap()),
+        ..said(n, "It rains.")
+    }
+}
+
+/// Adds messages with these times and stores what happens. Which events began at each.
+fn play(now: &mut Story, times: &[&str]) -> Vec<Vec<Uuid>> {
+    let began = times.iter().map(|time| {
+        let n = 1_000 + now.branch.len() as u128;
+        now.branch.push(stamped(n, time));
+        let changes = store(now, &[]).into_iter();
+        changes
+            .filter(|(_, change)| *change == STARTED)
+            .map(|(event, _)| event)
+            .collect()
+    });
+    began.collect()
+}
+
+#[test]
+fn an_event_begins_when_the_story_comes_to_its_time() {
+    let feast = event(STORM, "Feast", vec![at(Some(3), EVENING)]);
+    let ferry = TimeOfDay::Clock { hour: 9, minute: 0 };
+    let ferry = event(DUEL, "Ferry", vec![at(Some(2), Some(ferry))]);
+    let mut now = story(vec![feast, ferry], &[]);
+    let days = [
+        "Day 1, evening",
+        "The next morning",
+        "Nine in the morning",
+        "Evening",
+        "Day 3, noon",
+        "Dusk",
+        "Night",
+    ];
+    let (feast, ferry) = (id(STORM), id(DUEL));
+    let began = play(&mut now, &days);
+    let none = Vec::new;
+    assert_eq!(
+        began,
+        [
+            none(),
+            none(),
+            vec![ferry],
+            none(),
+            none(),
+            vec![feast],
+            none()
+        ]
+    );
+    let time = time_in_story(&now).unwrap();
+    assert_eq!((time.day, time.part), (3, Some(DayPart::Night)));
+}
+
+#[test]
+fn going_back_or_another_branch_undoes_an_event_that_time_began() {
+    let feast = || event(STORM, "Feast", vec![at(Some(2), None)]);
+    let mut now = story(vec![feast()], &[]);
+    let times = ["Day 1, noon", "Day 2, morning", "Noon"];
+    assert_eq!(play(&mut now, &times), [vec![], vec![id(STORM)], vec![]]);
+    now.branch.truncate(1);
+    assert!(where_events_stand(&now).is_empty());
+    // It goes another way from there, and comes to that day again.
+    let times = ["Evening", "The next day"];
+    assert_eq!(play(&mut now, &times), [vec![], vec![id(STORM)]]);
+}
+
+#[test]
+fn a_long_skip_begins_what_it_passes_one_after_the_other() {
+    let events = vec![
+        event(1, "Third", vec![at(Some(4), None)]),
+        event(2, "First", vec![at(Some(2), EVENING)]),
+        event(3, "Second", vec![at(Some(3), None)]),
+        event(4, "Not yet", vec![at(Some(30), None)]),
+    ];
+    let mut now = story(events, &[]);
+    let times = [
+        "Day 1",
+        "Two weeks later",
+        "Two weeks later",
+        "Noon",
+        "Evening",
+    ];
+    assert_eq!(
+        play(&mut now, &times),
+        [vec![], vec![id(2)], vec![id(3)], vec![id(1)], vec![]]
+    );
+}
+
+#[test]
+fn a_day_that_was_over_when_the_event_was_written_does_not_begin_it() {
+    let mut now = story(Vec::new(), &[]);
+    play(&mut now, &["Day 1", "Day 5, morning"]);
+    let events = &mut now.books[0].pieces;
+    events.push(event(STORM, "Too late", vec![at(Some(3), None)]));
+    events.push(event(DUEL, "Today", vec![at(Some(5), None)]));
+    let times = ["Noon", "Evening", "Day 6"];
+    assert_eq!(play(&mut now, &times), [vec![id(DUEL)], vec![], vec![]]);
+}
+
+#[test]
+fn a_time_that_the_user_corrects_counts_with_the_next_message() {
+    let feast = event(STORM, "Feast", vec![at(Some(3), None)]);
+    let mut now = story(vec![feast], &[]);
+    play(&mut now, &["Day 1", "Day 2"]);
+    let stamp = now.branch[1].stamp.as_mut().unwrap();
+    stamp.stamp.time = "Day 4".to_owned().into();
+    stamp.by_hand = true;
+    now.branch.push(said(200, "Rain."));
+    assert_eq!(store(&mut now, &[]), [(id(STORM), STARTED)]);
+}
+
+#[test]
+fn every_evening_is_once_a_day_and_not_the_one_in_which_it_was_written() {
+    let mut now = story(Vec::new(), &[]);
+    play(&mut now, &["Day 1, noon", "Evening"]);
+    let mut bells = event(STORM, "Bells", vec![at(None, EVENING)]);
+    let plan = bells.plan.as_mut().unwrap();
+    plan.lasts = Some(1);
+    plan.again = Again::AfterPause { messages: 1 };
+    now.books[0].pieces.push(bells);
+    let times = [
+        "Late evening",
+        "Night",
+        "The next morning",
+        "Evening",
+        "Late evening",
+        "Late afternoon",
+        "Evening",
+        "Night",
+        "Day 3, noon",
+        "Sunset",
+    ];
+    let began = play(&mut now, &times);
+    let at: Vec<usize> = (0..)
+        .zip(began)
+        .filter(|(_, all)| !all.is_empty())
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(at, [3, 9]);
+}
+
+#[test]
+fn a_time_that_nobody_can_read_begins_nothing() {
+    let events = vec![
+        event(1, "A day", vec![at(Some(1), None)]),
+        event(2, "Later", vec![at(Some(2), None)]),
+        event(3, "Evenings", vec![at(None, EVENING)]),
+    ];
+    let mut now = story(events, &["Rain."]);
+    let times = [
+        "Later",
+        "Stardate 4123.7",
+        "",
+        "Soon after",
+        "Ten years ago, evening",
+    ];
+    assert!(play(&mut now, &times).concat().is_empty());
+    assert_eq!(time_in_story(&now), None);
+}
+
+#[test]
+fn a_group_goes_by_its_own_time() {
+    let feast = event(STORM, "Feast", vec![at(Some(3), None)]);
+    let mut now = story(vec![feast], &[]);
+    now.roleplay
+        .personas
+        .push(serde_json::from_value(json!({ "id": id(8), "kind": "persona" })).unwrap());
+    now.characters.push(piece(8, "Ada"));
+    let ada = json!({ "piece": id(8), "place": "stage" });
+    now.roleplay.cast.push(serde_json::from_value(ada).unwrap());
+    let heard = |n, time, who: &[u128]| {
+        let known: Vec<Uuid> = who.iter().map(|one| id(*one)).collect();
+        SavedMessage {
+            present: serde_json::from_value(json!({ "known": known })).unwrap(),
+            ..stamped(n, time)
+        }
+    };
+    now.branch = vec![heard(100, "Day 1", &[8, 9])];
+    now.roleplay = super::super::split(&now.roleplay, &[id(8)], id(40));
+    assert_eq!(now.roleplay.elsewhere.len(), 1);
+
+    // Three days pass where Ada is. Here it is still the first.
+    now.branch.push(heard(101, "Day 3", &[8]));
+    now.branch.push(heard(102, "Day 1, noon", &[9]));
+    assert_eq!(time_in_story(&now).unwrap().day, 1);
+    assert_eq!(what_events_do(&now, &[]), []);
+    now.branch.push(heard(103, "Day 3", &[9]));
+    assert_eq!(store(&mut now, &[]), [(id(STORM), STARTED)]);
 }

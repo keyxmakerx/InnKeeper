@@ -89,6 +89,10 @@
     persona && (!story || story.personas.some((one) => one.id === id && one.kind === "persona")),
   );
   const plan = $derived(piece.plan && planValue(piece.plan));
+  const isPlanned = $derived(piece.plan !== null);
+  $effect(() => {
+    if (isPlanned) void inside?.readToday();
+  });
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
   );
@@ -187,6 +191,7 @@
       <PlanEditor
         value={plan}
         {events}
+        today={inside?.today}
         onchange={(value, at, typing) => edit(at, { plan: toPlan(value, before) }, typing)}
       >
         {#snippet undo(at, name)}{@render back(at, name)}{/snippet}

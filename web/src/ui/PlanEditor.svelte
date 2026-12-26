@@ -5,7 +5,16 @@
   import Choice from "./Choice.svelte";
   import IconButton from "./IconButton.svelte";
   import NumberField from "./NumberField.svelte";
-  import type { OutcomeValue, PlanValue, StartValue } from "./plan";
+  import {
+    dayParts,
+    isDayPart,
+    isOver,
+    type OutcomeValue,
+    type PlanValue,
+    type StartValue,
+    type Today,
+    whenInStory,
+  } from "./plan";
   import Switch from "./Switch.svelte";
   import WordsField from "./WordsField.svelte";
 
@@ -13,6 +22,8 @@
     value: PlanValue;
     /** The other events of this story, for "after another event". */
     events: readonly { id: string; name: string }[];
+    /** When it is in the story now. Leave it out where there is no story yet. */
+    today?: Today | undefined;
     /** The most ways to start, and the most ways to end. */
     limit?: number;
     /** `at` is "when" or "ends", for `UndoButton`. */
@@ -20,9 +31,42 @@
     undo?: Snippet<[at: "when" | "ends", name: string]>;
   };
 
-  let { value, events, limit = Infinity, onchange, undo }: Props = $props();
+  let { value, events, today, limit = Infinity, onchange, undo }: Props = $props();
 
   const MESSAGES = 100_000;
+  const DAYS = 9_999;
+  type AtTime = StartValue & { type: "time" };
+  const now = $derived(typeof today === "object" ? today : undefined);
+  /** The way to start whose day is counted from today, until the editor is closed. It is
+      stored as the day that it comes to. */
+  let counted = $state<number>();
+
+  const dayWays = $derived([
+    { value: "on", label: "On day" },
+    ...(now && now.day < DAYS ? [{ value: "in", label: "In so many days" }] : []),
+    { value: "every", label: "Every day" },
+  ]);
+  const dayWay = (start: AtTime, index: number) =>
+    start.day === undefined ? "every" : counted === index && now ? "in" : "on";
+  function setDayWay(index: number, start: AtTime, way: string) {
+    counted = way === "in" ? index : undefined;
+    if (way !== "every") {
+      setStart(index, { ...start, day: way === "in" ? now!.day + 1 : (start.day ?? now?.day ?? 1) });
+      return;
+    }
+    const starts = value.starts.map((one, at) =>
+      at === index ? { type: "time" as const, time: start.time || "evening" } : one,
+    );
+    // Once would not be every day.
+    onchange({ ...value, starts, again: value.again ?? 1 }, "when", false);
+  }
+
+  const timeWays = (start: AtTime) => [
+    ...(start.day === undefined ? [] : [{ value: "", label: "Any time" }]),
+    ...Object.entries(dayParts).map(([value, label]) => ({ value, label })),
+    { value: "clock", label: "On the clock" },
+  ];
+  const timeWay = ({ time }: AtTime) => (!time || isDayPart(time) ? time : "clock");
   let when: HTMLElement;
   let ends: HTMLElement;
 
@@ -30,11 +74,13 @@
     messages: () => ({ type: "messages", messages: 20 }),
     words: () => ({ type: "words", words: [] }),
     chance: () => ({ type: "chance", percent: 5 }),
+    time: () => ({ type: "time", day: Math.min(DAYS, (now?.day ?? 1) + 1), time: "evening" }),
     event: () => ({ type: "event", event: events[0]?.id ?? "" }),
     reached: () => ({ type: "reached", point: "", watched: true }),
   };
   const ways: { type: StartValue["type"]; label: string }[] = [
     { type: "reached", label: "Something happens" },
+    { type: "time", label: "Time in the story" },
     { type: "words", label: "Someone says" },
     { type: "messages", label: "Messages" },
     { type: "chance", label: "Chance" },
@@ -103,6 +149,71 @@
               hint=""
               bind:words={() => start.words, (words) => setStart(index, { ...start, words })}
             />
+          {:else if start.type === "time"}
+            <div class="time">
+              <Choice
+                aria-label="On which day"
+                options={dayWays}
+                bind:value={() => dayWay(start, index), (way) => setDayWay(index, start, way)}
+              />
+              {#if start.day !== undefined}
+                {#if now && dayWay(start, index) === "in"}
+                  <NumberField
+                    label="Days from today"
+                    value={Math.max(0, start.day - now.day)}
+                    min={0}
+                    max={DAYS - now.day}
+                    onchange={(days) => setStart(index, { ...start, day: now.day + days })}
+                  />
+                {:else}
+                  <NumberField
+                    label="Day of the story"
+                    value={start.day}
+                    max={DAYS}
+                    onchange={(day) => setStart(index, { ...start, day })}
+                  />
+                {/if}
+              {/if}
+              <Choice
+                aria-label="At what time"
+                options={timeWays(start)}
+                bind:value={
+                  () => timeWay(start),
+                  (time) => setStart(index, { ...start, time: time === "clock" ? "21:00" : time })
+                }
+              />
+              {#if timeWay(start) === "clock"}
+                <input
+                  autocomplete="off"
+                  class="control"
+                  type="time"
+                  aria-label="Time on the clock"
+                  value={start.time}
+                  onchange={(event) => {
+                    const time = event.currentTarget.value.slice(0, 5);
+                    if (time) setStart(index, { ...start, time });
+                    else event.currentTarget.value = start.time;
+                  }}
+                />
+              {/if}
+            </div>
+            <p class="mut">
+              {#if isOver(start, today)}
+                Day {start.day} is over in this story, so this won't start it. You still can, by hand.
+              {:else if today === "off"}
+                This story doesn't keep track of its time, so this can't start it. “Show time and place”, under “Turns and
+                settings”, turns that on.
+              {:else if today === "unknown"}
+                The story hasn't said yet what day it is. This waits until it does, in words like “Day 3, evening”.
+              {:else if now}
+                Today is day {now.day}{now.part && `, ${dayParts[now.part].toLowerCase()}`}.
+                {start.day === undefined
+                  ? "It starts once a day, from the next time on."
+                  : `This is ${whenInStory(start)}. If the story skips past it, it starts right then.`}
+              {:else}
+                Day 1 is the opening. If the story skips past the time, it starts right then.
+              {/if}
+            </p>
           {:else if start.type === "event"}
             <span>When this event ends</span>
             <Choice
@@ -137,6 +248,7 @@
           icon="close"
           label="Remove this way to start"
           onclick={() => {
+            counted = undefined;
             onchange(
               { ...value, starts: value.starts.filter((_, at) => at !== index) },
               "when",
@@ -342,6 +454,17 @@
     gap: 6px 10px;
     min-width: 0;
     min-height: 36px;
+  }
+  .time {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .time > input {
+    width: auto;
+    min-height: 34px;
   }
   /* A whole line for what is written, half a line for the rest. */
   .what > .control {

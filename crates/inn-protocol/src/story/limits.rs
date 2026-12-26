@@ -44,6 +44,8 @@ pub struct StoryLimits {
     pub look_back: u32,
     /// Any other number of messages, such as how long an event lasts.
     pub messages: u32,
+    /// The last day of the story for which an event can be planned.
+    pub day: u32,
     /// Pieces in one published item.
     pub public_pieces: u32,
     /// Kinds in one published item.
@@ -89,6 +91,7 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     turns: 10,
     look_back: 1_000,
     messages: 100_000,
+    day: 9_999,
     public_pieces: 1_000,
     public_kinds: 100,
     player_limits: 20,
@@ -301,6 +304,18 @@ impl Meter {
                     messages(StoryPart::Starts, *after)?;
                 }
                 Start::AfterEvent { .. } => {}
+                Start::AtTime { day, time } => {
+                    let part = StoryPart::Starts;
+                    match day {
+                        Some(day) => within(part, u32::from(*day), 1, STORY_LIMITS.day)?,
+                        None if time.is_none() => return Err(StoryProblem::OutOfRange { part }),
+                        None => {}
+                    }
+                    if let Some(TimeOfDay::Clock { hour, minute }) = time {
+                        within(part, u32::from(*hour), 0, 23)?;
+                        within(part, u32::from(*minute), 0, 59)?;
+                    }
+                }
             }
         }
         let lasts = plan.lasts.unwrap_or(1);

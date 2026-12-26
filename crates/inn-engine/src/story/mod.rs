@@ -8,6 +8,7 @@ mod apart;
 mod arrive;
 mod book;
 mod card;
+mod clock;
 mod copy;
 mod edit;
 mod events;
@@ -45,10 +46,13 @@ pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
 };
 pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
+pub use clock::StoryTime;
 pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
-pub use happens::{Watched, read_the_watched, watch_for, what_events_do, where_events_stand};
+pub use happens::{
+    Watched, read_the_watched, time_in_story, watch_for, what_events_do, where_events_stand,
+};
 pub use hints::{ask_for_hints, read_hints};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
