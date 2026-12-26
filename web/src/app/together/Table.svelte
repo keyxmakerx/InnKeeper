@@ -7,9 +7,9 @@
   import Answers from "../../ui/Answers.svelte";
   import Button from "../../ui/Button.svelte";
   import { outside, type Speaker as Shown } from "../../ui/cast";
+  import Everybody from "../../ui/Company.svelte";
   import Covered from "../../ui/Covered.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-  import Faces from "../../ui/Faces.svelte";
   import GoingTo from "../../ui/GoingTo.svelte";
   import HereNow from "../../ui/HereNow.svelte";
   import IconButton from "../../ui/IconButton.svelte";
@@ -288,7 +288,7 @@
 {#snippet menu()}
   <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
 {/snippet}
-{#snippet faces()}<Faces people={cast} {lit} oncall={call} onmore={() => (hereOpen = true)} />{/snippet}
+{#snippet everybody()}<Everybody people={cast} {lit} oncall={call} onmore={() => (hereOpen = true)} />{/snippet}
 {#snippet people()}
   <People
     people={cast.map((who) => ({ who, ...ledger.glance(who.id) }))}
@@ -420,7 +420,7 @@
       title={saved.name}
       {back}
       src={scene}
-      faces={wide.current ? undefined : faces}
+      company={wide.current ? undefined : everybody}
       stamp={saved.stamps === "shown" && story.stamp ? stamp : undefined}
       {menu}
       people={wide.current ? people : undefined}
