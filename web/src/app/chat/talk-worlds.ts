@@ -1,8 +1,9 @@
 /**
  * How people talk in each kind of world: a note, and three samples of ordinary talk. All
- * of it is written for InnKeeper. Only those are here that were tried on a model and read
- * better than nothing. The samples have to stay everyday questions and answers, because a
- * model talks the way they do and recites anything that stands out.
+ * of it is written for InnKeeper. Others were tried and read no better than nothing, see
+ * "How people talk in a story's world" in `docs/architecture.md`. The samples have to stay
+ * everyday questions and answers, because a model talks the way they do and recites
+ * anything that stands out.
  *
  * A story keeps the text itself. So whoever changes one here has to know that stories with
  * the old text then say "Your own words".
