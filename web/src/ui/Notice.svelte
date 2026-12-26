@@ -28,11 +28,15 @@
     border-radius: var(--r);
     border-top: var(--slip) solid var(--slip-of, var(--ink));
     background: var(--soft);
+    --knob: var(--knob-raised);
     line-height: 1.4;
   }
   .notice :global(svg) {
     margin-top: 2px;
     color: var(--acc);
+  }
+  .notice :global(.button) {
+    margin-top: 8px;
   }
   strong {
     display: block;
