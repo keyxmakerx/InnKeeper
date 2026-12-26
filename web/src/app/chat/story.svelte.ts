@@ -504,6 +504,15 @@ export class Story {
     });
   }
 
+  /** Adds lore that is only in this story, without an original anywhere. Two devices that
+   * add the same `what` at the same time make one of it. */
+  addHere(what: string, piece: Piece): Promise<void> {
+    return this.inTurn(async () => {
+      const id = await this.data.idFor(`only here ${this.id} ${what}`);
+      await this.store([await this.versionWith({ ...piece, id })]);
+    });
+  }
+
   /** The person has read a piece as it is here, and nothing private is in it. Any other
    * change keeps the mark. */
   readOver(id: string): Promise<void> {

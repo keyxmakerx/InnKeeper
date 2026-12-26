@@ -494,6 +494,57 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   expect(said.join("\n")).not.toMatch(/angry/);
 });
 
+test("how people talk here starts off, goes along with every reply once picked, and leads to its words", async ({ page }) => {
+  await play(page);
+  service.answers = [say("“Hm.”", YOURS), say("“Yes?”", YOURS), say("“Well.”", YOURS)];
+  const asked = () => JSON.stringify(service.asked.at(-1)!.messages);
+  const note = "everyday words in the usual order";
+  const here = page.getByRole("combobox", { name: "How people talk here" });
+  const open = async () => {
+    await button(page, "Turns and settings").click();
+    await unfold(page, "How it is told");
+  };
+  await write(page, "Marta, a word?");
+  await allow(page);
+  await expect(newest(page)).toContainText("Hm.");
+  expect(asked()).not.toContain(note);
+  await quiet(page);
+
+  await open();
+  await expect(here).toHaveValue("off");
+  await here.selectOption({ label: "Fantasy, on the road or in a town" });
+  const words = page.getByRole("link", { name: "Read or change the words" });
+  await expect(words).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) {
+    for (const [size, width, height] of [["phone", 411, 801], ["computer", 1280, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await here.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/talk-here-${size}.png` });
+    }
+  }
+  await page.keyboard.press("Escape");
+  await write(page, "Marta, still here?");
+  await expect(newest(page)).toContainText("Yes?");
+  expect(asked()).toContain(note);
+  await quiet(page);
+
+  await open();
+  await here.selectOption("off");
+  await expect(words).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await write(page, "Marta, once more?");
+  await expect(newest(page)).toContainText("Well.");
+  expect(asked()).not.toContain(note);
+  await quiet(page);
+
+  await open();
+  await here.selectOption({ label: "Fantasy, on the road or in a town" });
+  await words.click();
+  await expect(page.getByText("It is only in this story.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Rule, text" })).toHaveValue(new RegExp(note));
+});
+
 test("a number is added to the Ledger, and an outfit is saved and put on again", async ({ page }) => {
   await play(page);
   await button(page, "Ledger").click();

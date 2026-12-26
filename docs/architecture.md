@@ -1212,6 +1212,31 @@ templates that can be changed and added to.
   ("asks too casually who else was there") worked, and one that says what somebody is
   like inside did not.
 
+### How people talk in a story's world
+
+The owner asked for it on 2026-12-26: example talk for fantasy, the city and so on, that
+any model can be given. It is a choice in "Turns and settings" that starts off
+(`TalkHere.svelte`), and nobody but the person switches it on.
+
+- **It is an ordinary rule**, called "How people talk here", made with a ready-made text
+  (`talk-worlds.ts`): a note, and three samples of ordinary talk. It is a version of the
+  story's own without an original (`Story.addHere`), so no lorebook and no other story gets
+  it. It can be read, changed and shared like any rule, and the engine knows
+  nothing of it. Which world is picked follows from the text alone.
+- Off only rests the rule (`usage.enabled`). Words that a person changed are never written
+  over: the list then offers only them.
+- **Three samples that stay the same**, at the top with the instructions, about 150 tokens.
+  Samples picked for each moment gave no clear gain, and a service can't keep a changing
+  text in its cache.
+- **Samples are questions and answers**, never single lines. The sample lines of the
+  ready-made characters were loose one-liners once. A small GLM recited them in 3 of 8
+  replies, and no exchange in 8. For the same reason a description says what somebody is
+  like and never what they say: with "has walked the pass eleven times and will mention
+  it", Gemma 4 E4B said so in 4 of 6 replies about tea and sleep, without it in none of 6.
+- **What it is worth is not settled.** On GLM-4.7-Flash replies got shorter and plainer
+  (52 words, from 69), on Gemma 4 26B a little, on a larger GLM for two of four people. The
+  plain wording in `CAST` and the exchanges do most of it.
+
 ### Bringing a chat in, and taking one out
 
 Both happen in the browser (`web/src/app/files`). Of a chat brought in the server gets
