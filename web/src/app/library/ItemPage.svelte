@@ -462,6 +462,14 @@
     background: var(--panel);
     color: var(--ink);
   }
+  /* The ring lies on its own ground, since any colour can be in the picture. */
+  .back:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -4px;
+  }
+  :is(.back, .cast button, .report):active {
+    opacity: 0.7;
+  }
   .over {
     display: flex;
     flex-direction: column;
@@ -514,7 +522,7 @@
     display: flex;
     gap: 12px;
     margin: 0 -30px;
-    padding: 2px 30px 10px;
+    padding: 6px 30px 10px;
     overflow-x: auto;
     list-style: none;
     scrollbar-width: thin;

@@ -26,6 +26,7 @@
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { askBeforeLeaving } from "../shell/unsent.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import Back from "./Back.svelte";
   import { pictureOf as cardOf } from "./card";
   import { common } from "./catalogue";
@@ -37,6 +38,7 @@
   import { type Link, saveLink, type Source } from "./notes";
   import { OwnMaps, pickAgain, stillThere, usualPick, withoutNames } from "./own-map.svelte";
   import PenNames from "./PenNames.svelte";
+  import { barePlace, painted, paintings } from "./painted";
   import PickMap from "./PickMap.svelte";
   import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
   import PublicMap from "./PublicMap.svelte";
@@ -253,6 +255,8 @@
     without = [...(words.without ?? [])];
     left = [];
     withCard = true;
+    noPicture = barePlace(first.story) !== undefined;
+    painting = painted.find(({ id }) => link?.pictures[id])?.id ?? "";
     looking = false;
     made = undefined;
     sure = false;
@@ -273,7 +277,7 @@
   /** The fields as `choose` left them, to tell whether the person has changed one since. */
   let asChosen = "";
   const fields = () =>
-    JSON.stringify([creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
+    JSON.stringify([painting, creator, level, themes, adults, name, summary, tags, books, note, ages, without, left]);
   askBeforeLeaving(() => source !== undefined && sent === undefined && fields() !== asChosen);
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
@@ -331,7 +335,7 @@
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [mineChanged, owned.all, own, withCard, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [mineChanged, owned.all, own, withCard, painting, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
@@ -342,9 +346,19 @@
   let withCard = $state(true);
   let card: { of: string; id: string } | undefined;
   let hasNoCard = $state(false);
+  /** The story has no picture of its own, and the painted scene that stands in for it. */
+  let noPicture = $state(false);
+  let painting = $state("");
   /** Adds that picture to the draft. The same one for the same map. */
   async function withPicture(next: Draft): Promise<ReadonlyMap<string, Uint8Array<ArrayBuffer>>> {
     const { body } = next.story;
+    const bare = barePlace(next.story);
+    if (bare && painting) {
+      const all = drawn.has(painting) ? drawn : await redrawAll(paintings, [painting]);
+      bare.picture = next.pictures.length;
+      next.pictures.push(painting);
+      return new Map([[painting, all.get(painting)!]]);
+    }
     if (body === "lorebook" || !("map" in body) || !withCard) return new Map();
     // A place that is hidden now may not stay in an older drawing.
     const of = JSON.stringify([body.map.maps, body.map.own, mapSecrets(next.story)]);
@@ -595,13 +609,9 @@
 </script>
 
 <div class={["page", { done: sent }]}>
-  {#if own && looking && !sent}
-    <div><Button small icon="back" onclick={() => step(false)}>Change how it is described</Button></div>
-  {:else}
-    <Back href={sent || !update ? address.library : address.libraryYours}>
-      {sent || !update ? "Find" : "What you published"}
-    </Back>
-  {/if}
+  {#if sent}<Back href={address.library}>Find</Back>
+  {:else if update}<WayBack label="What you published" href={address.libraryYours} />
+  {:else}<WayBack label="Find" href={address.library} />{/if}
   <h1 bind:this={top} tabindex="-1">
     {#if sent}It is on the shelf{:else if own && looking}Look it over{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
       something{/if}
@@ -781,7 +791,26 @@
         {/if}
       {/if}
       <TextField label="Name" maxlength={100} autocomplete="off" bind:value={name} />
-      <TextField label="In a few words" maxlength={300} autocomplete="off" bind:value={summary} />
+      <!-- One line in the library, however it is written here. -->
+      <TextArea
+        label="In a few words"
+        maxlength={300}
+        rows={2}
+        bind:value={() => summary, (words) => (summary = words.replace(/\s*\n\s*/g, " "))}
+      />
+      {#if noPicture}
+        <fieldset class="paintings">
+          <legend>A picture for it</legend>
+          {#each [{ id: "", name: "None", src: "" }, ...painted] as { id, name, src } (id)}
+            <label>
+              <input type="radio" name="painting" value={id} bind:group={painting} />
+              <span class={["small", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</span>
+              <span>{name}</span>
+            </label>
+          {/each}
+        </fieldset>
+        <p class="mut">It has none of its own. These come with the app.</p>
+      {/if}
       <WordsField
         label="Tags"
         placeholder="Add a tag"
@@ -862,6 +891,7 @@
       <Button href={update ? address.libraryYours : address.library}>Not yet</Button>
     </div>
   {:else}
+    <div><Button small icon="back" onclick={() => step(false)}>Change how it is described</Button></div>
     <Notice title="This makes a copy that others can read">
       Everyone on this server can read and copy it, also people who join later, and so can whoever runs it. Your chats and the
       characters you play never go along. Nothing is sent before you press Publish.
@@ -1127,6 +1157,56 @@
     height: 60px;
     overflow: hidden;
     border-radius: var(--r-pic);
+  }
+  .paintings {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .paintings legend {
+    padding: 0 0 6px;
+    font: 600 var(--label-size) / 1.3 var(--knob-font);
+  }
+  .paintings label {
+    position: relative;
+    flex: none;
+    width: 104px;
+    padding: 5px 5px 8px;
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: center;
+    cursor: pointer;
+  }
+  .paintings .small {
+    display: block;
+    width: 94px;
+    height: 70px;
+    margin-bottom: 6px;
+  }
+  .paintings input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .paintings :checked + .small {
+    outline: 3px solid var(--acc);
+    outline-offset: 1px;
+  }
+  .paintings :checked ~ span:last-child {
+    font-weight: 700;
+  }
+  .paintings label:has(:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
   }
   .small img {
     width: 100%;

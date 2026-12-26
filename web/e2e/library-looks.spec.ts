@@ -85,10 +85,6 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await publish(page, creator, ["mystery", "winter"], `Salt Market ${word}`, "Everybody here sells something they stole.", market);
   await publish(page, creator, ["cosy"], `A lighthouse with no picture ${word}`, "The lamp is lit, and nobody lit it.", null);
   await publish(page, creator, ["mystery"], `The Long Watch ${word}`, "Somebody has to stay awake.", watch);
-  const { id } = await publish(
-    page, creator, ["cosy", "mystery", "romance"], `The Last Circus ${word}`,
-    "It only comes to towns that are about to be forgotten. You sold the last ticket, and it was yours.", circus,
-  );
   await page.goto("/#/");
   await button(page, "Write a story").click();
   await expect(page).toHaveURL(/\/write$/);
@@ -117,9 +113,18 @@ test("finding, reading and publishing stand the same in every look", async ({ br
     expect(new Set(orders.map((one) => one.toLowerCase().replace(/\s+/g, " "))).size, name).toBe(1);
   };
 
-  await page.goto("/#/library");
   const feature = page.getByRole("region", { name: `The Last Circus ${word}` });
-  await expect(feature.locator("img")).toBeVisible();
+  let id = "";
+  // The newest one stands on top, and another test may publish one right after this.
+  await expect(async () => {
+    await page.goto("/#/");
+    ({ id } = await publish(
+      page, creator, ["cosy", "mystery", "romance"], `The Last Circus ${word}`,
+      "It only comes to towns that are about to be forgotten. You sold the last ticket, and it was yours.", circus,
+    ));
+    await page.goto("/#/library");
+    await expect(feature.locator("img")).toBeVisible({ timeout: 3000 });
+  }).toPass();
   await see("find");
   // A tag leaves what has it, and a second press shows everything again.
   const tag = button(page, "cosy");
@@ -138,6 +143,8 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await page.getByRole("radio", { name: "Stories" }).check();
   await page.getByRole("list", { name: "What you have" }).getByRole("button").first().click();
   await page.getByRole("radio", { name: "SFW" }).first().check();
+  await page.getByRole("radio", { name: "By the fire" }).check();
+  await expect(page.locator(".chosen img")).toBeVisible();
   await expect(button(page, "Look it over")).toBeEnabled();
   await see("publish");
   await button(page, "Look it over").click();
@@ -145,9 +152,10 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await see("look-over");
 
   // Keeping leaves the reader where they are. Playing goes on to the beginning.
-  await page.getByRole("link", { name: "Find" }).first().click();
+  await page.getByRole("main").getByRole("link", { name: "Find" }).click();
   const leave = page.getByRole("dialog", { name: "Leave this page?" });
   await leave.getByRole("button").filter({ hasNotText: "Stay" }).first().click();
+  await button(page, "romance").click();
   await button(page, "Keep for later").click();
   await expect(feature.getByRole("link", { name: "Open your collection" })).toBeVisible();
   await button(page, "Play").click();

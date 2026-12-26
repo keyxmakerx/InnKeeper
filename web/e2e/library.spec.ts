@@ -290,6 +290,8 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await penName(page, `Ines ${own()}`);
   const name = `Lantern ${own()}`;
   await describe(page, name);
+  // It has no picture, so one that comes with the app can stand on its card.
+  await page.getByRole("radio", { name: "The inn in the snow" }).check();
   await lookedAt(page);
   const lore = page.getByRole("switch", { name: /Greywether Pass/ });
   await expect(lore).not.toBeChecked();
@@ -305,6 +307,7 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await search(reader.page, "Scenes", name);
   await link(reader.page, name).click();
   await expect(reader.page.getByRole("heading", { name: "Who you meet" })).toBeVisible();
+  await expect(reader.page.locator("article header img")).toBeVisible();
   await reader.page.getByRole("button", { name: /Osric Vane/ }).click();
   const texts = dialog(reader.page).getByRole("heading", { level: 3 });
   await expect(texts.first()).toBeVisible();
@@ -318,6 +321,13 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await button(reader.page, "Done").click();
   await button(reader.page, "Keep for later").click();
   await expect(reader.page.getByText("It is in your collection")).toBeVisible();
+
+  // An update finds the same picture again, and sends no second one.
+  await page.goto("/#/library/yours");
+  await link(page, "Update").click();
+  await expect(page.getByRole("radio", { name: "The inn in the snow" })).toBeChecked();
+  await lookedAt(page);
+  await expect(page.getByText("Nothing in the texts, the settings or the pictures.")).toBeVisible();
   expect([...problems, ...reader.problems]).toEqual([]);
 });
 

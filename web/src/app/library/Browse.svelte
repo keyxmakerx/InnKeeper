@@ -73,6 +73,13 @@
   });
 </script>
 
+{#snippet buttons(where: "wide" | "narrow")}
+  <div class={["buttons", where]}>
+    <Button small href={address.libraryYours}>What you published</Button>
+    <Button small icon="share" href={address.libraryPublish()}>Publish something</Button>
+  </div>
+{/snippet}
+
 {#if by}
   <Back href={address.library}>Find</Back>
   <header class={["pen", voiceClass("gold")]}>
@@ -97,10 +104,7 @@
       <h1>Find something to play</h1>
       <p class="mut">Stories, people, lore and maps from others</p>
     </div>
-    <div class="buttons">
-      <Button small href={address.libraryYours}>What you published</Button>
-      <Button small icon="share" href={address.libraryPublish()}>Publish something</Button>
-    </div>
+    {@render buttons("wide")}
   </header>
 {/if}
 
@@ -146,6 +150,8 @@
   {#if feature}
     <div class="feature">{#key feature.id}<Feature {library} entry={feature} />{/key}</div>
   {/if}
+  <!-- On a phone the first picture comes before these. -->
+  {#if !by}{@render buttons("narrow")}{/if}
   <div class="about">
     {#if by}<span></span>
     {:else}
@@ -192,6 +198,9 @@
   }
   .buttons {
     gap: 10px;
+  }
+  .narrow {
+    display: none;
   }
   .pen {
     flex-wrap: nowrap;
@@ -264,6 +273,13 @@
     .find {
       grid-template-columns: minmax(0, 1fr) 142px;
       gap: 8px;
+    }
+    .wide {
+      display: none;
+    }
+    .narrow {
+      display: flex;
+      margin-top: 16px;
     }
     .tags {
       margin: 0 -16px;
