@@ -10,7 +10,9 @@
   import Notice from "../../ui/Notice.svelte";
   import Parcel from "../../ui/Parcel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
+  import { showPicture } from "../../ui/picture";
   import { toast } from "../../ui/toasts.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { ApiError, type Data } from "../data";
   import { dayText } from "../share/days";
@@ -44,6 +46,10 @@
     own.close();
     shown?.pictures.close();
   });
+
+  // Once it has ended, its picture is here to give the page its colours.
+  $effect(() => void showPicture(shown?.pictures.src(shown.story.picture)));
+  onDestroy(() => void showPicture(undefined));
 
   const at = $derived(waiting?.now);
   const isOver = $derived(at?.at === "in" && at.state === "ended");
@@ -136,6 +142,7 @@
 {/snippet}
 
 <div class="page">
+  {#if book}<WayBack label="Your stories" href={address.start} />{/if}
   {#await opening}
     <p role="status">Opening…</p>
   {:then}
@@ -200,7 +207,7 @@
             in person. It shows them that it is you.
           </p>
           <Code letters={code.replaceAll("-", "")} />
-          <p class="mut">You can close this page. The story stays under Stories, and opens once you are in.</p>
+          <p class="mut">You can close this page. The story stays under Home, and opens once you are in.</p>
           <Button {busy} onclick={takeBack}>Take it back</Button>
         </div>
       </div>
@@ -273,7 +280,7 @@
     font-size: 27px;
   }
   .mut {
-    margin: 8px 0 0;
+    margin: 8px 0 14px;
     color: var(--mut);
     font-size: 15px;
   }
