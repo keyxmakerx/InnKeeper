@@ -190,6 +190,9 @@ function usage(out: Lines, value: Usage) {
   triggers(out, "Comes in at these words", words);
 }
 
+const clock = ({ hour, minute }: { hour: number; minute: number }) =>
+  `${hour}:${String(minute).padStart(2, "0")}`;
+
 function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) {
   const { starts, lasts, outcomes, again, ...rest } = value;
   nothingElse(rest);
@@ -197,7 +200,12 @@ function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) 
     if ("after_messages" in start) out.setting("Starts after messages", start.after_messages.messages);
     else if ("words" in start) triggers(out, "Starts at these words", start.words);
     else if ("chance" in start) out.setting("Chance to start, out of 100", start.chance.percent);
-    else if ("after_event" in start) {
+    else if ("at_time" in start) {
+      const { day, time, ...rest } = start.at_time;
+      nothingElse(rest);
+      out.setting("Starts in the story on", day === null ? "Every day" : `Day ${day}`);
+      if (time !== null) out.setting("Starts at the time", "part" in time ? sentence(time.part) : clock(time.clock));
+    } else if ("after_event" in start) {
       const { event, outcome, ...rest } = start.after_event;
       nothingElse(rest);
       const how = outcome === null ? "" : `, if it ended with: ${outcomeOf(outcome)}`;

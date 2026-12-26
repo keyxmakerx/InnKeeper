@@ -50,6 +50,9 @@ test("a plan keeps what the screen does not show", () => {
       { words: { ...words, any: ["storm"], exact_case: true } },
       { after_event: { event: ids[1]!, outcome: ids[2]! } },
       { chance: { percent: 5 } },
+      { at_time: { day: 3, time: { part: "evening" } } },
+      { at_time: { day: null, time: { clock: { hour: 9, minute: 5 } } } },
+      { at_time: { day: 2, time: null } },
     ],
     lasts: 12,
     outcomes: [{ id: ids[4]!, point: "It ends", watched: true, fact: "", unnoticed: true }],
@@ -57,6 +60,9 @@ test("a plan keeps what the screen does not show", () => {
   };
   const value = planValue(plan);
   expect(toPlan(value, plan)).toEqual(plan);
+  // Also times that the screen has made anew.
+  const times = { ...value, starts: value.starts.slice(3).map((one) => ({ ...one })) };
+  expect(toPlan(times, plan).starts).toEqual(plan.starts.slice(3));
   // Without the first, the others are what they were.
   const fewer = { ...value, starts: value.starts.slice(1) };
   expect(toPlan(fewer, plan).starts).toEqual(plan.starts.slice(1));

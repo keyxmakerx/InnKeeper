@@ -7,7 +7,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Plan } from "../../protocol/Plan";
 import { initSync } from "../../wasm/inn_wasm";
 import Events from "./Events.svelte";
-import { addEvents, calledFor, whatHappened } from "./happens";
+import { addEvents, calledFor, todayIn, whatHappened } from "./happens";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -25,6 +25,10 @@ const THAW = { id: "0197a000-0000-7000-8000-000000000001", outcome: "0197a000-00
 /** The inn with one event more, in a lorebook that is there already. */
 async function withEvent(answers: string[], starts: Plan<string>["starts"], what: Partial<Piece> = {}) {
   const inn = await playInn(answers);
+  await addEvent(inn, starts, what);
+  return inn;
+}
+async function addEvent(inn: Inn, starts: Plan<string>["starts"], what: Partial<Piece> = {}) {
   const { story } = inn;
   const [book] = story.books;
   const like = [...inn.pieces.values()][0]!;
@@ -37,7 +41,6 @@ async function withEvent(answers: string[], starts: Plan<string>["starts"], what
   const event = { ...like, id: THAW.id, name: "The flood", voice: null, summary: "", spoiler: false, plan, ...what };
   await inn.store.saveAll([{ id: event.id, collection: "lore", parent: book!.book.id, content: event }]);
   await vi.waitFor(() => expect(JSON.stringify(story.books)).toContain("The flood"));
-  return inn;
 }
 async function say({ playing }: Inn, text: string) {
   playing.draft = text;
@@ -127,6 +130,42 @@ test("the page begins and ends an event by hand, and keeps a surprise", async ()
     await unmount(page);
     target.remove();
   }
+});
+
+const onDay = (day: number): Plan<string>["starts"] => [{ at_time: { day, time: { part: "evening" } } }];
+const at = (time: string) => `[Now: ${time} | The common room]\nThe fire cracks.\n[Next: Sam]`;
+
+test("an event begins at its time in the story, and the page says when that is", async () => {
+  const inn = await withEvent([at("Day 1, noon"), at("The next day, dusk")], onDay(2));
+  const target = document.createElement("div");
+  const page = mount(Events, { target, props: { playing: inn.playing } });
+  try {
+    await say(inn, "Hello.");
+    flushSync();
+    expect(steps(inn).flat()).toEqual([]);
+    expect(target.textContent).toContain("Planned for day 2, evening");
+    expect(target.textContent).toContain("In the story it is day 1, noon.");
+    await say(inn, "I wait.");
+    flushSync();
+    expect(steps(inn).at(-1)).toEqual(["started"]);
+    expect(target.textContent).toContain("Happening now");
+  } finally {
+    await unmount(page);
+  }
+});
+
+test("a day that is over begins nothing, and the page says so", async () => {
+  const inn = await playInn([at("Day 5, noon"), at("Day 5, noon")]);
+  await say(inn, "Hello.");
+  await addEvent(inn, onDay(3));
+  await say(inn, "Anybody here?");
+  expect(todayIn(inn.story.momentNow)).toEqual({ day: 5, part: "noon" });
+  const target = document.createElement("div");
+  const page = mount(Events, { target, props: { playing: inn.playing } });
+  flushSync();
+  expect(steps(inn).flat()).toEqual([]);
+  expect(target.textContent).toContain("Has not begun, and day 3 is over");
+  await unmount(page);
 });
 
 test("a second tap changes nothing", async () => {

@@ -5,7 +5,9 @@
   import type { Piece } from "../../protocol/Piece";
   import Button from "../../ui/Button.svelte";
   import Row from "../../ui/Row.svelte";
-  import { addEvents, eventsIn } from "./happens";
+  import { dayParts, isOver, whenInStory } from "../../ui/plan";
+  import { planValue } from "../characters/story/values";
+  import { addEvents, eventsIn, todayIn } from "./happens";
   import type { Playing } from "./playing.svelte";
   import { storyOf } from "./scene";
 
@@ -14,13 +16,17 @@
   const events = $derived(eventsIn(story));
   const newest = $derived(story.branch.findLast(({ hidden }) => !hidden));
   const states = $derived.by(() => {
-    const moment = events.length > 0 ? story.moment(story.branch.at(-1)?.id ?? null) : undefined;
     try {
-      return moment ? whereEventsStand(storyOf(moment, 0)) : {};
+      return now ? whereEventsStand(storyOf(now, 0)) : {};
     } catch {
       return {};
     }
   });
+  const now = $derived(events.length > 0 ? story.moment(story.branch.at(-1)?.id ?? null) : undefined);
+  const today = $derived(todayIn(now));
+  const isTimed = $derived(
+    events.some(({ plan }) => plan?.starts.some((start) => "at_time" in start)),
+  );
   const stateOf = ({ id }: Piece): EventState => states[id] ?? "not_started";
   const isRunning = (piece: Piece) => {
     const state = stateOf(piece);
@@ -35,7 +41,14 @@
 
   function line(piece: Piece): string {
     const state = stateOf(piece);
-    if (state === "not_started") return "Has not begun";
+    if (state === "not_started") {
+      const times = isSecret(piece) || !piece.plan ? [] : planValue(piece.plan).starts;
+      const planned = times.filter((start) => start.type === "time");
+      const next = planned.find((start) => !isOver(start, today)) ?? planned[0];
+      if (!next) return "Has not begun";
+      if (isOver(next, today)) return `Has not begun, and day ${next.day} is over`;
+      return `Planned for ${whenInStory(next)}`;
+    }
     if ("running" in state) return "Happening now";
     const { outcome } = state.ended;
     const how = piece.plan?.outcomes.find(({ id }) => id === outcome)?.point.trim();
@@ -52,6 +65,17 @@
   <section>
     <h3>Events</h3>
     <p>What you planned for this story. They begin and end by themselves, or here by hand.</p>
+    {#if isTimed}
+      <p>
+        {#if typeof today === "object"}
+          In the story it is day {today.day}{today.part && `, ${dayParts[today.part].toLowerCase()}`}.
+        {:else if today === "off"}
+          The story doesn't keep track of its time, so what is planned for a time waits for you.
+        {:else}
+          The story hasn't said yet what day it is.
+        {/if}
+      </p>
+    {/if}
     <div>
       {#each events as piece, at (piece.id)}
         <Row title={isSecret(piece) ? `A surprise (${at + 1})` : piece.name || "Without a name"} line={line(piece)}>

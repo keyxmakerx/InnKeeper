@@ -207,6 +207,8 @@ export const full = (): PublicStory => ({
               { after_messages: { messages: 12 } },
               { words: words() },
               { chance: { percent: 30 } },
+              { at_time: { day: 3, time: { part: "evening" } } },
+              { at_time: { day: null, time: { clock: { hour: 21, minute: 5 } } } },
               { after_event: { event: 4, outcome: 5 } },
               { reached: { point: "The door is open", watched: true } },
             ],

@@ -13,6 +13,16 @@ export function isStampHere(saved: SavedRoleplay): (message: SavedMessage) => bo
   return (message) => message.stamp !== null && !covered(message);
 }
 
+/** The branch without where others have gone since. An AI would think that this is
+ * where the story is now. */
+export function stampedHere(saved: SavedRoleplay, branch: SavedMessage[]): SavedMessage[] {
+  const at = branch.findLastIndex(isStampHere(saved));
+  const isPast = (message: SavedMessage, index: number) => index <= at || message.stamp === null;
+  return branch.every(isPast)
+    ? branch
+    : branch.map((message, index) => (isPast(message, index) ? message : { ...message, stamp: null }));
+}
+
 /** Of what a group heard. A persona who has just come in has heard nothing yet, and
  * is where those are who are with them. */
 export function stampAmong(

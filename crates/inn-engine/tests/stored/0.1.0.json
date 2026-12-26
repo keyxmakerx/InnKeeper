@@ -455,6 +455,25 @@
        "point": "They reach the harbour",
        "watched": true
       }
+     },
+     {
+      "at_time": {
+       "day": 3,
+       "time": {
+        "part": "evening"
+       }
+      }
+     },
+     {
+      "at_time": {
+       "day": null,
+       "time": {
+        "clock": {
+         "hour": 21,
+         "minute": 30
+        }
+       }
+      }
      }
     ],
     "lasts": 20,
@@ -3715,6 +3734,14 @@
    "share",
    "together"
   ],
+  "DayPart": [
+    "early_morning",
+    "morning",
+    "noon",
+    "afternoon",
+    "evening",
+    "night"
+  ],
   "Destination": [
    "place",
    "named"
@@ -4031,12 +4058,17 @@
    "words",
    "chance",
    "after_event",
-   "reached"
+   "reached",
+    "at_time"
   ],
   "Tidying": [
    "by_itself",
    "ask_first",
    "off"
+  ],
+  "TimeOfDay": [
+    "part",
+    "clock"
   ],
   "TogetherAuthor": [
    "person",

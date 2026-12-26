@@ -496,6 +496,42 @@ pub enum Start<Id> {
         #[serde(default)]
         watched: bool,
     },
+    /// When the story comes to this time, or skips past it. Read from the stamps, so
+    /// no AI is asked. At least one of the two is given.
+    AtTime {
+        /// The day of the story, from 1. None is every day.
+        #[serde(default)]
+        day: Option<u16>,
+        /// None is any time of that day.
+        #[serde(default)]
+        time: Option<TimeOfDay>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum TimeOfDay {
+    Part(DayPart),
+    /// On a clock with 24 hours.
+    Clock {
+        hour: u8,
+        minute: u8,
+    },
+}
+
+/// A time of day in the story.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DayPart {
+    EarlyMorning,
+    Morning,
+    Noon,
+    Afternoon,
+    Evening,
+    /// Until the next early morning.
+    Night,
 }
 
 /// One way an event can end.

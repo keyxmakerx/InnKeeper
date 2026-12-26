@@ -307,6 +307,10 @@ impl Copier<'_> {
                 },
                 Start::Words(words) => Start::Words(words.clone()),
                 Start::Chance { percent } => Start::Chance { percent: *percent },
+                Start::AtTime { day, time } => Start::AtTime {
+                    day: *day,
+                    time: *time,
+                },
                 Start::Reached { point, watched } => Start::Reached {
                     point: point.clone(),
                     watched: *watched,

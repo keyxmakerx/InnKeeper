@@ -1049,13 +1049,20 @@ It is not the same as always used. Something critical may still be off scene.
 ### Events
 
 An event starts by hand, after a number of messages, on trigger words, by
-chance, after another event, or when the story reaches a described point. The
-last one is judged by the same small request as "when it fits". It ends by hand,
-after a number of messages, or when one of its outcomes is reached. It can
-happen once or again after a pause.
+chance, after another event, at a time in the story, or when the story reaches a
+described point. The last one is judged by the same small request as "when it
+fits". It ends by hand, after a number of messages, or when one of its outcomes is
+reached. It can happen once or again after a pause.
 
-While it runs, its text goes to the narrator. If there is none, whoever speaks
-gets the sections that they may read. Text for the narrator only then goes to
+A time in the story is a day, counted from the opening as day 1, a time of day, or
+both. It is read from the stamps below by fixed rules for English words and clock
+times, never from the device's clock and without an AI. What can't be read changes
+nothing. An event starts when the story comes to its time or skips past it, one with
+each message. A day that was over before the event was written doesn't start it.
+Without a day it starts at most once a day.
+
+While it runs, its text goes to the narrator, or its line or name if nobody wrote
+one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. An outcome is
 remembered as a fact, and can start another event. There is no scripting
 language, so a shared scene cannot run code.

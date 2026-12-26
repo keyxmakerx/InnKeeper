@@ -12,10 +12,11 @@ import type { RoleplayMember } from "../../../protocol/RoleplayMember";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Section } from "../../../protocol/Section";
 import type { Start } from "../../../protocol/Start";
+import type { TimeOfDay } from "../../../protocol/TimeOfDay";
 import type { Triggers } from "../../../protocol/Triggers";
 import type { Usage } from "../../../protocol/Usage";
 import type { Linkable } from "../../../ui/LinkPicker.svelte";
-import type { PlanValue, StartValue } from "../../../ui/plan";
+import { isDayPart, type PlanValue, type StartValue } from "../../../ui/plan";
 import type { PieceLine } from "../../../ui/PieceList.svelte";
 import type { SectionValue } from "../../../ui/readers";
 import type { UsageValue } from "../../../ui/UsageField.svelte";
@@ -183,6 +184,18 @@ const noTriggers: Triggers = {
 /** The stored form of what is on screen, with the fields that it does not show. */
 const stored = new WeakMap<StartValue, Start<string>>();
 
+const twoDigits = (number: number) => String(number).padStart(2, "0");
+function timeValue(time: TimeOfDay | null): string {
+  if (time === null) return "";
+  return "part" in time ? time.part : `${twoDigits(time.clock.hour)}:${twoDigits(time.clock.minute)}`;
+}
+
+function toTime(time: string): TimeOfDay | null {
+  if (isDayPart(time)) return { part: time };
+  const [hour, minute] = time.split(":").map(Number);
+  return hour === undefined || minute === undefined ? null : { clock: { hour, minute } };
+}
+
 function startValue(start: Start<string>): StartValue {
   const value = ((): StartValue => {
     if ("after_messages" in start) {
@@ -190,6 +203,10 @@ function startValue(start: Start<string>): StartValue {
     }
     if ("words" in start) return { type: "words", words: start.words.any };
     if ("chance" in start) return { type: "chance", percent: start.chance.percent };
+    if ("at_time" in start) {
+      const { day, time } = start.at_time;
+      return { type: "time", ...(day !== null && { day }), time: timeValue(time) };
+    }
     if ("after_event" in start) return { type: "event", event: start.after_event.event };
     return { type: "reached", ...start.reached };
   })();
@@ -205,6 +222,8 @@ function toStart(value: StartValue, before: Start<string> | undefined): Start<st
       return { after_messages: { messages: value.messages } };
     case "chance":
       return { chance: { percent: value.percent } };
+    case "time":
+      return { at_time: { day: value.day ?? null, time: toTime(value.time) } };
     case "reached":
       return { reached: { point: value.point, watched: value.watched } };
     case "words": {

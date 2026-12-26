@@ -13,8 +13,11 @@ import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { type Here, type Held as Remembered, ownId, unplaced, versionsIn } from "../../chat/sources";
 import { isAdded, type Learners, learnersOf } from "../../chat/standing";
 import { Tree } from "../../chat/tree";
+import type { Today } from "../../../ui/plan";
 import { ApiError, type Data, type Item } from "../../data";
 import { isCovered as isCoveredIn } from "../../chat/groups";
+import { todayIn } from "../../chat/happens";
+import { stampedHere } from "../../chat/stamps";
 import { acceptLore } from "../../memory/accept";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
@@ -123,6 +126,22 @@ export class StoryPage extends Editing {
     const { roleplay, same } = this.here;
     return learnersOf(roleplay, this.messages, this.ofOwn, this.held(this.messages, same));
   });
+
+  /** When it is in the story, for planning an event. Undefined until that is read. */
+  readonly today = $derived.by((): Today | undefined => {
+    if (!this.here) return undefined;
+    if (this.here.roleplay.stamps === "off") return "off";
+    if (!this.messagesRead) return undefined;
+    const { roleplay } = this.here;
+    const isTogether = roleplay.elsewhere.length === 0;
+    return todayIn({ roleplay, branch: isTogether ? stampedHere(roleplay, this.messages) : this.messages });
+  });
+  /** Looks up when it is, once somebody plans an event. */
+  readToday(): Promise<void> {
+    return this.inTurn(async () => {
+      if (!this.messagesRead && !this.isClosed()) await this.readMessages();
+    });
+  }
 
   /** In the order of the cast. */
   readonly cast = $derived(
