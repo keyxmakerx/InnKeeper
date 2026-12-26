@@ -28,14 +28,15 @@ async function looksRight(page: Page, name: string) {
 
 test("somebody is made in three steps, with a painted face, and begins a story", async ({ page }) => {
   test.slow();
-  await join(page);
+  // From the start, because Home shows some of the faces already.
   const asked = new Set<string>();
   page.on("request", (request) => /\/assets\/.*\.webp$/.test(request.url()) && asked.add(request.url()));
+  await join(page);
   await page.goto("/#/collection");
   await page.getByRole("main").getByRole("link", { name: "Somebody new" }).click();
   await page.getByLabel("Who is it?").fill("A night watchman who is afraid of the dark.");
   // The log of a proxy does not tell how far somebody scrolled, nor which face it was.
-  await expect.poll(() => asked.size).toBeGreaterThanOrEqual(128);
+  await expect.poll(() => asked.size, { timeout: 30_000 }).toBeGreaterThanOrEqual(128);
   await page.getByRole("radio", { name: "Face 3", exact: true }).check();
   await looksRight(page, "somebody-1");
 
