@@ -123,6 +123,9 @@
   const skipped = $derived(who || words ? [] : memory.skipped());
   /** To the next thousand, because it is only an estimate. */
   const costs = $derived(Math.ceil(memory.lookCosts() / 1000) * 1000);
+  const isInDoubt = $derived(
+    memory.shown().some(({ versions }) => versions.some((one) => !one.undone && (one.doubtful || one.withheld))),
+  );
   const open = $derived(chapters.find(({ id }) => id === chapter));
   const empty = $derived(!found.length && !chapters.length && !undone.length);
   const nothing = $derived(memory.shown().length === 0);
@@ -474,6 +477,9 @@
       Not remembered yet: {skipped.length > 3 ? `${skipped.length} parts of the story` : skipped.map((one) => page.where(one)).join("; ")}.
       The {SCRIBE} tries again by itself with each AI that you pick for it.
     </p>
+  {/if}
+  {#if isInDoubt}
+    <p class="said">Parts that may be out of date are read anew. What you deleted there can come back.</p>
   {/if}
   <Button busy={memory.reading} onclick={read}>Have the {SCRIBE} look it over</Button>
   {#if costs >= A_LOT}

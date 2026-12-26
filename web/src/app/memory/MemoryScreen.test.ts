@@ -255,6 +255,16 @@ test("what is missing is said beside the button, with what it takes only if that
   expect(text()).toContain("about 42,000 tokens");
 });
 
+test("beside the button it says that what was deleted can come back, only if that can be", async () => {
+  const { memory } = await show();
+  expect(text()).not.toContain("What you deleted there can come back");
+  const [one, ...others] = memory.shown();
+  memory.shown = () => [{ ...one!, versions: one!.versions.map((version) => ({ ...version, doubtful: true })) }, ...others];
+  await memory.act({ type: "pin", memory: one!.id, pinned: true });
+  await settle();
+  expect(text()).toContain("What you deleted there can come back");
+});
+
 test("nothing is read before the service is allowed", async () => {
   const { memory } = await show();
   memory.asking = { name: "Lantern", service: "Attic" } as typeof memory.asking;
