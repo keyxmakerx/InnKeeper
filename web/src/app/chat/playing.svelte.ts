@@ -301,6 +301,8 @@ export class Group {
   hurried = $state(false);
   /** Whom the user picked to speak next, once. */
   chosen = $state.raw<Audience>();
+  /** Whom the AI outside the story named to go on in it. Never stored. */
+  named = $state.raw<string | null>(null);
   /** What the user pressed for the next reply, once. */
   push = $state.raw<Push>();
   stretch = $state.raw<Stretch>();
@@ -330,6 +332,7 @@ export class Group {
 
   clear(): void {
     this.failure = this.asking = this.modelless = this.standIn = this.ended = undefined;
+    this.named = null;
     this.waiting = undefined;
     this.paused = this.mine = this.hurried = false;
   }
@@ -380,8 +383,10 @@ export class Playing {
   readonly reading: Reading;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
-  /** What is in it is about the story, and not part of it. */
-  aside = $state(false);
+  /** What is being written about the story, and not in it. */
+  beside = $state("");
+  /** Whose reply that waits for, because the story goes first. */
+  first = $state.raw<Audience>();
   /** Who else reads that, once the user has picked. */
   picked = $state<string>();
   writing = $state<Writing>();
@@ -484,7 +489,7 @@ export class Playing {
     const unsent = this.story.saved && unsentIn(data).get(id);
     if (!unsent) return;
     unsentIn(data).delete(id);
-    ({ text: this.draft, aside: this.aside, picked: this.picked, going: this.places.going } = {
+    ({ text: this.draft, beside: this.beside, picked: this.picked, going: this.places.going } = {
       picked: undefined,
       going: undefined,
       ...unsent,
@@ -493,10 +498,10 @@ export class Playing {
 
   private leaveUnsent(): void {
     const { data, id } = this.options;
-    const { draft: text, aside, picked, places } = this;
-    if (!text.trim() || data.problem === "closed") return;
+    const { draft: text, beside, picked, places } = this;
+    if (!(text + beside).trim() || data.problem === "closed") return;
     const { going } = places;
-    unsentIn(data).set(id, { text, aside, ...(picked && { picked }), ...(going && { going }) });
+    unsentIn(data).set(id, { text, beside, ...(picked && { picked }), ...(going && { going }) });
   }
 
   private letGo(): void {
@@ -512,8 +517,8 @@ export class Playing {
     this.places.close();
     this.reading.close();
     this.writing = this.unshown = this.unkept = undefined;
-    this.draft = "";
-    this.aside = false;
+    this.draft = this.beside = "";
+    this.first = undefined;
     this.picked = undefined;
   }
 
@@ -745,34 +750,88 @@ export class Playing {
     this.answer(null, isDue || !this.here.chosen ? look : undefined);
   }
 
-  /** The last word was said about the story, by the AI, and not in it. */
-  get isBeside(): boolean {
-    const { last } = this;
-    return last?.out_of_character != null && !isPerson(last.from) && !this.here.stretch;
+  /** What has been said about the story since it last went on. */
+  get talkedOver(): readonly SavedMessage[] {
+    const heard = this.story.heardHere.filter(({ hidden }) => !hidden);
+    return heard.slice(heard.findLastIndex((one) => !one.out_of_character) + 1);
+  }
+
+  /** Who hears what is said next about the story, by the talk as it stands. */
+  get readsNext(): MessageReader {
+    const own = this.talkedOver.findLast(({ from }) => isPerson(from) && from.persona === this.story.saved?.playing);
+    return own?.out_of_character?.reader ?? this.story.usualReader;
+  }
+
+  /** Says something about the story, and has it answered from outside of it. A reply
+   * that is being written in the story goes first, and nobody follows it. */
+  async sendBeside(reader: MessageReader): Promise<void> {
+    if (this.isSending || !this.beside.trim() || !this.story.saved) return;
+    this.isSending = true;
+    let sent = false;
+    try {
+      await this.letFinish();
+      if (this.story.state === "open") sent = await this.saveDraft(reader, "beside");
+    } finally {
+      this.isSending = false;
+      this.first = undefined;
+    }
+    if (sent) this.answer();
+  }
+
+  /** Waits for the reply that the user sees arriving, or that is still to come. */
+  private async letFinish(): Promise<void> {
+    const { here } = this;
+    const { stretch } = here;
+    const arriving = this.writing;
+    if (!stretch || !arriving || arriving.coming || arriving.from === "outside") return;
+    this.first = arriving.from as Audience;
+    while (here.stretch === stretch && this.writing?.id === arriving.id) {
+      await new Promise((done) => setTimeout(done, TICK_MS));
+    }
   }
 
   /**
-   * Ends the talk about the story, and lets the story go on. What is still in the
-   * message box goes along for `aside`, and nobody answers it.
+   * Who goes on in the story after a talk about it, unless the user picks: a character
+   * who alone read it, or whom the AI named. Undefined where it is as after any message.
    */
-  async goOnWithStory(aside: MessageReader): Promise<void> {
+  afterTalk(reader: MessageReader): Audience | undefined {
+    const { saved, stage } = this.story;
+    if (!saved) return undefined;
+    const able = (id: string) =>
+      stage.includes(id) && !isPersona(saved, id) && !saved.cast.some(({ piece, muted }) => piece === id && muted);
+    const only = reader === "everyone" ? undefined : reader.only;
+    if (typeof only === "object" && able(only.character)) return only;
+    const hasNarrator = saved.narrator.style !== "none";
+    const named = this.here.named?.trim().toLowerCase();
+    if (named === "narrator" && hasNarrator) return named;
+    const words = (id: string) => this.story.nameOf({ character: id }).toLowerCase();
+    const whole = stage.filter((id) => words(id) === named);
+    // Models like to leave the surname out.
+    const meant = whole.length ? whole : stage.filter((id) => named && words(id).split(/\s+/).includes(named));
+    if (meant.length === 1 && able(meant[0]!)) return { character: meant[0]! };
+    return only === "narrator" && hasNarrator ? only : undefined;
+  }
+
+  /**
+   * Ends the talk about the story, and lets the story go on with `who`. What is still
+   * being written about it goes along for `reader`, and nobody answers it.
+   */
+  async goOnWithStory(reader: MessageReader, who: Audience | undefined = this.afterTalk(reader)): Promise<void> {
     if (this.isSending) return;
-    if (this.draft.trim()) {
+    if (this.beside.trim()) {
       this.isSending = true;
-      const sent = await this.saveDraft(aside).finally(() => (this.isSending = false));
+      const sent = await this.saveDraft(reader, "beside").finally(() => (this.isSending = false));
       if (!sent) return;
     }
-    this.aside = false;
-    // The narrator carries out what was agreed. Without one it is whoever is next.
     const { here } = this;
-    if (this.story.saved?.narrator.style !== "none") here.chosen ??= "narrator";
+    here.chosen = who;
     // Then it runs on, as after a message of one's own.
     this.begin(new Stretch(here, null, this.newest));
   }
 
   /** Whether it is in the story now. */
-  private async saveDraft(aside: MessageReader | undefined): Promise<boolean> {
-    const typed = this.draft;
+  private async saveDraft(aside: MessageReader | undefined, box: "draft" | "beside" = "draft"): Promise<boolean> {
+    const typed = this[box];
     // What has been written of a reply stays, as if they had been interrupted.
     // Another version of a reply elsewhere would leave this message behind.
     const others = this.groups.filter(({ reply }) => reply?.task.again);
@@ -822,7 +881,7 @@ export class Playing {
     if (this.writing && !this.isThere(this.writing.id)) this.writing.after = id;
     await places.follow(sent, true);
     // Words added while it was being saved stay.
-    this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
+    if (this[box].startsWith(typed)) this[box] = this[box].slice(typed.length);
     return true;
   }
 
@@ -1921,6 +1980,7 @@ export class Playing {
       if (task.chosen) stretch.rested = null;
       else if (stretch.waited === "rest") stretch.rested = stretch.ids.length - 1;
       stretch.said = next;
+      if (speaker === "outside") group.named = next;
       stretch.nudged = (!task.push && task.directed) || null;
       stretch.nudge = undefined;
       stretch.isNew = true;

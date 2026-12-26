@@ -9,7 +9,7 @@
     /** What was agreed. It goes along into the story as it stands here. */
     line: string;
     onchange: (line: string) => void;
-    /** Who hears it: "narrator", "everyone", or the id of one of the people. */
+    /** Who hears it: "narrator", "everyone", the id of one of the people, or "outside" for nobody else. */
     reader: string;
     /** Who is in the scene and written by an AI. */
     people: readonly Speaker[];
@@ -33,7 +33,9 @@
   }
   const one = $derived(people.find((who) => who.id === reader));
   const says = $derived(
-    reader === "everyone"
+    reader === "outside"
+      ? "Nobody in the story hears it."
+      : reader === "everyone"
       ? `${narrator ? "The narrator and everybody" : "Everybody"} in the scene hears it.`
       : `Only ${one?.name ?? "the narrator"} hears it.`,
   );
@@ -63,6 +65,10 @@
         <span class="pic"><Portrait name={who.name} src={who.src} accent={who.accent} size="small" />{@render tick()}</span><span class="name">{who.name}</span>
       </label>
     {/each}
+    <label>
+      <input type="radio" name={id} value="outside" bind:group={reader} />
+      <span class="pic"><Icon name="hide" size={22} />{@render tick()}</span><span class="name">Nobody else</span>
+    </label>
   </fieldset>
   <p id="{id}-says" role="status">{says}</p>
   <div class="lasts"><Switch label="Keep to this from now on" bind:checked={lasts} /></div>

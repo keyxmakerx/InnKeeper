@@ -5,7 +5,7 @@ import type { Piece } from "../src/protocol/Piece";
 import type { SavedMessage } from "../src/protocol/SavedMessage";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
-import { change } from "./chat/line";
+import { change, talk } from "./chat/line";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible } from "./gallery/checks";
 
@@ -288,7 +288,13 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(host);
   service.answers = [say("As long as you like.")];
   await button(host, "Ask for a reply").click();
-  for (const page of [host, una]) await expect(newest(page)).toContainText("As long as you like.", { timeout: 25_000 });
+  await expect(newest(una)).toContainText("As long as you like.", { timeout: 25_000 });
+  // The host has it beside the story, with a dot until it is read.
+  await host.getByRole("button", { name: /^Talk about the story.*Something new was said/ }).click({ timeout: 15_000 });
+  await expect(talk(host).getByRole("article").last()).toContainText("As long as you like.");
+  await picture(host, "answer-host");
+  await expectAccessible(host);
+  await talk(host).getByRole("button", { name: "Close", exact: true }).click();
   await expect(host.getByText("Una asked something")).toHaveCount(0);
   await una.getByRole("button", { name: "OOC" }).click();
 
@@ -304,10 +310,12 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expectAccessible(una);
   await button(una, "Keep a copy").click();
   await una.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
-  await expect(newest(una)).toContainText("As long as you like.");
+  await button(una, "Talk on").click();
+  await expect(talk(una).getByRole("article").last()).toContainText("As long as you like.");
   // The host's story goes on without them.
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
-  await expect(newest(host)).toContainText("As long as you like.");
+  await button(host, "Talk on").click();
+  await expect(talk(host).getByRole("article").last()).toContainText("As long as you like.");
   // Only the host's browser speaks with an AI.
   expect(outside).toEqual([]);
 });

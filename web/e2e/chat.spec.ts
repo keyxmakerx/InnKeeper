@@ -3,7 +3,7 @@ import type { Data } from "../src/app/data";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
-import { beside, change, touch } from "./chat/line";
+import { beside, change, talk, touch, wish } from "./chat/line";
 import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
 import { lines, looks } from "../src/ui/theme";
 import { cutOff, expectAccessible, sizes } from "./gallery/checks";
@@ -186,15 +186,24 @@ test("a slow service is named, and another model can take over", async ({ page }
   expect(service.asked.map(({ model }) => model)).toEqual([slow, other]);
 });
 
-test("out of character is answered from outside the story", async ({ page }) => {
+test("words typed as out of character are answered beside the story", async ({ page }) => {
   await play(page);
+  const before = await page.getByRole("article").count();
   service.answers = [say("Of course.")];
   await write(page, "OOC: slower, please");
-  await expect(page.getByRole("dialog")).toContainText("The AI speaks through");
   await allow(page);
-  await expect(newest(page)).toContainText("Of course.");
-  await expect(newest(page)).toHaveAccessibleName(/^AI, out of character/);
+  const answer = talk(page).getByRole("article").last();
+  await expect(answer).toContainText("Of course.");
+  await expect(answer).toHaveAccessibleName(/^AI, out of character/);
   expect(JSON.stringify(service.asked[0]!.messages)).toContain("slower, please");
+  // None of it stands in the script, now or later.
+  await talk(page).getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("article")).toHaveCount(before);
+  await page.reload();
+  await expect(page.getByText("You were talking about the story.")).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(before);
+  await button(page, "Talk on").click();
+  await expect(talk(page).getByRole("article").last()).toContainText("Of course.");
 });
 
 test("a talk about the story ends with a last word that nobody answers, and the story goes on", async ({ page }) => {
@@ -204,25 +213,67 @@ test("a talk about the story ends with a last word that nobody answers, and the 
     say("Thunder rolls over the roof.", "\n[Next: Marta Quill]"),
     say("“There it is,” says Marta.", YOURS),
   ];
-  await write(page, "OOC: more weather, please");
+  await wish(page, "More weather, please.");
   await allow(page);
-  await expect(newest(page)).toContainText("Shall the storm break");
-  await expect(button(page, "Go on with the story")).toBeVisible();
-  // It is still the place to talk about the story.
-  await expect(box(page)).toHaveAccessibleName("Your message, out of character");
-  await box(page).fill("Yeap!");
+  const beside = talk(page);
+  await expect(beside.getByRole("article").last()).toContainText("Shall the storm break");
+  await expect(beside.getByRole("combobox", { name: "Who goes next" })).toHaveValue("narrator");
+  await expect(beside.getByRole("region", { name: "Goes along into the story" })).toContainText("More weather, please.");
   await expectAccessible(page);
+  await beside.getByRole("textbox").fill("Yeap!");
   await button(page, "Say “Yeap!” and go on").click();
-  await expect(newest(page)).toContainText("Thunder rolls over the roof.");
-  await expect(newest(page)).toHaveAccessibleName("Narrator");
-  await expect(page.getByRole("article").nth(-2)).toContainText("Yeap!");
-  await expect(box(page)).toHaveAccessibleName("Your message");
-  await expect(button(page, "Go on with the story")).toHaveCount(0);
-  expect(JSON.stringify(service.asked[1]!.messages)).toContain("Yeap!");
+  await expect(beside).toHaveCount(0);
+  await expect(page.getByText("Thunder rolls over the roof.")).toBeVisible();
   // It runs on as after a message of one's own.
   await expect(newest(page)).toContainText("There it is");
   await quiet(page);
+  expect(JSON.stringify(service.asked[1]!.messages)).toContain("Yeap!");
   expect(service.asked).toHaveLength(3);
+  await expect(page.getByText("Yeap!")).toHaveCount(0);
+  await expect(page.getByText("You were talking about the story.")).toHaveCount(0);
+  // It can still be read, and leads to where it took place.
+  await button(page, "Talk about the story").click();
+  await expect(beside.getByRole("article").last()).toContainText("Yeap!");
+  await beside.getByRole("button", { name: /^After / }).click();
+  await expect(beside).toHaveCount(0);
+});
+
+test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
+  await play(page);
+  service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];
+  await wish(page, "No spiders.");
+  await allow(page);
+  const beside = talk(page);
+  const agreed = beside.getByRole("region", { name: "Goes along into the story" });
+  await agreed.getByRole("radio", { name: "Marta Quill" }).check();
+  await expect(agreed).toContainText("Only Marta Quill hears it.");
+  await agreed.getByRole("switch", { name: "Keep to this from now on" }).check();
+  // Whoever alone heard it goes on.
+  await expect(beside.getByRole("combobox", { name: "Who goes next" })).toHaveValue(/.{36}/);
+  await button(page, "Go on with the story").click();
+  await expect(newest(page)).toHaveAccessibleName("Marta Quill");
+  await quiet(page);
+  expect(JSON.stringify(service.asked[1]!.messages)).toContain("- No spiders.");
+  await button(page, "Talk about the story").click();
+  const holds = beside.getByRole("region", { name: "Always holds" });
+  await expect(holds).toContainText("No spiders.");
+  await expect(holds).toContainText("Only Marta Quill hears it");
+  await expectAccessible(page);
+  await holds.getByRole("button", { name: "Take away: No spiders." }).click();
+  await expect(holds).toHaveCount(0);
+});
+
+test("what is meant for the AI is not said in the room by mistake", async ({ page }) => {
+  await play(page);
+  await box(page).fill("Narrator, slow down a little");
+  await button(page, "Say it beside the story").click();
+  await expect(talk(page).getByRole("textbox")).toHaveValue("Narrator, slow down a little");
+  await talk(page).getByRole("button", { name: "Play as Sam" }).click();
+  await expect(box(page)).toHaveValue("");
+  expect(service.asked).toHaveLength(0);
+  await button(page, "Where do I write what?").click();
+  await expect(page.getByRole("dialog", { name: "Where do I write what?" })).toContainText("Talk about the story");
+  await expectAccessible(page);
 });
 
 test("the story goes on when a line goes away while its sheet is open", async ({ page }) => {
@@ -660,6 +711,11 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await write(page, "“Nobody chased me.” Pim, *I sit down close to the fire.*");
     await expect(newest(page)).toContainText("Nobody walks");
     await quiet(page);
+    service.answers = [say("Then the knocking comes from the cellar next time. Do you want it that way?", "\n[Next: Osric Vane]")];
+    await wish(page, "Could something knock from below, and nobody says a word?");
+    await expect(talk(page).getByRole("article").last()).toContainText("the cellar next time");
+    await expect(talk(page).getByRole("combobox").locator("option:checked")).toHaveText("Osric Vane goes next");
+    await talk(page).getByRole("button", { name: "Close", exact: true }).click();
     // The keyboard was used last, so the mouse says that it is back.
     await page.getByRole("heading", { level: 1 }).click();
 
@@ -686,6 +742,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
         await touch(page);
         await look(`${finish}-${theme}-line`);
         await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+        await button(page, "Talk about the story").click();
+        await look(`${finish}-${theme}-beside`);
+        await talk(page).getByRole("button", { name: "Close", exact: true }).click();
       }
     }
   });
@@ -1028,16 +1087,15 @@ test("a suggestion for one's own message goes into the box and is never sent", a
   await button(page, "Undo").click();
   await expect(box(page)).toHaveValue("");
 
-  // On a phone it stands above the box, with its word.
+  // On a phone it stands in the same row as the words, and has a word of its own.
   await page.setViewportSize(sizes.phone);
   await box(page).fill("((slower, please))");
   await expect(button(page, "Write it out")).toHaveCount(0);
   await box(page).fill("soup please");
-  const above = button(page, "Write it out");
-  await expect(above).toBeInViewport({ ratio: 1 });
-  expect((await above.boundingBox())!.y).toBeLessThan((await box(page).boundingBox())!.y);
+  const inside = button(page, "Write it out");
+  await expect(inside).toBeInViewport({ ratio: 1 });
   await expectAccessible(page);
-  await above.click();
+  await inside.click();
   await expect(box(page)).toBeFocused();
   await expect(box(page)).toHaveValue("I ask for soup, and sit down.");
   expect(service.asked).toHaveLength(2);

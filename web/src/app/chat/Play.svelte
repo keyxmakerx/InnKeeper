@@ -49,6 +49,7 @@
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
   import { groupThatHeard, inSteps, isCovered } from "./groups";
+  import Beside from "./Beside.svelte";
   import HereSheet from "./HereSheet.svelte";
   import { journey } from "./journey.svelte";
   import LeaveBehind from "./LeaveBehind.svelte";
@@ -74,6 +75,7 @@
   import StorySettings from "./StorySettings.svelte";
   import { isOn } from "./talk-starts";
   import Suggest from "../suggest/Suggest.svelte";
+  import WriteTabs from "../../ui/WriteTabs.svelte";
   import { Taste } from "../taste/taste.svelte";
   import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { whyEnded } from "./turns";
@@ -189,7 +191,7 @@
   const line = $derived.by(() => {
     const tapped = touched === undefined ? undefined : story.find(touched);
     const ids = tapped && story.versions(tapped).map(({ id }) => id);
-    return ids && lines.find(({ id }) => ids.includes(id));
+    return ids && all.find(({ id }) => ids.includes(id));
   });
   /** Whose model is being chosen. */
   let choosing = $state.raw<Audience>();
@@ -205,6 +207,8 @@
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
   let hereOpen = $state(false);
+  /** The talk about the story, which stands beside it. */
+  let talking = $state(false);
   /** The move that somebody was not meant to come along with. */
   let leaving = $state.raw<Extract<Passing, { what: "moved" }>>();
   /** The message whose picture is shown or made. */
@@ -216,6 +220,7 @@
   $effect(() => {
     playing.covered =
       under ||
+      talking ||
       hereOpen ||
       leaving !== undefined ||
       bringing ||
@@ -323,7 +328,8 @@
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
-  const newest = $derived(story.branch.at(-1));
+  /** The last message of the story itself. */
+  const newest = $derived(story.branch.findLast(({ out_of_character }) => !out_of_character));
   const happened = $derived(
     newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
   );
@@ -342,7 +348,7 @@
   onDestroy(() => void showPicture(undefined));
 
   // The reply being written stands at the end until it is saved under its id.
-  const lines = $derived.by(() => {
+  const all = $derived.by(() => {
     const now = playing.writing ?? playing.unkept?.writing;
     // Another version takes the place of the reply and of what came after it.
     const from = now ? story.branch.findIndex((message) => message.after === now.after) : -1;
@@ -351,9 +357,12 @@
     const kept = stays.filter((message) => !isDeleted(message));
     if (!now || now.coming || isThere) return kept;
     const { id, aside, model, present } = now;
-    const line = { id, from: now.from, name: "", text: "", out_of_character: aside, model: model.ref, present };
+    const line = { id, from: now.from, name: "", text: "", out_of_character: now.from === "outside" ? (aside ?? { reader: story.usualReader, standing: false }) : aside, model: model.ref, present };
     return [...kept, line as SavedMessage];
   });
+  /** The story, and what is said about it. The two never stand in one place. */
+  const lines = $derived(all.filter(({ out_of_character }) => !out_of_character));
+  const saidBeside = $derived(all.filter(({ out_of_character }) => out_of_character));
   /** What happened without whom the user plays is covered, and in a row it is one. */
   const isElsewhere = $derived(saved && !uncovered.always ? isCovered(saved) : () => false);
   type Step = ReturnType<typeof inSteps>[number];
@@ -369,7 +378,7 @@
   }
   const openedLines = $derived(
     new Set(
-      steps(lines)
+      [...steps(lines), ...steps(saidBeside)]
         .filter(({ id }) => uncoveredSteps.has(id))
         .flatMap((one) => one.lines.map(({ id }) => id)),
     ),
@@ -451,15 +460,6 @@
   }
   const byTurns = $derived(saved?.turns.order === "list" ? story.stage : undefined);
 
-  const usual = $derived(readerKey(story.usualReader));
-  const readers = $derived([
-    ...(hasNarrator ? [{ value: "narrator", label: "The narrator" }] : []),
-    { value: "everyone", label: "Everyone" },
-    ...cast
-      .filter(({ id }) => !isQuiet(id))
-      .map(({ id, name }) => ({ value: id, label: name })),
-    { value: "outside", label: "Nobody else" },
-  ]);
   function readerKey(reader: MessageReader): string {
     if (reader === "everyone") return reader;
     return typeof reader.only === "string" ? reader.only : reader.only.character;
@@ -497,6 +497,7 @@
 
   /** Goes to a message of the branch. */
   function show({ id }: Pick<SavedMessage, "id">) {
+    if (saidBeside.some((line) => line.id === id)) return void (talking = true);
     const its = steps(lines).find((one) => one.lines.some((line) => line.id === id));
     spot = { key: its?.id ?? id };
   }
@@ -508,30 +509,53 @@
   }
   function send() {
     log?.newest();
-    // Talking about the story goes on until somebody ends it. At a table others wait for it.
-    const isAside = playing.aside || typedOutOfCharacter(playing.draft) !== undefined;
-    void playing.send(playing.aside ? readerOf(playing.picked ?? usual) : undefined);
-    if (!others) playing.aside = isAside;
+    // Whoever types it out like this gets the answer beside the story.
+    if (typedOutOfCharacter(playing.draft) !== undefined) talking = true;
+    void playing.send(undefined);
   }
-  function backToStory() {
+  /** Words for the AI, typed where one plays. They go there as they are. */
+  const isMeantForAi = $derived(/^\s*(((dear|hey|hi|ok|okay)[ ,]+)?(narrator|ai|ooc)\b|\(\()/i.test(playing.draft));
+  function sayBeside() {
+    const words = typedOutOfCharacter(playing.draft) ?? playing.draft.trim();
+    playing.beside = [playing.beside.trim(), words].filter(Boolean).join("\n");
+    playing.draft = "";
+    talking = true;
+  }
+  function backToStory(who?: Audience) {
     log?.newest();
-    void playing.goOnWithStory(readerOf(playing.picked ?? usual));
+    void playing.goOnWithStory(playing.readsNext, who);
   }
-  /** What it says before it is pressed, with the last word that goes along. */
-  const goesAlong = $derived.by(() => {
-    const words = playing.draft.trim();
-    const short = words.length > 18 ? `${words.slice(0, 17).trimEnd()}…` : words;
-    return words ? `Say “${short}” and go on` : "Go on with the story";
+  const isTalkOpen = $derived(playing.talkedOver.length > 0);
+  /** What an AI outside the story is asked, or what went wrong with it. */
+  const isAnswering = $derived(
+    [playing.writing?.from, playing.coming?.from, playing.soon, playing.failure?.task?.speaker].includes("outside") ||
+      (playing.unanswered && playing.talkedOver.length > 0),
+  );
+  /** The last thing said beside the story that was on the screen. */
+  let seenBeside = $state<string>();
+  const lastBeside = $derived(playing.talkedOver.findLast((line) => !isPerson(line.from) || line.from.persona !== saved?.playing)?.id);
+  $effect(() => {
+    // What was there when the story was opened is not new.
+    if (talking || (seenBeside === undefined && story.state === "open")) seenBeside = lastBeside ?? "";
   });
+  const isUnseen = $derived(lastBeside !== undefined && seenBeside !== undefined && lastBeside !== seenBeside);
+  /** The line of the story that something was said after, in a few words. */
+  function cameAfter(first: SavedMessage) {
+    const at = all.findIndex(({ id }) => id === first.id);
+    const its = all.slice(0, at).findLast(({ out_of_character, hidden }) => !out_of_character && !hidden);
+    if (!its || isHidden(its) || isArriving(its)) return undefined;
+    const words = its.text.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+    const short = words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words;
+    return { id: its.id, words: `${writer(its)?.name ?? "you"}: ${short}` };
+  }
   /** Puts it in the message box. The scene moves once that is sent. */
   function goTo(place: string) {
-    playing.aside = false;
     playing.draft = places.goTo(place, playing.draft);
   }
   $effect(() => {
     if (!under) return;
     untrack(() => aloud.stop());
-    hereOpen = bringing = settings = keeping = casting = aloud.open = false;
+    talking = hereOpen = bringing = settings = keeping = casting = aloud.open = false;
     looking = remembering = nudging = false;
     leaving = choosing = deleting = pictured = touched = undefined;
   });
@@ -647,54 +671,7 @@
   </People>
 {/snippet}
 
-{#snippet after()}
-  <!-- Words for the story itself are sent as they are. -->
-  {#if playing.isBeside && (playing.aside || !playing.draft.trim())}
-    <div><Button look="main" small icon="play" onclick={backToStory}>{goesAlong}</Button></div>
-  {/if}
-  <AloudNote {aloud} />
-  {#if playing.push}
-    <StoryNote
-      text="For the next reply: {labelOf(playing.push)}."
-      action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
-    />
-  {/if}
-  {#each isTold ? places.news : [] as one (one)}
-    {#if one.what === "moved"}
-      <StoryNote
-        text={passed(one)}
-        action={places.couldStay(one).length > 0
-          ? {
-              label: saved?.may_split ? `Stay at ${placeInWords(one.before.place)}` : "Leave somebody behind",
-              onclick: () => (leaving = one),
-            }
-          : undefined}
-        also={{ label: "That’s wrong", onclick: () => void places.notMoved(one) }}
-      />
-    {:else if one.what === "split"}
-      <StoryNote text={passed(one)} />
-    {:else if one.what === "waits"}
-      <StoryNote
-        text={passed(one)}
-        action={{ label: `Bring in ${nameIn(one.who)}`, onclick: () => void places.letIn(one) }}
-      />
-    {:else}
-      <StoryNote
-        text={passed(one)}
-        action={places.canUndo(one) ? { label: "Not yet", onclick: () => void places.notYet(one) } : undefined}
-      />
-    {/if}
-  {/each}
-  {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
-  {#each isTold ? called_for : [] as { id, name } (id)}
-    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
-  {/each}
-  {#if ledger.news.length > 0 && isTold}
-    <LedgerNews
-      news={ledger.news.map(({ text }) => text)}
-      onopen={() => openLedger(ledger.news[0]?.whose)}
-    />
-  {/if}
+{#snippet reply()}
   {#if playing.catchingUp}
     <StoryNote
       text="Remembering what happened so far."
@@ -759,6 +736,60 @@
       action={{ label: "Finish this reply", onclick: () => playing.finishReply() }}
     />
   {/if}
+{/snippet}
+
+{#snippet after()}
+  {#if isTalkOpen && !talking && !playing.stretch}
+    <StoryNote
+      text="You were talking about the story."
+      action={{ label: "Go on with the story", onclick: () => backToStory() }}
+      also={{ label: "Talk on", onclick: () => (talking = true) }}
+    />
+  {/if}
+  <AloudNote {aloud} />
+  {#if playing.push}
+    <StoryNote
+      text="For the next reply: {labelOf(playing.push)}."
+      action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
+    />
+  {/if}
+  {#each isTold ? places.news : [] as one (one)}
+    {#if one.what === "moved"}
+      <StoryNote
+        text={passed(one)}
+        action={places.couldStay(one).length > 0
+          ? {
+              label: saved?.may_split ? `Stay at ${placeInWords(one.before.place)}` : "Leave somebody behind",
+              onclick: () => (leaving = one),
+            }
+          : undefined}
+        also={{ label: "That’s wrong", onclick: () => void places.notMoved(one) }}
+      />
+    {:else if one.what === "split"}
+      <StoryNote text={passed(one)} />
+    {:else if one.what === "waits"}
+      <StoryNote
+        text={passed(one)}
+        action={{ label: `Bring in ${nameIn(one.who)}`, onclick: () => void places.letIn(one) }}
+      />
+    {:else}
+      <StoryNote
+        text={passed(one)}
+        action={places.canUndo(one) ? { label: "Not yet", onclick: () => void places.notYet(one) } : undefined}
+      />
+    {/if}
+  {/each}
+  {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#each isTold ? called_for : [] as { id, name } (id)}
+    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
+  {/each}
+  {#if ledger.news.length > 0 && isTold}
+    <LedgerNews
+      news={ledger.news.map(({ text }) => text)}
+      onopen={() => openLedger(ledger.news[0]?.whose)}
+    />
+  {/if}
+  {#if !isAnswering}{@render reply()}{/if}
   {#if story.goesOn && !playing.stretch}
     <StoryNote
       text="The story went on from here before."
@@ -867,6 +898,16 @@
   </Covered>
 {/snippet}
 
+{#snippet tabs()}
+  <WriteTabs
+    beside={false}
+    playing={story.persona?.name}
+    dot={isUnseen ? "Something new was said" : undefined}
+    suggests={models.choices.length > 0}
+    onchange={() => (talking = true)}
+  />
+{/snippet}
+
 {#snippet write()}
   {#if asked}
     <AsksYou
@@ -875,7 +916,10 @@
       onanswer={() => void playing.play(asked.id)}
     />
   {/if}
-  {#if places.going && !playing.aside}
+  {#if isMeantForAi}
+    <StoryNote text="Meant for the AI, not for the room?" action={{ label: "Say it beside the story", onclick: sayBeside }} />
+  {/if}
+  {#if places.going}
     {const { place, stays } = $derived(places.going)}
     <GoingTo
       place={placeInWords(place)}
@@ -888,13 +932,11 @@
     />
   {/if}
   {@render others?.now()}
-  <Suggest {playing} {models} aside={playing.aside} bind:offer={suggest} onback={() => answers?.back()} />
+  <Suggest {playing} {models} bind:offer={suggest} onback={() => answers?.back()} />
   <Answers
     bind:this={answers}
     bind:text={playing.draft}
-    bind:aside={playing.aside}
-    bind:reader={() => playing.picked ?? usual, (to) => (playing.picked = to)}
-    {readers}
+    {tabs}
     next={playing.chosen && playing.soon !== playing.chosen ? shown(playing.chosen).name : undefined}
     onanyone={() => playing.chosen && playing.call(playing.chosen)}
     onsend={send}
@@ -1104,6 +1146,26 @@
     />
   {/if}
   <Nudges {playing} bind:open={nudging} />
+  <Beside
+    {playing}
+    bind:open={talking}
+    side={wide.current}
+    steps={steps(saidBeside)}
+    {cameAfter}
+    onshow={(id) => show({ id })}
+    people={cast.filter(({ id, player }) => !isQuiet(id) && player === undefined)}
+    narrator={hasNarrator}
+    {readerKey}
+    {readerOf}
+    nameOf={(id) => (id === "narrator" ? "The narrator" : story.nameOf({ character: id }))}
+    shared={others !== undefined}
+    ongo={backToStory}
+  >
+    {#snippet line({ id, lines: inside, covered })}
+      {#if covered}{@render elsewhere(id, inside)}{:else}{@render message(inside[0])}{/if}
+    {/snippet}
+    {#snippet state()}{#if isAnswering}{@render reply()}{/if}{/snippet}
+  </Beside>
   <HereSheet
     {playing}
     bind:open={hereOpen}

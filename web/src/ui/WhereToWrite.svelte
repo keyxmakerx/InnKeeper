@@ -20,7 +20,7 @@
       <dd>The AI writes a line for you. Nothing is sent until you send it.<q>I go and listen at the cellar door.</q></dd>
     {/if}
     <dt>Talk about the story</dt>
-    <dd>You and the AI, outside of the story. Nobody in it hears what you say here.<q class="beside">Slower tonight, please.</q></dd>
+    <dd>You and an AI outside of the story. Beside it stands who in the story hears of it, and you can change that.<q class="beside">Slower tonight, please.</q></dd>
   </dl>
 </Dialog>
 
