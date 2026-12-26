@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
+import { beside } from "./chat/line";
 import { expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
@@ -132,11 +133,11 @@ for (const size of ["computer", "phone"] as const) {
     await say("Ondra, how many barges are yours?");
     await button(page, "Allow for this story").click();
     await expect(newest).toContainText("Six, and not one to spare.");
-    await expect(newest).toHaveAccessibleName(/^Ondra,/);
+    await expect(newest).toHaveAccessibleName("Ondra");
     ai.moves = ["“Two rings. We wait for the third.”\n[Next: Sam]"];
     await say("Pell, what did the bell say?");
     await expect(newest).toContainText("We wait for the third.");
-    await expect(newest).toHaveAccessibleName(/^Pell,/);
+    await expect(newest).toHaveAccessibleName("Pell");
     // Each knows what Keeper wrote of the scene and of the other one.
     const asked = JSON.stringify(ai.asked.at(-1));
     expect(asked).toContain(saltGate.sections[0]!.text);
@@ -700,7 +701,7 @@ for (const size of ["computer", "phone"] as const) {
     await expect(draft.getByRole("button", { name: /^Keep / })).toHaveCount(0);
     await button(page, "Close Keeper").click();
 
-    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    await beside(page, "Ledger");
     const ledger = page.getByRole("dialog", { name: "Ledger" });
     if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
     await expect(ledger).toContainText("wrapped twice");
@@ -749,7 +750,7 @@ for (const size of ["computer", "phone"] as const) {
     await page.getByRole("button", { name: /^Turns and settings/ }).first().click();
     await expect(page.getByRole("switch", { name: "Moods" })).toBeChecked();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    await beside(page, "Ledger");
     const ledger = page.getByRole("dialog", { name: "Ledger" });
     if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
     await expect(ledger).toContainText("nervous");

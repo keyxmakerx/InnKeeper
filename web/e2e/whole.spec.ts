@@ -15,6 +15,7 @@ import {
   signIn,
   totp,
 } from "./account/people";
+import { beside, change } from "./chat/line";
 import { begin, call, PretendService, say } from "./chat/service";
 import { sizes } from "./gallery/checks";
 import { SETUP_CODE } from "./servers";
@@ -351,7 +352,6 @@ test("from an empty server to a second device, and whoever runs it reads nothing
   });
 
   await test.step("the map shows Tobias where the story is", async () => {
-    await button(ada, "Turns and settings").click();
     await ada.getByRole("link", { name: "Map", exact: true }).click();
     const asList = async () => {
       await button(ada, "Settings of the map").click();
@@ -388,10 +388,10 @@ test("from an empty server to a second device, and whoever runs it reads nothing
 
   await test.step("Ada has a reply read aloud", async () => {
     expect(service.spoken).toEqual([]);
-    await button(ada, "Read aloud").click();
+    await change(ada, "Read aloud");
     // Ada has already let the service that also has this voice read the story.
     await expect.poll(() => service.spoken.map(({ input }) => input).join(" ")).toContain("Mirelle coils the wet rope.");
-    await expect(button(ada, "Read aloud")).toBeVisible();
+    await expect(button(ada, "Stop reading")).toHaveCount(0);
   });
 
   await test.step("Ada changes a line that counts only in this story", async () => {
@@ -560,7 +560,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await button(bo, "Send").click();
     for (const page of [ada, bo]) {
       await expect(page.getByText("lights the third lantern").first()).toBeVisible({ timeout: 25_000 });
-      await button(page, "Read back").click();
+      if (page === bo) await button(page, "Read back").click();
       await expect(page.getByText("Wendeline counts the lanterns.")).toBeVisible();
     }
   });
@@ -635,14 +635,13 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await signIn(phone, "ada@inn.example");
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();
     await expect(phone.getByText("Tobias hangs up his lantern and opens the lowest hatch.")).toBeVisible();
-    await button(phone, "Read back").click();
     await expect(phone.getByText("“Then I will,”")).toBeVisible();
     await expect(phone.getByText("Tobias, who is steering?")).toBeVisible();
-    await button(phone, "Ledger").click();
+    await beside(phone, "Ledger");
     await dialog(phone, "Ledger").getByRole("button", { name: /^Tobias Fenn/ }).click();
     await expect(dialog(phone, "Ledger").getByRole("button", { name: /oilskin/ }).first()).toBeVisible();
     await phone.keyboard.press("Escape");
-    await button(phone, "What is remembered").click();
+    await beside(phone, "What is remembered");
     await expect(dialog(phone, "What is remembered").getByText(/brass whistle|The whistle/).first()).toBeVisible();
     await phone.goto("/#/");
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();
