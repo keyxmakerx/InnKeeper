@@ -189,6 +189,29 @@ test("an inn stays one place by its short name, and somebody can stay outside of
   expect(places.map.ground.spots.map(({ place }) => places.map.nameOf(place)).sort()).toEqual(["Greywether Pass", "The Lantern Inn"]);
 });
 
+test("back in the room where somebody was left, they are there, and whoever went away before is not", async () => {
+  const inn = await inTheInn([
+    `Pim says good night and goes.${YOURS}`.replace("\n", "\n[Here: Sam, Marta Quill, Osric Vane]\n"),
+    at("Upstairs corridor, The Lantern Inn", "The door closes.").replace("\n[Next", "\n[Here: Sam, Osric Vane]\n[Next"),
+    at("The attic, The Lantern Inn", "Dust."),
+    at("Common room, The Lantern Inn", "Porridge is on."),
+  ]);
+  const { places, story, known, marta, osric, who } = inn;
+  const pim = who.Pim.character;
+  expect(story.stage).toContain(marta);
+  await say(inn, "Good night, Pim.");
+  expect(story.stage).not.toContain(pim);
+  await say(inn, "Osric and I go upstairs.");
+  expect(story.stage).toEqual([osric]);
+  await say(inn, "One more floor.");
+  expect(story.stage).toEqual([osric]);
+  await say(inn, "In the morning we go down again.");
+  expect([...story.stage].sort()).toEqual([marta, osric].sort());
+  expect(places.news).toContainEqual({ what: "came", who: marta, message: story.saved!.newest });
+  // What was said before they were back they have not heard.
+  expect(known()).not.toContain(marta);
+});
+
 test("a room and the house that it is in are one place, and two of its rooms are not", async () => {
   const inn = await inTheInn(
     ["The granary", "The mill", "The granary", "The mill", "The loft"].map((place) => at(place, "It creaks.")),

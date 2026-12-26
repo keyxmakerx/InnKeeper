@@ -90,6 +90,25 @@ export function isSaidCloser(one: string, two: string): boolean {
   return /^(?: (?:of|in|inside) |[,:]| \()/.test(rest);
 }
 
+/** The rooms in a name: "the common room" in "The Lantern Inn, the common room". */
+const roomsIn = (place: string): string[] => place.split(/,|\b(?:of|in|inside|at)\b/i).filter(isRoom).map(plain);
+
+/** Whether somebody was left in one of these rooms when the story went on elsewhere
+ * without them. Whoever went away by themselves was not. */
+function wasLeftIn(who: string, place: string, earlier: readonly SavedMessage[]): boolean {
+  const rooms = roomsIn(place);
+  const isThere = (at: string) => roomsIn(at).some((room) => rooms.includes(room));
+  let at = "";
+  let last: string | undefined;
+  let since: string | undefined;
+  for (const { stamp, present } of earlier) {
+    at = stamp?.stamp.place || at;
+    if (present === "unknown" || present.known.includes(who)) [last, since] = [at, undefined];
+    else since ??= at;
+  }
+  return !!last && !!since && isThere(last) && !isThere(since);
+}
+
 /** The name of a place inside a sentence: "the harbour" and not "The harbour". */
 export const placeInWords = (name: string): string =>
   name.replace(/^(The|An?) /, (article) => article.toLowerCase());
@@ -427,10 +446,13 @@ export class StoryPlaces {
       const moved = { what: "moved" as const, message: message.id, place, before };
       this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
     }
-    // Whoever was beside the persona all along and is not in the scene stays out.
+    // Back in the room where somebody was left, they are there, though the house is one place.
+    const isBack = (one: string) =>
+      isElsewhere && others.size === 0 && !this.keptOut.has(one) && wasLeftIn(one, place, earlier);
+    // Whoever else was beside the persona all along and is not in the scene stays out.
     const came = absent
       .map(({ piece }) => piece)
-      .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from));
+      .filter((one) => now.get(one) === to && (hasMoved || then.get(one) !== from || isBack(one)));
     if (came.length > 0) await this.comeIn(message, group, came);
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }

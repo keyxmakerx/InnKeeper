@@ -685,7 +685,8 @@ named just then, whether they were close by or away. Whoever is with another gro
 there. Small models forget people, so whoever leaves at once must be the only one missing,
 and be named or be the speaker. If the time and place line says that the story is
 somewhere else now, everybody who is missing has stayed behind, and is not present at
-that reply, so the map leaves them where they were. Otherwise whoever is
+that reply, so the map leaves them where they were. With a map, they are in the scene
+again as soon as the story is back in that room, also inside one house. Otherwise whoever is
 missing in two replies in a row has left. A line that is half there or fits nobody changes nothing. The screen says who
 came or left and offers to take it back, and in a shared story the host lets them in.
 
