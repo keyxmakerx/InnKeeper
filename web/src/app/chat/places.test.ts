@@ -169,6 +169,26 @@ test("the same place in other words is no other place", async () => {
   expect(await said()).toMatchObject([{ what: "moved" }]);
 });
 
+test("an inn stays one place by its short name, and somebody can stay outside of a room in it", async () => {
+  const inn = await inTheInn([at("The Lantern", "The fire cracks."), at("The bedroom", "The door closes.")]);
+  const { places, story } = inn;
+  const isAt = (who: string) => places.map.crowd.people.find(({ id }) => id === who)?.place;
+  await say(inn, "Hm.");
+  expect(places.news).toEqual([]);
+  await say(inn, "Good night.");
+  const [moved] = places.news;
+  if (moved?.what !== "moved") throw new Error("not moved");
+  expect(moved.place).toBe("The bedroom");
+  const [other] = places.couldStay(moved);
+  await places.leaveBehind(moved, [other!]);
+  expect(story.stage).not.toContain(other);
+  // Both are in the inn, and there is no second one.
+  const lantern = places.map.here!;
+  expect(places.map.nameOf(lantern)).toBe("The Lantern Inn");
+  expect(isAt(other!)).toBe(lantern);
+  expect(places.map.ground.spots.map(({ place }) => places.map.nameOf(place)).sort()).toEqual(["Greywether Pass", "The Lantern Inn"]);
+});
+
 test("a room and the house that it is in are one place, and two of its rooms are not", async () => {
   const inn = await inTheInn(
     ["The granary", "The mill", "The granary", "The mill", "The loft"].map((place) => at(place, "It creaks.")),

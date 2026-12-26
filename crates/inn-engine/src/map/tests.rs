@@ -1254,3 +1254,161 @@ fn two_groups_are_at_one_place_when_the_map_finds_the_same() {
     assert!(!question.is_same_place(ILSE), "nobody knows where they are");
     assert!(!question.is_same_place(id(99)));
 }
+
+/// The story of the test version in which one inn became two.
+fn lantern() -> MapQuestion {
+    let mut question = question();
+    question.pieces = vec![
+        place(INN, "The Lantern Inn"),
+        place(HARBOUR, "Greywether Pass"),
+    ];
+    question.say("The Lantern Inn, the common room", &[TOM, MARA], "One.");
+    question
+}
+
+#[test]
+fn an_inn_stays_one_place_whatever_the_ai_calls_it() {
+    for stamp in [
+        "The Lantern",
+        "The Lantern, upstairs bedroom",
+        "Upstairs at the Lantern",
+        "The inn",
+        "The bedroom",
+        "Upstairs hallway",
+    ] {
+        let mut question = lantern();
+        question.say(stamp, &[TOM, MARA], "Two.");
+        // The room lies in the inn also after another one, and for whoever follows.
+        question.say("The attic", &[TOM, MARA, ILSE], "Three.");
+        assert_eq!(question.places(), [on(INN), on(HARBOUR)], "{stamp}");
+        assert_eq!(question.view().ways, Vec::<[MapPlace; 2]>::new(), "{stamp}");
+        for who in [TOM, MARA, ILSE] {
+            assert_eq!(question.person(who).unwrap().at, Some(on(INN)), "{stamp}");
+        }
+    }
+}
+
+#[test]
+fn a_place_that_only_sounds_alike_is_another() {
+    let mut question = lantern();
+    for stamp in [
+        "The Lantern Bridge",
+        "Lantern",
+        "Mara's bedroom",
+        "The tavern",
+    ] {
+        question.say(stamp, &[TOM], "Two.");
+    }
+    let others = ["lantern bridge", "lantern", "mara's bedroom", "tavern"].map(loose);
+    assert_eq!(question.places()[2..], others);
+
+    // A pass has no bedrooms.
+    let mut question = lantern();
+    question.say("Greywether Pass", &[TOM], "Two.");
+    question.say("The bedroom", &[TOM], "Three.");
+    assert_eq!(question.places()[2..], [loose("bedroom")]);
+
+    // Of two inns, the one where the reader is.
+    let mut question = lantern();
+    question.pieces.push(place(MARKET, "The Red Inn"));
+    question.say("The Red Inn", &[TOM], "Two.");
+    question.say("The inn", &[TOM], "Three.");
+    assert_eq!(question.person(TOM).unwrap().at, Some(on(MARKET)));
+    question.say("Greywether Pass", &[TOM], "Four.");
+    question.say("The inn", &[TOM], "Five.");
+    assert_eq!(question.person(TOM).unwrap().at, Some(loose("inn")));
+}
+
+#[test]
+fn a_loose_place_keeps_its_name_when_the_ai_says_less_or_more() {
+    for [first, then] in [
+        ["The Lantern Inn", "The Lantern"],
+        ["The Lantern", "The Lantern Inn"],
+    ] {
+        let mut question = question();
+        question.pieces.clear();
+        question.say(first, &[TOM], "One.");
+        question.say(then, &[TOM], "Two.");
+        let places = question.view().places;
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].name, first);
+    }
+}
+
+#[test]
+fn a_place_that_the_user_made_something_of_is_not_joined() {
+    let mut question = lantern();
+    question.say("The Lantern", &[TOM], "Two.");
+    assert_eq!(question.places().len(), 2);
+    let mut inside = StoryMap::new(id(77), String::new().into());
+    inside.inside = Some(loose("lantern"));
+    question.maps.push(inside);
+    assert_eq!(question.places()[2..], [loose("lantern")]);
+}
+
+#[test]
+fn a_short_name_does_not_give_a_hidden_inn_away() {
+    let mut question = lantern();
+    question.pieces[0].spoiler = true;
+    question.messages.clear();
+    question.say("The Lantern", &[TOM], "One.");
+    assert_eq!(question.places(), [on(HARBOUR), loose("lantern")]);
+    assert!(!question.json().contains("Lantern Inn"));
+}
+
+#[test]
+fn whoever_goes_to_a_room_of_the_house_stays_in_it() {
+    let mut question = lantern();
+    let last = question.say("", &[TOM, MARA], "She gets up.");
+    heads(last, MARA, Some("the bedroom"), false);
+    question.pass(3, &[TOM]);
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(INN)));
+    assert_eq!(question.places().len(), 2);
+}
+
+#[test]
+fn two_groups_in_two_rooms_of_one_house_are_not_together() {
+    for (one, other, together) in [
+        ("The bedroom", "The Lantern Inn, common room", false),
+        ("The common room", "The Lantern, common room", true),
+        ("The bedroom", "The Lantern Inn, the bedroom", true),
+    ] {
+        let mut question = lantern();
+        question.say("The Lantern Inn", &[TOM, ILSE], "Two.");
+        question.say(one, &[TOM], "Three.");
+        question.say(other, &[ILSE], "Four.");
+        assert_eq!(question.is_same_place(ILSE), together, "{one}, {other}");
+    }
+}
+
+#[test]
+fn a_room_does_not_say_which_hidden_house_it_is_in() {
+    let mut question = question();
+    question.pieces[1].name = "The Grey House".to_owned().into();
+    question.say("Market", &[TOM, MARA], "One.");
+    question.say("The Grey House", &[MARA], "Two.");
+    question.say("The cellar", &[TOM, MARA], "Three.");
+    let places = question.places();
+    assert_eq!(places[3..], [loose("cellar")]);
+    assert!(!question.json().contains("Grey"));
+    // Mara went there by herself.
+    question.persona = MARA;
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(DEN)));
+}
+
+#[test]
+fn a_room_with_a_spot_in_the_house_is_a_place_there() {
+    let mut question = lantern();
+    let mut inside = StoryMap::new(id(77), String::new().into());
+    inside.inside = Some(on(INN));
+    inside.spots = vec![MapSpot {
+        place: loose("bedroom"),
+        at: MapPoint(1, 1),
+        floor: Uuid::nil(),
+    }];
+    question.maps.push(inside);
+    question.say("The bedroom", &[TOM], "Two.");
+    assert_eq!(question.person(TOM).unwrap().at, Some(loose("bedroom")));
+    question.say("The attic", &[TOM], "Three.");
+    assert_eq!(question.person(TOM).unwrap().at, Some(on(INN)));
+}
