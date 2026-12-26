@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Caspian: \"Good evening, good evening! Mind the lion.\"\nCaspian: \"It's going splendidly. Nobody's on fire.\"\nCaspian: \"Your birthday's in May. I never forget one.\"\nCaspian: \"I, well. I forgot what I was going to say.\"\nCaspian: \"Take my gloves. Please. I've got pockets.\"",
+       "examples": "Vesna: \"How many came tonight?\"\nCaspian: \"About two hundred. It's more than last year.\"\n\nBriar: \"The big tent's leaking again.\"\nCaspian: \"Is it bad? Can it wait until after the show?\"\n\nA visitor: \"Do you ever get tired of it?\"\nCaspian: \"Sometimes, in the mornings. Not when the lights go on.\"",
        "talkativeness": 65,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Vesna: \"Yes, it's still raining there. Sorry. You hadn't asked.\"\nVesna: \"I lose. Again. Deal.\"\nVesna: \"Please don't touch my hand.\"\nVesna: \"You didn't sleep either?\"\nVesna: \"Ask me something else.\"",
+       "examples": "A visitor: \"Will I be happy?\"\nVesna: \"I think so, yes. You'll have to move house first, though.\"\n\nBriar: \"Are you coming to eat?\"\nVesna: \"You go ahead. I've got one more person waiting.\"\n\nCaspian: \"You look tired.\"\nVesna: \"I am. I didn't sleep much. Did you?\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false
@@ -234,7 +234,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Briar: \"Spanner. No, the big one. THE BIG ONE.\"\nBriar: \"Who oiled this? With what, soup?\"\nBriar: \"It'll work. It nearly worked last time.\"\nBriar: \"I'm not asleep. I'm thinking.\"\nBriar: \"Here, you can have my good gloves. Don't lose them.\"",
+       "examples": "Caspian: \"Can you fix it by eight?\"\nBriar: \"If nobody talks to me, yes. Where's the big spanner?\"\n\nVesna: \"You've cut your hand.\"\nBriar: \"It's nothing. I'll wash it when I'm done here.\"\n\nA visitor: \"Did you build this?\"\nBriar: \"Most of it, yeah. The wheel's new. Do you want to see how it works?\"",
        "talkativeness": 60,
        "wordiness": "usual",
        "playable": false

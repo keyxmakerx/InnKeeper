@@ -75,6 +75,11 @@ pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
     Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
 }
 
+#[wasm_bindgen(js_name = isRoom)]
+pub fn is_room(place: &str) -> bool {
+    map::is_room(place)
+}
+
 /// `maps` and the homes of the people, as a pair, and gives back the same.
 #[wasm_bindgen(js_name = mapsHere)]
 pub fn maps(maps: &str, same: &str) -> Answer {

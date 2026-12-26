@@ -67,7 +67,7 @@ import { type Look, StoryDirector } from "./director.svelte";
 import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
-import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival } from "./groups";
+import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival, without } from "./groups";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { playAs } from "./personas";
 import { StoryPlaces } from "./places.svelte";
@@ -223,7 +223,8 @@ interface Ask {
 
 /** Tokens of what can be seen of everybody, to find out who is meant. Nothing of it is sent. */
 const SEEN = 1_000;
-const NOBODY = { enters: null, leaves: null, waits: null };
+
+const NOBODY = { enters: null, leaves: [], behind: [], missing: null, waits: null };
 
 /** What came of it. */
 interface Got {
@@ -232,6 +233,8 @@ interface Got {
   next: string | null;
   enters: string | null;
   leaves: string | null;
+  behind: string[];
+  missing: string[] | null;
   ended: ReplyEnd;
   problem: unknown;
   aside: SavedMessage["out_of_character"];
@@ -1843,7 +1846,7 @@ export class Playing {
       if (this.isOver(group)) return "stop";
       const { text, stamp, next, ended, problem, aside } = got;
       // An old reply that is written again moves nobody: the story goes on after it.
-      const moves = isOld || aside ? NOBODY : this.places.movesOf(got, placeNow());
+      const moves = isOld || aside ? NOBODY : this.places.movesOf(got, placeNow(), again?.id ?? finishes);
       // The service marked it as a refusal, so these are nobody's words.
       if (problem instanceof AiError && problem.problem === "refused") throw problem;
       const spoken = hasWords(text);
@@ -1872,7 +1875,7 @@ export class Playing {
         void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = () => {
-          const heardBy = withArrival(present, moves.enters);
+          const heardBy = without(withArrival(present, moves.enters), moves.behind);
           const held = aside ? undefined : putRight(before, heardBy);
           const made = story.message(
             {
@@ -2023,7 +2026,7 @@ export class Playing {
     } finally {
       clearTimeout(timer);
     }
-    const { rest, stamp, next, enters, leaves, unsure, thought: wroteThoughts } = reader.finish();
+    const { rest, stamp, next, enters, leaves, behind, missing, unsure, thought: wroteThoughts } = reader.finish();
     // Cut off before anything was shown: it may be thoughts without their mark.
     const mayBeThoughts = unsure && ended !== "complete";
     thought ||= wroteThoughts || mayBeThoughts;
@@ -2038,8 +2041,8 @@ export class Playing {
     } else if (signal.aborted) all += left;
     const text = this.tidy(all, moment, speaker).trim();
     this.reading.come(writing.id, seam(begun, text));
-    const got = { text, stamp, next, enters, leaves, ended, problem, aside, thought };
-    return unheard > 0 ? { ...got, next: null, enters: null, leaves: null } : got;
+    const got = { text, stamp, next, enters, leaves, behind, missing, ended, problem, aside, thought };
+    return unheard > 0 ? { ...got, next: null, enters: null, leaves: null, behind: [], missing: null } : got;
   }
 
   /** Puts a reply on the screen once the one before it has been read. Not while they

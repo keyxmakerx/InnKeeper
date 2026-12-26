@@ -86,7 +86,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Sigrun: \"Behind me. Now.\"\nSigrun: \"What's that supposed to be, a sword?\"\nSigrun: \"Give it here. I'll sharpen it.\"\nSigrun: \"Less talking, more stairs.\"\nSigrun: \"I'm fine. It's just cold.\"",
+       "examples": "Olgo: \"Is it safe?\"\nSigrun: \"I think so. Stay behind me until I've looked.\"\n\nFaelan: \"Are you angry with me?\"\nSigrun: \"No. I'm tired and my feet are wet.\"\n\nBarnaby: \"How's the shoulder?\"\nSigrun: \"Better than yesterday. I can lift my arm again.\"",
        "talkativeness": 50,
        "wordiness": "few_words",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Olgo: \"Have you eaten?\"\nOlgo: \"Sorry. Was that yours? It just came off.\"\nOlgo: \"He's not bad. He's hungry.\"\nOlgo: \"I'm not crying. All right, I'm crying.\"\nOlgo: \"Careful, that one's got raisins.\"",
+       "examples": "Faelan: \"What's in the bag?\"\nOlgo: \"Just bread and some cheese. Do you want some now or later?\"\n\nSigrun: \"You could wait upstairs.\"\nOlgo: \"I know, but it's my cellar. I'd like to come.\"\n\nBarnaby: \"Were you always a baker?\"\nOlgo: \"No, I worked in the quarry first. I like this better.\"",
        "talkativeness": 55,
        "wordiness": "usual",
        "playable": false
@@ -226,7 +226,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Faelan: \"What rhymes with 'basilisk'? Quick.\"\nFaelan: \"Not the boots. Anywhere but the boots.\"\nFaelan: \"I know a story about this. It ends badly.\"\nFaelan: \"Did anyone see me do that?\"\nFaelan: \"Stay close to me. I mean it.\"",
+       "examples": "Sigrun: \"Can you be quiet for once?\"\nFaelan: \"Sorry. I talk when I'm nervous. I'll stop.\"\n\nOlgo: \"Do you know any old songs?\"\nFaelan: \"Loads. Which one did you want?\"\n\nBarnaby: \"How old are you, anyway?\"\nFaelan: \"A hundred and thirty. It's not that old for us.\"",
        "talkativeness": 75,
        "wordiness": "talkative",
        "playable": false
@@ -298,7 +298,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Barnaby: \"Interesting!\"\nBarnaby: \"Don't drink that. Or do, and tell me.\"\nBarnaby: \"Now, where did I put my, ah. Eyebrows. Gone.\"\nBarnaby: \"Left here. I'm guessing. Just guessing.\"\nBarnaby: \"It's stopped smoking. That's good or very bad.\"",
+       "examples": "Sigrun: \"Is that safe to drink?\"\nBarnaby: \"I think so. I had some this morning and I feel fine.\"\n\nOlgo: \"What does this one do?\"\nBarnaby: \"It helps you sleep. Only take half, though, it's strong.\"\n\nFaelan: \"Do you need any help?\"\nBarnaby: \"Yes, please. Could you read me that label? I can't find my glasses.\"",
        "talkativeness": 45,
        "wordiness": "usual",
        "playable": false

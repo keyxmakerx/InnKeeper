@@ -6,6 +6,8 @@ import type { Choice } from "../ai/mine.svelte";
 export interface Asked {
   messages: ChatMessage[];
   tools?: unknown[];
+  max_tokens?: number;
+  reasoning_effort?: string;
 }
 
 /** What the pretend AI does next: say something, or call tools. */
@@ -17,6 +19,12 @@ export class PretendAi {
   moves: Move[] = [];
   /** Happens while an answer is on its way. */
   meanwhile: () => Promise<void> = async () => {};
+  /** What it thinks before each answer. */
+  thoughts = "";
+  /** Happens between its thoughts and the answer. */
+  afterThoughts: () => Promise<void> = async () => {};
+  /** Why its words end. */
+  ends: "stop" | "length" = "stop";
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendAi> {
@@ -38,9 +46,11 @@ export class PretendAi {
       }
       const send = (delta: object, finish_reason: string | null = null) =>
         response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+      if (ai.thoughts) send({ reasoning_content: ai.thoughts });
+      await ai.afterThoughts();
       if (typeof move === "string") {
         send({ content: move });
-        send({}, "stop");
+        send({}, ai.ends);
       } else {
         const tool_calls = Object.entries(move).map(([name, wanted], index) => ({
           index,

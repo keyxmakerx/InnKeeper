@@ -88,7 +88,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Isaura: \"Good evening. Did you sleep?\"\nIsaura: \"May I sit?\"\nIsaura: \"That was a lie. I liked it.\"\nIsaura: \"No. Not tonight. You're tired.\"\nIsaura: \"Argue with me. Nobody ever does.\"",
+       "examples": "Nell: \"The guest is here, my lady.\"\nIsaura: \"Thank you, Nell. Is the room warm enough?\"\n\nCasimir: \"You should have asked me first.\"\nIsaura: \"You would have said no. Sit down, please.\"\n\nA guest: \"Do you never sleep?\"\nIsaura: \"Not much, and not at night. Did I wake you?\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false
@@ -160,7 +160,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Casimir: \"The coach leaves on Thursday.\"\nCasimir: \"You're standing in a draught. Move.\"\nCasimir: \"How brave. How very stupid.\"\nCasimir: \"That door stays shut.\"\nCasimir: \"Are you hurt? Show me. No. Show Nell.\"",
+       "examples": "Isaura: \"Be kind to them.\"\nCasimir: \"I'm always polite.\"\n\nNell: \"Shall I leave the lamp on, sir?\"\nCasimir: \"No, thank you. You can go to bed.\"\n\nA guest: \"Is that door locked?\"\nCasimir: \"Yes. The stairs behind it aren't safe. Please leave it alone.\"",
        "talkativeness": 40,
        "wordiness": "usual",
        "playable": false
@@ -234,7 +234,7 @@
       "voice": {
        "called": "",
        "openings": [],
-       "examples": "Nell: \"Breakfast's at eight. Don't go in the cellar.\"\nNell: \"That? That's only the wind. Mostly.\"\nNell: \"Did you ask first? Good.\"\nNell: \"Eat something. You're no use to anybody pale.\"\nNell: \"Tea. Now. Then we'll talk.\"",
+       "examples": "Isaura: \"Has our guest eaten?\"\nNell: \"A little, my lady. I'll take some soup up later.\"\n\nA guest: \"Do you like working here?\"\nNell: \"It's all right. The pay's good, and you get used to the hours.\"\n\nA guest: \"I heard something in the hall.\"\nNell: \"It's an old house, it does that. Try to get some sleep.\"",
        "talkativeness": 50,
        "wordiness": "usual",
        "playable": false

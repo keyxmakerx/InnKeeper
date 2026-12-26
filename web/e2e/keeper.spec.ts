@@ -797,6 +797,31 @@ test("where the old word still stands after a change, the card says so, and one 
   await expect(line).toHaveValue("A badger who keeps the inn.");
 });
 
+test("a long wait is told, and can be ended", async ({ page }) => {
+  await page.clock.install();
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.thoughts = "Hm.";
+  ai.afterThoughts = () => new Promise(() => {});
+  try {
+    await ask(page, "Who is in this story?");
+    const state = panel(page).getByRole("status");
+    await expect(state).toHaveText("Keeper is thinking…");
+    await page.clock.fastForward(21_000);
+    await expect(state).toContainText("The AI has been thinking for over 20 seconds.");
+    for (const viewport of Object.values(sizes)) {
+      await page.setViewportSize(viewport);
+      await expectAccessible(page);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-waits-${viewport.width}.png` });
+    }
+    await panel(page).getByRole("button", { name: "Stop" }).click();
+    await expect(state).toHaveText("Stopped.");
+  } finally {
+    ai.thoughts = "";
+    ai.afterThoughts = async () => {};
+  }
+});
+
 for (const [name, viewport] of Object.entries(sizes)) {
   test(`what is there to press stays where it is while Keeper goes on, on a ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);

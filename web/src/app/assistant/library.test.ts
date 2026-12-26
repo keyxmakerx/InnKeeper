@@ -93,7 +93,7 @@ test("it finds what is published, and asks our server only for the whole catalog
 test("what the person did not turn on is neither found nor hinted at, from the next search on", async () => {
   ai.moves = [{ library: { words: "queen ghost drowning rivalry" } }, "No."];
   await talk.send("Look for a queen");
-  expect(ai.results).toEqual([{ found: [], note: "Nothing to tell you about." }]);
+  expect(ai.results).toEqual([{ found: [], note: expect.stringContaining("Nothing to tell you about.") }]);
   expect(names()).toEqual([]);
 
   await choose({ nsfw: true });
