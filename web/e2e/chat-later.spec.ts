@@ -24,8 +24,10 @@ test("a reply is written again, edited, hidden, gone back to and deleted", async
   await expect(page.getByRole("article")).toHaveCount(3);
   const line = await touch(page);
   await expect(line.getByText("2 of 2")).toBeVisible();
+  await expect(button(page, "Later version")).toBeDisabled();
   await button(page, "Earlier version").click();
   await expect(line.getByText("1 of 2")).toBeVisible();
+  await expect(button(page, "Earlier version")).toBeDisabled();
   await expect(newest(page)).toContainText("“Soup is hot.”");
 
   await button(page, "Change the words").click();
@@ -59,6 +61,34 @@ test("a reply is written again, edited, hidden, gone back to and deleted", async
   await expect(page.getByText("Stew")).toHaveCount(0);
   expect(service.asked).toHaveLength(2);
   expect(said.join("\n")).not.toMatch(/Marta|Stew|Soup|Cold/);
+});
+
+test("a line is opened by keyboard, keeps words that are not saved yet, and is marked without a reason", async ({ page }) => {
+  await play(page);
+  const line = newest(page);
+  const was = (await line.textContent())!;
+  const pick = line.getByRole("button", { name: "Change this message" });
+  await pick.press("Enter");
+  const sheet = page.getByRole("dialog", { name: /line$/ });
+  await sheet.getByRole("button", { name: "Change the words" }).press("Enter");
+  const words = sheet.getByLabel("Edit this message");
+  await words.fill("The wind closes the door quietly.");
+  // A slip does not lose what was typed.
+  await page.keyboard.press("Escape");
+  await expect(words).toHaveValue("The wind closes the door quietly.");
+  await sheet.getByRole("button", { name: "Cancel" }).press("Enter");
+
+  const mark = sheet.getByRole("button", { name: "Worth remembering" });
+  await expect(mark).toHaveAttribute("aria-pressed", "false");
+  await mark.press("Enter");
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  await expect(line.getByText("Worth remembering", { exact: true })).toBeAttached();
+  await mark.press("Enter");
+  await expect(mark).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(pick).toBeFocused();
+  await expect(line).toHaveText(was);
 });
 
 test("a reply that was stopped can be finished", async ({ page }) => {

@@ -1,9 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import Button from "./Button.svelte";
   import type { Speaker } from "./cast";
   import Icon from "./Icon.svelte";
-  import IconButton from "./IconButton.svelte";
   import ModelTag from "./ModelTag.svelte";
   import PlayedBy from "./PlayedBy.svelte";
   import Portrait from "./Portrait.svelte";
@@ -17,7 +14,7 @@
     name?: string;
     text: string;
     /** Out of character. Says who else reads it, such as "the narrator reads it too". `who` is then `outside`. */
-    aside?: { readers: string; onshare?: () => void };
+    aside?: { readers: string };
     /** Marked as worth remembering, and why, such as "Worth remembering: a promise". */
     mark?: string;
     /** What happened here, such as an event that started. */
@@ -30,18 +27,9 @@
     writing?: boolean;
     /** Given while more of it is there than is shown. */
     onall?: () => void;
-    /** Its buttons are shown: for the newest message, and for one tapped. */
-    active?: boolean;
+    /** Opens what can be done with it, by a tap or by keyboard. Leave out where that is nothing. */
     onpick?: () => void;
-    onmodel?: () => void;
-    /** Other answers to the same moment. `at` counts from 1. */
-    versions?: { at: number; count: number };
-    onversion?: (at: number) => void;
-    /** Given only when it may be edited. */
-    onedit?: (text: string) => void;
     oncopy?: (address: string) => void;
-    /** More buttons, such as write again and branch. */
-    tools?: Snippet;
   };
 
   let {
@@ -55,33 +43,18 @@
     picture,
     writing = false,
     onall,
-    active = false,
     onpick,
-    onmodel,
-    versions,
-    onversion,
-    onedit,
     oncopy,
-    tools,
   }: Props = $props();
 
   const id = $props.id();
   const called = $derived(who?.name ?? name);
-  let draft = $state<string>();
-  let editor = $state<HTMLTextAreaElement>();
-
-  $effect(() => editor?.focus());
-
-  function save() {
-    if (draft !== undefined && draft !== text) onedit?.(draft);
-    draft = undefined;
-  }
 
   function tapped({ target }: MouseEvent) {
     // What has a use of its own, such as a picture or "Show all".
-    if (target instanceof Element && target.closest("button, textarea")) return;
+    if (target instanceof Element && target.closest("button")) return;
     // Selecting words to copy is not a tap.
-    if (!active && getSelection()?.isCollapsed !== false) onpick?.();
+    if (getSelection()?.isCollapsed !== false) onpick?.();
   }
 </script>
 
@@ -110,69 +83,22 @@
     <div class={["top", { unseen: !who && !aside }]}>
       <h2 id="{id}-name">{called}</h2>
       {#if aside}<span class="note">{who ? "" : "Out of character, "}{aside.readers}</span>{/if}
-      {#if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
+      {#if who?.model}<ModelTag model={who.model} who={called} />{/if}
       {#if who?.player}<PlayedBy player={who.player} />{/if}
     </div>
 
-    {#if draft !== undefined}
-      <textarea
-        autocomplete="off"
-        bind:this={editor}
-        aria-label="Edit this message"
-        bind:value={draft}
-        onkeydown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            draft = undefined;
-          }
-        }}
-      ></textarea>
-      <div class="save">
-        <Button small onclick={() => (draft = undefined)}>Cancel</Button>
-        <Button small look="main" onclick={save}>Save</Button>
+    <Speech {text} {oncopy} arriving={writing} />
+    {#if picture?.onopen}
+      <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
+    {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
+    {#if writing}
+      <div class="row">
+        <p class="writing">{text ? "Still writing…" : "Thinking…"}</p>
+        {#if onall}<button type="button" class="share" onclick={onall}>Show all</button>{/if}
       </div>
-    {:else}
-      <Speech {text} {oncopy} arriving={writing} />
-      {#if picture?.onopen}
-        <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
-      {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
-      {#if writing}
-        <div class="row">
-          <p class="writing">{text ? "Still writing…" : "Thinking…"}</p>
-          {#if onall}<button type="button" class="share" onclick={onall}>Show all</button>{/if}
-        </div>
-      {/if}
-      {#if aside?.onshare}
-        <button type="button" class="share" onclick={aside.onshare}>Let everyone read it</button>
-      {/if}
     {/if}
   </div>
-  {#if draft === undefined}
-    {#if !writing && active && (tools || onedit || (versions && versions.count > 1))}
-      <div class="tools">
-        {#if versions && versions.count > 1}
-          <IconButton
-            icon="back"
-            label="Earlier version"
-            disabled={versions.at <= 1}
-            onclick={() => onversion?.(versions.at - 1)}
-          />
-          <span class="at" aria-live="polite">{versions.at} of {versions.count}</span>
-          <IconButton
-            icon="next"
-            label="Later version"
-            disabled={versions.at >= versions.count}
-            onclick={() => onversion?.(versions.at + 1)}
-          />
-        {/if}
-        <!-- First, away from whatever deletes. -->
-        {#if onedit}<IconButton icon="edit" label="Edit" onclick={() => (draft = text)} />{/if}
-        {@render tools?.()}
-      </div>
-    {:else if !writing && !active && onpick}
-      <button type="button" class="pick" onclick={onpick}>Change this message</button>
-    {/if}
-  {/if}
+  {#if onpick && !writing}<button type="button" class="pick" onclick={onpick}>Change this message</button>{/if}
 </article>
 
 <style>
@@ -186,7 +112,6 @@
     font: var(--weight) var(--told-size) / var(--told-high) var(--told);
   }
   .event,
-  .tools,
   .pick {
     grid-column: 1 / -1;
   }
@@ -240,19 +165,6 @@
     overflow: hidden;
     border-radius: var(--r);
   }
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    margin: 2px 0 -8px -9px;
-  }
-  .at {
-    min-width: 44px;
-    color: var(--mut);
-    font-size: 14px;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
   /* Only for the keyboard. Everyone else taps the message. */
   .pick {
     position: absolute;
@@ -276,30 +188,6 @@
     font-size: 15px;
     font-weight: 600;
   }
-  textarea {
-    field-sizing: content;
-    display: block;
-    width: 100%;
-    min-height: 100px;
-    max-height: 60vh;
-    margin-block: 6px;
-    padding: 9px 11px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
-    background: var(--field);
-    line-height: 1.55;
-    resize: vertical;
-  }
-  .save {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  .you .tools {
-    justify-content: flex-end;
-    margin: 2px -9px -8px 0;
-  }
 
   /* As text: the name begins the line, as in a play. */
   :global(:root:not([data-lines="cards"], [data-lines="bubbles"])) article:not(.aside) {
@@ -315,9 +203,6 @@
     & .top > :global(:not(h2)) {
       float: right;
       margin: -4px 0 -4px 8px;
-    }
-    & .top > :global(button) {
-      margin-block: var(--tag-out, -4px);
     }
     /* What is said and what is done stay apart, also in one's own lines. */
     &.you h2 {
@@ -427,9 +312,6 @@
     text-underline-offset: 3px;
   }
   @media (max-width: 640px) {
-    article {
-      --tag-out: -9px;
-    }
     .share {
       min-height: 44px;
     }

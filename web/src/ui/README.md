@@ -125,7 +125,7 @@ that is `unseen`, because the story's menu opens it.
 | `Agreed` | Beside the story: the few lines that go along, who hears them, and whether they last. Who hears them is one press on a face with a check mark, unlike the faces in the scene |
 | `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `StoryLog` | In a `Room`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. A story with one text in it begins at its top. `at` takes it to one message |
-| `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says. Whether it stands as text, as a card or as a bubble is the reader's choice, `data-lines` on the page, and only `Message` knows about it. The words of a story take `--told`, `--told-size` and `--told-high` |
+| `Message`, `StoryNote` | One message, and a quiet line that nobody says. `onpick` opens what can be done with it, by a tap or by keyboard: the app has a sheet for that. `onall` shows all of a reply that is still appearing. Whether it stands as text, as a card or as a bubble is the reader's choice, `data-lines` on the page, and only `Message` knows about it. The words of a story take `--told`, `--told-size` and `--told-high` |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet. `wait` says how long that usually takes |
 | `TurnOrder` | Who speaks after whom, and the order for turn by turn. `People` numbers them with it, as `order` |
 | `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
@@ -133,7 +133,7 @@ that is `unseen`, because the story's menu opens it.
 | `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
 | `LedgerNews` | After a round: what the Ledger took from it. Opens it. With the Scribe's changes among its `news`, give it `label="Written down"` and open a `Dialog` with `WrittenDown` instead |
 | `WrittenDown` | What the Ledger and the Scribe wrote down by themselves, each with Undo. One `Written` (`written.ts`) for each change |
-| `MarkPicker` | On a message: worth remembering, and why |
+| `MarkPicker` | In the sheet of a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Speech` | A message's words. Colours what is said aloud, also for whoever has no colour of their own, and never makes a link or HTML |
 
