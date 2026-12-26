@@ -145,7 +145,7 @@
     flex-direction: column;
     height: 100%;
     background:
-      linear-gradient(90deg, var(--wine), #33101c00 56px),
+      linear-gradient(90deg, var(--wine), #0000 56px),
       linear-gradient(color-mix(in srgb, var(--night) 75%, #0000), #0000 26%, #0000 46%, color-mix(in srgb, var(--night) 69%, #0000) 80%, color-mix(in srgb, var(--night) 85%, #0000));
   }
   ul {

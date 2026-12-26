@@ -73,9 +73,6 @@
     background: var(--here);
     color: var(--onhere);
   }
-  a[aria-current]:focus-visible {
-    outline-color: var(--onhere);
-  }
   main {
     width: min(1080px, 100%);
     margin-inline: auto;
