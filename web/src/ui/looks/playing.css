@@ -66,7 +66,7 @@
     align-items: center;
     padding-bottom: 0;
   }
-  & .out {
+  & .top .out {
     width: 52px;
     height: 54px;
     margin-right: 8px;
@@ -166,7 +166,7 @@
   & .top {
     align-items: stretch;
   }
-  & :is(.out, .menu) {
+  & :is(.top .out, .menu) {
     height: 44px;
     margin-top: 3px;
     background: var(--panel);

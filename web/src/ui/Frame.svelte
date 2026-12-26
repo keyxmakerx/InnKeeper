@@ -250,7 +250,7 @@
     .frame:has(> main :global(.way-back)) .side {
       display: none;
     }
-    /* The assistant is a round button in the corner then. */
+    /* The assistant is a round button in the corner then, for the keyboard and in older browsers. */
     main:not(.bare):has(:global(.way-back)) {
       padding-bottom: 84px;
     }

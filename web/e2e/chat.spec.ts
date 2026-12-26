@@ -6,7 +6,7 @@ import { button, heading, join, leave, password, PASSWORD, someone } from "./acc
 import { beside, change, talk, touch, unfold, wish } from "./chat/line";
 import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
 import { lines, looks } from "../src/ui/theme";
-import { cutOff, expectAccessible, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
 
@@ -904,6 +904,36 @@ test("somebody is sent out and called back, and others come in, all in one place
   expect(service.asked).toHaveLength(1);
   expect(JSON.stringify(service.asked[0])).not.toMatch(/\[Here: [^\]]*Marta/);
   expect(said.join("\n")).not.toMatch(/Marta|Osric/);
+});
+
+test("whoever is in the scene stands whole beside the story, in each look", async ({ page }) => {
+  await play(page);
+  const out = button(page, "Send out Marta Quill");
+  for (const look of looks) {
+    await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+    await settled(page);
+    expect(await cutOff(page), look).toEqual([]);
+    expect(await out.evaluate((one) => one.scrollWidth - one.clientWidth), look).toBeLessThanOrEqual(0);
+  }
+});
+
+test("a new story begins at the top of its first text, and goes to its end with the first message", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 600 });
+  await play(page);
+  const story = page.getByRole("region", { name: "The story" });
+  const left = () => story.evaluate((one) => one.scrollHeight - one.clientHeight - one.scrollTop);
+  expect(await left()).toBeGreaterThan(40);
+  expect(await story.evaluate((one) => one.scrollTop)).toBe(0);
+  // Nothing newer is there yet.
+  await expect(button(page, "Newest")).toHaveCount(0);
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await settled(page);
+  expect(await story.evaluate((one) => one.scrollTop)).toBe(0);
+  await write(page, "I shake off the snow.");
+  await allow(page);
+  await expect(newest(page)).toContainText("She nods.");
+  await expect.poll(left).toBeLessThan(2);
 });
 
 test("the services that read a story are listed, and one can be taken back", async ({ page }) => {

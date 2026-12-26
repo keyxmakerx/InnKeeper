@@ -51,7 +51,7 @@ http://localhost:5176.
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
 | `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
-| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner. `onclick` in place of `href` for a step back that stays on the page |
+| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button at the end of its line. `onclick` in place of `href` for a step back that stays on the page |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each. `calm` leaves only the picture on a phone |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
@@ -127,7 +127,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `WishLine` | A line like that, changed where it stands. For those that last, with a way to take each away |
 | `Said` | On the stage: one moment, with steps to earlier and later ones. `onall` shows all of a reply that is still appearing |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. A story with one text in it begins at its top. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, with the same `onall`, and a quiet line that nobody says. Whether it stands as text, as a card or as a bubble is the reader's choice, `data-lines` on the page, and only `Message` knows about it. The words of a story take `--told`, `--told-size` and `--told-high` |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it. `ongo` lets them speak now, and `thinking` says that they have begun and have no words yet. `wait` says how long that usually takes |

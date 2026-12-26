@@ -43,6 +43,33 @@ test("how it looks and reads is chosen on two pages of the settings, and stays o
   await expect(page.getByRole("switch", { name: "Movement" })).not.toBeChecked();
 });
 
+test("on a phone Keeper's button stands in the line of the way back and lies on nothing", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await join(page);
+  await page.goto("/#/settings/security");
+  const back = page.getByRole("main").getByRole("link", { name: "Settings", exact: true });
+  const keeper = button(page, "Ask Keeper");
+  await expect(back).toBeVisible();
+  const at = async () => ({ back: (await back.boundingBox())!, keeper: (await keeper.boundingBox())! });
+  const middle = ({ y, height }: { y: number; height: number }) => y + height / 2;
+  const before = await at();
+  expect(Math.abs(middle(before.keeper) - middle(before.back))).toBeLessThan(3);
+  expect(before.keeper.x).toBeGreaterThan(before.back.x + before.back.width);
+  expect(before.keeper.y + before.keeper.height).toBeLessThanOrEqual((await page.getByRole("heading", { level: 1 }).boundingBox())!.y + 4);
+
+  // It goes up with the page.
+  await page.getByRole("main").evaluate((main) => (main.scrollTop = 200));
+  await expect.poll(async () => (await at()).keeper.y).toBeLessThan(before.keeper.y - 100);
+  // With the keyboard it is always in sight.
+  await keeper.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(keeper).toBeFocused();
+  await expect(keeper).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Keeper" })).toBeVisible();
+});
+
 test("on a computer the page stands beside the list", async ({ page }) => {
   await join(page);
   await settings(page).click();

@@ -29,6 +29,8 @@
   let to = $state(untrack(() => items.length));
   /** At the newest, and staying there while it grows. */
   let pinned = $state(true);
+  /** Only its first text is there: one begins to read that at its top. */
+  let opening = $state(untrack(() => items.length === 1));
   let seen = untrack(() => items.length);
   let moving = false;
   /** What `at` led to last. */
@@ -47,7 +49,8 @@
     untrack(() => {
       const before = seen;
       seen = now;
-      if (pinned || from >= now) newest();
+      if (opening && now === before) return;
+      if (pinned || opening || from >= now) newest();
       else if (to > now) to = now;
       else if (to === before && to - from < MOST) to = now;
     });
@@ -61,6 +64,7 @@
   async function goTo(wanted: string) {
     const index = items.findIndex((item) => key(item) === wanted);
     if (index < 0) return;
+    opening = false;
     pinned = false;
     moving = true;
     from = Math.max(0, index - STEP);
@@ -88,6 +92,7 @@
 
   /** Goes to the end and stays there, such as after writing something. */
   export function newest() {
+    opening = false;
     pinned = true;
     // The page can get much shorter here, which is nobody going up.
     last = 0;
@@ -131,7 +136,7 @@
   onMount(() => {
     // A reply that is being written makes the page longer all the time.
     const watcher = new ResizeObserver(() => {
-      if (pinned) box.scrollTop = box.scrollHeight;
+      if (pinned && !opening) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
     // What stands below it can grow too, and then less of it is left.
@@ -163,7 +168,7 @@
     {#if to >= items.length}{@render end?.()}{/if}
   </div>
 </div>
-{#if !pinned}
+{#if !pinned && !opening}
   <div class="jump">
     <button type="button" onclick={newest}><Icon name="down" size={15} />Newest</button>
   </div>

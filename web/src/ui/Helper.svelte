@@ -299,6 +299,18 @@
     :global(.frame:has(> main .way-back)) > .opener .word {
       display: none;
     }
+    /* In the line of the way back, so that it lies on nothing one reads. It goes up with
+       the page. Whoever comes to it by keyboard finds it in the corner, always in sight. */
+    @supports (anchor-name: --way-back) {
+      :global(.frame:has(> main :is(a, button).way-back)) > .opener:not(.lone, :focus-visible) {
+        position-anchor: --way-back;
+        position-visibility: always;
+        inset: anchor(top) 14px auto auto;
+        width: 44px;
+        height: 44px;
+        box-shadow: none;
+      }
+    }
     .handle {
       padding: 12px 0 8px;
       touch-action: none;
