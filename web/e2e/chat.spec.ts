@@ -358,13 +358,18 @@ test("on a phone the box makes room while somebody reads back, and the line stay
   const line = page.getByRole("article").nth(-2);
   const top = async () => Math.round((await line.boundingBox())!.y);
   const finger = await context.newCDPSession(page);
+  const drawn = () => page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))));
   const drag = async (distance: number) => {
     const at = (y: number) => [{ x: 200, y: 380 + y }];
+    const move = async (y: number) => {
+      await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(y) });
+      // Or a busy machine takes several moves for one, and the page goes less far than the finger.
+      await drawn();
+    };
     await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
-    for (let step = 1; step <= 20; step += 1) {
-      await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at((distance * step) / 20) });
-    }
+    for (let step = 1; step <= 20; step += 1) await move((distance * step) / 20);
     // Held for a moment, so that it does not go on by itself.
+    for (let held = 0; held < 5; held += 1) await move(distance);
     await page.waitForTimeout(120);
     await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };

@@ -32,6 +32,8 @@
   /** Only its first text is there: one begins to read that at its top. */
   let opening = $state(untrack(() => items.length === 1));
   let seen = untrack(() => items.length);
+  /** It was at the end once, or where it opened. */
+  let begun = false;
   let moving = false;
   /** What `at` led to last. */
   let found = $state<string>();
@@ -49,7 +51,9 @@
     untrack(() => {
       const before = seen;
       seen = now;
-      if (opening && now === before) return;
+      // The story is read again after each save. Somebody may just be starting to go up.
+      if (now === before && (opening || begun)) return;
+      begun = true;
       if (pinned || opening || from >= now) newest();
       else if (to > now) to = now;
       else if (to === before && to - from < MOST) to = now;
