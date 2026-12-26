@@ -29,11 +29,11 @@
   {#each held as one, index (index)}
     <WishLine line={one} label="Always holds" to="Everyone" onchange={(to) => (held[index] = to)} onremove={() => held.splice(index, 1)} />
   {/each}
-  <Agreed {line} onchange={(to) => (line = to)} bind:reader bind:lasts people={cast.slice(0, 3)} />
+  <Agreed lines={[line]} onchange={(to) => (line = to)} bind:reader bind:lasts people={cast.slice(0, 3)} />
   <div><Button aria-haspopup="dialog" onclick={() => (sheet = true)}>With many people</Button></div>
 </div>
 <Dialog title="Beside the story" bind:open={sheet}>
-  <Agreed {line} onchange={(to) => (line = to)} reader="maren" lasts people={cast} narrator={false} />
+  <Agreed lines={[line]} onchange={(to) => (line = to)} reader="maren" lasts people={cast} narrator={false} />
 </Dialog>
 
 <style>

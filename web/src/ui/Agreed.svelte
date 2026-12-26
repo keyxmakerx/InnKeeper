@@ -6,9 +6,13 @@
   import WishLine from "./WishLine.svelte";
 
   type Props = {
-    /** What was agreed. It goes along into the story as it stands here. */
-    line: string;
-    onchange: (line: string) => void;
+    /** What was agreed, never empty. It goes along into the story as it stands here. */
+    lines: readonly string[];
+    onchange: (line: string, index: number) => void;
+    /** Takes one out. Leave out where it stays in any case. */
+    onremove?: (index: number) => void;
+    /** Only these lines go along, and no AI reads the talk before them any more. */
+    alone?: boolean;
     /** Who hears it: "narrator", "everyone", the id of one of the people, or "outside" for nobody else. */
     reader: string;
     /** Who is in the scene and written by an AI. */
@@ -19,7 +23,7 @@
     lasts: boolean;
   };
 
-  let { line, onchange, reader = $bindable(), people, narrator = true, lasts = $bindable() }: Props = $props();
+  let { lines, onchange, onremove, alone = false, reader = $bindable(), people, narrator = true, lasts = $bindable() }: Props = $props();
   const id = $props.id();
   /** Who is picked may stand past the edge, where nobody would see them. */
   function seen(row: HTMLElement) {
@@ -46,7 +50,15 @@
 <!-- Beside the story: what goes along once one goes on, and who hears it. -->
 <section aria-labelledby="{id}-title">
   <div class="title" id="{id}-title">Goes along into the story</div>
-  <WishLine {line} label="What goes along" {onchange} />
+  {#each lines as line, index (index)}
+    <WishLine
+      {line}
+      label={lines.length > 1 ? `What goes along, ${index + 1} of ${lines.length}` : "What goes along"}
+      max={400}
+      onchange={(to) => onchange(to, index)}
+      onremove={onremove && (() => onremove(index))}
+    />
+  {/each}
   <fieldset aria-describedby="{id}-says" {@attach seen}>
     <legend>Who hears it</legend>
     {#if narrator}
@@ -70,7 +82,7 @@
       <span class="pic"><Icon name="hide" size={22} />{@render tick()}</span><span class="name">Nobody else</span>
     </label>
   </fieldset>
-  <p id="{id}-says" role="status">{says} <span>This goes for the whole talk, the AI’s answers too.</span></p>
+  <p id="{id}-says" role="status">{says} <span>{alone ? "Once you go on, no AI reads the rest of this talk." : "This goes for the whole talk, the AI’s answers too."}</span></p>
   <div class="lasts"><Switch label="Keep to this from now on" bind:checked={lasts} /></div>
 </section>
 
@@ -140,10 +152,9 @@
   }
   .name {
     max-width: 100%;
-    overflow: hidden;
-    font: 600 13px/1.3 var(--ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font: 600 13px/1.2 var(--ui);
+    overflow-wrap: anywhere;
+    text-align: center;
   }
   label:hover,
   label:has(:checked) {

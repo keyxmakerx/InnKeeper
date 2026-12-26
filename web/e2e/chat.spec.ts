@@ -238,6 +238,67 @@ test("a talk about the story ends with a last word that nobody answers, and the 
   await expect(beside).toHaveCount(0);
 });
 
+test("a talk comes to a few lines, which one can change before they go along in its place", async ({ page }) => {
+  await play(page);
+  service.answers = [
+    say("Shall the storm break tonight, with Pim still outside?", "\n[Agreed: The storm breaks tonight.]\n[Agreed: Pim stays outside until then.]\n[Agreed: Osric is asleep.]\n[Next: Marta Quill]"),
+    say("“There it is,” says Marta.", YOURS),
+  ];
+  await wish(page, "More weather, please.");
+  await allow(page);
+  const beside = talk(page);
+  const agreed = beside.getByRole("region", { name: "Goes along into the story" });
+  await expect(agreed).toContainText("The storm breaks tonight.");
+  await expect(beside.getByText("[Agreed")).toHaveCount(0);
+  await expect(agreed).not.toContainText("More weather");
+  await expect(agreed).toContainText("Once you go on, no AI reads the rest of this talk.");
+  await agreed.getByRole("button", { name: "Take away: What goes along, 3 of 3" }).click();
+  await agreed.getByRole("button", { name: "Change: What goes along, 1 of 2" }).click();
+  await agreed.getByRole("textbox").fill("The storm breaks before midnight.");
+  await agreed.getByRole("textbox").press("Enter");
+  await agreed.getByRole("radio", { name: "Marta Quill" }).check();
+  await expect(agreed).toContainText("Only Marta Quill hears it.");
+  await expectAccessible(page);
+  for (const [size, width, height] of process.env.PICTURES ? ([["phone", 411, 801], ["computer", 1280, 800]] as const) : []) {
+    await page.setViewportSize({ width, height });
+    for (const look of looks) {
+      await page.evaluate((look) => {
+        document.documentElement.dataset.look = look;
+        return document.fonts.ready;
+      }, look);
+      await agreed.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/${look}-agreed-${size}.png` });
+    }
+  }
+  await beside.getByRole("textbox", { name: "Your message about the story" }).fill("Yeap!");
+  await button(page, "Say “Yeap!” and go on").click();
+  await expect(newest(page)).toContainText("There it is");
+  await quiet(page);
+  const sent = JSON.stringify(service.asked[1]!.messages);
+  for (const words of ["The storm breaks before midnight.", "Pim stays outside until then.", "Yeap!"]) expect(sent).toContain(words);
+  for (const words of ["More weather", "Shall the storm", "Osric is asleep"]) expect(sent).not.toContain(words);
+  expect(service.asked).toHaveLength(2);
+
+  // The talk is over. It can be read, and opened again in place of the lines.
+  await button(page, "Talk about the story").click();
+  await expect(beside.getByRole("article")).toHaveCount(1);
+  await expect(beside.getByRole("article")).toContainText("before midnight");
+  await beside.getByRole("button", { name: /The talk before it/ }).click();
+  await expect(beside.getByText("More weather, please.")).toBeVisible();
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-over-computer.png` });
+  }
+  await button(page, "Open it again").click();
+  await expect(beside.getByText("More weather, please.")).toBeVisible();
+  await expect(beside.getByText("before midnight")).toHaveCount(0);
+  await expect(button(page, "Open it again")).toHaveCount(0);
+});
+
 test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
   await play(page);
   service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];
@@ -333,6 +394,125 @@ test("a finger's first press on a face says who it is, and the second has them a
   await allow(page);
   await expect(newest(page)).toHaveAccessibleName("Osric Vane");
   await context.close();
+});
+
+test("on a phone the box makes room while somebody reads back, and the line stays where it is", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: "http://localhost:8095", viewport: sizes.phone, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await play(page);
+  const long = "She counts the lamps along the harbour wall, one after the other. ".repeat(16);
+  service.answers = [say(`“One.” ${long}`, YOURS), say(`“Two.” ${long}`, YOURS), say("“Three.”", YOURS)];
+  await write(page, "Marta, what do you see?");
+  await allow(page);
+  await button(page, "Show all").click();
+  await quiet(page);
+  await write(page, "And then?");
+  await button(page, "Show all").click();
+  await quiet(page);
+
+  const handle = button(page, "Swipe up to write");
+  const line = page.getByRole("article").nth(-2);
+  const top = async () => Math.round((await line.boundingBox())!.y);
+  const finger = await context.newCDPSession(page);
+  const drag = async (distance: number) => {
+    const at = (y: number) => [{ x: 200, y: 380 + y }];
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let step = 1; step <= 20; step += 1) {
+      await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at((distance * step) / 20) });
+    }
+    // Held for a moment, so that it does not go on by itself.
+    await page.waitForTimeout(120);
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const before = await top();
+  await drag(260);
+  await expect(handle).toBeInViewport({ ratio: 1 });
+  await expect(box(page)).not.toBeInViewport();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - before - 260)).toBeLessThan(20);
+  await expectAccessible(page);
+
+  // Back towards the end brings it up, and so does a tap.
+  const there = await top();
+  await drag(-60);
+  await expect(handle).toHaveCount(0);
+  await expect(box(page)).toBeInViewport();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - there + 60)).toBeLessThan(20);
+  await drag(200);
+  await handle.tap();
+  await expect(box(page)).toBeInViewport();
+  await expect(box(page)).not.toBeFocused();
+
+  // It never goes while something is written in it, or by an AI.
+  await box(page).fill("I look too.");
+  await drag(200);
+  await page.waitForTimeout(500);
+  await expect(handle).toHaveCount(0);
+  await box(page).fill("");
+  await page.getByRole("heading", { level: 1 }).tap({ position: { x: 5, y: 5 } });
+  await box(page).blur();
+  await drag(200);
+  await handle.waitFor();
+  // The way to the end has a place of its own, and lies on no words.
+  const story = (await page.getByRole("region", { name: "The story" }).boundingBox())!;
+  expect((await button(page, "Newest").boundingBox())!.y).toBeGreaterThanOrEqual(story.y + story.height);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-reading-back-phone.png` });
+  }
+  await button(page, "Let them talk").first().tap();
+  await expect(handle).toHaveCount(0);
+  await expect(newest(page)).toContainText("“Three.”");
+  await context.close();
+});
+
+test("on a phone long words have the whole width of the box, and it is small again once it is empty", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const width = async () => (await box(page).boundingBox())!.width;
+  await box(page).fill("I put the wet map on the table, between the bowl and the chessboard, and turn it so that both of them can read the names.");
+  await expect.poll(width).toBeGreaterThan(300);
+  // It stays while it gets shorter, so that nothing jumps under the fingers.
+  await box(page).fill("I put");
+  expect(await width()).toBeGreaterThan(300);
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await box(page).fill("I put the wet map on the table, between the bowl and the chessboard, and turn it so that both of them can read the names.");
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-typing-phone.png` });
+  }
+  await box(page).fill("");
+  await expect.poll(width).toBeLessThan(250);
+});
+
+test("on a computer the talk opens next to the story, which stays readable", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Since noon.")];
+  await page.getByRole("button", { name: /^Talk about the story/ }).click();
+  const window = talk(page);
+  await expect(window).toBeVisible();
+  await page.waitForTimeout(500);
+  const [left, story] = [(await window.boundingBox())!, (await page.getByRole("region", { name: "The story" }).boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(story.x);
+  await window.getByRole("textbox", { name: "Your message about the story" }).fill("When did Osric arrive?");
+  await button(page, "Send").last().click();
+  await allow(page);
+  await expect(window.getByRole("article").last()).toContainText("Since noon.");
+  await expectAccessible(page);
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-beside-computer.png` });
+  }
 });
 
 test("a mouse and the keyboard show the name on a face, and one press has them answer", async ({ page }) => {

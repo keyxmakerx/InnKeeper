@@ -306,6 +306,18 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expect(una.getByRole("article").filter({ hasText: "“Another one?”" })).toBeInViewport();
   await una.reload();
   await expect(box(una)).toBeVisible({ timeout: 15_000 });
+  // On a phone the box makes room while they read back, and a press brings it up again.
+  await una.setViewportSize({ width: 411, height: 600 });
+  await una.getByRole("article").last().hover();
+  await una.mouse.wheel(0, -200);
+  const handle = button(una, "Swipe up to write");
+  await expect(handle).toBeInViewport({ ratio: 1 });
+  await expect(box(una)).not.toBeInViewport();
+  await picture(una, "reading-back-phone");
+  await expectAccessible(una);
+  await handle.click();
+  await expect(box(una)).toBeInViewport();
+  await una.setViewportSize({ width: 411, height: 801 });
 
   // What the host finds on another branch takes everybody there, so they are asked.
   service.answers = [say("“Close it!” says Marta.\n[Next: Sam]")];
