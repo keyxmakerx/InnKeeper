@@ -52,9 +52,23 @@
   async function addOwn() {
     adding = true;
     await tick();
-    own?.scrollIntoView({ block: "start" });
+    own?.scrollIntoView({ block: "nearest" });
     own?.querySelector<HTMLElement>("select, input")?.focus({ preventScroll: true });
   }
+
+  /**
+   * Whether there was nothing at all when the page opened. Then one's own comes first, and
+   * stays there until the page is left, so that nothing moves away under a finger.
+   */
+  let isFirst = $state<boolean>();
+  $effect.pre(() => {
+    if (isFirst !== undefined) return;
+    if (!models.ready) {
+      // It could not be read, and the page says so. The rest stays as always.
+      if (models.unsaved) isFirst = false;
+    } else if (models.services.length > 0 || models.offered.length > 0) isFirst = false;
+    else if (models.isWhole || models.offerProblem !== null) isFirst = true;
+  });
 
   function add(service: MyService, seen: ModelInfo[]) {
     // With a single model there is nothing to pick.
@@ -76,8 +90,18 @@
     <Notice look="problem">The last change could not be saved. Reload the page and try again.</Notice>
   {/if}
 
-  <Jobs {models} onadd={addOwn} />
+  {#if isFirst}
+    {@render yours()}
+    {@render offers()}
+    <Jobs {models} onadd={addOwn} />
+  {:else if isFirst === false}
+    <Jobs {models} onadd={addOwn} />
+    {@render yours()}
+    {@render offers()}
+  {/if}
+</div>
 
+{#snippet yours()}
   <Panel
     title="Your own"
     icon="key"
@@ -120,14 +144,16 @@
         <Button
           look={models.choices.length === 0 ? "main" : "plain"}
           icon="add"
-          onclick={() => (adding = true)}
+          onclick={addOwn}
         >
           Add a service
         </Button>
       </div>
     {/if}
   </Panel>
+{/snippet}
 
+{#snippet offers()}
   <Panel title="Offered by this server" icon="house">
     {#if models.offerProblem}
       <Notice look="warning">{explain(models.offerProblem)}</Notice>
@@ -204,7 +230,7 @@
       </ul>
     {/if}
   </Panel>
-</div>
+{/snippet}
 
 <style>
   .page {

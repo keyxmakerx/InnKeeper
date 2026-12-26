@@ -10,8 +10,6 @@ let service: PretendService;
 test.beforeEach(async () => void (service = await PretendService.start()));
 test.afterEach(() => service.stop());
 
-const JOBS = ["Writes the story", "Scene director", "Scribe", "Keeper", "Makes pictures"];
-
 test("a model for explicit stories says so where it is picked, and one without the tick says nothing", async ({
   page,
 }) => {
@@ -42,17 +40,23 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await join(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   const jobs = page.getByRole("region", { name: "Which AI does what" });
-  await expect(jobs.getByRole("listitem").filter({ hasText: "None yet" })).toHaveCount(JOBS.length);
+  // Adding one stands first, and one sentence is in place of the jobs.
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText([
+    "Your own",
+    "Offered by this server",
+    "Which AI does what",
+  ]);
+  await expect(jobs.getByRole("listitem")).toHaveCount(0);
   const look = async (name: string) => {
     for (const [size, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(viewport);
       await expectAccessible(page);
       const folder = process.env.PICTURES;
-      if (folder) await jobs.screenshot({ path: `${folder}/${name}-${size}.png` });
+      if (folder) await page.screenshot({ path: `${folder}/${name}-${size}.png`, fullPage: true });
     }
   };
   await look("jobs-none");
-  await button(page, "Add an AI service").click();
+  await button(page, "Add a service").click();
   await expect(page.getByLabel("Service", { exact: true })).toBeFocused();
   await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
   await page.getByLabel("Address").fill(`${service.address}/v1`);

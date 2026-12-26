@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { AiJob } from "../../protocol/AiJob";
   import type { Option } from "../../ui/Choice.svelte";
-  import Button from "../../ui/Button.svelte";
   import Panel from "../../ui/Panel.svelte";
   import { accepts } from "./index";
+  import { NAME } from "../assistant/name";
   import JobLine from "./JobLine.svelte";
   import { JOBS, NO_TOOLS } from "./jobs";
   import { type Choice, labelOf, type Models, sameModel } from "./mine.svelte";
@@ -18,7 +18,7 @@
   /** What there is has been read, so an empty list is really empty. */
   const isKnown = $derived(models.ready && (models.isWhole || models.offerProblem !== null));
 
-  /** Not one AI of any kind. Then one button is enough. */
+  /** Not one AI of any kind. Then there is nothing to pick, and one sentence says so. */
   const hasNone = $derived(isKnown && JOBS.every(({ job }) => models.suitedTo(job).length === 0));
 
   // Values of the choices that are no model.
@@ -75,7 +75,6 @@
     if (value === GONE && models.isWhole) {
       return "The one you picked is not there. Nothing goes to another by itself.";
     }
-    if (hasNone) return "None yet";
     const notes = [];
     if (value === BEGIN) notes.push("Set by whoever runs this InnKeeper. You can change it.");
     // It is shown as if it had been picked.
@@ -96,32 +95,31 @@
 <Panel
   title="Which AI does what"
   icon="quill"
-  line="A story can have others. Whatever you pick, each story asks you before a new service reads it."
-  action={hasNone ? add : undefined}
+  line={hasNone
+    ? `Writing the story, picking who speaks next, remembering, ${NAME} and pictures can each have their own. You pick them here once there is an AI.`
+    : "A story can have others. Whatever you pick, each story asks you before a new service reads it."}
 >
-  <ul>
-    {#each JOBS as { job, title, about, without } (job)}
-      {const all = $derived(models.suitedTo(job))}
-      {const value = $derived(valueOf(job, all))}
-      {const isGone = $derived(value === GONE && models.isWhole)}
-      <JobLine
-        {title}
-        {about}
-        note={noteOf(job, value, all)}
-        warn={isGone}
-        options={hasNone ? [] : optionsOf(job, without, all)}
-        {value}
-        disabled={!models.ready}
-        onpick={(wanted) => pick(job, wanted, all)}
-        onadd={all.length === 0 && isKnown && !hasNone ? onadd : undefined}
-      />
-    {/each}
-  </ul>
+  {#if !hasNone}
+    <ul>
+      {#each JOBS as { job, title, about, without } (job)}
+        {const all = $derived(models.suitedTo(job))}
+        {const value = $derived(valueOf(job, all))}
+        {const isGone = $derived(value === GONE && models.isWhole)}
+        <JobLine
+          {title}
+          {about}
+          note={noteOf(job, value, all)}
+          warn={isGone}
+          options={optionsOf(job, without, all)}
+          {value}
+          disabled={!models.ready}
+          onpick={(wanted) => pick(job, wanted, all)}
+          onadd={all.length === 0 && isKnown ? onadd : undefined}
+        />
+      {/each}
+    </ul>
+  {/if}
 </Panel>
-
-{#snippet add()}
-  <Button icon="add" small onclick={onadd}>Add an AI service</Button>
-{/snippet}
 
 <style>
   ul {
