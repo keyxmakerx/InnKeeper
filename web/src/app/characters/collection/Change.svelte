@@ -381,6 +381,7 @@
       {persona}
       src={pictures.get(person.picture)}
       uses={() => shelf.uses(id)}
+      whole
       onclose={() => (looking = false)}
     />
   {/if}

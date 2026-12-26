@@ -24,129 +24,132 @@
   };
 </script>
 
-<!-- The top of a story's page. Changed where it stands, like everything below. -->
-<section class="darkroom" aria-label="Front page" data-part="front">
-  <div class={["view", "melts", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</div>
-  <div class="over">
-    <div class="change"><Button small icon="edit" onclick={onpicture}>Change picture</Button></div>
-    <textarea
-      autocomplete="off"
-      class="title"
-      rows="1"
-      aria-label="Title"
-      placeholder="Name this story"
-      value={title}
-      onkeydown={noEnter}
-      oninput={(event) => ontitle(oneLine(event.currentTarget.value))}
-    ></textarea>
+<!-- The top of a story's page: a `Front` whose words are changed where they stand. -->
+<section class="front" aria-label="Front page" data-part="front">
+  <div class="scene">
+    <div class={["art", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</div>
+    <div class="change darkroom"><Button small icon="edit" onclick={onpicture}>Change picture</Button></div>
+  </div>
+  <div class="name">
+    <div class="paper">
+      <textarea
+        autocomplete="off"
+        class="called"
+        rows="1"
+        aria-label="Title"
+        placeholder="Name this story"
+        value={title}
+        onkeydown={noEnter}
+        oninput={(event) => ontitle(oneLine(event.currentTarget.value))}
+      ></textarea>
+    </div>
     <textarea
       autocomplete="off"
       class="line"
-      rows="2"
+      rows="1"
       aria-label="In a few words"
       placeholder="What is it about, in a few words? No AI reads this."
       value={line}
       onkeydown={noEnter}
       oninput={(event) => online(oneLine(event.currentTarget.value))}
     ></textarea>
-    <div class="do">{@render children()}{@render undo?.()}</div>
   </div>
+  <div class="do">{@render children()}{@render undo?.()}</div>
 </section>
 
 <style>
-  /* Always dark, because the words stand on the picture. */
-  section {
-    position: relative;
+  .front {
+    /* The padding of the page around it. */
+    --side: var(--page-side, 34px);
+    /* How far the name reaches up into the picture. */
+    --into: 84px;
     display: grid;
-    min-height: 330px;
-    margin: 0 -34px;
-    color: var(--ink);
+    grid-template-columns: minmax(0, 1fr);
   }
-  /* The picture fades into the page below it, and so does its shade. */
-  .view {
-    --melt: 96px;
-    position: absolute;
-    inset: 0;
+  .scene {
+    position: relative;
+    margin: 0 calc(var(--side) * -1);
+  }
+  .art {
+    position: relative;
+    height: clamp(230px, 40vh, 380px);
     overflow: hidden;
   }
-  .view::after {
+  /* It ends in the colour of the page, where the name begins. */
+  .art::after {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(78deg, color-mix(in srgb, var(--night) 94%, #0000) 5%, color-mix(in srgb, var(--night) 75%, #0000) 46%, #0000 80%);
+    background: var(--veil);
   }
   img {
     width: 100%;
     height: 100%;
-    object-position: 50% 45%;
-  }
-  .over {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 60px 34px 34px;
+    object-position: 50% 55%;
   }
   .change {
     position: absolute;
-    top: 18px;
-    right: 22px;
+    top: 14px;
+    right: 16px;
+  }
+  .name {
+    position: relative;
+    z-index: 1;
+    max-width: 760px;
+    margin-top: calc(var(--into) * -1);
   }
   textarea {
+    display: block;
     field-sizing: content;
-    width: 100%;
+    min-width: min(100%, 220px);
+    max-width: 100%;
     padding: 0;
     border: 0;
     border-bottom: 1.5px solid transparent;
     background: none;
+    color: inherit;
     resize: none;
   }
+  @supports not (field-sizing: content) {
+    textarea {
+      width: 100%;
+    }
+  }
   textarea:hover {
-    border-color: #ffffff90;
+    border-color: var(--edge);
   }
   textarea:focus-visible {
     border-color: currentColor;
     border-radius: var(--r-tag);
   }
-  .title {
-    max-width: 620px;
-    font: 700 46px/1 var(--head);
+  .called {
+    font: 700 38px/1.03 var(--head);
+    letter-spacing: var(--tight);
+    text-wrap: balance;
   }
   .line {
-    max-width: 520px;
-    font-size: 17px;
+    margin-top: 5px;
+    color: var(--mut);
+    font-size: 16px;
     line-height: 1.4;
   }
   .do {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    margin-top: 16px;
   }
   @media (max-width: 640px) {
-    section {
-      min-height: 330px;
-      margin: 0 -16px;
+    .front {
+      --side: var(--page-side, 16px);
+      --into: 72px;
     }
-    .view {
-      --melt: 76px;
+    .art {
+      height: 250px;
     }
-    .view::after {
-      background: linear-gradient(#0000 5%, color-mix(in srgb, var(--night) 88%, #0000) 50%);
-    }
-    .over {
-      padding: 70px 16px 28px;
-    }
-    .change {
-      top: 12px;
-      right: 12px;
-    }
-    .title {
-      font-size: 36px;
-    }
-    .line {
-      font-size: 16px;
+    .called {
+      font-size: 31px;
     }
   }
 </style>

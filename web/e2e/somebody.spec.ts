@@ -123,3 +123,25 @@ test("the first sentence is kept as their line, and another one takes its place"
   await button(page, "Go on").click();
   await expect(line).toHaveValue("Bakes at night.");
 });
+
+test("a ready story asks who one is before it begins, and its own page has its colours", async ({ page }) => {
+  await join(page);
+  await page.getByRole("button", { name: /Snowed In/ }).click();
+  await button(page, "Begin the story").click();
+  await expect(page.getByRole("heading", { name: "Who you are" })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Say who you are first." })).toBeVisible();
+  await button(page, "Add a persona").click();
+  const adding = page.getByRole("dialog", { name: "Add a persona" });
+  await adding.getByLabel("Name").fill("Sam");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  await button(page, "Begin the story").click();
+  await expect(page).toHaveURL(/#\/story\/[^/]+$/);
+
+  await page.goto(`${page.url()}/write`);
+  await expect(page.getByRole("region", { name: "Front page" }).locator("img")).toBeVisible();
+  const colours = () => page.evaluate(() => document.documentElement.getAttribute("style") ?? "");
+  await expect.poll(colours).toContain("--hue-room");
+  await looksRight(page, "story-page");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect.poll(colours).not.toContain("--hue-room");
+});

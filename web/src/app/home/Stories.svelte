@@ -90,7 +90,7 @@
   }
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(210px, 46%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, var(--tile-least, 100%)), 1fr));
     gap: 10px;
     margin: 0;
     padding: 0;
