@@ -1320,6 +1320,39 @@ fn a_place_that_only_sounds_alike_is_another() {
 }
 
 #[test]
+fn a_place_is_known_by_the_last_word_of_its_name_where_only_one_fits() {
+    let far = loose("far lighthouse");
+    let begun = || {
+        let mut question = lantern();
+        question.say("The Far Lighthouse", &[TOM, MARA], "Two.");
+        question.say("Kelder Market", &[TOM], "Three.");
+        question
+    };
+    let is_at = |question: &MapQuestion, place: &MapPlace| {
+        question.person(TOM).unwrap().at.as_ref() == Some(place)
+    };
+    let mut question = begun();
+    // Still there: also a market is the same one.
+    question.say("The market", &[TOM], "Four.");
+    assert!(is_at(&question, &loose("kelder market")));
+    question.say("The lighthouse", &[TOM], "Five.");
+    assert!(is_at(&question, &far) && question.is_same_place(MARA));
+    // Every town has a market.
+    question.say("The market", &[TOM], "Six.");
+    assert!(is_at(&question, &loose("market")));
+    // Which of two, nobody can say.
+    let mut question = begun();
+    question.say("The Old Lighthouse", &[TOM], "Four.");
+    question.say("Kelder Market", &[TOM], "Five.");
+    question.say("The lighthouse", &[TOM], "Six.");
+    assert!(is_at(&question, &loose("lighthouse")));
+    // Another name is another place.
+    let mut question = begun();
+    question.say("The New Lighthouse", &[TOM], "Four.");
+    assert!(is_at(&question, &loose("new lighthouse")));
+}
+
+#[test]
 fn a_loose_place_keeps_its_name_when_the_ai_says_less_or_more() {
     for [first, then] in [
         ["The Lantern Inn", "The Lantern"],
@@ -1354,6 +1387,9 @@ fn a_short_name_does_not_give_a_hidden_inn_away() {
     question.say("The Lantern", &[TOM], "One.");
     assert_eq!(question.places(), [on(HARBOUR), loose("lantern")]);
     assert!(!question.json().contains("Lantern Inn"));
+    question.pieces[0].name = "The Far Lighthouse".to_owned().into();
+    question.say("The lighthouse", &[TOM], "Two.");
+    assert!(!question.json().contains("Far Lighthouse"));
 }
 
 #[test]

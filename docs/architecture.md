@@ -660,7 +660,8 @@ outside of quotation marks if they use them, and not after a question), first in
 their own voice, nor for the user. After the narrator, somebody who is part of the talk
 still answers the user's message, also if the narrator's line says that it is the user's
 turn. Whomever that message names or means goes first, whatever the narrator tells and
-whomever a model names.
+whomever a model names. "The rest of you" means everybody but those it names and whoever has
+just talked with them. They all answer, as far as the number of replies allows.
 
 When a message names nobody, it can still mean somebody: "the man with the chessboard" is
 found by comparing its words with each short line and with what the persona sees of them.

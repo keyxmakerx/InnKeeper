@@ -111,6 +111,35 @@ const LANDMARKS: [&str; 40] = [
     "valley",
     "pass",
 ];
+/// What a story has one of. Every town has a market, a harbour and a square.
+const RARE: [&str; 26] = [
+    "lighthouse",
+    "jetty",
+    "mill",
+    "windmill",
+    "watermill",
+    "mine",
+    "castle",
+    "palace",
+    "manor",
+    "mansion",
+    "villa",
+    "keep",
+    "fortress",
+    "citadel",
+    "monastery",
+    "abbey",
+    "convent",
+    "academy",
+    "cathedral",
+    "observatory",
+    "island",
+    "lake",
+    "pass",
+    "ruins",
+    "shipyard",
+    "airport",
+];
 /// A part of a house. It says nothing of which house it is.
 const ROOMS: [&str; 31] = [
     "room",
@@ -235,6 +264,15 @@ pub fn is_short_for(place: &str, short: &str) -> bool {
 pub fn only_house(place: &str) -> Option<String> {
     let word = bare(main_part(place));
     HOUSES.contains(&word.as_str()).then_some(word)
+}
+
+/// "The lighthouse" and nothing more, as the last word of a place's name. `true` if there is
+/// hardly ever a second one, so that it is still the same after a while elsewhere.
+pub fn only_kind(place: &str) -> Option<(String, bool)> {
+    let main = words(main_part(place));
+    let word = main.strip_prefix("the ")?;
+    let is_part = ROOMS.contains(&word) || ANY_ROOM.contains(&word) || BESIDES.contains(&word);
+    (!word.contains(' ') && !is_part).then(|| (word.to_owned(), RARE.contains(&word)))
 }
 
 /// "The bedroom" is a part of the house where the story is, and no place on the way.

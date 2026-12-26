@@ -70,7 +70,7 @@ pub use steps::{
 pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
 
 pub use words::is_room;
-use words::{bare, is_building, is_short_for, main_part, only_house, short, ways};
+use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
@@ -606,9 +606,16 @@ impl<'a> Gazetteer<'a> {
         let small = place.to_lowercase();
         let house = only_house(place).map(|house| format!(" {house}"));
         let longer = short(place);
+        let kind = only_kind(place).map(|(kind, is_rare)| (format!(" {kind}"), is_rare));
+        let is_kind = |name: &str, id: &MapPlace| {
+            let of_it = kind.as_ref().filter(|(kind, _)| name.ends_with(kind));
+            of_it.is_some_and(|(_, is_rare)| {
+                Some(id) == self.scene.as_ref() || (*is_rare && self.was_there(id))
+            })
+        };
         let is_meant = |name: &str, short: Option<&String>, id: &MapPlace| match &house {
             Some(house) => name.ends_with(house) && self.was_there(id),
-            None => short.is_some_and(|short| is_short_for(&small, short)),
+            None => short.is_some_and(|short| is_short_for(&small, short)) || is_kind(name, id),
         };
         let pieces = (0..self.pieces.len()).filter(|&at| self.is_plain(at));
         let pieces = pieces.filter_map(|at| {

@@ -513,6 +513,26 @@ fn words_of_the_example_and_things_on_two_lists_are_put_right() {
 }
 
 #[test]
+fn a_label_that_only_says_what_kind_of_line_it_is_is_not_told() {
+    let mut ledger = Ledger::default();
+    let forms = json!({"Teodor": {"wears": ["cap"], "more": ["ROLE: mate of the ship", "HP: 3", "Rank: mate"]}});
+    fill(&mut ledger, &ALL, &["Teodor, the mate, has a cap."], &forms);
+    let teo = shown(&ledger, TEO, NARRATOR);
+    assert_eq!(
+        teo,
+        ["cap: worn", "HP: 3", "Rank: mate", "Role: mate of the ship"]
+    );
+    let told = ledger
+        .tell(NARRATOR, &ALL, &people(), &[], PLENTY)
+        .join("\n");
+    assert!(
+        told.contains("HP: 3; Rank: mate; mate of the ship"),
+        "{told}"
+    );
+    assert!(!told.to_lowercase().contains("role"));
+}
+
+#[test]
 fn a_wound_that_has_healed_in_brackets_is_gone() {
     let wound = |hurt: &str| {
         let mut ledger = Ledger::default();
