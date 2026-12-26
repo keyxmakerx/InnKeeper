@@ -456,7 +456,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await ada.goto(`${ada.url()}/write`);
     await button(ada, "Share privately").click();
     await ada.getByRole("radio", { name: "No", exact: true }).check();
-    await button(ada, "See what they get").click();
+    await button(ada, "Look it over").click();
     const read = button(ada, "I have read it, nothing private is in it");
     await expect(heading(ada, "This is what they get")).toBeVisible();
     for (let left = await read.count(); left > 0; left--) {
