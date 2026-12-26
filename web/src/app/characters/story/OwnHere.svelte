@@ -42,7 +42,7 @@
   {#if page.isNew(id)}
     <p>It is new, so {page.isLore(id) ? "its lorebook" : "your collection"} has it like this too.</p>
   {:else if !original}
-    <p>There is no original any more. It is only in this story.</p>
+    <p>It is only in this story.</p>
   {:else}
     <p>Changes here count only in this story.</p>
     {#if page.isOwn(id)}

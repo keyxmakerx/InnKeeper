@@ -24,6 +24,8 @@
   import { pace, paces } from "./reading.svelte";
   import StoryColours from "./StoryColours.svelte";
   import StoryReaders from "./StoryReaders.svelte";
+  import TalkHere from "./TalkHere.svelte";
+  import { talkHere } from "./talk-here";
   import { isOn } from "./talk-starts";
   import { inOrder, orders, turnsOf } from "./turns";
   import { uncovered } from "./uncovered.svelte";
@@ -93,6 +95,7 @@
       ...on("short lines", isOn(saved, "short_lines")),
       ...on("thinks first", saved.think_first),
       ...on("moods", isOn(saved, "moods")),
+      ...on("how people talk here", talkHere(story.books).is !== "off"),
     ),
   );
   const who = $derived(
@@ -131,6 +134,7 @@
       <!-- What an AI is told about the way of talking. Each one off means none of its words. -->
       <fieldset>
         <legend>How they talk</legend>
+        <TalkHere {story} />
         <Switch
           label="Short lines in a talk"
           hint="While people talk, everyone says a line or two and waits. Only a story or a confession runs longer. Not in a tender moment or a fight, and not where you chose a length yourself."
