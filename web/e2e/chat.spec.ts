@@ -993,8 +993,12 @@ test("the page takes the colours of the story's picture, and nothing of either i
   const address = await back.locator("img").getAttribute("src");
   await back.click();
   await expect.poll(taken).toContain("--hue-room");
-
-  await page.goBack();
+  const story = page.url();
+  await page.goto(`${story}/worth`);
+  await expect(heading(page, "Worth a look")).toBeVisible();
+  await expect.poll(taken).toContain("--hue-room");
+  await page.goto(story);
+  await page.goto(story.replace(/#.*/, "#/settings"));
   await expect(back).toBeVisible();
   await button(page, "Lock").click();
   await expect(password(page)).toBeVisible();
