@@ -52,7 +52,12 @@
     disabled={!play.onclick}
     onclick={play.onclick}><Icon name={play.state === "going" ? "pause" : "play"} size={28} /></button
   >
-  <button type="button" aria-haspopup="dialog" aria-label="Nudge the next reply" title="Nudge the next reply" disabled={!onnudge} onclick={onnudge}>{@render inside("idea", "Nudge")}</button>
+  {#if onnudge}
+    <button type="button" aria-haspopup="dialog" aria-label="Nudge the next reply" title="Nudge the next reply" onclick={onnudge}>{@render inside("idea", "Nudge")}</button>
+  {:else}
+    <!-- Its place stays, so that the round button is in the middle. -->
+    <span></span>
+  {/if}
   {@render way(last)}
 </div>
 

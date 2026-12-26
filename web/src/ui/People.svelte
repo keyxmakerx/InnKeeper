@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { asks, type Speaker } from "./cast";
   import ModelTag from "./ModelTag.svelte";
+  import PlayedBy from "./PlayedBy.svelte";
   import Portrait from "./Portrait.svelte";
   import { voiceClass } from "./theme";
 
@@ -51,6 +52,7 @@
       {@render row(person, who.name, { label: asks(who), pressed: who.id === called, onclick: () => oncall(who.id) })}
       {#if turn}<span class="turn">{turn}</span>{/if}
       {#if who.model}<ModelTag model={who.model} who={who.name} onclick={onmodel && (() => onmodel(who.id))} />{/if}
+      {#if who.player}<PlayedBy player={who.player} />{/if}
     </li>
   {/each}
   {#if you}

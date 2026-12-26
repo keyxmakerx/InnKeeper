@@ -42,7 +42,7 @@
 
 {#if onplace && place}
   <div class="two">
-    <button type="button" class="stamp" title="Change the time and place" disabled={!onchange} onclick={edit}><Icon name="hourglass" size={15} /><span><span class="unseen">Time: </span>{time || "When is this?"}</span></button>
+    {#if time || onchange}<button type="button" class="stamp" title="Change the time and place" disabled={!onchange} onclick={edit}><Icon name="hourglass" size={15} /><span><span class="unseen">Time: </span>{time || "When is this?"}</span></button>{/if}
     <button type="button" class="stamp" aria-haspopup="dialog" title="Who is here, and where you can go" onclick={onplace}><Icon name="place" size={15} /><span><span class="unseen">Place: </span>{place}</span><Icon name="down" size={12} /></button>
   </div>
 {:else if onchange}
