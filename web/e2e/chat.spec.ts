@@ -459,6 +459,8 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   const mood = ledger.getByRole("combobox", { name: "Feeling" });
   await mood.fill("furi");
   await expect(ledger.getByRole("option")).toContainText("angry");
+  // Whoever takes their time to pick keeps the pick, and not what they typed.
+  await page.waitForTimeout(2500);
   await expectAccessible(page);
   if (process.env.PICTURES) {
     for (const [size, width, height] of [["phone", 411, 801], ["computer", 1280, 900]] as const) {
