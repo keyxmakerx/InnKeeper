@@ -431,6 +431,11 @@ test("the names someone plays under are pointed out before anything is sent", as
   await expect(all.getByText(`Old friend of {{user}}. Ask ${email}.`)).toBeVisible();
   // What was looked through before has changed since.
   await expect(page.getByRole("checkbox", { name: "I have looked through it" })).not.toBeChecked();
+  // Going back asks for another look, also when the text stays the same.
+  await page.getByRole("checkbox", { name: "I have looked through it" }).check();
+  await button(page, "Change how it is described").click();
+  await lookedAt(page);
+  await expect(page.getByRole("checkbox", { name: "I have looked through it" })).not.toBeChecked();
 });
 
 async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {

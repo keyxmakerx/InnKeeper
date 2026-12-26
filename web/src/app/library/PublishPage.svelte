@@ -457,6 +457,8 @@
   let looking = $state(false);
   async function step(on: boolean) {
     looking = on;
+    // Somebody who goes back may change what they looked at.
+    if (!on) sure = false;
     await tick();
     document.querySelector("main")?.scrollTo(0, 0);
     top?.focus();
