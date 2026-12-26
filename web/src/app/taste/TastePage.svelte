@@ -5,13 +5,13 @@
   import type { ServiceRef } from "../../protocol/ServiceRef";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-    import Icon from "../../ui/Icon.svelte";
-  import Notice from "../../ui/Notice.svelte";
+    import Notice from "../../ui/Notice.svelte";
   import Panel from "../../ui/Panel.svelte";
   import Row from "../../ui/Row.svelte";
   import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import WayBack from "../../ui/WayBack.svelte";
   import { type Choice, Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -96,8 +96,8 @@
 
 {#if taste.ready}
   <div class="page">
-    <a class="back" href={address.settings}><Icon name="back" size={18} />Settings</a>
     <header>
+      <WayBack label="Settings" href={address.settings} />
       <h1>Your taste</h1>
       <p class="lead">
         What you enjoy in a story, whoever you play. Saved so only you can open it: whoever runs this
@@ -228,7 +228,6 @@
 
 <style>
   .page { display: grid; gap: 22px; max-width: 760px; }
-  .back { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 44px; margin-bottom: -14px; color: var(--ink); font-weight: 600; text-decoration: none; }
   .lead { max-width: 56ch; margin-top: 6px; color: var(--mut); }
   .small, .facts { color: var(--mut); font-size: 15px; line-height: 1.45; }
   .facts { display: grid; gap: 6px; margin: 4px 0 0; padding-left: 18px; }

@@ -60,8 +60,8 @@ export async function join(page: Page, email = someone(), data?: string) {
   return { email, code };
 }
 
-export const settings = (page: Page) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" });
+/** The tab, or on a phone the way back from a page behind the settings, where the tabs are away. */
+export const settings = (page: Page) => page.getByRole("link", { name: /^Settings/ }).first();
 
 /** Lock and sign out are in the settings. */
 export async function leave(page: Page, how: "Lock" | "Sign out") {
