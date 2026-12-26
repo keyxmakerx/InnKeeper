@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Row from "../../ui/Row.svelte";
@@ -14,8 +15,10 @@
 
   let { account, data, page }: Inside & { page?: SettingsPage | undefined } = $props();
 
-  // Where there is room, one of them always stands beside the list.
+  // Where there is room, one of them always stands beside the list. The same width as below.
+  const room = new MediaQuery("min-width: 961px");
   const beside = $derived(page ?? "look");
+  const marked = $derived(room.current ? beside : page);
 
   // svelte-ignore state_referenced_locally
   const taste = new Taste(data);
@@ -70,14 +73,14 @@
         title="How it looks"
         line="Velvet, Block or Ink, light or dark"
         href={address.look}
-        current={page === "look"}
+        current={marked === "look"}
       />
       <Row
         icon="book"
         title="Reading"
         line="Text size, speed and movement"
         href={address.reading}
-        current={page === "reading"}
+        current={marked === "reading"}
       />
       {#if screens.services}
         <Row

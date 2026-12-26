@@ -48,7 +48,9 @@ test("on a computer the page stands beside the list", async ({ page }) => {
   await settings(page).click();
   await expect(heading(page, "Settings")).toBeVisible();
   await expect(heading(page, "How it looks")).toBeVisible();
-  const reading = page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Reading" });
+  const list = page.getByRole("navigation", { name: "Settings" });
+  const reading = list.getByRole("link", { name: "Reading" });
+  await expect(list.getByRole("link", { name: "How it looks" })).toHaveAttribute("aria-current", "page");
   await reading.click();
   await expect(heading(page, "Reading")).toBeVisible();
   await expect(heading(page, "Settings")).toBeVisible();

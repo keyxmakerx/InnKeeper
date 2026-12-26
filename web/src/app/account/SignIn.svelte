@@ -157,6 +157,9 @@
     color: var(--acc);
     font-weight: 600;
   }
+  .ways button:active {
+    opacity: 0.7;
+  }
   .ways button:hover {
     text-decoration: underline 1px;
     text-underline-offset: 3px;

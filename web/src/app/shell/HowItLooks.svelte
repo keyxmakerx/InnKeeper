@@ -33,7 +33,9 @@
   <h1>How it looks</h1>
   <p class="mut">Only for this device.</p>
 </header>
-<OptionCards label="Look" options={lookCards} bind:value={look} onchange={pickLook} />
+<div class="looks">
+  <OptionCards label="Look" options={lookCards} bind:value={look} onchange={pickLook} />
+</div>
 <!-- The names are read aloud with the choices themselves. -->
 <div class="choice">
   <p class="name" aria-hidden="true">Lines of a story</p>
@@ -52,6 +54,10 @@
   .mut {
     color: var(--mut);
     font-size: 14px;
+  }
+  /* Too narrow for two beside each other, which would leave the third alone. */
+  .looks {
+    max-width: 420px;
   }
   .choice {
     display: grid;

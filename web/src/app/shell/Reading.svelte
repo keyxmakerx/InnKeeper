@@ -67,7 +67,7 @@
     padding: 16px 18px 18px;
     border-radius: var(--r-big);
     background: var(--soft);
-    font: 500 calc(19px * var(--told-scale)) / 1.45 var(--told);
+    font: 500 var(--told-size) / var(--told-high) var(--told);
   }
   .rest {
     visibility: hidden;

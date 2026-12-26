@@ -85,6 +85,15 @@
     overflow-y: auto;
     background: linear-gradient(color-mix(in srgb, var(--night) 70%, #0000), #0000 20%, #0000 34%, color-mix(in srgb, var(--night) 85%, #0000) 62%, color-mix(in srgb, var(--night) 95%, #0000));
   }
+  /* The picture ends in the page. */
+  aside::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 96px;
+    background: linear-gradient(90deg, #0000, color-mix(in srgb, var(--bg) 22%, #0000) 45%, var(--bg));
+    pointer-events: none;
+  }
   .where {
     display: none;
   }
@@ -166,6 +175,9 @@
     aside {
       position: relative;
       height: clamp(210px, 34svh, 340px);
+    }
+    aside::after {
+      display: none;
     }
     .shade {
       padding: 14px 18px 56px;
