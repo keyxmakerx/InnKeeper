@@ -1,41 +1,42 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import type { StoryColours } from "../../protocol/StoryColours";
-  import { showPicture, strengths, toPick } from "../../ui/picture";
+  import { strengths, toPick } from "../../ui/picture";
   import Slider from "../../ui/Slider.svelte";
   import Switch from "../../ui/Switch.svelte";
 
   type Props = {
     value: StoryColours | null;
-    /** The address of what the story shows behind it, once that is loaded. */
-    src: string | undefined;
-    onchange: (to: StoryColours | null) => void;
+    /** What is picked and not saved yet. The page shows it at once. */
+    moved: StoryColours | null | undefined;
+    /** Is through once it is saved. */
+    onchange: (to: StoryColours | null) => Promise<unknown>;
   };
-  let { value, src, onchange }: Props = $props();
+  let { value, moved = $bindable(), onchange }: Props = $props();
 
-  // What a slider says before it is saved, since it passes many numbers on its way.
-  let moved = $state.raw<StoryColours>();
-  const now = $derived(moved ?? value);
+  const now = $derived(moved === undefined ? value : moved);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  function save() {
+  async function save() {
     clearTimeout(timer);
     timer = undefined;
-    if (moved) onchange(moved);
+    const mine = moved;
+    if (mine === undefined) return;
+    await onchange(mine);
+    if (moved === mine) moved = undefined;
   }
   onDestroy(() => {
-    if (timer !== undefined) save();
+    if (timer !== undefined) void save();
   });
   function move(part: Partial<StoryColours>) {
     if (!now) return;
     moved = { ...now, ...part };
-    void showPicture(src, moved);
+    // A slider passes many numbers on its way.
     clearTimeout(timer);
     timer = setTimeout(save, 400);
   }
   function follow(on: boolean) {
-    clearTimeout(timer);
-    timer = moved = undefined;
-    onchange(on ? null : toPick());
+    moved = on ? null : toPick();
+    void save();
   }
 
   /** Where each colour ends on the way around, for whoever hears the number. */
