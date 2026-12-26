@@ -184,7 +184,7 @@
             {@render line(step)}
             {#if talkedOver.length > 0}
               <div class="again">
-                <span>This is what you agreed on. No AI reads the talk before it.</span>
+                <span>No AI reads the talk before it. If you open it again, all of it is read in place of this, also lines you hid yourself.</span>
                 <Button small look="plain" disabled={isBusy} onclick={() => void playing.reopen(step.lines[0]!)}>Open it again</Button>
               </div>
             {/if}
