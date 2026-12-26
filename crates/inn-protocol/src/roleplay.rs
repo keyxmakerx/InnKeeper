@@ -202,6 +202,10 @@ pub struct SavedRoleplay {
     /// the app does by itself.
     #[serde(default)]
     pub moods: Option<bool>,
+    /// The colours of the page, set by hand. None takes them from the story's picture.
+    /// Only for whoever plays, and never shared.
+    #[serde(default)]
+    pub colours: Option<StoryColours>,
     /// The user's own main instructions, in place of the app's. Empty means the
     /// app's.
     #[serde(default)]
@@ -229,6 +233,20 @@ pub struct SavedRoleplay {
 
 fn yes() -> bool {
     true
+}
+
+/// Colours that somebody picked for the page of a story. How light each one is comes from
+/// the look, so that words stay readable. A page takes the nearest value that it can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct StoryColours {
+    /// The hue of the room, in degrees.
+    pub room: u16,
+    /// The hue of what lights it: buttons, links and marks.
+    pub light: u16,
+    /// How strong they are, in percent.
+    pub strength: u16,
 }
 
 /// How a roleplay treats the secret wishes of whom the user plays.

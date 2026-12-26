@@ -29,7 +29,6 @@
   import StoryLog from "../../ui/StoryLog.svelte";
   import StoryNote from "../../ui/StoryNote.svelte";
   import { toast } from "../../ui/toasts.svelte";
-  import WholeCast from "../../ui/WholeCast.svelte";
   import { SCRIBE } from "../ai/jobs";
   import type { MapOthers } from "../map/page.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
@@ -48,7 +47,7 @@
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
-  import { groupThatHeard, inSteps, isCovered } from "./groups";
+  import { groupThatHeard, inSteps, isCovered, isPersona } from "./groups";
   import Beside from "./Beside.svelte";
   import HereSheet from "./HereSheet.svelte";
   import { journey } from "./journey.svelte";
@@ -72,7 +71,7 @@
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
   import { headings, saidElsewhere } from "./stamps";
-  import StorySettings from "./StorySettings.svelte";
+  import StorySettings, { type Part } from "./StorySettings.svelte";
   import { isOn } from "./talk-starts";
   import Suggest from "../suggest/Suggest.svelte";
   import WriteTabs from "../../ui/WriteTabs.svelte";
@@ -195,8 +194,13 @@
   });
   /** Whose model is being chosen. */
   let choosing = $state.raw<Audience>();
-  let bringing = $state(false);
   let settings = $state(false);
+  /** The part of them that is open at once, for whoever comes from a note about it. */
+  let settingsAt = $state<Part>();
+  function openSettings(at?: Part) {
+    settingsAt = at;
+    settings = true;
+  }
   let keeping = $state(false);
   let casting = $state(false);
   let looking = $state(false);
@@ -223,7 +227,6 @@
       talking ||
       hereOpen ||
       leaving !== undefined ||
-      bringing ||
       line !== undefined ||
       settings ||
       keeping ||
@@ -334,17 +337,21 @@
     newest && saved && !isCovered(saved)(newest) ? whatHappened(story, newest) : undefined,
   );
   const called_for = $derived(
-    offStage.length > 0 ? calledFor(story).map((id) => ({ id, name: shown({ character: id }).name })) : [],
+    offStage.length > 0
+      ? calledFor(story)
+          .filter((id) => !places.isKeptOut(id))
+          .map((id) => ({ id, name: shown({ character: id }).name }))
+      : [],
   );
   $effect(() => {
-    const ids = bringing || hereOpen ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const ids = hereOpen || wide.current ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
     pictures.want([saved?.picture, story.persona?.picture, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
 
   /** A story without a picture has a painted room, so that it never begins as a black field. */
   const scene = $derived(saved && (saved.picture ? pictures.src(saved.picture) : scenes[0]!.src));
   // The page takes the colours of the story's picture, and gives them back after it.
-  $effect(() => void showPicture(scene));
+  $effect(() => void showPicture(scene, saved?.colours));
   onDestroy(() => void showPicture(undefined));
 
   // The reply being written stands at the end until it is saved under its id.
@@ -498,6 +505,11 @@
     spot = { key: its?.id ?? id };
   }
 
+  async function sendOut(id: string) {
+    const back = await playing.sendOut(id);
+    // The page says itself why something could not be saved.
+    if (back) toast(`${nameIn(id)} is out of the scene`, () => void back());
+  }
   /** One sheet takes the place of the other. */
   function fromHere(open: () => void) {
     hereOpen = false;
@@ -551,7 +563,7 @@
   $effect(() => {
     if (!under) return;
     untrack(() => aloud.stop());
-    talking = hereOpen = bringing = settings = keeping = casting = aloud.open = false;
+    talking = hereOpen = settings = keeping = casting = aloud.open = false;
     looking = remembering = nudging = false;
     leaving = choosing = deleting = pictured = touched = undefined;
   });
@@ -635,7 +647,7 @@
     icon="settings"
     label="Turns and settings"
     aria-haspopup="dialog"
-    onclick={() => (settings = true)}
+    onclick={() => openSettings()}
   />
 {/snippet}
 
@@ -645,7 +657,7 @@
 
 {#snippet people()}
   <People
-    people={cast.map((who) => ({ who, ...noted.get(who.id) }))}
+    people={cast.map((who) => ({ who, ...noted.get(who.id), stays: saved && isPersona(saved, who.id) }))}
     you={story.persona && { who: { ...face(story.persona.id), id: story.persona.id }, ...noted.get(YOU) }}
     onyou={several ? undefined : () => fromHere(() => (casting = true))}
     {lit}
@@ -656,6 +668,9 @@
       hereOpen = false;
       call(id);
     }}
+    onout={(id) => void sendOut(id)}
+    away={offStage}
+    onbring={(id) => void story.bring(id)}
     onmodel={(id) => (choosing = voiceOf(id))}
   >
     {#if ledger.on}
@@ -663,7 +678,6 @@
     {/if}
     <Button small icon="memory" aria-haspopup="dialog" onclick={() => fromHere(() => (remembering = true))}>What is remembered</Button>
     <Button small icon="sound" aria-haspopup="dialog" onclick={() => fromHere(() => (aloud.open = true))}>Voices</Button>
-    <Button small icon="add" aria-haspopup="dialog" onclick={() => fromHere(() => (bringing = true))}>Bring in someone</Button>
   </People>
 {/snippet}
 
@@ -775,7 +789,7 @@
       />
     {/if}
   {/each}
-  {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => (settings = true) }} />{/if}
+  {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => openSettings("events") }} />{/if}
   {#each isTold ? called_for : [] as { id, name } (id)}
     <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
   {/each}
@@ -812,7 +826,7 @@
     <StoryNote
       text="{name}, run by {service}, would read along to pick who speaks next. You have not allowed that."
       action={{ label: "Allow for this story", onclick: () => void story.allow(ref) }}
-      also={{ label: "Pick another", onclick: () => (settings = true) }}
+      also={{ label: "Pick another", onclick: () => openSettings("turns") }}
     />
   {/if}
   {#if waits}
@@ -824,7 +838,7 @@
   {#if playing.director.waits}
     <StoryNote
       text="The scene director is waiting. {playing.director.waits} Until then your turn order decides."
-      action={{ label: "Pick another", onclick: () => (settings = true) }}
+      action={{ label: "Pick another", onclick: () => openSettings("turns") }}
     />
   {/if}
   {#if playing.overflows && !toldOverflow}
@@ -958,7 +972,7 @@
       : { state: "ready", onclick: playing.stretch ? undefined : talk }}
     busy={playing.writing !== undefined || playing.coming !== undefined}
     onnudge={() => (nudging = true)}
-    last={screens.map && saved?.map.on
+    last={screens.map
       ? { icon: "map", word: "Map", href: address.map(story.id) }
       : { icon: "memory", word: "Memory", onclick: () => (remembering = true) }}
   />
@@ -1077,7 +1091,9 @@
       {#if noticed || unsure.length > 0}
         <div><Button icon="star" href={address.worth(story.id)}>Worth a look</Button></div>
       {/if}
-      <div>
+      <!-- Where one goes from here, before all that is set. -->
+      <div class="look">
+        {#if screens.map}<Button icon="map" href={address.map(story.id)}>Map</Button>{/if}
         <Button
           icon="search"
           onclick={() => {
@@ -1085,17 +1101,6 @@
             searching = true;
           }}>Search this story</Button
         >
-      </div>
-      <StorySettings
-        {playing}
-        {saved}
-        {cast}
-        shared={others !== undefined}
-        models={[...models.choices, ...models.deciders, ...models.painters]}
-        deciders={models.deciders}
-        writers={models.choices}
-      />
-      <div class="look">
         <!-- Only once there is such a page. -->
         {#if screens.write}
           <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
@@ -1111,6 +1116,17 @@
           }}>What will be sent</Button
         >
       </div>
+      <StorySettings
+        {playing}
+        {saved}
+        {cast}
+        at={settingsAt}
+        shared={others !== undefined}
+        models={[...models.choices, ...models.deciders, ...models.painters]}
+        deciders={models.deciders}
+        writers={models.choices}
+        picture={scene}
+      />
     {/if}
   </Dialog>
   <SearchStory
@@ -1223,17 +1239,6 @@
       />
     {/if}
   </Dialog>
-  <Dialog title="Bring in someone" side bind:open={bringing}>
-    {#if offStage.length}
-      <WholeCast
-        cast={offStage}
-        oncall={(id) => {
-          bringing = false;
-          void story.bring(id);
-        }}
-      />
-    {:else}<p>Everyone in this story is already here.</p>{/if}
-  </Dialog>
 {/if}
 
 <style>
@@ -1255,7 +1260,9 @@
     background: var(--panel);
   }
   .look {
-    margin-top: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .quiet {
     display: grid;

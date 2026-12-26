@@ -1,13 +1,22 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { asks, type Speaker } from "./cast";
+  import Button from "./Button.svelte";
+  import Fold from "./Fold.svelte";
+  import Icon from "./Icon.svelte";
   import ModelTag from "./ModelTag.svelte";
   import PlayedBy from "./PlayedBy.svelte";
   import Portrait from "./Portrait.svelte";
   import { voiceClass } from "./theme";
 
   /** What the Ledger knows of them now. Leave out what nobody has noted. */
-  type Person = { who: Speaker; doing?: string; wears?: string };
+  type Person = {
+    who: Speaker;
+    doing?: string;
+    wears?: string;
+    /** They can't be sent out, such as somebody the person plays too. */
+    stays?: boolean;
+  };
   type Props = {
     people: readonly Person[];
     /** Who the person plays. The last row. */
@@ -18,6 +27,11 @@
     /** Who was asked to answer next. */
     called?: string;
     oncall: (id: string) => void;
+    /** Takes somebody out of the scene. Leave out for a story that others look after. */
+    onout?: (id: string) => void;
+    /** Who belongs to the story and is not in the scene. */
+    away?: readonly Speaker[];
+    onbring?: (id: string) => void;
     /** Changes the AI that writes for somebody. */
     onmodel?: (id: string) => void;
     /** Who speaks when, turn by turn. */
@@ -28,7 +42,9 @@
     children?: Snippet;
   };
 
-  let { people, you, onyou, lit, called, oncall, onmodel, order, untitled = false, children }: Props = $props();
+  let { people, you, onyou, lit, called, oncall, onout, away = [], onbring, onmodel, order, untitled = false, children }: Props = $props();
+  /** So many can be shown at once without pushing the rest away. */
+  const FEW = 3;
 </script>
 
 {#snippet row({ who, doing, wears }: Person, name: string, button: { label?: string; pressed?: boolean; opens?: "dialog"; onclick?: () => void })}
@@ -51,14 +67,40 @@
     <li class={[voiceClass(who.accent ?? "gray"), { lit: who.id === lit, called: who.id === called }]}>
       {@render row(person, who.name, { label: asks(who), pressed: who.id === called, onclick: () => oncall(who.id) })}
       {#if turn}<span class="turn">{turn}</span>{/if}
-      {#if who.model}<ModelTag model={who.model} who={who.name} onclick={onmodel && (() => onmodel(who.id))} />{/if}
-      {#if who.player}<PlayedBy player={who.player} />{/if}
+      <!-- Whom another person plays goes when that person does. -->
+      {const goes = $derived(onout && !person.stays && who.player === undefined)}
+      {#if who.model || who.player || goes}
+        <div class="side">
+          {#if who.model}<ModelTag model={who.model} who={who.name} onclick={onmodel && (() => onmodel(who.id))} />{/if}
+          {#if who.player}<PlayedBy player={who.player} />{/if}
+          {#if goes}
+            <button type="button" class="out" aria-label="Send out {who.name}" onclick={() => onout?.(who.id)}>
+              <Icon name="leave" size={15} />Send out
+            </button>
+          {/if}
+        </div>
+      {/if}
     </li>
   {/each}
   {#if you}
     <li class={voiceClass(you.who.accent ?? "gray")}>{@render row(you, `You play ${you.who.name}`, { opens: "dialog", onclick: onyou })}</li>
   {/if}
 </ul>
+{#if onbring && away.length > 0}
+  <div class="away">
+    <Fold title="Not in the scene" count={away.length} faces={away} open={away.length <= FEW}>
+      <ul aria-label="Not in the scene">
+        {#each away as who (who.id)}
+          <li class={voiceClass(who.accent ?? "gray")}>
+            <Portrait name={who.name} src={who.src} accent={who.accent} size="small" />
+            <b class="who words">{who.name}</b>
+            <Button small icon="add" aria-label="Bring in {who.name}" onclick={() => onbring(who.id)}>Bring in</Button>
+          </li>
+        {/each}
+      </ul>
+    </Fold>
+  </div>
+{/if}
 {#if children}<div class="more">{@render children()}</div>{/if}
 
 <style>
@@ -124,9 +166,31 @@
     -webkit-line-clamp: 1;
     line-clamp: 1;
   }
-  li > :global(:last-child:not(.words, .turn)) {
+  .side {
     position: relative;
+    display: grid;
+    flex: none;
+    justify-items: end;
     max-width: 38%;
+  }
+  .out {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 38px;
+    padding: 0 6px 0 10px;
+    border-radius: var(--r);
+    color: var(--mut);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .out:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .away {
+    margin-top: 10px;
   }
   .called {
     outline: 2px solid var(--acc);

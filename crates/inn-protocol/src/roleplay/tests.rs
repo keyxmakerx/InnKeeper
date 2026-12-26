@@ -102,6 +102,7 @@ fn roleplay() -> SavedRoleplay {
         skip_dull: None,
         traits: None,
         moods: None,
+        colours: None,
         may_split: true,
         narrator: Narrator {
             style: NarratorStyle::BesideCast {

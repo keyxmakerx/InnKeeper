@@ -75,6 +75,11 @@
     place-items: center;
     aspect-ratio: 16 / 9;
   }
+  /* Without a picture there is no reason to be as tall as one. */
+  .view:not(:has(> img)) {
+    aspect-ratio: auto;
+    padding: 26px 14px;
+  }
   img {
     position: absolute;
     inset: 0;

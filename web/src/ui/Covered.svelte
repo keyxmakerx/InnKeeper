@@ -37,6 +37,8 @@
     background: var(--panel);
   }
   .cloth {
+    /* The cloth has the colour a button has elsewhere. */
+    --knob: var(--knob-raised);
     display: flex;
     flex-wrap: wrap;
     align-items: center;

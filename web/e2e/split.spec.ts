@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
-import { change } from "./chat/line";
+import { change, unfold } from "./chat/line";
 import { begin, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -86,6 +86,7 @@ test("whoever stays here has what the others did covered, and can read it anyway
   await expect(page.getByText("old beacon")).toHaveCount(0);
 
   await button(page, "Turns and settings").first().click();
+  await unfold(page, "What you see");
   const always = page.getByRole("switch", { name: "Always show what happens elsewhere" });
   await always.check();
   await page.keyboard.press("Escape");
@@ -310,6 +311,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Read it anyway").click();
       await look("uncovered");
       await button(page, "Turns and settings").first().click();
+      await unfold(page, "Who speaks when");
       await page.getByRole("switch", { name: "The group may split up" }).scrollIntoViewIfNeeded();
       await look("split-settings");
     });

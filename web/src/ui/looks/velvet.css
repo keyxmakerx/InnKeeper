@@ -121,6 +121,8 @@
   --ink: light-dark(oklch(0.24 0.035 var(--hue)), oklch(0.97 0.008 var(--hue)));
   --mut: light-dark(oklch(0.43 0.035 var(--hue)), oklch(0.83 0.025 var(--hue)));
   --acc: light-dark(oklch(0.44 0.11 var(--lit)), oklch(0.87 0.085 var(--lit)));
+  /* What marks the chosen one of several */
+  --pick: var(--acc);
 
   /* The main button, and the others */
   --fill: light-dark(oklch(0.8 0.1 var(--lit)), oklch(0.87 0.085 var(--lit)));
@@ -129,6 +131,8 @@
   --onknob: var(--ink);
   --onknob-bad: var(--bad);
   --knob-over: light-dark(oklch(0.88 calc(0.034 * var(--vivid)) var(--hue)), oklch(0.38 calc(0.05 * var(--vivid)) var(--hue)));
+  /* A button on something that has its colour */
+  --knob-raised: var(--bg);
 
   /* `--line` only divides. `--edge` marks something you can use. */
   --line: light-dark(oklch(0.85 calc(0.03 * var(--vivid)) var(--hue)), oklch(0.4 calc(0.04 * var(--vivid)) var(--hue)));
