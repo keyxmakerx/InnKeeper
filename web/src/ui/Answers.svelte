@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
   import Portrait from "./Portrait.svelte";
@@ -12,13 +13,15 @@
      * too as soon as something is written, and `onsend` then ends the reply.
      */
     onstop?: () => void;
-    /** Out of character: about the story and not part of it. */
-    aside: boolean;
+    /** `WriteTabs`, where one talks about the story beside it and not in this box. */
+    tabs?: Snippet;
+    /** Out of character: about the story and not part of it. Not with `tabs`. */
+    aside?: boolean;
     /** Who answers next. Empty while anyone may. */
     next?: string;
     /** Who else reads something out of character. The AI that answers it always does. */
-    reader: string;
-    readers: readonly { value: string; label: string }[];
+    reader?: string;
+    readers?: readonly { value: string; label: string }[];
     /** Lets anyone answer again. */
     onanyone: () => void;
     /** While they talk. `of` only after a message, where it says how many follow. `busy` while a reply is arriving. */
@@ -39,10 +42,11 @@
     text = $bindable(),
     onsend,
     onstop,
-    aside = $bindable(),
+    tabs,
+    aside = $bindable(false),
     next,
-    reader = $bindable(),
-    readers,
+    reader = $bindable(""),
+    readers = [],
     onanyone,
     talk,
     mine,
@@ -82,7 +86,7 @@
         { label: now },
       ];
     }
-    const all: Way[] = [suggest ? { ...suggest } : { label: "Suggest" }];
+    const all: Way[] = tabs ? [] : [suggest ? { ...suggest } : { label: "Suggest" }];
     if (narrator) all.push({ label: `Ask ${narrator.name}`, onclick: narrator.next ? undefined : then(narrator.onclick) });
     return all;
   });
@@ -92,7 +96,7 @@
 
 <!-- What the person could do next, and a place to write it. -->
 <form
-  class={["answers", { aside }]}
+  class={["answers", { aside, tabbed: tabs }]}
   onsubmit={(event) => {
     event.preventDefault();
     send();
@@ -114,6 +118,7 @@
   {:else if next}
     <button type="button" class="undo" onclick={onanyone}>Undo</button>
   {/if}
+  {@render tabs?.()}
   <div class="rows">
     {#each ways as way, index (index)}
       {#if way.onclick}
@@ -148,19 +153,23 @@
           send();
         }}
       ></textarea>
-      <button
-        type="button"
-        class="ooc"
-        aria-pressed={aside}
-        aria-label="OOC, out of character"
-        title="Out of character"
-        onclick={() => {
-          aside = !aside;
-          box.focus();
-        }}
-      >
-        {#if aside}<Icon name="done" size={13} />{/if}OOC
-      </button>
+      {#if !tabs}
+        <button
+          type="button"
+          class="ooc"
+          aria-pressed={aside}
+          aria-label="OOC, out of character"
+          title="Out of character"
+          onclick={() => {
+            aside = !aside;
+            box.focus();
+          }}
+        >
+          {#if aside}<Icon name="done" size={13} />{/if}OOC
+        </button>
+      {:else if suggest}
+        <button type="button" class="ooc suggest" onclick={suggest.onclick}>{suggest.label}</button>
+      {/if}
       {#if onstop}
         <button type="button" class="send" aria-label="Stop" title="Stop" onclick={onstop}><Icon name="stop" /></button>
       {/if}
@@ -296,6 +305,17 @@
     color: var(--mut);
     font: 700 12px/1 var(--ui);
     letter-spacing: 0.05em;
+  }
+  .suggest {
+    color: var(--acc);
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  .tabbed {
+    row-gap: 6px;
+  }
+  .tabbed > :global(.tabs) {
+    flex: 1 0 100%;
   }
   .ooc:hover {
     color: var(--ink);

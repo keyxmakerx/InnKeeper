@@ -4,8 +4,8 @@ import type { Going } from "./places.svelte";
 /** What stood in the message box of a story when it was left. */
 export interface Unsent {
   text: string;
-  /** It was meant to be about the story, and not part of it. */
-  aside: boolean;
+  /** What was to be said about the story, and not in it. */
+  beside: string;
   /** Who else reads that, if the user has picked. */
   picked?: string;
   /** Where the user was about to go with it. */

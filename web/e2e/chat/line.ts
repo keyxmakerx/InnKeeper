@@ -13,6 +13,15 @@ export async function touch(page: Page, line: Locator = page.getByRole("article"
 export async function change(page: Page, what: string, line?: Locator) {
   await (await touch(page, line)).getByRole("button", { name: what, exact: true }).click();
 }
+/** The talk about the story, which is not in the script. */
+export const talk = (page: Page) => page.getByRole("dialog", { name: "Beside the story" });
+/** Says something about the story, with the tab above the message box. */
+export async function wish(page: Page, words: string) {
+  const beside = talk(page);
+  if (!(await beside.isVisible())) await page.getByRole("button", { name: /^Talk about the story/ }).click();
+  await beside.getByRole("textbox", { name: "Your message about the story" }).fill(words);
+  await beside.getByRole("button", { name: "Send", exact: true }).click();
+}
 /** What stands beside the story on a computer is behind "Here" on a phone. */
 export async function beside(page: Page, what: string) {
   if (page.viewportSize()!.width <= 640) await page.getByRole("button", { name: "Here", exact: true }).click();
