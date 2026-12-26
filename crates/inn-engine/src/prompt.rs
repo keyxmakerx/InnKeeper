@@ -279,8 +279,7 @@ const AFTER_CUE: &str = "[First write the answer. Then end with one last line in
 Give {{names}}. Take whoever the talk was about or whoever would naturally act now, and only somebody who can go on with what they know already.{{narrator}}]";
 /// More would cost more than the line is worth.
 const MOST_NAMED_AFTER: usize = 8;
-const AFTER_NARRATOR: &str =
-    " Write [Next: narrator] if the time, the place, the weather or somebody new has to come first.";
+const AFTER_NARRATOR: &str = " Write [Next: narrator] if the time, the place, the weather or somebody new has to come first.";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
 /// What is told and not said.
