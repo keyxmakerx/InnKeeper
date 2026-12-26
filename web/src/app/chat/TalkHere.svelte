@@ -29,7 +29,7 @@
   label="How people talk here"
   hint={isOwn
     ? "This rule holds words of your own. Empty it to pick from the list again."
-    : "A note and three short samples of everyday talk, about 150 tokens with every reply. In small tests people talked a little more plainly with it. Off at first."}
+    : "A note and three short samples of everyday talk, about 150 tokens with every reply. In small tests it made only a little difference. Off at first."}
   error={isLost ? "That did not work. Try again in a moment." : undefined}
   options={[{ value: "off", label: "Off" }, ...texts]}
   bind:value={() => here.is, (is) => void pick(is)}

@@ -1233,9 +1233,14 @@ any model can be given. It is a choice in "Turns and settings" that starts off
   replies, and no exchange in 8. For the same reason a description says what somebody is
   like and never what they say: with "has walked the pass eleven times and will mention
   it", Gemma 4 E4B said so in 4 of 6 replies about tea and sleep, without it in none of 6.
-- **What it is worth is not settled.** On GLM-4.7-Flash replies got shorter and plainer
-  (52 words, from 69), on Gemma 4 26B a little, on a larger GLM for two of four people. The
-  plain wording in `CAST` and the exchanges do most of it.
+- **It makes little difference, so it starts off.** The plain wording in `CAST` and the
+  exchanges do most of the work. With both, on Gemma 4 E4B and read blind, fantasy and the
+  city were preferred in 12 of 24 pairs and nothing in 8. Before that, replies of
+  GLM-4.7-Flash got shorter and plainer with it (52 words, from 69), those of a larger GLM
+  for two of four people.
+- **Six more worlds were tried and left out:** a court, a small town, space, crime, a
+  hundred years ago, old houses. In 36 pairs the text was preferred 9 times and nothing 14
+  times. A new one needs such a round first.
 
 ### Bringing a chat in, and taking one out
 
