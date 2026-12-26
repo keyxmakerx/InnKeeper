@@ -11,8 +11,8 @@
     dot?: string;
     /** The scene's picture. */
     src?: string;
-    /** `Faces`, in the scene. Leave out where `people` has them. */
-    faces?: Snippet;
+    /** `Company`, in the scene. Leave out where `people` has them. */
+    company?: Snippet;
     /** A `Stamp`, unless it is hidden. */
     stamp?: Snippet;
     /** At the end of the line at the top. */
@@ -27,7 +27,7 @@
     bar: Snippet;
   };
 
-  let { title, back, dot, src, faces, stamp, menu, people, children, write, bar }: Props = $props();
+  let { title, back, dot, src, company, stamp, menu, people, children, write, bar }: Props = $props();
 </script>
 
 <!-- Playing a story. On a phone the picture stands over the lines, or behind them when
@@ -38,7 +38,7 @@
     {#if src}
       {#key src}<div class="pic melts" out:dissolve={{ duration: 600 }}><img {src} alt="" /></div>{/key}
     {/if}
-    {@render faces?.()}
+    {@render company?.()}
   </div>
   <div class="col">
     <header class="top">

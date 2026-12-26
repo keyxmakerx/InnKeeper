@@ -34,14 +34,17 @@
   const told = $derived(people.find(({ id }) => id === (named ?? over)));
   let row = $state<HTMLElement>();
 
-  function pressed(event: MouseEvent, { id, player }: Speaker) {
+  /** What pressed a face last. Not every browser says so with the click itself. */
+  let pointer: string | undefined;
+  function pressed({ id, player }: Speaker) {
+    const isFinger = pointer === "touch";
+    pointer = undefined;
     // Somebody plays them, so nobody else can have them answer. Their name still shows.
     if (player !== undefined) {
       named = id;
       return;
     }
     // A finger can't rest on a face to learn who it is, so its first press says that.
-    const isFinger = event instanceof PointerEvent && event.pointerType === "touch";
     if (isFinger && named !== id) {
       named = id;
       return;
@@ -64,7 +67,8 @@
     aria-label={asks(who)}
     aria-pressed={who.id === called}
     aria-disabled={who.player !== undefined}
-    onclick={(event) => pressed(event, who)}
+    onpointerdown={({ pointerType }) => (pointer = pointerType)}
+    onclick={() => pressed(who)}
     onpointerenter={({ pointerType }) => pointerType !== "touch" && (over = who.id)}
     onpointerleave={() => (over = undefined)}
     onfocus={({ currentTarget }) => currentTarget.matches(":focus-visible") && (over = who.id)}
@@ -76,7 +80,7 @@
 
 <!-- Everybody's face in the scene. A mouse or the keyboard shows the name and a press has them
      answer next. A finger shows the name first, and its second press has them answer. -->
-<div class="faces" role="group" aria-label="Who is here" bind:this={row}>
+<div class="company" role="group" aria-label="Who is here" bind:this={row}>
   <div class="row">
     {#each shown as who (who.id)}{@render face(who, false)}{/each}
     {#if shown.length < people.length}
@@ -95,7 +99,7 @@
 </div>
 
 <style>
-  .faces {
+  .company {
     position: absolute;
     inset: auto 14px var(--face-bottom, 30px);
     display: flex;
@@ -171,7 +175,7 @@
 
   /* No large picture where the lines are cards over the scene: a row below the name. */
   @media (max-width: 640px) {
-    :global(:root[data-lines="cards"]) .faces {
+    :global(:root[data-lines="cards"]) .company {
       inset: 68px 12px auto;
       & .large {
         display: none;
@@ -187,12 +191,12 @@
     }
   }
   @media (max-width: 640px) and (max-height: 520px) {
-    .faces {
+    .company {
       display: none;
     }
   }
   @media (min-width: 641px) {
-    .faces {
+    .company {
       bottom: 24px;
       left: 24px;
     }

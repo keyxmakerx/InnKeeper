@@ -9,7 +9,7 @@
 :root:not([data-look="block"], [data-look="ink"]) .room .view {
   margin-bottom: -18px;
 }
-:root:not([data-look="block"], [data-look="ink"]) .room .faces .face {
+:root:not([data-look="block"], [data-look="ink"]) .room .company .face {
   box-shadow: 0 10px 26px rgb(0 0 0 / 0.38);
 }
 :root:not([data-look="block"], [data-look="ink"]) .answers .way + .way::before {
@@ -75,7 +75,7 @@
   & .name {
     padding: 0 4px;
   }
-  & .faces .large .face {
+  & .company .large .face {
     border-left: 6px solid var(--voice);
   }
 }
@@ -197,10 +197,10 @@
   & h1::before {
     content: none;
   }
-  & .faces .face {
+  & .company .face {
     border: 2px solid var(--paper);
   }
-  & .faces .large .face {
+  & .company .large .face {
     border-width: 5px;
     rotate: 2.5deg;
   }

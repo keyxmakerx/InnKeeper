@@ -272,8 +272,12 @@ test("a finger's first press on a face says who it is, and the second has them a
   await page.touchscreen.tap(250, 90);
   await expect(told).toBeEmpty();
   expect(service.asked).toHaveLength(0);
+  // Not every browser says with the click itself that it was a finger.
+  await osric.dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
+  await osric.evaluate((one) => one.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await expect(told).toContainText("Osric Vane");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   service.answers = [say("“Hm.”", YOURS)];
-  await osric.tap();
   await osric.tap();
   await allow(page);
   await expect(newest(page)).toHaveAccessibleName("Osric Vane");
