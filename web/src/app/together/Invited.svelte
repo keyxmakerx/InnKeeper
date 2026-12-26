@@ -108,7 +108,7 @@
 {#snippet broken(text: string)}
   <h1>This invite does not open</h1>
   <Notice look="warning">{text}</Notice>
-  <div class="row"><Button look="main" onclick={putInviteAside}>Close</Button></div>
+  <div class="row way-back"><Button look="main" onclick={putInviteAside}>Close</Button></div>
 {/snippet}
 
 <div class="page">
@@ -199,7 +199,7 @@
             >
               Ask to join
             </Button>
-            <Button onclick={putInviteAside}>No, thank you</Button>
+            <span class="way-back"><Button onclick={putInviteAside}>No, thank you</Button></span>
           </div>
         </Panel>
       {/if}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
@@ -6,11 +7,12 @@ import type { SavedMessage } from "../src/protocol/SavedMessage";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
 import { PretendService, say } from "./chat/service";
-import { expectAccessible } from "./gallery/checks";
+import { looks } from "../src/ui/theme";
+import { cutOff, expectAccessible } from "./gallery/checks";
 
 const ORIGIN = "http://localhost:8095";
 test.use({ baseURL: ORIGIN });
-test.setTimeout(90_000);
+test.setTimeout(150_000);
 
 let service: PretendService;
 test.beforeEach(async () => {
@@ -28,6 +30,31 @@ async function picture(page: Page, name: string) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${process.env.PICTURES}/${name}.png`, fullPage: true });
 }
+
+/** In each look: nothing cut off, outside the screen or hard to read, on a computer and on a phone. */
+async function expectWhole(page: Page) {
+  const before = page.viewportSize()!;
+  for (const viewport of [before, before.width > 640 ? { width: 411, height: 801 } : { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    for (const look of looks) {
+      await page.evaluate((look) => {
+        document.documentElement.dataset.look = look;
+        return document.fonts.ready;
+      }, look);
+      await test.step(`${look}, ${viewport.width} wide`, async () => {
+        await expectAccessible(page);
+        expect(await cutOff(page), "words that are cut off").toEqual([]);
+        const wide = await main(page).evaluate((main) => main.scrollWidth - main.clientWidth);
+        expect(wide, "scrolls sideways").toBe(0);
+      });
+    }
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.look);
+  await page.setViewportSize(before);
+}
+
+/** Whether the page has taken colours from a picture. */
+const colours = (page: Page) => page.evaluate(() => document.documentElement.style.getPropertyValue("--lit"));
 
 /** What went out of a guest's browser to anywhere but this server. */
 const outside: string[] = [];
@@ -61,6 +88,19 @@ const ownService = (): SavedService => ({
   no_retention: true,
 });
 
+/** Gives the story a picture of its own, and the page its colours. */
+async function paint(page: Page) {
+  const bytes = [...readFileSync("e2e/gallery/art/inn.webp")];
+  await page.evaluate(async (bytes) => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<SavedRoleplay>("chat");
+    if (story?.state !== "open") throw new Error("There is no story");
+    const picture = await data.savePicture(story.id, new Uint8Array(bytes));
+    await data.save({ id: story.id, collection: "chat", parent: null, content: { ...story.content, picture } });
+  }, bytes);
+  await expect.poll(() => colours(page)).not.toBe("");
+}
+
 /** Begins the inn story as Sam, with one answer in it. */
 async function begin(page: Page) {
   await page.waitForFunction(() => "data" in window);
@@ -76,6 +116,7 @@ async function begin(page: Page) {
   await write(page, "I shake off the snow.");
   await button(page, "Allow for this story").click();
   await expect(newest(page)).toContainText("Boots off");
+  await paint(page);
 }
 
 async function write(page: Page, text: string) {
@@ -135,6 +176,8 @@ async function knock(page: Page, link: string, name: string, persona: string, ag
     await page.getByLabel("I am 18 or older, and so is whom I play").check();
     await expect(button(page, "Ask to join")).toBeDisabled();
     await page.getByLabel(`Age of ${persona}`).fill(String(age));
+    await expectWhole(page);
+    await picture(page, "invited");
   }
   await button(page, "Ask to join").click();
   await expect(page.getByRole("heading", { name: "Waiting for Robin to let you in" })).toBeVisible();
@@ -185,7 +228,11 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await begin(host);
   await toInvites(host);
   await expect(button(host, "Make a link")).toBeDisabled();
+  await expectWhole(host);
+  await button(host, "What they may see").click();
+  await expect(host.getByRole("dialog", { name: "What they may see" })).toContainText("all memories and your notes stay with you");
   await expectAccessible(host);
+  await button(host, "Close").click();
   await host.getByLabel("What the others call you").fill("Robin");
   await host.getByRole("radio", { name: "No", exact: true }).check();
   await host.getByLabel("What happened so far").fill("Snow has closed the road.");
@@ -196,10 +243,10 @@ test("three people play one story, one leaves with a copy, and the host ends it"
 
   const [tomsCode, unasCode] = [await knock(tom, forTom, "Tom", "Tam"), await knock(una, forUna, "Una", "Ilse")];
   await picture(una, "waiting-phone");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await expect(host.getByRole("region", { name: "Una asks to join" })).toBeVisible({ timeout: 15_000 });
   await picture(host, "door");
-  await expectAccessible(host);
+  await expectWhole(host);
   expect(tomsCode).not.toBe(unasCode);
   await letIn(host, "Tom", tomsCode);
   await letIn(host, "Una", unasCode);
@@ -218,8 +265,10 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await picture(tom, "playing");
   await picture(una, "playing-phone");
   await picture(host, "playing-host");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await expectAccessible(una);
+  // A guest's page takes its colours from the picture that came along.
+  for (const page of [tom, una]) await expect.poll(() => colours(page)).toBe(await colours(host));
   expect(service.asked.at(-1)!.messages.map(({ content }) => content).join("\n")).toContain("Tam stamps");
 
   // Each searches the story as they have it, and a hit leads there.
@@ -302,7 +351,7 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await expect(button(una, "Keep a copy")).toBeVisible();
   await expect(main(una)).toContainText("Robin has ended this story.");
   await picture(una, "ended-phone");
-  await expectAccessible(una);
+  await expectWhole(una);
   await button(una, "Keep a copy").click();
   await una.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
   await expect(newest(una)).toContainText("As long as you like.");
@@ -332,7 +381,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await host.getByRole("radio", { name: /^Everything/ }).check();
   await host.getByText("Read over what they get").click();
   await expect(host.getByRole("listitem").filter({ hasText: "Boots off" })).toBeVisible();
-  await expectAccessible(host);
+  await expectWhole(host);
   await picture(host, "invite-everything");
   const first = await linkFrom(host, "Tom");
   await button(host, "Stop it").click();
@@ -351,7 +400,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   // Tam was not there yet.
   await expect(tom.getByText("Tam wasn’t there")).toBeVisible();
   await expect(tom.getByText("Boots off")).toHaveCount(0);
-  await expectAccessible(tom);
+  await expectWhole(tom);
   await picture(tom, "covered");
   await expect(button(tom, "Read aloud")).toHaveCount(0);
   const search = await searchFor(tom, "boots");
@@ -389,7 +438,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
 
   await host.getByRole("button", { name: /^Who plays/ }).click();
   await picture(host, "who-plays-host");
-  await expectAccessible(host);
+  await expectWhole(host);
   await button(host, "Take out: Tom").click();
   await host.getByRole("dialog", { name: "Take Tom out?" }).getByRole("button", { name: "Take Tom out" }).click();
   await expect(playedBy(host)).toHaveCount(1, { timeout: 15_000 });
@@ -452,7 +501,7 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await expect(report.getByRole("button", { name: "Report", exact: true })).toBeDisabled();
   await report.getByRole("checkbox", { name: "Sam" }).check();
   await picture(tom, "report");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   const answer = tom.waitForResponse("**/api/together/report");
   await report.getByRole("button", { name: "Report 1" }).click();
   expect((await answer).ok()).toBe(true);
@@ -462,16 +511,20 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await box(tom).fill("Half a thought");
   await tom.evaluate(() => (location.hash = "#/settings"));
   await expect.poll(() => open.size).toBe(0);
+  // So do the colours of its picture.
+  await expect.poll(() => colours(tom)).toBe("");
   await tom.goBack();
   await expect(newest(tom)).toContainText("“Mind your tongue,”", { timeout: 15_000 });
   await expect(box(tom)).toHaveValue("");
+  await expect.poll(() => colours(tom)).not.toBe("");
   await box(tom).fill("Half a thought");
   await leave(tom, "Lock");
   await expect.poll(() => open.size).toBe(0);
+  expect(await colours(tom)).toBe("");
   expect(await tom.content()).not.toMatch(/Mind your tongue|something rude|Half a thought|Lantern/);
   await button(host, "Close").click();
   await leave(host, "Lock");
-  expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
+  await expect.poll(() => host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
 });
 
 test("the host keeps somebody out of sight, and asks for another AI and for ages", async ({ browser }) => {
@@ -525,7 +578,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   await expect(tom.getByText("Robin wants to use another AI.")).toBeVisible({ timeout: 15_000 });
   await picture(tom, "another-ai");
   await picture(host, "another-ai-host");
-  await expectAccessible(tom);
+  await expectWhole(tom);
   expect(service.asked).toHaveLength(asked);
   await button(tom, "Allow it").click();
   await expect(host.getByText(/Waiting for Tom to allow/)).toHaveCount(0, { timeout: 15_000 });
@@ -540,7 +593,7 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   }
   await button(host, "Ask everybody").click();
   await expect(part).toContainText("Waiting for Tom to say that they are 18 or older.");
-  await expectAccessible(host);
+  await expectWhole(host);
   await picture(host, "sexual-later");
   await expect(tom.getByText("Robin says that this story will be sexual.")).toBeVisible({ timeout: 15_000 });
   await picture(tom, "sexual-asked");

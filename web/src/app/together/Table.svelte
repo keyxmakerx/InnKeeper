@@ -41,6 +41,7 @@
   import NowLine from "./NowLine.svelte";
   import type { PlayerRoom } from "./room.svelte";
   import StoryMap from "../map/Map.svelte";
+  import { showPicture } from "../../ui/picture";
   import type { OpenVault } from "../vault";
   import { Trip } from "./trip.svelte";
   import { PlayersMap } from "./walk.svelte";
@@ -158,6 +159,10 @@
 
   const cast = $derived(story.stage.map((piece) => shown({ character: piece })));
   $effect(() => pictures.want([saved?.picture, ...[...story.pieces.values()].map(({ picture }) => picture)]));
+
+  // The page takes the colours of the story's picture, as the host's does, and gives them back after it.
+  $effect(() => void showPicture(pictures.src(saved?.picture)));
+  onDestroy(() => void showPicture(undefined));
 
   const lines = $derived(story.branch.filter((line) => !isDeleted(line)));
   /** Where the story goes on, by what this person was sent of it. */
