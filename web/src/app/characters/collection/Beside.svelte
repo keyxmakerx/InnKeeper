@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Piece } from "../../../protocol/Piece";
+  import type { LibraryLevel } from "../../../protocol/LibraryLevel";
   import type { Scene } from "../../../protocol/Scene";
   import Button from "../../../ui/Button.svelte";
   import CharacterCard from "../../../ui/CharacterCard.svelte";
@@ -14,6 +15,7 @@
     shelf: Shelf;
     pictures: Pictures;
     castOf: (scene: Scene) => { name: string; src?: string }[];
+    levelOf: (scene: Scene) => LibraryLevel | undefined;
     /** Opens one of them. */
     onopen: (id: string) => void;
     onscene: (id: string) => void;
@@ -21,7 +23,7 @@
     onall: (part: "you" | "lore" | "scenes") => void;
     onmake: (what: "persona" | "lorebook") => void;
   };
-  let { shelf, pictures, castOf, onopen, onscene, onall, onmake }: Props = $props();
+  let { shelf, pictures, castOf, levelOf, onopen, onscene, onall, onmake }: Props = $props();
 
   const SOME = { scenes: 4, you: 4, books: 5 };
   const scenes = $derived(shelf.scenes.slice(0, SOME.scenes));
@@ -49,6 +51,7 @@
               line={scene.summary}
               whole={false}
               src={scene.picture ? pictures.get(scene.picture) : inn}
+              level={levelOf(scene)}
               cast={castOf(scene)}
               onclick={() => onscene(scene.id)}
             />

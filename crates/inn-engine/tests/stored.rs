@@ -139,7 +139,6 @@ fn records_of_every_version_open_and_lose_nothing() {
     opens_whole::<KeptShare>("/share");
 }
 
-/// What the person said about a memory, such as who is not told it.
 /// An older page must not save an event without the time that it can't read.
 #[test]
 fn an_event_refuses_a_way_to_start_that_it_does_not_know() {
@@ -149,6 +148,7 @@ fn an_event_refuses_a_way_to_start_that_it_does_not_know() {
     assert!(start(json!({ "from_a_newer_version": { "day": 3 } })).is_err());
 }
 
+/// What the person said about a memory, such as who is not told it.
 #[test]
 fn a_note_on_a_memory_refuses_what_it_does_not_know() {
     let newest: Value = serde_json::from_str(NEWEST).unwrap();

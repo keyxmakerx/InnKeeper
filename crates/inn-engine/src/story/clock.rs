@@ -191,7 +191,7 @@ fn after(before: Option<Clock>, text: &str) -> Option<Clock> {
     }
     if let (None, Some(new), Some((old, on))) = (&named, weekday, start.weekday) {
         let since = day.saturating_sub(on);
-        day = day.saturating_add((new + 7 - (old + since) % 7) % 7);
+        day = day.saturating_add((new + 7 - (old + since % 7) % 7) % 7);
     }
 
     let was = start.minute.filter(|_| day == start.day);

@@ -362,6 +362,7 @@
         {shelf}
         {pictures}
         {castOf}
+        {levelOf}
         onopen={(id) => (opened = id)}
         onscene={(id) => (place = id)}
         onall={(all) => (part = all)}
