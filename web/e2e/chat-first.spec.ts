@@ -13,8 +13,10 @@ test("from an invite to two replies, and our server never sees a word", async ({
   const said: string[] = [];
   page.on("console", (message) => said.push(message.text()));
   const sent: string[] = [];
+  // The page may ask for something while the test ends, and then the service has none.
+  const { address } = service;
   const note = (request: Request) => {
-    if (request.url().startsWith(service.address)) return;
+    if (request.url().startsWith(address)) return;
     const body = request.postDataBuffer()?.toString("latin1") ?? "";
     sent.push(request.url() + JSON.stringify(request.headers()) + body);
   };
