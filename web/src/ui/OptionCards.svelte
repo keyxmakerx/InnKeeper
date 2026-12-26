@@ -53,8 +53,11 @@
   label:hover {
     background: color-mix(in srgb, var(--soft) 90%, var(--ink));
   }
+  label:active {
+    background: color-mix(in srgb, var(--soft) 82%, var(--ink));
+  }
   label:has(:checked) {
-    box-shadow: inset 0 0 0 2px var(--acc);
+    box-shadow: inset 0 0 0 2px var(--pick);
   }
   label:has(:focus-visible) {
     outline: 2px solid var(--acc);
@@ -72,7 +75,7 @@
     cursor: pointer;
   }
   input:checked {
-    border: 5.5px solid var(--acc);
+    border: 5.5px solid var(--pick);
     background: var(--onacc);
   }
   input {
