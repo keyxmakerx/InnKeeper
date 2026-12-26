@@ -227,6 +227,19 @@ test("a service that was not allowed is sent nothing, also when that changes on 
   expect(records(evening)).toEqual([]);
 });
 
+test("remembering asks for no thoughts, which would use up the answer", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  const { stream } = evening.memory["options"];
+  const asked: unknown[] = [];
+  evening.memory["options"].stream = (target, chat, ...given) => {
+    asked.push(chat.background);
+    return stream(target, chat, ...given);
+  };
+  await evening.memory.remember();
+  expect(asked).toEqual(["form"]);
+});
+
 test("an answer about words that were edited in the meantime is not used", async () => {
   const evening = await inn();
   await evening.say("Marta, I hid the silver ring under the third stair.");
