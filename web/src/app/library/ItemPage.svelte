@@ -15,6 +15,7 @@
   import { checkItem, type Copy, copyItem, copyMap, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
   import { Own } from "./holdings.svelte";
+  import FollowButton from "./FollowButton.svelte";
   import type { Into } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
@@ -41,6 +42,9 @@
   // The item itself may have a higher level than the list had.
   const entry = $derived(item?.entry ?? known);
   const gated = $derived(entry !== undefined && !anyway && !library.isShown(entry));
+  $effect(() => {
+    if (item && !gated) void library.saw([item.entry]).catch(() => {});
+  });
   const gone = $derived(library.ready && !library.loading && !library.problem && !known);
 
   // Nothing is fetched for something hidden.
@@ -236,7 +240,10 @@
           {kindNames[entry.kind]} by
           <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>{#if entry.kind === "scene" && cast.length}{cast.length === 1 ? ". One person" : `. ${cast.length} people`}{/if}
         </p>
-        <LevelBadge level={entry.level} large />
+        <div class="marks">
+          <LevelBadge level={entry.level} large />
+          {#if !isMine}<FollowButton {library} creator={entry.creator.id} name={entry.creator.name} />{/if}
+        </div>
         {#if entry.summary}<p class="line"><Shown text={readable(entry.summary, entry.kind === "character" ? entry.name : "")} /></p>{/if}
         <div class="row">
           {#if isMap}
@@ -497,6 +504,12 @@
   }
   .by a {
     font-weight: 600;
+  }
+  .marks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
   }
   .row {
     display: flex;
