@@ -16,6 +16,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
+  import WayBack from "../../ui/WayBack.svelte";
   import Drafted from "../characters/Drafted.svelte";
   import { type Marked, marked } from "../characters/drafted";
   import { Pictures } from "../characters/pictures.svelte";
@@ -95,6 +96,16 @@
   const names = { story: "The story", character: "The character", lorebook: "The lorebook" };
   const kinds = { story: "A story", character: "A character", lorebook: "A lorebook" };
   $effect(() => faces.want(story?.picture ?? null));
+  /** What no switch can leave out. */
+  const always = $derived.by(() => {
+    if (!all) return undefined;
+    if (!story) return { name: all.name || names[what], line: "The next step shows all that goes along." };
+    const people = count(all.cast.length, "character", "characters");
+    return {
+      name: "The story, its people and how it begins",
+      line: `${people}, ${count(story.openings.length, "way to begin", "ways to begin")}, and all you wrote about the story, also for the narrator`,
+    };
+  });
   /** What the copy holds as things stand, and what stays behind. */
   const lines = $derived.by(() => {
     if (!all) return [];
@@ -350,9 +361,8 @@
 {/snippet}
 
 <div class="page" bind:this={form}>
-  <a class="back" href={back}>
-    <Icon name="back" size={18} />{what === "story" ? all?.name || "The story" : "Yours"}
-  </a>
+  {#if step === "look"}<WayBack label="Share with one person" onclick={() => go("choose")} />
+  {:else}<WayBack label={what === "story" ? all?.name || "The story" : "Yours"} href={back} />{/if}
   {#if step === "choose"}
     <h1 tabindex="-1" bind:this={top}>Share with one person</h1>
     <p class="lead">
@@ -361,44 +371,51 @@
     </p>
     {#if all}
       <div class="two">
+        <div class="what">
+          <Panel title="What goes along" icon="box">
+            <div class="ticks">
+              {#if always}
+                <div class="always">
+                  <div>
+                    <strong>{always.name}</strong>
+                    <p>{always.line}</p>
+                  </div>
+                  <span><Icon name="done" size={18} />Always</span>
+                </div>
+              {/if}
+              {#each offered as { book, pieces } (book.id)}
+                <Switch
+                  label="The lorebook {book.name}"
+                  hint={count(pieces.length, "entry of lore", "entries of lore")}
+                  bind:checked={() => books.includes(book.id), (on) => change(book.id, on)}
+                />
+              {/each}
+              {#if all.messages.length}
+                <Switch
+                  label="What happened so far"
+                  hint="{count(all.messages.length, 'message', 'messages')}, as you see them now. Not the ones you hid, and nothing said out of character."
+                  bind:checked={messages}
+                />
+              {/if}
+              {#if story && (story.note?.text || story.instructions || story.closing)}
+                <Switch
+                  label="My notes to the AI"
+                  hint="Your note for this story and your own instructions."
+                  bind:checked={notes}
+                />
+              {/if}
+              {#if me}
+                <Switch
+                  label="Without the name you play"
+                  hint="“{me}” becomes the name of whoever reads it."
+                  bind:checked={withoutName}
+                />
+              {/if}
+            </div>
+          </Panel>
+        </div>
         {@render parcel()}
         <div class="main">
-          <Panel title="What goes along" icon="box">
-            {#if offered.length || all.messages.length || me || (story && (story.note?.text || story.instructions || story.closing))}
-              <div class="ticks">
-                {#each offered as { book, pieces } (book.id)}
-                  <Switch
-                    label="The lorebook {book.name}"
-                    hint={count(pieces.length, "entry of lore", "entries of lore")}
-                    bind:checked={() => books.includes(book.id), (on) => change(book.id, on)}
-                  />
-                {/each}
-                {#if all.messages.length}
-                  <Switch
-                    label="What happened so far"
-                    hint="{count(all.messages.length, 'message', 'messages')}, as you see them now. Not the ones you hid, and nothing said out of character."
-                    bind:checked={messages}
-                  />
-                {/if}
-                {#if story && (story.note?.text || story.instructions || story.closing)}
-                  <Switch
-                    label="My notes to the AI"
-                    hint="Your note for this story and your own instructions."
-                    bind:checked={notes}
-                  />
-                {/if}
-                {#if me}
-                  <Switch
-                    label="Without the name you play"
-                    hint="“{me}” becomes the name of whoever reads it."
-                    bind:checked={withoutName}
-                  />
-                {/if}
-              </div>
-            {:else}
-              <p class="mut">There is nothing to choose here. The next step shows all that goes along.</p>
-            {/if}
-          </Panel>
           <Panel
             title="Is anything in it sexual?"
             icon="eye"
@@ -438,7 +455,10 @@
             it came from you.
           </Notice>
           {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-          <div><Button look="main" {busy} onclick={lookOver}>See what they get</Button></div>
+          <div class="row">
+            <Button look="main" {busy} onclick={lookOver}>Look it over</Button>
+            <Button href={back}>Cancel</Button>
+          </div>
         </div>
       </div>
     {:else if problem}<Notice look="problem">{problem}</Notice>
@@ -547,15 +567,6 @@
     justify-items: start;
     max-width: 1080px;
   }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: none;
-  }
   h1:focus-visible {
     outline: 0;
   }
@@ -565,8 +576,8 @@
   /* The choices, and beside them the copy as it stands. */
   .two {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-    gap: 28px;
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(280px, 360px);
+    gap: 16px 28px;
     align-items: start;
     width: 100%;
     margin-top: 12px;
@@ -592,11 +603,42 @@
     position: sticky;
     top: 0;
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / span 2;
   }
   .ticks {
     display: grid;
     gap: 8px;
+  }
+  .always {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+  }
+  .always div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .always strong {
+    font: 600 var(--label-size) / 26px var(--knob-font);
+  }
+  .always p {
+    color: var(--mut);
+    font-size: 13.5px;
+    line-height: 1.38;
+  }
+  .always span {
+    display: flex;
+    flex: none;
+    align-items: center;
+    align-self: start;
+    gap: 6px;
+    min-height: 26px;
+    color: var(--mut);
+    font-size: 13.5px;
+  }
+  .always :global(svg) {
+    color: var(--ok);
   }
   .ages {
     display: grid;
@@ -632,12 +674,13 @@
   }
   @media (max-width: 1020px) {
     .two {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 18px;
+      grid-template: none / minmax(0, 1fr);
+      gap: 16px;
     }
+    /* Below the choices, where it shows what they change. */
     .side {
       position: static;
-      grid-column: 1;
+      grid-area: auto;
       max-width: 440px;
     }
     /* Seen a moment ago, and the button comes first on a small screen. */

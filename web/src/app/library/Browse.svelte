@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, type Snippet } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Choice from "../../ui/Choice.svelte";
+  import Empty from "../../ui/Empty.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
   import SeenPicker from "../../ui/SeenPicker.svelte";
@@ -22,8 +23,10 @@
     by?: string;
     /** Asked for from a story's map. */
     only?: "maps" | undefined;
+    /** Stories that come with InnKeeper, for a library that has nothing to show. */
+    ready?: Snippet;
   };
-  let { library, by, only }: Props = $props();
+  let { library, by, only, ready }: Props = $props();
 
   const kinds = [
     { value: "all", label: "Everything" },
@@ -60,6 +63,9 @@
   const rest = $derived(feature ? found.filter((one) => one !== feature) : found);
   const name = $derived(here.at(-1)?.creator.name);
   const opening = $derived(!library.ready || (library.loading && !library.shown.length));
+  const away = $derived(library.hidden === 1 ? "One more thing is" : `${library.hidden} more are`);
+  /** Nobody published anything that this person may see. */
+  const empty = $derived(!by && !opening && !here.length);
 
   // Back from an item, the list is where it was.
   const main = () => document.querySelector("main");
@@ -73,8 +79,15 @@
   });
 </script>
 
+{#snippet buttons(where: "wide" | "narrow")}
+  <div class={["buttons", where]}>
+    <Button small href={address.libraryYours}>What you published</Button>
+    <Button small icon="share" href={address.libraryPublish()}>Publish something</Button>
+  </div>
+{/snippet}
+
 {#if by}
-  <Back href={address.library}>Find</Back>
+  <Back />
   <header class={["pen", voiceClass("gold")]}>
     {#if name}
       <span class="seal" aria-hidden="true">{[...name][0]}</span>
@@ -97,10 +110,7 @@
       <h1>Find something to play</h1>
       <p class="mut">Stories, people, lore and maps from others</p>
     </div>
-    <div class="buttons">
-      <Button small href={address.libraryYours}>What you published</Button>
-      <Button small icon="share" href={address.libraryPublish()}>Publish something</Button>
-    </div>
+    {#if !empty}{@render buttons("wide")}{/if}
   </header>
 {/if}
 
@@ -128,10 +138,20 @@
 {/if}
 
 {#if !by || name}
-  <div class="find">
-    <SearchField label={by ? `Search ${name}` : "Search the library"} bind:value={find.words} />
-    <Choice aria-label="Kind" options={kinds} bind:value={find.kind} />
-  </div>
+  <!-- Only if it is so for everybody. Its pictures are asked for, and that must not tell what
+       somebody chose to see. -->
+  {#if empty && !library.hidden && ready && !only}
+    <section class="ready" aria-labelledby="ready">
+      <h2 id="ready">From InnKeeper, ready to play</h2>
+      {@render ready()}
+    </section>
+  {/if}
+  {#if !empty}
+    <div class="find">
+      <SearchField label={by ? `Search ${name}` : "Search the library"} bind:value={find.words} />
+      <Choice aria-label="Kind" options={kinds} bind:value={find.kind} />
+    </div>
+  {/if}
   {#if tags.length}
     <div class="tags" role="group" aria-label="Tags">
       <Button small look={find.tag ? "plain" : "main"} aria-pressed={!find.tag} onclick={() => (find.tag = "")}>All</Button>
@@ -146,6 +166,8 @@
   {#if feature}
     <div class="feature">{#key feature.id}<Feature {library} entry={feature} />{/key}</div>
   {/if}
+  <!-- On a phone the first picture comes before these. -->
+  {#if !by && !empty}{@render buttons("narrow")}{/if}
   <div class="about">
     {#if by}<span></span>
     {:else}
@@ -159,19 +181,28 @@
             .catch(() => toast("Your choice could not be saved. Try again."))}
       />
     {/if}
-    <Choice aria-label="Order" quiet options={orders} bind:value={find.order} />
+    {#if !empty}<Choice aria-label="Order" quiet options={orders} bind:value={find.order} />{/if}
   </div>
 {/if}
 
 {#if opening}<p class="none" role="status">Opening the library…</p>
 {:else if rest.length}<Wall {library} entries={rest} />
+{:else if empty}
+  {#if !library.problem}
+    <div role="status">
+      <Empty
+        icon="browse"
+        title={library.hidden ? "Nothing from others to show." : "Nobody here has published anything yet."}
+        line={library.hidden ? `${away} hidden by what you chose to see.` : "Yours could be the first."}
+      >
+        <Button icon="share" href={address.libraryPublish()}>Publish something</Button>
+        <Button href={address.libraryYours}>What you published</Button>
+      </Empty>
+    </div>
+  {/if}
 {:else if !feature && (!by || name)}
   <p class="none" role="status">
-    {here.length ? "Nothing matches." : library.problem ? "" : "Nothing here yet. Yours could be the first."}
-    {#if library.hidden && !by}
-      {library.hidden === 1 ? "One more thing is" : `${library.hidden} more are`} hidden by what you chose
-      to see.
-    {/if}
+    Nothing matches. {#if library.hidden && !by}{away} hidden by what you chose to see.{/if}
   </p>
 {/if}
 
@@ -192,6 +223,9 @@
   }
   .buttons {
     gap: 10px;
+  }
+  .narrow {
+    display: none;
   }
   .pen {
     flex-wrap: nowrap;
@@ -245,6 +279,11 @@
     flex: none;
     text-transform: capitalize;
   }
+  .ready {
+    display: grid;
+    gap: 12px;
+    margin-top: 18px;
+  }
   .feature {
     margin-top: 10px;
   }
@@ -264,6 +303,13 @@
     .find {
       grid-template-columns: minmax(0, 1fr) 142px;
       gap: 8px;
+    }
+    .wide {
+      display: none;
+    }
+    .narrow {
+      display: flex;
+      margin-top: 16px;
     }
     .tags {
       margin: 0 -16px;

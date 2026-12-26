@@ -2,7 +2,7 @@ import { type Browser, expect, type Locator, type Page, type Request, test } fro
 import type { LibraryItem } from "../src/protocol/LibraryItem";
 import type { LibraryPicture } from "../src/protocol/LibraryPicture";
 import { button, join, someone } from "./account/people";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 // The server of the story tests. Everyone in here shares one library with
 // whatever ran before, so every test uses names of its own.
@@ -205,11 +205,37 @@ test("an empty library says so, and each page asks once for what is new", async 
     await page.waitForTimeout(1000);
     expect(asked, where).toBe(1);
   };
-  const empty = page.getByText("Nothing here yet. Yours could be the first.");
+  const empty = page.getByText("Nobody here has published anything yet.");
   await opens("/#/library", empty);
   await opens("/#/library/yours", h1(page, "What you published"));
   await opens("/#/library/publish", h1(page, "Publish something"));
+  // No page is blank: each has something to play, or says what belongs there and how to make it.
+  const fits = async (name: string) => {
+    for (const look of ["velvet", "block", "ink"]) {
+      for (const [size, box] of Object.entries(sizes)) {
+        await page.setViewportSize(box);
+        await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(150);
+        expect(await cutOff(page), `${name}, ${look}, ${size}`).toEqual([]);
+        const beside = await page.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth);
+        expect(beside, `${name}, ${look}, ${size}`).toBeLessThanOrEqual(0);
+        await expectAccessible(page);
+        if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/empty-${name}-${look}-${size}.png` });
+      }
+    }
+  };
+  await expect(page.getByText("No characters yet.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Somebody new" })).toBeVisible();
+  await fits("publish");
   await opens("/#/library", empty);
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Publish something" })).toHaveCount(1);
+  await fits("find");
+  // The ready stories are played from here, too.
+  const ready = page.getByRole("region", { name: "From InnKeeper, ready to play" });
+  await ready.getByRole("button", { name: /Snowed In at the Lantern/ }).click();
+  await expect(page).toHaveURL(/#\/begin\//);
   await context.close();
 });
 
@@ -290,6 +316,8 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await penName(page, `Ines ${own()}`);
   const name = `Lantern ${own()}`;
   await describe(page, name);
+  // It has no picture, so one that comes with the app can stand on its card.
+  await page.getByRole("radio", { name: "The inn in the snow" }).check();
   await lookedAt(page);
   const lore = page.getByRole("switch", { name: /Greywether Pass/ });
   await expect(lore).not.toBeChecked();
@@ -305,6 +333,7 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await search(reader.page, "Scenes", name);
   await link(reader.page, name).click();
   await expect(reader.page.getByRole("heading", { name: "Who you meet" })).toBeVisible();
+  await expect(reader.page.locator("article header img")).toBeVisible();
   await reader.page.getByRole("button", { name: /Osric Vane/ }).click();
   const texts = dialog(reader.page).getByRole("heading", { level: 3 });
   await expect(texts.first()).toBeVisible();
@@ -318,6 +347,13 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
   await button(reader.page, "Done").click();
   await button(reader.page, "Keep for later").click();
   await expect(reader.page.getByText("It is in your collection")).toBeVisible();
+
+  // An update finds the same picture again, and sends no second one.
+  await page.goto("/#/library/yours");
+  await link(page, "Update").click();
+  await expect(page.getByRole("radio", { name: "The inn in the snow" })).toBeChecked();
+  await lookedAt(page);
+  await expect(page.getByText("Nothing in the texts, the settings or the pictures.")).toBeVisible();
   expect([...problems, ...reader.problems]).toEqual([]);
 });
 

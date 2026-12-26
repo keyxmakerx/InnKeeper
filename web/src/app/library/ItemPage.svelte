@@ -194,7 +194,7 @@
 
 {#if !entry}
   <div class="plainly">
-    <Back href={address.library}>Find</Back>
+    <Back />
     <h1>{gone ? "No longer here" : "Find"}</h1>
     {#if gone}
       <p>Whoever made it has withdrawn it, or it was taken down. Copies that people have stay theirs.</p>
@@ -462,6 +462,14 @@
     background: var(--panel);
     color: var(--ink);
   }
+  /* The ring lies on its own ground, since any colour can be in the picture. */
+  .back:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -4px;
+  }
+  :is(.back, .cast button, .report):active {
+    opacity: 0.7;
+  }
   .over {
     display: flex;
     flex-direction: column;
@@ -514,7 +522,7 @@
     display: flex;
     gap: 12px;
     margin: 0 -28px;
-    padding: 2px 28px 10px;
+    padding: 6px 28px 10px;
     overflow-x: auto;
     list-style: none;
     scrollbar-width: thin;
