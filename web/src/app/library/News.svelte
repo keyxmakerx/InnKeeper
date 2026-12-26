@@ -16,7 +16,7 @@
 
   async function seen() {
     busy = true;
-    await library.saw(library.news.map(({ entry }) => entry)).catch(() => toast("This could not be saved. Try again."));
+    await library.sawNews().catch(() => toast("This could not be saved. Try again."));
     busy = false;
   }
 </script>

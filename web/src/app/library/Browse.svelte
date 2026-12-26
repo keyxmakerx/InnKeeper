@@ -72,7 +72,7 @@
 
   // Their page shows all of theirs. Nothing is new there afterwards.
   $effect(() => {
-    if (by && !opening) void library.saw(here).catch(() => {});
+    if (by && !opening) library.saw(here);
   });
 
   // Back from an item, the list is where it was.

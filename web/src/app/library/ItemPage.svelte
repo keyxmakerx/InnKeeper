@@ -43,7 +43,7 @@
   const entry = $derived(item?.entry ?? known);
   const gated = $derived(entry !== undefined && !anyway && !library.isShown(entry));
   $effect(() => {
-    if (item && !gated) void library.saw([item.entry]).catch(() => {});
+    if (item && !gated) library.saw([item.entry]);
   });
   const gone = $derived(library.ready && !library.loading && !library.problem && !known);
 
