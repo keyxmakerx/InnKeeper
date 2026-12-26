@@ -31,7 +31,8 @@ Line: what any stranger could know of them
 ## Appearance
 The text of this section.
 ## Example lines
-Their name: "Something they would really say."
+Somebody: "Did you get any sleep?"
+Their name: "An everyday answer."
 END
 If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, with one or two. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
 You do not see what the person already has, so you cannot change it: they can do that on its page.
@@ -40,7 +41,7 @@ What you know of how the app works is below. If it does not answer a question ab
 const STYLE =
   "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said.";
 const EXAMPLES =
-  "A new character always gets example lines, because an AI talks the way they do: three to five short ones as that person says them out loud, with their name in front, in everyday words, half sentences and all, and no two alike.";
+  "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. In each, somebody says something ordinary to them, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
 const OPENING =
   "An opening is written just as plainly: somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
 
@@ -73,11 +74,12 @@ The text of this section.
 ## Secrets
 The text of this section.
 ## Example lines
-Their name: "Something they would really say."
+Somebody: "Did you get any sleep?"
+Their name: "An everyday answer."
 ## Opening
 The first thing that they do and say to the person.
 END
-Make up whatever the sentence leaves out. Appearance is what anybody sees: build, face, clothes, and one thing that one remembers. Personality is how they treat others, what they want and what they avoid. Secrets is what they hide: if the sentence tells it, it stands there and not in the line. Each has two or three sentences, without any of these explanations. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
+Make up whatever the sentence leaves out. Appearance is what anybody sees: build, face, clothes, and one thing that one remembers. Personality is how they treat others, what they want and what they avoid. Secrets is what they hide: if the sentence tells it, it stands there and not in the line. Each has two or three sentences, without any of these explanations. In the opening the character acts and speaks first, nobody else does. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
 ${STYLE} ${EXAMPLES} ${OPENING}
 
 ${adultsRule()}

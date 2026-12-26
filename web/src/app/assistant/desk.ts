@@ -221,7 +221,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         items: TEXT,
         description: "For a character or persona: one or two, such as Blunt. Your own as “Name: sentence”. “off: Blunt” takes it off.",
       },
-      examples: { type: "string", description: "For a character: three to five short lines that they say out loud, their name in front of each." },
+      examples: { type: "string", description: "For a character: three short exchanges, names in front." },
       opening: { ...titled(), description: "For a character or scene: a first message." },
       cast: { type: "array", items: TEXT, description: "For a scene: refs of the characters in it, and names of new ones, whom you draft as well." },
       book: { type: "string", description: "For new lore: the ref of its lorebook." },
