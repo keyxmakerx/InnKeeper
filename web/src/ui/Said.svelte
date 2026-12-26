@@ -178,8 +178,7 @@
     min-height: 60px;
     max-height: min(420px, 36dvh);
     overflow-y: auto;
-    font-size: 19px;
-    line-height: 1.55;
+    font: var(--weight) calc(var(--told-size) * 1.08) / var(--told-high) var(--told);
     overscroll-behavior: contain;
     scrollbar-width: thin;
     transition: height 0.35s ease;
@@ -250,9 +249,6 @@
     .aside {
       margin: 0 8px 6px;
       padding: 10px 12px 2px;
-    }
-    .text {
-      font-size: 18px;
     }
     .all button {
       min-height: 44px;

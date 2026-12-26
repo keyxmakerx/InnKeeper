@@ -19,6 +19,10 @@
   --hue-soft: 0;
   --lit: 255;
   --vivid: 1;
+
+  /* The words of a story, as large as the look has them and the reader wants them. */
+  --told-size: calc(var(--told-base) * var(--told-scale));
+  --told-scale: 1;
 }
 
 /* Set again on `.darkroom`, since for older browsers the build turns
