@@ -3,7 +3,7 @@ import type { Data } from "../src/app/data";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
-import { beside, change, talk, touch, wish } from "./chat/line";
+import { beside, change, talk, touch, unfold, wish } from "./chat/line";
 import { begin, breakOff, fail, later, PretendService, refuse, say, silence } from "./chat/service";
 import { lines, looks } from "../src/ui/theme";
 import { cutOff, expectAccessible, sizes } from "./gallery/checks";
@@ -448,6 +448,7 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   await page.keyboard.press("Escape");
   await expect(ledger).toBeHidden();
   await button(page, "Turns and settings").click();
+  await unfold(page, "How it is told");
   const moods = page.getByRole("switch", { name: "Moods" });
   await expect(moods).not.toBeChecked();
   await moods.check();
@@ -458,6 +459,8 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   const mood = ledger.getByRole("combobox", { name: "Feeling" });
   await mood.fill("furi");
   await expect(ledger.getByRole("option")).toContainText("angry");
+  // Whoever takes their time to pick keeps the pick, and not what they typed.
+  await page.waitForTimeout(2500);
   await expectAccessible(page);
   if (process.env.PICTURES) {
     for (const [size, width, height] of [["phone", 411, 801], ["computer", 1280, 900]] as const) {
@@ -481,6 +484,7 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   await quiet(page);
 
   await button(page, "Turns and settings").click();
+  await unfold(page, "How it is told");
   await moods.uncheck();
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/switches.png` });
   await page.keyboard.press("Escape");
@@ -652,6 +656,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Stop").click();
       await button(page, "Turns and settings").first().click();
       await look("settings");
+      await unfold(page, "What you see");
+      await unfold(page, "How it is told");
+      await look("settings-open");
       await page.keyboard.press("Escape");
       if (size === "phone") {
         await button(page, "Here").click();
@@ -738,6 +745,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
         }
         await button(page, "Here").click();
         await look(`${finish}-${theme}-here`);
+        await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+        await button(page, "Turns and settings").click();
+        await look(`${finish}-${theme}-settings`);
         await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
         await touch(page);
         await look(`${finish}-${theme}-line`);
@@ -858,6 +868,44 @@ test("a story is renamed, pinned, put in a folder, archived and deleted", async 
   expect(said.join("\n")).not.toMatch(/winter|Inns/);
 });
 
+test("somebody is sent out and called back, and others come in, all in one place", async ({ page }) => {
+  await play(page);
+  await page.setViewportSize({ width: 411, height: 801 });
+  await button(page, "Here").click();
+  const here = page.getByRole("dialog", { name: "Here" });
+  const inScene = here.getByRole("list", { name: "In the scene", exact: true });
+  const away = here.getByRole("list", { name: "Not in the scene" });
+  const marta = { hasText: "Marta Quill" };
+  await expect(inScene.getByRole("listitem").filter(marta)).toBeVisible();
+  // Whom one plays oneself is not sent anywhere.
+  await expect(here.getByRole("button", { name: /^Send out Sam/ })).toHaveCount(0);
+  await button(page, "Send out Marta Quill").click();
+  await expect(inScene.getByRole("listitem").filter(marta)).toHaveCount(0);
+  await expect(away.getByRole("listitem").filter(marta)).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/sent-out.png` });
+  // The last message names her. Nobody asks whether to bring back whom one has just sent out.
+  await expect(page.getByText("Marta Quill was called.")).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(inScene.getByRole("listitem").filter(marta)).toBeVisible();
+
+  await button(page, "Send out Marta Quill").click();
+  await here.getByRole("button", { name: "Bring in Marta Quill" }).click();
+  await expect(inScene.getByRole("listitem").filter(marta)).toBeVisible();
+
+  await button(page, "Send out Marta Quill").click();
+  await expect(away.getByRole("listitem").filter(marta)).toBeVisible();
+  await page.keyboard.press("Escape");
+  service.answers = [say("Osric grunts.", YOURS)];
+  await write(page, "Is anybody here?");
+  await allow(page);
+  await expect(newest(page)).toContainText("Osric grunts.");
+  // No AI was asked for any of it, and the next one is told who is left.
+  expect(service.asked).toHaveLength(1);
+  expect(JSON.stringify(service.asked[0])).not.toMatch(/\[Here: [^\]]*Marta/);
+  expect(said.join("\n")).not.toMatch(/Marta|Osric/);
+});
+
 test("the services that read a story are listed, and one can be taken back", async ({ page }) => {
   await play(page);
   service.answers = [say("“Yes?”", YOURS)];
@@ -866,6 +914,7 @@ test("the services that read a story are listed, and one can be taken back", asy
   await expect(newest(page)).toContainText("“Yes?”");
   await quiet(page);
   await button(page, "Turns and settings").first().click();
+  await unfold(page, "Who may read it");
   await button(page, "Take it back from Lamp under the stairs").click();
   await expect(page.getByText("None yet. You are asked before the first one reads anything.")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -916,6 +965,7 @@ test("a scene director picks who is next, and a nudge counts for one reply", asy
   expect(service.directing).toEqual([]);
 
   await button(page, "Turns and settings").click();
+  await unfold(page, "Who speaks when");
   await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs, made for this" });
   await expect(page.getByLabel("It may nudge a reply")).toBeVisible();
   await expectAccessible(page);
@@ -1008,6 +1058,51 @@ test("the page takes the colours of the story's picture, and nothing of either i
   expect(await isGone).toBe(true);
   const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   expect(kept).not.toMatch(/hue|vivid|Lantern/);
+});
+
+test("the colours of a story are picked by hand, kept, and given back to its picture", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const lit = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--lit"));
+  await expect.poll(lit).not.toBe("");
+  const own = await lit();
+  await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
+  const group = page.getByRole("group", { name: "Colours of the page" });
+  await expect(group.getByRole("slider")).toHaveCount(0);
+  await group.getByRole("switch", { name: "From the picture" }).uncheck();
+  const light = group.getByRole("slider", { name: "Its light" });
+  await light.fill("150");
+  await expect(light).toHaveAttribute("aria-valuetext", "Green");
+  expect(await lit()).toBe("150");
+  await expectAccessible(page);
+  const kept = () =>
+    page.evaluate(async () => {
+      const [story] = await (window as unknown as { data: Data }).data.list<SavedRoleplay>("chat");
+      return story?.state === "open" ? story.content.colours : undefined;
+    });
+  await expect.poll(async () => (await kept())?.light).toBe(150);
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await expect.poll(lit).toBe("150");
+  // Home begins with this story, so it has them too. On other pages they are the inn's again.
+  await page.getByRole("link", { name: "Your stories" }).click();
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  await expect.poll(lit).toBe("150");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  expect(await lit()).toBe("");
+  await page.goBack();
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  await page.waitForFunction(() => "data" in window);
+  await page.goBack();
+  await expect.poll(lit).toBe("150");
+  await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/colours.png` });
+  await group.getByRole("switch", { name: "From the picture" }).check();
+  await expect.poll(kept).toBeNull();
+  await expect.poll(lit).toBe(own);
 });
 
 test("a picture of one's own, and one that an AI paints of this moment", async ({ page }) => {
@@ -1132,6 +1227,7 @@ test("a quick reply can be read before the next one comes", async ({ page }) => 
 
   // Whoever wants everything at once gets that, also in the next story.
   await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
   const pace = page.getByRole("slider", { name: "How fast replies appear" });
   await expect(pace).toHaveAttribute("aria-valuetext", "At reading speed");
   await pace.fill("3");
@@ -1140,6 +1236,7 @@ test("a quick reply can be read before the next one comes", async ({ page }) => 
   await expect(newest(page)).toContainText(long("Osric"));
   await page.reload();
   await button(page, "Turns and settings").click();
+  await unfold(page, "What you see");
   await expect(pace).toHaveAttribute("aria-valuetext", "All at once");
 });
 

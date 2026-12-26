@@ -29,7 +29,7 @@
     front && ((stories.now?.story === front.id && stories.now.line) || whenPlayed(front.played, Date.now())),
   );
   $effect(() => pictures.want([front?.cover]));
-  $effect(() => void showPicture(pictures.src(front?.cover)));
+  $effect(() => void showPicture(pictures.src(front?.cover), front?.colours));
   onDestroy(() => {
     void showPicture(undefined);
     stories.close();

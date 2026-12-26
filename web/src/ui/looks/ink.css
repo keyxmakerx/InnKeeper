@@ -76,6 +76,9 @@
   --ink: light-dark(oklch(0.19 0.02 var(--hue)), oklch(0.95 0.02 95));
   --mut: light-dark(oklch(0.36 0.025 var(--hue)), oklch(0.82 0.022 95));
   --acc: light-dark(oklch(0.42 0.13 var(--lit)), oklch(0.84 0.165 var(--lit)));
+  /* What marks the chosen one of several, where nobody has to read it as a word. A light
+     page would make a brown of lamplight. */
+  --pick: light-dark(var(--ink), var(--acc));
 
   --fill: oklch(0.84 0.165 var(--lit));
   --onfill: oklch(0.17 0.03 var(--lit));
@@ -86,6 +89,7 @@
   --onknob: var(--onpaper);
   --onknob-bad: light-dark(oklch(0.84 0.1 22), oklch(0.46 0.17 25));
   --knob-over: light-dark(oklch(0.3 0.03 var(--hue)), oklch(0.87 0.03 95));
+  --knob-raised: var(--knob);
   --strip: var(--paper);
   --onstrip: var(--onpaper);
 
@@ -150,7 +154,7 @@
   color: var(--onpaper);
   text-shadow: none;
   rotate: -1.2deg;
-  margin-block: 0 6px;
+  margin-block: 0 10px;
   margin-left: -6px;
 }
 :root[data-look="ink"] h1::before {
@@ -167,6 +171,13 @@
     linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 26px) no-repeat,
     url(./ink/foot.svg) 0 100% / 100% 27px no-repeat;
 }
+/* The open one of a list has a line beside it. */
+:root[data-look="ink"] .row.current {
+  background: linear-gradient(var(--pick) 0 0) 0 50% / 5px calc(100% - 14px) no-repeat;
+}
+:root[data-look="ink"] .row.current .head {
+  padding-left: 16px;
+}
 /* A switch is a box to tick by hand. */
 :root[data-look="ink"] .switch input {
   width: 28px;
@@ -180,7 +191,7 @@
   left: 5px;
   width: 12px;
   height: 24px;
-  border: solid var(--acc);
+  border: solid var(--pick);
   border-width: 0 5px 5px 0;
   border-radius: 0;
   background: none;

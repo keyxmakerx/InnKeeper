@@ -1,6 +1,7 @@
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { StoryColours } from "../../protocol/StoryColours";
 import type { Data } from "../data";
 import { inShelfOrder, NOWHERE, type Place, readPlaces } from "../chat/shelf";
 import { isStampHere } from "../chat/stamps";
@@ -12,6 +13,8 @@ export interface Row {
   picture: string | null;
   /** The picture, or else a face from it, so that no story is a blank field. */
   cover: string | null;
+  /** The colours that somebody picked for it by hand. */
+  colours: StoryColours | null;
   /** Milliseconds since 1970, or 0 if it was never played. */
   played: number;
   place: Place;
@@ -111,6 +114,7 @@ export class OwnStories {
       name,
       picture: picture ?? null,
       cover: picture ?? (await this.faceIn(cast.map(({ piece }) => piece))),
+      colours: chat.colours,
       played: last?.state === "open" ? last.content.written : 0,
       place,
       cast: cast.map(({ piece }) => piece),

@@ -1239,6 +1239,9 @@ keeps the persona who sent it.
   played. The screen then offers "Answer as Tom".
 - Each knows only what they were present for, with a Ledger page and memories of
   their own.
+- **The user can send somebody out of the scene, and bring in whoever is not in it**,
+  under "Here". No AI is asked for either. Whoever was sent out does not come back by a
+  reply until the user has written on. Whom a person plays only that person takes away.
 - **What others are told of them**, and of everyone on stage who is not the
   speaker: always the name, the one line and the first open section, up to 150
   tokens **[default]**. Their other open sections share up to 300 tokens

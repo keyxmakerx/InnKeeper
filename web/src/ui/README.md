@@ -19,7 +19,8 @@ http://localhost:5176.
   hues and a strength from it, and the look decides how light each colour is, so
   that `theme.test.ts` can check every pair of colours on every picture. Those
   colours say something about a private picture: they stay on the page and are
-  never stored. Without a picture, or in a browser that does not let a page read
+  never stored. What somebody picks by hand instead (`SavedRoleplay.colours`)
+  is part of their story, so it is encrypted with it, and left out when shared. Without a picture, or in a browser that does not let a page read
   one, it has the colours of the inn.
 - Give anything about one character a voice class (`voiceClass`), and use `--voice`.
 - What stands on a picture stays dark in the light theme: give it the class
@@ -68,7 +69,7 @@ http://localhost:5176.
 | `Front` | The top of a page: a picture as wide as the page, the name at its foot, and what to do below. First in the page, since it reaches out over the page's padding |
 | `Steps` | How far somebody is, on something that takes a few pages |
 | `Dialog` | A question or short form. Comes up from the bottom on a phone |
-| `Toasts`, `toast()` | A short word about what just happened |
+| `Toasts`, `toast()` | A short word about what just happened, also above an open window |
 | `Helper` | The assistant: a button on a computer, pulled up on a phone |
 | `Icon` | Our own drawings, listed in `icons.ts` |
 
@@ -119,7 +120,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Company` | In a `Room` without `People` beside it: everybody's face. A finger's first press says who it is, the second has them answer next. A mouse shows the name by resting on it |
 | `Answers` | Three numbered ways to go on: a suggestion, the narrator, and the message box with what `Compose` can do |
 | `PlayBar` | Below them: who is here, the newest reply once more, let them talk, a nudge, and the map. `second` takes the place of the reply once more where nobody may ask for one |
-| `People` | Who is here, what they do and wear, and the AI of each. Beside the story on a computer, in a sheet on a phone |
+| `People` | Who is here, what they do and wear, and the AI of each. `onout` sends somebody out, `away` and `onbring` are for whoever is not in the scene. Beside the story on a computer, in a sheet on a phone |
 | `BesideBox` | The dashed box one writes in beside the story |
 | `WriteTabs` | Above the message box: into the story, or beside it. A soft dot says that something new was said beside it, and `WhereToWrite` explains both |
 | `Agreed` | Beside the story: the one line that goes along, who hears it, and whether it lasts. Who hears it is one press on a face with a check mark, unlike the faces in the scene |

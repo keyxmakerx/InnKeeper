@@ -74,7 +74,7 @@
     height: 8px;
     margin-right: 7px;
     border-radius: var(--r-round);
-    background: var(--brass);
+    background: currentColor;
     content: "";
   }
   [aria-pressed="true"].self::before {

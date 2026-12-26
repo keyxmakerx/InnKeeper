@@ -29,7 +29,8 @@
   let at = $state(-1);
   let list = $state<HTMLElement>();
 
-  const words = $derived(typed.replace(/\s+/g, " ").trim());
+  const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+  const words = $derived(tidy(typed));
   // Until something is typed, what is in the box already hides none of the others.
   const matches = $derived(open ? matching(options, keeps && !isTyping ? "" : words) : []);
   const own = $derived(!keeps && words !== "" && !options.some((one) => isNamed(one, words)));
@@ -79,7 +80,10 @@
 
   function leave() {
     close();
-    if (keeps && words !== value) onown(words);
+    // Not `words`: while the window around it closes, that can still say what was typed
+    // before something was picked, and would save it in place of the pick.
+    const now = tidy(typed);
+    if (keeps && now !== value) onown(now);
   }
 </script>
 

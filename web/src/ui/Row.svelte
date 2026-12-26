@@ -63,6 +63,10 @@
     text-align: left;
     text-decoration: none;
   }
+  /* Something says at once that it was tapped. */
+  .head:active {
+    background: color-mix(in srgb, var(--ink) 14%, #0000);
+  }
   .current {
     background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 16%, #0000), #0000);
   }

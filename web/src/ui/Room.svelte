@@ -114,6 +114,11 @@
     --dot-top: 7px;
     --dot-right: 4px;
   }
+  /* It can stand on a picture, where the page's own colour is lost. */
+  .top :global(:is(a, button):focus-visible) {
+    outline-color: currentColor;
+    outline-offset: -3px;
+  }
   .top :global(.menu button:hover) {
     background: #80808040;
   }

@@ -952,6 +952,22 @@ export class Playing {
     } else if (back && stretch.talk === 1 && this.atWork !== there) void this.halt(there);
   }
 
+  /** Sends somebody out of the scene, and with them what they are writing. Gives the way
+   * back, or nothing if it was not saved. */
+  async sendOut(who: string): Promise<(() => Promise<void>) | undefined> {
+    const back = await this.places.sendOut(who);
+    if (!back) return undefined;
+    const { here, coming, writing } = this;
+    const isThem = (one: { from: Audience } | undefined) => one !== undefined && speakerId(one.from) === who;
+    if (here.chosen && speakerId(here.chosen) === who) here.chosen = undefined;
+    // Nobody has seen any of it, so somebody else can be next.
+    if (isThem(coming) && here.reply && here.stretch?.talk !== 1) {
+      here.reply.dropped = true;
+      here.reply.stopping.abort();
+    } else if (isThem(coming) || isThem(writing)) await this.stop();
+    return back;
+  }
+
   /** Holds them after the reply being written, or lets them go on. */
   hold(): void {
     const { here } = this;
@@ -1906,7 +1922,9 @@ export class Playing {
       if (writing.coming && signal.aborted) {
         if (!reply.dropped || stretch.signal.aborted) return "stop";
         group.push ??= task.push;
-        group.chosen ??= task.chosen;
+        // Unless they were sent out meanwhile.
+        const isGone = typeof task.chosen === "object" && "character" in task.chosen && !this.story.stage.includes(task.chosen.character);
+        if (!isGone || group !== this.here) group.chosen ??= task.chosen;
         return "dropped";
       }
       this.settle();

@@ -3,6 +3,38 @@
   import { toasts } from "./toasts.svelte.ts";
 
   let held = $state(false);
+  let place: HTMLElement | undefined;
+  let leaving: MutationObserver | undefined;
+
+  // An open window makes everything outside of it unreachable, so what is said
+  // while one is open is said inside it, and stays when that window closes.
+  function stand(home: Element) {
+    if (!place) return;
+    const open = [...document.querySelectorAll("dialog[open]")].at(-1);
+    const into = open ?? home;
+    if (place.parentElement !== into) into.append(place);
+    // Above the window's edge, and above whatever opened before.
+    if (place.matches(":popover-open")) place.hidePopover();
+    place.showPopover?.();
+    if (open) leaving?.observe(document.body, { subtree: true, childList: true, attributeFilter: ["open"] });
+    else leaving?.disconnect();
+  }
+
+  function lasting(node: HTMLElement) {
+    place = node;
+    const home = node.parentElement!;
+    // A window can also be gone at once with what it stood in, and take this with it.
+    leaving = new MutationObserver(() => {
+      if (!node.closest("dialog[open]") || !node.isConnected) stand(home);
+    });
+    $effect.pre(() => {
+      if (toasts.now) stand(home);
+    });
+    return () => {
+      leaving?.disconnect();
+      place = undefined;
+    };
+  }
 
   // Longer when there is something to press. It waits while pointed at or focused.
   $effect(() => {
@@ -20,7 +52,7 @@
   }
 </script>
 
-<div class="place" role="status">
+<div class="place" role="status" popover="manual" {@attach lasting}>
   {#if toasts.now}
     {#key toasts.now.id}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -44,6 +76,13 @@
   .place {
     position: fixed;
     inset: 14px 16px auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
     z-index: 9;
     display: grid;
     justify-items: center;

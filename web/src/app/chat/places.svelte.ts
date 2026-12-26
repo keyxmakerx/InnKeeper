@@ -1,3 +1,4 @@
+import { SvelteSet } from "svelte/reactivity";
 import { joinGroups, splitGroup, unheard } from "../../engine";
 import { isRoom, isSamePlace, storyMap } from "../../engine/map";
 import type { MapQuestion } from "../../engine/types/MapQuestion";
@@ -137,7 +138,7 @@ export class StoryPlaces {
    * were before. */
   private readonly metOnTheWay = new Map<string, { group: string | null; came: SavedRoleplay["cast"] }>();
   /** Whom the user has just kept out. They don't come straight back. */
-  private readonly keptOut = new Set<string>();
+  private readonly keptOut = new SvelteSet<string>();
   /** Who was not in the last list of those who are here, and which reply it was. */
   private readonly missing = new Map<string | null, { message: string; who: readonly string[] }>();
   private hasSplit = false;
@@ -544,6 +545,29 @@ export class StoryPlaces {
       return one.what === "left" ? withIn(now, null, [one.who]) : goneFrom(now, [one.who]);
     };
     if (await this.story.trySave(heard, change)) this.drop(one);
+  }
+
+  /**
+   * The user sends somebody out of the scene. They have heard all that was said until
+   * now. Gives the way back, or nothing if it was not saved. Whom a person plays only
+   * that person can take away.
+   */
+  async sendOut(who: string): Promise<(() => Promise<void>) | undefined> {
+    const { story } = this;
+    if (!story.saved || !story.stage.includes(who) || isPersona(story.saved, who)) return undefined;
+    if (!(await story.trySave([], (now) => goneFrom(now, [who])))) return undefined;
+    this.keptOut.add(who);
+    this.forgetMoves([who]);
+    this.drop(...this.news.filter((one) => "who" in one && one.who === who));
+    return async () => {
+      this.keptOut.delete(who);
+      await story.bring(who);
+    };
+  }
+
+  /** The user has just kept them out, so nobody need be told that they were called. */
+  isKeptOut(who: string): boolean {
+    return this.keptOut.has(who);
   }
 
   /** What the user has put right is no more taken back with a reply. */

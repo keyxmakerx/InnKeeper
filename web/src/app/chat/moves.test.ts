@@ -137,6 +137,34 @@ test("whoever is missing in two replies in a row has left, a reply written again
   expect(story.stage).not.toContain(marta);
 });
 
+test("whoever is sent out stays out when a reply is written again, and can be called back", async () => {
+  const comes = `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`;
+  const { say, playing, places, until, story, known, osric } = await inn([comes, `Only the wind.${YOURS}`, comes]);
+  await say("Is Osric out there?");
+  expect(story.stage).toContain(osric);
+  const back = await playing.sendOut(osric);
+  expect(story.stage).not.toContain(osric);
+  expect(story.saved!.cast.find(({ piece }) => piece === osric)?.place).toBe("away");
+  // They were there until now, so they keep what they have heard.
+  expect(known()).toContain(osric);
+  expect(places.news).toEqual([]);
+
+  await until(playing.rewrite(story.branch.at(-1)!));
+  await vi.waitFor(() => expect(story.branch.at(-1)!.text).toBe("Only the wind."));
+  await playing.flip(story.branch.at(-1)!, 1);
+  expect(story.branch.at(-1)!.text).toBe("Osric opens the door.");
+  expect(story.stage).not.toContain(osric);
+
+  await back!();
+  expect(story.stage).toContain(osric);
+});
+
+test("nobody can be sent out who is not there, nor whom the user plays", async () => {
+  const { playing, story, osric } = await inn([]);
+  expect(await playing.sendOut(osric)).toBeUndefined();
+  expect(await playing.sendOut(story.saved!.playing)).toBeUndefined();
+});
+
 test("a reply that is written again has moved nobody yet", async () => {
   const { say, playing, until, places, story, known, osric } = await inn([
     `Osric opens the door.\n[Here: Sam, Marta, Pim, Osric]${YOURS}`,

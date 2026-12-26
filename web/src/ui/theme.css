@@ -216,6 +216,10 @@ input[type="color"]::-moz-color-swatch {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
+/* Everything answers a finger. A part with a pressed state of its own keeps that. */
+:where(button, a[href], summary, label):where(:active:not(:disabled, [aria-disabled="true"])) {
+  opacity: 0.7;
+}
 ::placeholder {
   color: var(--mut);
   opacity: 1;
