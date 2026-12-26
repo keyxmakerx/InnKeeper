@@ -166,3 +166,16 @@
   bottom: auto;
   left: 0;
 }
+/* The name of a model is a plain label, not a key's tag. */
+:root[data-look="block"] .keytag {
+  padding-left: 9px;
+  background: var(--brass);
+  clip-path: none;
+}
+/* Where one is on a long page: a bar, not a glow. */
+:root[data-look="block"] .parts:has([aria-current])::before {
+  top: auto;
+  height: 3px;
+  border-radius: 0;
+  background: var(--fill);
+}
