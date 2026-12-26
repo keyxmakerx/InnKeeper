@@ -412,6 +412,9 @@ struct Gazetteer<'a> {
     kept: HashSet<&'a MapPlace>,
     /// Where the reader is now.
     scene: Option<MapPlace>,
+    /// Where those of the message that is being read are, or were before it. Of a story at
+    /// several places, `scene` can be somebody else's.
+    stood: Option<MapPlace>,
     /// The position of the message that is being read.
     reading: Option<usize>,
     macros: Macros,
@@ -450,6 +453,7 @@ impl<'a> Gazetteer<'a> {
                 .collect(),
             kept: kept(sources.maps),
             scene: None,
+            stood: None,
             reading: None,
             macros: Macros {
                 char: String::new(),
@@ -610,7 +614,7 @@ impl<'a> Gazetteer<'a> {
         let is_kind = |name: &str, id: &MapPlace| {
             let of_it = kind.as_ref().filter(|(kind, _)| name.ends_with(kind));
             of_it.is_some_and(|(_, is_rare)| {
-                Some(id) == self.scene.as_ref() || (*is_rare && self.was_there(id))
+                Some(id) == self.stood.as_ref() || (*is_rare && self.was_there(id))
             })
         };
         let is_meant = |name: &str, short: Option<&String>, id: &MapPlace| match &house {
@@ -629,7 +633,7 @@ impl<'a> Gazetteer<'a> {
             is_shorter || is_meant(&name, short(&name).as_ref(), &found.id)
         });
         let mut all: Vec<MapPlace> = pieces.chain(loose.map(|found| found.id.clone())).collect();
-        let here = all.iter().position(|one| Some(one) == self.scene.as_ref());
+        let here = all.iter().position(|one| Some(one) == self.stood.as_ref());
         match (here, all.len()) {
             (Some(here), _) => Some(all.swap_remove(here)),
             (None, 1) => all.pop(),
@@ -1102,6 +1106,8 @@ impl<'a> Chart<'a> {
         let mut last_house = "";
         let mut now = None;
         let scenes = scenes(messages);
+        // Where each message that the reader knows was.
+        let mut stood: Vec<Option<usize>> = vec![None; messages.len()];
         for (at, message) in messages.iter().enumerate() {
             let Some(text) = message.story() else {
                 continue;
@@ -1131,6 +1137,12 @@ impl<'a> Chart<'a> {
                 heard.extend(named.into_iter().map(|at| ids[at]));
             }
             places.scene = last.map(|at| places.found[at].id.clone());
+            let before = goes_on_from(messages, at).filter(|&one| messages[one].meets(message));
+            let before = before.and_then(|one| stood[one]);
+            places.stood = match own {
+                Some(_) => places.scene.clone(),
+                None => before.map(|at| places.found[at].id.clone()),
+            };
             // Whoever comes in sees where they are, also if the story went there
             // without them.
             let here = match by_player {
@@ -1163,7 +1175,9 @@ impl<'a> Chart<'a> {
                 );
             }
             now = Some(at);
+            stood[at] = here;
             places.scene = last.map(|at| places.found[at].id.clone());
+            places.stood = here.map(|at| places.found[at].id.clone());
             while let Some(note) = notes.next_if(|note| note.at <= at) {
                 let to = note.to.and_then(|to| match is_player(note.at) {
                     true => places.at_by_player(to, house, MapKnown::Named),

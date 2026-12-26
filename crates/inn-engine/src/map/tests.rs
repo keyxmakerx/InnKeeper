@@ -1353,6 +1353,41 @@ fn a_place_is_known_by_the_last_word_of_its_name_where_only_one_fits() {
 }
 
 #[test]
+fn groups_at_two_markets_do_not_meet() {
+    for (one, other) in [
+        ("Kelder Market", "The market"),
+        ("The Salt Bridge", "The bridge"),
+    ] {
+        for (first, then) in [(TOM, MARA), (MARA, TOM)] {
+            let mut question = lantern();
+            question.say("The forest", &[first], "Two.");
+            question.say(one, &[first], "Three.");
+            question.say(other, &[then], "Four.");
+            assert!(!question.is_same_place(MARA), "{one}, {other}");
+            question.say(one, &[first], "Five.");
+            question.say(other, &[then], "Six.");
+            assert!(!question.is_same_place(MARA), "{one}, {other}");
+            // Those who are there still say less than its name, and whoever comes there
+            // is with them.
+            let mut question = lantern();
+            question.say("The forest", &[then], "Two.");
+            question.say(one, &[first], "Three.");
+            question.say("The forest", &[then], "Four.");
+            question.say(other, &[first], "Five.");
+            question.say(one, &[then], "Six.");
+            assert!(question.is_same_place(MARA), "{one}, {other}");
+        }
+    }
+    // Each at a lighthouse of their own, and both only say "the lighthouse".
+    let mut question = lantern();
+    question.say("The Old Lighthouse", &[TOM], "Two.");
+    question.say("The Far Lighthouse", &[MARA], "Three.");
+    question.say("The lighthouse", &[TOM], "Four.");
+    question.say("The lighthouse", &[MARA], "Five.");
+    assert!(!question.is_same_place(MARA));
+}
+
+#[test]
 fn a_loose_place_keeps_its_name_when_the_ai_says_less_or_more() {
     for [first, then] in [
         ["The Lantern Inn", "The Lantern"],
