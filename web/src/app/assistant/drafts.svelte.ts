@@ -20,6 +20,7 @@ import {
   NotApplied,
   opened,
   openingsOf,
+  pieceOf,
   standing,
   takeBack,
   withPeople,
@@ -29,6 +30,7 @@ import type { Voicings } from "./voicing.svelte";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
+import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, type WantedTrait, wordsForTrait } from "./traits";
 
 /** What can be made new. */
 export const NEW_KINDS = [
@@ -59,6 +61,7 @@ export interface Wanted {
   examples?: string;
   sections: readonly { title: string; text: string; reader?: string }[];
   opening?: { title: string; text: string };
+  traits?: readonly WantedTrait[];
   cast?: readonly { id: string; name: string }[];
 }
 
@@ -277,6 +280,7 @@ export class Drafts {
         });
       }
     }
+    for (const one of wanted.traits ?? []) this.fillTrait(draft, now, fields, one, add, problems);
     add({ what: "examples", title: "", text: wanted.examples?.trim() ?? "" });
     const there = new Set("cast" in now ? now.cast.map(({ piece }) => piece) : []);
     const joining = (wanted.cast ?? []).filter(({ id }) => !there.has(id));
@@ -293,6 +297,36 @@ export class Drafts {
     }
     draft.fields = fields;
     return problems;
+  }
+
+  private fillTrait(
+    { collection }: Draft,
+    now: Content,
+    fields: readonly Field[],
+    wanted: WantedTrait,
+    add: (one: Omit<Field, "id" | "before" | "state">) => void,
+    problems: string[],
+  ): void {
+    const piece = pieceOf(now);
+    const name = wanted.name.trim().replace(/\s+/g, " ").replace(/\.+$/, "");
+    if (!name) return;
+    if (!piece || (collection !== "character" && collection !== "persona")) return void problems.push("Only a character or a persona has traits.");
+    const there = findTrait(piece.sections, name);
+    const home = there?.section ?? homeOfTraits(piece.sections);
+    if (wanted.off && !there) return void problems.push(`There is no trait “${name}” to take off.`);
+    if (home?.locked) return void problems.push(`The traits stand in “${home.title}”, which is locked, so they stay as they are.`);
+    const { title, reader } = home ?? TRAITS_GO_TO;
+    const twin = !home && piece.sections.some((one) => isSame(one.title, title)) ? { twin: true } : {};
+    if (wanted.off) return add({ what: "trait", title: there!.trait.name, text: "Taken off", off: true, home: there!.section.id, reader });
+    const drafted = fields.find(({ what, state }) => what === "age" && state !== "gone")?.text ?? "";
+    const words = wordsForTrait(wanted, /^\d+$/.test(drafted) ? Number(drafted) : piece.age);
+    if ("problem" in words) return void problems.push(words.problem);
+    const waiting = fields.filter(
+      (one) => one.what === "trait" && !one.state && !isSame(one.title, words.name) && (one.off || !findTrait(piece.sections, one.title)),
+    );
+    const more = waiting.reduce((sum, { off }) => sum + (off ? -1 : 1), 0);
+    if (!there && isFull(home, more)) return void problems.push(`“${words.name}” is one trait too many. One or two show best.`);
+    add({ what: "trait", title: there?.trait.name ?? words.name, text: words.text, reader, ...twin });
   }
 
   /** Changes to what is kept beside the texts: the Ledger of a story, what it remembers,
@@ -423,7 +457,11 @@ export class Drafts {
           return;
         }
         if (draft.only) await this.changeIn(draft.only.id, draft.id, next);
-        else await this.write(draft, next(await this.read(draft)));
+        else {
+          const change = async () => this.write(draft, next(await this.read(draft)));
+          // Or a reply that is saved in between would be lost.
+          await (draft.collection === "chat" ? inTurnFor(this.data, draft.id, change) : change());
+        }
         await this.bringTogether();
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
@@ -550,7 +588,7 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
   // A kept part that is written again has its place in the record by now.
   const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
   const old = fields[at];
-  const isTheirs = old?.own && !old.state;
+  const isTheirs = old?.own && !old.state && !one.off;
   const field: Field = isTheirs
     ? {
         ...one,
@@ -621,18 +659,22 @@ const LABELS: Record<Field["what"], string> = {
   section: "Section",
   opening: "Opening",
   cast: "Cast",
+  trait: "Trait",
+  moods: "Moods",
   ledger: "Ledger",
   voice: "Voice",
   memory: "Remembered",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
-  what === "opening" && title ? `Opening: ${title}` : title || LABELS[what];
+  what === "opening" && title ? `Opening: ${title}` : what === "trait" ? `Trait: ${title}` : title || LABELS[what];
 
 const REASONS: Record<string, string> = {
   changed: "This has changed since. Look at what stands there now, then decide again.",
   gone: "It is not there any more, or cannot be opened.",
   no_section: "That section is not there any more.",
   locked: "That is locked.",
+  trait_too_long: "A trait holds at most 500 characters.",
+  too_many_traits: "There are 12 traits already. Take one off first.",
   off_the_page: "You took that line off the page. Put it back there first.",
   line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
   other_voices: "Something else reads aloud now. Ask again for a voice of that one.",

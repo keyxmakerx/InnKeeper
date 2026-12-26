@@ -4,6 +4,7 @@ import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import { traitList } from "../characters/trait-list";
 import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
@@ -12,7 +13,7 @@ import { givenAway, leftOver, losesMost, tellSecrets, tidy, worthSaying } from "
 import { Talk } from "./talk.svelte";
 import { find } from "./search";
 import type { Thing } from "./things";
-import { modelsOf, person, section, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store } from "./testing";
 
 loadVault();
 
@@ -38,7 +39,7 @@ afterEach(() => {
   ai.stop();
 });
 
-const drafted = (): Draft => talk.said.at(-1)!.drafts[0]!;
+const drafted = (): Draft => answerOf(talk).drafts[0]!;
 const part = (draft: Draft, name: string) =>
   draft.fields.find(({ what, title }) => (title || what) === name)!;
 const keep = (draft: Draft, name: string) => talk.drafts.keep(draft, part(draft, name).id);
@@ -204,7 +205,7 @@ test("a draft made after reading a stranger's text is marked, and saves nothing 
   store.put("character", person("Tolly"));
   ai.moves = [{ search: { words: "copy" } }, "Nothing."];
   await talk.send("Find it");
-  const [found] = talk.said.at(-1)!.found;
+  const [found] = answerOf(talk).found;
   expect(found).toMatchObject({ keptBack: true, thing: { name: "Copy" } });
   ai.moves = [{ search: { words: "tolly" } }];
   const sending = talk.handOver(found!.thing);
@@ -342,7 +343,7 @@ test("what was drafted from a story is not free for another service, nor for a l
   ai.moves = [{ search: { words: "stair" } }, "Nothing."];
   await talk.send("Find the stair");
   expect(JSON.stringify(ai.asked.slice(before))).not.toContain("A ring");
-  const [found] = talk.said.at(-1)!.found;
+  const [found] = answerOf(talk).found;
   expect(found).toMatchObject({ keptBack: true, thing: { id: draft.id } });
   // Its name in a list of a lorebook counts the same. The person's yes opens it.
   ai.moves = [{ search: { words: "lore", kind: "lorebook" } }, { read: { ref: "lorebook-1" } }, "Empty."];
@@ -837,7 +838,7 @@ test("lore goes into the lorebook that the person picks, or a new one", async ()
   const lore = { kind: "place", name: "Carrow Point", sections: [{ title: "Description", text: "A light." }], words: ["Carrow", "the light, Carrow"] };
   ai.moves = [{ draft: lore, "draft#2": { ...lore, name: "The Pass" } }];
   await talk.send("Two places");
-  const [first, second] = talk.said.at(-1)!.drafts;
+  const [first, second] = answerOf(talk).drafts;
   first!.pickBook(book);
   await keep(first!, "words");
   expect((await store.get(first!.id))!.parent).toBe(book);
@@ -894,7 +895,7 @@ test("the new people of a scene join it once both are kept, in whichever order",
     "Here is your story.",
   ];
   await talk.send("Make me a story by the sea");
-  const [ondra, scene, pell] = talk.said.at(-1)!.drafts as [Draft, Draft, Draft];
+  const [ondra, scene, pell] = answerOf(talk).drafts as [Draft, Draft, Draft];
   expect(JSON.stringify(ai.asked.at(-1)!.messages)).toContain("Not written yet: Pell.");
   expect(talk.drafts.scenesOf(ondra)).toEqual([scene]);
   // Before the scene is there, and nothing of it is saved by that.
@@ -982,7 +983,7 @@ test("somebody named late joins those who were in the draft before", async () =>
 test("a scene stays whole without somebody who was thrown away", async () => {
   ai.moves = [{ draft: reckoning, "draft#2": { kind: "character", name: "Ondra", line: "Owns six barges." } }, "Here."];
   await talk.send("Make me a story");
-  const [scene, ondra] = talk.said.at(-1)!.drafts as [Draft, Draft];
+  const [scene, ondra] = answerOf(talk).drafts as [Draft, Draft];
   for (const { id } of ondra.fields) talk.drafts.throwAway(ondra, id);
   for (const { id } of scene.fields) await talk.drafts.keep(scene, id);
   expect(scene.problem).toBe("");
@@ -997,7 +998,7 @@ test("a scene brings at most four new people at once, and only a scene does", as
     "Here.",
   ];
   await talk.send("A story with a crowd");
-  const [scene, fay] = talk.said.at(-1)!.drafts as [Draft, Draft];
+  const [scene, fay] = answerOf(talk).drafts as [Draft, Draft];
   expect(scene.awaited).toEqual(["A1 Ann", "Bo", "Cy", "Di"]);
   expect(JSON.stringify(ai.results[0])).toContain("Ed is one too many at once.");
   expect(fay.awaited).toEqual([]);
@@ -1024,7 +1025,7 @@ test("a model without tools writes a scene and its people in one answer", async 
     "A story for you.\nDRAFT scene\nName: The Salt Gate\nLine: A port.\nCast: Ondra, Pell\n## Situation\nThey wait.\nEND\nDRAFT character\nName: Ondra\nLine: Owns six barges.\nEND\nDRAFT character\nName: Pell\nLine: Keeps the harbour.\nEND",
   ];
   await talk.send("Make me a story");
-  const [scene, ...people] = talk.said.at(-1)!.drafts as [Draft, ...Draft[]];
+  const [scene, ...people] = answerOf(talk).drafts as [Draft, ...Draft[]];
   expect(talk.drafts.peopleOf(scene).map(({ draft }) => draft)).toEqual(people);
   for (const one of [...people, scene]) await keep(one, "name");
   expect(await castOf(scene)).toEqual(people.map(({ id }) => id));
@@ -1225,4 +1226,136 @@ test("the traits that the person picked are read by the assistant and found by t
   const thing = { ref: "wren", id: wren.id, collection: "character", name: "Wren", content: wren } as unknown as Thing;
   expect(find([thing], () => "character", "sparrows")).toEqual([thing]);
   expect(find([{ ...thing, content: { ...wren, sections: [{ ...wren.sections[0]!, reader: "nobody" }] } } as Thing], () => "character", "sparrows")).toEqual([]);
+});
+
+const traitsOf = async (id: string) =>
+  (await saved(id))!.sections.flatMap(({ title, traits }) => (traits ?? []).map(({ name, text }) => `${title}: ${name}. ${text}`));
+/** Lets the AI read somebody and draft these traits for them. */
+async function withTraits(traits: unknown[], more: Partial<Piece> = {}, first: object = {}) {
+  const wren = person("Wren", more);
+  store.put("character", wren);
+  ai.moves = [{ read: { ref: "character-1" } }, { search: { words: "wren" } }, { read: { ref: "character-1" } }, { draft: { ref: "character-1", ...first, traits } }, "Look."];
+  await talk.send("Give Wren some traits");
+  return { wren, draft: talk.drafts.all[0] };
+}
+const personality = (more: Partial<ReturnType<typeof section>> = {}) => ({ ...section("Personality", "Keeps to herself.", "character"), ...more });
+
+test("a trait is kept by itself in the words of the app or of the AI, and can be undone", async () => {
+  const { wren, draft } = await withTraits(["blunt", "Night owl: Wakes up when others yawn."], { sections: [personality()] });
+  expect(draft!.fields.map(({ what, title, reader }) => [what, title, reader])).toEqual([
+    ["trait", "Blunt", "character"],
+    ["trait", "Night owl", "character"],
+  ]);
+  expect(await traitsOf(wren.id)).toEqual([]);
+  await keep(draft!, "Night owl");
+  await keep(draft!, "Blunt");
+  expect(draft!.problem).toBe("");
+  expect(await traitsOf(wren.id)).toEqual([
+    "Personality: Night owl. Wakes up when others yawn.",
+    `Personality: Blunt. ${traitList.find(({ name }) => name === "Blunt")!.text}`,
+  ]);
+  await talk.drafts.undo(draft!, part(draft!, "Night owl").id);
+  expect(await traitsOf(wren.id)).toHaveLength(1);
+  expect((await saved(wren.id))!.sections).toMatchObject([{ text: "Keeps to herself." }]);
+});
+
+test("a trait is changed and taken off where it stands, and comes back as it was", async () => {
+  const traits = [{ name: "Blunt", text: "Tells the mayor he snores." }, { name: "Calm", text: "Hums." }];
+  const { wren, draft } = await withTraits(["off: blunt", "Calm: Hums when others shout.", "off: Brave"], {
+    sections: [{ ...section("How she is", ""), traits }],
+  });
+  expect(said(-1)).toContain("no trait “Brave” to take off");
+  expect(draft!.fields).toMatchObject([
+    { title: "Blunt", before: "Tells the mayor he snores.", off: true },
+    { title: "Calm", before: "Hums.", text: "Hums when others shout." },
+  ]);
+  for (const name of ["Blunt", "Calm"]) await keep(draft!, name);
+  expect(await traitsOf(wren.id)).toEqual(["How she is: Calm. Hums when others shout."]);
+  for (const name of ["Blunt", "Calm"]) await talk.drafts.undo(draft!, part(draft!, name).id);
+  expect(draft!.problem).toBe("");
+  expect((await traitsOf(wren.id)).sort()).toEqual(["How she is: Blunt. Tells the mayor he snores.", "How she is: Calm. Hums."]);
+});
+
+test("a trait finds a section where there is none for it, and never says a word of one for no AI", async () => {
+  const hidden = personality({ reader: "nobody", traits: [{ name: "Blunt", text: "PLAN" }] });
+  const { wren, draft } = await withTraits(["Blunt"], { sections: [hidden] });
+  expect(ai.sent).not.toContain("PLAN");
+  expect(said(-1)).not.toContain("Personality");
+  expect(draft!.fields).toMatchObject([{ title: "Blunt", before: "", twin: true, reader: "character" }]);
+  await keep(draft!, "Blunt");
+  expect((await saved(wren.id))!.sections).toMatchObject([hidden, { title: "Personality", text: "", reader: "character", traits: [{ name: "Blunt" }] }]);
+  await talk.drafts.undo(draft!, part(draft!, "Blunt").id);
+  expect((await saved(wren.id))!.sections).toEqual([hidden]);
+});
+
+test("a locked section keeps its traits as they are", async () => {
+  const { draft } = await withTraits(["Blunt"], { sections: [personality({ locked: true })] });
+  expect(draft).toBeUndefined();
+  expect(said(-1)).toContain("which is locked");
+});
+
+test("a trait does not go into a section that was locked while the draft waited", async () => {
+  const { wren, draft } = await withTraits(["Blunt"], { sections: [personality()] });
+  const locked: Piece = { ...wren, sections: [{ ...wren.sections[0]!, locked: true }] };
+  store.put("character", locked);
+  await keep(draft!, "Blunt");
+  expect(draft!.problem).toBe("That is locked.");
+  expect(await traitsOf(wren.id)).toEqual([]);
+});
+
+test("the AI hears which traits there are if it names one that needs words, and that twelve are the most", async () => {
+  const traits = Array.from({ length: 11 }, (_, at) => ({ name: `Side ${at}`, text: "Shows." }));
+  const { draft } = await withTraits(["Zesty", "Blunt", "Calm"], { sections: [personality({ traits })] });
+  expect(said(-1)).toMatch(/no sentence for “Zesty”.*Blunt, .*Flirtatious/);
+  expect(said(-1)).toContain("“Calm” is one trait too many");
+  expect(draft!.fields.map(({ title }) => title)).toEqual(["Blunt"]);
+});
+
+test("somebody under 18 gets no trait that flirts, also if the age is only in the draft", async () => {
+  const { draft } = await withTraits(["flirtatious: Winks.", "Zesty"], { age: 30, sections: [personality()] }, { age: 16 });
+  expect(said(-1)).toContain("“flirtatious” is not for somebody under 18");
+  expect(said(-1)).not.toMatch(/, Flirtatious/);
+  expect(draft!.fields.map(({ what }) => what)).toEqual(["age"]);
+});
+
+test("somebody new comes with traits, also from a model without tools, and lore has none", async () => {
+  const [{ wanted }] = readDrafts("DRAFT character\nName: Ivo\nTraits: Blunt, Curious\n## Appearance\nTall.\nEND").drafts as [ReturnType<typeof readDrafts>["drafts"][number]];
+  ai.moves = [{ draft: { kind: "character", ...wanted } }, { draft: { kind: "place", name: "Quay", traits: ["Calm"] } }, "Done."];
+  await talk.send("Make Ivo and a quay");
+  const ivo = talk.drafts.all[0]!;
+  await keep(ivo, "Curious");
+  expect(await traitsOf(ivo.id)).toEqual([expect.stringMatching(/^Personality: Curious/)]);
+  expect(said(-1)).toContain("Only a character or a persona has traits");
+});
+
+test("a trait that was taken off comes back where it stood, not where more can read it", async () => {
+  const { wren, draft } = await withTraits(["off: Jealous"], {
+    sections: [
+      section("Personality", "Kind.", "everyone"),
+      { ...section("Secrets", "Hides it.", "narrator"), traits: [{ name: "Jealous", text: "Watches the mill." }] },
+    ],
+  });
+  await keep(draft!, "Jealous");
+  expect(await traitsOf(wren.id)).toEqual([]);
+  await talk.drafts.undo(draft!, part(draft!, "Jealous").id);
+  expect(draft!.problem).toBe("");
+  expect(await traitsOf(wren.id)).toEqual(["Secrets: Jealous. Watches the mill."]);
+});
+
+test("a trait goes to nobody whom the card did not name, until the person saw who reads it now", async () => {
+  const { wren, draft } = await withTraits(["Jealous: Watches the mill."], {
+    sections: [
+      section("Personality", "Kind.", "everyone"),
+      { ...section("Secrets", "Hides it.", "narrator"), traits: [{ name: "Calm", text: "Hums." }] },
+    ],
+  });
+  expect(part(draft!, "Jealous").reader).toBe("narrator");
+  const without: Piece = { ...wren, sections: wren.sections.map((one) => ({ ...one, traits: [] })) };
+  store.put("character", without);
+  await keep(draft!, "Jealous");
+  expect(draft!.problem).toContain("changed");
+  expect(await traitsOf(wren.id)).toEqual([]);
+  expect(part(draft!, "Jealous").reader).toBe("everyone");
+  await keep(draft!, "Jealous");
+  expect(await traitsOf(wren.id)).toEqual(["Personality: Jealous. Watches the mill."]);
 });

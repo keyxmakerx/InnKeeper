@@ -1172,6 +1172,9 @@ templates that can be changed and added to.
   section's text has to read `Section::whole()` (`wholeText` in the browser).
 - The ready-made ones (`trait-list.ts`) are copied into the character. "Yours" in the
   box are those of the person's other characters, so nothing else is stored.
+- The assistant drafts traits one by one, and moods as a change of the Ledger. It is told the
+  ready-made names only if it asks for one that has no sentence, never what "Yours" holds.
+  With a mood it offers the story's switch, once. Only a press saves any of it.
 - **A mood** is the Ledger's "Feeling", and nothing new is stored. A word alone mostly
   gets lost, so whoever writes that person gets one line right after "write only as":
   how it shows, from `mood.rs`, without the name of the feeling: with it, 7 of 72 replies

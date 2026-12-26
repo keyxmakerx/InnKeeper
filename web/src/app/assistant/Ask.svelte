@@ -78,8 +78,9 @@
         <ModelTag model={talk.choice.name} who={NAME} />
       {/if}
       <span>at {talk.choice.service}</span>
-      {#if talk.said.length && !talk.busy}
-        <button type="button" class="word" onclick={() => talk.startOver()}>Start over</button>
+      {#if talk.said.length}
+        <!-- Without it the line could wrap differently, and everything above would move. -->
+        <button type="button" class={["word", { away: talk.busy }]} disabled={talk.busy} onclick={() => talk.startOver()}>Start over</button>
       {/if}
       {#if talk.plain}
         <span>This AI can only talk and write drafts. It cannot look things up.</span>
@@ -114,6 +115,9 @@
     margin-left: auto;
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+  .away {
+    visibility: hidden;
   }
   .box {
     display: flex;

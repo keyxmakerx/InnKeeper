@@ -19,7 +19,7 @@
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, known, before, text, state, voicing } = one;
+      const { id, reader, known, before, text, state, voicing, off, what } = one;
       return {
         id,
         name: labelOf(one),
@@ -28,7 +28,7 @@
         ...(reader ? { reader: readerNames[reader] } : {}),
         ...(known ? { known } : {}),
         ...(state ? { state } : {}),
-        ...(voicing ? { fixed: true } : {}),
+        ...(voicing || off || what === "moods" ? { fixed: true } : {}),
       };
     }),
   );
@@ -64,7 +64,7 @@
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
       twins.length > 0 &&
-        `There already is a section called ${names(twins)} that no AI may read. Keeping this adds another.`,
+        `There already is a section called ${[...new Set(twins.map((one) => (one.what === "trait" ? "“Personality”" : names([one]))))].join(", ")} that no AI may read. Keeping this adds another.`,
       draft.marked &&
         `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
       draft.borrowed &&

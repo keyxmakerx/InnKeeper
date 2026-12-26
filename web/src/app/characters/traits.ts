@@ -18,7 +18,7 @@ export const showsChoices: readonly { value: Shows | "written"; label: string; a
   { value: "strong", label: "Strong", about: "It shows often, with quiet moments in between." },
 ];
 
-const isPersonality = ({ title }: Pick<SectionValue, "title">) =>
+export const isPersonality = ({ title }: Pick<SectionValue, "title">) =>
   title.trim().toLowerCase() === "personality";
 
 /**
@@ -38,6 +38,8 @@ export const asksFor = (section: SectionValue): string | undefined =>
 
 const FLIRTING = "Flirtatious";
 const isYoung = (age: number | null) => age !== null && age < 18;
+/** Whether the app leaves this trait to the person, because of the stated age. */
+export const isForGrownUps = (name: string, age: number | null): boolean => isYoung(age) && isNamed({ name: FLIRTING }, name);
 
 /** What the box suggests: the person's own first, without those that are there already. */
 export function offered(mine: readonly Trait[], taken: readonly Trait[], age: number | null = null): Suggestion[] {

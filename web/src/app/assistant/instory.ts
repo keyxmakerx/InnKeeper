@@ -11,6 +11,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { ownOf, isCovered } from "../chat/groups";
 import { calledIn, storyOf } from "../chat/scene";
+import { isOn } from "../chat/talk-starts";
 import type { Here, Sources } from "../chat/sources";
 import { uncovered } from "../chat/uncovered.svelte";
 import type { Data } from "../data";
@@ -75,6 +76,17 @@ export class InStory {
     const branch = [...this.branch];
     const scene = sceneFor(storyOf({ roleplay, branch, pieces, books }, 0), "outside");
     return scene ? storyMessages(scene).map((at) => branch[at]!).filter((one) => !this.covered(one)) : [];
+  }
+
+  ageOf(id: string): number | null {
+    return this.piece(id)?.age ?? null;
+  }
+
+  /** An AI plays them, and a feeling that is noted does nothing yet, because the story
+   * has moods switched off. */
+  lacksMoods(id: string): boolean {
+    const { roleplay } = this.here;
+    return !isOn(roleplay, "moods") && roleplay.cast.some(({ piece }) => piece === id);
   }
 
   /** Whether something of it is covered. The person sees on their screen that it is. */

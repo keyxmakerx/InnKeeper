@@ -12,7 +12,7 @@ const END = /^\W*END( OF)?( DRAFT)?\W*$/;
 const HEADING = /^\s*#+\s*(.+?)\s*$/;
 /** A line that is bold from end to end. */
 const BOLD = /^\s*\*\*([^*]+)\*\*:?\s*$/;
-const FIELD = /^\W*(name|line|linie|age|alter|words|cast|besetzung)\W*:[\s*_]*(.*?)[*_]*\s*$/iu;
+const FIELD = /^\W*(name|line|linie|age|alter|words|traits|cast|besetzung)\W*:[\s*_]*(.*?)[*_]*\s*$/iu;
 const NAME = /^([\s*_-]*)name\W*:[\s*_]*[^\s*_]/i;
 const FIELDS: Record<string, string> = { linie: "line", alter: "age", besetzung: "cast" };
 /** “place: Description”, without a line that begins the draft. */
@@ -172,6 +172,7 @@ function inOrder({ kind, wanted }: Written): Written {
     wanted: {
       ...wanted,
       ...(typeof wanted.words === "string" ? { words: wanted.words.split(",") } : {}),
+      ...(typeof wanted.traits === "string" ? { traits: wanted.traits.split(wanted.traits.includes(":") ? ";" : ",") } : {}),
       ...(typeof wanted.cast === "string" ? { cast: wanted.cast.split(",").map((one) => one.trim()) } : {}),
       ...(opening ? { opening: { title: "", text: opening.text } } : {}),
       ...(examples ? { examples: examples.text } : {}),

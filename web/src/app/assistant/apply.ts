@@ -15,6 +15,10 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
 import type { ThingKind } from "./things";
+import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, withTrait, withTraitIn } from "./traits";
+import { LONGEST_TRAIT } from "../characters/traits";
+import { isNamed } from "../../ui/suggest";
+import { isOn } from "../chat/talk-starts";
 import type { Voicing } from "./voicing.svelte";
 
 export type Content = Piece | Book | Scene | SavedRoleplay;
@@ -22,8 +26,8 @@ export type Content = Piece | Book | Scene | SavedRoleplay;
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "ledger" | "memory" | "voice";
-  /** Of a section or an opening. */
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice";
+  /** Of a section or an opening. The name of a trait. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
   target?: string;
@@ -42,6 +46,10 @@ export interface Field {
   voicing?: Voicing;
   /** Who will know a new memory, by name. */
   known?: string;
+  /** A trait that is taken off. */
+  off?: boolean;
+  /** The section that it is taken from, so that it comes back there and nowhere else. */
+  home?: string;
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
   state?: "kept" | "gone";
@@ -62,6 +70,8 @@ export class NotApplied extends Error {
       | "not_a_number"
       | "does_not_fit"
       | "locked"
+      | "trait_too_long"
+      | "too_many_traits"
       | "off_the_page"
       | "line_is_a_number"
       | "no_message"
@@ -85,8 +95,10 @@ export function openingsOf(content: Content): readonly Opening[] {
   return "openings" in content ? content.openings : [];
 }
 
+const switchWords = (on: boolean) => (on ? "On" : "Off");
+
 /** What stands now where this part goes. Undefined if there is no such place. */
-export function standing(content: Content, { what, target }: Field): string | undefined {
+export function standing(content: Content, { what, target, title }: Field): string | undefined {
   const piece = pieceOf(content);
   switch (what) {
     case "name":
@@ -107,6 +119,10 @@ export function standing(content: Content, { what, target }: Field): string | un
       return openingsOf(content).find(({ id }) => id === target)?.text;
     case "cast":
       return "";
+    case "trait":
+      return piece && (findTrait(piece.sections, title)?.trait.text ?? "");
+    case "moods":
+      return "personas" in content ? switchWords(isOn(content, "moods")) : undefined;
     case "ledger":
     case "memory":
     case "voice":
@@ -130,6 +146,20 @@ export function takeBack(content: Content, field: Field): Content {
     };
   }
   if (target || (what !== "section" && what !== "opening")) {
+    // A trait that was new goes again, and one that was taken off comes back.
+    if (what === "trait") {
+      const { off, before, text, home } = field;
+      if (off) {
+        const piece = pieceOf(content)!;
+        const section = piece.sections.find((one) => one.id === home);
+        if (!section) throw new NotApplied("gone");
+        if (section.locked) throw new NotApplied("locked");
+        if (isFull(section)) throw new NotApplied("too_many_traits");
+        if (piece.sections.some(({ traits }) => traits?.some((one) => isNamed(one, field.title)))) throw new NotApplied("changed");
+        return { ...piece, sections: withTraitIn(piece.sections, section, { name: field.title, text: before }) };
+      }
+      return put(content, { ...field, off: !before }, text, before);
+    }
     return put(content, field, field.text, field.before);
   }
   // It was new, so it goes.
@@ -181,6 +211,23 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       if (!("cast" in content) || "personas" in content) throw new NotApplied("does_not_fit");
       return withPeople(content as Scene, people);
     }
+    case "trait": {
+      const { sections } = piece!;
+      const there = findTrait(sections, title);
+      const home = there?.section ?? homeOfTraits(sections);
+      // Others would read it than the card said. The person looks at that first.
+      const isUndone = field.state === "kept";
+      const { reader } = home ?? TRAITS_GO_TO;
+      if (!isUndone && (reader !== field.reader || (field.off && home?.id !== field.home))) {
+        throw new NotApplied("changed", { reader, ...(field.off && home ? { home: home.id } : {}) });
+      }
+      if (home?.locked) throw new NotApplied("locked");
+      if (!field.off && !there && isFull(home)) throw new NotApplied("too_many_traits");
+      if ([...to].length > LONGEST_TRAIT) throw new NotApplied("trait_too_long");
+      return { ...piece!, sections: withTrait(sections, title, field.off ? undefined : to, id) };
+    }
+    case "moods":
+      return { ...(content as SavedRoleplay), moods: to === "On" };
     case "ledger":
     case "memory":
     case "voice":

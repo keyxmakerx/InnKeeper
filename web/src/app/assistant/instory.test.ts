@@ -15,7 +15,7 @@ import type { Draft } from "./drafts.svelte";
 import { opener } from "./opener.svelte";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf } from "./testing";
+import { answerOf, modelsOf } from "./testing";
 
 loadVault();
 
@@ -203,7 +203,7 @@ test("a search on the page of a story does not find who is hidden there", async 
     const sent = talk.send("Look for Marta");
     if (await Promise.race([sent.then(() => false), vi.waitFor(() => expect(talk.question).not.toBeNull()).then(() => true)])) talk.reply(true);
     await sent;
-    return { told: JSON.stringify(ai.results), shown: talk.said.at(-1)!.found.map(({ thing }) => thing.id) };
+    return { told: JSON.stringify(ai.results), shown: answerOf(talk).found.map(({ thing }) => thing.id) };
   };
   await story.changeHere(marta, (now) => ({ ...now, summary: "Limps." }));
   expect((await search()).shown).toContain(marta);
@@ -488,7 +488,7 @@ test("a line that counts stays a number, and what is locked or heading somewhere
   );
   expect(draft!.fields).toHaveLength(1);
   expect(answer.problems!.join(" ")).toMatch(/number.*locked.*heading/s);
-  expect(talk.said.at(-1)!.links).toEqual([expect.objectContaining({ href: `#/story/${story.id}/map` })]);
+  expect(answerOf(talk).links).toEqual([expect.objectContaining({ href: `#/story/${story.id}/map` })]);
   await press(draft!, draft!.fields[0]!.title);
   await vi.waitFor(() => expect(lineOf(story, marta, "Health")).toMatchObject({ now: 20, most: 50 }));
   await press(draft!, draft!.fields[0]!.title, "undo");
@@ -625,4 +625,76 @@ test("new lore that is written while a story is open goes into that story", asyn
   expect(attic.problem).toBe("");
   await vi.waitFor(() => expect(story.pieceHere(attic.id)?.name).toBe("The attic"));
   expect(store.items.get(story.saved!.books[0]!)).toMatchObject({ content: { name: story.saved!.name } });
+});
+
+test("a mood is a feeling in the Ledger, and the story's switch for moods is offered with it, once", async () => {
+  const { story, marta } = await innRemembering();
+  const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] }, "ledger");
+  expect(draft!.fields).toMatchObject([
+    { what: "ledger", text: "nervous" },
+    { what: "moods", title: "Moods in this story", before: "Off", text: "On" },
+  ]);
+  const [mood] = draft!.fields;
+  await press(draft!, mood!.title);
+  expect(story.saved!.moods ?? false).toBe(false);
+  await press(draft!, "Moods in this story");
+  expect(draft!.problem).toBe("");
+  await vi.waitFor(() => expect(story.saved!.moods).toBe(true));
+  expect(story.saved!.drafted_from_private ?? false).toBe(false);
+  expect(lineOf(story, marta, "Feeling")?.text ?? lineOf(story, marta, "feeling")?.text).toBe("nervous");
+  await press(draft!, "Moods in this story", "undo");
+  await vi.waitFor(() => expect(story.saved!.moods).toBe(false));
+
+  talk.drafts.throwAway(draft!, draft!.fields[1]!.id);
+  ai.moves = [{ correct: { ledger: [{ who: "Osric", line: "feeling", now: "proud" }] } }, "Look."];
+  await talk.send("And Osric");
+  expect(draft!.fields.filter(({ what }) => what === "moods")).toMatchObject([{ state: "gone" }]);
+});
+
+test("the switch is not offered for whom the person plays, and nobody under 18 is smitten", async () => {
+  const { story, marta } = await innRemembering();
+  await story.changeHere(marta, (now) => ({ ...now, age: 16 }));
+  const { draft, answer } = await wantsOf(
+    { ledger: [{ who: "you", line: "feeling", now: "calm" }, { who: "Marta Quill", line: "feeling", now: "quite smitten" }] },
+    "ledger",
+  );
+  expect(draft!.fields.map(({ what, text }) => [what, text])).toEqual([["ledger", "calm"]]);
+  expect(answer.problems).toEqual([expect.stringContaining("under 18")]);
+});
+
+test("on the page of a story a trait counts only there", async () => {
+  const { story, store, marta } = await innOpenAt();
+  ai.moves = [{ read: { ref: "character-2" } }, { draft: { ref: "character-2", traits: ["Blunt"] } }, "Look."];
+  await talk.send("Make her blunt");
+  const [draft] = talk.drafts.all;
+  await press(draft!, "Blunt");
+  expect(draft!.problem).toBe("");
+  const names = (piece: Piece | undefined) => piece!.sections.flatMap(({ traits }) => (traits ?? []).map(({ name }) => name));
+  await vi.waitFor(() => expect(names(story.pieces.get(marta))).toEqual(["Blunt"]));
+  expect(names(original(store, marta))).toEqual([]);
+});
+
+test("a reply that is saved while a switch of the story is kept or undone is not lost", async () => {
+  const { story, data, marta } = await innRemembering();
+  const { draft } = await wantsOf({ ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] }, "ledger");
+  const get = data.get.bind(data);
+  for (const [how, on] of [["keep", true], ["undo", false]] as const) {
+    const reply = story.message({ from: "narrator", name: "", text: "The door creaks.", present: { known: [marta] } });
+    let replying: Promise<unknown> | undefined;
+    // It comes right after the draft has read the story, with time to be saved.
+    const between = vi.spyOn(data, "get").mockImplementation(async (id) => {
+      const item = await get(id);
+      if (id === story.id && !replying) {
+        replying = story.save([reply], (now) => ({ ...now, newest: reply.id }));
+        await new Promise((done) => setTimeout(done, 30));
+      }
+      return item;
+    });
+    await press(draft!, "Moods in this story", how);
+    await replying;
+    between.mockRestore();
+    expect(replying).toBeDefined();
+    expect(draft!.problem).toBe("");
+    expect(await get(story.id)).toMatchObject({ content: { newest: reply.id, moods: on } });
+  }
 });

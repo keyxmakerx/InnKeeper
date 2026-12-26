@@ -31,7 +31,8 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 
-/** One bubble on the screen. */
+/** One bubble on the screen. An answer is one or more: whatever comes later stands below
+ * what is there, or it would push away what the person is about to press. */
 export interface Said {
   id: number;
   from: "person" | "assistant";
@@ -45,6 +46,9 @@ export interface Said {
   /** Short answers to press. */
   answers: readonly string[];
 }
+
+/** From the top of a bubble to its end. */
+const PARTS = ["text", "found", "published", "drafts", "links"] as const;
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
@@ -92,6 +96,9 @@ export class Talk {
   busy = $state(false);
   /** Why the last answer did not come, in words. */
   problem = $state("");
+
+  /** Whether the person sees this draft now. The screen knows. */
+  isInSight: (draft: Draft) => boolean = () => false;
 
   /** The model that turned out to take no tools. */
   private withoutTools = $state.raw<ModelRef | null>(null);
@@ -213,22 +220,17 @@ export class Talk {
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
       showFound: (found) =>
-        isNow() && this.update((one) => ({
-          found: [...one.found, ...found.filter(({ thing }) => !one.found.some((it) => it.thing.id === thing.id))],
-        })),
+        isNow() && this.show("found", this.unseen("found", found, ({ thing }) => thing.id)),
       showPublished: (found) =>
-        isNow() && this.update(({ published }) => ({
-          published: [...published, ...found.filter(({ id }) => !published.some((it) => it.id === id))],
-        })),
+        isNow() && this.show("published", this.unseen("published", found, ({ id }) => id)),
       showLink: (link) =>
-        isNow() && this.update((one) => ({
-          links: [...one.links.filter(({ href }) => href !== link.href), link],
-        })),
+        isNow() && this.show("links", this.unseen("links", [link], ({ href }) => href)),
       showDraft: (draft) => {
-        if (!isNow()) return;
+        // One that the person looks at is not taken away from under their hand.
+        if (!isNow() || this.answers.some(({ drafts }) => drafts.includes(draft)) || this.isInSight(draft)) return;
         const without = ({ drafts }: Said) => drafts.filter((one) => one !== draft);
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
-        this.update((one) => ({ drafts: [...one.drafts, draft] }));
+        this.show("drafts", [draft]);
       },
       showAnswers: (answers) => isNow() && this.update(() => ({ answers })),
       map: () => (isNow() ? onMap.map : undefined),
@@ -394,8 +396,8 @@ export class Talk {
       else if (error instanceof AiError) {
         this.problem = explain(error);
         if (error.problem === "signed_out") this.options.onsignedout();
-        if (lasts(error) && !this.said.at(-1)?.text) {
-          this.said = this.said.slice(0, -2);
+        if (lasts(error) && !this.answers.some(({ text }) => text)) {
+          this.said = this.said.slice(0, -this.answers.length - 1);
           return words;
         }
       } else if (error instanceof LibraryError) {
@@ -409,8 +411,7 @@ export class Talk {
         this.busy = false;
         this.running = undefined;
         this.said = this.said.filter(
-          ({ text, found, published, links, drafts, from }) =>
-            from === "person" || [text, found, published, links, drafts].some(({ length }) => length > 0),
+          (one) => one.from === "person" || PARTS.some((part) => one[part].length > 0),
         );
       }
     }
@@ -479,7 +480,7 @@ export class Talk {
         // Some that have tools write a draft in their answer all the same.
         if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
-        this.update((one) => (one.drafts.length ? { text: withoutCodes(one.text) } : {}));
+        this.update((one) => (this.answers.some(({ drafts }) => drafts.length) ? { text: withoutCodes(one.text) } : {}));
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
@@ -513,8 +514,7 @@ export class Talk {
   }
 
   private hasShown(): boolean {
-    const now = this.said.at(-1);
-    return !!now && [now.text, now.found, now.published, now.links, now.drafts].some(({ length }) => length > 0);
+    return this.answers.some((one) => PARTS.some((part) => one[part].length > 0));
   }
 
   /** The parts of a draft go into it, and what was said stays. */
@@ -552,13 +552,18 @@ export class Talk {
 
   private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal): Promise<Reply> {
     const reply: Reply = { text: "", calls: [], reason: "other" };
-    const before = this.said.at(-1)?.text ?? "";
+    let before: string | undefined;
     // `mayContinue` has just asked for everything that the conversation holds.
     const readers = [readerOf(choice.target)];
     for await (const event of stream(choice.target, chat, readers, signal)) {
       signal.throwIfAborted();
       if (event.type === "delta") {
         reply.text += event.text;
+        if (!reply.text.trim()) continue;
+        if (before === undefined) {
+          this.goBelow("text");
+          before = this.said.at(-1)?.text ?? "";
+        }
         this.update(() => ({ text: [before, reply.text.trimStart()].filter(Boolean).join("\n\n") }));
       } else if (event.type === "tool_call") {
         const { type: _, ...call } = event;
@@ -588,6 +593,40 @@ export class Talk {
 
   private add(from: Said["from"], text: string): void {
     this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], answers: [] }];
+  }
+
+  /** What was answered to the last thing that the person wrote. */
+  private get answers(): readonly Said[] {
+    return this.said.slice(this.said.findLastIndex(({ from }) => from === "person") + 1);
+  }
+
+  private unseen<P extends "found" | "published" | "links">(
+    part: P,
+    more: readonly Said[P][number][],
+    keyOf: (one: Said[P][number]) => string,
+  ): Said[P][number][] {
+    const seen = new Set(this.answers.flatMap((one) => (one[part] as readonly Said[P][number][]).map(keyOf)));
+    return more.filter((one) => !seen.has(keyOf(one)));
+  }
+
+  /** Puts something new under all that is there. */
+  private show<P extends "found" | "published" | "drafts" | "links">(part: P, more: readonly Said[P][number][]): void {
+    if (!more.length) return;
+    this.goBelow(part);
+    this.update((one) => ({ [part]: [...one[part], ...more] }));
+  }
+
+  /** Begins another bubble if this part would not come last in the one that is there. */
+  private goBelow(part: (typeof PARTS)[number]): void {
+    const last = this.said.at(-1);
+    if (last?.from !== "assistant") return;
+    // What was found has two lists, and the first would push the second down.
+    const after = PARTS.slice(PARTS.indexOf(part) + (part === "found" ? 0 : 1));
+    if (!after.some((one) => last[one].length)) return;
+    this.said = [...this.said.slice(0, -1), { ...last, answers: [] }];
+    this.add("assistant", "");
+    // They belong under the question, which comes after them.
+    this.update(() => ({ answers: last.answers }));
   }
 
   /** Changes the answer that is being written. */

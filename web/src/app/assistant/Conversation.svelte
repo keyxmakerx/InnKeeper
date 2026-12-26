@@ -13,7 +13,7 @@
   import { NAME } from "./name";
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
-  import type { Talk } from "./talk.svelte";
+  import type { Said, Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; screen: Screen };
   let { talk, pictures, screen }: Props = $props();
@@ -24,15 +24,47 @@
   };
 
   let page: HTMLElement;
-  // A question comes into view as it is asked. Otherwise the answer is read from
-  // its beginning, so what the person wrote last stays at the top.
+  /** What the person wrote, each with its answers. */
+  const exchanges = $derived.by(() => {
+    const all: { id: number; said: Said[] }[] = [];
+    for (const one of talk.said) {
+      if (one.from === "person" || !all.length) all.push({ id: one.id, said: [one] });
+      else all.at(-1)!.said.push(one);
+    }
+    return all;
+  });
+
+  // It scrolls once, as the person writes something: that goes to the top, and the answer
+  // fills the room below. After that nothing moves by itself.
+  const asked = $derived(talk.said.findLast(({ from }) => from === "person")?.id ?? 0);
+  let latest = 0;
   $effect(() => {
-    const asked = talk.question !== null || talk.taken !== null;
-    void [talk.said.length, talk.busy];
-    void tick().then(() => {
-      if (asked) page?.querySelector("[data-asking]")?.scrollIntoView({ block: "nearest" });
-      else [...(page?.querySelectorAll(".mine") ?? [])].at(-1)?.scrollIntoView({ block: "start" });
+    if (asked <= latest) return;
+    latest = asked;
+    void tick().then(() => [...(page?.querySelectorAll(".mine") ?? [])].at(-1)?.scrollIntoView({ block: "start" }));
+  });
+
+  /** Keeper asks something further down. */
+  let isBelow = $state(false);
+  const question = () => page.querySelector("[data-asking]");
+  $effect(() => {
+    void [talk.question, talk.taken];
+    isBelow = false;
+    const one = question();
+    if (!one) return;
+    const watch = new IntersectionObserver(([now]) => {
+      isBelow = !!now && !now.isIntersecting && now.boundingClientRect.top > (now.rootBounds?.top ?? 0);
     });
+    watch.observe(one);
+    return () => watch.disconnect();
+  });
+
+  $effect(() => {
+    talk.isInSight = (draft) => {
+      const card = page.querySelector(`[data-draft="${draft.ref}"]`)?.getBoundingClientRect();
+      const window = page.parentElement!.getBoundingClientRect();
+      return !!card?.height && card.bottom > window.top && card.top < window.bottom;
+    };
   });
 </script>
 
@@ -59,53 +91,83 @@
       I need an AI to answer. <a href={address.services} onclick={visited}>Choose one in AI services</a>.
     </p>
   {/if}
-  {#each talk.said as one (one.id)}
-    {#if one.from === "person"}
-      <p class="mine"><span class="unseen">You: </span>{one.text}</p>
-    {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length}
-      <div class="answer">
-        {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
-        {#if one.found.length}
-          <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
-        {/if}
-        {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
-        {#each one.drafts as draft (draft.ref)}
-          <DraftCard {talk} {pictures} {draft} onvisit={visited} />
-        {/each}
-        {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
-          <div class="ideas" role="group" aria-label="Answers to choose from">
-            {#each one.answers as answer (answer)}
-              <Button small onclick={() => talk.press(answer)}><Shown text={answer} /></Button>
+  {#each exchanges as { id, said } (id)}
+    <div class={["exchange", { now: id === exchanges.at(-1)!.id }]}>
+      {#each said as one (one.id)}
+        {#if one.from === "person"}
+          <p class="mine"><span class="unseen">You: </span>{one.text}</p>
+        {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length}
+          <div class="answer">
+            {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
+            {#if one.found.length}
+              <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
+            {/if}
+            {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
+            {#each one.drafts as draft (draft.ref)}
+              <div data-draft={draft.ref}><DraftCard {talk} {pictures} {draft} onvisit={visited} /></div>
             {/each}
+            {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
+              <div class="ideas" role="group" aria-label="Answers to choose from">
+                {#each one.answers as answer (answer)}
+                  <Button small onclick={() => talk.press(answer)}><Shown text={answer} /></Button>
+                {/each}
+              </div>
+            {/if}
+            {#if one.links.length}
+              <div class="ideas">
+                {#each one.links as { label, href } (href)}
+                  <Button small {href} onclick={visited}>{label}</Button>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/if}
-        {#if one.links.length}
-          <div class="ideas">
-            {#each one.links as { label, href } (href)}
-              <Button small {href} onclick={visited}>{label}</Button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
-  {/each}
+      {/each}
+      {#if id === exchanges.at(-1)!.id}{@render end()}{/if}
+    </div>
+  {:else}{@render end()}{/each}
+  {#if isBelow}
+    <div class="below">
+      <Button small look="main" onclick={() => question()?.scrollIntoView({ block: "nearest" })}>{NAME} asks you something</Button>
+    </div>
+  {/if}
+</div>
+
+{#snippet end()}
   <Asking {talk} />
   <p class="state" role="status">
     {#if talk.busy && !talk.question && talk.taken === null}{NAME} is thinking…{:else}{talk.problem}{/if}
   </p>
-</div>
+{/snippet}
 
 <style>
   .talk,
+  .exchange,
   .answer {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     gap: 14px;
+  }
+  /* Room for the answer from the start, so what the person wrote can go to the top at once
+     and stay there, however short the answer turns out. */
+  .now {
+    min-height: 100cqh;
+  }
+  /* Always there, or the end of the page would move as it comes and goes. */
+  .now .state {
+    min-height: 1.5em;
+  }
+  .below {
+    position: sticky;
+    bottom: 0;
+    justify-self: center;
   }
   .talk p {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .talk > p:not(.mine, .state) {
+  .talk > p:not(.state) {
     white-space: normal;
   }
   .mine {
@@ -149,8 +211,5 @@
   .state {
     color: var(--mut);
     font-style: italic;
-  }
-  .state:empty {
-    display: none;
   }
 </style>

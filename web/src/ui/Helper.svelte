@@ -217,6 +217,8 @@
     color: var(--acc);
   }
   .body {
+    /* What is in it can fill it, with 100cqh. */
+    container-type: size;
     position: relative;
     flex: 1;
     padding: 4px 18px 16px;

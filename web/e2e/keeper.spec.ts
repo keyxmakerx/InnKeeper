@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, settled, sizes } from "./gallery/checks";
@@ -431,6 +431,8 @@ test("it asks before an answer takes more than usual", async ({ page }) => {
   ai.moves = [{ draft: odile }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
   await ask(page, "Make a nun, and look at everything");
   const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
+  // Below the draft that they may be reading, which stays where it is.
+  await panel(page).getByRole("button", { name: "Keeper asks you something" }).click();
   await expect(question).toBeInViewport();
   const { length } = ai.asked;
   await expectAccessible(page);
@@ -706,6 +708,54 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+for (const size of ["computer", "phone"] as const) {
+  test(`it picks a trait, and a mood with the switch that it needs, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    ai.moves = ["The fire crackles.", "The fire crackles.", "The fire crackles."];
+    await page.getByRole("textbox", { name: "Your message" }).fill("I sit down by the fire.");
+    await button(page, "Send").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByText("The fire crackles.").first()).toBeVisible();
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { read: { ref: "story-1", part: "ledger" }, "search#2": { words: "marta" } },
+      { read: { ref: "character-2" } },
+      {
+        draft: { ref: "character-2", traits: ["Blunt"] },
+        "correct#2": { ledger: [{ who: "Marta Quill", line: "feeling", now: "nervous" }] },
+      },
+      "Look at both drafts.",
+    ];
+    await ask(page, "Make Marta blunt, and nervous right now");
+    await panel(page).getByRole("button", { name: "Tell it" }).click();
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    await expect(panel(page)).toContainText("Look at both drafts.");
+    const drafts = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(drafts).toHaveCount(2);
+    await expect(drafts.first()).toContainText("Trait: Blunt");
+    await expect(drafts.last()).toContainText("Moods in this story");
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-traits-${size}.png` });
+    await drafts.first().getByRole("button", { name: "Keep Trait: Blunt" }).click();
+    await expect(drafts.first()).toContainText("Kept");
+    await drafts.last().getByRole("button", { name: "Keep Marta Quill: feeling" }).click();
+    await drafts.last().getByRole("button", { name: "Keep Moods in this story" }).click();
+    await expect(panel(page).getByRole("button", { name: /^Keep / })).toHaveCount(0);
+    await button(page, "Close Keeper").click();
+
+    await page.getByRole("button", { name: /^Turns and settings/ }).first().click();
+    await expect(page.getByRole("switch", { name: "Moods" })).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Ledger/ }).first().click();
+    const ledger = page.getByRole("dialog", { name: "Ledger" });
+    if (size === "phone") await ledger.getByRole("button", { name: /Marta Quill/ }).first().click();
+    await expect(ledger).toContainText("nervous");
+  });
+}
+
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
@@ -745,3 +795,57 @@ test("where the old word still stands after a change, the card says so, and one 
   await draft.getByRole("button", { name: "Keep In one line" }).click();
   await expect(line).toHaveValue("A badger who keeps the inn.");
 });
+
+for (const [name, viewport] of Object.entries(sizes)) {
+  test(`what is there to press stays where it is while Keeper goes on, on a ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    let goOn = () => {};
+    const hold = () => (ai.meanwhile = () => new Promise((resolve) => (goOn = resolve)));
+    const thinking = panel(page).getByText("Keeper is thinking…");
+    const body = panel(page).getByRole("group", { name: "Keeper", exact: true });
+    const topOf = async (what: Locator) => Math.round((await what.boundingBox())!.y);
+    const many = (word: string) => Array.from({ length: 30 }, (_, n) => `${word} ${n} says a little more about it.`).join(" ");
+
+    // First words, then a draft, then many words more.
+    const one = { kind: "character", name: "Ondra", line: "Owns six barges." };
+    ai.moves = [{ draft: one }, { draft: { ...one, ref: "draft-1", line: "Owns seven barges." } }, many("Barge")];
+    ai.meanwhile = () => (ai.asked.length === 3 ? new Promise((resolve) => (goOn = resolve)) : Promise.resolve());
+    await ask(page, "Make somebody who owns barges");
+    const mine = panel(page).getByText("Make somebody who owns barges");
+    const keep = panel(page).getByRole("button", { name: "Keep Name" });
+    await expect(keep).toBeVisible();
+    await settled(page);
+    const before = [await topOf(mine), await topOf(keep), await topOf(panel(page).getByRole("textbox", { name: "Ask Keeper" }))];
+    // It is at the top at once, and not only when the answer is there.
+    expect(before[0]! - (await topOf(body))).toBeLessThan(30);
+    await expect.poll(() => ai.asked.length).toBe(3);
+    goOn();
+    await expect(panel(page)).toContainText("Barge 29");
+    await expect(thinking).toHaveCount(0);
+    expect([await topOf(mine), await topOf(keep), await topOf(panel(page).getByRole("textbox", { name: "Ask Keeper" }))]).toEqual(before);
+
+    // Whoever scrolls stays there, also when it asks something or is done.
+    ai.moves = [{ read: { ref: "story-1" } }, many("Rope")];
+    hold();
+    await ask(page, "And who is in this story?");
+    await expect(thinking).toBeVisible();
+    await body.evaluate((it) => (it.scrollTop = 0));
+    const place = await topOf(keep);
+    ai.meanwhile = async () => {};
+    goOn();
+    const jump = panel(page).getByRole("button", { name: "Keeper asks you something" });
+    await expect(jump).toBeVisible();
+    expect(await topOf(keep)).toBe(place);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-asks-below-${name}.png` });
+    await jump.click();
+    await panel(page).getByRole("button", { name: "Let it read" }).click();
+    await expect(jump).toHaveCount(0);
+    await body.evaluate((it) => (it.scrollTop = 0));
+    await expect(panel(page)).toContainText("Rope 29");
+    await expect(thinking).toHaveCount(0);
+    expect(await topOf(keep)).toBe(place);
+  });
+}

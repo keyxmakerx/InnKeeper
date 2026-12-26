@@ -31,7 +31,7 @@ The text of this section.
 ## Example lines
 Their name: "Something they would really say."
 END
-If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
+If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, with one or two. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
 You do not see what the person already has, so you cannot change it: they can do that on its page.
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
