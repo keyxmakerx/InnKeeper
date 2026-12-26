@@ -335,6 +335,77 @@ test("a finger's first press on a face says who it is, and the second has them a
   await context.close();
 });
 
+test("on a phone the box makes room while somebody reads back, and the line stays where it is", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: "http://localhost:8095", viewport: sizes.phone, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await play(page);
+  const long = "She counts the lamps along the harbour wall, one after the other. ".repeat(16);
+  service.answers = [say(`“One.” ${long}`, YOURS), say(`“Two.” ${long}`, YOURS), say("“Three.”", YOURS)];
+  await write(page, "Marta, what do you see?");
+  await allow(page);
+  await button(page, "Show all").click();
+  await quiet(page);
+  await write(page, "And then?");
+  await button(page, "Show all").click();
+  await quiet(page);
+
+  const handle = button(page, "Swipe up to write");
+  const line = page.getByRole("article").nth(-2);
+  const top = async () => Math.round((await line.boundingBox())!.y);
+  const finger = await context.newCDPSession(page);
+  const drag = async (distance: number) => {
+    const at = (y: number) => [{ x: 200, y: 380 + y }];
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let step = 1; step <= 20; step += 1) {
+      await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at((distance * step) / 20) });
+    }
+    // Held for a moment, so that it does not go on by itself.
+    await page.waitForTimeout(120);
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const before = await top();
+  await drag(260);
+  await expect(handle).toBeInViewport({ ratio: 1 });
+  await expect(box(page)).not.toBeInViewport();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - before - 260)).toBeLessThan(20);
+  await expectAccessible(page);
+
+  // Back towards the end brings it up, and so does a tap.
+  const there = await top();
+  await drag(-60);
+  await expect(handle).toHaveCount(0);
+  await expect(box(page)).toBeInViewport();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - there + 60)).toBeLessThan(20);
+  await drag(200);
+  await handle.tap();
+  await expect(box(page)).toBeInViewport();
+  await expect(box(page)).not.toBeFocused();
+
+  // It never goes while something is written in it, or by an AI.
+  await box(page).fill("I look too.");
+  await drag(200);
+  await page.waitForTimeout(500);
+  await expect(handle).toHaveCount(0);
+  await box(page).fill("");
+  await page.getByRole("heading", { level: 1 }).tap({ position: { x: 5, y: 5 } });
+  await box(page).blur();
+  await drag(200);
+  await handle.waitFor();
+  for (const look of process.env.PICTURES ? looks : []) {
+    await page.evaluate((look) => {
+      document.documentElement.dataset.look = look;
+      return document.fonts.ready;
+    }, look);
+    await page.screenshot({ path: `${process.env.PICTURES}/${look}-reading-back-phone.png` });
+  }
+  await button(page, "Let them talk").first().tap();
+  await expect(handle).toHaveCount(0);
+  await expect(newest(page)).toContainText("“Three.”");
+  await context.close();
+});
+
 test("a mouse and the keyboard show the name on a face, and one press has them answer", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await play(page);

@@ -989,6 +989,8 @@
         people={wide.current ? people : undefined}
         {write}
         {bar}
+        stays={playing.stretch !== undefined || playing.draft.trim() !== "" || places.going !== undefined || asked !== undefined}
+        onplay={talk}
       >
         <StoryLog bind:this={log} items={steps(lines)} key={({ id }) => id} at={spot}>
           {#snippet top()}
