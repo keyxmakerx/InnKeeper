@@ -1041,7 +1041,23 @@ test("the page takes the colours of the story's picture, and nothing of either i
   expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
   await expectAccessible(page);
   const address = await back.locator("img").getAttribute("src");
+  // The map has them too, and the story still has them after it.
+  const link = (await back.getAttribute("href"))!;
+  const go = (to: string) => page.evaluate((hash) => void (location.hash = hash), to);
+  await go(`${link}/map`);
+  await expect(page).toHaveTitle("Map · InnKeeper");
+  await expect.poll(taken).toContain("--hue-room");
+  await page.goBack();
+  await expect(back).toBeVisible();
+  expect(await taken()).not.toMatch(/--(hue|lit|vivid)/);
   await back.click();
+  await expect.poll(taken).toContain("--hue-room");
+  await go(`${link}/map`);
+  await expect(page).toHaveTitle("Map · InnKeeper");
+  await expect(page.locator("[data-mark]").first()).toBeVisible();
+  expect(await taken()).toContain("--hue-room");
+  await page.goBack();
+  await expect(page.getByRole("textbox", { name: /^Your message/ })).toBeVisible();
   await expect.poll(taken).toContain("--hue-room");
   const story = page.url();
   await page.goto(`${story}/worth`);

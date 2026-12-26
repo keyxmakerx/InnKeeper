@@ -539,12 +539,18 @@
       }
     });
   });
+  /** Moves the map no further than it takes, so that what is around it stays in sight too. */
   function show(spot?: Spot) {
     if (!spot || !width) return;
-    const { x, y } = px(spot);
+    const now = px(spot);
+    const within = (at: number, last: number, size: number) =>
+      at < 0 || at > size ? size / 2 : Math.max(edge, Math.min(at, last));
+    const x = within(now.x, width - edge, width);
     // Nor may its name lie under the buttons in the lower corner.
-    const covered = x > width - 190 && y > height - 110;
-    if (covered || x < edge || x > width - edge || y < edge || y > height - edge) middle = spot;
+    const y = within(now.y, height - (x > width - 190 ? 110 : edge), height);
+    if (x === now.x && y === now.y) return;
+    const [was, to] = [ground(now), ground({ x, y })];
+    middle = { x: middle.x + was.x - to.x, y: middle.y + was.y - to.y };
   }
 
   /** With the keyboard. A finger that taps must find the map where it was. */

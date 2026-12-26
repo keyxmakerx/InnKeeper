@@ -374,9 +374,10 @@
     border: 2px solid color-mix(in srgb, var(--ink) 25%, #0000);
     border-radius: var(--r);
   }
+  /* Inside, because the ring around it says where the keyboard is. */
   .colours [aria-pressed="true"] {
-    outline: 3px solid var(--ink);
-    outline-offset: 2px;
+    border: 4px solid var(--ink);
+    box-shadow: inset 0 0 0 3px var(--panel);
   }
   label {
     display: flex;
