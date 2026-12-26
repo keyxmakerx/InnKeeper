@@ -680,10 +680,13 @@ A first message with quotation marks also asks for them. None of this is sent to
 
 **Coming and going.** A reply ends with a line that says who is in the scene then,
 `[Here: names]`. It is cut off like the others. The app compares it with who was there:
-one can come in with a reply and one can leave. Whoever comes must be
+one can come in with a reply. Whoever comes must be
 named just then, whether they were close by or away. Whoever is with another group stays
-there. Whoever leaves must be the only one missing, and be named or be the
-speaker. A line that is half there or fits nobody changes nothing. The screen says who
+there. Small models forget people, so whoever leaves at once must be the only one missing,
+and be named or be the speaker. If the time and place line says that the story is
+somewhere else now, everybody who is missing has stayed behind, and is not present at
+that reply, so the map leaves them where they were. Otherwise whoever is
+missing in two replies in a row has left. A line that is half there or fits nobody changes nothing. The screen says who
 came or left and offers to take it back, and in a shared story the host lets them in.
 
 A message records who wrote it (the user, a character, or the narrator) and who
