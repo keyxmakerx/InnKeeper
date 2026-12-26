@@ -56,8 +56,7 @@
   const isOwn = ({ from }: SavedMessage) => isPerson(from) && own.has(from.persona);
   /** What goes along by itself: the last thing the user said in this talk. */
   const mine = $derived(talk.findLast(isOwn));
-  const usual = $derived(readerKey(story.usualReader));
-  const reader = $derived(mine?.out_of_character ? readerKey(mine.out_of_character.reader) : (playing.picked ?? usual));
+  const reader = $derived(readerKey(playing.readsNext));
   const covered = $derived(new Set(steps.flatMap((one) => (one.covered ? one.lines.map(({ id }) => id) : []))));
   const held = $derived(
     story.branch.filter((one) => isOwn(one) && !one.hidden && one.out_of_character?.standing && !covered.has(one.id) && one.id !== mine?.id),

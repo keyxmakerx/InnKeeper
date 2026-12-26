@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { newPersona } from "../characters/personas";
 import { type Answer, playInn } from "./testing";
 
 beforeAll(() => {
@@ -77,4 +78,17 @@ test("a reply that is arriving in the story is finished before what is said besi
   await quiet(inn);
   expect(texts(inn).slice(-3)).toEqual(["“Soup”", "Slower, please.", "Of course."]);
   expect([playing.beside, playing.first]).toEqual(["", undefined]);
+});
+
+test("what is written last goes to whom the window says, whoever of one's own began the talk", async () => {
+  const inn = await ask(["Gladly."], { only: "outside" });
+  const { playing, story, data } = inn;
+  const lena = newPersona("Lena", "Quick.");
+  await data.save({ id: lena.id, collection: "persona", parent: null, content: lena });
+  await playing.play(lena.id);
+  expect(playing.readsNext).toEqual({ only: "outside" });
+  // Without a line of one's own it is what was picked before.
+  playing.picked = "everyone";
+  for (const { id } of playing.talkedOver) await story.alter(id, (now) => ({ ...now, hidden: true }));
+  expect(playing.readsNext).toBe("everyone");
 });

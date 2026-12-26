@@ -226,6 +226,12 @@ const SEEN = 1_000;
 
 const NOBODY = { enters: null, leaves: [], behind: [], missing: null, waits: null };
 
+/** From "everyone", "narrator", "outside" or the id of a character. */
+export function readerOf(key: string): MessageReader {
+  if (key === "everyone") return key;
+  return { only: key === "narrator" || key === "outside" ? key : { character: key } };
+}
+
 /** What came of it. */
 interface Got {
   text: string;
@@ -761,8 +767,10 @@ export class Playing {
 
   /** Who hears what is said next about the story, by the talk as it stands. */
   get readsNext(): MessageReader {
-    const own = this.talkedOver.findLast(({ from }) => isPerson(from) && from.persona === this.story.saved?.playing);
-    return own?.out_of_character?.reader ?? this.story.usualReader;
+    const { saved, usualReader } = this.story;
+    const own = saved && ownOf(saved);
+    const mine = this.talkedOver.findLast(({ from }) => isPerson(from) && own?.has(from.persona));
+    return mine?.out_of_character?.reader ?? (this.picked === undefined ? usualReader : readerOf(this.picked));
   }
 
   /** Says something about the story, and has it answered from outside of it. A reply
