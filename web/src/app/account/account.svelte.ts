@@ -608,7 +608,8 @@ export function deleteAccount(account: Account): Promise<void> {
 export async function sessionEnded(): Promise<void> {
   if (place.at === "recovery" && place.password) dropUnlocker(place.password.unlocker);
   await lock();
-  place = { at: "out", follows: true };
+  // An answer from before somebody signed out here can still arrive after it.
+  if (place.at !== "out") place = { at: "out", follows: true };
 }
 
 onLock((vaults) => {
