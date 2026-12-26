@@ -49,9 +49,9 @@ async function addService(page: Page, model = "small-lantern") {
 }
 
 /** Signs up, and begins the inn story as Sam. */
-async function play(page: Page) {
+async function play(page: Page, model?: string) {
   await join(page, someone(), "e2e-chat-data");
-  await addService(page);
+  await addService(page, model);
   await page.getByRole("button", { name: /Snowed In at the Lantern/ }).click();
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
@@ -1183,15 +1183,37 @@ test("somebody is sent out and called back, and others come in, all in one place
   expect(said.join("\n")).not.toMatch(/Marta|Osric/);
 });
 
-test("whoever is in the scene stands whole beside the story, in each look", async ({ page }) => {
-  await play(page);
+test("whoever is in the scene stands whole beside the story, in each look and with a long name of a model", async ({ page }) => {
+  await play(page, "Lamps of the North: Lantern 5.3 Evenings");
+  const card = page.getByRole("region", { name: "Here now" });
   const out = button(page, "Send out Marta Quill");
   for (const look of looks) {
     await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
     await settled(page);
     expect(await cutOff(page), look).toEqual([]);
+    expect(await card.evaluate((one) => one.scrollWidth - one.clientWidth), look).toBeLessThanOrEqual(0);
     expect(await out.evaluate((one) => one.scrollWidth - one.clientWidth), look).toBeLessThanOrEqual(0);
+    const [button, around] = [(await out.boundingBox())!, (await card.boundingBox())!];
+    expect(button.x + button.width, look).toBeLessThanOrEqual(around.x + around.width);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/here-now-${look}.png` });
   }
+});
+
+test("a story without a picture has the painted room on Home too", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await play(page);
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<SavedRoleplay>("chat");
+    if (story?.state === "open") await data.save({ id: story.id, collection: "chat", content: { ...story.content, picture: null } });
+  });
+  await page.goto("/#/");
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  const front = page.getByRole("main").locator(".front .art");
+  await expect(front.locator("img")).toHaveAttribute("src", /inn/);
+  const colour = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--hue-room"));
+  await expect.poll(colour).not.toBe("");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/home-no-picture.png` });
 });
 
 test("a new story begins at the top of its first text, and goes to its end with the first message", async ({ page }) => {

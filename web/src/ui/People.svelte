@@ -170,8 +170,10 @@
     position: relative;
     display: grid;
     flex: none;
+    /* A long name of a model shortens, and "Send out" stays whole. */
+    grid-template-columns: minmax(0, 1fr);
     justify-items: end;
-    max-width: 38%;
+    max-width: max(38%, 7.5em);
   }
   .out {
     display: inline-flex;
