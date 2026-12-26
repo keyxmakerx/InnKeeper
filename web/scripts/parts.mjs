@@ -12,8 +12,12 @@ const times = JSON.parse(readFileSync(new URL("times.json", e2e), "utf8"));
 const known = Object.values(times);
 const average = known.reduce((sum, each) => sum + each, 0) / known.length;
 
-const files = readdirSync(e2e, { recursive: true })
-  .map((file) => file.replaceAll("\\", "/"))
+const all = readdirSync(e2e, { recursive: true }).map((file) => file.replaceAll("\\", "/"));
+// Playwright would run these too, so one must not be left out without a word.
+const odd = all.filter((file) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(file) && !file.endsWith(".spec.ts"));
+if (odd.length) throw new Error(`call these .spec.ts, or no part runs them: ${odd.join(", ")}`);
+
+const files = all
   .filter((file) => file.endsWith(".spec.ts"))
   .map((file) => ({ file, seconds: times[file] ?? average }))
   .sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : 1));
