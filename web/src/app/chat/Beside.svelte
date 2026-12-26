@@ -105,7 +105,7 @@
     playing.tellWhoGoesOn(goesOn(key) ?? undefined);
   }
 
-  const isBusy = $derived(playing.isSending || playing.writing?.from === "outside" || playing.coming?.from === "outside");
+  const isBusy = $derived(playing.isBusyBeside);
   /** What it says before it is pressed, with the last word that goes along. */
   const goesAlong = $derived.by(() => {
     const words = playing.beside.trim();

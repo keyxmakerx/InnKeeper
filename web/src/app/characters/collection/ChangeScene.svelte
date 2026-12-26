@@ -14,6 +14,7 @@
   import SideBlock from "../../../ui/SideBlock.svelte";
   import StoryFront from "../../../ui/StoryFront.svelte";
   import { showPicture } from "../../../ui/picture";
+  import inn from "../../../ui/scenes/inn.webp";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
@@ -21,6 +22,8 @@
   import { address } from "../../shell/address";
   import { type Inside, screens } from "../../shell/screens";
   import PageNotices from "../PageNotices.svelte";
+  import HowOpen from "../HowOpen.svelte";
+  import { hasMinors } from "../level";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { ScenePage } from "../scene.svelte";
@@ -77,7 +80,9 @@
 
   const scene = $derived(page.scene);
   $effect(() => pictures.want(scene?.picture ?? null));
-  $effect(() => void showPicture(pictures.get(scene?.picture ?? null)));
+  /** Without a picture of its own, the one that stands behind it while playing. */
+  const cover = $derived(scene && (scene.picture ? pictures.get(scene.picture) : inn));
+  $effect(() => void showPicture(cover));
 
   /** The one that is unfolded, on the whole page. */
   let open = $state<string>();
@@ -241,11 +246,18 @@
       <StoryFront
         title={scene.name}
         line={scene.summary}
-        src={pictures.get(scene.picture)}
+        src={cover}
         ontitle={(name) => page.edit("front", { name }, true)}
         online={(summary) => page.edit("front", { summary }, true)}
         onpicture={() => (painting = id)}
       >
+        {#snippet badge()}
+          <HowOpen
+            value={scene.level}
+            minors={hasMinors(page.cast.map(({ piece }) => piece))}
+            onchange={(level) => page.edit("front", { level })}
+          />
+        {/snippet}
         {#snippet undo()}{@render back("front", "the front page")}{/snippet}
         {#if screens.begin}<Button look="main" icon="play" onclick={begin}>Begin a story</Button>{/if}
       </StoryFront>

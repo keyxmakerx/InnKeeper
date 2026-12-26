@@ -40,7 +40,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
 import { calledIn, describedAnew, type Moment } from "./scene";
-import { emptiedIn, isStampHere, stampAmong, stampedNext } from "./stamps";
+import { emptiedIn, isStampHere, stampAmong, stampedHere, stampedNext } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
@@ -1062,16 +1062,6 @@ function asOf(now: SavedRoleplay, messages: SavedMessage[]): SavedRoleplay {
   // Only a persona can be somewhere else than the others.
   if (now.may_split && now.personas.length > 1) return groupsAt(now, messages);
   return onStage(now, messages.findLast((message) => !isDeleted(message))?.present);
-}
-
-/** The branch without where others have gone since. An AI would think that this is
- * where the story is now. */
-function stampedHere(saved: SavedRoleplay, branch: SavedMessage[]): SavedMessage[] {
-  const at = branch.findLastIndex(isStampHere(saved));
-  const isPast = (message: SavedMessage, index: number) => index <= at || message.stamp === null;
-  return branch.every(isPast)
-    ? branch
-    : branch.map((message, index) => (isPast(message, index) ? message : { ...message, stamp: null }));
 }
 
 /** A message with other words. The mark was for the old ones. */

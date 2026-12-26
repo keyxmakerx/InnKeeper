@@ -655,7 +655,8 @@ outside of quotation marks if they use them, and not after a question), first in
 "When needed" is the default. It is told not to write for characters who have
 their own voice, nor for the user. After the narrator, somebody who is part of the talk
 still answers the user's message, also if the narrator's line says that it is the user's
-turn.
+turn. Whomever that message names or means goes first, whatever the narrator tells and
+whomever a model names.
 
 When a message names nobody, it can still mean somebody: "the man with the chessboard" is
 found by comparing its words with each short line and with what the persona sees of them.
@@ -694,7 +695,7 @@ A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that
 the character was present for, so talk behind their back stays there. Someone
 who walks in because of a message counts as present at it. So does whoever
-was left in a room, at the reply that brings the story back there. Presence is always
+was left somewhere, at the reply that brings the story back there. Presence is always
 stored, as a list or as "unknown". Only an import writes "unknown", and such
 messages are sent to everyone, also to someone who joins later. The narrator is
 sent all of them.
@@ -1049,13 +1050,20 @@ It is not the same as always used. Something critical may still be off scene.
 ### Events
 
 An event starts by hand, after a number of messages, on trigger words, by
-chance, after another event, or when the story reaches a described point. The
-last one is judged by the same small request as "when it fits". It ends by hand,
-after a number of messages, or when one of its outcomes is reached. It can
-happen once or again after a pause.
+chance, after another event, at a time in the story, or when the story reaches a
+described point. The last one is judged by the same small request as "when it
+fits". It ends by hand, after a number of messages, or when one of its outcomes is
+reached. It can happen once or again after a pause.
 
-While it runs, its text goes to the narrator. If there is none, whoever speaks
-gets the sections that they may read. Text for the narrator only then goes to
+A time in the story is a day, counted from the opening as day 1, a time of day, or
+both. It is read from the stamps below by fixed rules for English words and clock
+times, never from the device's clock and without an AI. What can't be read changes
+nothing. An event starts when the story comes to its time or skips past it, one with
+each message. A day that was over before the event was written doesn't start it.
+Without a day it starts at most once a day.
+
+While it runs, its text goes to the narrator, or its line or name if nobody wrote
+one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
 nobody, here and everywhere else, and the screen warns about it. An outcome is
 remembered as a fact, and can start another event. There is no scripting
 language, so a shared scene cannot run code.
@@ -1729,7 +1737,8 @@ which one.
   they witnessed or learned. The AI is only shown the memories that everyone
   present in those messages already knows, so it cannot pass a secret on by
   updating it. When a secret comes out in the story, that is a new memory, known
-  to those present at all of the messages it came from. If its text also uses
+  to those present at all of the messages it came from. If the AI names nobody, as
+  with something done unseen, only whoever wrote those messages knows it. If its text also uses
   words of messages it does not name, whoever missed those does not get it. This
   compares words, so it does not notice what is told in quite other words.
 - Hiding a message later, or editing a memory, makes whatever was built from it

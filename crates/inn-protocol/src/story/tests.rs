@@ -447,10 +447,15 @@ fn limits_are_checked() {
     ));
 }
 
+fn starts_at(piece: &mut Piece, day: Option<u16>, time: Option<TimeOfDay>) {
+    let start = Start::AtTime { day, time };
+    piece.plan.as_mut().unwrap().starts.push(start);
+}
+
 #[test]
 fn numbers_that_can_cost_money_have_limits() {
     type Change<T> = fn(&mut T);
-    let pieces: [Change<Piece>; 7] = [
+    let pieces: [Change<Piece>; 11] = [
         |p| p.usage.words.look_back = Some(1_001),
         |p| p.place = PromptPlace::AmongMessages { below: 100_001 },
         |p| p.sections[0].place = Some(PromptPlace::AmongMessages { below: 100_001 }),
@@ -460,6 +465,16 @@ fn numbers_that_can_cost_money_have_limits() {
         |p| {
             let start = Start::AfterMessages { messages: 100_001 };
             p.plan.as_mut().unwrap().starts.push(start);
+        },
+        |p| starts_at(p, None, None),
+        |p| starts_at(p, Some(0), None),
+        |p| starts_at(p, Some(10_000), None),
+        |p| {
+            let time = TimeOfDay::Clock {
+                hour: 24,
+                minute: 0,
+            };
+            starts_at(p, Some(1), Some(time));
         },
     ];
     for (at, change) in pieces.into_iter().enumerate() {

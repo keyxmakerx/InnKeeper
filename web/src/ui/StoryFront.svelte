@@ -9,13 +9,15 @@
     ontitle: (title: string) => void;
     online: (line: string) => void;
     onpicture: () => void;
+    /** Below the title, such as how open the story is. */
+    badge?: Snippet;
     /** Beside the buttons, for an `UndoButton`. */
     undo?: Snippet;
     /** What to do with the story: carry on, start fresh. */
     children: Snippet;
   };
 
-  let { title, line, src, ontitle, online, onpicture, undo, children }: Props = $props();
+  let { title, line, src, ontitle, online, onpicture, badge, undo, children }: Props = $props();
 
   // They grow with what is written, but stay one paragraph.
   const oneLine = (text: string) => text.replace(/\s*\n\s*/g, " ");
@@ -43,6 +45,7 @@
         oninput={(event) => ontitle(oneLine(event.currentTarget.value))}
       ></textarea>
     </div>
+    {#if badge}<div class="badge">{@render badge()}</div>{/if}
     <textarea
       autocomplete="off"
       class="line"
@@ -126,6 +129,10 @@
     font: 700 38px/1.03 var(--head);
     letter-spacing: var(--tight);
     text-wrap: balance;
+  }
+  .badge {
+    display: flex;
+    margin-top: 7px;
   }
   .line {
     margin-top: 5px;

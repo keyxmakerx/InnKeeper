@@ -1,0 +1,15 @@
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+
+/** Somebody among them is said to be under 18. */
+export const hasMinors = (people: readonly Pick<Piece, "age">[]): boolean =>
+  people.some(({ age }) => typeof age === "number" && age < 18);
+
+/** Others play in it too. Nobody who joined was told of a level, so it does not count there. */
+export const isPlayedWithOthers = ({ personas }: Pick<SavedRoleplay, "personas">): boolean =>
+  personas.some(({ kind }) => kind === "player");
+
+/** What a badge may say. Where somebody is under 18, the levels for adults do not count. */
+export const countingLevel = (level: LibraryLevel | null | undefined, minors: boolean): LibraryLevel | null =>
+  !level || (minors && level !== "sfw") ? null : level;

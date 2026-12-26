@@ -20,7 +20,7 @@
   import DirectorSettings from "./DirectorSettings.svelte";
   import Events from "./Events.svelte";
   import { eventsIn } from "./happens";
-  import Level, { levels } from "./Level.svelte";
+  import Level, { levels } from "../characters/Level.svelte";
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
   import StoryColours from "./StoryColours.svelte";

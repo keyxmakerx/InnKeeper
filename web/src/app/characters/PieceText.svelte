@@ -15,7 +15,8 @@
   <section>
     <h3><Shown text={title || "Untitled"} /></h3>
     {#if reader}<p class="note"><Shown text={reader} /></p>{/if}
-    <p class="text"><Shown {text} /></p>
+    {#if text.trim()}<p class="text"><Shown {text} /></p>
+    {:else}<p class="text nothing">Nothing written yet.</p>{/if}
   </section>
 {/snippet}
 
@@ -72,5 +73,9 @@
     margin: 6px 0 0;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+  .nothing {
+    color: var(--mut);
+    font-style: italic;
   }
 </style>

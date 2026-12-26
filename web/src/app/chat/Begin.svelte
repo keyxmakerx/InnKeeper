@@ -7,10 +7,12 @@
   import Button from "../../ui/Button.svelte";
   import Faces from "../../ui/Faces.svelte";
   import Front from "../../ui/Front.svelte";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
   import { showPicture } from "../../ui/picture";
   import inn from "../../ui/scenes/inn.webp";
+  import { countingLevel, hasMinors } from "../characters/level";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import Shown from "../characters/Shown.svelte";
   import { shortened } from "../characters/personas";
@@ -87,6 +89,9 @@
   const cover = $derived(scene && (scene.picture ? pictures.src(scene.picture) : inn));
   $effect(() => void showPicture(cover));
 
+  /** As the story will be told that begins here. */
+  const level = $derived(countingLevel(scene?.level, hasMinors(played ? [...cast, played] : cast)));
+
   async function add(one: Piece) {
     await data.save({ id: one.id, collection: "persona", parent: null, content: one });
     personas = [...personas, one];
@@ -157,6 +162,7 @@
         src={cover}
         back={{ label: "Home", href: address.start }}
       >
+        {#snippet badge()}<LevelBadge {level} about="" />{/snippet}
         <Button look="main" icon="play" {busy} onclick={() => (played ? begin() : askWho())}>Begin the story</Button>
         <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
       </Front>

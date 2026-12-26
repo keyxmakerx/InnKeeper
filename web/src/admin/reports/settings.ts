@@ -8,7 +8,7 @@ export const FIELDS = new Set(
   also_rule always among_messages any below beside_cast blocks body books built_in
   called cast chance character closing description enabled event exact_case examples
   explicit fact from group groups heading https icon id importance instructions kind
-  kinds lasts links look_back messages most name narrator note number openings order
+  kinds lasts links look_back messages minute most name narrator note number openings order
   outcome outcomes own owner page patterns people percent person picture pictures piece
   pieces place places plan play playable point present reached reader repeat scene
   sections speaker speaks spoiler stage stamp starts story style summary tags
@@ -19,6 +19,7 @@ export const FIELDS = new Set(
   outline part points shapes size solid solids sown spots stairs tall theme thick thing
   things to top turn upright wall ways wide width within word grid
   by covered drafted_from_private entry firmness hints kept ledger level limits line
+  at_time clock hour minute
   lines locked now on other outfits revision revisions secret shows state wishes
   `.match(/\w+/g),
 );
@@ -56,6 +57,7 @@ export const CHOICES = new Map(
     kind: "stairs lift ladder",
     look: "drawn raised painted",
     order: "natural list pooled manual",
+    part: "early_morning morning noon afternoon evening night",
     place: "auto instructions before_characters after_characters scenario end stage nearby away",
     present: "gone narrator",
     reader: "everyone character narrator",
@@ -71,7 +73,7 @@ export const CHOICES = new Map(
     for judging something: the age, the picture and what the sender said about ages
     and sexual content. */
 export const NUMBERS = set(
-  "at belongs bends floor floors from grid height high inside laid left line main many place points size tall thick to top turn upright wide width always below chance character enabled event exact_case group id lasts links look_back messages most number order outcome own owner patterns people percent person piece playable repeat speaker spoiler stage talkativeness unnoticed watched when_it_fits when_linked whole_words",
+  "at belongs bends floor floors from grid height high inside laid left line main many place points size tall thick to top turn upright wide width always below chance character day enabled event exact_case group hour id lasts links look_back messages most number order outcome own owner patterns people percent person piece playable repeat speaker spoiler stage talkativeness unnoticed watched when_it_fits when_linked whole_words",
 );
 
 /** Fields that say how something on a map looks. The app's own words and plain colours

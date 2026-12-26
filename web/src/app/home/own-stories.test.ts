@@ -44,3 +44,28 @@ test("nothing is said where the place is not shown, or the group has split up", 
   expect(await lineOf({ stamps: "background" })).toBe("");
   expect(await lineOf({ elsewhere: [{ id: "a", people: ["marta"] }] })).toBe("");
 });
+
+async function levelOf(more: object, records: object[] = []) {
+  const { data, store } = pretendData();
+  const story = { name: "Inn", picture: null, cast: [{ piece: "marta" }], personas: [{ id: "sam", kind: "character" }], newest: null };
+  const marta = { id: "marta", collection: "character" as const, content: { name: "Marta", picture: null, age: 40 } };
+  await store.saveAll([marta, { id: "story", collection: "chat" as const, content: { ...story, level: "nsfw", ...more } }, ...records] as never);
+  const stories = new OwnStories(data);
+  await vi.waitFor(() => expect(stories.ready).toBe(true));
+  const { level } = stories.rows[0]!;
+  stories.close();
+  return level;
+}
+
+test("a story has the badge of its level only where the level counts", async () => {
+  expect(await levelOf({})).toBe("nsfw");
+  expect(await levelOf({ level: null })).toBeNull();
+  // With others it is as openly told as all of them write.
+  expect(await levelOf({ personas: [{ id: "sam", kind: "character" }, { id: "bo", kind: "player" }] })).toBeNull();
+  const young = { id: "marta", collection: "character", content: { name: "Marta", picture: null, age: 16 } };
+  expect(await levelOf({}, [young])).toBeNull();
+  expect(await levelOf({ level: "sfw" }, [young])).toBe("sfw");
+  // Younger in this story than elsewhere.
+  const own = { id: "own", parent: "story", collection: "own", content: { now: { piece: young.content } } };
+  expect(await levelOf({}, [own])).toBeNull();
+});

@@ -8,12 +8,14 @@
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Portrait from "../../ui/Portrait.svelte";
+  import inn from "../../ui/scenes/inn.webp";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import Back from "./Back.svelte";
   import { checkItem, type Copy, copyItem, copyMap, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
   import { Own } from "./holdings.svelte";
+  import FollowButton from "./FollowButton.svelte";
   import type { Into } from "./into";
   import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
@@ -40,6 +42,9 @@
   // The item itself may have a higher level than the list had.
   const entry = $derived(item?.entry ?? known);
   const gated = $derived(entry !== undefined && !anyway && !library.isShown(entry));
+  $effect(() => {
+    if (item && !gated) void library.saw([item.entry]).catch(() => {});
+  });
   const gone = $derived(library.ready && !library.loading && !library.problem && !known);
 
   // Nothing is fetched for something hidden.
@@ -219,11 +224,13 @@
   </div>
 {:else}
   <article>
-    {const top = $derived(isMap ? undefined : library.picture(entry.picture))}
+    <!-- A scene without a picture shows what stands behind it while it is played. -->
+    {const plain = $derived(entry.kind === "scene" && !entry.picture)}
+    {const top = $derived(isMap ? undefined : plain ? inn : library.picture(entry.picture))}
     {const mine = $derived(copied ?? taken)}
-    <header class={{ face: entry.kind === "character", bare: !entry.picture || isMap }}>
+    <header class={{ face: entry.kind === "character", bare: (!entry.picture && !plain) || isMap }}>
       <!-- A map is drawn right below, so its small picture would only say it twice. -->
-      {#if entry.picture && !isMap}
+      {#if (entry.picture || plain) && !isMap}
         <div class={["view", "melts", { unlit: !top }]}>{#if top}<img src={top} alt="" />{/if}</div>
       {/if}
       <a class="back" href={address.library} aria-label="Back to Find"><Icon name="back" /></a>
@@ -233,7 +240,10 @@
           {kindNames[entry.kind]} by
           <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>{#if entry.kind === "scene" && cast.length}{cast.length === 1 ? ". One person" : `. ${cast.length} people`}{/if}
         </p>
-        <LevelBadge level={entry.level} large />
+        <div class="marks">
+          <LevelBadge level={entry.level} large />
+          {#if !isMine}<FollowButton {library} creator={entry.creator.id} name={entry.creator.name} />{/if}
+        </div>
         {#if entry.summary}<p class="line"><Shown text={readable(entry.summary, entry.kind === "character" ? entry.name : "")} /></p>{/if}
         <div class="row">
           {#if isMap}
@@ -494,6 +504,12 @@
   }
   .by a {
     font-weight: 600;
+  }
+  .marks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
   }
   .row {
     display: flex;

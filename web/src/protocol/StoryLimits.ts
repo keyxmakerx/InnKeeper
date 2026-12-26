@@ -38,6 +38,10 @@ look_back: number,
  */
 messages: number, 
 /**
+ * The last day of the story for which an event can be planned.
+ */
+day: number, 
+/**
  * Pieces in one published item.
  */
 public_pieces: number, 

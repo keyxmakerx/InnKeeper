@@ -54,7 +54,7 @@ const upload = async (page: Page, file: string) => {
   return ((await answer.json()) as { id: string }).id;
 };
 
-async function publish(page: Page, creator: string, tags: string[], name: string, summary: string, file: string | null) {
+async function publish(page: Page, creator: string, tags: string[], name: string, summary: string, file: string | null, level = "sfw") {
   const ids = file ? [await upload(page, file)] : [];
   for (const face of faces) ids.push(await upload(page, face));
   const scene = {
@@ -65,7 +65,7 @@ async function publish(page: Page, creator: string, tags: string[], name: string
     openings: [{ title: "The gate", text: "“You are late,” says Maren, and holds the rope aside.", speaker: 1, stage: [1], stamp: null }],
   };
   const story = { kinds: [], books: [], body: { scene } };
-  const item = { update: null, creator, level: "sfw", themes: [], pictures: ids, note: "", story };
+  const item = { update: null, creator, level, themes: [], pictures: ids, note: "", story };
   return send(page, "publish", item);
 }
 
@@ -134,6 +134,8 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await expect(tag).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toHaveCount(0);
   await expect(page.getByRole("link", { name: `A lighthouse with no picture ${word}` })).toBeVisible();
+  // It shows what will stand behind it while it is played.
+  await expect(page.getByRole("link", { name: `A lighthouse with no picture ${word}` }).locator("img")).toBeVisible();
   await tag.click();
   await expect(page.getByRole("link", { name: `The Long Watch ${word}` })).toBeVisible();
 
@@ -163,5 +165,80 @@ test("finding, reading and publishing stand the same in every look", async ({ br
   await button(page, "Play").click();
   await expect(page).toHaveURL(/#\/begin\//);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("whoever follows a creator is told what is new, and nobody else learns of it", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const options = { baseURL: base, reducedMotion: "reduce", deviceScaleFactor: pictures ? 2 : 1 } as const;
+  const [ada, sam] = [await (await browser.newContext(options)).newPage(), await (await browser.newContext(options)).newPage()];
+  const problems: string[] = [];
+  sam.on("pageerror", (error) => problems.push(error.message));
+  for (const page of [ada, sam]) await join(page, someone(), "e2e-story-data");
+  const word = own();
+  const { id: wen } = await send(ada, "creators/add", { name: `Wen ${word}` });
+  const { id: mira } = await send(ada, "creators/add", { name: `Mira ${word}` });
+  const { id: first } = await publish(ada, wen, [], `Old Pier ${word}`, "The tide has been late all week.", null);
+  await publish(ada, wen, [], `Shut Door ${word}`, "It was open yesterday.", null, "nsfw");
+
+  const asked: string[] = [];
+  sam.on("request", (request) => asked.push(`${request.method()} ${request.url()} ${request.postData() ?? ""}`));
+  await sam.goto(`/#/library/item/${first}`);
+  // Nobody gave it a picture, and it is not a blank band.
+  await expect(sam.locator("article header img")).toBeVisible();
+  const follow = sam.getByRole("button", { name: `Follow Wen ${word}` });
+  await follow.click();
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+
+  await publish(ada, wen, [], `Red Buoy ${word}`, "Something is tied to it.", null);
+  await publish(ada, wen, [], `Late Ferry ${word}`, "Nobody gets off.", null, "nsfw");
+  await publish(ada, mira, [], `Glass Garden ${word}`, "Do not run.", null);
+  await sam.goto("/#/library");
+  const news = sam.locator(".notice").filter({ hasText: "New from people you follow" }).last();
+  await expect(news).toContainText(`Red Buoy ${word}`);
+  // Neither what stood there before, nor what is hidden from Sam, nor somebody else's.
+  await expect(news.getByRole("link")).toHaveCount(1);
+  for (const look of pictures ? looks : (["velvet"] as const)) {
+    for (const [size, box] of Object.entries(sizes)) {
+      await sam.setViewportSize(box);
+      await sam.evaluate((look) => (document.documentElement.dataset.look = look), look);
+      await sam.waitForTimeout(150);
+      expect(await cutOff(sam), `${look}, ${size}`).toEqual([]);
+      await expectAccessible(sam);
+      if (pictures) await sam.screenshot({ path: `${pictures}/news-${look}-${size}.png` });
+    }
+  }
+  await news.getByRole("link").click();
+  await expect(sam.getByRole("heading", { level: 1, name: `Red Buoy ${word}` })).toBeVisible();
+  // Seen is what has arrived, and the name was in the list already.
+  await expect(sam.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  if (pictures) await sam.screenshot({ path: `${pictures}/follow-item.png` });
+  await sam.goto("/#/library");
+  await expect(sam.getByRole("button", { name: /^People you follow/ })).toBeVisible();
+  await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+
+  // With NSFW turned on, only what came since is new, and not what was there already.
+  await sam.getByRole("button", { name: /You see/ }).click();
+  await sam.getByRole("switch", { name: /NSFW/ }).check();
+  await sam.keyboard.press("Escape");
+  await expect(news).toContainText(`Late Ferry ${word}`);
+  await expect(news.getByRole("link")).toHaveCount(1);
+  await button(sam, "I have seen these").click();
+  await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+  await sam.reload();
+  await expect(sam.getByRole("button", { name: /^People you follow/ })).toBeVisible();
+  await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+
+  await sam.getByRole("button", { name: /^People you follow/ }).click();
+  await follow.click();
+  await expect(sam.getByRole("button", { name: /^People you follow/ })).toHaveCount(0);
+  await publish(ada, wen, [], `Last Lamp ${word}`, "It is still burning.", null);
+  await sam.goto("/#/collection");
+  await sam.goto("/#/library");
+  await expect(sam.getByRole("link", { name: `Last Lamp ${word}` })).toBeVisible();
+  await expect(sam.getByText("New from people you follow")).toHaveCount(0);
+
+  // No request names a creator, or says that somebody follows one.
+  expect(asked.filter((one) => one.includes(wen) || one.includes(mira) || /follow/i.test(one))).toEqual([]);
   expect(problems).toEqual([]);
 });

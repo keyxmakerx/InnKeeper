@@ -217,6 +217,29 @@ test("back in the room where somebody was left, they are there, and whoever went
   expect(story.stage).toEqual([osric]);
 });
 
+test("whoever was left at a place that is no room has heard the reply that comes back there", async () => {
+  const inn = await inTheInn([
+    at("The Far Lighthouse", "The sea is loud."),
+    at("Kelder Jetty", "Nets everywhere.").replace("\n[Next", "\n[Here: Sam, Osric Vane]\n[Next"),
+    at("The road to the Far Lighthouse", "Grass.").replace("\n[Next", "\n[Here: Sam, Osric Vane]\n[Next"),
+    at("The Far Lighthouse", "The lamp turns."),
+  ]);
+  const { places, story, known, marta, osric } = inn;
+  await say(inn, "To the lighthouse!");
+  expect(story.stage).toContain(marta);
+  await say(inn, "Osric and I go down to the jetty.");
+  expect(story.stage).toEqual([osric]);
+  // The road there is not there yet.
+  await say(inn, "Back again.");
+  expect(known()).not.toContain(marta);
+  await say(inn, "Here we are.");
+  expect(places.news).toContainEqual({ what: "came", who: marta, message: story.saved!.newest });
+  expect(known()).toContain(marta);
+  for (const { present } of story.branch.slice(-5, -1)) expect(present).toEqual({ known: expect.not.arrayContaining([marta]) });
+  await places.notYet(places.news.find((one) => one.what === "came")!);
+  expect(known()).not.toContain(marta);
+});
+
 test("at a table with others whoever is back waits for the host, and has heard nothing until then", async () => {
   const inn = await inTheInn([
     at("The attic, The Lantern Inn", "Dust.").replace("\n[Next", "\n[Here: Sam, Osric Vane]\n[Next"),

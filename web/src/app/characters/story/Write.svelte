@@ -35,6 +35,8 @@
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
   import PageNotices from "../PageNotices.svelte";
+  import HowOpen from "../HowOpen.svelte";
+  import { hasMinors, isPlayedWithOthers } from "../level";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { waitingIn } from "./scribe";
@@ -191,6 +193,8 @@
     page.edit(partOf(piece), adjust(story, id, { usage: { ...usageIn(story, piece), enabled } }));
   }
 
+  const minors = $derived(hasMinors([...page.cast.map(({ piece }) => piece), ...page.personas]));
+
   /** What the Scribe would change but asks about first. */
   const asked = $derived(
     waitingIn(page, (id) => page.piece(id)?.name ?? page.kinds.find((kind) => kind.id === id)?.name),
@@ -313,6 +317,11 @@
       online={(summary) => page.edit("front", { summary }, true)}
       onpicture={() => (painting = id)}
     >
+      {#snippet badge()}
+        {#if !page.isShared && !isPlayedWithOthers(story)}
+          <HowOpen value={story.level} {minors} onchange={(level) => page.edit("front", { level })} />
+        {/if}
+      {/snippet}
       {#snippet undo()}{@render back("front", "the front page")}{/snippet}
       <Button look="main" href={address.play(id)}>
         {story.newest ? "Continue the story" : "Start the story"}

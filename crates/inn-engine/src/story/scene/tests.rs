@@ -468,6 +468,30 @@ fn the_roleplay_decides_when_a_piece_is_used() {
 }
 
 #[test]
+fn an_event_without_a_text_is_told_by_its_line_or_its_name() {
+    let mut story = story();
+    let mut storm = piece(21, "Storm");
+    storm.plan = Some(Plan::default());
+    storm.sections = vec![section(22, "", " ", Reader::Everyone)];
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![storm])];
+    story.branch[0].events = vec![inn_protocol::EventChange {
+        event: id(21),
+        change: EventStep::Started,
+    }];
+    assert!(sent(&story, Audience::Narrator).contains("Happening now: Storm"));
+    lacks(&sent(&story, wren()), &["Happening now"]);
+    let storm = &mut story.books[0].pieces[0];
+    storm.summary = "The roof comes off.".to_owned().into();
+    let told = "Happening now, Storm: The roof comes off.";
+    assert!(sent(&story, Audience::Narrator).contains(told));
+    // What nobody may read is not given away by its name either.
+    let storm = &mut story.books[0].pieces[0];
+    storm.sections[0] = section(22, "", "Lightning.", Reader::Nobody);
+    lacks(&sent(&story, Audience::Narrator), &["Storm"]);
+}
+
+#[test]
 fn an_event_is_there_only_while_it_runs() {
     let mut story = story();
     let mut storm = piece(21, "Storm");

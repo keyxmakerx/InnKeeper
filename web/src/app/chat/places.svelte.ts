@@ -93,11 +93,19 @@ export function isSaidCloser(one: string, two: string): boolean {
 /** The rooms in a name: "the common room" in "The Lantern Inn, the common room". */
 const roomsIn = (place: string): string[] => place.split(/,|\b(?:of|in|inside|at)\b/i).filter(isRoom).map(plain);
 
-/** Whether somebody was left in one of these rooms when the story went on elsewhere
- * without them. Whoever went away by themselves was not. */
-function wasLeftIn(who: string, place: string, earlier: readonly SavedMessage[]): boolean {
+/** Whether these names say the same place for somebody who waits there. In a house it is
+ * the room that counts. */
+function isBackAt(place: string, at: string): boolean {
   const rooms = roomsIn(place);
-  const isThere = (at: string) => roomsIn(at).some((room) => rooms.includes(room));
+  const others = roomsIn(at);
+  if (rooms.length === 0 && others.length === 0) return isSaidCloser(place, at);
+  return others.some((room) => rooms.includes(room));
+}
+
+/** Whether somebody was left at this place when the story went on elsewhere without them.
+ * Whoever went away by themselves was not. */
+function wasLeftIn(who: string, place: string, earlier: readonly SavedMessage[]): boolean {
+  const isThere = (at: string) => isBackAt(place, at);
   let at = "";
   let last: string | undefined;
   let since: string | undefined;
@@ -446,7 +454,7 @@ export class StoryPlaces {
       const moved = { what: "moved" as const, message: message.id, place, before };
       this.news = [...this.news.filter(({ what }) => what !== "moved"), moved];
     }
-    // Back in the room where somebody was left, they are there, though the house is one place.
+    // Back where somebody was left, they are there, though a house is one place on the map.
     const isBack = (one: string) =>
       isElsewhere && others.size === 0 && !this.keptOut.has(one) && wasLeftIn(one, place, earlier);
     // Whoever else was beside the persona all along and is not in the scene stays out.
@@ -457,7 +465,7 @@ export class StoryPlaces {
     if (hasMoved || isElsewhere) await this.meet(message, group, who);
   }
 
-  /** `back` are those of them who were in that room all along, and have heard this message. */
+  /** `back` are those of them who were there all along, and have heard this message. */
   private async comeIn(message: SavedMessage, group: string | null, came: string[], back: string[]): Promise<void> {
     if (this.options.isShared()) {
       // In the scene the others would get to know them, and that cannot be taken back.

@@ -37,7 +37,7 @@
     <span class="words">
       <span class="title">{#if pinned}<Icon name="pin" size={14} /><span class="unseen">Pinned. </span>{/if}{title}</span>
       {#if line}<span class="line">{line}</span>{/if}
-      {#if level}<span class="level"><LevelBadge {level} /></span>{/if}
+      {#if level}<span class="level"><LevelBadge {level} about="" /></span>{/if}
     </span>
   </svelte:element>
   {#if corner}<div class="corner">{@render corner()}</div>{/if}

@@ -13,7 +13,10 @@
   import Back from "./Back.svelte";
   import { common, search } from "./catalogue";
   import Feature from "./Feature.svelte";
+  import FollowButton from "./FollowButton.svelte";
+  import Following from "./Following.svelte";
   import type { Library } from "./library.svelte";
+  import News from "./News.svelte";
   import { tidy } from "./publish";
   import Wall from "./Wall.svelte";
 
@@ -67,6 +70,11 @@
   /** Nobody published anything that this person may see. */
   const empty = $derived(!by && !opening && !here.length);
 
+  // Their page shows all of theirs. Nothing is new there afterwards.
+  $effect(() => {
+    if (by && !opening) void library.saw(here).catch(() => {});
+  });
+
   // Back from an item, the list is where it was.
   const main = () => document.querySelector("main");
   onMount(() => {
@@ -95,6 +103,7 @@
         <h1><Shown text={name} /></h1>
         <p class="mut">{here.length === 1 ? "One thing" : `${here.length} things`} for you to see.</p>
       </div>
+      <div class="follow"><FollowButton {library} creator={by} {name} /></div>
     {:else}
       <div>
         <h1>{opening ? "Find" : "Nothing to show"}</h1>
@@ -137,6 +146,8 @@
   </div>
 {/if}
 
+{#if !by && library.news.length}<div class="notice"><News {library} /></div>{/if}
+
 {#if !by || name}
   <!-- Only if it is so for everybody. Its pictures are asked for, and that must not tell what
        somebody chose to see. -->
@@ -168,6 +179,7 @@
   {/if}
   <!-- On a phone the first picture comes before these. -->
   {#if !by && !empty}{@render buttons("narrow")}{/if}
+  {#if !by && library.following.length}<div class="notice"><Following {library} /></div>{/if}
   <div class="about">
     {#if by}<span></span>
     {:else}
@@ -244,6 +256,9 @@
     border-radius: var(--r-face);
     color: var(--voice);
     font: 700 44px/1 var(--head);
+  }
+  .follow {
+    margin-left: auto;
   }
   .mut {
     color: var(--mut);

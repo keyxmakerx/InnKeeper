@@ -11,6 +11,7 @@
   import Notice from "../../../ui/Notice.svelte";
   import SceneCard from "../../../ui/SceneCard.svelte";
   import SearchField from "../../../ui/SearchField.svelte";
+  import inn from "../../../ui/scenes/inn.webp";
   import Segments from "../../../ui/Segments.svelte";
   import Select from "../../../ui/Select.svelte";
   import Links from "../../share/Links.svelte";
@@ -18,11 +19,13 @@
   import type { Inside } from "../../shell/screens";
   import KindForm from "../kinds/KindForm.svelte";
   import { Kinds } from "../kinds/kinds.svelte";
+  import { countingLevel, hasMinors } from "../level";
   import { Pictures } from "../pictures.svelte";
   import { lookOf } from "../story/values";
   import { originsOf } from "../origin";
   import { personaLine } from "../personas";
   import { newPlayed, newThing } from "../thing.svelte";
+  import Beside from "./Beside.svelte";
   import { bringIn, type Result } from "./import";
   import Look from "./Look.svelte";
   import LookAtScene from "./LookAtScene.svelte";
@@ -100,10 +103,14 @@
 
   // As tall as a card gets at this width: its arch, then two lines each for the
   // name and what sums them up.
-  const NARROWEST = 112;
   let width = $state(0);
+  /** On a wide screen a few characters would leave most of the page empty. */
+  const few = $derived(
+    part === "characters" && width >= 760 && shelf.characters.length <= 10 && !words.length && !tagged,
+  );
+  const narrowest = $derived(few ? 178 : 112);
   const rowHeight = $derived.by(() => {
-    const column = width / Math.max(1, Math.floor(width / NARROWEST));
+    const column = width / Math.max(1, Math.floor(width / narrowest));
     return Math.round((column - 14) * 1.09) + 98;
   });
 
@@ -153,6 +160,9 @@
         ? [{ id, name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
         : [];
     });
+
+  const levelOf = ({ level, cast }: Scene) =>
+    countingLevel(level, hasMinors(cast.flatMap(({ piece }) => shelf.get<Piece>(piece) ?? []))) ?? undefined;
 
   // Something new
 
@@ -333,7 +343,7 @@
       items={part === "you" ? you : characters}
       key={(one) => one.id}
       {rowHeight}
-      columnWidth={NARROWEST}
+      columnWidth={narrowest}
     >
       {#snippet row(piece)}
         <div class="card" {@attach () => pictures.want(piece.picture)}>
@@ -347,6 +357,18 @@
         </div>
       {/snippet}
     </LongList>
+    {#if few}
+      <Beside
+        {shelf}
+        {pictures}
+        {castOf}
+        {levelOf}
+        onopen={(id) => (opened = id)}
+        onscene={(id) => (place = id)}
+        onall={(all) => (part = all)}
+        onmake={make}
+      />
+    {/if}
   {:else if part === "lore"}
     <LongList label="Lore" items={lore} key={(one) => one.id} rowHeight={76}>
       {#snippet row(piece)}
@@ -380,7 +402,8 @@
             title={scene.name}
             line={sceneLine(scene)}
             whole={false}
-            src={pictures.get(scene.picture)}
+            src={scene.picture ? pictures.get(scene.picture) : inn}
+            level={levelOf(scene)}
             cast={castOf(scene)}
             onclick={() => (place = scene.id)}
           />

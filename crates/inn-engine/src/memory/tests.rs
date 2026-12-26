@@ -1095,10 +1095,10 @@ fn an_answer_cannot_widen_a_secret() {
         json!([]),
         json!("Nobody Known"),
     ];
-    for (known_by, teo_knows) in claims.into_iter().zip([false, true, true, false]) {
+    for (known_by, teo_knows) in claims.into_iter().zip([false, true, false, false]) {
         let mut book = book.clone();
         // The AI was not shown the secret, so what it writes is from the
-        // messages. Names that do not count never turn into everyone.
+        // messages. Names that do not count, or none, never turn into everyone.
         let mut item = fact("Key", "It is missing.");
         item["known_by"] = known_by.clone();
         item["messages"] = json!([1, 2]);
@@ -2693,6 +2693,27 @@ fn the_short_version_reaches_only_those_who_know_all_of_it() {
     let knows = |who| told(&book, &chat, who).concat().contains("From hers");
     assert!(knows("ilse"));
     assert!(!knows("teo") && !knows("mara") && !knows("narrator"));
+}
+
+#[test]
+fn an_empty_list_of_who_knows_it_is_not_everybody() {
+    for nobody in [json!([]), json!(""), json!(null), json!(["nobody"])] {
+        let mut book = Book::default();
+        let chat = talk("a", 3);
+        let mut item = fact("Key", "Mara took it.");
+        item["messages"] = json!([2]);
+        item["known_by"] = nobody;
+        let mut open = fact("Snow", "It fell.");
+        open["messages"] = json!([1]);
+        open.as_object_mut().unwrap().remove("known_by");
+        read(&mut book, "r1", &chat, 0, &answer(vec![item, open]));
+        let knows = |who: &str, line: &str| told(&book, &chat, who).contains(&line.to_owned());
+        // Whoever did it knows it, and those beside her do not.
+        assert!(knows("mara", "Key: Mara took it."));
+        assert!(!knows("teo", "Key: Mara took it."));
+        assert!(!knows("user", "Key: Mara took it."));
+        assert!(knows("teo", "Snow: It fell."));
+    }
 }
 
 #[test]

@@ -12,9 +12,11 @@
     minors: boolean;
     /** Other people play in this story too, so the level does not count. */
     shared: boolean;
+    /** False where what is around it says so already. */
+    titled?: boolean;
     onchange: (value: LibraryLevel | null) => void;
   };
-  let { value, minors, shared, onchange }: Props = $props();
+  let { value, minors, shared, titled = true, onchange }: Props = $props();
 
   type Choice = keyof typeof levels;
   const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
@@ -29,7 +31,7 @@
 </script>
 
 <div class="level">
-  <strong>How open it is</strong>
+  {#if titled}<strong>How open it is</strong>{/if}
   <Segments
     label="How open it is"
     {options}

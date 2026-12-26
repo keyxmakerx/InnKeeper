@@ -339,6 +339,8 @@ export class Group {
   named = $state.raw<string | null>(null);
   /** What the talk about the story came to. Never stored like this. */
   agreed = $state.raw<Agreement>();
+  /** The AI outside the story is at work, from before its first word until what it said is kept. */
+  isAnswered = $state(false);
   /** What the user pressed for the next reply, once. */
   push = $state.raw<Push>();
   stretch = $state.raw<Stretch>();
@@ -662,6 +664,10 @@ export class Playing {
   }
   get stretch(): Stretch | undefined {
     return this.here.stretch;
+  }
+  /** What the user says beside the story is being sent or answered. */
+  get isBusyBeside(): boolean {
+    return this.isSending || this.here.isAnswered;
   }
   get paused(): boolean {
     return this.here.paused;
@@ -1370,7 +1376,11 @@ export class Playing {
       const turn = this.line.enter(stretch.signal);
       if (turn) await turn;
       this.atWork = stretch.group;
-      const written = await this.write(stretch, reply).finally(leave);
+      stretch.group.isAnswered = task.speaker === "outside";
+      const written = await this.write(stretch, reply).finally(() => {
+        stretch.group.isAnswered = false;
+        leave();
+      });
       if (written === "stop" || task.speaker === "outside") return;
       if (written === "saved") void this.read();
       stretch.group.reply = task = undefined;

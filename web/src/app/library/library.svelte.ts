@@ -6,7 +6,7 @@ import type { Data } from "../data";
 import { isSeen, type Seen } from "../../ui/library";
 import { LibraryApi, LibraryError, type LibraryProblem } from "./api";
 import { type Catalogue, EMPTY, follow, type Search, START } from "./catalogue";
-import { type Notes, readNotes, saveChoices, saveTaken, type Taken } from "./notes";
+import { dropFollow, type Notes, readNotes, saveChoices, saveFollow, saveTaken, type Taken } from "./notes";
 import { explain } from "./words";
 
 /** What the library's screens share, for as long as one of them is open. */
@@ -16,7 +16,7 @@ export class Library {
   loading = $state(true);
   problem = $state("");
   private catalogue = $state.raw<Catalogue>(EMPTY);
-  notes = $state.raw<Notes>({ choices: START, links: [], taken: [] });
+  notes = $state.raw<Notes>({ choices: START, links: [], taken: [], follows: [] });
   /** What the user has published. Undefined until it is there. */
   mine = $state.raw<MyLibrary>();
 
@@ -40,10 +40,30 @@ export class Library {
     });
   });
 
+  /** What people the user follows published or changed since the user looked, the newest first.
+      Only what the choices show, or the names would tell of the rest. */
+  readonly news = $derived.by(() => {
+    const follows = new Map(this.notes.follows.map(({ creator, seen }) => [creator, seen]));
+    const updates = new Set(this.updates.map(({ entry }) => entry));
+    return this.shown.flatMap((entry) => {
+      const seen = follows.get(entry.creator.id);
+      const known = seen?.get(entry.id) ?? 0;
+      return seen && entry.revision > known && !updates.has(entry) ? [{ entry, isNew: !known }] : [];
+    }).reverse();
+  });
+  /** Their names come from the library, so somebody who has nothing to show has none here. */
+  readonly following = $derived.by(() => {
+    const names = new Map(this.shown.map(({ creator }) => [creator.id, creator.name]));
+    return this.notes.follows
+      .flatMap(({ creator: id }) => (names.has(id) ? [{ id, name: names.get(id)! }] : []))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+
   private readonly urls = new SvelteMap<string, string>();
   private readonly asked = new Set<string>();
   private readonly unsubscribe: () => void;
   private running: Promise<void> | undefined;
+  private noting: Promise<void> = Promise.resolve();
   private reading: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -121,6 +141,47 @@ export class Library {
   /** Says nothing more about this version. */
   pass(copy: Taken, revision: number): Promise<void> {
     return saveTaken(this.data, { ...copy, passed: revision });
+  }
+
+  // Following
+
+  follows = (creator: string) => this.notes.follows.some((one) => one.creator === creator);
+
+  /** One change after the other, because each reads what is there first. */
+  private note(change: () => Promise<void>): Promise<void> {
+    const next = this.noting.then(change);
+    this.noting = next.catch(() => {});
+    return next.then(() => this.read());
+  }
+
+  /** What there is now counts as seen, also what the choices hide: turning a level on
+      later must not make old things news. */
+  follow(creator: string): Promise<void> {
+    const seen = [...this.catalogue.entries.values()]
+      .filter((one) => one.creator.id === creator)
+      .map((one) => [one.id, one.revision] as const);
+    return this.note(() => saveFollow(this.data, { creator, seen: new Map(seen) }, { begins: true }));
+  }
+
+  unfollow(creator: string): Promise<void> {
+    return this.note(() => dropFollow(this.data, creator));
+  }
+
+  /** The user looked at these. */
+  async saw(entries: readonly CatalogueEntry[]): Promise<void> {
+    const seen = new Map<string, Map<string, number>>();
+    for (const { id, revision, creator } of entries) {
+      const known = this.notes.follows.find((one) => one.creator === creator.id)?.seen;
+      if (!known || (known.get(id) ?? 0) >= revision) continue;
+      const some = seen.get(creator.id) ?? new Map<string, number>();
+      seen.set(creator.id, some.set(id, revision));
+    }
+    if (!seen.size) return;
+    const { entries: all } = this.catalogue;
+    const still = (item: string) => all.has(item) || entries.some(({ id }) => id === item);
+    await this.note(async () => {
+      for (const [creator, some] of seen) await saveFollow(this.data, { creator, seen: some }, { still });
+    });
   }
 
   // Pictures

@@ -102,6 +102,7 @@ import type { Ids } from "./types/Ids";
 import type { MoodTemplate } from "./types/MoodTemplate";
 import type { Opened } from "./types/Opened";
 import type { SharedMessage } from "./types/SharedMessage";
+import type { StoryTime } from "./types/StoryTime";
 import type { ViewedStory } from "./types/ViewedStory";
 import type { Views } from "./types/Views";
 
@@ -302,6 +303,11 @@ export const whatEventsDo = (story: Story, found: Reached[]) =>
  * user's screen. */
 export const whereEventsStand = (story: Story) =>
   answer<Record<string, EventState>>(() => core.whereEventsStand(json(story)));
+
+/** What day and time it is in the story. Null if no message has said it in words that
+ * can be read. Only for the user's screen. */
+export const timeInStory = (story: Story) =>
+  answer<StoryTime | null>(() => core.timeInStory(json(story)));
 
 /** What to ask the scene director besides, `most` questions at the most. */
 export const watchFor = (story: Story, most: number) =>

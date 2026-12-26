@@ -8,7 +8,7 @@ import { ownKey, Uses } from "../ai/uses.svelte";
 import { Voices } from "../aloud/voices.svelte";
 import { readPlaces, savePlace } from "../chat/shelf";
 import { ownId } from "../chat/sources";
-import { readNotes, saveChoices, saveLink } from "../library/notes";
+import { readNotes, saveChoices, saveFollow, saveLink } from "../library/notes";
 import { bookmarks } from "../together/book";
 import { Taste } from "../taste/taste.svelte";
 import { newRecoveryCode, createVault, type Place, toBase64 } from "../vault";
@@ -17,12 +17,13 @@ import type { Data, Draft, Item } from "./index";
 import { hashOf, isAboutOldKeys, OldVaults } from "./old";
 import first from "./stored/0.1.0.json";
 import third from "./stored/0.1.0-beta.3.json";
+import fourth from "./stored/0.1.0-beta.4.json";
 
 // The kinds of records that only the page knows. What people have stored has to open
 // in every later version, so never edit the files in `stored`: something new goes into a
 // file of its own beside them. `crates/inn-engine/tests/stored.rs` has the other kinds.
 
-const stored = [...first, ...third];
+const stored = [...first, ...third, ...fourth];
 const id = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const contentOf = (number: number) => stored.find((one) => one.id === id(number))!.content;
 
@@ -94,13 +95,16 @@ test("names of devices, voices, and where a story stands", async () => {
 
 test("what the library remembers, and how often an AI was used", async () => {
   const { data, now } = store();
-  const { choices, links, taken } = await readNotes(data);
+  const { choices, links, taken, follows } = await readNotes(data);
   expect({ about: "library_item", ...links[0] }).toEqual(contentOf(7));
   expect({ about: "library_copy", ...taken[0] }).toEqual(contentOf(8));
   await saveChoices(data, choices);
   await saveLink(data, links[0]!);
   expect(now(6)).toEqual(contentOf(6));
   expect(now(7)).toEqual(contentOf(7));
+  expect(follows).toEqual([{ creator: id(81), seen: new Map([[id(82), 3], [id(83), 1]]) }]);
+  await saveFollow(data, follows[0]!);
+  expect(now(80)).toEqual(contentOf(80));
 
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 12) });
   const uses = new Uses(data);

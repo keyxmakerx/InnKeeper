@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { button, join, password, someone } from "./account/people";
-import { expectAccessible, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 // The server of the story tests.
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
@@ -306,4 +306,30 @@ test("two with the same name say where they came from, and a scene is not cut", 
     await expect.poll(hidden, `${width} wide`).toBeLessThanOrEqual(0);
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/scenes-${width}.png` });
   }
+});
+
+test("a short list of characters leaves no empty page on a computer", async ({ page }) => {
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Write a story").click();
+  await expect(page).toHaveURL(/\/write$/);
+  await page.goto("/#/collection");
+  const scenes = page.getByRole("region", { name: "Scenes" });
+  for (const look of ["velvet", "block", "ink"]) {
+    await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
+    await expect(scenes.getByRole("button", { name: "Snowed In at the Lantern" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Whom you play" })).toBeVisible();
+    expect(await cutOff(page), look).toEqual([]);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/yours-${look}.png` });
+  }
+  await page.getByRole("region", { name: "Lorebooks" }).getByRole("button", { name: /^Greywether Pass/ }).click();
+  await expect(dialog(page)).toContainText("Greywether Pass");
+  await page.keyboard.press("Escape");
+  // Whoever looks for something certain sees only that, and a phone has the parts one tap away.
+  await page.getByRole("searchbox").fill("Marta");
+  await expect(scenes).toHaveCount(0);
+  await page.getByRole("searchbox").fill("");
+  await expect(scenes).toBeVisible();
+  await page.setViewportSize(sizes.phone);
+  await expect(scenes).toHaveCount(0);
 });

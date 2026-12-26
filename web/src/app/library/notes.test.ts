@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Data, Draft, Item } from "../data";
-import { dropLink, type Link, readNotes, saveChoices, saveLink, saveTaken } from "./notes";
+import { dropFollow, dropLink, type Link, readNotes, saveChoices, saveFollow, saveLink, saveTaken } from "./notes";
 
 const NONE = { given: {}, used: 0 };
 
@@ -68,4 +68,33 @@ test("one link and one copy are kept for each item", async () => {
   await dropLink(records, "a");
   expect((await readNotes(records)).links).toHaveLength(1);
   expect(all.size).toBe(2);
+});
+
+test("whom somebody follows is kept once, with the newest that either device has seen", async () => {
+  const { all, records } = memory(
+    { about: "library_follow", creator: "wen", seen: [["a", 1], ["b", 4]] },
+    { about: "library_follow", creator: "wen", seen: [["a", 3], ["gone", 1]] },
+    // Odd ones spoil only themselves.
+    { about: "library_follow", seen: [["a", 9]] },
+    { about: "library_follow", creator: "ada", seen: ["b", ["c"], ["d", "2"], ["__proto__", 2]] },
+    { about: "library_follow", creator: "odd", seen: { a: 1 } },
+  );
+  const seen = async (who: string) => {
+    const one = (await readNotes(records)).follows.find(({ creator }) => creator === who);
+    return one && Object.fromEntries(one.seen);
+  };
+  expect(await seen("wen")).toEqual({ a: 3, b: 4, gone: 1 });
+  expect((await readNotes(records)).follows.find(({ creator }) => creator === "ada")!.seen).toEqual(new Map([["__proto__", 2]]));
+  expect(await seen("odd")).toEqual({});
+
+  await saveFollow(records, { creator: "wen", seen: new Map([["a", 2], ["c", 1]]) }, { still: (item) => item !== "gone" });
+  expect(await seen("wen")).toEqual({ a: 3, b: 4, c: 1 });
+  expect(all.size).toBe(4);
+  await dropFollow(records, "wen");
+  expect(await seen("wen")).toBeUndefined();
+  // Another device stopped in the meantime, so having looked does not begin it again.
+  await saveFollow(records, { creator: "wen", seen: new Map([["a", 5]]) });
+  expect(await seen("wen")).toBeUndefined();
+  await saveFollow(records, { creator: "wen", seen: new Map() }, { begins: true });
+  expect(await seen("wen")).toEqual({});
 });

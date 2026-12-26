@@ -305,6 +305,8 @@ test("a wish is heard by whom one picks, holds from then on, and can be taken aw
   await wish(page, "No spiders.");
   await allow(page);
   const beside = talk(page);
+  // The box stands there before the answer too, and goes while it is written.
+  await expect(beside.getByText("No spiders, then.")).toBeVisible();
   const agreed = beside.getByRole("region", { name: "Goes along into the story" });
   await agreed.getByRole("radio", { name: "Marta Quill" }).check();
   await expect(agreed).toContainText("Only Marta Quill hears it.");

@@ -51,10 +51,19 @@ export interface Taken {
   numbers: Numbers;
 }
 
+/** Somebody whose new things the user wants to hear of. Only in the user's own records:
+    neither the creator nor whoever runs the server learns of it. */
+export interface Follow {
+  creator: string;
+  /** The newest version that the user has seen, by the id of the item. */
+  seen: ReadonlyMap<string, number>;
+}
+
 type Saved =
   | ({ about: "library_choices" } & Partial<Seen>)
   | ({ about: "library_item" } & Link)
   | ({ about: "library_copy" } & Taken)
+  | { about: "library_follow"; creator: string; seen: [item: string, revision: number][] }
   | { about?: undefined };
 
 type Records = Pick<Data, "list" | "saveAll" | "save" | "remove">;
@@ -64,6 +73,7 @@ export interface Notes {
   links: Link[];
   /** The newest copy of each item. */
   taken: Taken[];
+  follows: Follow[];
 }
 
 const open = async (records: Records) =>
@@ -93,6 +103,30 @@ function choicesIn(items: Open): { ids: string[]; choices: Seen } {
   };
 }
 
+/** A record of one's own can be odd, too, and then spoils only itself. */
+const seenIn = (seen: unknown): [string, number][] =>
+  Array.isArray(seen)
+    ? seen.filter(
+        (one): one is [string, number] =>
+          Array.isArray(one) && typeof one[0] === "string" && typeof one[1] === "number",
+      )
+    : [];
+
+/** Two devices can each have made one. What either has seen is seen. */
+function followsIn(items: Open): Map<string, { ids: string[]; seen: Map<string, number> }> {
+  const follows = new Map<string, { ids: string[]; seen: Map<string, number> }>();
+  for (const { id, content } of items) {
+    if (content.about !== "library_follow" || typeof content.creator !== "string") continue;
+    const one = follows.get(content.creator) ?? { ids: [], seen: new Map<string, number>() };
+    one.ids.push(id);
+    for (const [item, revision] of seenIn(content.seen)) {
+      one.seen.set(item, Math.max(revision, one.seen.get(item) ?? 0));
+    }
+    follows.set(content.creator, one);
+  }
+  return follows;
+}
+
 export async function readNotes(records: Records): Promise<Notes> {
   const items = await open(records);
   const links = new Map<string, Link>();
@@ -104,7 +138,12 @@ export async function readNotes(records: Records): Promise<Notes> {
       if (!known || known.revision < content.revision) taken.set(content.item, content);
     }
   }
-  return { choices: choicesIn(items).choices, links: [...links.values()], taken: [...taken.values()] };
+  return {
+    choices: choicesIn(items).choices,
+    links: [...links.values()],
+    taken: [...taken.values()],
+    follows: [...followsIn(items)].map(([creator, { seen }]) => ({ creator, seen })),
+  };
 }
 
 export async function saveChoices(records: Records, choices: Seen): Promise<void> {
@@ -143,4 +182,26 @@ export async function saveTaken(records: Records, taken: Taken): Promise<void> {
   const content: Saved = { ...taken, about: "library_copy" };
   await records.save({ ...(first && { id: first }), collection: "settings", content });
   for (const id of others) await records.remove(id);
+}
+
+/** Adds what was seen. `still` tells which items are in the library, and the rest is
+    forgotten. Does nothing for somebody the user does not follow, unless it begins here. */
+export async function saveFollow(
+  records: Records,
+  { creator, seen }: Follow,
+  { begins = false, still = () => true }: { begins?: boolean; still?: (item: string) => boolean } = {},
+): Promise<void> {
+  const before = followsIn(await open(records)).get(creator);
+  if (!before && !begins) return;
+  const all = new Map(before?.seen);
+  for (const [item, revision] of seen) all.set(item, Math.max(revision, all.get(item) ?? 0));
+  const [first, ...others] = before?.ids.sort() ?? [];
+  const content: Saved = { about: "library_follow", creator, seen: [...all].filter(([item]) => still(item)) };
+  await records.save({ ...(first && { id: first }), collection: "settings", content });
+  for (const id of others) await records.remove(id);
+}
+
+export async function dropFollow(records: Records, creator: string): Promise<void> {
+  const ids = followsIn(await open(records)).get(creator)?.ids ?? [];
+  for (const id of ids) await records.remove(id);
 }

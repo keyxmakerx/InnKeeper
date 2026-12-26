@@ -351,6 +351,10 @@ fn decide(
     {
         called = Some(speaker);
     }
+    // Nor does whatever the narrator tells first take the word from whom the user asked.
+    if only_told && let Some(asked) = choice.asked_by_the_user() {
+        called = Some(asked);
+    }
     let can = |speaker: &Speaker| Some(*speaker) != without;
     let next = choice
         .narrators_place(most)
@@ -478,6 +482,21 @@ impl<'a> Choice<'a> {
             && !self.scene.one_voice()
             && (self.ready.len() == 1 || !self.talk().is_empty())
             && self.spoken.iter().all(|from| *from == Speaker::Narrator)
+    }
+
+    /// Whom the message that this stretch answers names or means, if they have heard it.
+    fn asked_by_the_user(&self) -> Option<Speaker> {
+        if self.strict {
+            return None;
+        }
+        let mut story = self.scene.story().rev();
+        let (_, message) = story.nth(self.stretch.replies as usize)?;
+        let mut heard = self.ready.clone();
+        heard.retain(|member| message.from == Speaker::User && message.known_to(member.id));
+        let named = named_in(&message.text, &self.scene.cast).into_iter();
+        let mut named = named.filter_map(|id| heard.iter().find(|member| member.id == id));
+        let asked = named.next().copied().or_else(|| self.meant(&heard));
+        asked.map(from)
     }
 
     /// Whether this order lets a narrator beside the cast speak unasked.
@@ -2303,6 +2322,79 @@ mod tests {
         scene.narrator.style = NarratorStyle::None;
         let next = next_turn(&scene, natural, Stretch::default(), None);
         assert_eq!(next, NextTurn::Stop(StopReason::NoSpeaker));
+    }
+
+    /// An event was due just when the user asked Teodor something. The narrator told it,
+    /// and named somebody else first.
+    #[test]
+    fn whoever_the_user_asked_answers_after_the_narrator() {
+        let mut scene = beside(&["Ilse", "Teodor", "Wren"], NarratorTurn::WhenNeeded);
+        scene.branch = vec![
+            line(Speaker::Character(id(1)), "After you."),
+            line(Speaker::User, "And you, Teodor? Do we get out tomorrow?"),
+        ];
+        scene.event_waits = true;
+        let natural = turns(TurnOrder::Natural, 3);
+        let begun = Stretch::default();
+        let next = next_turn(&scene, natural, begun, None);
+        assert!(matches!(
+            next,
+            NextTurn::Speak {
+                speaker: Speaker::Narrator,
+                ..
+            }
+        ));
+        scene.event_waits = false;
+        let told = "The lamp goes out. Ilse drops the ladle, and Wren points.";
+        scene.branch.push(line(Speaker::Narrator, told));
+        let one = Stretch {
+            replies: 1,
+            ..begun
+        };
+        let who =
+            |scene: &Roleplay, turns, stretch, said| match next_turn(scene, turns, stretch, said) {
+                NextTurn::Speak { speaker, .. } => Some(speaker),
+                NextTurn::Stop(_) => None,
+            };
+        let teodor = Some(Speaker::Character(id(2)));
+        for order in [TurnOrder::Natural, TurnOrder::Pooled] {
+            for most in [1, 3] {
+                for said in [
+                    None,
+                    Some("user"),
+                    Some("nobody"),
+                    Some("Wren"),
+                    Some("narrator"),
+                ] {
+                    assert_eq!(
+                        who(&scene, turns(order, most), one, said),
+                        teodor,
+                        "{order:?} {most} {said:?}"
+                    );
+                }
+            }
+        }
+        let talk = Stretch {
+            talk: Some(10),
+            ..one
+        };
+        assert_eq!(who(&scene, natural, talk, Some("Wren")), teodor);
+        // In a strict order everyone has their turn, and a pick of the user's goes first.
+        let ilse = Some(Speaker::Character(id(1)));
+        assert_ne!(who(&scene, turns(TurnOrder::List, 3), one, None), teodor);
+        scene.chosen = ilse;
+        assert_eq!(who(&scene, natural, one, None), ilse);
+        scene.chosen = None;
+        // Whoever has not heard it cannot answer it.
+        scene.branch[1].present = Present::Known(vec![id(1), id(3)]);
+        assert_ne!(who(&scene, natural, one, Some("user")), teodor);
+        scene.branch[1].present = Present::Unknown;
+        // Nobody was asked, so the model's word counts.
+        scene.branch[1].text = "Do we get out tomorrow?".into();
+        assert_eq!(
+            who(&scene, natural, one, Some("Wren")),
+            Some(Speaker::Character(id(3)))
+        );
     }
 
     #[test]
