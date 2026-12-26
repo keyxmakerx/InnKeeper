@@ -50,6 +50,7 @@ http://localhost:5176.
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
 | `Strip` | In a `Frame`, above the navigation of a phone: one tap back to the story somebody is in |
+| `WayBack` | First on a page that lies behind another one. On a phone the tabs go away then, and the assistant becomes a round button in the corner |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
 | `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each. `calm` leaves only the picture on a phone |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
