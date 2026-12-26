@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
 import { beside } from "./chat/line";
-import { expectAccessible, settled, sizes } from "./gallery/checks";
+import { cutOff, expectAccessible, settled, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
 
@@ -310,21 +310,29 @@ for (const [name, size] of Object.entries(sizes)) {
       await enter(page);
       await button(page, "Ask Keeper").click();
       await expect(panel(page).getByRole("button", { name: "What happened so far?" })).toBeVisible();
-      await expectAccessible(page);
-      await picture("begin");
+      const inEachLook = async (of: string) => {
+        for (const look of ["velvet", "block", "ink"]) {
+          await page.evaluate((look) => {
+            document.documentElement.dataset.look = look;
+            return document.fonts.ready;
+          }, look);
+          await expectAccessible(page);
+          expect(await cutOff(page), "words that are cut off").toEqual([]);
+          await picture(`${of}-${look}`);
+        }
+      };
+      await inEachLook("begin");
       ai.moves = [
         { search: { words: "lantern" } },
         "I can see nothing by that name. The list shows what The Attic may not read.",
       ];
       await ask(page, "Find the Lantern");
       await expect(panel(page)).toContainText("nothing by that name");
-      await expectAccessible(page);
-      await picture("found");
+      await inEachLook("found");
       ai.moves = [{ read: { ref: "story-1" } }];
       await ask(page, "What happened so far?");
       await expect(panel(page).getByRole("button", { name: "Let it read", exact: true })).toBeInViewport();
-      await expectAccessible(page);
-      await picture("question");
+      await inEachLook("question");
       await panel(page).getByRole("button", { name: "Not now" }).click();
       // It answers first, or that would take the next moves.
       await expect(panel(page)).toContainText("Done.");
@@ -334,8 +342,7 @@ for (const [name, size] of Object.entries(sizes)) {
       ];
       await ask(page, "Make a nun who carries letters");
       await expect(panel(page).getByRole("button", { name: "Their voice" })).toBeVisible();
-      await expectAccessible(page);
-      await picture("draft");
+      await inEachLook("draft");
       const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
       await draft.getByRole("button", { name: "Keep Appearance" }).click();
       await draft.getByRole("button", { name: "Throw away Secrets" }).click();

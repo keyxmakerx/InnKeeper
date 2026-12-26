@@ -1327,7 +1327,7 @@ const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
   first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
 
 /** Takes what has the right shape, and leaves out the rest. */
-function wantedIn(wanted: Record<string, unknown>): Wanted {
+export function wantedIn(wanted: Record<string, unknown>): Wanted {
   const titled = (value: unknown) => {
     const { title, text, reader } = (value ?? {}) as Record<string, unknown>;
     const [name, words] = [textIn(title), textIn(text)];

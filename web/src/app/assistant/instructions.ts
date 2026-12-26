@@ -1,5 +1,7 @@
 import { adultsRule } from "../../engine";
 import { mapLines } from "../../engine/map";
+import { isForGrownUps } from "../characters/traits";
+import { traitList } from "../characters/trait-list";
 import { NEW_KINDS } from "./drafts.svelte";
 import { TOPICS, type Topic } from "./help";
 import { NAME } from "./name";
@@ -35,10 +37,17 @@ If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS
 You do not see what the person already has, so you cannot change it: they can do that on its page.
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
+const STYLE =
+  "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said.";
+const EXAMPLES =
+  "A new character always gets example lines, because an AI talks the way they do: three to five short ones as that person says them out loud, with their name in front, in everyday words, half sentences and all, and no two alike.";
+const OPENING =
+  "An opening is written just as plainly: somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
+
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise just answer.
 When the person wants to make a character, place, scene or other lore:
 Write the draft at once, also if they said little: make up what they left out, and fill the usual sections. Never ask before the first draft. Then you may ask one short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
-Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. A new character always gets example lines, because an AI talks the way they do: three to five short ones as that person says them out loud, with their name in front, in everyday words, half sentences and all, and no two alike. If one that you read has none, offer to write some. An opening is written just as plainly: somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins. Leave out a section that you know nothing about yet.
+${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out a section that you know nothing about yet.
 A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character as well, in the same answer. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
@@ -47,6 +56,33 @@ const sections = () =>
     const names = usualSections(kind).map(({ title, reader }) => `${title} (${reader})`);
     return `Kind ${kind} has ${names.join(", ")}.`;
   }).join(" ")} Others are welcome where they help.`;
+
+/** For somebody new from one sentence, without a conversation. The answer is read by the
+ * app, so nothing else may stand in it. */
+export const somebodyInstructions = (): string => `You write a new character for an interactive story from one sentence by the person who plays it.
+Answer with nothing but the character, in exactly this form.:
+DRAFT character
+Name: their name
+Age: a number
+Line: who they are and what they do, as any stranger could tell it
+Traits: Blunt, Curious
+## Appearance
+The text of this section.
+## Personality
+The text of this section.
+## Secrets
+The text of this section.
+## Example lines
+Their name: "Something they would really say."
+## Opening
+The first thing that they do and say to the person.
+END
+Make up whatever the sentence leaves out. Appearance is what anybody sees: build, face, clothes, and one thing that one remembers. Personality is how they treat others, what they want and what they avoid. Secrets is what they hide: if the sentence tells it, it stands there and not in the line. Each has two or three sentences, without any of these explanations. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
+${STYLE} ${EXAMPLES} ${OPENING}
+
+${adultsRule()}
+
+Write every text in the language of the person's sentence: to an English sentence all in English, to a German one all in German, also under Appearance, Personality and Secrets. Only these titles stay in English.`;
 
 /** For one change of a map in words, without the conversation. */
 export const mapInstructions = (): string => `You are ${NAME}. You change the map of a story, and do only what one person asks for.
