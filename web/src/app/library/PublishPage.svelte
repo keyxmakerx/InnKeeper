@@ -8,6 +8,7 @@
   import AgesField from "../../ui/AgesField.svelte";
   import Button from "../../ui/Button.svelte";
   import CharacterCard from "../../ui/CharacterCard.svelte";
+  import Empty from "../../ui/Empty.svelte";
   import Icon from "../../ui/Icon.svelte";
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import { grown, levelNames, levels } from "../../ui/library";
@@ -609,9 +610,9 @@
 </script>
 
 <div class={["page", { done: sent }]}>
-  {#if sent}<Back href={address.library}>Find</Back>
+  {#if sent}<Back />
   {:else if update}<WayBack label="What you published" href={address.libraryYours} />
-  {:else}<WayBack label="Find" href={address.library} />{/if}
+  {:else}<Back />{/if}
   <h1 bind:this={top} tabindex="-1">
     {#if sent}It is on the shelf{:else if own && looking}Look it over{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
       something{/if}
@@ -701,7 +702,28 @@
           </button>
         {/snippet}
       </LongList>
-    {:else}<p role="status">Nothing here{query ? " with these words" : ""}.</p>{/if}
+    {:else if query.trim()}<p role="status">Nothing here with these words.</p>
+    {:else if from === "character"}
+      <Empty icon="people" title="No characters yet." line="Somebody you make shows up here, and others can then put them into their own stories.">
+        <Button look="main" icon="add" href={address.somebody}>Somebody new</Button>
+      </Empty>
+    {:else if from === "lorebook"}
+      <Empty icon="book" title="No lore yet." line="A lorebook you make or bring in shows up here.">
+        <Button look="main" href={address.collection}>Go to Yours</Button>
+      </Empty>
+    {:else if from === "map"}
+      <Empty icon="map" title="No maps yet." line="A map belongs to a story. Those of your stories that have one show up here.">
+        <Button look="main" icon="stories" href={address.start}>Go to your stories</Button>
+      </Empty>
+    {:else}
+      <Empty
+        icon="stories"
+        title={from === "scene" ? "No scenes yet." : "No stories yet."}
+        line={from === "scene" ? "They arrive with the stories you try or copy." : "A story you wrote or tried shows up here."}
+      >
+        <Button look="main" icon="stories" href={address.start}>Pick a story</Button>
+      </Empty>
+    {/if}
   {:else if !looking}
     <p class="mut">Everyone with an account here can read it afterwards.</p>
     <div class="chosen">

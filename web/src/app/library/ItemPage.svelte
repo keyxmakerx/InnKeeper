@@ -194,7 +194,7 @@
 
 {#if !entry}
   <div class="plainly">
-    <Back href={address.library}>Find</Back>
+    <Back />
     <h1>{gone ? "No longer here" : "Find"}</h1>
     {#if gone}
       <p>Whoever made it has withdrawn it, or it was taken down. Copies that people have stay theirs.</p>
