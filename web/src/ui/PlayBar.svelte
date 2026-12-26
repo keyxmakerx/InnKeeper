@@ -3,10 +3,13 @@
   import type { IconName } from "./icons";
 
   type Go = { onclick?: () => void; href?: string };
+  type Place = { icon: IconName; word: string; label?: string } & Go;
   type Props = {
     onhere: () => void;
     /** Writes the newest reply once more. Leave out while there is none. */
     onagain?: () => void;
+    /** Stands in the place of "Again", for whoever can never have a reply written again. */
+    second?: Place;
     /**
      * Lets the characters talk among themselves, holds them, or lets them go on.
      * Leave `onclick` out while there is nothing to press.
@@ -14,21 +17,33 @@
     play: { state: "ready" | "going" | "held"; onclick?: () => void };
     /** Somebody writes. */
     busy?: boolean;
-    onnudge: () => void;
+    /** Leave out while nobody will answer any more. */
+    onnudge?: () => void;
     /** The last place: the map, or what else is worth one tap where a story has none. */
-    last: { icon: IconName; word: string; label?: string } & Go;
+    last: Place;
   };
 
-  let { onhere, onagain, play, busy = false, onnudge, last }: Props = $props();
+  let { onhere, onagain, second, play, busy = false, onnudge, last }: Props = $props();
   const words = { ready: "Let them talk", going: "Pause", held: "Continue" } as const;
 </script>
 
 {#snippet inside(icon: IconName, word: string)}<Icon name={icon} size={23} /><span>{word}</span>{/snippet}
+{#snippet way({ icon, word, label, href, onclick }: Place)}
+  {#if href}
+    <a {href} aria-label={label}>{@render inside(icon, word)}</a>
+  {:else}
+    <button type="button" aria-haspopup="dialog" aria-label={label} {onclick}>{@render inside(icon, word)}</button>
+  {/if}
+{/snippet}
 
 <!-- Under the thumb: the five things one does most while playing. -->
 <div class="playbar" role="group" aria-label="While you play">
   <button type="button" aria-haspopup="dialog" onclick={onhere}>{@render inside("people", "Here")}</button>
-  <button type="button" disabled={!onagain} title="Write the newest reply again" onclick={onagain}>{@render inside("retry", "Again")}</button>
+  {#if second}
+    {@render way(second)}
+  {:else}
+    <button type="button" disabled={!onagain} title="Write the newest reply again" onclick={onagain}>{@render inside("retry", "Again")}</button>
+  {/if}
   <button
     type="button"
     class={["go", { busy }]}
@@ -37,12 +52,8 @@
     disabled={!play.onclick}
     onclick={play.onclick}><Icon name={play.state === "going" ? "pause" : "play"} size={28} /></button
   >
-  <button type="button" aria-haspopup="dialog" aria-label="Nudge the next reply" title="Nudge the next reply" onclick={onnudge}>{@render inside("idea", "Nudge")}</button>
-  {#if last.href}
-    <a href={last.href} aria-label={last.label}>{@render inside(last.icon, last.word)}</a>
-  {:else}
-    <button type="button" aria-haspopup="dialog" aria-label={last.label} onclick={last.onclick}>{@render inside(last.icon, last.word)}</button>
-  {/if}
+  <button type="button" aria-haspopup="dialog" aria-label="Nudge the next reply" title="Nudge the next reply" disabled={!onnudge} onclick={onnudge}>{@render inside("idea", "Nudge")}</button>
+  {@render way(last)}
 </div>
 
 <style>
