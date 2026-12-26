@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, type Snippet, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { typedOutOfCharacter } from "../../engine";
   import type { Audience } from "../../protocol/Audience";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -500,8 +501,21 @@
   }
   function send() {
     log?.newest();
+    // Talking about the story goes on until somebody ends it. At a table others wait for it.
+    const isAside = playing.aside || typedOutOfCharacter(playing.draft) !== undefined;
     void playing.send(playing.aside ? readerOf(playing.picked ?? usual) : undefined);
+    if (!others) playing.aside = isAside;
   }
+  function backToStory() {
+    log?.newest();
+    void playing.goOnWithStory(readerOf(playing.picked ?? usual));
+  }
+  /** What it says before it is pressed, with the last word that goes along. */
+  const goesAlong = $derived.by(() => {
+    const words = playing.draft.trim();
+    const short = words.length > 18 ? `${words.slice(0, 17).trimEnd()}…` : words;
+    return words ? `Say “${short}” and go on` : "Go on with the story";
+  });
   /** Puts it in the message box. The scene moves once that is sent. */
   function goTo(place: string) {
     playing.aside = false;
@@ -623,6 +637,10 @@
 {/snippet}
 
 {#snippet after()}
+  <!-- Words for the story itself are sent as they are. -->
+  {#if playing.isBeside && (playing.aside || !playing.draft.trim())}
+    <div><Button look="main" small icon="play" onclick={backToStory}>{goesAlong}</Button></div>
+  {/if}
   <AloudNote {aloud} />
   {#if playing.push}
     <StoryNote

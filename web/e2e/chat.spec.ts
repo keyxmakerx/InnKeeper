@@ -197,6 +197,27 @@ test("out of character is answered from outside the story", async ({ page }) => 
   expect(JSON.stringify(service.asked[0]!.messages)).toContain("slower, please");
 });
 
+test("a talk about the story ends with a last word that nobody answers, and the story goes on", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Shall the storm break tonight?"), say("Thunder rolls over the roof.", YOURS)];
+  await write(page, "OOC: more weather, please");
+  await allow(page);
+  await expect(newest(page)).toContainText("Shall the storm break");
+  await expect(button(page, "Go on with the story")).toBeVisible();
+  // It is still the place to talk about the story.
+  await expect(box(page)).toHaveAccessibleName("Your message, out of character");
+  await box(page).fill("Yeap!");
+  await expectAccessible(page);
+  await button(page, "Say “Yeap!” and go on").click();
+  await expect(newest(page)).toContainText("Thunder rolls over the roof.");
+  await expect(newest(page)).toHaveAccessibleName("Narrator");
+  await expect(page.getByRole("article").nth(-2)).toContainText("Yeap!");
+  await expect(box(page)).toHaveAccessibleName("Your message");
+  await expect(button(page, "Go on with the story")).toHaveCount(0);
+  expect(service.asked).toHaveLength(2);
+  expect(JSON.stringify(service.asked[1]!.messages)).toContain("Yeap!");
+});
+
 test("they answer each other, wait while the user writes, and can be taken back", async ({ page }) => {
   await play(page);
   service.answers = [say("“Soup’s hot.”", "\n[Next: Osric Vane]"), say("Osric grunts.", YOURS)];
