@@ -210,6 +210,8 @@ test("whoever follows a creator is told what is new, and nobody else learns of i
   }
   await news.getByRole("link").click();
   await expect(sam.getByRole("heading", { level: 1, name: `Red Buoy ${word}` })).toBeVisible();
+  // Seen is what has arrived, and the name was in the list already.
+  await expect(sam.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
   if (pictures) await sam.screenshot({ path: `${pictures}/follow-item.png` });
   await sam.goto("/#/library");
   await expect(sam.getByRole("button", { name: /^People you follow/ })).toBeVisible();

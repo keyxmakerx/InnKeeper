@@ -45,6 +45,19 @@ test("a character who alone heard it goes before the name, and the person's pick
   expect(story.branch.at(-1)!.from).toEqual(who.Marta);
 });
 
+test("it counts as busy from sending to what the talk came to, also before the first word", async () => {
+  const inn = await playInn([`Shall it storm?\n[Agreed: The storm breaks tonight.]`]);
+  const { playing } = inn;
+  playing.beside = "Could it get livelier?";
+  const sent = playing.sendBeside({ only: "narrator" });
+  expect(playing.isBusyBeside).toBe(true);
+  await sent;
+  expect([playing.isSending, playing.isBusyBeside]).toEqual([false, true]);
+  await vi.waitFor(() => expect(playing.isBusyBeside).toBe(false), 5000);
+  expect(playing.agreement?.lines).toEqual(["The storm breaks tonight."]);
+  await quiet(inn);
+});
+
 test("the person can also leave it to whoever fits", async () => {
   const inn = await ask(["Gladly."]);
   const { playing } = inn;
