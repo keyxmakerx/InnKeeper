@@ -29,6 +29,8 @@ export const settled = (page: Page) =>
 /** Words that end at the edge of the screen or of a box, where nobody can scroll to them. */
 export const cutOff = (page: Page) =>
   page.evaluate(() => {
+    const isUnseen = (box: Element | null): boolean =>
+      box !== null && ((box.clientWidth === 1 && box.clientHeight === 1) || isUnseen(box.parentElement));
     const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const cut = new Set<string>();
     for (let node = words.nextNode(); node; node = words.nextNode()) {
@@ -39,7 +41,8 @@ export const cutOff = (page: Page) =>
       const range = document.createRange();
       range.selectNodeContents(node);
       const { left, right, width } = range.getBoundingClientRect();
-      if (width === 0) continue;
+      // Nothing to see, or words that are only read aloud.
+      if (width === 0 || isUnseen(parent)) continue;
       let edges = [0, innerWidth];
       for (let box: Element | null = parent; box; box = box.parentElement) {
         const { overflowX, textOverflow, position } = getComputedStyle(box);

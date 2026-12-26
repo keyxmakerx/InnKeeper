@@ -183,14 +183,14 @@
   .column {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
     max-width: 660px;
     margin: 0 auto;
   }
   ol {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: var(--told-gap);
   }
   .lit {
     border-radius: var(--r);

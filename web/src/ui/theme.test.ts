@@ -122,6 +122,8 @@ const pairs: [front: string, back: string, least: number][] = [
   ["--onknob", "--knob-over", 4.5],
   ["--onknob-bad", "--knob", 4.5],
   ["--onmark", "--mark", 4.5],
+  ["--ink", "--mine", 4.5],
+  ["--acc", "--mine", 4.5],
   ["--onwine", "--wine", 4.5],
   ["--lamplight", "--wine", 4.5],
   ["--onyours", "--yours", 4.5],
@@ -166,8 +168,10 @@ describe.each(looks)("%s", (look) => {
     ];
     const names = surfaces.map((surface): [string, string, number] => ["--voice", surface, 4.5]);
     expect(tooClose(look, false, names, voice)).toEqual({});
+    const bubble = ["--voice", "--ink", "--mut"].map((text): [string, string, number] => [text, "--voice-soft", 4.5]);
+    expect(tooClose(look, false, bubble, voice)).toEqual({});
     const over: [string, string, number] = ["--voice-lit", "--wine", 4.5];
-    expect(tooClose(look, true, [...names, over], voice)).toEqual({});
+    expect(tooClose(look, true, [...names, ...bubble, over], voice)).toEqual({});
   });
 });
 
@@ -202,5 +206,12 @@ describe("what a page is told", () => {
     expect(page.dataset.look).toBe("ink");
     showLook("velvet");
     expect(page.dataset.look).toBeUndefined();
+  });
+
+  test("a look brings its own lines, unless somebody picked some", () => {
+    showLook("block");
+    expect(page.dataset.lines).toBe("cards");
+    showLook("block", "text");
+    expect(page.dataset.lines).toBe("text");
   });
 });

@@ -21,7 +21,7 @@
   import Switch from "../../src/ui/Switch.svelte";
   import TextArea from "../../src/ui/TextArea.svelte";
   import TextField from "../../src/ui/TextField.svelte";
-  import { accentNames, accents, lookNames, looks, type Look, showLook, showTheme, type Theme, voiceClass } from "../../src/ui/theme";
+  import { accentNames, accents, lines, type Lines, lookNames, looks, type Look, showLook, showTheme, type Theme, voiceClass } from "../../src/ui/theme";
   import Helper from "../../src/ui/Helper.svelte";
   import Toasts from "../../src/ui/Toasts.svelte";
   import { toast } from "../../src/ui/toasts.svelte.ts";
@@ -67,12 +67,14 @@
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
   ] as const;
+  const lineChoices = lines.map((value) => ({ value, label: `${value[0]!.toUpperCase()}${value.slice(1)}` }));
   const lookChoices = looks.map((value) => ({ value, label: lookNames[value].label }));
 
   let page = $state(location.hash.slice(1) || "home");
   const playing = $derived(page.startsWith("play"));
   let theme = $state<Theme>("system");
   let look = $state<Look>("velvet");
+  let set = $state<Lines>("text");
   let slim = $state(false);
 
   let name = $state("Wren Aldous");
@@ -135,7 +137,8 @@
 
       <section class="row">
         <Segments label="Theme" options={themes} bind:value={theme} onchange={showTheme} />
-        <Segments label="Look" options={lookChoices} bind:value={look} onchange={showLook} />
+        <Segments label="Look" options={lookChoices} bind:value={look} onchange={(to) => showLook(to, set)} />
+        <Segments label="Lines of a story" options={lineChoices} bind:value={set} onchange={(to) => showLook(look, to)} />
       </section>
       <Switch label="Slim navigation" bind:checked={slim} />
 

@@ -7,12 +7,12 @@
   import Segments from "../../ui/Segments.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
   import Switch from "../../ui/Switch.svelte";
-  import { lookNames, looks } from "../../ui/theme";
+  import { type Lines, type Look, lookNames, looks } from "../../ui/theme";
   import { here, lock, signOut } from "../account";
   import { Taste } from "../taste/taste.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
-  import { chooseLook, chooseMovement, chooseTheme, savedLook, savedMovement, savedTheme } from "./theme";
+  import { chooseLines, chooseLook, chooseMovement, chooseTheme, savedLook, savedMovement, savedTheme } from "./theme";
 
   let { account, data }: Inside = $props();
 
@@ -29,6 +29,18 @@
   const lookCards = looks.map((value) => ({ value, ...lookNames[value] }));
   let theme = $state(savedTheme());
   let look = $state(savedLook());
+  const lineKinds = [
+    { value: "text", label: "Text" },
+    { value: "cards", label: "Cards" },
+    { value: "bubbles", label: "Bubbles" },
+  ] as const;
+  /** The page knows, also when nobody has picked yet. */
+  const linesNow = () => document.documentElement.dataset.lines as Lines;
+  let lines = $state(linesNow());
+  function pickLook(to: Look) {
+    chooseLook(to);
+    lines = linesNow();
+  }
   let moves = $state(savedMovement());
   let leaving = $state(false);
 
@@ -83,7 +95,10 @@
     </Panel>
 
     <Panel title="How it looks" line="Only for this device." icon="moon">
-      <OptionCards label="Look" options={lookCards} bind:value={look} onchange={chooseLook} />
+      <OptionCards label="Look" options={lookCards} bind:value={look} onchange={pickLook} />
+      <div>
+        <Segments label="Lines of a story" options={lineKinds} bind:value={lines} onchange={chooseLines} />
+      </div>
       <div>
         <Segments label="Light or dark" options={themes} bind:value={theme} onchange={chooseTheme} />
       </div>

@@ -12,8 +12,9 @@
 @import "./looks/ink.css";
 
 :root {
-  /* The painting of the inn, until a story brings its own. `picture.ts` sets them. */
-  --hue-room: 45;
+  /* The inn, until a story brings its own: `picture.ts` sets them. A look can see the
+     inn in another light. */
+  --hue-room: 265;
   /* The same, but never a brown: for looks that would turn drab. */
   --hue-soft: 0;
   --lit: 255;
@@ -46,6 +47,9 @@
   --yours: oklch(0.34 calc(0.06 * var(--vivid)) var(--hue));
   --onyours: oklch(0.97 0.01 var(--hue));
   --saidbyyou: oklch(0.9 0.08 var(--lit));
+
+  /* The same as a bubble on the page */
+  --mine: light-dark(oklch(0.9 0.045 var(--lit)), oklch(0.35 0.065 var(--lit)));
 
   /* On something filled with the accent as a text colour. The main button is
      `--fill` with `--onfill`. */
@@ -82,6 +86,8 @@
   --voice: light-dark(oklch(0.45 var(--tone, 0.115) var(--own)), oklch(0.84 var(--tone, 0.115) var(--own)));
   --voice-lit: oklch(0.84 var(--tone, 0.115) var(--own));
   --voice-deep: oklch(0.46 var(--tone, 0.11) var(--own));
+  /* Behind what they say, in a bubble */
+  --voice-soft: light-dark(oklch(0.92 calc(0.4 * var(--tone, 0.115)) var(--own)), oklch(0.31 calc(0.42 * var(--tone, 0.115)) var(--own)));
 }
 .voice-gray {
   --own: 20;

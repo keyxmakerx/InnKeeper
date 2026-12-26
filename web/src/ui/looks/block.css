@@ -101,6 +101,10 @@
   --high: 0 18px 50px -10px light-dark(#00000059, #000d);
 }
 :root[data-look="block"] {
+  /* The inn at night, with its lamps lit */
+  --hue-room: 265;
+  --lit: 75;
+
   --ui: "Archivo", system-ui, sans-serif;
   --head: "Archivo Wide", "Archivo", system-ui, sans-serif;
   --told: "Archivo", system-ui, sans-serif;
@@ -117,6 +121,10 @@
   --r-knob: 0px;
 
   --strip-out: 0;
+
+  --told-size: 15.5px;
+  --told-high: 1.45;
+  --told-gap: 9px;
 
   --box: 0px;
   --box-foot: 3px;

@@ -1,8 +1,9 @@
-import { type Look, looks, showLook, showMovement, showTheme, type Theme } from "../../ui/theme";
+import { type Lines, lines, type Look, looks, showLook, showMovement, showTheme, type Theme } from "../../ui/theme";
 
 /** How the app looks belongs to a device, so it stays here and needs no account. */
 const THEME = "innkeeper-theme";
 const LOOK = "innkeeper-look";
+const LINES = "innkeeper-lines";
 const STILL = "innkeeper-still";
 
 function read(name: string): string | null {
@@ -37,8 +38,19 @@ export function savedLook(): Look {
 }
 
 export function chooseLook(look: Look): void {
-  showLook(look);
+  showLook(look, savedLines());
   keep(LOOK, look);
+}
+
+/** Undefined until somebody picks. Then it stays when they change the look. */
+export function savedLines(): Lines | undefined {
+  const found = read(LINES);
+  return lines.find((one) => one === found);
+}
+
+export function chooseLines(to: Lines): void {
+  showLook(savedLook(), to);
+  keep(LINES, to);
 }
 
 export const savedMovement = (): boolean => read(STILL) !== "yes";
@@ -51,6 +63,6 @@ export function chooseMovement(on: boolean): void {
 /** Before anything is drawn. */
 export function showSaved(): void {
   showTheme(savedTheme());
-  showLook(savedLook());
+  showLook(savedLook(), savedLines());
   showMovement(savedMovement());
 }

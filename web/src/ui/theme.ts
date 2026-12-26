@@ -34,8 +34,16 @@ export const lookNames: Record<Look, { label: string; about: string }> = {
   ink: { label: "Ink", about: "Torn paper and brush strokes, like a page printed by hand." },
 };
 
-export function showLook(look: Look): void {
+/** How the lines of a story stand on the page. Every look has all three. */
+export const lines = ["text", "cards", "bubbles"] as const;
+export type Lines = (typeof lines)[number];
+/** Until somebody picks. */
+const linesOf: Record<Look, Lines> = { velvet: "text", block: "cards", ink: "text" };
+
+/** Without `lines`, those that go with the look. */
+export function showLook(look: Look, lines: Lines = linesOf[look]): void {
   const page = document.documentElement;
+  page.dataset.lines = lines;
   // The first one needs no name, so pages where nobody has chosen are in it.
   if (look === looks[0]) delete page.dataset.look;
   else page.dataset.look = look;

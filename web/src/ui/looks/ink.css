@@ -100,6 +100,10 @@
   --rule-down: repeating-linear-gradient(var(--edge) 0 2px, #0000 2px 5px);
 }
 :root[data-look="ink"] {
+  /* The inn at night, with its lamps lit */
+  --hue-room: 265;
+  --lit: 75;
+
   --ui: "Bitter", Georgia, serif;
   --head: "Londrina Solid", "Bitter", Georgia, serif;
   --told: "Bitter", Georgia, serif;
@@ -110,6 +114,10 @@
   --label-size: 17px;
   --tab-size: 14.5px;
   --strip-out: 0;
+
+  --told-size: 16px;
+  --told-high: 1.48;
+  --told-gap: 12px;
 
   --r-tag: 0px;
   --r: 0px;
@@ -189,4 +197,22 @@
 :root[data-look="ink"] .row.switch input:checked::after {
   background: none;
   translate: none;
+}
+/* What somebody says in a bubble stands on a torn piece of paper. */
+:root[data-look="ink"][data-lines="bubbles"] article:not(.narrator, .aside) > .said {
+  --ink: var(--onpaper);
+  --mut: var(--onpaper);
+  --acc: light-dark(oklch(0.84 0.13 var(--lit)), oklch(0.44 0.13 var(--lit)));
+  --voice: light-dark(oklch(0.84 var(--tone, 0.115) var(--own)), oklch(0.45 var(--tone, 0.13) var(--own)));
+  --bubble: #0000;
+  z-index: 0;
+  color: var(--ink);
+}
+:root[data-look="ink"][data-lines="bubbles"] article:not(.narrator, .aside) > .said::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4px -4px -8px;
+  background: var(--paper);
+  mask: var(--cut) 0 0 / 100% 100% no-repeat;
 }

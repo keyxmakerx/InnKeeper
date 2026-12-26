@@ -139,12 +139,17 @@ test("a look and standing still are kept on the device", async ({ page }) => {
   const told = () =>
     page.evaluate(() => {
       const { dataset } = document.documentElement;
-      return [dataset.look, "still" in dataset];
+      return [dataset.look, dataset.lines, "still" in dataset];
     });
-  expect(await told()).toEqual(["ink", true]);
+  expect(await told()).toEqual(["ink", "text", true]);
+  // A look brings its own lines, until somebody picks some.
+  await page.getByRole("radio", { name: "Block" }).check();
+  expect(await told()).toEqual(["block", "cards", true]);
+  await page.getByRole("radio", { name: "Bubbles" }).check();
+  await page.getByRole("radio", { name: "Ink" }).check();
   await page.reload();
-  await expect(password(page)).toBeVisible();
-  expect(await told()).toEqual(["ink", true]);
+  await expect(heading(page, "Settings")).toBeVisible();
+  expect(await told()).toEqual(["ink", "bubbles", true]);
 });
 
 async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {
