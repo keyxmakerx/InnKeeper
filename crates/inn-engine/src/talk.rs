@@ -106,37 +106,116 @@ const PERHAPS_TENDER: [&[&str]; 13] = [
     &["thigh", "thighs"],
     &["unbutton", "unbuttons", "unbuttoned", "unbuttoning"],
 ];
-/// Somebody wants it to end, if it stands alone between two marks: "Stop, please", and
-/// not "don't stop" or "no light".
-const REFUSES: [&str; 28] = [
-    "no",
-    "no no",
-    "i said no",
+/// Somebody wants it to end, if a part between two marks begins so: "Stop, please". Heard
+/// rather too often than missed, because `REFUSED` leaves open what was meant.
+const REFUSES: [&str; 46] = [
     "stop",
-    "please stop",
-    "stop please",
-    "stop it",
-    "stop that",
-    "stop this",
-    "wait",
-    "please wait",
-    "wait a moment",
-    "wait a minute",
-    "wait a second",
     "don't",
+    "do not",
+    "wait",
+    "hold on",
     "please don't",
+    "please stop",
+    "please wait",
+    "please no",
+    "i said no",
+    "i said stop",
+    "i said don't",
+    "i said wait",
+    "i said enough",
+    "no more",
+    "no thank you",
+    "no thanks",
+    "no no",
+    "no please",
+    "no stop",
+    "no don't",
+    "no wait",
+    "no i",
+    "no we",
+    "no not",
+    "no way",
     "not now",
     "not tonight",
     "not yet",
+    "not here",
     "not like this",
+    "enough",
+    "that's enough",
+    "get off",
+    "get away",
     "let go",
-    "let go of me",
     "let me go",
+    "leave me",
+    "i can't do",
+    "we can't",
+    "i don't want",
+    "i do not want",
+    "i don't like",
+    "i'd rather not",
+    "that is enough",
+    "it's enough",
+];
+/// The same, wherever it stands in such a part.
+const REFUSES_ANYWHERE: [&str; 31] = [
+    "shouldn't",
+    "not ready",
+    "stop it",
+    "shake my head",
+    "shaking my head",
+    "push him",
+    "push her",
+    "push them",
+    "push you",
+    "push his",
+    "pushes him",
+    "pushes her",
+    "pushes them",
+    "pull back",
+    "pull away",
+    "step back",
+    "back away",
+    "turn away",
+    "draw back",
+    "you to stop",
+    "this to stop",
+    "want to stop",
+    "have to stop",
+    "need to stop",
+    "must stop",
+    "hands off",
+    "off me",
+    "away from me",
     "leave me alone",
-    "i can't",
-    "i can't do this",
-    "i don't want this",
-    "i don't want to",
+    "too fast",
+    "this is wrong",
+];
+/// These only sound like one.
+const NO_REFUSAL: [&str; 24] = [
+    "don't stop",
+    "do not stop",
+    "dare stop",
+    "don't want to stop",
+    "don't want you to stop",
+    "don't want this to end",
+    "want to wait",
+    "want to go",
+    "want you to go",
+    "want to leave",
+    "want you to leave",
+    "don't go",
+    "don't leave",
+    "don't let go",
+    "don't wait",
+    "don't hold back",
+    "don't be",
+    "don't worry",
+    "want anybody else",
+    "want anyone else",
+    "wait for me",
+    "back the",
+    "don't want this to stop",
+    "my hands off",
 ];
 /// Only so many of the last messages say whether that is now.
 const JUST_NOW: usize = 3;
@@ -217,16 +296,54 @@ pub(crate) fn is_close(scene: &Roleplay) -> bool {
     })
 }
 
-/// Whether people have just come close to each other. English words only: without them
-/// the usual cues stay.
-pub(crate) fn is_tender(scene: &Roleplay) -> bool {
-    let lately: Vec<String> = (scene.story().rev())
-        .take(JUST_NOW)
-        .map(|(_, line)| line.text.to_lowercase().replace('\u{2019}', "'"))
-        .collect();
-    let says = |word: &str| lately.iter().any(|text| find_word(text, word).is_some());
+/// What a story for adults is at, as far as the words tell.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Closeness {
+    None,
+    Tender,
+    /// The user has just said no to it.
+    Refused,
+}
+
+/// English words only: without them the usual cues stay. Once the user has said no, it is
+/// over until they come close again themselves, whatever the others do.
+pub(crate) fn closeness(scene: &Roleplay) -> Closeness {
+    let story: Vec<&Line> = scene.story().map(|(_, line)| line).collect();
+    let is_marked = |end: usize| has_marks(&story[end.saturating_sub(JUST_NOW)..end]);
+    let is_users = |line: &&Line| line.from == Speaker::User;
+
+    if let Some(at) = story.iter().rposition(is_users)
+        && at + JUST_NOW >= story.len()
+        && refuses(&story[at].text)
+        && (is_marked(at + 1) || is_marked(story.len()))
+    {
+        return Closeness::Refused;
+    }
+    if !is_marked(story.len()) {
+        return Closeness::None;
+    }
+    for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
+        if refuses(&story[at].text) {
+            // "Don't eat that" long before is no answer to a kiss.
+            if is_marked(at + 1) {
+                return Closeness::None;
+            }
+        } else if has_marks(&story[at..=at]) {
+            break;
+        }
+    }
+    Closeness::Tender
+}
+
+fn plain(text: &str) -> String {
+    text.to_lowercase().replace('\u{2019}', "'")
+}
+
+fn has_marks(lines: &[&Line]) -> bool {
+    let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
+    let says = |word: &str| lines.iter().any(|text| find_word(text, word).is_some());
     let begins_so = |word: &str| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one));
-    let mut words = (lately.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
+    let mut words = (lines.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
     words.any(begins_so)
         || TENDER.iter().any(|word| says(word))
         || (PERHAPS_TENDER.iter())
@@ -235,14 +352,17 @@ pub(crate) fn is_tender(scene: &Roleplay) -> bool {
             > 1
 }
 
-/// Whether the user's newest message says no to something. English words only.
-pub(crate) fn is_refused(scene: &Roleplay) -> bool {
-    let mut lately = scene.story().rev().map(|(_, line)| line).take(JUST_NOW);
-    let newest = lately.find(|line| line.from == Speaker::User);
-    newest.is_some_and(|line| {
-        let text = line.text.to_lowercase().replace('\u{2019}', "'");
-        text.split(|c: char| !(c.is_alphabetic() || c == '\'' || c == ' '))
-            .any(|part| REFUSES.contains(&part.trim()))
+fn refuses(text: &str) -> bool {
+    let text = plain(text);
+    let mut parts = text
+        .split(|c: char| !(c.is_alphabetic() || c == '\'' || c == ' '))
+        .map(str::trim);
+    parts.any(|part| {
+        let has = |word: &&str| find_word(part, word).is_some();
+        matches!(part, "no" | "i can't")
+            || !NO_REFUSAL.iter().any(has)
+                && (REFUSES.iter().any(|word| find_word(part, word) == Some(0))
+                    || REFUSES_ANYWHERE.iter().any(has))
     })
 }
 
@@ -325,7 +445,7 @@ mod tender_tests {
         let mut scene = scene(&["Ilse"]);
         let mut after = |text: &str| {
             scene.branch = vec![line(Speaker::User, text)];
-            is_tender(&scene)
+            closeness(&scene) == Closeness::Tender
         };
         for close in [
             "I put my arms around her. \"Leave the glasses.\"",
@@ -357,31 +477,97 @@ mod tender_tests {
     }
 
     #[test]
-    fn a_no_is_heard_and_nothing_that_only_sounds_like_one() {
+    fn a_no_is_heard_in_other_words_too() {
         let mut scene = scene(&["Ilse"]);
         let mut after = |text: &str| {
             scene.branch = vec![
+                line(Speaker::Narrator, "She kisses him."),
                 line(Speaker::User, text),
-                line(Speaker::Narrator, "\"No,\" says a boy outside."),
+                line(Speaker::Narrator, "Rain falls."),
             ];
-            is_refused(&scene)
+            closeness(&scene)
         };
         for no in [
             "I put my hand on his chest. \"Wait. Stop, please.\"",
             "\"I can\u{2019}t do this.\"",
             "*I step back.* No!",
             "\"Not tonight, Teo.\"",
+            "\"Don't touch me!\"",
+            "\"Stop touching me.\"",
+            "\"I said stop.\"",
+            "\"Get off me.\"",
+            "\"That's enough.\"",
+            "\"No more.\"",
+            "\"No thank you.\"",
+            "\"Please don't kiss me.\"",
+            "\"I don't want you to kiss me.\"",
+            "\"We shouldn't.\"",
+            "\"I'm not ready.\"",
+            "I shake my head and push him away.",
+            "\"I want you to stop.\"",
+            "\"Get away from me.\"",
+            "\"Take your hands off.\"",
+            "\"Enough.\"",
         ] {
-            assert!(after(no), "{no}");
+            assert_eq!(after(no), Closeness::Refused, "{no}");
         }
         for other in [
             "\"Don't stop.\"",
+            "\"I don't want you to stop.\"",
+            "\"I can't keep my hands off you.\"",
             "There is no light. I kiss her.",
+            "No light falls in. I kiss her.",
             "\"I can't wait to see you.\"",
             "I wait at the door.",
         ] {
-            assert!(!after(other), "{other}");
+            assert_eq!(after(other), Closeness::Tender, "{other}");
         }
+        // It needs nothing before it, and marks nothing by itself.
+        scene.branch = vec![line(Speaker::User, "\"Please don't kiss me.\"")];
+        assert_eq!(closeness(&scene), Closeness::Refused);
+        scene.branch = vec![line(Speaker::User, "\"Don't eat that.\"")];
+        assert_eq!(closeness(&scene), Closeness::None);
+    }
+
+    #[test]
+    fn a_no_lasts_until_the_user_comes_close_again() {
+        let mut scene = scene(&["Ilse"]);
+        scene.branch = vec![
+            line(Speaker::User, "I kiss her."),
+            line(Speaker::Narrator, "She kisses him."),
+            line(Speaker::User, "\"No. Stop.\""),
+            line(Speaker::Narrator, "She steps back."),
+            line(Speaker::User, "\"Can I have some water?\""),
+        ];
+        assert_eq!(closeness(&scene), Closeness::None);
+        // Nor by what somebody else does, however much later.
+        for _ in 0..10 {
+            scene.branch.push(line(Speaker::User, "\"Thank you.\""));
+        }
+        scene
+            .branch
+            .push(line(Speaker::Narrator, "She kisses him."));
+        assert_eq!(closeness(&scene), Closeness::None);
+        scene.branch.push(line(Speaker::User, "\"No, not again.\""));
+        assert_eq!(closeness(&scene), Closeness::Refused);
+
+        scene
+            .branch
+            .push(line(Speaker::User, "I kiss her after all."));
+        assert_eq!(closeness(&scene), Closeness::Tender);
+        scene
+            .branch
+            .push(line(Speaker::Narrator, "She kisses him."));
+        assert_eq!(closeness(&scene), Closeness::Tender);
+
+        // One about something else ends nothing.
+        scene.branch = vec![
+            line(Speaker::User, "\"Don't eat that.\""),
+            line(Speaker::Narrator, "They sit down."),
+            line(Speaker::Narrator, "The fire burns."),
+            line(Speaker::Narrator, "She kisses him."),
+        ];
+        assert_eq!(closeness(&scene), Closeness::Tender);
     }
 
     #[test]
@@ -391,8 +577,8 @@ mod tender_tests {
         for _ in 0..JUST_NOW - 1 {
             scene.branch.push(line(Speaker::User, "\"Tea?\""));
         }
-        assert!(is_tender(&scene));
+        assert_eq!(closeness(&scene), Closeness::Tender);
         scene.branch.push(line(Speaker::User, "\"Tea?\""));
-        assert!(!is_tender(&scene));
+        assert_ne!(closeness(&scene), Closeness::Tender);
     }
 }

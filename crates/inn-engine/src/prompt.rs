@@ -31,7 +31,7 @@ use crate::mood::{Mood, told};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{is_close, is_refused, is_talk, is_tender};
+use crate::talk::{Closeness, closeness, is_close, is_talk};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -1565,8 +1565,10 @@ impl Build<'_> {
     }
 
     fn tender_cue(&self) -> Option<String> {
-        self.tender(is_refused(self.scene))
-            .filter(|_| is_tender(self.scene))
+        match closeness(self.scene) {
+            Closeness::None => None,
+            now => self.tender(now == Closeness::Refused),
+        }
     }
 
     /// The user has chosen one, for this voice or for this reply.
