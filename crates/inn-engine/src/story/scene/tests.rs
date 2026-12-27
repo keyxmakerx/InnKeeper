@@ -249,6 +249,35 @@ fn no_level_invites_sexual_scenes_while_somebody_is_under_18() {
 }
 
 #[test]
+fn everybody_counts_as_grown_only_with_an_age() {
+    let mut story = story();
+    let grown = |story: &Story| scene_for(story, wren()).unwrap().grown;
+    assert!(!grown(&story));
+    for piece in &mut story.characters {
+        piece.age = Some(18);
+    }
+    assert!(grown(&story));
+    // Whoever is only away counts, and so does whom the user plays.
+    for at in 0..story.characters.len() {
+        for age in [None, Some(17)] {
+            let before = std::mem::replace(&mut story.characters[at].age, age);
+            assert!(!grown(&story));
+            story.characters[at].age = before;
+        }
+    }
+    // Somebody whose piece does not open may have any age.
+    let mut missing = story.clone();
+    let away = missing.characters.remove(2);
+    assert!(missing.roleplay.cast.iter().any(|one| one.piece == away.id));
+    assert!(!grown(&missing));
+    story.roleplay.personas.push(RoleplayPersona {
+        id: story.characters[2].id,
+        kind: PersonaKind::Player,
+    });
+    assert!(!grown(&story));
+}
+
+#[test]
 fn a_level_counts_only_while_nobody_else_plays() {
     let mut story = story();
     story.roleplay.level = Some(LibraryLevel::Nsfw);

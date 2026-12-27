@@ -9,6 +9,11 @@ export const hasMinors = (people: readonly Pick<Piece, "age">[]): boolean =>
 /** What a young age means, said where the age is given. */
 export const UNDER_18 = "Everybody in the scene is told, and the story counts as SFW.";
 
+/** Who has no stated age. While there is anybody, no level lets a character make the
+ * first move. */
+export const withoutAge = <T extends Pick<Piece, "age">>(people: Iterable<T>): T[] =>
+  [...new Set(people)].filter(({ age }) => typeof age !== "number");
+
 /** Others play in it too. Nobody who joined was told of a level, so it does not count there. */
 export const isPlayedWithOthers = ({ personas }: Pick<SavedRoleplay, "personas">): boolean =>
   personas.some(({ kind }) => kind === "player");

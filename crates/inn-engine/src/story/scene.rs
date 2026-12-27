@@ -227,6 +227,19 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
             .characters
             .iter()
             .any(|piece| piece.age.is_some_and(|age| age < 18)),
+        // A missing age is not enough, nor somebody whose piece is not here, and nobody
+        // who joined has agreed to it.
+        grown: !saved
+            .personas
+            .iter()
+            .any(|one| one.kind == PersonaKind::Player)
+            && (saved.cast.iter().map(|one| one.piece))
+                .chain(saved.personas.iter().map(|one| one.id))
+                .all(|id| find(id).is_some())
+            && story
+                .characters
+                .iter()
+                .all(|piece| piece.age.is_some_and(|age| age >= 18)),
         instructions: some(&saved.instructions),
         closing: some(&saved.closing),
         note: saved.note.as_ref().map(|note| DepthNote {

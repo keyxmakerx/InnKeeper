@@ -23,7 +23,6 @@
   import { type Inside, screens } from "../../shell/screens";
   import PageNotices from "../PageNotices.svelte";
   import HowOpen from "../HowOpen.svelte";
-  import { hasMinors } from "../level";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { ScenePage } from "../scene.svelte";
@@ -261,8 +260,9 @@
         {#snippet badge()}
           <HowOpen
             value={scene.level}
-            minors={hasMinors(page.cast.map(({ piece }) => piece))}
+            people={page.cast.map(({ piece }) => piece)}
             onchange={(level) => page.edit("front", { level })}
+            onage={(id, age) => page.editPiece(id, `${id}/age`, { age })}
           />
         {/snippet}
         {#snippet undo()}{@render back("front", "the front page")}{/snippet}

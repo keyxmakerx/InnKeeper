@@ -36,7 +36,7 @@
   import { StoryPage } from "./page.svelte";
   import PageNotices from "../PageNotices.svelte";
   import HowOpen from "../HowOpen.svelte";
-  import { hasMinors, isPlayedWithOthers } from "../level";
+  import { isPlayedWithOthers } from "../level";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { waitingIn } from "./scribe";
@@ -193,7 +193,7 @@
     page.edit(partOf(piece), adjust(story, id, { usage: { ...usageIn(story, piece), enabled } }));
   }
 
-  const minors = $derived(hasMinors([...page.cast.map(({ piece }) => piece), ...page.personas]));
+  const everyone = $derived([...page.cast.map(({ piece }) => piece), ...page.personas]);
 
   /** What the Scribe would change but asks about first. */
   const asked = $derived(
@@ -319,7 +319,12 @@
     >
       {#snippet badge()}
         {#if !page.isShared && !isPlayedWithOthers(story)}
-          <HowOpen value={story.level} {minors} onchange={(level) => page.edit("front", { level })} />
+          <HowOpen
+            value={story.level}
+            people={everyone}
+            onchange={(level) => page.edit("front", { level })}
+            onage={(id, age) => page.editPiece(id, `${id}/age`, { age })}
+          />
         {/if}
       {/snippet}
       {#snippet undo()}{@render back("front", "the front page")}{/snippet}
