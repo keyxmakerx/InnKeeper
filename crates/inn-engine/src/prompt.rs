@@ -229,10 +229,11 @@ const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sente
 /// In place of `TALK`, `LINE` and the length, when people come close to each other in a
 /// story for adults. Asked for a short, ordinary line, models put such a moment off. The
 /// order matters: told of the user's no in any other place, small models went on. Tried
-/// with two of them, so keep the wording unless tried again.
-const TENDER: &str = "[If {{user}} says no, stop or wait, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no trying again. If both want it, {{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did. But if {{char}} is not in love with {{user}}, or belongs to somebody else, by the description above, {{char}} feels nothing at the touch, and the whole reply is one short sentence with a clear no in it.]";
+/// with two of them, so keep the wording unless tried again. The no needs a reason, because
+/// most cards say nothing about it, and a friend's hug is not turned down.
+const TENDER: &str = "[If {{user}} says no, stop or wait, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no trying again. If both want it, {{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did. Where the description above does not say what {{char}} wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more and {{char}} belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, {{char}} feels nothing at the touch, and the whole reply is one short sentence with a clear no in it, never a maybe.]";
 /// In place of `TALK_EVERYONE`.
-const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go at once, step back and accept it: no asking why, no arguing, no trying again. If both want it, they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did. But whoever is not in love with {{user}}, or belongs to somebody else, by the description above, feels nothing at the touch and answers with one short sentence with a clear no in it. When somebody asks {{user}} something, stop there and wait for the answer.]";
+const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go at once, step back and accept it: no asking why, no arguing, no trying again. If both want it, they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did. Where the descriptions above do not say what somebody wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more, whoever belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, feels nothing at the touch and answers with one short sentence with a clear no in it, never a maybe. When somebody asks {{user}} something, stop there and wait for the answer.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -3384,7 +3385,7 @@ mod tests {
             let limit = serde_json::json!({ "id": id(77), "text": "spiders", "firmness": "never" });
             scene.limits = vec![serde_json::from_value(limit).unwrap()];
         });
-        assert!(sent(&limited, 1).contains(&format!("clear no in it.{LIMITS_FIRST}]")));
+        assert!(sent(&limited, 1).contains(&format!("never a maybe.{LIMITS_FIRST}]")));
 
         // One voice for everybody has it too, a narrator beside them does not.
         let one = changed(&|scene| scene.narrator.style = NarratorStyle::VoicesEveryone);

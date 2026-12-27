@@ -64,7 +64,7 @@ const CLOSE: [&str; 33] = [
 ];
 /// People come close to each other, or one asks the other to. Whole words, and nothing
 /// of a fight.
-const TENDER: [&str; 33] = [
+const TENDER: [&str; 19] = [
     "arms around",
     "arm around",
     "in my arms",
@@ -73,36 +73,38 @@ const TENDER: [&str; 33] = [
     "pull them close",
     "pull him close",
     "pull her close",
-    "closer to you",
-    "hold you",
-    "hold me",
-    "touch",
-    "touches",
-    "touched",
     "touch me",
-    "touching",
-    "my hand on",
-    "your hand on",
     "hand in mine",
     "come to bed",
     "to bed with",
-    "into bed",
     "come upstairs",
-    "stay the night",
-    "stay with me",
     "tonight with me",
     "home with me",
-    "want you",
-    "want me",
     "i'm yours",
     "you're mine",
-    "love you",
     "make love",
+    "making love",
 ];
 /// Beginnings of such words.
-const TENDER_BEGINNINGS: [&str; 13] = [
-    "kiss", "embrac", "caress", "undress", "unbutton", "moan", "naked", "thigh", "breast", "nuzzl",
-    "straddl", "flirt", "seduc",
+const TENDER_BEGINNINGS: [&str; 7] = [
+    "kiss", "embrac", "caress", "undress", "nuzzl", "flirt", "seduc",
+];
+/// These come up in any talk ("I want you to look at this"), so two of different rows
+/// have to stand there. Whole words too.
+const PERHAPS_TENDER: [&[&str]; 13] = [
+    &["touch", "touches", "touched", "touching"],
+    &["want you", "want me", "wanted you", "wanted me"],
+    &["hold you", "hold me"],
+    &["love you"],
+    &["stay with me", "stay the night"],
+    &["closer to you", "closer to me"],
+    &["my hand on", "your hand on"],
+    &["into bed"],
+    &["breast", "breasts"],
+    &["moan", "moans", "moaned", "moaning"],
+    &["naked"],
+    &["thigh", "thighs"],
+    &["unbutton", "unbuttons", "unbuttoned", "unbuttoning"],
 ];
 /// Only so many of the last messages say whether that is now.
 const JUST_NOW: usize = 3;
@@ -183,16 +185,22 @@ pub(crate) fn is_close(scene: &Roleplay) -> bool {
     })
 }
 
-/// Whether people have just come close to each other. English words only: without one of
-/// them the usual cues stay.
+/// Whether people have just come close to each other. English words only: without them
+/// the usual cues stay.
 pub(crate) fn is_tender(scene: &Roleplay) -> bool {
-    let lately = scene.story().rev().map(|(_, line)| line).take(JUST_NOW);
-    lately.into_iter().any(|line| {
-        let text = line.text.to_lowercase().replace('\u{2019}', "'");
-        text.split(|c: char| !c.is_alphabetic())
-            .any(|word| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one)))
-            || TENDER.iter().any(|word| find_word(&text, word).is_some())
-    })
+    let lately: Vec<String> = (scene.story().rev())
+        .take(JUST_NOW)
+        .map(|(_, line)| line.text.to_lowercase().replace('\u{2019}', "'"))
+        .collect();
+    let says = |word: &str| lately.iter().any(|text| find_word(text, word).is_some());
+    let begins_so = |word: &str| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one));
+    let mut words = (lately.iter()).flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
+    words.any(begins_so)
+        || TENDER.iter().any(|word| says(word))
+        || (PERHAPS_TENDER.iter())
+            .filter(|row| row.iter().any(|word| says(word)))
+            .count()
+            > 1
 }
 
 fn has_come_in(newest: &Line, before: &Line) -> bool {
@@ -282,6 +290,7 @@ mod tender_tests {
             "\"Come upstairs.\"",
             "\"I\u{2019}m yours tonight.\"",
             "I kissed him.",
+            "I touch his cheek. \"I want you.\"",
         ] {
             assert!(after(close), "{close}");
         }
@@ -289,6 +298,16 @@ mod tender_tests {
             "\"Is the rye done yet?\"",
             "I draw my sword. \"Come closer and I strike.\"",
             "\"I would love some tea.\"",
+            "\"Don't touch the stove.\"",
+            "He touched the brim of his hat.",
+            "\"I want you to look at this ledger.\"",
+            "\"Do you want me to carry that? I want you to rest.\"",
+            "\"Love you, Mum.\"",
+            "\"Stay with me, you're bleeding!\"",
+            "I cut up the chicken breast.",
+            "I polish the breastplate and don't touch the rest.",
+            "He moaned about the weather.",
+            "\"You can't see it with the naked eye.\"",
         ] {
             assert!(!after(other), "{other}");
         }
