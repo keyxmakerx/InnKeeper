@@ -21,6 +21,7 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
+import { isFromOthers, isStoryFromOthers } from "../characters/outside";
 import { type Using, whatStoriesUse } from "../characters/using";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
@@ -57,6 +58,8 @@ export class Things {
   /** Whom stories have a version of that brings a lorebook, which the original does not
    * bring or is gone. As they are there. */
   private apart: readonly Person[] = [];
+  /** Which stories hold text by others, of those that were looked at. */
+  private readonly fromOthers = new Map<string, boolean>();
   /** A story, or somebody whose lorebooks a story uses, does not open. So what
    * seems to be in no story may be in one. */
   private someUnread = false;
@@ -195,25 +198,21 @@ export class Things {
   }
 
   /**
-   * Whether somebody else may have written some of it. A copied item names its
-   * creator, and an imported one keeps what the file held. A story always
-   * counts once it is read, because an AI wrote its replies. Its name alone
-   * counts if it may be from a scene by somebody else. So does a draft from a
-   * conversation that held other things, which may have been somebody else's.
+   * Whether somebody else may have written some of it. See `isStoryFromOthers` for a
+   * story, which counts until `inStory` has looked. Its name alone counts only if it may
+   * be from a scene by somebody else.
    */
   isFromOutside(thing: Thing, onlyName = false): boolean {
     if (thing.collection === "chat") {
+      if (!onlyName) return this.fromOthers.get(thing.id) ?? true;
       const { scene } = thing.content;
-      if (!onlyName) return true;
       if (scene === null) return false;
       const from = this.all.get(scene);
       return !from || this.isFromOutside(from);
     }
-    const marked = (one: { creator: string; kept?: object; drafted_from_private: boolean }) =>
-      one.creator !== "" || Object.keys(one.kept ?? {}).length > 0 || one.drafted_from_private;
-    if (marked(thing.content)) return true;
+    if (isFromOthers(thing.content)) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
-    return book?.collection === "lorebook" && marked(book.content);
+    return book?.collection === "lorebook" && isFromOthers(book.content);
   }
 
   /** Hidden from whoever plays, so the assistant says nothing of it either. That
@@ -301,6 +300,7 @@ export class Things {
    * while something of it does not open, because that may be what they hid there.
    */
   async inStory(story: SavedRoleplay): Promise<InStory | undefined> {
+    this.fromOthers.set(story.id, await isStoryFromOthers(this.data, story, this.isShared(story)));
     const items = await this.data.list("message", story.id);
     const messages = new Map(
       items.flatMap((item) => {

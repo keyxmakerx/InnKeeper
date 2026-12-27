@@ -77,10 +77,12 @@ export class Draft {
   /** The record is there. For something new, once the first part is kept. */
   exists = $state(false);
   /**
-   * The conversation held text by somebody else when it was written. Then each
-   * part is decided by itself.
+   * The conversation held text by somebody else when it was written. Then what a trick
+   * would aim at is decided by itself.
    */
   careful = $state(false);
+  /** The answer that it is a part of is still coming, so it can get more parts. */
+  writing = $state(false);
   /** The AI had been told of other things of the person's own. */
   marked = $state(false);
   /** The AI had been told of things that others have published. */
@@ -456,7 +458,8 @@ export class Drafts {
         const next = (before: Content) => {
           now = before;
           const changed = change(before);
-          const content = draft.marked || draft.borrowed ? mark(changed) : changed;
+          // A switch holds no text.
+          const content = parts.every(({ what }) => what === "moods") ? changed : mark(changed, draft);
           check(draft.collection, content);
           return content;
         };
@@ -466,6 +469,8 @@ export class Drafts {
           return await this.voicings.apply(part.voicing, otherwise === "kept");
         }
         if (part?.kept) {
+          // Its records have no place for the mark, so the story takes it.
+          if (draft.careful && otherwise === undefined) await this.markStory(draft.only?.id ?? draft.id);
           const undo = await (part.state === undefined && otherwise === "kept" ? undoIt : doIt)(this.data, draft.id, part);
           this.set(draft, part.id, (one) => {
             // What comes back that the person wrote themselves is another record.
@@ -568,6 +573,16 @@ export class Drafts {
     draft.exists = true;
   }
 
+  private markStory(id: string): Promise<void> {
+    return inTurnFor(this.data, id, async () => {
+      const item = await this.data.get(id);
+      if (item?.state !== "open") throw new NotApplied("gone");
+      const now = opened("chat", item.content) as SavedRoleplay;
+      if (now.drafted_from_outside) return;
+      await this.data.save({ id, collection: "chat", content: { ...now, drafted_from_outside: true } });
+    });
+  }
+
   /** From here on the story uses this lorebook. */
   private addBook(story: string, book: string): Promise<void> {
     return inTurnFor(this.data, story, async () => {
@@ -628,8 +643,14 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
   return true;
 }
 
-/** The publishing, sharing and exporting screens ask about this again. */
-const mark = (content: Content): Content => ({ ...content, drafted_from_private: true }) as Content;
+/** The publishing, sharing and exporting screens ask about this again, and the assistant is
+ * careful with what came from a careful conversation. */
+const mark = (content: Content, { marked, borrowed, careful }: Draft): Content =>
+  ({
+    ...content,
+    ...(marked || borrowed || careful ? { drafted_from_private: true } : {}),
+    ...(careful ? { drafted_from_outside: true } : {}),
+  }) as Content;
 
 function startOf(kind: NewKind): Content {
   if (kind === "persona") return newPersona("", "");

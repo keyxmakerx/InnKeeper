@@ -2039,7 +2039,11 @@ same assistant with the open card in view.
   - once a conversation holds library or imported text, each further private
     item it reads needs a tap;
   - a draft shows every changed field in full, with invisible characters
-    revealed, and there is no "accept all" after reading library text;
+    revealed. A long one is a list of titles, first words and readers that opens,
+    with one press for all of it. After reading library text nothing is folded, and
+    the parts that a trick would aim at (a secret that more may read, a text that
+    loses most of what stood there, somebody who learns a memory) are left out of
+    that press and need their own;
   - a draft made after reading private content is marked
     (`drafted_from_private` on `Piece`, `Scene`, `Book` and `SavedRoleplay`).
     Publishing, sharing and exporting repeat the warning and leave the mark out.

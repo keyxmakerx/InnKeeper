@@ -718,3 +718,17 @@ test("what it read stays named as it was told, and not once it is hidden", async
   await talk.send("And now?");
   expect(last()).not.toContain("Innkeeper");
 });
+
+test("what a careful conversation puts into the Ledger marks the story, and a switch marks nothing", async () => {
+  const { story, store } = await inn();
+  expect(story.saved!.drafted_from_outside).toBeFalsy();
+  const change = { correct: { ledger: [{ who: "Marta Quill", line: "doing", now: "sleeps" }] } };
+  ai.moves = [{ read: { ref: "story-1", part: "ledger" } }, change, "Look."];
+  await talk.send("Marta sleeps now");
+  const [draft] = answerOf(talk).drafts;
+  // The example that this story began from is by somebody else.
+  expect(draft!.careful).toBe(true);
+  await talk.drafts.keep(draft!, draft!.fields[0]!.id);
+  expect(draft!.problem).toBe("");
+  expect((store.items.get(story.id) as unknown as { content: object }).content).toMatchObject({ drafted_from_outside: true });
+});

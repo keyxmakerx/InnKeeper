@@ -45,13 +45,13 @@ export function valueText(value: LedgerValue): string {
 
 export const wornText = ({ name, state }: Worn): string => (state ? `${name} (${state})` : name);
 
-/** Those that the assistant drafted after reading private things. */
+/** Those that the assistant drafted after reading private things, or text by others. */
 export const marked = (all: readonly Marked[]) =>
-  all.filter(({ content }) => content.drafted_from_private);
+  all.filter(({ content }) => content.drafted_from_private || content.drafted_from_outside);
 
 /**
  * Takes the mark off, because the user has read all of `shown` and says that
- * nothing private is in it. False if it says something else by now.
+ * it may leave. False if it says something else by now.
  */
 export async function takeMarkOff(data: Data, shown: Marked): Promise<boolean> {
   const { collection, parent, content } = shown;
