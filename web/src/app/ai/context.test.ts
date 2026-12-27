@@ -13,6 +13,16 @@ test("a model that does not say how much it reads is taken for a small one only 
   expect(assumed(offered(true))).toBe(8192);
 });
 
+test("a program on another machine at home is at home as well", () => {
+  const assumed = (host: string, through?: "maple") =>
+    contextOf({ target: own(`http://${host}:11434/v1`, through), context_tokens: null });
+  const home = "10.0.0.5 172.16.0.2 172.31.9.9 192.168.1.20 169.254.3.4 100.64.0.1 100.127.8.8 [fd12:3456::1] [fc00::1] [fe80::1] [febf::1] nas nas.local NAS.lan box.home ai.internal ai.home.arpa nas.local.";
+  for (const host of home.split(" ")) expect(assumed(host), host).toBe(8192);
+  const online = "11.0.0.5 172.15.0.2 172.32.0.2 192.169.1.20 100.63.0.1 100.128.0.1 [2001:db8::1] [fec0::1] ai.example local.example 10.example fd12.example";
+  for (const host of online.split(" ")) expect(assumed(host), host).toBe(32_768);
+  expect(assumed("192.168.1.20", "maple")).toBe(32_768);
+});
+
 test("what a service says goes first, then the user's own number", () => {
   const target = own("https://ai.example/v1");
   expect(contextOf({ target, context_tokens: 4096 }, 60_000)).toBe(4096);
