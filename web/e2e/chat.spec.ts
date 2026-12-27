@@ -241,6 +241,38 @@ test("a talk comes to a few lines, which one can change before they go along in 
   await expect(button(page, "Open it again")).toHaveCount(0);
 });
 
+test("a switch stays as it was pressed while what was picked before it is still being saved", async ({ page }) => {
+  await play(page);
+  service.answers = [say("No spiders, then.")];
+  await wish(page, "No spiders.");
+  await allow(page);
+  const beside = talk(page);
+  await expect(beside.getByText("No spiders, then.")).toBeVisible();
+  const agreed = beside.getByRole("region", { name: "Goes along into the story" });
+  const keep = agreed.getByRole("switch", { name: "Keep to this from now on" });
+  // As on a slow device.
+  await page.evaluate(() => {
+    const { data } = window as unknown as { data: Data };
+    const save = data.saveAll.bind(data);
+    data.saveAll = async (drafts) => {
+      await new Promise((done) => setTimeout(done, 300));
+      return save(drafts);
+    };
+  });
+  await agreed.getByRole("radio", { name: "Marta Quill" }).check();
+  await keep.click();
+  const seen = await keep.evaluate(async (box: HTMLInputElement) => {
+    const all = new Set<boolean>();
+    for (const end = performance.now() + 2000; performance.now() < end; ) {
+      all.add(box.checked);
+      await new Promise(requestAnimationFrame);
+    }
+    return [...all];
+  });
+  expect(seen).toEqual([true]);
+  await expect(agreed).toContainText("Only Marta Quill hears it.");
+});
+
 test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
   await play(page);
   service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];
