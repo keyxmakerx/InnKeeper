@@ -364,3 +364,11 @@ test("what the person changed by hand is not told by what does not fit there", a
   expect(JSON.stringify(ai.asked.slice(length))).not.toMatch(/letter from Ada|which is locked|so it stays as it is|This is a child/);
   expect(draft.fields.map(({ title }) => title)).toContain("Appearance");
 });
+
+test("a page that shows who is in a story hears of each change that is saved", () => {
+  const { changes } = talk;
+  store.put("message", { id: crypto.randomUUID() });
+  expect(talk.changes).toBe(changes);
+  scene("The Quay");
+  expect(talk.changes).toBe(changes + 1);
+});

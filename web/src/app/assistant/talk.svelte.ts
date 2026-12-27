@@ -103,6 +103,9 @@ export class Talk {
   busy = $state(false);
   /** Only while an answer is on its way. */
   waiting = $state.raw<Waiting | null>(null);
+  /** How often something was saved, here or elsewhere. Whoever shows what stands in the
+   * records looks again. */
+  changes = $state(0);
   /** Why the last answer did not come, in words. */
   problem = $state("");
 
@@ -230,6 +233,8 @@ export class Talk {
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return this.close();
+      // The messages of a story say nothing about who is in it.
+      if (changes.some(({ collection }) => collection !== "message")) this.changes++;
       const look = this.drafts.look(changes.map(({ id }) => id));
       // The store can close on the way.
       look.catch((error: unknown) => {
