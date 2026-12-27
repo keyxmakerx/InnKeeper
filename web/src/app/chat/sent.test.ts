@@ -59,7 +59,7 @@ test("a model reads as much as the user allows, and never more than it can", asy
     const preview = inn.playing.preview(inn.who.Marta);
     return preview === "no_model" ? undefined : preview.room;
   };
-  expect(room(null, null)).toBe(8192);
+  expect(room(null, null)).toBe(16_000);
   expect(room(32_000, null)).toBe(32_000);
   expect(room(4096, 16_000)).toBe(4096);
   expect(room(32_000, 16_000)).toBe(16_000);
@@ -82,6 +82,12 @@ test("a story that keeps more in mind sends more, but never more than a model ca
   }));
   expect(room(128_000)).toBe(24_000);
   expect(room(12_000)).toBe(12_000);
+  expect(room(128_000, 12_000)).toBe(24_000);
+  // Nobody says how much it reads: a service on the internet, one at home, one the user knows.
+  expect(room(null)).toBe(24_000);
+  expect(room(null, 12_000)).toBe(12_000);
+  expect(room(null, 60_000)).toBe(24_000);
+  inn.model.target = { own: { base_url: "http://localhost:11434/v1" } } as typeof inn.model.target;
   expect(room(null)).toBe(8192);
   expect(inn.playing.readersOf(inn.playing.story.saved!).every(({ reads }) => reads === 8192)).toBe(true);
 });

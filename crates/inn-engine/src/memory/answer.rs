@@ -173,6 +173,8 @@ impl Book {
             let memories = &mut answer.memories;
             memories.retain(|item| is_read(pending.cited(item.get("messages"))));
             outcome.skipped = all - items(&answer);
+            // One that names no messages can be about those too.
+            let saw_everything = pending.saw_all(&pending.all_sent());
             let pending = &pending.up_to(end);
             run.messages.clone_from(&pending.messages);
             run.passed.clone_from(&pending.passed);
@@ -218,6 +220,7 @@ impl Book {
                 pending,
                 pieces,
                 common,
+                saw_everything,
                 known,
                 unseen,
                 run: &mut run,
@@ -655,6 +658,8 @@ struct Reader<'a> {
     pieces: &'a [PieceRef],
     /// See [`Pending::common_ground`].
     common: BTreeSet<String>,
+    /// Those who were there for all that the AI was sent, also after what counts as read.
+    saw_everything: Vec<String>,
     known: HashMap<&'a str, (Kind, Cow<'a, Wording>)>,
     /// Those the AI did not see, by title.
     unseen: HashMap<String, &'a str>,
@@ -699,10 +704,15 @@ impl Reader<'_> {
         let apart = apart && before.is_some();
 
         let cited = self.pending.cited(item.get("messages"));
+        let mut saw = match &cited {
+            Some(sources) => self.pending.saw_all(sources),
+            None => self.saw_everything.clone(),
+        };
         let sources = cited.unwrap_or_else(|| self.pending.all_sent());
         let strays = terms([title.as_str(), &text]);
         let strays = self.pending.strays(&strays, &self.common, &sources);
-        let (mut known_by, claimed) = self.known_by(item.get("known_by"), &sources, &strays);
+        saw.retain(|id| !self.pending.gives_away(&strays, id));
+        let (mut known_by, claimed) = self.known_by(item.get("known_by"), &sources, saw);
         if let Some((_, old)) = before
             && words(&old.text) == words(&text)
         {
@@ -914,7 +924,7 @@ impl Reader<'_> {
         })
     }
 
-    /// Those who know an item: whoever was there for all of its messages, and
+    /// Those who know an item: `ids`, who were there for all of its messages, and
     /// for the others that its text gives away, cut
     /// down to the names the AI gives, if any. A claim about someone else does
     /// not count and is not replaced by others, so it can leave the narrator
@@ -931,7 +941,7 @@ impl Reader<'_> {
         &self,
         given: Option<&Value>,
         sources: &[usize],
-        strays: &[(BTreeSet<String>, usize)],
+        mut ids: Vec<String>,
     ) -> (Knowers, Vec<String>) {
         const ALL: [&str; 5] = [
             "everyone",
@@ -940,8 +950,6 @@ impl Reader<'_> {
             "all present",
             "everyone present",
         ];
-        let mut ids = self.pending.saw_all(sources);
-        ids.retain(|id| !self.pending.gives_away(strays, id));
         let mut claimed = Vec::new();
         let names = name_list(given);
         if given.is_some() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {

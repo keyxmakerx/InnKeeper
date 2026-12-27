@@ -84,12 +84,8 @@ pub fn settings_for(
 
     let set = look.number(SettingKey::ContextTokens, |s| s.context_tokens);
     let reads = context.map(|context| context as usize);
-    // The user's own number for a model says how much it reads. One for the whole story
-    // does not, and another model may write in it tomorrow.
-    let is_for_model = own.is_some_and(|own| own.context_tokens == set);
-    let most = reads.or((!is_for_model).then_some(UNKNOWN_CONTEXT));
     let mut room = match set.map(|set| set as usize) {
-        Some(set) => Room::of(most.map_or(set, |most| set.min(most))),
+        Some(set) => Room::of(reads.map_or(set, |reads| set.min(reads))),
         None => Room::for_model(reads.unwrap_or(UNKNOWN_CONTEXT)),
     };
     let most = look.number(SettingKey::MaxTokens, |s| s.max_tokens);
@@ -292,21 +288,7 @@ mod tests {
         assert_eq!(room(None, Some(20_000), Some(100_000)), (40_000, 20_000));
         assert_eq!(room(Some(20_000), None, Some(100_000)), (20_000, 1_500));
         assert_eq!(room(Some(200_000), None, Some(4_000)), (4_000, 1_000));
-        assert_eq!(room(Some(20_000), Some(3_000), None), (8_192, 3_000));
+        assert_eq!(room(Some(20_000), Some(3_000), None), (20_000, 3_000));
         assert_eq!(room(None, Some(9_000), Some(4_000)), (4_000, 2_000));
-
-        // What the user set for a model that does not say how much it reads.
-        let own = Tuning {
-            context_tokens: Some(20_000),
-            ..Tuning::default()
-        };
-        let own = settings_for(
-            &super::tests::roleplay(),
-            Audience::Narrator,
-            Some(&own),
-            None,
-            Thinks::No,
-        );
-        assert_eq!(own.room.context, 20_000);
     }
 }

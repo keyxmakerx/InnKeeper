@@ -1767,8 +1767,9 @@ which one.
   These words count only what this voice is told, so they never hint at more.
 - If no summary fits, the newest condensed one gives its first sentences.
 - A story can keep more in mind: 24,000 tokens for each request in place of 16,000,
-  never more than the model reads. A model that does not say gets 8,192, unless the
-  user has set a number for that model.
+  never more than the model reads. If it does not say, the user's own number for
+  that model counts. Without one, a service on the internet is taken to read 32,768
+  and a program at home 8,192.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Three searches

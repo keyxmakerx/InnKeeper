@@ -46,6 +46,7 @@ import {
   AiError,
   askAgain,
   checkWorks,
+  contextOf,
   decide,
   explain,
   canSkipThinking,
@@ -68,7 +69,7 @@ import { addEvents, addHints, eventsOf, rememberEnds } from "./happens";
 import { StoredMaps } from "../map/stored";
 import { StoryLedger } from "./ledger.svelte";
 import { groupOf, groupThatHeard, isHeardIn, isPersona, moved, ownOf, peopleIn, withArrival, without } from "./groups";
-import { asTuned, backgroundModel, mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
+import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { playAs } from "./personas";
 import { StoryPlaces } from "./places.svelte";
 import { Reading } from "./reading.svelte";
@@ -1900,7 +1901,7 @@ export class Playing {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
     const own = this.tuningOf(model);
     const { roleplay } = moment;
-    const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, model.context_tokens, thinks);
+    const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, contextOf(model, own?.context_tokens), thinks);
     const effort = settings("no").params.reasoning_effort ?? null;
     const { target } = model;
     const isWanted = roleplay.think_first && aim === "reply";
@@ -1927,9 +1928,9 @@ export class Playing {
   /** What each model that writes here can read, and what the user has set for it, in tokens. */
   readersOf(saved: SavedRoleplay): { name: string; reads: number; set: number | null }[] {
     return this.writersOf(saved).map((model) => {
-      const own = this.tuningOf(model);
-      const reads = asTuned(model, own).context_tokens ?? SMALL_CONTEXT;
-      return { name: model.name, reads, set: own?.context_tokens ?? null };
+      const set = this.tuningOf(model)?.context_tokens ?? null;
+      const reads = contextOf(model, set);
+      return { name: model.name, reads, set: set && Math.min(set, reads) };
     });
   }
 

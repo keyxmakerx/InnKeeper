@@ -1311,6 +1311,44 @@ fn what_waits_for_the_next_round_is_told_to_nobody() {
 }
 
 #[test]
+fn a_memory_without_messages_can_be_about_what_waits() {
+    let mut chat = talk("a", 30);
+    for message in &mut chat[4..] {
+        message.present = vec!["mara".into()];
+    }
+    let refs = refs(&chat);
+    // Up to where much is left out, and up to the last one that is named.
+    for scenes in [&[(1, 2), (7, 7)][..], &[(1, 4)][..]] {
+        let mut book = Book::default();
+        let pending = {
+            let branch = Branch::new(&refs);
+            let view = book.view(&branch);
+            let asked = view.ask("r".into(), &chat, &cast(), PLENTY, 2);
+            asked.unwrap().1
+        };
+        let scenes = scenes
+            .iter()
+            .map(|(from, to)| json!({"from": from, "to": to, "text": "They talked."}));
+        // Nothing says that it is from later, when Teodor was gone.
+        let memories = [fact("Key", "It lies under the stair.")];
+        let answer = json!({"scenes": scenes.collect::<Vec<_>>(), "memories": memories});
+        let mut id = 0;
+        let ids = || {
+            id += 1;
+            format!("r-{id}")
+        };
+        book.read_answer(&pending, &answer.to_string(), &cast(), ids)
+            .unwrap();
+        let knows = |who: &str| {
+            told(&book, &chat, who)
+                .iter()
+                .any(|line| line.contains("stair"))
+        };
+        assert!(knows("mara") && !knows("teo"));
+    }
+}
+
+#[test]
 fn a_refusal_in_the_right_form_is_no_answer() {
     let no = "I'm sorry, but I can't help with this content.";
     let chat = talk("a", 10);
