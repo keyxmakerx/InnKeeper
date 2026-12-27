@@ -1530,6 +1530,9 @@ of a place is a map of its own, with rooms and floors.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.
+- **The assistant is told where the story plays** together with the map: the sections
+  of the story that every AI in it reads, up to 1,500 letters. So an inn gets rooms and
+  not a wood. A scene has no map before a story begins from it, and the assistant says so.
 - Where people are, and how they walk from place to place, comes from the
   messages, so rewinding undoes it. Only the usual place of somebody, where they go
   after a while with nothing else to do, is stored. The engine's `story_map` is
@@ -2031,8 +2034,15 @@ same assistant with the open card in view.
   propose a change. "Open" takes a screen from a fixed list and an item id,
   never an address.
 - **It proposes and the user applies.** Changes arrive as drafts to accept, edit
-  or reject. Publishing, deleting, spending settings, security settings and
-  unlock methods are not among its tools.
+  or reject. Publishing, spending settings, security settings and unlock
+  methods are not among its tools.
+- **It deletes nothing.** Only after the user typed that they want something
+  deleted is there a tool that names things by their refs, and it shows a card.
+  The card is written from the records (what each is, how much stands in it, which
+  stories and scenes use it), never by the AI. Nothing that is in use is ticked at
+  first, no story ever, and nothing at all once text by somebody else was read. At the press all
+  of it is read again, and whatever changed waits for another press. The AI then
+  hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and
   the code applies the answer to that section only. Locked sections are refused.
   The user sees before and after.
@@ -2071,8 +2081,20 @@ same assistant with the open card in view.
     (`drafted_from_outside`), so that a later conversation is careful with it too. It
     goes and stays behind together with the first one.
   These rules live in the tool code and are tested with trick cards.
-- A conversation with it is not stored. It is gone when the tab closes or the
-  vault locks. **[default]**
+- A conversation with it is one encrypted record in `settings` (`about: "keeper"`,
+  `web/src/app/assistant/kept.ts`), so that closing the page loses nothing.
+  - It holds what was said, the parts of drafts that nobody decided, and by id and
+    name what the AI was told of. Of the text of those it holds only what an undecided
+    change would replace. It holds no list of who may read what, and nothing of an AI
+    service. A service has to be let in anew, except for a story that was open to it as
+    a whole and has it among its readers.
+  - "Start over" deletes it, on every device. So does deleting a story, character,
+    scene, lorebook or persona that it holds something of. A conversation that holds
+    something of a story with others is never kept.
+  - If something of it is missing, the device first fetches all that the server has.
+    Offline the conversation then stays unseen, and nothing is deleted.
+  - Opening it sends nothing. If two devices changed it, the newer one counts.
+  - It is not in the backup file.
 - Steps and tokens per request are limited.
 - It works with models that cannot call tools, with fewer abilities.
 

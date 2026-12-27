@@ -365,6 +365,22 @@ test("what the person changed by hand is not told by what does not fit there", a
   expect(draft.fields.map(({ title }) => title)).toContain("Appearance");
 });
 
+test("a part for somebody who is in a story already says what an AI there may not read", async () => {
+  ines();
+  const harbour = story("The Harbour", { readers: [HOME, AWAY] });
+  screen = { name: "write", story: harbour.id };
+  await asked("Make me somebody who sells bread", { draft: odile }, "Here.");
+  const draft = answerOf(talk).drafts[0]!;
+  await keep(draft);
+  await vi.waitFor(() => expect(draft.joined?.id).toBe(harbour.id));
+  await asked("Give her a scar", { draft: { ref: draft.ref, sections: [{ title: "Appearance", text: "A scar." }] } }, "Here.");
+  expect(draft.readBy).toBeUndefined();
+  await asked("Look at Ines", { search: { words: "Ines" } }, "Here.");
+  await asked("Odile knows about it", { draft: { ref: draft.ref, sections: [{ title: "Secrets", text: "Knows of the letters." }] } }, "Here.");
+  expect(draft.readBy).toEqual({ story: "The Harbour", knew: ["Ines"] });
+  expect(ai.sent).not.toContain("may not read that");
+});
+
 test("a page that shows who is in a story hears of each change that is saved", () => {
   const { changes } = talk;
   store.put("message", { id: crypto.randomUUID() });

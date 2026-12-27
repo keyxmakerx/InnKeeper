@@ -17,6 +17,11 @@ const NEW = new RegExp(
 );
 /** “Don't look at my other scenes” points at nothing. */
 const NOT = /\b(?:don['’]?t|do not|without|not|never|no|instead of|rather than|vs)\b[^.!?;\n]*/giu;
+/** The person wants something of theirs gone. English only: in another language Keeper says
+ * where they can do it by hand. */
+const CLEARS =
+  /\b(?:delet(?:e|es|ing)|eras(?:e|ing)|get(?:ting)? rid of|(?:clear|clean)(?:ing)? (?:out|up|away)|throw(?:ing)? (?:out|away)|remov(?:e|ing) (?:all|both|these|those|them|every|the (?:duplicates?|doubles?|copies|extras?|others?|rest|old|unused|empty)))\b/iu;
+export const wantsCleared = (words: string): boolean => CLEARS.test(words.replace(NOT, " "));
 /** Something that is there already, or a wish to look for it. */
 const THERE =
   /\b(?:my|mine|our|ours|this|these|here|existing|already|saved|based on|the story|look|find|search|read|show|list|change|edit|which)\b/iu;
@@ -64,6 +69,9 @@ const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story"
 /** “Don't read Gable, look at Marta” asks about Marta alone. “Why don't you read it?” asks. */
 const LEAVE =
   /\b(?:don['’]?t|do not|never|not|without)\s+(?!you\b)(?:\p{L}+\s+){0,2}?(?:read|reading|look|looking|open|opening|search|searching|use|using|touch|touching|ask|asking|need|want|include|including)\b(?:(?!\b(?:but|only|instead|just)\b)[^.!?;,\n])*/giu;
+
+/** Only what the person wants left alone in these words. */
+export const noesIn = (words: string): string[] => words.match(LEAVE) ?? [];
 
 /** Whether the newest of these messages with its name wants it left alone. */
 export function isLeftAlone(name: string, messages: readonly string[]): boolean {

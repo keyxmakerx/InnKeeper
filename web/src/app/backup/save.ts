@@ -1,3 +1,4 @@
+import { readKept } from "../assistant/kept";
 import type { Data } from "../data";
 import type { OpenVault, WrappedCopy } from "../vault";
 import { CopyWriter } from "./file";
@@ -33,8 +34,11 @@ export async function makeCopy(
   const there = new Set<string>();
   const tell = () => onprogress({ records: writer.records, pictures: writer.pictures });
   const missing: Missing = { locked: 0, damaged: 0, pictures: 0 };
-  for await (const { records, locked, damaged } of data.forCopy()) {
+  // A conversation with the assistant stays out, or one that was deleted would come back.
+  const talks = new Set((await readKept(data)).map(({ id }) => id));
+  for await (const { records: all, locked, damaged } of data.forCopy()) {
     signal.throwIfAborted();
+    const records = all.filter(({ id }) => !talks.has(id));
     await writer.addRecords(records);
     for (const { id } of records) there.add(id);
     missing.locked += locked;

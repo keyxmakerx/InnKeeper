@@ -19,6 +19,12 @@ export interface Apart {
   knew: readonly string[];
 }
 
+/** Names for the person, never for an AI. */
+export interface ReadBy {
+  story: string;
+  knew: readonly string[];
+}
+
 /**
  * Whether somebody drafted after reading `told` stays out of a story for now. Each reply
  * there sends them to its services, and they may hold something of what was read.
@@ -41,6 +47,17 @@ export function loreApart(things: Things, { home, book, told }: Pick<Draft, "hom
   const others = book ? things.storiesWith(book).filter(({ id }) => id !== home?.id) : [];
   const other = others.flatMap(({ id }) => apartFrom(things, id, told) ?? [])[0];
   return { ...(story ? { story } : {}), ...(other ? { book: other } : {}) };
+}
+
+/** A story whose AI reads this draft as soon as it is kept, without having been allowed all
+ * that Keeper knew when it wrote it. With others it is the same as for a change by hand. */
+export function toldOn(things: Things, { id, only, exists, told }: Pick<Draft, "id" | "only" | "exists" | "told">): ReadBy | undefined {
+  if (!exists) return undefined;
+  for (const story of only ? [only] : things.storiesWith(id)) {
+    const apart = apartFrom(things, story.id, told);
+    if (apart && !apart.isShared) return { story: story.name, knew: apart.knew };
+  }
+  return undefined;
 }
 
 /** In a story that goes on already they are near, so that nobody stands there all at once. */

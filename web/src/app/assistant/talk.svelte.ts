@@ -22,7 +22,9 @@ import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
+import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
+import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
@@ -46,12 +48,16 @@ export interface Said {
   links: readonly Link[];
   /** Each draft stands where it was last written. */
   drafts: readonly Draft[];
+  /** What the person may want to delete. */
+  clearings: readonly Clearing[];
   /** Short answers to press. */
   answers: readonly string[];
 }
 
+const EMPTY = { found: [], published: [], links: [], drafts: [], clearings: [], answers: [] };
+
 /** From the top of a bubble to its end. */
-const PARTS = ["text", "found", "published", "drafts", "links"] as const;
+const PARTS = ["text", "found", "published", "drafts", "clearings", "links"] as const;
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
@@ -89,10 +95,13 @@ export interface TalkOptions {
   speech?: Pick<ConstructorParameters<typeof Aloud>[0], "list" | "askTry">;
 }
 
-/**
- * A conversation with the assistant. It is kept here and nowhere else, so it is
- * gone when the tab closes or the vault locks.
- */
+/** So that a few presses in a row are saved once. */
+const SAVE_AFTER = 300;
+/** Of what was said, the end stays. What the AI gets again is less than that. */
+const MOST_KEPT = 100_000;
+
+/** A conversation with the assistant. One encrypted record keeps it (`kept.ts`) until the
+ * person starts over, or until something is deleted that it holds. */
 export class Talk {
   said = $state.raw<readonly Said[]>([]);
   /** Something waits for the person's yes or no. */
@@ -125,6 +134,15 @@ export class Talk {
   private stopper: AbortController | undefined;
   private answer: ((yes: boolean) => void) | undefined;
   private lastId = 0;
+  /** Its record. */
+  private kept: { id?: string; at: number; what: string } = { at: 0, what: "" };
+  /** Why it is gone when the page closes. */
+  notKept = $state<"" | "deleted" | "shared">("");
+  private saving: Promise<unknown> = Promise.resolve();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The one from before is here, if there is one. */
+  isLoaded = $state(false);
+  readonly loaded: Promise<void>;
   private closed = false;
   private readonly unsubscribe: () => void;
 
@@ -154,6 +172,13 @@ export class Talk {
   /** Where a draft went: the page of the story, if it counts only there. */
   draftPlace = (draft: Draft): string =>
     draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : this.placeOf(draft);
+  get data(): Data {
+    return this.options.data;
+  }
+  placeOfId(id: string): string | undefined {
+    const thing = this.things.get(id);
+    return thing && placeOf(thing, this.options.has);
+  }
   beginPlace = (draft: Draft): string | undefined =>
     draft.collection === "scene" && this.options.has("begin") ? address.begin(draft.id) : undefined;
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
@@ -235,17 +260,149 @@ export class Talk {
       if (data.problem === "closed") return this.close();
       // The messages of a story say nothing about who is in it.
       if (changes.some(({ collection }) => collection !== "message")) this.changes++;
-      const look = this.drafts.look(changes.map(({ id }) => id));
+      const look = Promise.all([
+        this.lookAt(changes.map(({ id }) => id)),
+        changes.some(({ collection }) => collection === "settings") ? this.lookForKept() : undefined,
+      ]);
       // The store can close on the way.
       look.catch((error: unknown) => {
         if (!this.closed) throw error;
       });
     });
+    this.loaded = this.lookForKept()
+      // One that cannot be read now stays where it is.
+      .catch(() => undefined)
+      .then(() => void (this.isLoaded = true));
+  }
+
+  // The record
+
+  /** Not while the first question waits for just this. */
+  private get isAtWork(): boolean {
+    return this.busy && this.isLoaded;
+  }
+
+  /** What another device or an earlier page left, if it is newer than what is here.
+   * `isWhole`: this device has everything that the server has. */
+  private async lookForKept(isWhole = false): Promise<void> {
+    await this.saving;
+    const { data } = this.options;
+    const [newest] = await readKept(data);
+    if (this.closed) return;
+    if (!newest) {
+      // Somebody started over elsewhere, or deleted what it was about. It is not written down
+      // again, also if an answer is on its way.
+      if (!this.kept.id || this.notKept) return;
+      if (this.isAtWork) this.notKept = "deleted";
+      else this.clear();
+      return;
+    }
+    if (this.isAtWork) return;
+    const { id, talk } = newest;
+    if (talk.at <= this.kept.at || talk.form !== 1) return;
+    const items = await Promise.all(heldBy(talk).map((one) => data.get(one)));
+    if (items.some((one) => !one)) {
+      if (isWhole) return void (await data.remove(id));
+      // On a new device it may only be on its way. Offline nobody knows, so it stays unseen.
+      const isHere = await data.sync().then(() => true, () => false);
+      return isHere && !this.closed ? this.lookForKept(true) : undefined;
+    }
+    if (this.closed || this.isAtWork) return;
+    this.clear();
+    const { desk } = this;
+    await desk.restore(talk.desk);
+    if (desk !== this.desk || this.closed || this.isAtWork) return;
+    // Others may have come into a story since.
+    if (!desk.toKeep()) {
+      this.clear();
+      return void (await data.remove(id));
+    }
+    await this.drafts.restore(talk.drafts, talk.made);
+    this.messages = talk.messages;
+    this.said = talk.said.map(({ from, text, drafts }) => ({
+      ...EMPTY,
+      id: ++this.lastId,
+      from,
+      text,
+      // Of one that is decided there is nothing left to show.
+      drafts: drafts.flatMap((ref) => this.drafts.byRef(ref) ?? []).filter(({ fields }) => fields.length),
+    }));
+    this.kept = { id, at: talk.at, what: this.toKeep() ?? "" };
+  }
+
+  /** All of it, as text. Undefined if it must not be kept. */
+  private toKeep(): string | undefined {
+    const desk = this.desk.toKeep();
+    if (!desk) return undefined;
+    const talk: Omit<KeptTalk, "at"> = {
+      about: "keeper",
+      form: 1,
+      said: lately(this.said, MOST_KEPT, ({ text }) => text).map(({ from, text, drafts }) => ({ from, text, drafts: drafts.map(({ ref }) => ref) })),
+      messages: lately(this.messages, MOST_KEPT, ({ content }) => content),
+      drafts: this.drafts.all.map((one) => one.toKeep()),
+      made: this.drafts.made,
+      desk,
+    };
+    return JSON.stringify(talk);
+  }
+
+  /** Call it after each change. It reads all that is kept, so an effect can. */
+  keepSoon(): void {
+    const { busy, said, notKept } = this;
+    const what = busy || !said.length || notKept ? undefined : this.toKeep();
+    clearTimeout(this.timer);
+    if (busy || !said.length || notKept || what === this.kept.what || this.closed) return;
+    this.timer = setTimeout(() => void this.keep(), SAVE_AFTER);
+  }
+
+  async keep(): Promise<void> {
+    clearTimeout(this.timer);
+    const { data } = this.options;
+    const run = async () => {
+      if (this.closed || this.busy || !this.said.length || this.notKept) return;
+      const { desk } = this;
+      if (this.kept.id && !(await data.get(this.kept.id))) return void (this.notKept = "deleted");
+      await this.things.ready();
+      const what = this.toKeep();
+      if (what === undefined) {
+        this.notKept = "shared";
+        return forgetKept(data);
+      }
+      if (what === this.kept.what) return;
+      const at = Math.max(Date.now(), this.kept.at + 1);
+      const id = await data.save({ ...(this.kept.id && { id: this.kept.id }), collection: "settings", content: { ...JSON.parse(what), at } });
+      // They started over meanwhile.
+      if (desk !== this.desk) return data.remove(id);
+      this.kept = { id, at, what };
+      await forgetKept(data, id);
+    };
+    // One that is not saved now is saved with the next change.
+    this.saving = this.saving.then(run).catch(() => undefined);
+    await this.saving;
+  }
+
+  /** After something was saved or deleted, here or on another page. */
+  private async lookAt(changed: readonly string[]): Promise<void> {
+    await this.drafts.look(changed);
+    const { desk } = this;
+    for (const id of desk.knownOf(changed)) {
+      if (await this.options.data.get(id)) continue;
+      // They started over meanwhile.
+      if (desk !== this.desk) return;
+      if (!this.notKept && this.said.length) {
+        this.notKept = "deleted";
+        this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
+      }
+      desk.forget(id);
+      const without = this.drafts.forget(id);
+      if (without) this.said = this.said.map((one) => ({ ...one, drafts: one.drafts.filter((draft) => draft !== without) }));
+    }
   }
 
   private newDesk(): Desk {
     // One that was let go may still be at work, and must not reach the next.
     const isNow = () => desk === this.desk;
+    const { data } = this.options;
     const desk: Desk = new Desk({
       things: this.things,
       drafts: this.drafts,
@@ -268,6 +425,12 @@ export class Talk {
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.show("drafts", [draft]);
       },
+      showClearing: async (things, careful) => {
+        const card = await Clearing.of(data, things, careful);
+        if (!card || !isNow()) return undefined;
+        this.show("clearings", [card]);
+        return card;
+      },
       showAnswers: (answers) => isNow() && this.update(() => ({ answers })),
       map: () => (isNow() ? onMap.map : undefined),
       asked: () => this.said.findLast(({ from }) => from === "person")?.text ?? "",
@@ -279,15 +442,24 @@ export class Talk {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    clearTimeout(this.timer);
     this.unsubscribe();
-    this.startOver();
+    this.clear();
     this.things.close();
     this.aloud.close();
     this.published.close();
   }
 
-  /** Forgets the conversation, and with it what was read and allowed for it. */
+  /** Forgets the conversation, on every device, and with it what was read and allowed for it. */
   startOver(): void {
+    this.clear();
+    this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
+  }
+
+  private clear(): void {
+    clearTimeout(this.timer);
+    this.kept = { at: this.kept.at, what: "" };
+    this.notKept = "";
     this.stop();
     this.aloud.stop();
     this.stopper = undefined;
@@ -388,7 +560,7 @@ export class Talk {
       const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
       const messages: ChatMessage[] = [
         { role: "system", content: mapInstructions() },
-        { role: "user", content: mapRequest(map, words) },
+        { role: "user", content: mapRequest(map.map, words, map.scene) },
       ];
       const asked: ChatMessage = { role: "user", content: words };
       for (let isLast = false; ; isLast = true) {
@@ -425,12 +597,20 @@ export class Talk {
     const { choice } = this;
     const words = text.trim();
     if (!words || !choice || this.busy || this.closed) return;
+    if (!this.isLoaded) {
+      // What came before has to be there first, or this would take its place.
+      this.busy = true;
+      this.running = choice;
+      this.waiting = { since: Date.now(), thinks: false };
+      await this.loaded;
+      if (this.closed) return;
+    }
     const stopper = new AbortController();
     this.stopper = stopper;
     this.busy = true;
     this.running = choice;
     this.problem = "";
-    this.waiting = { since: Date.now(), thinks: false };
+    this.waiting ??= { since: Date.now(), thinks: false };
     this.add("person", words);
     this.add("assistant", "");
     const { desk } = this;
@@ -685,7 +865,7 @@ export class Talk {
   }
 
   private add(from: Said["from"], text: string): void {
-    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], answers: [] }];
+    this.said = [...this.said, { ...EMPTY, id: ++this.lastId, from, text }];
   }
 
   /** What was answered to the last thing that the person wrote. */
@@ -703,7 +883,7 @@ export class Talk {
   }
 
   /** Puts something new under all that is there. */
-  private show<P extends "found" | "published" | "drafts" | "links">(part: P, more: readonly Said[P][number][]): void {
+  private show<P extends "found" | "published" | "drafts" | "clearings" | "links">(part: P, more: readonly Said[P][number][]): void {
     if (!more.length) return;
     this.waitAnew();
     this.goBelow(part);

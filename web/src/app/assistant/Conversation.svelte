@@ -8,6 +8,7 @@
   import type { Screen } from "../shell/address";
   import { address } from "../shell/address";
   import Asking from "./Asking.svelte";
+  import ClearCard from "./ClearCard.svelte";
   import DraftCard from "./DraftCard.svelte";
   import FoundList from "./FoundList.svelte";
   import { AGES, ideasFor } from "./links";
@@ -99,7 +100,7 @@
   {#if !talk.said.length}
     <p>
       I can find things, explain how something works, and write drafts with you. Nothing changes until
-      you keep it, and this conversation is not saved.
+      you keep it. This conversation is kept, locked like all you write, until you press “Start over”.
     </p>
     {#if talk.choice}
       <p>
@@ -119,7 +120,7 @@
       {#each said as one (one.id)}
         {#if one.from === "person"}
           <p class="mine"><b class="who">You</b> {one.text}</p>
-        {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length}
+        {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length || one.clearings.length}
           <div class="answer">
             {#if one.text}<p><b class="who">{NAME}</b> <Shown text={one.text} /></p>{/if}
             {#if one.found.length}
@@ -128,6 +129,9 @@
             {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
             {#each one.drafts as draft (draft.ref)}
               <div data-draft={draft.ref}><DraftCard {talk} {pictures} {draft} onvisit={visited} /></div>
+            {/each}
+            {#each one.clearings as card, at (at)}
+              <ClearCard {talk} data={talk.data} {card} onvisit={visited} />
             {/each}
             {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
               <div class="ideas" role="group" aria-label="Answers to choose from">
@@ -171,6 +175,12 @@
   </p>
   <!-- Last, and only once the answer is there, so that it pushes nothing away. -->
   {#if talk.choice && talk.said.length && !talk.busy}
+    {#if talk.notKept}
+      <p class="state">
+        {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
+        so the conversation is gone when this page closes.
+      </p>
+    {/if}
     <section aria-labelledby="{uid}-else">
       <h3 id="{uid}-else">Ask for something else</h3>
       {@render ideas()}

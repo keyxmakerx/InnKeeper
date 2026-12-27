@@ -284,10 +284,10 @@ const LOOK = {
 } as const;
 
 /** Names of devices and passkeys, and the keys of the file's vault. They mean
- * something only where they were made. */
+ * something only where they were made. No conversation with the assistant either. */
 function isOfItsOwn(content: unknown): boolean {
   const { about } = (content ?? {}) as { about?: unknown };
-  return about === "name" || claimsOldKeys(content);
+  return about === "name" || about === "keeper" || claimsOldKeys(content);
 }
 
 function isWanted({ id, collection, content }: Opened, { services }: Choice): boolean {

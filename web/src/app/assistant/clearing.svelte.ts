@@ -1,0 +1,160 @@
+import { SvelteSet } from "svelte/reactivity";
+import type { Book } from "../../protocol/Book";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
+import { clear, type Going, type Kept } from "../characters/clearing";
+import { type Home, homesOf } from "../characters/homes";
+import { wholeText } from "../characters/whole";
+import type { Data } from "../data";
+import type { Thing } from "./things";
+
+/** One thing on the card. All of it comes from the records, and nothing from the AI. */
+export interface Row extends Going {
+  /** What it is, in a word. */
+  kind: string;
+  line: string;
+  /** How much is written in it. Two with one name are told apart by that. */
+  size: string;
+  /** Names of the stories and scenes that use it. */
+  uses: readonly string[];
+  /** What becomes of the limits and wishes of a persona. */
+  loses?: string;
+  /** All that a person would look at again if it changed. */
+  print: string;
+}
+
+const count = (many: number, one: string, more = `${one}s`) => `${many.toLocaleString("en")} ${many === 1 ? one : more}`;
+const inWords = (texts: readonly string[]) => count(texts.join(" ").split(/\s+/).filter(Boolean).length, "word");
+const textIn = ({ sections }: Pick<Piece, "sections">) => sections.map(wholeText);
+
+const WHAT = { character: "character", persona: "character", lorebook: "lorebook", lore: "lore", scene: "scene", chat: "story" } as const;
+
+/** How it stands now. Undefined if it is gone or does not open. */
+async function rowOf(data: Data, id: string, kind: string, homes: readonly Home[]): Promise<Row | undefined> {
+  const item = await data.get<Thing["content"]>(id);
+  if (item?.state !== "open" || !(item.collection in WHAT)) return undefined;
+  const collection = item.collection as keyof typeof WHAT;
+  const what = WHAT[collection];
+  const { content } = item;
+  const used = collection === "lore" ? item.parent : id;
+  // One that does not open may use it too, and then nothing is deleted.
+  const users = what === "story" || what === "scene" ? [] : homes.filter((one) => one.closed || (used && one.uses.has(used)));
+  const uses = users.map(({ name, what }) => `the ${what} “${name || "No name"}”`);
+  let size = "";
+  let more: unknown;
+  if (collection === "lorebook") {
+    const entries = await data.list<Piece>("lore", id);
+    size = count(entries.length, "entry", "entries");
+    more = entries.map((one) => (one.state === "open" ? one.content : one.id));
+  } else if (collection === "chat") {
+    const { length } = await data.list("message", id);
+    size = count(length, "message");
+    more = length;
+  } else if (collection === "scene") {
+    const scene = content as Scene;
+    size = `${count(scene.cast.length, "person", "people")}, ${inWords(textIn(scene))}`;
+  } else {
+    const piece = content as Piece;
+    size = inWords([piece.summary, ...textIn(piece), piece.voice?.examples ?? "", ...(piece.voice?.openings ?? []).map(({ text }) => text)]);
+  }
+  const { limits, wishes } = { limits: [], wishes: [], ...content } as Pick<Piece, "limits" | "wishes">;
+  // The same as the window on its own page says (`collection/Look.svelte`).
+  const stories = users.filter(({ what }) => what === "story").length;
+  const stay = limits.length && stories ? `Its limits stay in ${stories === 1 ? "that story" : "those stories"}` : "";
+  const loses = wishes.length ? (stay ? `${stay}, and its secret wishes are deleted.` : "Its secret wishes are deleted.") : stay && `${stay}.`;
+  const { name, summary } = content as Piece | Book | Scene | SavedRoleplay;
+  return {
+    id, name, what, kind, line: summary, size, uses,
+    ...(collection === "persona" && loses ? { loses } : {}),
+    print: JSON.stringify([item.parent, content, more, uses]),
+  };
+}
+
+/**
+ * A card with what the person may want to delete. The AI only said which things: the card
+ * is written from the records, and nothing goes before the person ticks and presses.
+ */
+export class Clearing {
+  rows = $state.raw<readonly Row[]>([]);
+  readonly ticked = new SvelteSet<string>();
+  /** They are not what they were when the card was made. */
+  readonly changed = new SvelteSet<string>();
+  /** The person decided, or wrote something else. */
+  isOver = $state(false);
+  /** Names of those that are gone. */
+  gone = $state.raw<readonly string[]>([]);
+  kept = $state.raw<readonly Kept[]>([]);
+  busy = $state(false);
+  hasFailed = $state(false);
+
+  private constructor(private readonly data: Data) {}
+
+  /** `careful`: text by somebody else may have led here, so nothing is ticked at first. */
+  static async of(data: Data, things: readonly { id: string; kind: string }[], careful: boolean): Promise<Clearing | undefined> {
+    const card = new Clearing(data);
+    const homes = await homesOf(data);
+    const rows = await Promise.all(things.map(({ id, kind }) => rowOf(data, id, kind, homes)));
+    card.rows = rows.filter((one) => !!one);
+    // A whole story is much to lose, so the person always ticks that themselves.
+    for (const { id, uses, what } of card.rows) if (!careful && !uses.length && what !== "story") card.ticked.add(id);
+    return card.rows.length ? card : undefined;
+  }
+
+  tick(id: string, on: boolean): void {
+    if (on) this.ticked.add(id);
+    else this.ticked.delete(id);
+  }
+
+  get going(): Row[] {
+    return this.rows.filter(({ id }) => this.ticked.has(id));
+  }
+
+  /** Whether one of them brings others along, which a window of its own asks about. */
+  get hasHomes(): boolean {
+    return this.going.some(({ what }) => what === "story" || what === "scene");
+  }
+
+  /** Reads all of it again. What changed since loses its tick, so that the person looks first. */
+  async isAsShown(): Promise<boolean> {
+    const { going } = this;
+    const homes = await homesOf(this.data);
+    let isSame = true;
+    for (const row of going) {
+      const now = await rowOf(this.data, row.id, row.kind, homes);
+      if (now?.print === row.print) continue;
+      isSame = false;
+      this.ticked.delete(row.id);
+      if (now) this.changed.add(row.id);
+      this.rows = this.rows.flatMap((one) => (one.id === row.id ? (now ?? []) : one));
+    }
+    return isSame && going.length > 0;
+  }
+
+  /** Only after a press of the person's. A story or scene goes through its own window. */
+  async remove(): Promise<void> {
+    if (this.busy || this.isOver) return;
+    this.busy = true;
+    this.hasFailed = false;
+    try {
+      if (!(await this.isAsShown())) return;
+      this.kept = await clear(this.data, this.going, [], (id) => this.went(id));
+      this.isOver = true;
+    } catch {
+      this.hasFailed = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  went(id: string): void {
+    const row = this.rows.find((one) => one.id === id);
+    if (row) this.gone = [...this.gone, row.name || "No name"];
+    this.rows = this.rows.filter((one) => one.id !== id);
+    this.ticked.delete(id);
+  }
+
+  close(): void {
+    this.isOver = true;
+  }
+}

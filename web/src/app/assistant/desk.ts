@@ -13,8 +13,11 @@ import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { corrections, MOST_CORRECTED } from "./correct";
+import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
-import { comesIn, loreApart } from "./joining";
+import { type KeptDesk, lately, placesOf } from "./kept";
+import { INSIDE } from "./instructions";
+import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
 import { mapLines } from "../../engine/map";
@@ -26,7 +29,7 @@ import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere }
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -78,6 +81,8 @@ export interface DeskOptions {
   showPublished: (found: readonly CatalogueEntry[]) => unknown;
   showLink: (link: Link) => unknown;
   showDraft: (draft: Draft) => unknown;
+  /** The page makes the card. Undefined if nothing of it is there to delete. */
+  showClearing: (things: readonly { id: string; kind: string }[], careful: boolean) => Promise<Clearing | undefined>;
   showAnswers: (answers: readonly string[]) => unknown;
   /** The map that is open. */
   map: () => OpenMap | undefined;
@@ -93,6 +98,8 @@ const LONGEST_ABOUT = 1500;
 /** The most things that one search names. */
 const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
+/** Letters of what the person typed that a kept conversation holds. */
+const MOST_TYPED = 50_000;
 /** Drafts that wait for the person at the same time. */
 const MOST_DRAFTS = 10;
 /** Whom one draft of a scene may bring along. */
@@ -156,8 +163,9 @@ const tool = (
 ): ToolDefinition => ({ name, description, parameters: { type: "object", properties, required } });
 
 /**
- * All that the assistant can do. There is no tool to publish, delete, spend, or
- * to change security, AI services or keys, and none may be added.
+ * All that the assistant can do. There is no tool to publish, spend, or to change
+ * security, AI services or keys, and none may be added. The one about deleting
+ * (`CLEAR_TOOL`) only shows a card, on which the person ticks and presses.
  */
 export const TOOLS: readonly ToolDefinition[] = [
   tool(
@@ -251,6 +259,16 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
 ];
 
+/** Only offered after the person typed that they want something deleted. */
+export const CLEAR_TOOL: ToolDefinition = tool(
+  "clear_out",
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they tick and press. Show it at once and ask nothing first. It needs refs, so search before.",
+  { refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." } },
+  ["refs"],
+);
+/** The most things on one card. */
+const MOST_CLEARED = 20;
+
 /** Only offered while a map is open. */
 export const MAP_TOOL: ToolDefinition = tool(
   "map",
@@ -334,7 +352,7 @@ export const AGE_TOOL: ToolDefinition = tool(
 const problem = (text: string) => ({ problem: text });
 
 /** Also one that the person did not want. */
-const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
+const hasAge = ({ fields, decided }: Draft): boolean => [...fields, ...decided].some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
 function isMaybeYoung({ fields }: Draft): boolean {
   const textOf = (what: string) => fields.find((one) => one.what === what && one.state !== "gone" && (what !== "age" || (!one.state && !one.own)))?.text ?? "";
@@ -356,6 +374,19 @@ const ONLY_NEAR = "This looked only at what belongs to what is open or drafted h
 const NOT_READ = problem(`You may not read it now. ${GO_ON}`);
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
+
+/** A scene is what stories begin from, so it has no map itself. */
+const NO_MAP_YET = ", which has no map before a story begins from it. If they want one, say so and show them the page begin with the open tool";
+
+/** The most letters of a story that go along with its map. */
+const LONGEST_SCENE = 1_500;
+/** What every AI in the story reads of where it plays. */
+export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): string =>
+  sections
+    .filter(({ reader, text }) => reader === "everyone" && text.trim())
+    .map(({ title, text }) => `${title}: ${text.trim()}`)
+    .join("\n")
+    .slice(0, LONGEST_SCENE);
 
 /**
  * Runs the tools of one conversation and holds all rules about what may go to
@@ -396,6 +427,10 @@ export class Desk {
   private get everything(): string {
     return this.messages.join("\n");
   }
+  /** Sources of a kept conversation that do not open here. */
+  private readonly unread = new Set<string>();
+  /** Stories that a service was let into before the page was opened anew. */
+  private back: readonly string[] = [];
   /** They want it to look beyond what is open. */
   private wide = false;
   /** Names of somebody new whom they may not have asked for. Asked twice, it is meant. */
@@ -420,7 +455,8 @@ export class Desk {
   private home: string | undefined;
   /** It holds text that somebody else may have written. Never false again. */
   private texts = false;
-  /** It holds the names of a map, some of which an AI may have made up in a story. */
+  /** It holds the names of a map, some of which an AI may have made up in a story, and what
+   * the story says of its place. */
   private readonly maps = new Set<string>();
   private get outside(): boolean {
     return this.texts || this.maps.size > 0;
@@ -431,6 +467,99 @@ export class Desk {
   private published = false;
 
   constructor(private readonly options: DeskOptions) {}
+
+  /** The person typed that they want something deleted. A press on an answer that the AI
+   * offered does not count, and it ends with what they write next. */
+  private clears = false;
+  private clearing: Clearing | undefined;
+  /** Refs of what is deleted by now. The AI hears nothing else of it. */
+  private readonly gone = new Set<string>();
+
+  /** Changes nothing. Only what the AI was told of, by its ref, never by a name. */
+  private async clearOut({ refs }: Record<string, unknown>): Promise<object> {
+    const { things, drafts, showClearing } = this.options;
+    if (!this.clears || this.clearing?.isOver) return problem("Nothing can be deleted now. The person can do it by hand on the page collection.");
+    if (this.clearing) return problem("There is a card for that already. The person decides on it.");
+    // Then nobody knows what is hidden.
+    if (this.unsure) return problem("Not now. The person can do it by hand on the page collection.");
+    await drafts.settled();
+    await things.ready();
+    const isHidden = await this.hiddenHere();
+    const asked = [...new Set((Array.isArray(refs) ? refs : [refs]).filter((one) => typeof one === "string"))];
+    const problems: string[] = [];
+    const found = asked.slice(0, MOST_CLEARED).flatMap((ref) => {
+      const draft = drafts.byRef(ref);
+      const id = draft?.isNew && draft.exists ? draft.id : this.refs.get(ref);
+      const thing = id !== undefined && (draft || this.sources.has(id)) ? things.get(id) : undefined;
+      if (!thing || isHidden(thing) || things.isSpoiler(thing)) problems.push(`No such ref: ${ref.slice(0, 40)}. Search first.`);
+      else if (things.isShared(thing)) problems.push(`${ref} is a story with others. The person leaves it on its own page.`);
+      else return [thing];
+      return [];
+    });
+    if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
+    const card = await showClearing(found.map((one) => ({ id: one.id, kind: things.kindOf(one) })), this.outside);
+    if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
+    this.clearing = card;
+    return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+  }
+
+  /** What stays when the page is closed. Undefined if it must not: whoever leaves a story
+   * with others, or is taken out, would still have some of it. */
+  toKeep(): KeptDesk | undefined {
+    const { things, drafts } = this.options;
+    const places = [...this.sources.keys(), ...this.circles.map(({ place }) => place), ...drafts.all.flatMap(placesOf)];
+    if (places.some((id) => things.isShared({ id }))) return undefined;
+    // What they want left alone stays, however long ago they said it.
+    const typed = lately(this.messages, MOST_TYPED, (one) => one);
+    return {
+      refs: [...this.refs],
+      gone: [...this.gone],
+      sources: [...this.sources.values()].map(({ id, collection, name }) => ({ id, collection, name })),
+      inside: [...new Set([...this.back, ...this.circles.map(({ place }) => place)])].filter((id) => things.get(id)?.collection === "chat"),
+      texts: this.texts,
+      published: this.published,
+      maps: [...this.maps],
+      refused: [...this.refused],
+      typed: [...this.messages.slice(0, -typed.length || undefined).flatMap(noesIn), ...typed],
+    };
+  }
+
+  /** Goes on with a conversation. Nobody is allowed anything by that. */
+  async restore(kept: KeptDesk): Promise<void> {
+    const { things } = this.options;
+    await things.ready();
+    for (const [ref, id] of kept.refs) this.refs.set(ref, id);
+    for (const ref of kept.gone) this.gone.add(ref);
+    for (const { id, collection, name } of kept.sources) {
+      const thing = things.get(id);
+      if (!thing) this.unread.add(id);
+      this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
+    }
+    for (const id of kept.maps) this.maps.add(id);
+    for (const id of kept.refused) this.refused.add(id);
+    this.messages.push(...kept.typed);
+    // What does not open may be by anybody.
+    this.texts = kept.texts || this.unread.size > 0;
+    this.published = kept.published;
+    this.back = kept.inside;
+  }
+
+  /** Those that this conversation holds something of. */
+  knownOf(ids: readonly string[]): string[] {
+    const refs = new Set(this.refs.values());
+    return ids.filter((id) => refs.has(id) || this.options.drafts.all.some((one) => one.id === id && one.exists));
+  }
+
+  /** It is deleted, here or on another page. */
+  forget(id: string): void {
+    const { drafts } = this.options;
+    for (const [ref, one] of this.refs) if (one === id) this.gone.add(ref);
+    const draft = drafts.all.find((one) => one.id === id && one.isNew);
+    if (draft) this.gone.add(draft.ref);
+    // It stays among the sources: the conversation still holds what was told of it, so
+    // the person is still asked before another service gets that.
+    this.opened.delete(id);
+  }
 
   /** The person wrote something of their own. */
   begin(words: string): void {
@@ -446,6 +575,10 @@ export class Desk {
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
     this.hasAsked = false;
+    this.clears = wantsCleared(words);
+    // The card belongs to what they wrote before.
+    this.clearing?.close();
+    this.clearing = undefined;
     this.toldOf.clear();
     this.waits = false;
     this.options.published.expire();
@@ -473,7 +606,7 @@ export class Desk {
     });
     const state = drafts.state(toldName);
     const list = await this.listHere(service);
-    return [...(list ? [list] : []), ...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
+    return [...(list ? [list] : []), ...(this.gone.size ? [`deleted: ${[...this.gone].slice(-MOST_CLEARED).join(", ")}`] : []), ...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
   }
 
   /** Who and which lorebooks are in the open story or scene, once the service was let in. The
@@ -586,7 +719,8 @@ export class Desk {
     const ref = refOf(id);
     const { entry } = opener;
     const open = entry && entry !== id ? refOf(entry) : undefined;
-    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}`;
+    const isScene = things.get(id)?.collection === "scene" && /\bmaps?\b/i.test(this.words);
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}`;
   }
 
   /**
@@ -609,6 +743,11 @@ export class Desk {
       const { id, exists } = draft;
       const thing = this.sources.has(id) || !exists || isOwn(draft) ? undefined : things.get(id);
       if (thing) now.push(thing);
+    }
+    for (const id of this.back) {
+      const place = things.get(id);
+      const isIn = this.circles.some((one) => one.place === id && sameService(one.service, service));
+      if (place && isPlace(place) && !isIn && !this.refused.has(id) && !things.isShared(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     }
     const missing = now.filter((thing) => !this.mayGoTo(thing, service));
     if (!missing.length) return true;
@@ -670,7 +809,7 @@ export class Desk {
   }
 
   private pick(name: string, wanted: Record<string, unknown>, service: ServiceRef) {
-    if (this.makesNew && LOOKING.includes(name)) return problem("The person wants something new. Draft it now from their words.");
+    if (this.makesNew && !this.clears && LOOKING.includes(name)) return problem("The person wants something new. Draft it now from their words.");
     switch (name) {
       case "search":
         return this.search(wanted, service);
@@ -682,6 +821,8 @@ export class Desk {
         return this.open(wanted);
       case "draft":
         return this.draft(wanted, service);
+      case "clear_out":
+        return this.clearOut(wanted);
       case "offer":
         return this.offer(wanted);
       case "map":
@@ -703,7 +844,8 @@ export class Desk {
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS.filter(({ name }) => !this.makesNew || !LOOKING.includes(name)),
+      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)),
+      ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
@@ -719,7 +861,7 @@ export class Desk {
   }
 
   /** The open map in words, if this service may read its story. Asks if it may not. */
-  async mapInWords(service: ServiceRef): Promise<string | undefined> {
+  async mapInWords(service: ServiceRef): Promise<{ map: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
     const story = things.get(map()?.story ?? "");
@@ -733,10 +875,11 @@ export class Desk {
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
+    const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
     this.take(now, true);
     this.maps.add(story.id);
     this.toldOf.add(story.id);
-    return open.tell();
+    return { map: open.tell(), scene };
   }
 
   /** Changes nothing. The person keeps what they like, on the map. */
@@ -756,7 +899,7 @@ export class Desk {
       const map = await this.mapInWords(service);
       if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");
-      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), map, changes: mapLines() };
+      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), ...map, changes: `${mapLines()}\n${INSIDE}` };
     }
     const { shown, problems } = this.proposeOnMap(text);
     if (!shown) return notDrafted(problems.join(" "));
@@ -816,7 +959,8 @@ export class Desk {
   /** What belongs to the open page, or to the drafts, or was named by the person. Nothing
    * else is looked at unless they ask for it. Undefined if everything may be meant. */
   private nearHere(): ((thing: Thing) => boolean) | undefined {
-    if (this.wide) return undefined;
+    // What somebody wants to clear out lies mostly outside of what they are at.
+    if (this.wide || this.clears) return undefined;
     const { things, drafts } = this.options;
     const near = new Set<string>();
     const add = (id: string) => {
@@ -1595,6 +1739,7 @@ export class Desk {
     for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
     // Each time, because the AI can name another lorebook, or have read more since.
     if (draft.collection === "lore" && !draft.exists) draft.staysOut(loreApart(things, draft));
+    draft.readBy = toldOn(things, draft);
     // Somebody kept whom this service may not read as they are now. What does not fit there
     // would tell of what the person has changed.
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
@@ -1775,6 +1920,9 @@ export class Desk {
   // Asking
 
   private mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    if (this.unread.has(thing.id) && !this.options.things.get(thing.id)) {
+      return this.allowed.some((one) => one.thing === thing.id && sameService(one.service, service));
+    }
     // Nobody can say yes for the others.
     if (this.options.things.isShared(thing)) return this.options.things.mayGoTo(thing, service);
     const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
@@ -1809,7 +1957,7 @@ export class Desk {
       return false;
     }
     // Names in a list let nobody in.
-    const all = onlyNames ? [] : await Promise.all(things.filter(isPlace).map((one) => circleOf(this.options.things, one)));
+    const all = onlyNames ? [] : await Promise.all(things.filter(isPlace).filter(({ id }) => this.options.things.get(id)).map((one) => circleOf(this.options.things, one)));
     // Whom the person said no to stays out, so the question does not count them either.
     const circles = all.flatMap((one) => (one ? [{ ...one, members: new Map([...one.members].filter(([, { thing }]) => !this.isLeftOut(thing))) }] : []));
     const rest = things.filter(({ id }) => !circles.some(({ members }) => members.has(id)));
