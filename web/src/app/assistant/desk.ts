@@ -23,7 +23,7 @@ import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -413,17 +413,21 @@ export class Desk {
   }
 
   /** What stays of the conversation, whatever had to make room: the drafts, and what was
-   * read in full. Only names that the AI was told already. */
-  kept(): string {
+   * read in full. Only names that the AI was told already, as it was told them: in a story
+   * somebody can have another one than their original. Call it after `where`. */
+  async kept(): Promise<string> {
     const { things, drafts } = this.options;
+    await things.ready();
+    const isHidden = await this.hiddenHere();
+    const toldName = (id: string): string | undefined => {
+      const [told, now] = [this.sources.get(id), things.get(id)];
+      return told && now && !things.isSpoiler(told) && !isHidden(now) ? told.name : undefined;
+    };
     const read = [...this.opened].slice(-MOST_KNOWN).flatMap((id) => {
-      const thing = this.sources.has(id) ? things.get(id) : undefined;
-      return thing && !things.isSpoiler(thing) && !drafts.all.some((one) => one.id === id) ? [`${this.refOf(thing)} “${thing.name}”`] : [];
+      const name = drafts.all.some((one) => one.id === id) ? undefined : toldName(id);
+      return name === undefined ? [] : [`${this.refOf(things.get(id)!)} “${inBrackets(name)}”`];
     });
-    const state = drafts.state((id) => {
-      const thing = this.sources.has(id) ? things.get(id) : undefined;
-      return thing && !things.isSpoiler(thing) ? thing.name : undefined;
-    });
+    const state = drafts.state(toldName);
     return [...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
   }
 

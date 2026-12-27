@@ -31,6 +31,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
+import { inBrackets } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -331,7 +332,7 @@ export class Talk {
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const kept = desk.kept();
+      const kept = await desk.kept();
       const asked: ChatMessage = {
         role: "user",
         content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.awaitsDraft ? DRAFT_FIRST : this.mayChange(words) ? CHANGE_NOW : ""}`,
@@ -709,7 +710,7 @@ export class Talk {
 
 /** `ages` are the refs of those who still need one. */
 function finishWith(people: readonly string[], ages: readonly string[]): string {
-  const who = people.length && `Draft ${people.join(", ")} now, each as a character under that name, with an age. Whoever has no real name yet gets one.`;
+  const who = people.length && `Draft ${people.map(inBrackets).join(", ")} now, each as a character under that name, with an age. Whoever has no real name yet gets one.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
   return `[${[who, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.]`;
 }

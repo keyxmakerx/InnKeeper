@@ -46,6 +46,10 @@ const SEVERAL =
   /\b(?:two|three|four|five|six|both|each|some|several|few|couple|pair|many|more|and|others|people|characters|personas|cast|crew|family|group|siblings|twins|scenes?|scenarios?|story|stories|[2-9]|1\d)\b/iu;
 export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.replace(NOT, " "));
 
+/** For the line in square brackets before the person's words. A name or a line can be
+ * somebody else's, and must not end it and go on as if the person said it. */
+export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
+
 /** What small models call people whom they have not thought of yet. */
 const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$/i;
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());

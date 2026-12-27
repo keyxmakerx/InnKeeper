@@ -27,7 +27,7 @@ import {
   wordsIn,
 } from "./apply";
 import type { Voicings } from "./voicing.svelte";
-import { isNobody } from "./words";
+import { inBrackets, isNobody } from "./words";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
@@ -585,9 +585,9 @@ export class Drafts {
   state(toldName: (id: string) => string | undefined): string {
     return this.all
       .map(({ ref, id, kind, names, fields }) => {
-        const name = [...names].at(-1)?.trim().replace(/\s+/g, " ");
+        const name = inBrackets([...names].at(-1) ?? "");
         const those = (state: Field["state"]) =>
-          fields.filter((one) => one.state === state).map(labelOf).join(", ");
+          fields.filter((one) => one.state === state).map((one) => inBrackets(labelOf(one))).join(", ");
         const parts = (
           [
             ["kept", those("kept")],
@@ -596,8 +596,8 @@ export class Drafts {
           ] as const
         ).filter(([, names]) => names);
         const line = fields.find(({ what, state, own }) => what === "line" && state !== "gone" && !own)?.text;
-        const about = [`new ${kind}${name ? ` “${name}”` : ""}`, ...(line ? [line] : [])].join(": ");
-        const told = kind ? about : toldName(id);
+        const about = [`new ${kind}${name ? ` “${name}”` : ""}`, ...(line ? [inBrackets(line)] : [])].join(": ");
+        const told = kind ? about : inBrackets(toldName(id) ?? "");
         return `${ref}${told ? ` (${told})` : ""}: ${parts.map(([how, names]) => `${how} ${names}`).join("; ")}`;
       })
       .join(". ");

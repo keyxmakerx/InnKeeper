@@ -698,3 +698,23 @@ test("a reply that is saved while a switch of the story is kept or undone is not
     expect(await get(story.id)).toMatchObject({ content: { newest: reply.id, moods: on } });
   }
 });
+
+test("what it read stays named as it was told, and not once it is hidden", async () => {
+  const { story, store, marta } = await innOpenAt();
+  await story.changeHere(marta, (now) => ({ ...now, name: "The Innkeeper", spoiler: false }));
+  const last = () => ai.asked.at(-1)!.messages.findLast(({ role }) => role === "user")!.content;
+  ai.moves = [{ read: { ref: "character-2" } }, "Read."];
+  await talk.send("Who is this?");
+  expect(original(store, marta)!.name).toBe("Marta Quill");
+  await talk.send("And now?");
+  expect(last()).toContain("you have read: character-2 “The Innkeeper”");
+  // As a draft of hers names her too.
+  ai.moves = [{ draft: { ref: "character-2", line: "Limps." } }, "Look."];
+  await talk.send("Let her limp");
+  await talk.send("And now?");
+  expect(last()).toContain("(The Innkeeper): not decided In one line");
+  expect(ai.sent).not.toContain("Marta Quill");
+  await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
+  await talk.send("And now?");
+  expect(last()).not.toContain("Innkeeper");
+});
