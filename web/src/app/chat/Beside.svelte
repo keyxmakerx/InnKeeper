@@ -87,6 +87,16 @@
     void story.regard(its, { reader: readerOf(key) });
   }
 
+  /** What was pressed while it is being saved. The save of something pressed before it
+   * would otherwise put the switch back for a moment. */
+  let pressed = $state.raw<{ id: string; standing: boolean }>();
+  async function keep(id: string, standing: boolean) {
+    const now = { id, standing };
+    pressed = now;
+    await story.regard([id], { standing });
+    if (pressed === now) pressed = undefined;
+  }
+
   /** Whom the user picked to go on. Nobody yet, or "anyone". */
   let picked = $state<string>();
   const fits = $derived(playing.afterTalk(agreed?.reader ?? readerOf(reader)));
@@ -225,7 +235,10 @@
         bind:reader={() => reader, tell}
         {people}
         {narrator}
-        bind:lasts={() => mine.out_of_character?.standing ?? false, (standing) => void story.regard([mine.id], { standing })}
+        bind:lasts={
+          () => (pressed?.id === mine.id ? pressed.standing : (mine.out_of_character?.standing ?? false)),
+          (standing) => void keep(mine.id, standing)
+        }
       />
     {/if}
     <span bind:this={end}></span>
