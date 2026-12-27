@@ -199,6 +199,11 @@ export function losesMost(before: string, text: string): boolean {
   return old.length > 2 && old.filter((word) => now.has(word)).length < old.length / 2;
 }
 
+/** A long text that loses most of what stands there, or a memory that no longer counts. */
+export function shrinks({ what, before, text, kept }: Pick<Field, "what" | "before" | "text" | "kept">): boolean {
+  return kept?.does === "forget" || (["section", "opening", "examples", "memory"].includes(what) && losesMost(before, text));
+}
+
 const LITTLE = new Set(
   "the and for with was her his him she they them their you your but not are who has had from into that this than then when what which while where will would about after again also always been before being both each even every have here just like more most much never only other over some such there these those through too very were".split(" "),
 );

@@ -56,8 +56,9 @@
         {/if}
         {#if unread.some(({ content }) => content.drafted_from_outside)}
           <p>
-            It wrote some of it after reading text by others, which can hold tricks. Check that you want
-            all that it says.
+            {unread.some(({ content }) => content.drafted_from_private) ? "It" : "The assistant"} wrote
+            some of it after reading text by others, which can hold tricks. Check that you want all that
+            it says.
           </p>
         {/if}
       </Notice>

@@ -106,3 +106,26 @@ test("a story with a version that does not open cannot be told, so it counts", a
   store.items.set(id, { id, collection: "own", parent, synced, state: "damaged" });
   expect(await look()).toBe(true);
 });
+
+test("what somebody by another person said stays theirs once they are taken out of the story", async () => {
+  const { store, story, put, change, saved, look, marta } = await inn();
+  const cast = saved().cast.filter(({ piece }) => piece !== marta.id);
+  const message = [...store.items.values()].find(({ collection }) => collection === "message")!;
+  const { content } = message as unknown as { content: SavedMessage };
+  const say = (part: Partial<SavedMessage>) =>
+    store.saveAll([{ id: message.id, collection: "message", parent: story.id, content: { ...content, ...part } }]);
+  await say({ from: { character: marta.id } });
+  await change({ cast });
+  expect(await look()).toBe(false);
+  await put("character", { ...marta, creator: "Gull" });
+  expect(await look()).toBe(true);
+  // Their lorebook too.
+  const book = crypto.randomUUID();
+  await put("lorebook", { id: book, name: "Cellar", summary: "", picture: null, tags: [], creator: "Gull", look_back: null, kept: {} });
+  await put("character", { ...marta, voice: { ...marta.voice!, books: [book] } });
+  expect(await look()).toBe(true);
+  // Whoever is gone from the collection may have been anybody's.
+  await put("character", marta);
+  await say({ from: { character: crypto.randomUUID() } });
+  expect(await look()).toBe(true);
+});

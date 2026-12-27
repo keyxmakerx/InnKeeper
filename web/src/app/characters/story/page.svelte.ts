@@ -22,7 +22,7 @@ import { acceptLore } from "../../memory/accept";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
-import { isStoryFromOthers } from "../outside";
+import { isFromOthers, isStoryFromOthers } from "../outside";
 import { emptyBook } from "../records";
 import { isThere } from "../removing";
 import { same } from "./merge";
@@ -732,7 +732,14 @@ export class StoryPage extends Editing {
 
   /** Takes a lorebook out of this story only. */
   takeBookOut(id: string): void {
-    if (this.story) this.edit("world", { books: this.story.books.filter((one) => one !== id) });
+    if (!this.story) return;
+    const held = this.here?.books.find(({ book }) => book.id === id);
+    // Messages may have been written from it, and do not say so.
+    const isStrange = !held || [held.book, ...held.pieces].some(isFromOthers);
+    this.edit("world", {
+      books: this.story.books.filter((one) => one !== id),
+      ...(isStrange ? { drafted_from_outside: true } : {}),
+    });
   }
 
   /** Adds lore to the story's first lorebook, made if it has none. */

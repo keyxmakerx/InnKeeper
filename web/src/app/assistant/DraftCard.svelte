@@ -10,7 +10,7 @@
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost, tellSecrets, worthSaying } from "./tidy";
+  import { givenAway, losesMost, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -43,7 +43,7 @@
     const told = tellSecrets(undone).map(({ id }) => id);
     const those = undone.fields.filter(
       (one) =>
-        (one.what === "section" && losesMost(one.before, one.text)) ||
+        shrinks(one) ||
         (one.meant && !one.own) ||
         (one.what === "line" && secret !== undefined) ||
         (one.what === "memory" && one.known) ||

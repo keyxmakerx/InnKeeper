@@ -1024,6 +1024,11 @@ test("people and lorebooks come from the collection and go again", async () => {
   expect(page.books.map(({ own }) => own)).toEqual([true, true]);
   page.takeBookOut(book);
   expect(page.lore).toHaveLength(lore);
+  // The example names who made it, and messages do not say what lore they were written from.
+  expect(page.story!.drafted_from_outside).toBe(true);
+  page.undo();
+  expect(page.story!.drafted_from_outside).toBe(false);
+  page.takeBookOut(book);
 
   const speaker = page.story!.openings.find(({ stage }) => stage.length)!.stage[0]!;
   page.takeOut(speaker);

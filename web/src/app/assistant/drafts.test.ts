@@ -9,7 +9,7 @@ import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
-import { givenAway, leftOver, losesMost, tellSecrets, tidy, worthSaying } from "./tidy";
+import { givenAway, leftOver, losesMost, shrinks, tellSecrets, tidy, worthSaying } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { find } from "./search";
 import type { Thing } from "./things";
@@ -1493,4 +1493,14 @@ test("a young son who is drafted grown up is asked about once, and may stay so",
   ai.moves = [{ draft: { kind: "character", name: "Old Tom", age: 70, line: "Mills flour." } }];
   await talk.send("Now make me another character, an old miller");
   expect(ai.asked).toHaveLength(length + 2);
+});
+
+test("any long text that loses most of itself has its own button", () => {
+  const before = "She keeps the inn by the harbour and knows every sailor who ever slept there. ".repeat(4);
+  const which = (text: string) =>
+    (["section", "opening", "examples", "memory", "line", "name"] as const).filter((what) => shrinks({ what, before, text }));
+  expect(which("She keeps an inn.")).toEqual(["section", "opening", "examples", "memory"]);
+  expect(which(before)).toEqual([]);
+  const kept = { does: "forget", memory: crypto.randomUUID(), run: null, at: { newest: undefined, apart: "" } } as const;
+  expect(shrinks({ what: "memory", before: "It rained.", text: "No longer counts", kept })).toBe(true);
 });

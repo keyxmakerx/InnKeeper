@@ -1,3 +1,4 @@
+import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { hadOthers } from "../chat/groups";
@@ -28,13 +29,23 @@ export async function isStoryFromOthers(data: Pick<Data, "get" | "list">, story:
   const using = (await whatStoriesUse(data)).find(({ id }) => id === story.id);
   if (!using || using.unsure || using.unsureOfBooks) return true;
   if (using.own.some(({ now }) => "piece" in now && isFromOthers(now.piece))) return true;
-  const isStrange = (item: Item | undefined) => item?.state !== "open" || isFromOthers(item.content as Origin);
-  const things = await Promise.all([...using.uses].map((id) => data.get(id)));
-  if (things.some(isStrange)) return true;
-  const books = things.filter((item) => item?.collection === "lorebook");
-  const lore = await Promise.all(books.map((book) => data.list("lore", book!.id)));
-  if (lore.flat().some(isStrange)) return true;
-  // Only a chat from a file, or a story from a link, does not say who was there.
   const messages = await data.list<SavedMessage>("message", story.id);
-  return messages.some((one) => one.state !== "open" || one.content.present === "unknown");
+  // Only a chat from a file, or a story from a link, does not say who was there.
+  if (messages.some((one) => one.state !== "open" || one.content.present === "unknown")) return true;
+  // What somebody said stays when they are taken out of the story.
+  const said = messages.flatMap((one) => (one.state === "open" ? whoIn(one.content) : []));
+  const isStrange = (item: Item | undefined) => item?.state !== "open" || isFromOthers(item.content as Origin);
+  const things = await Promise.all([...new Set([...using.uses, ...said])].map((id) => data.get(id)));
+  if (things.some(isStrange)) return true;
+  const theirs = things.flatMap((item) => (item?.state === "open" ? ((item.content as Partial<Piece>).voice?.books ?? []) : []));
+  const books = await Promise.all([...new Set(theirs)].filter((id) => !using.uses.has(id)).map((id) => data.get(id)));
+  if (books.some(isStrange)) return true;
+  const all = [...things, ...books].filter((item) => item?.collection === "lorebook");
+  const lore = await Promise.all(all.map((book) => data.list("lore", book!.id)));
+  return lore.flat().some(isStrange);
+}
+
+function whoIn({ from, present }: SavedMessage): string[] {
+  const speaker = typeof from === "string" ? [] : "persona" in from ? [from.persona] : [from.character];
+  return [...speaker, ...(present === "unknown" ? [] : present.known)];
 }
