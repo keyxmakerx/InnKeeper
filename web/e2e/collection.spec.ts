@@ -9,6 +9,8 @@ test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "r
 
 const fixture = (name: string) =>
   resolve(import.meta.dirname, "../../crates/inn-engine/tests/fixtures", name);
+/** A full collection has more than 1,100 records, and a slow machine takes some seconds for them. */
+const SLOW = 15_000;
 const dialog = (page: Page) => page.getByRole("dialog");
 const list = (page: Page, name: string) => page.getByRole("list", { name, exact: true });
 
@@ -91,8 +93,17 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await expect(page.getByText("No lore yet.")).toBeVisible();
 });
 
+/** Whether the server has this record. What is saved on the page gets there a little later. */
+function hasArrived(id: string): boolean {
+  const database = openDatabase("e2e-story-data");
+  const found = database.prepare("SELECT 1 FROM records WHERE id = ?").get(Buffer.from(id.replaceAll("-", ""), "hex"));
+  database.close();
+  return found !== undefined;
+}
+
 /** The server gives out this record altered, as one that was damaged on its disk. */
-function damage(id: string) {
+async function damage(id: string) {
+  await expect.poll(() => hasArrived(id), { timeout: SLOW }).toBe(true);
   const database = openDatabase("e2e-story-data");
   const record = Buffer.from(id.replaceAll("-", ""), "hex");
   const { user_id, blob } = database
@@ -112,7 +123,7 @@ test("nothing is deleted before the person knows which story does not open", asy
   await collection(page, true);
   await page.goto("/#/");
   const link = page.getByRole("main").getByRole("listitem").getByRole("link", { name: /Not played yet/ });
-  damage((await link.getAttribute("href"))!.split("/").at(-1)!);
+  await damage((await link.getAttribute("href"))!.split("/").at(-1)!);
   await page.goto("/#/collection");
   await page.reload();
   await page.getByRole("searchbox").fill("marta");
@@ -167,7 +178,7 @@ test("a story keeps a character that is deleted from the collection", async ({ p
   const story = `/${await link.getAttribute("href")}/write`;
   await page.goto(story);
   const people = page.locator('[data-part="people"]');
-  await expect(people).toContainText("Marta Quill");
+  await expect(people).toContainText("Marta Quill", { timeout: SLOW });
   await page.goto("/#/collection");
   await page.getByRole("searchbox").fill("marta");
   await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
@@ -179,7 +190,7 @@ test("a story keeps a character that is deleted from the collection", async ({ p
   await expect(list(page, "Characters").getByRole("button", { name: "Marta Quill" })).toHaveCount(0);
 
   await page.goto(story);
-  await expect(people).toContainText("Marta Quill");
+  await expect(people).toContainText("Marta Quill", { timeout: SLOW });
 });
 
 test("a file takes a lorebook and sections along only as ticked", async ({ page }) => {
