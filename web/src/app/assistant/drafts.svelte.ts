@@ -6,6 +6,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import { standFor } from "../characters/homes";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
@@ -30,6 +31,7 @@ import {
 } from "./apply";
 import type { Voicings } from "./voicing.svelte";
 import { inBrackets, isNobody } from "./words";
+import { type Apart, type Joins, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
@@ -96,8 +98,20 @@ export class Draft {
   private picked = false;
   /** What the AI has called it. It is not told what the person made of that. */
   readonly names = new Set<string>();
-  /** The story that the person put it into from here. */
-  joined = $state<string | null>(null);
+  /** The story or scene that was open when somebody new was begun. They join it once kept. */
+  goes: Joins | undefined;
+  /** The person wants them to be there at once. */
+  comesIn = false;
+  /** What Keeper knew when it wrote this. */
+  readonly told = new Set<string>();
+  /** Where they are now, by a press here or by themselves. */
+  joined = $state.raw<Joins | undefined>();
+  /** Why they did not join by themselves. */
+  apartFrom = $state.raw<Apart | undefined>();
+  /** The person decided where they are, so nothing changes that by itself. */
+  isSettled = false;
+  /** The person wants them in their collection for other stories too. */
+  isTemplate = $state(false);
   /** For a scene: names of people who are new. Each joins it once both are kept. */
   awaited = $state.raw<readonly string[]>([]);
   /** Names of stories with a version of their own, which a change to the original does not reach. */
@@ -133,6 +147,16 @@ export class Draft {
   suggestBook(book: string): void {
     if (!this.picked) this.book = book;
   }
+  /** New lore gets a lorebook of its own where a story could not have it by itself, and one
+   * outside of the open story if that is the one. What the person picked stays. */
+  staysOut({ story, book }: { story?: Apart; book?: Apart }): void {
+    if (this.picked || !(story || book)) return;
+    if (story || !this.home) {
+      this.apartFrom = story ?? book;
+      this.home = undefined;
+    }
+    this.book = null;
+  }
 
   get isNew(): boolean {
     return this.kind !== undefined;
@@ -157,6 +181,10 @@ export class Drafts {
   constructor(
     private readonly data: Data,
     private readonly voicings?: Voicings,
+    /** Why somebody stays out of a story until the person says so. */
+    private readonly apart: (draft: Draft, story: string) => Promise<Apart | undefined> = async () => undefined,
+    /** The same for new lore, which looks again right before it is saved. */
+    private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -430,28 +458,88 @@ export class Drafts {
     await this.save(draft, [{ ...field, state: undefined }], (now) => takeBack(now, field), "kept");
   }
 
-  /** Puts a character that was kept into a story, on stage. */
-  putInto(draft: Draft, story: string): Promise<void> {
+  /** Puts somebody who was kept into a story or scene. */
+  putInto(draft: Draft, place: Joins): Promise<void> {
+    draft.isSettled = true;
+    return this.inQueue(draft, () => this.join(draft, place));
+  }
+
+  /** Takes them out again. They stay in the collection. */
+  takeOut(draft: Draft): Promise<void> {
+    draft.isSettled = true;
+    return this.inQueue(draft, async () => {
+      const { joined } = draft;
+      if (!joined) return;
+      draft.goes ??= joined;
+      await this.changePlace(joined, (now) => {
+        if ("playing" in now && now.playing === draft.id) throw new NotApplied("does_not_fit");
+        return withoutPerson(now, draft.id);
+      });
+      draft.joined = undefined;
+      // Or nobody would find them there again.
+      await standFor(this.data, [draft.id], false);
+    });
+  }
+
+  /** They stay where they are, and are there for other stories too. */
+  keepInYours(draft: Draft): Promise<void> {
+    return this.inQueue(draft, async () => {
+      await standFor(this.data, [draft.id], false);
+      draft.isTemplate = true;
+    });
+  }
+
+  private inQueue(draft: Draft, act: () => Promise<void>): Promise<void> {
     draft.problem = "";
-    const joining = this.queue.then(async () => {
+    const acting = this.queue.then(async () => {
       try {
-        await inTurnFor(this.data, story, async () => {
-          const item = await this.data.get(story);
-          if (item?.state !== "open") throw new NotApplied("gone");
-          const now = opened("chat", item.content) as SavedRoleplay;
-          if (now.cast.some(({ piece }) => piece === draft.id)) return;
-          const cast = [...now.cast, { piece: draft.id, place: "stage" }];
-          const content = opened("chat", { ...now, cast });
-          check("chat", content);
-          await this.data.save({ id: story, collection: "chat", content });
-        });
-        draft.joined = story;
+        await act();
       } catch (error) {
         draft.problem = wordsFor(error);
       }
     });
-    this.queue = joining;
-    return joining;
+    this.queue = acting;
+    return acting;
+  }
+
+  private async join(draft: Draft, place: Joins): Promise<void> {
+    await this.changePlace(place, (now) =>
+      "playing" in now ? withPerson(now, draft.id, draft.comesIn) : withPeople(now, [draft.id]),
+    );
+    await this.madeFor(draft, place);
+  }
+
+  private async madeFor(draft: Draft, place: Joins): Promise<void> {
+    draft.joined = place;
+    draft.apartFrom = undefined;
+    if (draft.isNew && !draft.isTemplate) await standFor(this.data, [draft.id], true);
+  }
+
+  private changePlace({ id, what }: Joins, change: (now: SavedRoleplay | Scene) => SavedRoleplay | Scene): Promise<void> {
+    const collection = what === "story" ? "chat" : "scene";
+    return inTurnFor(this.data, id, async () => {
+      const item = await this.data.get(id);
+      if (item?.state !== "open" || item.collection !== collection) throw new NotApplied("gone");
+      const now = opened(collection, item.content) as SavedRoleplay | Scene;
+      const content = opened(collection, change(now));
+      check(collection, content);
+      await this.data.save({ id, collection, content });
+    });
+  }
+
+  /** Somebody who was made for an open story or scene is in it as soon as they are kept. Those
+   * whom a new scene names wait for that one. */
+  private async joinByItself(draft: Draft): Promise<void> {
+    const { goes } = draft;
+    if (!goes || !draft.exists || draft.isSettled || this.scenesOf(draft).length) return;
+    draft.isSettled = true;
+    try {
+      const apart = goes.what === "story" ? await this.apart(draft, goes.id) : undefined;
+      if (apart) draft.apartFrom = apart;
+      else await this.join(draft, goes);
+    } catch (error) {
+      draft.problem = wordsFor(error);
+    }
   }
 
   private set(draft: Draft, id: string, change: (field: Field) => Field): void {
@@ -501,6 +589,7 @@ export class Drafts {
           await (draft.collection === "chat" ? inTurnFor(this.data, draft.id, change) : change());
         }
         await this.bringTogether();
+        await this.joinByItself(draft);
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
         draft.problem = wordsFor(error);
@@ -541,7 +630,11 @@ export class Drafts {
         const content = withPeople((await this.read(scene)) as Scene, joining);
         check("scene", content);
         await this.write(scene, content);
-        for (const id of joining) scene.arrived.add(id);
+        for (const id of joining) {
+          scene.arrived.add(id);
+          const draft = this.all.find((one) => one.id === id);
+          if (draft?.isNew) await this.madeFor(draft, { id: scene.id, name: scene.title, what: "scene" });
+        }
       } catch (error) {
         scene.problem = wordsFor(error);
       }
@@ -586,13 +679,14 @@ export class Drafts {
   private async write(draft: Draft, content: Content): Promise<void> {
     const { id, collection } = draft;
     if (draft.exists) return void (await this.data.save({ id, collection, content }));
+    if (collection === "lore") await this.loreStaysOut(draft);
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
     } else if (draft.book) {
       await this.data.save({ id, collection, parent: draft.book, content });
     } else {
       const { home } = draft;
-      const book = { ...newBook(), ...(home?.name ? { name: home.name } : {}) };
+      const book = { ...newBook(), ...(home?.name ? { name: home.name } : {}), for_story: !!home };
       await this.data.saveAll([
         { id: book.id, collection: "lorebook", parent: null, content: book },
         { id, collection, parent: book.id, content },

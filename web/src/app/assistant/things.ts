@@ -246,6 +246,11 @@ export class Things {
     return this.agreements.isShared(id);
   }
 
+  /** The services that everybody in a story lets read it. */
+  readersOf(story: SavedRoleplay): readonly ServiceRef[] {
+    return this.agreements.readersOf(story);
+  }
+
   /** Asks the others in a shared story whether this service may read it. */
   askOthers({ id }: Pick<Thing, "id">, service: ServiceRef): Promise<void> {
     return this.agreements.ask(id, service);

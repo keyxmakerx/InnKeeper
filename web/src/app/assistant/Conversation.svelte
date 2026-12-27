@@ -29,7 +29,7 @@
   let lacksAges = $state(false);
   $effect(() => {
     let isOver = false;
-    void [talk.busy, talk.drafts.all.flatMap(({ fields }) => fields.map(({ state }) => state))];
+    void [talk.busy, talk.changes];
     void talk.lackAges(screen).then((those) => !isOver && (lacksAges = those.length > 0));
     return () => (isOver = true);
   });

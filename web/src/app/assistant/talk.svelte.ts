@@ -22,6 +22,7 @@ import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
+import { apartFrom, loreApart } from "./joining";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
@@ -102,6 +103,9 @@ export class Talk {
   busy = $state(false);
   /** Only while an answer is on its way. */
   waiting = $state.raw<Waiting | null>(null);
+  /** How often something was saved, here or elsewhere. Whoever shows what stands in the
+   * records looks again. */
+  changes = $state(0);
   /** Why the last answer did not come, in words. */
   problem = $state("");
 
@@ -214,10 +218,23 @@ export class Talk {
     const nothing = { id: "", readers: [], people: [], find: () => undefined };
     this.aloud = untrack(() => new Aloud({ records: data, models: () => options.models, tale: () => nothing, ...options.speech }));
     this.voicings = new Voicings(this.aloud);
-    this.drafts = new Drafts(data, this.voicings);
+    this.drafts = new Drafts(
+      data,
+      this.voicings,
+      async ({ told }, story) => {
+        await this.things.ready();
+        return apartFrom(this.things, story, told);
+      },
+      async (draft) => {
+        await this.things.ready();
+        draft.staysOut(loreApart(this.things, draft));
+      },
+    );
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return this.close();
+      // The messages of a story say nothing about who is in it.
+      if (changes.some(({ collection }) => collection !== "message")) this.changes++;
       const look = this.drafts.look(changes.map(({ id }) => id));
       // The store can close on the way.
       look.catch((error: unknown) => {

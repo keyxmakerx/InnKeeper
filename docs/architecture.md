@@ -2036,6 +2036,12 @@ same assistant with the open card in view.
 - **It can adjust one section at a time.** The request names the section, and
   the code applies the answer to that section only. Locked sections are refused.
   The user sees before and after.
+- Somebody new is in the open story or scene as soon as they are kept, or in the
+  scene that was drafted with them: on stage in a story that has not begun,
+  otherwise nearby. The card takes them out again. They join a story by
+  themselves only if every AI service that reads it may read all that the
+  assistant knew when it wrote them, and nobody else plays there. New lore gets a
+  lorebook outside of the story for the same reason.
 - It drafts missing ages for people who are in an open story or scene, all on one
   card, which marks each guess. It never raises a stated age under 18 to 18 or
   over, nor gives such an age to somebody who is written as a child.

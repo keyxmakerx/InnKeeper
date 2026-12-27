@@ -826,12 +826,13 @@ test("a character that was kept joins the story whose page is open", async () =>
   await talk.send("Make Odile");
   const draft = drafted();
   await keep(draft, "name");
-  await talk.drafts.putInto(draft, story);
-  await talk.drafts.putInto(draft, story);
+  const lantern = { id: story, name: "The Lantern", what: "story" } as const;
+  await talk.drafts.putInto(draft, lantern);
+  await talk.drafts.putInto(draft, lantern);
   const { cast } = (await saved<SavedRoleplay>(story))!;
   expect(cast.map(({ piece, place }) => [piece, place])).toEqual([[draft.id, "stage"]]);
-  expect(draft).toMatchObject({ joined: story, problem: "" });
-  await talk.drafts.putInto(draft, persona);
+  expect(draft).toMatchObject({ joined: lantern, problem: "" });
+  await talk.drafts.putInto(draft, { ...lantern, id: persona });
   expect(draft.problem).toContain("not there");
 });
 

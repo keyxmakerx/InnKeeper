@@ -93,7 +93,7 @@ for (const size of ["computer", "phone"] as const) {
     await card("The Salt Gate").getByRole("button", { name: "Keep all" }).click();
     await expect(card("The Salt Gate")).toContainText("Saved in your collection, under Scenes.");
     await card("Ondra").getByRole("button", { name: "Keep all" }).click();
-    await expect(card("Ondra")).toContainText("Saved in your collection, under Characters.");
+    await expect(card("Ondra")).toContainText("In “The Salt Gate”.");
     await expect(card("The Salt Gate")).toContainText("In it once you keep them: Pell.");
     await card("Pell").getByRole("button", { name: "Keep all" }).click();
     await expect(card("The Salt Gate")).not.toContainText("In it once you keep them");
@@ -161,7 +161,7 @@ test("a story with nobody in it says so, and Keeper makes its people", async ({ 
   await scene.getByRole("button", { name: "Make its people with me" }).click();
   const ondra = panel(page).getByRole("region", { name: "Draft: Ondra" });
   await ondra.getByRole("button", { name: "Keep all" }).click();
-  await expect(ondra).toContainText("Saved in your collection");
+  await expect(ondra).toContainText("In “The Salt Gate”.");
   await expect(scene).not.toContainText("Nobody is in it yet.");
 
   // Beginning leads to a story in which she is.
@@ -192,9 +192,18 @@ test("a character is made by answering, kept part by part, and joins the open st
   await draft.getByRole("button", { name: "Keep it", exact: true }).click();
   await draft.getByRole("button", { name: "Show" }).click();
   await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(3);
+  // She is in the open story by herself, and one press takes her out again.
+  await expect(draft).toContainText("In “Snowed In at the Lantern”.");
+  await expect(page.locator("main")).toContainText("Sister Odile");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/joined.png` });
+  await draft.getByRole("button", { name: "Take out again" }).click();
+  await expect(page.locator("main")).not.toContainText("Sister Odile");
   await draft.getByRole("button", { name: /Put into Snowed In/ }).click();
   await expect(draft.getByRole("button", { name: /Put into/ })).toHaveCount(0);
   await expect(page.locator("main")).toContainText("Sister Odile");
+  await draft.getByRole("button", { name: "Keep in Yours" }).click();
+  await expect(draft).toContainText("In “Snowed In at the Lantern”, and in your collection.");
 
   await draft.getByRole("link", { name: "Open it" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sister Odile" })).toBeVisible();
@@ -210,8 +219,7 @@ test("a character is made by answering, kept part by part, and joins the open st
   // What is kept now shows on the open page.
   ai.moves = [{ draft: { ref: "draft-1", age: 50, line: "Bakes for the inn." } }, "Changed."];
   await ask(page, "She bakes it herself");
-  // She is in a story by now that this service was never allowed to read.
-  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  // Its own service wrote her, so nothing is asked, wherever she is by now.
   await draft.getByRole("button", { name: /^In one line/ }).click();
   await draft.getByRole("button", { name: "Keep In one line" }).click();
   await expect.poll(texts).toContain("Bakes for the inn.");
