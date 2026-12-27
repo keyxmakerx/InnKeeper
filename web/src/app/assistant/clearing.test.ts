@@ -191,6 +191,26 @@ test("what was told of somebody deleted still goes to no other service without a
   expect(ai.asked).toHaveLength(length);
 });
 
+test("the same once their story is deleted too, and the service that was told goes on", async () => {
+  const vera = somebody("Vera", { for_story: true });
+  const harbour = story("The Harbour", [vera]);
+  await card();
+  await store.remove(harbour.id);
+  await store.remove(vera.id);
+  await vi.waitFor(() => expect(talk.notKept).toBe("deleted"));
+  ai.moves = ["Yes."];
+  await talk.send("Go on");
+  expect(talk.problem).toBe("");
+  expect(talk.question).toBeNull();
+  talk.use({ service: { own: AWAY }, model: talk.choice!.ref.model });
+  const { length } = ai.asked;
+  const going = talk.send("Go on");
+  await vi.waitFor(() => expect(talk.question?.things.map(({ name }) => name)).toEqual(["Vera"]));
+  talk.reply(false);
+  await going;
+  expect(ai.asked).toHaveLength(length);
+});
+
 test("only refs count, and somebody hidden is like nobody", async () => {
   somebody("Vera");
   const heir = somebody("Heir", { spoiler: true });

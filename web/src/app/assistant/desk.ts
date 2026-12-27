@@ -427,8 +427,8 @@ export class Desk {
   private get everything(): string {
     return this.messages.join("\n");
   }
-  /** Sources of a kept conversation that do not open here. */
-  private readonly unread = new Set<string>();
+  /** Who was sent what the conversation holds of these. */
+  private readonly told: { thing: string; service: ServiceRef }[] = [];
   /** Stories that a service was let into before the page was opened anew. */
   private back: readonly string[] = [];
   /** They want it to look beyond what is open. */
@@ -530,16 +530,16 @@ export class Desk {
     await things.ready();
     for (const [ref, id] of kept.refs) this.refs.set(ref, id);
     for (const ref of kept.gone) this.gone.add(ref);
+    // What does not open may be by anybody.
+    this.texts = kept.texts;
     for (const { id, collection, name } of kept.sources) {
       const thing = things.get(id);
-      if (!thing) this.unread.add(id);
+      this.texts ||= !thing;
       this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
     }
     for (const id of kept.maps) this.maps.add(id);
     for (const id of kept.refused) this.refused.add(id);
     this.messages.push(...kept.typed);
-    // What does not open may be by anybody.
-    this.texts = kept.texts || this.unread.size > 0;
     this.published = kept.published;
     this.back = kept.inside;
   }
@@ -750,8 +750,11 @@ export class Desk {
       if (place && isPlace(place) && !isIn && !this.refused.has(id) && !things.isShared(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     }
     const missing = now.filter((thing) => !this.mayGoTo(thing, service));
-    if (!missing.length) return true;
-    return this.askFor(missing, service, false, true);
+    if (missing.length && !(await this.askFor(missing, service, false, true))) return false;
+    for (const thing of this.sources.keys()) {
+      if (!this.told.some((one) => one.thing === thing && sameService(one.service, service))) this.told.push({ thing, service });
+    }
+    return true;
   }
 
   /** The person hands a thing over, so nothing asks again. Returns its ref,
@@ -1920,16 +1923,15 @@ export class Desk {
   // Asking
 
   private mayGoTo(thing: Thing, service: ServiceRef): boolean {
-    if (this.unread.has(thing.id) && !this.options.things.get(thing.id)) {
-      return this.allowed.some((one) => one.thing === thing.id && sameService(one.service, service));
-    }
-    // Nobody can say yes for the others.
-    if (this.options.things.isShared(thing)) return this.options.things.mayGoTo(thing, service);
     const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
       list.some((one) => one.thing === thing.id && sameService(one.service, service));
-    return (
-      this.options.things.mayGoTo(thing, service, isIn(this.wrote)) || isIn(this.allowed)
-    );
+    // Nobody can say yes for the others.
+    if (this.options.things.isShared(thing)) return this.options.things.mayGoTo(thing, service);
+    if (isIn(this.allowed)) return true;
+    // The stories that something gone was in may be gone too, and then it would be free. So
+    // it goes only where it went before.
+    const isGone = !this.options.things.get(thing.id);
+    return (!isGone || isIn(this.told)) && this.options.things.mayGoTo(thing, service, isIn(this.wrote));
   }
 
   private async askFor(
