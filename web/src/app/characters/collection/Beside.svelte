@@ -28,7 +28,9 @@
   const SOME = { scenes: 4, you: 4, books: 5 };
   const scenes = $derived(shelf.scenes.slice(0, SOME.scenes));
   const you = $derived(shelf.personas.slice(0, SOME.you));
-  const books = $derived(shelf.books.slice(0, SOME.books));
+  /** Templates come first. */
+  const all = $derived([...shelf.books].sort((a, b) => Number(a.for_story) - Number(b.for_story)));
+  const books = $derived(all.slice(0, SOME.books));
   const want = (one: Scene | Piece) => () => pictures.want(one.picture);
   const entries = (many: number) => (many === 1 ? "1 entry" : `${many} entries`);
 </script>
@@ -92,7 +94,7 @@
   <section aria-labelledby="beside-lore">
     <header>
       <h2 id="beside-lore">Lorebooks</h2>
-      {#if shelf.books.length > books.length}
+      {#if all.length > books.length}
         <Button small onclick={() => onall("lore")}>All lore</Button>
       {/if}
     </header>
@@ -102,7 +104,7 @@
           <li>
             <button type="button" onclick={() => onopen(book.id)}>
               <b>{book.name}</b>
-              <span>{entries(shelf.whole(book.id)?.pieces.length ?? 0)}</span>
+              <span>{entries(shelf.whole(book.id)?.pieces.length ?? 0)}{book.for_story ? ", made for a story" : ""}</span>
             </button>
           </li>
         {/each}

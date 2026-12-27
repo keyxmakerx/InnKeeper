@@ -1,5 +1,10 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
+  import Deleting from "../characters/Deleting.svelte";
+  import type { Going } from "../characters/clearing";
+  import { SvelteSet } from "svelte/reactivity";
+  import Pick from "../../ui/Pick.svelte";
+  import PickBar from "../../ui/PickBar.svelte";
   import IconButton from "../../ui/IconButton.svelte";
   import Segments from "../../ui/Segments.svelte";
   import Tile from "../../ui/Tile.svelte";
@@ -39,6 +44,20 @@
   );
   const shown = $derived(all ? inView : inView.slice(0, FIRST));
 
+  // Several at once
+
+  let picking = $state(false);
+  const chosen = new SvelteSet<string>();
+  /** What was chosen may be gone since. */
+  const picks = $derived(
+    rows.flatMap(({ id, name }): Going[] => (chosen.has(id) ? [{ id, name, what: "story" }] : [])),
+  );
+  let deleting = $state.raw<readonly Going[]>();
+  function stop() {
+    picking = false;
+    chosen.clear();
+  }
+
   $effect(() => pictures.want(shown.map(({ cover }) => cover)));
 </script>
 
@@ -50,29 +69,64 @@
     {#each shown as row (row.id)}
       {const { id, name, cover, level, played, place } = $derived(row)}
       <li>
-        <Tile
-          title={name}
-          line={whenPlayed(played, Date.now())}
-          pinned={place.pinned}
-          src={cover ? pictures.src(cover) : inn}
-          level={level ?? undefined}
-          href={address.play(id)}
+        <Pick
+          {picking}
+          name={name || "No name"}
+          chosen={chosen.has(id)}
+          onchange={(on) => void (on ? chosen.add(id) : chosen.delete(id))}
         >
-          {#snippet corner()}
-            <IconButton
-              icon="more"
-              label="Change {name}"
-              aria-haspopup="dialog"
-              onclick={() => (changing = row)}
-            />
-          {/snippet}
-        </Tile>
+          <Tile
+            title={name}
+            line={whenPlayed(played, Date.now())}
+            pinned={place.pinned}
+            src={cover ? pictures.src(cover) : inn}
+            level={level ?? undefined}
+            href={address.play(id)}
+          >
+            {#snippet corner()}
+              <IconButton
+                icon="more"
+                label="Change {name}"
+                aria-haspopup="dialog"
+                onclick={() => (changing = row)}
+              />
+            {/snippet}
+          </Tile>
+        </Pick>
       </li>
     {/each}
   </ul>
 {/if}
-{#if shown.length < inView.length}
-  <div><Button small onclick={() => (all = true)}>Show all {inView.length}</Button></div>
+{#if shown.length < inView.length || (rows.length > 1 && !picking)}
+  <div class="more">
+    {#if shown.length < inView.length}
+      <Button small onclick={() => (all = true)}>Show all {inView.length}</Button>
+    {/if}
+    {#if rows.length > 1 && !picking}
+      <Button small onclick={() => (picking = true)}>Choose several</Button>
+    {/if}
+  </div>
+{/if}
+{#if picking}
+  <PickBar
+    count={picks.length}
+    all={shown.every(({ id }) => chosen.has(id))}
+    onall={() => shown.forEach(({ id }) => chosen.add(id))}
+    ondone={stop}
+  >
+    <Button small look="danger" disabled={!picks.length} onclick={() => (deleting = picks)}>
+      Delete{picks.length ? ` ${picks.length}` : ""}
+    </Button>
+  </PickBar>
+{/if}
+{#if deleting}
+  <Deleting
+    {data}
+    going={deleting}
+    ongone={(id) => chosen.delete(id)}
+    onclose={() => (deleting = undefined)}
+    ondone={stop}
+  />
 {/if}
 {#if unreadable > 0}
   <p>{unreadable === 1 ? "One story" : `${unreadable} stories`} could not be opened. Reloading the page may help.</p>
@@ -89,6 +143,11 @@
 <style>
   .views {
     overflow-x: auto;
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   ul {
     display: grid;

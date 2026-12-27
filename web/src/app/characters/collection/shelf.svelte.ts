@@ -5,6 +5,7 @@ import type { Collection } from "../../../protocol/Collection";
 import type { Piece } from "../../../protocol/Piece";
 import type { Scene } from "../../../protocol/Scene";
 import type { Change, Data, Item } from "../../data";
+import { type Home, homesOf } from "../homes";
 import { whatStoriesUse } from "../using";
 
 type Held = { collection: Collection; parent: string | null; content: Piece | Book | Scene };
@@ -14,16 +15,24 @@ const SHOWN: readonly Collection[] = ["character", "persona", "lorebook", "lore"
 const byName = (one: { name: string }, two: { name: string }) => 
   one.name.localeCompare(two.name, undefined, { numeric: true });
 
+/** What a story or a scene uses can change with each of these. */
+const HOLDING: readonly Collection[] = ["chat", "own", "scene", "character", "persona"];
+
 /** Everything of the user's own, while the collection is on screen. */
 export class Shelf {
   opening = $state(true);
   /** How many records do not open. */
   unreadable = $state(0);
   private records = $state.raw<ReadonlyMap<string, Held>>(new Map());
+  /** The stories and scenes that use it, once `follow` was called and has looked. */
+  homes = $state.raw<readonly Home[]>();
   private readonly closed = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly unsubscribe: () => void;
   private gone = false;
+  private following = false;
+  private looking = false;
+  private again = false;
 
   constructor(private readonly data: Data) {
     this.unsubscribe = data.subscribe((changes) => this.heard(changes));
@@ -79,6 +88,26 @@ export class Shelf {
     this.gone = true;
     this.unsubscribe();
     this.records = new Map();
+    this.homes = [];
+  }
+
+  /** Also says from now on which story or scene uses what. */
+  async follow(): Promise<void> {
+    this.following = true;
+    this.again = true;
+    if (this.looking) return;
+    this.looking = true;
+    try {
+      while (this.again && !this.gone) {
+        this.again = false;
+        const homes = await homesOf(this.data);
+        if (!this.gone) this.homes = homes;
+      }
+    } catch (error) {
+      if (this.data.problem !== "closed" && !this.gone) throw error;
+    } finally {
+      this.looking = false;
+    }
   }
 
   /** How many stories use a character or a lorebook. */
@@ -88,6 +117,7 @@ export class Shelf {
 
   private heard(changes: readonly Change[]): void {
     if (this.data.problem === "closed") return this.close();
+    if (this.following && changes.some(({ collection }) => HOLDING.includes(collection))) void this.follow();
     const ids = new Set(changes.flatMap(({ id, collection }) => (SHOWN.includes(collection) ? [id] : [])));
     if (!ids.size) return;
     void this.inTurn(async () => {

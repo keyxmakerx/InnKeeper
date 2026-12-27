@@ -467,6 +467,12 @@ export class StoryPage extends Editing {
     await this.flush();
   }
 
+  /** As a template it says what this story says now. */
+  override async standAs(template: boolean, id: string): Promise<void> {
+    if (template && this.isOwn(id) && this.original(id)) await this.alsoOriginal(id);
+    await super.standAs(template, id);
+  }
+
   /**
    * Who may read a piece is what the person said last in the whole story. That went into
    * the original, but an older version of theirs on another branch would now be the last
@@ -663,7 +669,7 @@ export class StoryPage extends Editing {
 
   /** Adds someone new, who is on stage. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
     const cast = [onStage(piece.id), ...this.story!.cast];
     this.made.add(piece.id);
     this.unnamed.add(piece.id);
@@ -732,7 +738,7 @@ export class StoryPage extends Editing {
     this.unnamed.add(piece.id);
     let book = this.story!.books.find((id) => this.records.has(id));
     if (!book) {
-      const content: Book = { ...emptyBook(), name: this.story!.name || "Lore" };
+      const content: Book = { ...emptyBook(), name: this.story!.name || "Lore", for_story: true };
       book = content.id;
       entries.push(
         [book, { collection: "lorebook", parent: null, content }],

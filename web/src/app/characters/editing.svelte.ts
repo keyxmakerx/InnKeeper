@@ -15,6 +15,7 @@ import { History } from "../../ui/history.svelte.ts";
 import { sameService } from "../ai";
 import { changedHere } from "../chat/sources";
 import type { Change, Conflict, Data, Item } from "../data";
+import { standFor } from "./homes";
 import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
 import { whatStoriesUse } from "./using";
@@ -213,6 +214,18 @@ export abstract class Editing {
   /** How many stories show a change to a piece. Those with a version of their own do not. */
   storiesWith(id: string): number {
     return Math.max(0, this.usesOf(id) - (this.apart.get(id) ?? 0));
+  }
+
+  /** Whether it was made for a story, and is none of the person's templates. */
+  isForStory(id: string): boolean {
+    const held = this.records.get(id);
+    return !!held && "for_story" in held.content && held.content.for_story;
+  }
+
+  /** Puts somebody or a lorebook among the person's templates, or back with its stories. */
+  async standAs(template: boolean, id: string): Promise<void> {
+    await this.flush();
+    await standFor(this.data, [id], !template);
   }
 
   /** Whether it was just made here and still has the name that everything new has. True once. */

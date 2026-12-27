@@ -9,6 +9,7 @@
   import Portrait from "../../../ui/Portrait.svelte";
   import SearchField from "../../../ui/SearchField.svelte";
   import type { Data } from "../../data";
+  import { homesOf, whereItStands } from "../homes";
   import { originsOf } from "../origin";
   import { Pictures } from "../pictures.svelte";
   import { readable } from "../records";
@@ -23,7 +24,8 @@
   };
   let { data, what, have, onclose, onpick }: Props = $props();
 
-  type Line = { id: string; name: string; line: string; tags: string; picture: string | null; accent?: Accent };
+  /** `home` says where one stands that was made for another story. */
+  type Line = { home?: string; id: string; name: string; line: string; tags: string; picture: string | null; accent?: Accent };
 
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
@@ -42,7 +44,8 @@
     try {
       const one = what === "character" ? openPiece(content) : openBook(content);
       const accent = ("accent" in one && one.accent) || undefined;
-      return [{ id, name: one.name, line: one.summary, tags: one.tags.join(" "), picture: one.picture, accent }];
+      const home = one.for_story ? "Made for a story" : undefined;
+      return [{ home, id, name: one.name, line: one.summary, tags: one.tags.join(" "), picture: one.picture, accent }];
     } catch (error) {
       if (error instanceof EngineError) return [];
       throw error;
@@ -52,7 +55,12 @@
     const items = await data.list(what);
     all = items
       .flatMap((item) => (item.state === "open" && !have.includes(item.id) ? lineOf(item.id, item.content) : []))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      .sort((a, b) => Number(!!a.home) - Number(!!b.home) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (all.some(({ home }) => home)) {
+      // It only says more about them, so the list does not wait for it.
+      const homes = await homesOf(data).catch(() => undefined);
+      if (homes) all = all.map((one) => (one.home ? { ...one, home: whereItStands(one.id, homes) } : one));
+    }
     // Also those that are here already count, so that each is called as in the collection.
     if (what === "character") origins = await originsOf(data, readable(items, openPiece)).catch(() => origins);
   }
@@ -98,7 +106,7 @@
       {:else}{found.length} found{/if}
     </p>
     <ul aria-label={many}>
-      {#each shown as { id, name, line, picture, accent } (id)}
+      {#each shown as { id, home, name, line, picture, accent } (id)}
         <li>
           <label>
             <input type="checkbox" value={id} bind:group={picked} />
@@ -106,7 +114,7 @@
             {:else}<Icon name="book" />{/if}
             <span class="words">
               <span class="name">{name || "No name"}</span>
-              {#if origins.has(id)}<span class="line">{origins.get(id)}</span>{/if}
+              {#if origins.has(id) || home}<span class="line">{origins.get(id) ?? home}</span>{/if}
               {#if line}<span class="line">{line}</span>{/if}
             </span>
           </label>

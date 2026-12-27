@@ -38,11 +38,13 @@
     /** Where it came from, if another one has the same name. */
     origin?: string;
     uses: () => Promise<number>;
+    /** Where it stands: among the templates, or with the stories it was made for. */
+    stands?: { template: boolean; line: string; onmove: () => Promise<void> };
     /** From their page, for what can be done with them as a whole. */
     whole?: boolean;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, whole = false, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, origin, uses, stands, whole = false, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -137,6 +139,19 @@
 
   const back = () => ((doing = "look"), (failed = ""));
 
+  async function move() {
+    busy = true;
+    failed = "";
+    try {
+      await stands!.onmove();
+      close();
+    } catch {
+      failed = "Your browser did not let InnKeeper keep it. Try again.";
+    } finally {
+      busy = false;
+    }
+  }
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
@@ -158,6 +173,15 @@
   }
 </script>
 
+{#snippet kept()}
+  {#if stands && !stands.template}
+    <div class="stands">
+      <p><Shown text={stands.line} /></p>
+      <Button small icon="pin" {busy} onclick={move}>Keep in Yours</Button>
+    </div>
+  {/if}
+{/snippet}
+
 <Dialog bind:open wide {title} {onclose}>
   {#if doing === "look" && piece}
     <div class="top">
@@ -174,9 +198,11 @@
         {#if piece.creator && !origin?.endsWith(piece.creator)}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
       </div>
     </div>
+    {@render kept()}
     <PieceText {piece} />
   {:else if doing === "look" && book}
     <p><Shown text={book.book.summary || `${book.pieces.length} entries of lore.`} /></p>
+    {@render kept()}
     <ul>
       {#each book.pieces as one (one.id)}<li><Shown text={one.name} /></li>{/each}
     </ul>
@@ -254,6 +280,7 @@
     {#if doing === "look" && (more || persona)}
       {#if !lore}<Button icon="remove" onclick={askToDelete}>Delete</Button>{/if}
       {#if !lore && !persona}
+        {#if stands?.template}<Button {busy} onclick={move}>Only for its stories</Button>{/if}
         <Button onclick={() => (doing = "export")}>Save as a file</Button>
         <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
         {#if !whole}<Button onclick={() => (more = false)}>Back</Button>{/if}
@@ -285,6 +312,18 @@
     display: flex;
     align-items: center;
     gap: 18px;
+  }
+  .stands {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 12px 0;
+  }
+  .stands p {
+    margin: 0;
+    color: var(--mut);
+    overflow-wrap: anywhere;
   }
   h3 {
     margin: 20px 0 0;

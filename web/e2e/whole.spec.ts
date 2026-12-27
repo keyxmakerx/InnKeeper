@@ -400,7 +400,9 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(button(ada, "Back to the original")).toBeVisible();
     // In the collection she is as she was.
     await ada.goto("/#/collection");
-    await ada.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Mirelle Dask" }).click();
+    // She came along with the story, so she stands with it and not among the templates.
+    await ada.getByRole("radio", { name: /^In your stories/ }).check();
+    await ada.getByRole("button", { name: "Mirelle Dask" }).click();
     await ada.getByRole("link", { name: "Change", exact: true }).click();
     await expect(text).toHaveValue("She never sleeps on water.");
     await ada.goto(story);
