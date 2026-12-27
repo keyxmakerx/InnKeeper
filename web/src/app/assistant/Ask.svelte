@@ -6,6 +6,7 @@
   import Select from "../../ui/Select.svelte";
   import { labelOf, type Models } from "../ai/mine.svelte";
   import { NAME } from "./name";
+  import { opener } from "./opener.svelte";
   import type { Talk } from "./talk.svelte";
 
   let { talk, models }: { talk: Talk; models: Models } = $props();
@@ -15,6 +16,14 @@
   let text = $state("");
   let choosing = $state(false);
   const keyOf = (one: (typeof models.choices)[number]) => JSON.stringify(one.ref);
+
+  // A page asked for something. What the person has begun to write stays.
+  $effect(() => {
+    const { ages } = opener;
+    if (!ages) return;
+    opener.ages = undefined;
+    void talk.wordsForAges(ages).then((words) => (text = text.trim() ? `${text.trimEnd()}\n${words}` : words));
+  });
 
   async function send() {
     if (!text.trim() || talk.busy || !talk.choice) return;

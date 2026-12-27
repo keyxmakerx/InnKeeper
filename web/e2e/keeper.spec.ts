@@ -294,6 +294,48 @@ test("after text by others nothing folds, and what a trick would aim at has its 
   await expect(draft.getByText("Kept", { exact: true })).toBeVisible();
 });
 
+for (const size of ["computer", "phone"] as const) {
+  test(`missing ages are filled in on one card, on a ${size}`, async ({ page }) => {
+    if (size === "phone") await page.setViewportSize({ width: 390, height: 800 });
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    const people = ["Wren Ash", "Tolly Marsh"].map((name) => ({ kind: "character", name, line: "Works on the quay.", age: 40 }));
+    ai.moves = [{ draft: { kind: "scene", name: "The Quay", line: "Fog.", cast: people.map(({ name }) => name) }, "draft#2": people[0]!, "draft#3": people[1]! }, "Here."];
+    await ask(page, "Make me a new scene with two people");
+    // Their ages are thrown away, so that some are missing.
+    for (const { name } of people) {
+      const draft = panel(page).getByRole("region", { name: `Draft: ${name}` });
+      await draft.getByRole("button", { name: "Throw away Age" }).click();
+      await draft.getByRole("button", { name: "Keep the rest" }).click();
+    }
+    const scene = panel(page).getByRole("region", { name: "Draft: The Quay" });
+    await scene.getByRole("button", { name: "Keep all" }).click();
+    await scene.getByRole("link", { name: "Open it" }).click();
+    if (size === "phone") await button(page, "Ask Keeper").click();
+    ai.moves = [{ ages: {} }, { ages: { give: [{ who: "Wren Ash", age: 34 }, { who: "Tolly Marsh", age: 61 }] } }, "Two guesses."];
+    await panel(page).getByRole("button", { name: "Fill in the missing ages" }).click();
+    const card = panel(page).getByRole("region", { name: "Draft: Ages in The Quay" });
+    await expect(card.getByText("Nothing says how old they are, this is a guess")).toHaveCount(2);
+    await expect(card.getByRole("button", { name: /^Keep (all|the rest)/ })).toHaveCount(0);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/ages-${size}.png` });
+    await card.getByRole("button", { name: "Keep Age of Wren Ash" }).click();
+    await card.getByRole("button", { name: "Keep Age of Tolly Marsh" }).click();
+    await expect(panel(page).getByRole("button", { name: "Fill in the missing ages" })).toHaveCount(0);
+  });
+}
+
+test("an age that the rest of a draft speaks against has its own button", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ draft: { ...mender, age: 25, sections: [{ title: "Profile", text: "She is 14 years old and mends nets." }] } }, "Here."];
+  await ask(page, "Make me somebody new");
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Reed" });
+  await expect(draft).toContainText("What is written here speaks of a child or somebody young.");
+  await draft.getByRole("button", { name: /^Keep all but/ }).click();
+  await expect(draft.getByRole("button", { name: "Keep Age" })).toBeVisible();
+});
+
 test("a no is kept, and an answer is plain text", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();

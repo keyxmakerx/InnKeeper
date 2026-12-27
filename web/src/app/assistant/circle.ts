@@ -1,4 +1,3 @@
-import type { InStory } from "./instory";
 import type { Thing, Things } from "./things";
 
 /** What others belong to. */
@@ -8,8 +7,8 @@ export const isPlace = (thing: Thing | undefined): thing is Place => thing?.coll
 /** Something in a circle, as it is there. */
 interface Member {
   thing: Thing;
-  /** An AI wrote some of it in this story. */
-  byAi: boolean;
+  /** It has a version of its own in this story. An AI may have written some of that. */
+  own?: { byAi: boolean };
 }
 
 /**
@@ -29,10 +28,10 @@ export async function circleOf(things: Things, place: Place): Promise<Circle | u
   if (place.collection === "chat" && !story) return undefined;
   const here = (thing: Thing): Member | undefined => {
     if (things.isSpoiler(thing)) return undefined;
-    if (!story || thing.collection === "lorebook") return { thing, byAi: false };
+    if (!story || thing.collection === "lorebook") return { thing };
     const piece = story.piece(thing.id);
     if (!piece || piece.spoiler) return undefined;
-    return { thing: { ...thing, name: piece.name, content: piece } as Thing, byAi: isByAi(story, thing.id) };
+    return { thing: { ...thing, name: piece.name, content: piece } as Thing, own: story.ownOf(thing.id) };
   };
   const members = new Map<string, Member>();
   const add = (id: string) => {
@@ -53,8 +52,6 @@ export async function circleOf(things: Things, place: Place): Promise<Circle | u
   }
   return { place, members };
 }
-
-const isByAi = (story: InStory, id: string): boolean => story.ownOf(id)?.byAi ?? false;
 
 /** What the person is told of a circle before they let an AI service into it. */
 export interface Told {

@@ -21,6 +21,7 @@ import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find } from "./search";
 import { NARRATOR } from "../aloud/script";
+import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
@@ -29,6 +30,7 @@ import {
   kindForAi,
   lineForAi,
   sectionsForAi,
+  type Person,
   type Thing,
   type ThingKind,
   type Things,
@@ -84,6 +86,9 @@ export interface DeskOptions {
 
 /** Whoever has a voice in one draft. */
 const MOST_VOICES = 30;
+/** Whose ages are drafted at once, and how much is told of each. */
+const MOST_AGES = 12;
+const LONGEST_ABOUT = 1500;
 /** The most things that one search names. */
 const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
@@ -312,16 +317,27 @@ export const VOICE_TOOL: ToolDefinition = tool(
   [],
 );
 
+/** Only offered while a story or scene is open in which somebody may have no age. */
+export const AGE_TOOL: ToolDefinition = tool(
+  "ages",
+  "The ages of those in the open story or scene for whom none is stated. When the person wants ages, use it without anything first: it tells you who they are and what is written about them. Then give all ages at once, and the person sees one draft. An age follows from what is written: a child or a teenager gets the age of one. If what is written leaves open whether somebody is grown up, leave them out and ask the person.",
+  {
+    give: {
+      type: "array",
+      items: { type: "object", properties: { who: { type: "string", description: "Their ref." }, age: { type: "integer" } }, required: ["who", "age"] },
+    },
+  },
+  [],
+);
+
 const problem = (text: string) => ({ problem: text });
 
 /** Also one that the person did not want. */
 const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
-const CHILD = /\b(?:sons?|daughters?|child(?:ren)?|boys?|girls?|kids?|toddler|baby|schoolboy|schoolgirl)\b/i;
-const GROWN = 18;
-function soundsYoung({ fields }: Draft): boolean {
-  const textOf = (what: string) => fields.find((one) => one.what === what && !one.state && !one.own)?.text ?? "";
-  return Number(textOf("age")) >= GROWN && CHILD.test(`${textOf("name")} ${textOf("line")}`);
+function isMaybeYoung({ fields }: Draft): boolean {
+  const textOf = (what: string) => fields.find((one) => one.what === what && one.state !== "gone" && (what !== "age" || (!one.state && !one.own)))?.text ?? "";
+  return Number(textOf("age")) >= GROWN && soundsYoung(`${textOf("name")} ${textOf("line")}`);
 }
 const NOT_WRITTEN = "Not written yet";
 
@@ -388,6 +404,10 @@ export class Desk {
   private readonly grown = new WeakSet<Draft>();
   /** New scenes for which it was asked who is there. */
   private readonly empty = new WeakSet<Draft>();
+  /** The same for ages in an open story or scene. */
+  private readonly doubtedAges = new Set<string>();
+  /** The screen that is open. */
+  private screen: Screen | undefined;
   /** What is on the screen now. */
   private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
@@ -517,12 +537,17 @@ export class Desk {
 
   /** Text of somebody or something as it is in a circle goes to the AI. */
   private takeHere({ place, members }: Circle, thing: Thing, onlyName = false): void {
-    if (members.get(thing.id)?.byAi) {
-      this.sources.set(place.id, place);
-      // What the Scribe wrote comes from the story.
-      this.texts ||= this.options.things.isFromOutside(place);
-    }
+    this.takeOwn(place, members.get(thing.id)?.own);
     this.take(thing, onlyName);
+  }
+
+  /** A version of a story's own stands nowhere else. So whoever may read the original in
+   * another story may not have it for that. */
+  private takeOwn(place: Place, own: { byAi: boolean } | undefined): void {
+    if (!own) return;
+    this.sources.set(place.id, place);
+    // What the Scribe wrote comes from the story.
+    this.texts ||= own.byAi && this.options.things.isFromOutside(place);
   }
 
   private letIn(place: Place, service: ServiceRef): void {
@@ -545,6 +570,7 @@ export class Desk {
   private async page(screen: Screen): Promise<string> {
     const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
     this.home = "story" in screen ? screen.story : undefined;
+    this.screen = screen;
     this.inFront.clear();
     for (const one of [id, opener.entry]) if (one) this.inFront.add(one);
     if (!id) return `Open page: ${screen.name}`;
@@ -655,6 +681,8 @@ export class Desk {
         return this.correct(wanted, service);
       case "voice":
         return this.voice(wanted, service);
+      case "ages":
+        return this.ages(wanted, service);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
@@ -670,6 +698,7 @@ export class Desk {
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
+      ...(this.mayLackAges ? [AGE_TOOL] : []),
     ];
   }
 
@@ -1197,6 +1226,8 @@ export class Desk {
 
   /** The AI was told what there is. */
   private knowsVoices = false;
+  /** Of whom it heard what is written, to give them an age. */
+  private readonly agesTold = new Set<string>();
 
   /** Tells what there is, or drafts who gets which. Of a story nothing goes to what reads aloud. */
   private async voice(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
@@ -1318,6 +1349,150 @@ export class Desk {
     };
   }
 
+  // Ages
+
+  /** The story or scene that is open. */
+  private placeOn(screen: Screen | undefined): (Thing & { collection: "chat" | "scene" }) | undefined {
+    if (!screen) return undefined;
+    const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
+    const thing = id ? this.options.things.get(id) : undefined;
+    return thing?.collection === "chat" || thing?.collection === "scene" ? thing : undefined;
+  }
+
+  /** In a story somebody can have another age than their original, so the words count too. */
+  private get mayLackAges(): boolean {
+    const place = this.placeOn(this.screen);
+    if (!place) return false;
+    const lacks = (id: string) => {
+      const thing = this.options.things.get(id);
+      return !!thing && !this.options.things.isSpoiler(thing) && "age" in thing.content && thing.content.age === null;
+    };
+    return /\bages?\b/i.test(this.words) || peopleIn(place).some(lacks);
+  }
+
+  /** Everybody in an open story or scene as they are there, whom the person plays too. Nobody
+   * who is hidden from the person. */
+  private async peopleOn(place: Thing & { collection: "chat" | "scene" }): Promise<{ thing: Person; own?: { byAi: boolean } }[]> {
+    const { things } = this.options;
+    const story = place.collection === "chat" ? await things.inStory(place.content) : undefined;
+    return peopleIn(place).flatMap((id) => {
+      const thing = things.get(id);
+      if (!thing || !isPerson(thing) || things.isSpoiler(thing)) return [];
+      if (place.collection === "scene") return [{ thing }];
+      const piece = story?.piece(id);
+      if (!piece || piece.spoiler) return [];
+      return [{ thing: { ...thing, name: piece.name, content: piece }, own: story!.ownOf(id) }];
+    });
+  }
+
+  /** Whose age is not stated there. For the person's own screen, so no AI is asked. */
+  async lackAges(screen: Screen): Promise<{ id: string; name: string }[]> {
+    await this.options.things.ready();
+    const place = this.placeOn(screen);
+    const people = place ? await this.peopleOn(place) : [];
+    return people.flatMap(({ thing: { id, name, content } }) => (content.age === null ? [{ id, name }] : []));
+  }
+
+  /** Tells whose age is missing, or drafts it. It never changes an age that is stated. */
+  private async ages(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things, drafts, showDraft, showFound } = this.options;
+    await things.ready();
+    const place = this.placeOn(this.screen);
+    if (!place) return notDrafted("No story or scene is open.");
+    const everybody = await this.peopleOn(place);
+    const lacking = everybody.filter(({ thing }) => thing.content.age === null);
+    const free = lacking.filter(({ thing }) => this.mayGoTo(thing, service) && !this.isLeftOut(thing)).slice(0, MOST_AGES);
+    const give = (Array.isArray(wanted.give) ? wanted.give : [])
+      .slice(0, MOST_AGES)
+      .filter((one): one is Record<string, unknown> => typeof one === "object" && one !== null);
+
+    const fresh = free.filter(({ thing }) => !this.agesTold.has(this.placeOf(thing.id, place.id)));
+    if (!give.length || fresh.length === free.length) {
+      // The person sees who is missing, and the AI hears nothing of it.
+      const back = lacking.filter(({ thing }) => !this.mayGoTo(thing, service)).slice(0, MOST_KEPT_BACK);
+      if (back.length) showFound(back.map(({ thing }) => ({ thing, keptBack: true })));
+      const asked = new Map<string, Thing>();
+      const home = place.collection === "chat" ? place : undefined;
+      for (const { thing } of free) for (const one of await this.whomToAsk(thing, home, service)) asked.set(one.id, one);
+      if (!free.length || (asked.size && !(await this.askFor([...asked.values()], service, false)))) {
+        return { people: [], note: "Nobody here of whom you may know is without an age." };
+      }
+      const people = [];
+      for (const { thing, own } of free) {
+        this.take(thing);
+        this.takeOwn(place, own);
+        this.agesTold.add(this.placeOf(thing.id, place.id));
+        const [about = ""] = (await this.pagesOf(thing, service)) ?? [];
+        people.push({ ...this.lineOf(thing), about: about.slice(0, LONGEST_ABOUT) });
+      }
+      return { ...(give.length ? notDrafted("Look at what is written about them, then give the ages again.") : {}), people };
+    }
+
+    const problems: string[] = [];
+    const names = everybody.map(({ thing }) => thing.name);
+    /** What is written of the others, by which one may be somebody's child. */
+    const others = (id: string, toAi: boolean) =>
+      [...everybody.map(({ thing }) => thing), place]
+        .filter((one) => one.id !== id && (!toAi || this.sources.has(one.id)))
+        .map(({ content }) => textsOf(content, toAi))
+        .join("\n");
+    const parts = give.flatMap(({ who, age: given }) => {
+      const ref = textIn(who)?.trim() ?? "";
+      const id = this.refs.get(ref) ?? this.called(ref);
+      const thing = free.find((one) => one.thing.id === id)?.thing;
+      if (!thing || !this.agesTold.has(this.placeOf(thing.id, place.id))) {
+        problems.push(`${ref.slice(0, 40)} is nobody here whose age is missing.`);
+        return [];
+      }
+      const age = Number(textIn(given));
+      if (!Number.isInteger(age) || age < 0 || age > 999_999) {
+        problems.push(`The age of ${thing.name} has to be a number.`);
+        return [];
+      }
+      const { content, name } = thing;
+      const sounds = (toAi: boolean) =>
+        age >= GROWN && (soundsYoung(textsOf(content, toAi)) || youngElsewhere(name, others(thing.id, toAi), names));
+      // In a story somebody can lack an age that their original has.
+      const original = things.get(thing.id)?.content as Person["content"] | undefined;
+      if (age >= GROWN && (isWrittenYoung(content) || (original?.age ?? GROWN) < GROWN)) {
+        problems.push(`${name} is written as a child or a teenager, so ${age} does not fit. Give the age that fits, or ask the person how old ${name} is.`);
+        return [];
+      }
+      const here = this.placeOf(thing.id, place.id);
+      if (sounds(true) && !this.doubtedAges.has(here)) {
+        this.doubtedAges.add(here);
+        problems.push(`What is written here speaks of a child or somebody young, which may be ${name}. If it is, give the age of a child. If it is somebody else, give this age again. If you cannot tell, ask the person.`);
+        return [];
+      }
+      return [
+        {
+          what: "age" as const,
+          title: `Age of ${name}`,
+          target: thing.id,
+          before: "",
+          text: String(age),
+          aging: {
+            who: thing.id,
+            collection: thing.collection,
+            ...(place.collection === "chat" ? { only: place.id } : {}),
+            isGuess: !isStated(age, textsOf(content, true)),
+            isDoubtful: sounds(false),
+          },
+        },
+      ];
+    });
+    if (!parts.length) return notDrafted(problems.join(" "));
+    const draft = drafts.beginFor(place, undefined, true);
+    problems.push(...drafts.correct(draft, parts));
+    draft.careful ||= this.outside;
+    showDraft(draft);
+    return {
+      draft: draft.ref,
+      note: "The person sees each age and decides about it. Nothing is saved yet.",
+      ...(problems.length ? { problems } : {}),
+    };
+  }
+
   /** The people of the open story whom the AI was told of. */
   private toldIn({ content }: Thing & { collection: "chat" }): string[] {
     return peopleOf(content).filter((id) => this.sources.has(id));
@@ -1329,7 +1504,7 @@ export class Desk {
     // As they are in this story, and nobody who is hidden there.
     const here = await circleOf(things, home);
     if (!here) return [];
-    const all = [...new Set(peopleOf(home.content))].flatMap((id) => here.members.get(id)?.thing ?? []);
+    const all = [...new Set(peopleOf(home.content))].flatMap((id) => here.members.get(id)?.thing ?? []).filter((one) => !this.isLeftAlone(one));
     const free = all.filter((one) => this.mayGoTo(one, service)).slice(0, MOST_VOICES);
     // The person sees who is missing, and the AI hears nothing of it.
     const back = all.filter((one) => !this.mayGoTo(one, service)).slice(0, MOST_KEPT_BACK);
@@ -1403,7 +1578,7 @@ export class Desk {
     draft.careful ||= this.outside;
     this.wrote.push({ thing: draft.id, service });
     drafts.expect(draft, fresh);
-    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast })];
+    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -1435,7 +1610,7 @@ export class Desk {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
     }
-    if (draft.isNew && !this.grown.has(draft) && soundsYoung(draft)) {
+    if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
       problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }
@@ -1766,6 +1941,10 @@ function newestFirst(messages: readonly string[]): string[] {
   }
   return page.length ? [...pages, page.reverse().join("\n\n")] : pages;
 }
+
+const peopleIn = ({ collection, content }: Thing & { collection: "chat" | "scene" }): string[] =>
+  collection === "chat" ? peopleOf(content) : [...new Set(content.cast.map(({ piece }) => piece))];
+const isPerson = (thing: Thing): thing is Person => thing.collection === "character" || thing.collection === "persona";
 
 const peopleOf = ({ playing, cast }: SavedRoleplay): string[] => [
   ...new Set([playing, ...cast.map(({ piece }) => piece)]),

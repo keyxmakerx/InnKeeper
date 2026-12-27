@@ -12,7 +12,9 @@ import { besideCast } from "../chat/begin";
 import { inTurnFor } from "../chat/one-by-one";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
+import { GROWN, isWrittenYoung } from "./ages";
 import {
+  type Aging,
   check,
   type Content,
   type Field,
@@ -116,6 +118,8 @@ export class Draft {
     readonly start: Content,
     /** The change counts only in this story, and the original stays. */
     readonly only: { id: string; name: string } | undefined = undefined,
+    /** Holds only the ages of its people. */
+    readonly ofAges = false,
   ) {
     this.exists = !this.isNew;
     if (collection === "scene") this.cast = (start as Scene).cast.map(({ piece }) => piece);
@@ -155,6 +159,11 @@ export class Drafts {
     private readonly voicings?: Voicings,
   ) {}
 
+  /** Once all that was pressed until now is saved. */
+  async settled(): Promise<void> {
+    await this.queue;
+  }
+
   /** Lets go of all that was not kept. */
   clear(): void {
     this.all = [];
@@ -170,10 +179,10 @@ export class Drafts {
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
-  beginFor({ id, collection, content }: Thing, only?: Draft["only"]): Draft {
+  beginFor({ id, collection, content }: Thing, only?: Draft["only"], ofAges = false): Draft {
     return (
-      this.all.find((one) => one.id === id && one.only?.id === only?.id) ??
-      this.add(new Draft(this.nextRef(), collection, undefined, content, only))
+      this.all.find((one) => one.id === id && one.only?.id === only?.id && one.ofAges === ofAges) ??
+      this.add(new Draft(this.nextRef(), collection, undefined, content, only, ofAges))
     );
   }
 
@@ -236,9 +245,10 @@ export class Drafts {
 
   /**
    * Puts what the AI wrote in the draft, on top of what is not decided yet.
-   * `now` is the thing as it is. Returns what did not fit, in words for the AI.
+   * `now` is the thing as it is, and `original` what it is outside of the story. Returns
+   * what did not fit, in words for the AI.
    */
-  fill(draft: Draft, now: Content, wanted: Wanted): string[] {
+  fill(draft: Draft, now: Content, wanted: Wanted, original: Content = now): string[] {
     const problems: string[] = [];
     const fields = [...draft.fields];
     const add = (one: Omit<Field, "id" | "before" | "state">) => {
@@ -259,7 +269,11 @@ export class Drafts {
     // A story's own line is only for its page, and no AI is told of it.
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
-    line("age", wanted.age, 60);
+    const stands = pieceOf(now)?.age ?? null;
+    const isChild = [stands, pieceOf(original)?.age ?? null].some((age) => age !== null && age < GROWN);
+    if (Number(wanted.age) >= GROWN && (isChild || (stands === null && draft.exists && isWrittenYoung(now as Piece)))) {
+      problems.push("This is a child or a teenager. Only the person can make them grown up, by hand on the page of this character.");
+    } else line("age", wanted.age, 60);
     if (wanted.age?.trim() && !/^\d+$/.test(wanted.age.trim())) {
       problems.push("The age has to be a number, in digits. Draft only the age again with this ref.");
     }
@@ -468,6 +482,7 @@ export class Drafts {
           if (!this.voicings) throw new NotApplied("gone");
           return await this.voicings.apply(part.voicing, otherwise === "kept");
         }
+        if (part?.aging) return await this.giveAge(part.aging, change, otherwise === "kept");
         if (part?.kept) {
           // Its records have no place for the mark, so the story takes it.
           if (draft.careful && otherwise === undefined) await this.markStory(draft.only?.id ?? draft.id);
@@ -531,6 +546,21 @@ export class Drafts {
         scene.problem = wordsFor(error);
       }
     }
+  }
+
+  /** An age says nothing private, so it leaves no mark on whoever gets it. */
+  private async giveAge({ who, only, collection }: Aging, change: (now: Content) => Content, back: boolean): Promise<void> {
+    const next = (now: Content) => {
+      // Theirs stays, however it came there.
+      if (!back && pieceOf(now)?.age !== null) throw new NotApplied("has_age");
+      const content = change(now);
+      check(collection, content);
+      return content;
+    };
+    if (only) return this.changeIn(only, who, next);
+    const item = await this.data.get(who);
+    if (item?.state !== "open") throw new NotApplied("gone");
+    await this.data.save({ id: who, collection, content: next(opened(collection, item.content)) });
   }
 
   /** Changes somebody or some lore for one story alone, as the page of the story does. */
@@ -731,6 +761,7 @@ const REASONS: Record<string, string> = {
   line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
   other_voices: "Something else reads aloud now. Ask again for a voice of that one.",
   no_message: "The story has no message yet that could hold it.",
+  has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",
 };

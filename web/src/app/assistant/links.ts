@@ -17,6 +17,8 @@ export interface Idea {
   text: string;
 }
 
+export const AGES: Idea = { icon: "people", text: "Fill in the missing ages" };
+
 /** Things to ask, by the page that is open. */
 export function ideasFor({ name }: Screen): readonly Idea[] {
   const make: Idea = { icon: "person", text: "Make a character with me" };

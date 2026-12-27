@@ -7,6 +7,7 @@
   import type { Pictures } from "../characters/pictures.svelte";
   import { stretches } from "../characters/hidden";
   import Shown from "../characters/Shown.svelte";
+  import { GROWN, isDraftedYoung } from "./ages";
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
@@ -47,14 +48,21 @@
         (one.meant && !one.own) ||
         (one.what === "line" && secret !== undefined) ||
         (one.what === "memory" && one.known) ||
+        needsLook(one) ||
         told.includes(one.id),
     );
     return new Set(those.map(({ id }) => id));
   });
 
+  /** An age that nothing says, or that what is written speaks against. A story counts as one
+   * for grown-ups by such ages. */
+  const needsLook = (one: Field) => Number(one.text) >= GROWN && (!!one.aging?.isGuess || isDoubtful(one));
+  const isDoubtful = ({ what, aging, own }: Field) =>
+    aging ? aging.isDoubtful : what === "age" && !own && isDraftedYoung(draft.start, draft.fields.flatMap(({ text, state }) => (state === "gone" ? [] : [text])));
+
   const fields = $derived(
     draft.fields.map((one): DraftField => {
-      const { id, reader, known, before, text, state, voicing, off, what } = one;
+      const { id, reader, known, before, text, state, voicing, off, what, aging, own } = one;
       return {
         id,
         name: labelOf(one),
@@ -62,10 +70,11 @@
         ...(before ? { before } : {}),
         ...(reader ? { reader: readerNames[reader] } : {}),
         ...(known ? { known } : {}),
+        ...(aging?.isGuess && !own ? { hint: "Nothing says how old they are, this is a guess" } : {}),
         ...(state ? { state } : {}),
         ...(voicing || off || what === "moods" ? { fixed: true } : {}),
         ...(looked.has(id) ? { look: true } : {}),
-        ...(isCareful && risky.has(id) ? { alone: true } : {}),
+        ...((isCareful && risky.has(id)) || needsLook(one) ? { alone: true } : {}),
       };
     }),
   );
@@ -79,6 +88,7 @@
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
+  const doubtful = $derived(undecided.filter((one) => isDoubtful(one) && Number(one.text) >= GROWN));
   const left = $derived(worthSaying(draft, talk.asked));
   const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
   const loose = $derived(left.filter(({ locked }) => !locked));
@@ -97,6 +107,7 @@
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
       left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
+      doubtful.length > 0 && `What is written here speaks of a child or somebody young. Look whether ${names(doubtful)} fits.`,
       shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
@@ -158,7 +169,7 @@
 </script>
 
 <Draft
-  title={draft.title || "Without a name"}
+  title={draft.ofAges ? `Ages in ${draft.title || "this story"}` : draft.title || "Without a name"}
   src={pictures.get(draft.start.picture)}
   accent={talk.accentOf(draft.start)}
   {fields}
@@ -183,6 +194,9 @@
   <div class="foot">
     {#if draft.only}
       <p class="only">Counts only in <Shown text={draft.only.name || "this story"} />. The original stays as it is.</p>
+    {/if}
+    {#if draft.collection === "chat" && draft.ofAges}
+      <p class="only">The ages count only in <Shown text={draft.title || "this story"} />. The originals stay as they are.</p>
     {/if}
     {#if draft.apart.length && !draft.only}
       <p class="only">

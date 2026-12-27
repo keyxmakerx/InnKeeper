@@ -39,7 +39,7 @@ export type Thing = { id: string; name: string } & (
 );
 
 export type ThingKind = Thing["collection"];
-type Person = Extract<Thing, { collection: "character" | "persona" }>;
+export type Person = Extract<Thing, { collection: "character" | "persona" }>;
 
 const SHOWN = ["character", "persona", "lorebook", "scene", "chat"] as const;
 /** What names other things that it uses. */

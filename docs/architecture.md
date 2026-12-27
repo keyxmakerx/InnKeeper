@@ -2036,6 +2036,9 @@ same assistant with the open card in view.
 - **It can adjust one section at a time.** The request names the section, and
   the code applies the answer to that section only. Locked sections are refused.
   The user sees before and after.
+- It drafts missing ages for people who are in an open story or scene, all on one
+  card, which marks each guess. It never raises a stated age under 18 to 18 or
+  over, nor gives such an age to somebody who is written as a child.
 - It never sees API keys, passwords or recovery codes.
 - Text it reads may contain instructions meant to trick it. Proposing alone does
   not make that safe, because sending text to a model is itself a way out. So:

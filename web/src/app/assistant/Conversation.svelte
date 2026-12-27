@@ -10,7 +10,7 @@
   import Asking from "./Asking.svelte";
   import DraftCard from "./DraftCard.svelte";
   import FoundList from "./FoundList.svelte";
-  import { ideasFor } from "./links";
+  import { AGES, ideasFor } from "./links";
   import { NAME } from "./name";
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
@@ -24,6 +24,17 @@
   const visited = () => {
     if (matchMedia("(max-width: 640px)").matches) opener.open = false;
   };
+
+  /** Somebody in the open story or scene has no age. */
+  let lacksAges = $state(false);
+  $effect(() => {
+    let isOver = false;
+    void [talk.busy, talk.drafts.all.flatMap(({ fields }) => fields.map(({ state }) => state))];
+    void talk.lackAges(screen).then((those) => !isOver && (lacksAges = those.length > 0));
+    return () => (isOver = true);
+  });
+  // Last, because it comes a moment later than the others and must not move them.
+  const starts = $derived([...ideasFor(screen), ...(lacksAges ? [AGES] : [])]);
 
   const uid = $props.id();
   let page: HTMLElement;
@@ -147,7 +158,7 @@
 
 {#snippet ideas()}
   <div class="starts">
-    {#each ideasFor(screen) as { icon, text } (text)}
+    {#each starts as { icon, text } (text)}
       <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
     {/each}
   </div>

@@ -23,6 +23,18 @@ import type { Voicing } from "./voicing.svelte";
 
 export type Content = Piece | Book | Scene | SavedRoleplay;
 
+/** An age for somebody who has none. */
+export interface Aging {
+  who: string;
+  collection: "character" | "persona";
+  /** The story in which it counts. The original stays. */
+  only?: string;
+  /** It stands nowhere in what is written about them. */
+  isGuess: boolean;
+  /** Something that is written there sounds like a child. */
+  isDoubtful: boolean;
+}
+
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
@@ -44,6 +56,8 @@ export interface Field {
   undo?: Undo;
   /** Whose voice for reading aloud it is, and how they sound then. */
   voicing?: Voicing;
+  /** Whose age it is, on a card for several people. */
+  aging?: Aging;
   /** Who will know a new memory, by name. */
   known?: string;
   /** A trait that is taken off. */
@@ -75,7 +89,8 @@ export class NotApplied extends Error {
       | "off_the_page"
       | "line_is_a_number"
       | "no_message"
-      | "other_voices",
+      | "other_voices"
+      | "has_age",
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
   ) {

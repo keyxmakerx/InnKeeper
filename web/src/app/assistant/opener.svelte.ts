@@ -5,8 +5,18 @@
  * `entry` is the id of what is open on a page that shows several things: "this" in a
  * question often means it.
  */
-export const opener = $state<{ open: boolean; away: boolean; entry: string | undefined }>({
+export const opener = $state<{ open: boolean; away: boolean; entry: string | undefined; ages: readonly string[] | undefined }>({
   open: false,
   away: false,
   entry: undefined,
+  ages: undefined,
 });
+
+/**
+ * Opens the assistant with something written into its box. Nothing is sent before the person
+ * presses "Ask". `ages` are the ids of those in the open story or scene who need one.
+ */
+export function askKeeper({ ages }: { ages: readonly string[] }): void {
+  opener.ages = ages;
+  opener.open = true;
+}

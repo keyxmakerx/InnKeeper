@@ -22,7 +22,7 @@ import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
-import { placeOf } from "./links";
+import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
 import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
@@ -159,6 +159,15 @@ export class Talk {
     const screen = this.options.screen();
     return "story" in screen && screen.story ? this.things.get(screen.story) : undefined;
   };
+  /** Those in an open story or scene without an age. No AI is asked for that. */
+  async lackAges(screen = this.options.screen()): Promise<{ id: string; name: string }[]> {
+    await this.drafts.settled();
+    return this.desk.lackAges(screen);
+  }
+  async wordsForAges(ids: readonly string[]): Promise<string> {
+    const names = (await this.lackAges()).flatMap(({ id, name }) => (ids.includes(id) && name ? [inBrackets(name)] : []));
+    return names.length ? `${AGES.text} of ${new Intl.ListFormat("en").format(names)}` : AGES.text;
+  }
   /** Whether the person already has one with the name of something new. Not a
    * word about one that would spoil a story for them. */
   hasNamesake = ({ isNew, exists, collection, title }: Draft): boolean => {
