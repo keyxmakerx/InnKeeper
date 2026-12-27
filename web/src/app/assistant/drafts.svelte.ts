@@ -147,11 +147,15 @@ export class Draft {
   suggestBook(book: string): void {
     if (!this.picked) this.book = book;
   }
-  /** New lore that gets a lorebook outside of the open story, unless the person picked one. */
-  staysOut(apart: Apart): void {
-    this.home = undefined;
-    this.apartFrom = apart;
-    if (!this.picked) this.book = null;
+  /** New lore gets a lorebook of its own where a story could not have it by itself, and one
+   * outside of the open story if that is the one. What the person picked stays. */
+  staysOut({ story, book }: { story?: Apart; book?: Apart }): void {
+    if (this.picked || !(story || book)) return;
+    if (story || !this.home) {
+      this.apartFrom = story ?? book;
+      this.home = undefined;
+    }
+    this.book = null;
   }
 
   get isNew(): boolean {
@@ -179,6 +183,8 @@ export class Drafts {
     private readonly voicings?: Voicings,
     /** Why somebody stays out of a story until the person says so. */
     private readonly apart: (draft: Draft, story: string) => Promise<Apart | undefined> = async () => undefined,
+    /** The same for new lore, which looks again right before it is saved. */
+    private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -673,6 +679,7 @@ export class Drafts {
   private async write(draft: Draft, content: Content): Promise<void> {
     const { id, collection } = draft;
     if (draft.exists) return void (await this.data.save({ id, collection, content }));
+    if (collection === "lore") await this.loreStaysOut(draft);
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
     } else if (draft.book) {

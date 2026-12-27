@@ -1,5 +1,6 @@
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Draft } from "./drafts.svelte";
 import type { Thing } from "./things";
 import type { Things } from "./things";
 
@@ -29,6 +30,17 @@ export function apartFrom(things: Things, story: string, told: Iterable<string>)
   const mayAllRead = (one: Thing) => things.readersOf(thing.content).every((service) => things.mayGoTo(one, service));
   const strange = [...told].filter((id) => id !== story).map((id) => things.get(id)).filter((one) => !one || !mayAllRead(one));
   return strange.length ? { isShared: false, knew: strange.flatMap((one) => (one?.name ? [one.name] : [])) } : undefined;
+}
+
+/**
+ * The same for new lore. `story` is about the open story that it was drafted for, and `book`
+ * about any other story that uses the lorebook it would go into.
+ */
+export function loreApart(things: Things, { home, book, told }: Pick<Draft, "home" | "book" | "told">): { story?: Apart; book?: Apart } {
+  const story = home && apartFrom(things, home.id, told);
+  const others = book ? things.storiesWith(book).filter(({ id }) => id !== home?.id) : [];
+  const other = others.flatMap(({ id }) => apartFrom(things, id, told) ?? [])[0];
+  return { ...(story ? { story } : {}), ...(other ? { book: other } : {}) };
 }
 
 /** In a story that goes on already they are near, so that nobody stands there all at once. */

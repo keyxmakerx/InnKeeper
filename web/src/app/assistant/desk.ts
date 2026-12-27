@@ -14,7 +14,7 @@ import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { InStory } from "./instory";
-import { apartFrom, comesIn } from "./joining";
+import { comesIn, loreApart } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
 import { mapLines } from "../../engine/map";
@@ -341,6 +341,7 @@ function isMaybeYoung({ fields }: Draft): boolean {
   return Number(textOf("age")) >= GROWN && soundsYoung(`${textOf("name")} ${textOf("line")}`);
 }
 const NOT_WRITTEN = "Not written yet";
+const NOT_ALL_FITS = "Not all of it fits what stands there now, and the rest is on the card. To know why, read it with this ref.";
 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
@@ -1592,13 +1593,15 @@ export class Desk {
     draft.borrowed ||= this.published;
     draft.careful ||= this.outside;
     for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
-    if (draft.collection === "lore" && draft.home && !draft.exists) {
-      const apart = apartFrom(things, draft.home.id, draft.told);
-      if (apart) draft.staysOut(apart);
-    }
+    // Each time, because the AI can name another lorebook, or have read more since.
+    if (draft.collection === "lore" && !draft.exists) draft.staysOut(loreApart(things, draft));
+    // Somebody kept whom this service may not read as they are now. What does not fit there
+    // would tell of what the person has changed.
+    const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     drafts.expect(draft, fresh);
-    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content)];
+    const unfit = drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content);
+    const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -1615,7 +1618,7 @@ export class Desk {
         `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
       );
     }
-    const left = leftOver(draft, true).slice(0, 8);
+    const left = isUnread ? [] : leftOver(draft, true).slice(0, 8);
     const list = (those: typeof left) => those.map(({ word, parts }) => `“${word}” in ${parts.join(" and ")}`).join("; ");
     const [loose, locked] = [left.filter((one) => !one.locked), left.filter((one) => one.locked)];
     if (loose.length) {

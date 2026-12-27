@@ -22,7 +22,7 @@ import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
-import { apartFrom } from "./joining";
+import { apartFrom, loreApart } from "./joining";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
@@ -215,10 +215,18 @@ export class Talk {
     const nothing = { id: "", readers: [], people: [], find: () => undefined };
     this.aloud = untrack(() => new Aloud({ records: data, models: () => options.models, tale: () => nothing, ...options.speech }));
     this.voicings = new Voicings(this.aloud);
-    this.drafts = new Drafts(data, this.voicings, async ({ told }, story) => {
-      await this.things.ready();
-      return apartFrom(this.things, story, told);
-    });
+    this.drafts = new Drafts(
+      data,
+      this.voicings,
+      async ({ told }, story) => {
+        await this.things.ready();
+        return apartFrom(this.things, story, told);
+      },
+      async (draft) => {
+        await this.things.ready();
+        draft.staysOut(loreApart(this.things, draft));
+      },
+    );
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return this.close();

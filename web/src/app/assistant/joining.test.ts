@@ -15,7 +15,7 @@ import type { Draft } from "./drafts.svelte";
 import { comesIn } from "./joining";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf, person, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store } from "./testing";
 
 loadVault();
 
@@ -279,4 +279,88 @@ test("what a draft was written from is asked about by itself", async () => {
   store.put("chat", held);
   // Nothing of her, whom this service drafted, but of him, of whom it had read there.
   expect(await asked("Go on", "Yes.")).toEqual(["Osric", "Robin"]);
+});
+
+const rule = { kind: "rule", name: "No lamps", sections: [{ title: "Rule", text: "None at night." }] };
+function lorebook(name: string): string {
+  const id = crypto.randomUUID();
+  store.put("lorebook", { id, name, summary: "", picture: null, tags: [], creator: "", look_back: null, kept: {} } as { id: string });
+  return id;
+}
+async function readBy(one: SavedRoleplay, ...readers: ServiceRef[]): Promise<void> {
+  const now: SavedRoleplay = { ...(await saved<SavedRoleplay>(one)), readers };
+  store.put("chat", now);
+}
+/** Somebody whom only the first service may read. */
+function ines(): void {
+  const secret = person("Ines", { summary: "Hides letters." });
+  store.put("character", secret);
+  story("The Attic", { cast: [{ piece: secret.id, place: "stage" }] as SavedRoleplay["cast"] });
+}
+
+test("an AI that names the lorebook of a story does not bring lore in there either", async () => {
+  ines();
+  const quay = lorebook("Quay rules");
+  const harbour = story("The Harbour", { readers: [HOME, AWAY], books: [quay] });
+  for (const open of [{ name: "write", story: harbour.id }, { name: "start" }] as Screen[]) {
+    talk.startOver();
+    screen = open;
+    await asked("Look at Ines and Quay", { search: { words: "Ines" } }, { search: { words: "Quay", kind: "lorebook" } }, "Here.");
+    const book = /lorebook-\d+/.exec(JSON.stringify(ai.asked.at(-1)))![0];
+    await asked("Make a rule for that", { draft: { ...rule, book } }, "Here.");
+    const draft = answerOf(talk).drafts[0]!;
+    await asked("Stricter", { draft: { ref: draft.ref, line: "Not one.", book } }, "Here.");
+    expect(draft.book).toBeNull();
+    expect(draft.apartFrom?.knew).toEqual(["Ines"]);
+    await keep(draft);
+    expect((await store.get(draft.id))!.parent).not.toBe(quay);
+    expect((await saved<SavedRoleplay>(harbour)).books).toEqual([quay]);
+  }
+});
+
+test("lore looks again who reads the story when it is kept, unless the person picked its lorebook", async () => {
+  ines();
+  const quay = lorebook("Quay rules");
+  const harbour = story("The Harbour", { books: [quay] });
+  screen = { name: "write", story: harbour.id };
+  for (const picks of [false, true]) {
+    talk.startOver();
+    await readBy(harbour, HOME);
+    await asked("Look at Ines", { search: { words: "Ines" } }, "Here.");
+    await asked("Make a rule for that", { draft: rule }, "Here.");
+    const draft = answerOf(talk).drafts[0]!;
+    expect(draft.book).toBe(quay);
+    if (picks) draft.pickBook(quay);
+    await readBy(harbour, HOME, AWAY);
+    await keep(draft);
+    expect((await store.get(draft.id))!.parent === quay).toBe(picks);
+  }
+});
+
+test("lore for the open story leaves a lorebook that a story with other readers uses", async () => {
+  const both = lorebook("Quay rules");
+  const harbour = story("The Harbour", { books: [both] });
+  story("The Mill", { readers: [AWAY], books: [both] });
+  screen = { name: "write", story: harbour.id };
+  await asked("Look at this story", { read: { ref: "story-1" } }, "Here.");
+  await asked("Make a rule for it", { draft: rule }, "Here.");
+  const draft = answerOf(talk).drafts[0]!;
+  await keep(draft);
+  const { books } = await saved<SavedRoleplay>(harbour);
+  expect(books).toHaveLength(2);
+  expect((await store.get(draft.id))!.parent).toBe(books[1]);
+});
+
+test("what the person changed by hand is not told by what does not fit there", async () => {
+  const draft = await joined();
+  const locked = { ...section("The letter from Ada", "**Shy**: Blushes."), locked: true };
+  store.put("character", { ...(await saved<Piece>(draft)), age: 15, sections: [locked, { ...section("Personality", "Wilhelmina's own."), locked: true }] } as Piece);
+  const { length } = ai.asked;
+  const change = { ref: draft.ref, age: 40, traits: [{ name: "Shy", off: true }], sections: [{ title: "Personality", text: "Loud." }, { title: "Appearance", text: "Tall." }] };
+  ai.moves = [{ draft: change }, "Here."];
+  await talk.send("Change her");
+  expect(talk.question).toBeNull();
+  expect(JSON.stringify(ai.results)).toContain("Not all of it fits");
+  expect(JSON.stringify(ai.asked.slice(length))).not.toMatch(/letter from Ada|which is locked|so it stays as it is|This is a child/);
+  expect(draft.fields.map(({ title }) => title)).toContain("Appearance");
 });

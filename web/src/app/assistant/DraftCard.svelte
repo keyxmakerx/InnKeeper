@@ -145,7 +145,7 @@
   });
   /** Why they are not in the open story already. */
   const apart = $derived.by(() => {
-    if (!draft.apartFrom || (draft.exists && !story)) return undefined;
+    if (!draft.apartFrom || (draft.exists && !story && draft.collection !== "lore")) return undefined;
     const { isShared, knew } = draft.apartFrom;
     if (isShared) return "Others play in this story too, so you decide.";
     const what = knew.length ? listed.format(knew.slice(0, 3)) : "something else";
