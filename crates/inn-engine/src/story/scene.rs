@@ -949,11 +949,19 @@ impl<'a> Telling<'a> {
     }
 
     fn summary(&self, piece: &Piece) -> Option<String> {
-        let mut summary = readable_summary(piece, self.voice).map(one_line)?;
-        // Anybody sees that, and treats them so.
-        if let Some(age) = piece.age.filter(|age| *age < 18) {
-            summary = format!("({}) {summary}", years(age));
-        }
+        let readable = readable_summary(piece, self.voice).map(one_line);
+        // Anybody in the scene sees that, and treats them so. Another player who asks may
+        // not have been told.
+        let age = piece.age.filter(|age| *age < 18 && !self.for_a_player);
+        let age = age.map(|age| format!("({})", years(age)));
+        let mut summary = match (age, readable) {
+            (Some(age), Some(summary)) => format!("{age} {summary}"),
+            (Some(age), None) => {
+                let is_empty = piece.summary.expose().trim().is_empty();
+                return (is_empty && self.may_name(piece)).then_some(age);
+            }
+            (None, readable) => readable?,
+        };
         if piece.spoiler {
             summary.push_str(SECRET_SO_FAR);
         }
