@@ -524,7 +524,7 @@ test("it asks before an answer takes more than usual", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
   const long = (at: number) => ({ words: `${at} ${"qzxv wqkj ".repeat(4_000)}` });
-  ai.moves = [{ draft: odile }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
+  ai.moves = [{ draft: { ...odile, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
   await ask(page, "Make a nun, and look at everything");
   const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
   // Below the draft that they may be reading, which stays where it is.

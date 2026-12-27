@@ -47,9 +47,9 @@ const OPENING =
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, place, scene or other lore:
-Write the draft at once, also if they said little: make up what they left out, and fill the usual sections. Never ask before the first draft. Then you may ask one short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
-${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out sections that you know nothing about.
-A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character as well, in the same answer. Four at most: ask before you write more.`;
+Draft at once, also if they said little: make up the rest, and fill the usual sections. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
+${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out sections that you know nothing about. Give everybody new an age.
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>

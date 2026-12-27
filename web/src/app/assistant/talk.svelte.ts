@@ -6,7 +6,7 @@ import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
-import { accepts, AiError, type Chat, explain, lasts, readerOf, stream } from "../ai";
+import { accepts, AiError, type Chat, explain, lasts, readerOf, staysHere, stream } from "../ai";
 import { type Choice, type Models, sameModel } from "../ai/mine.svelte";
 import { Aloud } from "../aloud/aloud.svelte";
 import { TRY } from "../aloud/try";
@@ -56,8 +56,12 @@ const MOST_STEPS = 8;
 const MOST_CALLS = 6;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
 const MOST_TOKENS = 60_000;
-/** Assumed for a model that does not say how much it reads. */
+/** Assumed for a model that does not say how much it reads: a program at home, and a
+ * service on the internet. */
 const SMALL_CONTEXT = 8_192;
+const USUAL_CONTEXT = 32_768;
+const contextOf = ({ target, context_tokens }: Pick<Choice, "target" | "context_tokens">): number =>
+  context_tokens ?? ("own" in target && !staysHere(target.own) ? USUAL_CONTEXT : SMALL_CONTEXT);
 /** What the conversation may take up, however much the model reads. */
 const MOST_ROOM = 16_000;
 const MOST_REPLY = 4_000;
@@ -66,8 +70,12 @@ const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer th
 /** Small models go on asking, and forget what they heard. */
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 /** It stands last, because small models lose it before the words. */
-const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well.]";
+const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. If the words leave open whether somebody is a child, ask that beside the draft.]";
+/** Small models ask how, instead of doing it. */
+const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
 const ON_SCREEN = "It is on the screen.";
+/** In place of the end of an answer. What was drafted by then stands in `Desk.kept`. */
+const BROKE_OFF = "[This answer broke off here. What was drafted by then is on the screen.]";
 const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
 /** What a model leaves unanswered must still be answered. */
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
@@ -323,8 +331,20 @@ export class Talk {
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const asked: ChatMessage = { role: "user", content: `[${where}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.awaitsDraft ? DRAFT_FIRST : ""}` };
-      return this.answerTo([...this.messages, asked], choice, desk, signal);
+      const kept = desk.kept();
+      const asked: ChatMessage = {
+        role: "user",
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.awaitsDraft ? DRAFT_FIRST : this.mayChange(words) ? CHANGE_NOW : ""}`,
+      };
+      const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
+      // Only what was said stays. Each later request would carry the rest again, and small
+      // models would do again what stood under it. `kept` says what became of the drafts.
+      const answer = spoken(answered.slice(this.messages.length + 1)).filter(({ role }) => role === "assistant").map(({ content }) => content);
+      return [
+        ...this.messages,
+        { role: "user", content: `[${where}${about}]\n${words}` },
+        { role: "assistant", content: answer.join("\n\n") || ON_SCREEN },
+      ];
     });
   }
 
@@ -342,7 +362,7 @@ export class Talk {
       const map = await desk.mapInWords(service);
       signal.throwIfAborted();
       if (map === undefined) throw refused();
-      const reply = Math.min(MOST_REPLY, Math.floor((choice.context_tokens ?? SMALL_CONTEXT) / 4));
+      const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
       const messages: ChatMessage[] = [
         { role: "system", content: mapInstructions() },
         { role: "user", content: mapRequest(map, words) },
@@ -399,13 +419,12 @@ export class Talk {
       if (desk.waits) this.problem ||= WAITS;
     } catch (error) {
       if (this.stopper !== stopper) return;
-      // The next request must not begin with half an exchange.
       if (stopper.signal.aborted) this.problem = STOPPED;
       else if (error instanceof NotAnswered) this.problem = error.message;
       else if (error instanceof AiError) {
         this.problem = explain(error);
         if (error.problem === "signed_out") this.options.onsignedout();
-        if (lasts(error) && !this.answers.some(({ text }) => text)) {
+        if (lasts(error) && !this.hasShown()) {
           this.said = this.said.slice(0, -this.answers.length - 1);
           return words;
         }
@@ -414,6 +433,10 @@ export class Talk {
         this.problem = explainLibrary(error);
         this.options.onsignedout();
       } else throw error;
+      // The next request must not begin with half an exchange, and still has to know what
+      // was asked for. What was read stays among the desk's sources either way.
+      const came = this.answers.flatMap(({ text }) => text || []);
+      this.messages = [...this.messages, { role: "user", content: words }, { role: "assistant", content: [...came, BROKE_OFF].join("\n\n") }];
     } finally {
       if (this.stopper === stopper) {
         this.stopper = undefined;
@@ -444,6 +467,8 @@ export class Talk {
     /** Calls with what they gave back. */
     const done = new Set<string>();
     let drafted = false;
+    /** What the AI has been told to finish, or left out before. */
+    let known = [...desk.missing, ...desk.ageless];
     /** Steps that brought nothing new. */
     let circles = 0;
     for (;;) {
@@ -486,6 +511,15 @@ export class Talk {
           this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
           if (this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         }
+        // Small models stop after the scene, and ask who its people are.
+        const [people, ages] = [desk.missing, desk.ageless].map((all) => all.filter((one) => !known.includes(one))) as [string[], string[]];
+        if (drafted && !this.plain && (people.length || ages.length)) {
+          known = [...desk.missing, ...desk.ageless];
+          // It asked for what it can make up itself.
+          if (people.length) this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
+          now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(people, ages) });
+          continue;
+        }
         // A draft can be the whole answer.
         if (!text.trim() && this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
         if (!text.trim() && one.thought && reason === "length") throw new NotAnswered(ONLY_THOUGHT);
@@ -500,6 +534,7 @@ export class Talk {
       if (steps >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
       now.push({ role: "assistant", content: text, tool_calls: calls });
       let isNew = false;
+      let isDrafted = true;
       for (const [at, call] of calls.entries()) {
         const content = at < MOST_CALLS ? await desk.run(call, service) : NOT_RUN;
         signal.throwIfAborted();
@@ -509,8 +544,12 @@ export class Talk {
         if (!isAgain) isNew = true;
         done.add(what);
         drafted ||= call.name === "draft";
+        // Answers to press belong to a question.
+        isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
         now.push({ role: "tool", content: isAgain ? AGAIN : content, tool_call_id: call.id });
       }
+      // Another request would bring one more sentence, and cost as much as the drafts.
+      if (isDrafted && !desk.wantsMore() && desk.ageless.every((one) => known.includes(one))) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
       circles = isNew ? 0 : circles + 1;
       if (circles === 2) {
         if (!this.hasShown()) throw new NotAnswered(TOO_LONG);
@@ -524,6 +563,11 @@ export class Talk {
   private onlyAsks(): boolean {
     const last = this.messages.filter(({ role, content }) => role === "assistant" && content).slice(-2);
     return !this.drafts.all.length && last.length === 2 && last.every(({ content }) => content.trim().endsWith("?"));
+  }
+
+  /** Something is drafted, and the person did not ask a question. */
+  private mayChange(words: string): boolean {
+    return !words.includes("?") && this.drafts.all.some(({ fields }) => fields.some(({ state }) => !state));
   }
 
   private hasShown(): boolean {
@@ -548,8 +592,8 @@ export class Talk {
     return topicsFor(this.said.findLast(({ from }) => from === "person")?.text ?? "", this.options.screen().name);
   }
 
-  private request(messages: readonly ChatMessage[], { context_tokens }: Choice): Chat {
-    const context = context_tokens ?? SMALL_CONTEXT;
+  private request(messages: readonly ChatMessage[], { target, context_tokens }: Choice): Chat {
+    const context = contextOf({ target, context_tokens });
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
     const system: ChatMessage = { role: "system", content: instructions(this.plain, this.topics()) };
     const tools = this.plain ? [] : [...this.desk.tools];
@@ -661,6 +705,13 @@ export class Talk {
     if (last?.from !== "assistant") return;
     this.said = [...this.said.slice(0, -1), { ...last, ...change(last) }];
   }
+}
+
+/** `ages` are the refs of those who still need one. */
+function finishWith(people: readonly string[], ages: readonly string[]): string {
+  const who = people.length && `Draft ${people.join(", ")} now, each as a character under that name, with an age. Whoever has no real name yet gets one.`;
+  const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
+  return `[${[who, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>

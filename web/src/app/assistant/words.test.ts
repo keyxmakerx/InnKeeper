@@ -6,6 +6,7 @@ test.each([
   "Make a brand new scene with two new characters. Don't look at any of my other scenes or characters. Write the draft now.",
   "Make me a story",
   "create a character",
+  "Make me someone who mends clocks",
   "I want a new character, a baker who is afraid of bread",
   "Another scene please, in a harbour",
   "Now a second character, her rival",

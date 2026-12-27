@@ -218,13 +218,13 @@ test("the AI cannot tell from a cast who is open on the page", async () => {
   const ask = async (name: string) => {
     ai.moves = [{ draft: { kind: "scene", name: `Harbour of ${name}`, cast: [name] } }, "Here."];
     await talk.send("A scene");
-    return JSON.stringify(ai.results[0]).replaceAll(name, "X").replace(/draft-\d+/, "draft");
+    return ai.asked.at(-1)!.messages.findLast(({ role }) => role === "tool")!.content.replaceAll(name, "X").replace(/draft-\d+/, "draft");
   };
   expect(await ask("Marta Quill")).toBe(await ask("Nobody Known"));
   await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
   expect(await ask("Marta Quill")).toBe(await ask("Somebody Else"));
   // Nor is there a ref for somebody who is hidden there.
-  const asked = JSON.stringify(ai.asked.at(-1)!.messages.filter(({ role }) => role === "user").at(-1));
+  const asked = JSON.stringify(ai.asked.at(-1)!.messages.filter(({ role }) => role === "user").at(-2));
   expect(asked).toContain("Open page: write");
   expect(asked).not.toContain("open on it");
 });

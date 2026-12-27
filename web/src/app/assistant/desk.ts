@@ -9,7 +9,7 @@ import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
 import { fold, hasAll, wordsIn } from "../search/words";
 import { address, type Screen } from "../shell/address";
-import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { InStory } from "./instory";
@@ -23,7 +23,7 @@ import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { isNamedIn, points, wantsNew, withoutNames } from "./words";
+import { isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -91,6 +91,10 @@ const MOST_NEW_PEOPLE = 4;
 /** Short answers to choose from. */
 const MOST_ANSWERS = 4;
 const LONGEST_ANSWER = 60;
+/** Things read before that every request names. */
+const MOST_KNOWN = 8;
+/** Letters of what is likely an answer to a question. */
+const SHORT_ANSWER = 40;
 /** Characters of a thing that go out at once. */
 const PAGE = 12_000;
 
@@ -305,6 +309,10 @@ export const VOICE_TOOL: ToolDefinition = tool(
 
 const problem = (text: string) => ({ problem: text });
 
+/** Also one that the person did not want. */
+const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
+const NOT_WRITTEN = "Not written yet";
+
 /** Models tell the person that a draft is ready if this does not say that it is not. */
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
@@ -313,6 +321,8 @@ const GO_ON = "Go on without it. If the person wants something new, draft it now
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
 const NOTHING = { found: [], note: `Nothing to tell you about. ${GO_ON}` };
+/** The same whether or not there is more, so that it tells nothing. */
+const ONLY_NEAR = "This looked only at what belongs to what is open or drafted here. If the person means something else of theirs, they have to name it.";
 const NOT_READ = problem(`You may not read it now. ${GO_ON}`);
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
@@ -348,6 +358,14 @@ export class Desk {
   makesNew = false;
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
+  /** All that they wrote in this conversation. */
+  private everything = "";
+  /** They want it to look beyond what is open. */
+  private wide = false;
+  /** Names of somebody new whom they may not have asked for. Asked twice, it is meant. */
+  private readonly doubted = new Set<string>();
+  /** Drafts whose age was asked for. The person may have thrown it away. */
+  private readonly aged = new WeakSet<Draft>();
   /** What is on the screen now. */
   private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
@@ -373,6 +391,10 @@ export class Desk {
   /** The person wrote something of their own. */
   begin(words: string): void {
     this.words = words;
+    this.everything += `\n${words}`;
+    // “The baker, yes” still answers what they were asked.
+    this.wide = looksWide(words) || (this.wide && words.length <= SHORT_ANSWER);
+    this.doubted.clear();
     // “A brother for Vera” is new too, and what is drafted here needs no look.
     const drafted = this.options.drafts.all.flatMap(({ kind, names }) => (kind ? [...names] : []));
     const isNew = wantsNew(withoutNames(words, drafted));
@@ -385,10 +407,24 @@ export class Desk {
     this.options.published.expire();
   }
 
-  /** What to tell the AI of the open page and of its drafts. No names. */
+  /** What to tell the AI of the open page. No names. */
   async where(screen: Screen): Promise<string> {
-    const drafts = this.options.drafts.state();
-    return [await this.page(screen), ...(drafts ? [`drafts: ${drafts}`] : [])].join(", ");
+    return this.page(screen);
+  }
+
+  /** What stays of the conversation, whatever had to make room: the drafts, and what was
+   * read in full. Only names that the AI was told already. */
+  kept(): string {
+    const { things, drafts } = this.options;
+    const read = [...this.opened].slice(-MOST_KNOWN).flatMap((id) => {
+      const thing = this.sources.has(id) ? things.get(id) : undefined;
+      return thing && !things.isSpoiler(thing) && !drafts.all.some((one) => one.id === id) ? [`${this.refOf(thing)} “${thing.name}”`] : [];
+    });
+    const state = drafts.state((id) => {
+      const thing = this.sources.has(id) ? things.get(id) : undefined;
+      return thing && !things.isSpoiler(thing) ? thing.name : undefined;
+    });
+    return [...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
   }
 
   private async page(screen: Screen): Promise<string> {
@@ -452,6 +488,33 @@ export class Desk {
     if (!wanted) return JSON.stringify(problem("The arguments are not a JSON object."));
     const result = await this.pick(call.name, wanted, service);
     return JSON.stringify(result);
+  }
+
+  /** Whether this drafted something new, and nothing is missing in it. `wantsMore` knows
+   * whether the people of a scene have come since. */
+  isWhole({ name }: ToolCall, result: string): boolean {
+    if (name !== "draft") return false;
+    const { draft, problems, problem } = JSON.parse(result) as Record<string, unknown>;
+    const others = (Array.isArray(problems) ? problems : []).filter((one) => !String(one).startsWith(NOT_WRITTEN));
+    return !problem && !others.length && !!this.options.drafts.byRef(String(draft))?.isNew;
+  }
+
+  /** New people of a scene who have no draft yet. */
+  get missing(): string[] {
+    const { drafts } = this.options;
+    return drafts.all.flatMap((one) => drafts.peopleOf(one)).flatMap(({ name, draft }) => (draft ? [] : [name]));
+  }
+
+  /** New people without an age. The person may not want one, which counts as decided. */
+  get ageless(): string[] {
+    return this.options.drafts.all.flatMap((one) => (this.aged.has(one) && !hasAge(one) ? [one.ref] : []));
+  }
+
+  /** The person may want more than what is drafted by now. Only a scene says whom it needs. */
+  wantsMore(): boolean {
+    const { drafts } = this.options;
+    const people = drafts.all.flatMap((one) => drafts.peopleOf(one));
+    return people.length ? people.some(({ draft }) => !draft) : wantsSeveral(this.words);
   }
 
   private pick(name: string, wanted: Record<string, unknown>, service: ServiceRef) {
@@ -556,7 +619,9 @@ export class Desk {
     const kind = typeof wanted.kind === "string" && Object.hasOwn(KINDS, wanted.kind) ? wanted.kind : "any";
     await things.ready();
     const isHidden = await this.hiddenHere();
-    const among = things.list().filter((one) => KINDS[kind]!.includes(one.collection) && !isHidden(one));
+    const isNear = this.nearHere();
+    const among = things.list().filter((one) => KINDS[kind]!.includes(one.collection) && !isHidden(one) && (!isNear || isNear(one)));
+    const near = isNear ? { note: ONLY_NEAR } : {};
     const all = find(among, (one) => things.kindOf(one), words);
     const free = all.filter((one) => this.mayGoTo(one, service));
     const told = free.slice(0, MOST_FOUND);
@@ -565,16 +630,42 @@ export class Desk {
       ...told.map((thing) => ({ thing, keptBack: false })),
       ...back.map((thing) => ({ thing, keptBack: true })),
     ]);
-    if (!told.length) return NOTHING;
-    if (this.outside && !(await this.askFor(told, service, true))) return NOTHING;
+    const nothing = isNear ? { found: [], note: `${ONLY_NEAR} ${GO_ON}` } : NOTHING;
+    if (!told.length) return nothing;
+    if (this.outside && !(await this.askFor(told, service, true))) return nothing;
     for (const thing of told) this.take(thing, true);
     // One alone is what the question is about, and reading it would ask nobody.
     const [only] = told;
-    if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)] };
+    if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)], ...near };
     return {
       found: told.map((thing) => this.lineOf(thing)),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
+      ...near,
     };
+  }
+
+  /** What belongs to the open page, or to the drafts, or was named by the person. Nothing
+   * else is looked at unless they ask for it. Undefined if everything may be meant. */
+  private nearHere(): ((thing: Thing) => boolean) | undefined {
+    if (this.wide) return undefined;
+    const { things, drafts } = this.options;
+    const near = new Set<string>();
+    const add = (id: string) => {
+      const thing = things.get(id);
+      if (!thing || near.has(id)) return;
+      near.add(id);
+      const { content } = thing;
+      if ("cast" in content) for (const { piece } of content.cast) add(piece);
+      if ("personas" in content) for (const { id } of content.personas) add(id);
+      if ("books" in content) for (const book of content.books) add(book);
+      if ("voice" in content) for (const book of (content.voice && "books" in content.voice && content.voice.books) || []) add(book);
+      if (thing.collection === "lore") add(thing.book);
+    };
+    for (const id of this.inFront) add(id);
+    for (const { id, exists } of drafts.all) if (exists) add(id);
+    if (!near.size && !drafts.all.length) return undefined;
+    return (thing) =>
+      near.has(thing.id) || (thing.collection === "lore" && near.has(thing.book)) || isNamedIn(thing.name, this.everything);
   }
 
   /** One of the person's own that no question stands before, now or later. */
@@ -627,7 +718,7 @@ export class Desk {
       return problem("Only the person can look into it. Show them where it is with the open tool.");
     }
     const draft = this.options.drafts.byRef(String(wanted.ref));
-    if (draft && !draft.exists) return problem("The person has not kept any of it yet.");
+    if (draft && !draft.exists) return this.written(draft);
     const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
     if (!id) return problem("No such ref. Search first.");
     await things.ready();
@@ -674,6 +765,16 @@ export class Desk {
       ...(home ? { note: "As it is in the open story. A change to it counts only there." } : {}),
       text,
     };
+  }
+
+  /** What the AI wrote itself, for when its own words had to make room. Where the person has
+   * written something else, that is not told. */
+  private written(draft: Draft): object {
+    const parts = draft.fields.flatMap((one) => {
+      const text = one.own ? one.again : one.text;
+      return text === undefined || one.state === "gone" ? [] : [`## ${labelOf(one)}\n${text}`];
+    });
+    return { ref: draft.ref, note: "This is your own draft. The person has not kept any of it yet.", text: cut(parts.join("\n\n"))[0] };
   }
 
   /** Only some of a story, or undefined if all of it is wanted. */
@@ -778,14 +879,33 @@ export class Desk {
       const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? "New scene" : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
-      draft = drafts.named(kind, name);
+      // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
+      draft = drafts.named(kind, name, this.awaitsDraft);
       thing = draft ? undefined : await this.namesake(kind, name, service);
     }
     if (draft) return this.fill(draft, wanted, service);
     if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
       return notDrafted("Too many drafts wait for the person. Let them decide first.");
     }
-    if (!thing) return this.fill(this.beginNew(wanted.kind as NewKind), wanted, service);
+    if (!thing) {
+      if (wanted.kind === "character" && this.missing.length) {
+        if (isNobody(String(wanted.name))) return notDrafted("That is no name. Draft them again with a real one.");
+        drafts.nameAwaited(String(wanted.name));
+      }
+      const names = this.waitedFor(wanted.kind as NewKind, String(wanted.name));
+      if (names.length) {
+        return notDrafted(
+          `The scene still waits for ${names.join(", ")}. If this is one of them, draft them under that name. Only if somebody else is wanted as well, draft this once more.`,
+        );
+      }
+      const one = this.maybeMeant(wanted.kind as NewKind, String(wanted.name));
+      if (one) {
+        return notDrafted(
+          `There is ${one.ref} already, and the person asked for one. If this is the same one, draft again with ref ${one.ref}, also to give another name. Only if they want somebody else as well, draft this once more.`,
+        );
+      }
+      return this.fill(this.beginNew(wanted.kind as NewKind), wanted, service);
+    }
     if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
     const home = this.homeOf(thing);
     // Or it would write over what it does not know.
@@ -807,6 +927,27 @@ export class Desk {
     if (!id) this.nameInScenes(thing);
     const began = await this.beginFor(thing, home);
     return began ? this.fill(began, wanted, service) : notDrafted(NOT_OPEN);
+  }
+
+  /** Whom a scene names, if somebody comes under another name. They would be one too many. */
+  private waitedFor(kind: NewKind, name: string): string[] {
+    const key = `${kind} ${fold(name)}`;
+    const { missing } = this;
+    if (kind !== "character" || !missing.length || this.doubted.has(key) || missing.some((one) => isSame(one, name))) return [];
+    this.doubted.add(key);
+    return missing;
+  }
+
+  /** Who is drafted already, if another one was hardly asked for. */
+  private maybeMeant(kind: NewKind, name: string): Draft | undefined {
+    const { drafts } = this.options;
+    if ((kind !== "character" && kind !== "persona") || this.awaitsDraft || wantsSeveral(this.words)) return undefined;
+    const isAwaited = drafts.all.some(({ awaited }) => awaited.some((one) => isSame(one, name)));
+    const last = drafts.all.findLast((one) => one.kind === kind && one.fields.some(({ state }) => state !== "gone"));
+    const key = `${kind} ${fold(name)}`;
+    if (!last || isAwaited || this.doubted.has(key)) return undefined;
+    this.doubted.add(key);
+    return last;
   }
 
   /** Somebody whom a scene awaits as new is there already, and the AI knows it now. So they
@@ -1076,7 +1217,7 @@ export class Desk {
     if (!name) return "draft" in await this.fill(last ?? this.beginNew(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
     const known = await this.namesake(kind, name, service);
     const draft =
-      drafts.named(kind, name) ??
+      drafts.named(kind, name, this.awaitsDraft) ??
       // A model with tools may have read it.
       (known && this.seen.has(this.placeOf(known.id, this.homeOf(known)?.id)) ? await this.beginFor(known) : undefined) ??
       this.beginNew(kind);
@@ -1128,11 +1269,15 @@ export class Desk {
     if (locked.length) problems.push(`Still there, and locked, so that only the person can change it: ${list(locked)}.`);
     if (!draft.isNew && !draft.only && known) draft.apart = await things.storiesApart(known);
     showDraft(draft);
+    if ((draft.kind === "character" || draft.kind === "persona") && !this.aged.has(draft) && !hasAge(draft)) {
+      this.aged.add(draft);
+      problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
+    }
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
       problems.push(
-        `Not written yet: ${missing.join(", ")}. Draft each of them now as a character of that name. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
+        `${NOT_WRITTEN}: ${missing.join(", ")}. Draft each of them now as a character of that name${missing.some(isNobody) ? ", and think of a real name for whoever has none" : ""}. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
       );
     }
     return {
