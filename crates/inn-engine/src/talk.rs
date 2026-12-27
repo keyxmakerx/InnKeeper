@@ -379,8 +379,8 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
         if refuses(&story[at].text, &names) {
-            // "Don't eat that" long before is no answer to a kiss.
-            if is_marked(at + 1) {
+            // "Don't eat that" long before is no answer to a kiss, but one right before it is.
+            if is_marked(at + 1) || is_marked((at + JUST_NOW).min(story.len())) {
                 return Closeness::None;
             }
         } else if has_marks(&story[at..=at]) {
@@ -659,6 +659,14 @@ mod tender_tests {
             .branch
             .push(line(Speaker::Narrator, "She kisses him."));
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
+
+        // Said right before it, a no holds too, also once they speak of something else.
+        scene.branch = vec![
+            line(Speaker::User, "\"I'm not ready.\""),
+            line(Speaker::Narrator, "She kisses him."),
+            line(Speaker::User, "\"Is that the kettle?\""),
+        ];
+        assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
 
         // One about something else ends nothing.
         scene.branch = vec![
