@@ -31,7 +31,7 @@ use crate::mood::{Mood, told};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{is_close, is_talk};
+use crate::talk::{is_close, is_talk, is_tender};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -98,8 +98,8 @@ const STAY: &str = "When a scene turns romantic, sexual or violent, stay in it w
 /// write themselves.
 const STAY_PLAYERS: &str = "When a scene turns romantic, sexual or violent, stay in it with {{players}}: answer what they just did, touch by touch or blow by blow, at their pace and as openly as all of them write. Go on from how everybody stands or lies and what they still wear, and end in the middle of it.";
 
-/// In place of it if somebody in the story is said to be under 18, and at the level
-/// SFW. Nothing then invites a sexual scene.
+/// In place of it if somebody in the story is said to be under 18, whatever the level,
+/// and at the level SFW. Nothing then invites a sexual scene.
 const STAY_TAME: &str = "When a scene turns tender or dangerous, stay in it with {{user}} and answer what they just did. Go on from exactly where everybody is, and end in the middle of it.";
 
 const SFW: &str = "This story is for every reader: a kiss is as far as romance goes, and fights are exciting without gore.";
@@ -226,6 +226,14 @@ const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator on
 const BESIDE_WHAT: &str =
     ": the place, sounds, things, what comes from outside, what strangers say and do";
 const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// In place of `TALK`, `LINE` and the length, when people come close to each other in a
+/// story for adults. Asked for a short, ordinary line, models put such a moment off. The
+/// order matters: told of the user's no in any other place, small models went on. Tried
+/// with two of them, so keep the wording unless tried again.
+const TENDER: &str = "[If {{user}} says no, stop or wait, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no trying again. If both want it, {{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did. But if {{char}} is not in love with {{user}}, or belongs to somebody else, by the description above, {{char}} feels nothing at the touch, and the whole reply is one short sentence with a clear no in it.]";
+/// In place of `TALK_EVERYONE`.
+const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go at once, step back and accept it: no asking why, no arguing, no trying again. If both want it, they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did. But whoever is not in love with {{user}}, or belongs to somebody else, by the description above, feels nothing at the touch and answers with one short sentence with a clear no in it. When somebody asks {{user}} something, stop there and wait for the answer.]";
+const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
 const PASSES: &str = "[What {{user}} does now takes a while, and nothing in it needs to be played out. Say in half a sentence how it passes, and go straight on at the end of it: they have arrived, the work is done, it is morning, or what they waited for comes. Show in one to three plain sentences what is there then, and stop where {{user}} can say or do something. What was still open before is open then too.]";
@@ -890,6 +898,11 @@ pub fn build_prompt(
         // One cue for the scene and no more, or they pull against each other.
         if passes {
             last_words.push(build.length_cue());
+        } else if let Some(tender) = build.tender_cue() {
+            last_words.insert(at, tender);
+            if build.has_a_length() {
+                last_words.push(build.length_cue());
+            }
         } else if let Some(line) = build.line_cue() {
             last_words.insert(at, line);
         } else {
@@ -1256,7 +1269,7 @@ impl Build<'_> {
     fn stay(&self) -> String {
         let level = match self.scene.level {
             Some(LibraryLevel::Sfw) => SFW,
-            _ if self.scene.minors => "",
+            _ if self.scene.minors => SFW,
             Some(LibraryLevel::Nsfw) => NSFW,
             Some(LibraryLevel::Edge) => EDGE,
             None => "",
@@ -1501,6 +1514,7 @@ impl Build<'_> {
     /// The same whether or not something passes.
     fn talk_room(&self) -> usize {
         let talk = estimate_tokens(&self.talk_cue());
+        let talk = talk.max(self.tender().map_or(0, |cue| estimate_tokens(&cue)));
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1509,6 +1523,49 @@ impl Build<'_> {
 
     fn passes_cue(&self) -> String {
         PASSES.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    /// Whether anybody may make the first move: only in a story for adults in which
+    /// everybody is stated to be one, and nobody else plays.
+    fn may_begin(&self) -> bool {
+        let is_for_adults = matches!(
+            self.scene.level,
+            Some(LibraryLevel::Nsfw | LibraryLevel::Edge)
+        );
+        is_for_adults
+            && self.scene.grown
+            && !self.scene.minors
+            && self.scene.named_players().next().is_none()
+    }
+
+    /// None where the user or the card says how it is told, and beside a cast.
+    fn tender(&self) -> Option<String> {
+        if !self.may_begin() || self.suggests || self.is_told_their_way() {
+            return None;
+        }
+        let cue = match self.speaker {
+            Some(speaker) => TENDER.replace("{{char}}", &plain_name(speaker.name())),
+            None if self.scene.one_voice() => TENDER_EVERYONE.to_owned(),
+            None => return None,
+        };
+        let mut cue = cue.replace("{{user}}", &plain_name(&self.scene.persona.name));
+        if !self.scene.limits.is_empty() {
+            cue.insert_str(cue.len() - 1, LIMITS_FIRST);
+        }
+        Some(cue)
+    }
+
+    fn tender_cue(&self) -> Option<String> {
+        self.tender().filter(|_| is_tender(self.scene))
+    }
+
+    /// The user has chosen one, for this voice or for this reply.
+    fn has_a_length(&self) -> bool {
+        self.length() != ReplyLength::FitsTheMoment
+            || matches!(
+                self.scene.nudge,
+                Some(Nudge::KeepItShort | Nudge::TakeYourTime)
+            )
     }
 
     fn talk_cue(&self) -> String {
@@ -2267,7 +2324,7 @@ impl Build<'_> {
                 let first = if scene.limits.is_empty() {
                     ""
                 } else {
-                    " The limits above go first."
+                    LIMITS_FIRST
                 };
                 format!("[{}{first}]", self.shared_opening(cue.expose()))
             }
@@ -3249,6 +3306,10 @@ mod tests {
         assert!(place(STAY) < place(ADULTS));
         assert!(!follows.contains("This story is for"));
 
+        // Also where nothing was chosen.
+        scene.minors = true;
+        assert!(system(&scene).contains(SFW) && !system(&scene).contains("as openly as"));
+
         for (level, says) in [
             (LibraryLevel::Sfw, SFW),
             (LibraryLevel::Nsfw, NSFW),
@@ -3263,11 +3324,79 @@ mod tests {
                 level != LibraryLevel::Sfw
             );
 
-            // Somebody is under 18: nothing invites such a scene any more.
+            // Somebody is under 18: it counts as SFW, and nothing invites such a scene.
             scene.minors = true;
+            assert!(system(&scene).contains(SFW));
             let sent = system(&scene).replace(ADULTS, "");
             assert!(!sent.to_lowercase().contains("sex") && !sent.contains("kink"));
         }
+    }
+
+    #[test]
+    fn only_among_stated_adults_may_somebody_make_the_first_move() {
+        const FIRST: &str = "one step further than Sam did";
+        let mut scene = scene(&["Ilse", "Teo"]);
+        scene.short_lines = true;
+        scene.level = Some(LibraryLevel::Edge);
+        scene.grown = true;
+        scene.branch = vec![
+            line(Speaker::Character(id(1)), "\"That was the last of them.\""),
+            line(
+                Speaker::User,
+                "I put my arms around Ilse. \"Leave the glasses.\"",
+            ),
+        ];
+        let sent = |scene: &Roleplay, speaker| all(&build(scene, speaker, ROOMY));
+        let has = |scene: &Roleplay| sent(scene, 1).contains(FIRST);
+
+        let close = sent(&scene, 1);
+        assert!(close.contains("[If Sam says no, stop or wait, Ilse lets go at once"));
+        assert!(!close.contains("{{") && close.contains(ADULTS));
+        for other in ["This is a talk.", "[In a talk,", FITTING, LIMITS_FIRST] {
+            assert!(!close.contains(other), "{other}");
+        }
+
+        let changed = |change: &dyn Fn(&mut Roleplay)| {
+            let mut other = scene.clone();
+            change(&mut other);
+            other
+        };
+        assert!(has(&changed(
+            &|scene| scene.level = Some(LibraryLevel::Nsfw)
+        )));
+        // An age is missing, somebody is under 18, others play, or another level.
+        assert!(!has(&changed(&|scene| scene.grown = false)));
+        assert!(!has(&changed(&|scene| scene.minors = true)));
+        assert!(!has(&changed(&|scene| scene.cast[1].player = true)));
+        assert!(!has(&changed(&|scene| scene.level = None)));
+        assert!(!has(&changed(
+            &|scene| scene.level = Some(LibraryLevel::Sfw)
+        )));
+        assert!(!has(&changed(&|scene| {
+            scene.instructions = Some("You are Ilse.".into());
+        })));
+
+        // A length that was chosen still counts.
+        let long = changed(&|scene| scene.length = ReplyLength::Long);
+        assert!(has(&long) && sent(&long, 1).contains(LONG));
+
+        let limited = changed(&|scene| {
+            let limit = serde_json::json!({ "id": id(77), "text": "spiders", "firmness": "never" });
+            scene.limits = vec![serde_json::from_value(limit).unwrap()];
+        });
+        assert!(sent(&limited, 1).contains(&format!("clear no in it.{LIMITS_FIRST}]")));
+
+        // One voice for everybody has it too, a narrator beside them does not.
+        let one = changed(&|scene| scene.narrator.style = NarratorStyle::VoicesEveryone);
+        assert!(sent(&one, 0).contains(FIRST) && !sent(&one, 0).contains("{{"));
+
+        // An ordinary talk is what it was, word for word.
+        let talk = changed(&|scene| {
+            scene.branch[1] = line(Speaker::User, "\"Is there tea left?\"");
+        });
+        let mut before = talk.clone();
+        before.grown = false;
+        assert_eq!(sent(&talk, 1), sent(&before, 1));
     }
 
     #[test]

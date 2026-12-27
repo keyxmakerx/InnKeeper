@@ -127,6 +127,11 @@ skip_dull?: boolean,
  */
 minors?: boolean, 
 /**
+ * Everybody in the story, whom the user plays too, is stated to be 18 or over. Only
+ * then may somebody make the first move in a story for adults.
+ */
+grown?: boolean, 
+/**
  * The user's own main instructions, in place of the built-in ones.
  */
 instructions?: string | null, 

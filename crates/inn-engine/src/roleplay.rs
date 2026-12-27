@@ -117,6 +117,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub minors: bool,
+    /// Everybody in the story, whom the user plays too, is stated to be 18 or over. Only
+    /// then may somebody make the first move in a story for adults.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub grown: bool,
     /// The user's own main instructions, in place of the built-in ones.
     #[serde(default)]
     #[ts(optional = nullable)]

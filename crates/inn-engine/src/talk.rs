@@ -62,6 +62,50 @@ const CLOSE: [&str; 33] = [
     "enemies",
     "threatens",
 ];
+/// People come close to each other, or one asks the other to. Whole words, and nothing
+/// of a fight.
+const TENDER: [&str; 33] = [
+    "arms around",
+    "arm around",
+    "in my arms",
+    "in your arms",
+    "pull you close",
+    "pull them close",
+    "pull him close",
+    "pull her close",
+    "closer to you",
+    "hold you",
+    "hold me",
+    "touch",
+    "touches",
+    "touched",
+    "touch me",
+    "touching",
+    "my hand on",
+    "your hand on",
+    "hand in mine",
+    "come to bed",
+    "to bed with",
+    "into bed",
+    "come upstairs",
+    "stay the night",
+    "stay with me",
+    "tonight with me",
+    "home with me",
+    "want you",
+    "want me",
+    "i'm yours",
+    "you're mine",
+    "love you",
+    "make love",
+];
+/// Beginnings of such words.
+const TENDER_BEGINNINGS: [&str; 13] = [
+    "kiss", "embrac", "caress", "undress", "unbutton", "moan", "naked", "thigh", "breast", "nuzzl",
+    "straddl", "flirt", "seduc",
+];
+/// Only so many of the last messages say whether that is now.
+const JUST_NOW: usize = 3;
 /// How many of the last messages are looked at for all of these.
 const LATELY: usize = 5;
 /// So much marks a moment. A word of the first kind counts twice, and once if it is
@@ -139,6 +183,18 @@ pub(crate) fn is_close(scene: &Roleplay) -> bool {
     })
 }
 
+/// Whether people have just come close to each other. English words only: without one of
+/// them the usual cues stay.
+pub(crate) fn is_tender(scene: &Roleplay) -> bool {
+    let lately = scene.story().rev().map(|(_, line)| line).take(JUST_NOW);
+    lately.into_iter().any(|line| {
+        let text = line.text.to_lowercase().replace('\u{2019}', "'");
+        text.split(|c: char| !c.is_alphabetic())
+            .any(|word| TENDER_BEGINNINGS.iter().any(|one| word.starts_with(one)))
+            || TENDER.iter().any(|word| find_word(&text, word).is_some())
+    })
+}
+
 fn has_come_in(newest: &Line, before: &Line) -> bool {
     match (&newest.present, &before.present) {
         (Present::Known(now), Present::Known(then)) => now.iter().any(|id| !then.contains(id)),
@@ -206,4 +262,47 @@ pub(crate) fn is_talk(scene: &Roleplay) -> bool {
     // "Now!" next to a single word of the second kind.
     let is_shouted = *said <= SHOUT && of_the_user[0].contains('!');
     marks + usize::from(is_shouted) < ENOUGH
+}
+
+#[cfg(test)]
+mod tender_tests {
+    use super::*;
+    use crate::testing::{line, scene};
+
+    #[test]
+    fn closeness_is_told_from_talk_and_from_a_fight() {
+        let mut scene = scene(&["Ilse"]);
+        let mut after = |text: &str| {
+            scene.branch = vec![line(Speaker::User, text)];
+            is_tender(&scene)
+        };
+        for close in [
+            "I put my arms around her. \"Leave the glasses.\"",
+            "I lay my hand on hers. \"Come home with me tonight.\"",
+            "\"Come upstairs.\"",
+            "\"I\u{2019}m yours tonight.\"",
+            "I kissed him.",
+        ] {
+            assert!(after(close), "{close}");
+        }
+        for other in [
+            "\"Is the rye done yet?\"",
+            "I draw my sword. \"Come closer and I strike.\"",
+            "\"I would love some tea.\"",
+        ] {
+            assert!(!after(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn it_passes_after_a_few_messages() {
+        let mut scene = scene(&["Ilse"]);
+        scene.branch = vec![line(Speaker::User, "I kiss her.")];
+        for _ in 0..JUST_NOW - 1 {
+            scene.branch.push(line(Speaker::User, "\"Tea?\""));
+        }
+        assert!(is_tender(&scene));
+        scene.branch.push(line(Speaker::User, "\"Tea?\""));
+        assert!(!is_tender(&scene));
+    }
 }
