@@ -225,8 +225,9 @@ impl<'a> Ranked<'a> {
             Some(version) => version.picture,
             None => original.and_then(|original| original.picture),
         };
-        // Both stand only on the original, so that they are the same in every story.
+        // These stand only on the original, so that they are the same in every story.
         // Of one that was deleted a story still knows the limits.
+        piece.for_story = original.is_some_and(|one| one.for_story);
         piece.wishes = original.map_or_else(Vec::new, |one| one.wishes.clone());
         piece.limits = match original {
             Some(original) => original.limits.clone(),
@@ -558,6 +559,8 @@ fn nameless(id: Uuid) -> Book {
         creator: Private::default(),
         look_back: None,
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
         kept: Private::default(),
     }
 }
@@ -731,6 +734,7 @@ fn fit(before: &OwnBefore, new: Vec<OwnPiece>, below: bool) -> Result<OwnWrites,
         let id = save[at].id;
         if let OwnContent::Piece(piece) = &mut save[at].now {
             piece.wishes = Vec::new();
+            piece.for_story = false;
             if !below {
                 let known = before.own.iter().find(|one| one.id == id);
                 piece.limits = known.map_or_else(Vec::new, limits_kept);
@@ -1085,6 +1089,7 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
     let mut version = match holding {
         Some(version) => {
             piece.drafted_from_private |= version.piece_now()?.drafted_from_private;
+            piece.drafted_from_outside |= version.piece_now()?.drafted_from_outside;
             let mut version = version.clone();
             if version.by == OwnBy::Ai {
                 version.id = edit.id;
@@ -1217,11 +1222,13 @@ pub fn keep_originals(
 
 /// Tells one state of a piece from another. What is empty does not count, so that a
 /// field that is added later changes nothing. Where its picture is does not count
-/// either, nor do limits and wishes, because they are the same in every story.
+/// either, nor do limits, wishes and whether it was made for a story, because they are
+/// the same in every story.
 pub fn print_of(piece: &Piece) -> String {
     let mut piece = piece.clone();
     piece.limits = Vec::new();
     piece.wishes = Vec::new();
+    piece.for_story = false;
     let mut value = serde_json::to_value(piece).unwrap_or_default();
     strip(&mut value);
     print_of_text(&value.to_string())

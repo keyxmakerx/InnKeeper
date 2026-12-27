@@ -100,6 +100,42 @@ fn wren() -> Audience {
     Audience::Character(id(1))
 }
 
+#[test]
+fn somebody_is_told_their_age_and_their_own_line() {
+    let mut story = story();
+    story.characters[0].age = Some(12);
+    story.characters[1].age = Some(44);
+    let child = "Wren is 12 years old, and talks, thinks and behaves like it.\nWren-Summary\n";
+    let wrens = sent(&story, wren());
+    holds(&wrens, &[child, "- Teodor: Teodor-Summary"]);
+    lacks(&wrens, &["44"]);
+    let teodors = sent(&story, Audience::Character(id(2)));
+    holds(
+        &teodors,
+        &[
+            "Age: 44\nTeodor-Summary\n",
+            "- Wren: (12 years old) Wren-Summary",
+        ],
+    );
+    let one_for_all = sent(&story, Audience::Narrator);
+    holds(&one_for_all, &[child, "Age: 44\nTeodor-Summary\n"]);
+    // Also without a line, but not if there is one that they may not read, or if they may
+    // not know of somebody.
+    let teodor = Audience::Character(id(2));
+    story.characters[0].summary = Private::default();
+    holds(&sent(&story, teodor), &["- Wren: (12 years old)\n"]);
+    story.characters[0].spoiler = true;
+    holds(&sent(&story, teodor), &["- Wren: (12 years old)\n"]);
+    story.roleplay.cast[0].place = Presence::Away;
+    lacks(&sent(&story, teodor), &["12 years"]);
+    story.roleplay.cast[0].place = Presence::Stage;
+    story.characters[0].summary = "Wren-Summary".to_owned().into();
+    lacks(&sent(&story, teodor), &["12 years"]);
+    story.characters[3].age = Some(15);
+    story.characters[3].summary = "Sam-Summary".to_owned().into();
+    holds(&sent(&story, wren()), &["(15 years old) Sam-Summary"]);
+}
+
 fn book(n: u128, pieces: Vec<Piece>) -> StoryBook {
     let book = serde_json::json!({ "id": id(n), "name": "Lore" });
     StoryBook {
@@ -1005,6 +1041,12 @@ fn everybody_reads_what_a_player_is_answered() {
     lacks(&text, &secrets);
     lacks(&text, &["Lamp", "Teodor"]);
     holds(&text, &["Wren-Everyone", "Tom-Everyone", "Scene-Everyone"]);
+    // Nor is an age, which the asking player may not have seen.
+    let mut young = story.clone();
+    for piece in &mut young.characters {
+        piece.age = Some(12);
+    }
+    lacks(&sent(&young, Audience::Outside), &["12 years old"]);
     let kept = kept_back(&story, Audience::Outside);
     assert!(
         kept.iter()

@@ -90,6 +90,7 @@ const FIELDS: Record<string, string> = {
   adjusted: "Changes only for this story",
   page: "How the page looks",
   kind: "Kind",
+  for_story: "Made for a story",
   limits: "What must not happen",
   wishes: "Secret wishes",
   look_back: "How far back it looks",

@@ -83,8 +83,8 @@ function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
   if ("reader" in merged) {
     merged.reader = narrower(mine.reader, theirs.reader);
   }
-  if ("drafted_from_private" in merged) {
-    merged.drafted_from_private = mine.drafted_from_private || theirs.drafted_from_private;
+  for (const mark of ["drafted_from_private", "drafted_from_outside"]) {
+    if (mark in merged) merged[mark] = mine[mark] || theirs[mark];
   }
   return merged;
 }

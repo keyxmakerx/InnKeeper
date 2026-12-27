@@ -324,7 +324,7 @@ export class StoryPage extends Editing {
     // It is another one here, and that one is on the page in its place.
     if (!version) return [];
     // Those stand only on the original.
-    if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [] });
+    if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [], for_story: false });
     const isThere = this.records.has(version.id);
     const others = versions.filter((one) => one.id !== version.id);
     if (!isNeeded(others, version) && isOriginal(version, original)) {
@@ -456,8 +456,8 @@ export class StoryPage extends Editing {
     if (!held || !piece || !original || !version || !("piece" in version.now)) throw new ApiError("closed");
     // In this story, a link can lead to another one than it names.
     const { links } = version.now.piece;
-    const { limits, wishes } = original;
-    const content: Piece = { ...piece, picture, links, limits, wishes };
+    const { limits, wishes, for_story } = original;
+    const content: Piece = { ...piece, picture, links, limits, wishes, for_story };
     const word = this.lastWord(content, version, all);
     const isAbove = stays.some(({ by, state }) => by === "person" && state === "holds");
     // One that does not open could be such a word of theirs too.

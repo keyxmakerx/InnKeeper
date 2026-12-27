@@ -579,7 +579,9 @@ test("the original can get what the story says, and Undo gives both back", async
   const [data] = await twoDevices();
   const id = await begin(data);
   const page = await openPage(data, id);
-  const marta = page.cast[0]!.piece;
+  const marta = { ...page.cast[0]!.piece, for_story: true };
+  await data.save({ id: marta.id, collection: "character", content: marta });
+  await vi.waitFor(() => expect(page.piece(marta.id)).toMatchObject({ for_story: true }));
   await page.savePicture(marta.id, new Uint8Array([1, 2, 3]));
   page.editPiece(marta.id, "a", { summary: "Here", drafted_from_private: true }, true);
   await page.flush();
@@ -590,7 +592,7 @@ test("the original can get what the story says, and Undo gives both back", async
 
   await page.alsoOriginal(marta.id);
   const original = (await stored(data, marta.id)) as unknown as Piece;
-  expect(original).toMatchObject({ name: "Marta Quill", summary: "Here", drafted_from_private: true });
+  expect(original).toMatchObject({ name: "Marta Quill", summary: "Here", drafted_from_private: true, for_story: true });
   expect(await data.loadPicture(original.picture!)).toEqual(new Uint8Array([1, 2, 3]));
   expect(original.picture).not.toBe(picture);
   expect(await versions(data, id)).toEqual([]);

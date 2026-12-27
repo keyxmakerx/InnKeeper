@@ -24,10 +24,10 @@ test("a section hidden elsewhere stays hidden while another is written", () => {
   expect(merge(base, mine, theirs)).toEqual([theirs[0], mine[1]]);
 });
 
-test("the mark of a draft from private things stays if either side has it", () => {
-  const base = { summary: "Tall", age: 30, drafted_from_private: true };
+test("the marks of a draft stay if either side has it", () => {
+  const base = { summary: "Tall", age: 30, drafted_from_private: true, drafted_from_outside: true };
   // Read here, while the assistant wrote more there.
-  const mine = { ...base, drafted_from_private: false };
+  const mine = { ...base, drafted_from_private: false, drafted_from_outside: false };
   expect(merge(base, mine, { ...base, summary: "Tall, and tired" })).toEqual({
     ...base,
     summary: "Tall, and tired",

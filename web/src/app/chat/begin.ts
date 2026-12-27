@@ -77,6 +77,7 @@ export function beginFrom(
     map: { on: true, seed: newSeed(), everyone: false, homes: [] },
     level: scene.level,
     drafted_from_private: scene.drafted_from_private,
+    drafted_from_outside: scene.drafted_from_outside,
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
   const opened = openRoleplay(JSON.stringify(settled));
@@ -173,6 +174,7 @@ export function beginOwn(
     narrator: besideCast(),
     seed: newSeed(),
     drafted_from_private: cast.some((one) => one.drafted_from_private),
+    drafted_from_outside: cast.some((one) => one.drafted_from_outside),
   };
   return withStarts(directedBy(openRoleplay(JSON.stringify(own)), director), [persona, ...cast]);
 }

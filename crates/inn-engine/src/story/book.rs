@@ -86,6 +86,8 @@ pub(super) fn read_book(
         })
         .into(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
     };
     let pieces = lorebook
         .entries
@@ -304,6 +306,8 @@ fn read_entry(
         wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {

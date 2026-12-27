@@ -94,6 +94,8 @@ fn piece() -> Piece {
         }),
         kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
         limits: vec![PlayerLimit {
             id: id(5),
             text: text("No spiders. MARKER"),
@@ -162,6 +164,7 @@ fn scene() -> Scene {
         },
         level: Some(LibraryLevel::Nsfw),
         drafted_from_private: false,
+        drafted_from_outside: false,
     }
 }
 
@@ -355,6 +358,8 @@ fn debug_output_holds_nothing_private() {
         look_back: None,
         kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
     };
     let printed = format!("{:?} {:?} {kind:?} {book:?}", piece(), scene());
     assert!(!printed.contains("MARKER"));
@@ -1020,11 +1025,11 @@ fn a_share_leaves_room_for_the_longest_name() {
 #[test]
 fn a_record_from_before_a_field_was_added_still_opens() {
     let mut saved = json!(piece());
-    saved
-        .as_object_mut()
-        .unwrap()
-        .remove("drafted_from_private")
-        .unwrap();
+    let fields = saved.as_object_mut().unwrap();
+    for later in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+        fields.remove(later).unwrap();
+    }
     let opened: Piece = serde_json::from_value(saved).unwrap();
-    assert!(!opened.drafted_from_private);
+    assert!(!opened.drafted_from_private && !opened.drafted_from_outside);
+    assert!(!opened.for_story);
 }

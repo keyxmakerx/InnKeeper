@@ -200,10 +200,10 @@ test("a secret added on one side is not opened up by the other", () => {
 });
 
 test("the mark for a draft from private things wins", () => {
-  const was = { name: "A", summary: "x", drafted_from_private: true };
-  const here = { ...was, drafted_from_private: false };
+  const was = { name: "A", summary: "x", drafted_from_private: true, drafted_from_outside: true };
+  const here = { ...was, drafted_from_private: false, drafted_from_outside: false };
   const there = { ...was, summary: "a new draft from private things" };
-  expect(compare(was, here, there).joined).toMatchObject({ drafted_from_private: true });
+  expect(compare(was, here, there).joined).toMatchObject({ drafted_from_private: true, drafted_from_outside: true });
 });
 
 test("a new field that is null stays", () => {
@@ -321,7 +321,7 @@ test("somebody has decided about every field that could say who reads", () => {
 
 /** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
-  "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "dropped", "exact_case", "group", "known",
+  "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "drafted_from_outside", "dropped", "exact_case", "for_story", "group", "known",
   "links", "locked", "lore_fits", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
   "skips_imported", "short_lines", "skip_dull", "traits", "moods",
   "stage", "standing", "stop", "tags", "think_first", "voice", "watched", "when_it_fits", "when_linked",

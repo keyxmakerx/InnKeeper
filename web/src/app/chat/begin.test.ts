@@ -136,6 +136,8 @@ test("a story of one's own takes the greetings and lorebooks of who is in it", a
   expect(places).toEqual(["stage", "stage", "stage", "stage", "nearby", "nearby"]);
 
   expect(beginOwn("Nobody", persona, [])).toMatchObject({ cast: [], openings: [] });
-  const drafted = { ...marta, drafted_from_private: true };
-  expect(beginOwn("Drafted", persona, [drafted]).drafted_from_private).toBe(true);
+  for (const mark of ["drafted_from_private", "drafted_from_outside"] as const) {
+    expect(beginOwn("Drafted", persona, [marta])[mark]).toBe(false);
+    expect(beginOwn("Drafted", persona, [{ ...marta, [mark]: true }])[mark]).toBe(true);
+  }
 });

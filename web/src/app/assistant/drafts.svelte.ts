@@ -626,6 +626,8 @@ const newBook = (): Book => ({
   look_back: null,
   kept: {},
   drafted_from_private: false,
+  drafted_from_outside: false,
+  for_story: false,
 });
 
 /** Never for no AI, and if in doubt the narrowest. */

@@ -252,6 +252,8 @@ impl Copier<'_> {
             wishes: Vec::new(),
             kept: Private::default(),
             drafted_from_private: false,
+            drafted_from_outside: false,
+            for_story: false,
         };
         switch_off_requests(&mut piece);
         piece
@@ -371,6 +373,8 @@ impl Copier<'_> {
                 look_back: *look_back,
                 kept: Private::default(),
                 drafted_from_private: false,
+                drafted_from_outside: false,
+                for_story: false,
             },
             pieces: pieces.iter().map(|piece| self.piece(piece)).collect(),
         }
@@ -466,6 +470,7 @@ impl Copier<'_> {
             // The receiver's own choice.
             level: None,
             drafted_from_private: false,
+            drafted_from_outside: false,
         };
         (scene, pieces)
     }

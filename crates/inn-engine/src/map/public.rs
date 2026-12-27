@@ -493,6 +493,8 @@ pub fn publish_maps(
         creator: Private::default(),
         look_back: None,
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
         kept: Private::default(),
     };
     let books = [(&book, &pieces[..])];

@@ -11,20 +11,23 @@ const MOST_STARTS = 2000;
  * The roleplay with the page of the Ledger that each of these brings along. It is
  * a copy, so changing the character later does not change the story. Somebody of
  * whom something is there already brings nothing. What the assistant drafted from
- * something private brings its mark too.
+ * something private or from outside brings its mark too.
  */
 export function withStarts(now: SavedRoleplay, joining: Iterable<Piece>): SavedRoleplay {
   const known = new Set(now.ledger.starts.map(({ whose }) => whose));
-  let drafted = now.drafted_from_private;
-  const brought = [...joining].flatMap(({ id, voice, drafted_from_private }) => {
+  let { drafted_from_private, drafted_from_outside } = now;
+  const brought = [...joining].flatMap(({ id, voice, ...piece }) => {
     // A piece from before there were such pages has none.
     const own = voice?.ledger && !known.has(id) ? startsOf(id, voice.ledger) : [];
-    if (own.length > 0) drafted ||= drafted_from_private;
+    if (own.length > 0) {
+      drafted_from_private ||= piece.drafted_from_private;
+      drafted_from_outside ||= piece.drafted_from_outside;
+    }
     return own;
   });
   if (brought.length === 0) return now;
   const starts = [...now.ledger.starts, ...brought].slice(0, MOST_STARTS);
-  return { ...now, ledger: { ...now.ledger, starts }, drafted_from_private: drafted };
+  return { ...now, ledger: { ...now.ledger, starts }, drafted_from_private, drafted_from_outside };
 }
 
 /** What the engine takes for a piece without a voice, such as a new persona. */

@@ -404,6 +404,7 @@ pub fn shared_story(
         // The shared story gets maps of its own.
         map: _,
         drafted_from_private: _,
+        drafted_from_outside: _,
     } = roleplay;
     let before = behind.kept(messages);
     let has_ledger = ledger.runs != LedgerRuns::Off;
@@ -478,6 +479,8 @@ pub fn cast_of(
         voice: _,
         plan: _,
         drafted_from_private: _,
+        drafted_from_outside: _,
+        for_story: _,
         // Not even that there are any.
         limits: _,
         wishes: _,
@@ -796,6 +799,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         voice: _,
         plan: _,
         drafted_from_private: _,
+        drafted_from_outside: _,
+        for_story: _,
         // Not even that there are any.
         limits: _,
         wishes: _,
@@ -1265,6 +1270,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         newest: *newest,
         map: MapSettings::default(),
         drafted_from_private: false,
+        drafted_from_outside: false,
     };
     roleplay.check()?;
     Ok(ViewedStory { roleplay, pieces })
