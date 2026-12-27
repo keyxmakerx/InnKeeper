@@ -118,6 +118,7 @@
     {#if field.state !== "gone" && (shown || !field.state)}
       <!-- Also while it is folded, because all of them can be kept without being opened. -->
       {#if field.reader}<p class="reader">Read by: {field.reader}</p>{/if}
+      {#if field.hint}<p class="reader">{field.hint}</p>{/if}
       {#if field.known}<p class="reader">Known to: {@render words(field.known)}</p>{/if}
     {/if}
     {#if shown && field.state !== "gone"}
@@ -127,6 +128,15 @@
       {:else}<p class="text">{@render words(field.text)}</p>{/if}
       {#if more}{@render more(field)}{/if}
     {/if}
+  </div>
+{/snippet}
+
+{#snippet ways()}
+  <div class="all">
+    {#if taken.length}
+      <Button small look="main" disabled={writing} onclick={() => rest(taken, "kept")}>Keep {which}{but ? ` but ${but}` : ""}</Button>
+    {/if}
+    <Button small disabled={writing} onclick={() => rest(open, "gone")}>Throw {which} away</Button>
   </div>
 {/snippet}
 
@@ -148,16 +158,10 @@
       </div>
     {/if}
     {#each together as field (field.id)}{@render part(field)}{/each}
-    {#if open.length}
-      <div class="all">
-        {#if taken.length}
-          <Button small look="main" disabled={writing} onclick={() => rest(taken, "kept")}>Keep {which}{but ? ` but ${but}` : ""}</Button>
-        {/if}
-        <Button small disabled={writing} onclick={() => rest(open, "gone")}>Throw {which} away</Button>
-      </div>
-    {/if}
+    {#if taken.length}{@render ways()}{/if}
     {#if but}<p class="alone">{but === 1 ? "Look at this one yourself:" : "Look at these yourself:"}</p>{/if}
     {#each alone as field (field.id)}{@render part(field)}{/each}
+    {#if but && !taken.length}{@render ways()}{/if}
   {/if}
   {#if foot}<div class="foot">{@render foot()}</div>{/if}
 </section>

@@ -179,6 +179,14 @@ test("the list for voices tells of everybody as they are in the story", async ()
   expect(sent).not.toMatch(/Line of Marta|Marta/);
 });
 
+test("the list for voices leaves out whom the person wants left alone", async () => {
+  const saved = story("The Harbour", [somebody("Marta"), somebody("Osric")]);
+  screen = { name: "write", story: saved.id };
+  const { sent } = await send("Give everybody a voice, but don't read Osric", [{ voice: {} }, "Done."]);
+  expect(sent).toContain("Line of Marta");
+  expect(sent).not.toContain("Line of Osric");
+});
+
 test("another story stays closed, also if somebody is in both", async () => {
   await readStranger();
   const marta = somebody("Marta");

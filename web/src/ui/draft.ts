@@ -9,6 +9,8 @@ export type DraftField = {
   reader?: string;
   /** Who will know of it, by name, for something that a story remembers. */
   known?: string;
+  /** Something to know about this part alone. */
+  hint?: string;
   /** It is kept or thrown away as it is, so its text cannot be changed. */
   fixed?: boolean;
   /** Something on the card is about it, so it never folds. */
