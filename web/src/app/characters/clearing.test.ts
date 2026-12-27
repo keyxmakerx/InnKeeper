@@ -7,7 +7,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { playInn } from "../chat/testing";
 import type { Item } from "../data";
 import { clear, type Going, planFor } from "./clearing";
-import { grouped, homesOf, standFor, whereItStands } from "./homes";
+import { grouped, homesOf, inNone, standFor, whereItStands } from "./homes";
 import { emptyBook } from "./records";
 
 beforeAll(() => {
@@ -48,6 +48,43 @@ test("a list shows a scene once, with the stories that began from it", async () 
   expect(whereItStands(stray.id, await homesOf(data))).toBe("In no story any more");
 });
 
+test("that something is in no story is said only when that is sure", async () => {
+  const { data, store } = await inn();
+  const id = crypto.randomUUID();
+  expect(inNone(undefined)).toBe("Made for a story");
+  expect(whereItStands(id, undefined)).toBe("Made for a story");
+  const closed = { id: crypto.randomUUID(), collection: "scene", parent: null, synced: true, state: "damaged" };
+  store.items.set(closed.id, closed as unknown as Item);
+  expect(whereItStands(id, await homesOf(data))).toBe("Perhaps in a story that does not open here");
+});
+
+test("whoever is kept in Yours while the window is open stays, with their lorebook", async () => {
+  const { data, who, going, change, store, content } = await inn(false);
+  const { along } = await planFor(data, [going]);
+  const marta = who.Marta.character;
+  const hers = content<Piece>(marta).voice!.books;
+  expect(along.map(({ id }) => id)).toEqual(expect.arrayContaining([marta, ...hers]));
+  await change(marta, { for_story: false });
+  const kept = await clear(data, [going], along);
+  expect(kept.map(({ id }) => id).sort()).toEqual([marta, ...hers].sort());
+  for (const { id } of kept) expect(store.items.has(id)).toBe(true);
+  expect(store.items.has(who.Pim.character)).toBe(false);
+});
+
+test("a lorebook stays with somebody who could not be deleted", async () => {
+  const { data, who, going, store, content } = await inn(false);
+  const { along } = await planFor(data, [going]);
+  const marta = who.Marta.character;
+  const hers = content<Piece>(marta).voice!.books;
+  const { remove } = store;
+  store.remove = async (id) => {
+    if (id === marta) throw new Error("no connection");
+    await remove(id);
+  };
+  const kept = await clear(data, [going], along);
+  expect(kept.map(({ id }) => id).sort()).toEqual([marta, ...hers].sort());
+});
+
 test("whoever is kept among the templates brings their lorebook along", async () => {
   const { data, who, content, change, store } = await inn();
   const book = { ...emptyBook(), name: "Keys", for_story: true };
@@ -63,9 +100,10 @@ test("whoever is kept among the templates brings their lorebook along", async ()
 test("with a story go those who are only in it, and no templates", async () => {
   const { data, who, going, scene, change, store } = await inn();
   // The scene uses them too.
-  expect((await planFor(data, [going])).along).toEqual([]);
+  expect(await planFor(data, [going])).toMatchObject({ along: [], heldBy: [{ id: scene.id }] });
   await change(who.Osric.character, { for_story: false });
-  const { along, closed } = await planFor(data, [going, scene]);
+  const { along, closed, heldBy } = await planFor(data, [going, scene]);
+  expect(heldBy).toEqual([]);
   expect(closed).toEqual([]);
   expect(names(along.filter(({ what }) => what === "character"))).toEqual(["Marta Quill", "Pim Hallow"]);
   expect(along.some(({ what }) => what === "lorebook")).toBe(true);
@@ -105,7 +143,10 @@ test("while something does not open, nobody is offered", async () => {
 test("what could not be deleted is said, and the others go", async () => {
   const { data, who, store } = await inn();
   const going = [who.Marta, who.Pim].map(({ character: id }): Going => ({ id, name: id, what: "character" }));
-  expect([...(await planFor(data, going)).uses.values()]).toEqual([1, 1]);
+  expect([...(await planFor(data, going)).uses.values()]).toEqual([
+    { stories: 1, scenes: 1 },
+    { stories: 1, scenes: 1 },
+  ]);
   const { remove } = store;
   store.remove = async (id) => {
     if (id === who.Marta.character) throw new Error("no connection");

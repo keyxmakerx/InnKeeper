@@ -183,7 +183,7 @@
 
   /** Among the templates, or with the stories that it was made for. */
   const homes = $derived(shelf.homes ?? []);
-  const whereNow = $derived(shelf.homes ? `${whereItStands(page.book?.id ?? id, homes)}. Not among your templates.` : "");
+  const whereNow = $derived(`${whereItStands(page.book?.id ?? id, shelf.homes)}. Not among your templates.`);
   const stands = $derived.by(() => {
     const template = !page.isForStory(id);
     if (!person || persona || (template && !standsIn(id, homes).length)) return undefined;

@@ -60,10 +60,18 @@
     return `Also delete ${parts.filter(Boolean).join(" and ")} only in ${where}`;
   });
   const usedBy = (id: string) => {
-    const count = plan?.uses.get(id) ?? 0;
-    if (!count) return "In no story";
-    return count === 1 ? "One story uses it" : `${count} stories use it`;
+    const { stories, scenes } = plan?.uses.get(id) ?? { stories: 0, scenes: 0 };
+    if (!stories && !scenes) return "In no story or scene";
+    const told = [
+      stories && (stories === 1 ? "one story" : `${stories} stories`),
+      scenes && (scenes === 1 ? "one scene" : `${scenes} scenes`),
+    ].filter(Boolean);
+    const line = `${told.join(" and ")} ${stories + scenes === 1 ? "uses" : "use"} it`;
+    return line.charAt(0).toUpperCase() + line.slice(1);
   };
+  /** A scene has no versions of its own, so it loses what goes. */
+  const scenesLose = $derived([...(plan?.uses.values() ?? [])].some(({ scenes }) => scenes > 0));
+  const heldByScenes = $derived((plan?.heldBy ?? []).map(({ name }) => `“${name || "No name"}”`));
   const kinds = { story: "Story", scene: "Scene", character: "", lorebook: "Lorebook", lore: "Lore" };
 
   async function remove() {
@@ -125,7 +133,7 @@
     {/if}
     {#if others}
       {#if one}<p role="status">{plan ? `${usedBy(one.id)}.` : ""}</p>{/if}
-      <p>A story that uses one of them keeps a copy of its own.{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
+      <p>A story that uses one of them keeps a copy of its own.{#if scenesLose}{" "}A scene does not, and loses it.{/if}{#if has("lorebook")}{" "}A lorebook goes with its lore.{/if}</p>
     {/if}
     {#if plan?.along.length}
       <fieldset>
@@ -146,6 +154,12 @@
         {#if plan.closed.length}<Shown text={whichAreClosed(plan.closed)} />{:else}Something of yours does not open on this device.{/if}
         So nobody can tell who is only in {one ? "it" : "them"}.
       </Notice>
+    {:else if homes && plan && heldByScenes.length}
+      <p>
+        Nobody goes with {one ? "it" : "them"}, because {heldByScenes.length === 1 ? "the scene" : "the scenes"}
+        <Shown text={heldByScenes.join(", ")} /> {heldByScenes.length === 1 ? "is" : "are"} still there and
+        {heldByScenes.length === 1 ? "uses" : "use"} them too.
+      </p>
     {:else if homes && plan}
       <p>Nobody goes with {one ? "it" : "them"}: they are your templates, or another story or scene has them too.</p>
     {:else if homes && !unplanned}
@@ -174,7 +188,7 @@
     overflow-wrap: anywhere;
   }
   .names {
-    max-height: 40dvh;
+    max-height: 40svh;
     overflow-y: auto;
   }
   .names li {

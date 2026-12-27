@@ -24,7 +24,7 @@
   import type { Inside } from "../../shell/screens";
   import type { Going } from "../clearing";
   import Deleting from "../Deleting.svelte";
-  import { grouped, type Home, standFor, standsIn, whereItStands } from "../homes";
+  import { grouped, type Home, inNone, standFor, standsIn, whereItStands } from "../homes";
   import KindForm from "../kinds/KindForm.svelte";
   import { Kinds } from "../kinds/kinds.svelte";
   import { countingLevel, hasMinors } from "../level";
@@ -142,10 +142,10 @@
   const lineOf = (piece: Piece) => {
     const twin = origins.get(piece.id);
     if (twin) return twin;
-    return both && everywhere && !isTemplate(piece) ? whereItStands(piece.id, homes) : piece.summary;
+    return both && everywhere && !isTemplate(piece) ? whereItStands(piece.id, shelf.homes) : piece.summary;
   };
   const groupLine = (home: Home | undefined, stories: number) => {
-    if (!home) return homes.some(({ closed }) => closed) ? "Some of it may be in a story that does not open here." : "";
+    if (!home) return "";
     if (home.what === "story") return "";
     if (!stories) return "Scene";
     return stories === 1 ? "Scene, with the story from it" : `Scene, with the ${stories} stories from it`;
@@ -236,7 +236,7 @@
     if (!it || !looked || looked.persona || looked.lore) return undefined;
     const template = isTemplate(it);
     if (template && !standsIn(it.id, homes).length) return undefined;
-    const line = `${whereItStands(it.id, homes)}. Not among your templates.`;
+    const line = `${whereItStands(it.id, shelf.homes)}. Not among your templates.`;
     return { template, line, onmove: () => moveTo(!template, [it.id], it.name || "No name") };
   });
 
@@ -536,7 +536,7 @@
     {#if byHome}
       {#each grouped(people, homes, ({ id }) => id) as { home, stories, items } (home?.id ?? "")}
         {@render heading(home, stories)}
-        {@render cards(home ? home.name || "No name" : "In no story any more", items)}
+        {@render cards(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else}
       {@render cards(part === "you" ? "You play" : "Characters", part === "you" ? you : people)}
@@ -566,7 +566,7 @@
             <button class="lore picking" type="button">
               <span class="name">{book.name || "No name"}</span>
               <span class="line">
-                {many === 1 ? "1 entry" : `${many} entries`}{both && everywhere && book.for_story ? `. ${whereItStands(book.id, homes)}` : ""}
+                {many === 1 ? "1 entry" : `${many} entries`}{both && everywhere && book.for_story ? `. ${whereItStands(book.id, shelf.homes)}` : ""}
               </span>
             </button>
           </Pick>
@@ -576,14 +576,14 @@
     {#if whichBooks && byHome}
       {#each grouped(books, homes, ({ id }) => id) as { home, stories, items } (home?.id ?? "")}
         {@render heading(home, stories)}
-        {@render volumes(home ? home.name || "No name" : "In no story any more", items)}
+        {@render volumes(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else if whichBooks}
       {@render volumes("Lorebooks", books)}
     {:else if byHome}
       {#each grouped(entries, homes, ({ id }) => shelf.bookOf(id)?.id ?? "") as { home, stories, items } (home?.id ?? "")}
         {@render heading(home, stories)}
-        {@render lines(home ? home.name || "No name" : "In no story any more", items)}
+        {@render lines(home ? home.name || "No name" : inNone(shelf.homes), items)}
       {/each}
     {:else}
       {@render lines("Lore", entries)}

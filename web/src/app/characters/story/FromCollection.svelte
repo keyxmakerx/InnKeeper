@@ -58,8 +58,8 @@
       .sort((a, b) => Number(!!a.home) - Number(!!b.home) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (all.some(({ home }) => home)) {
       // It only says more about them, so the list does not wait for it.
-      const homes = await homesOf(data).catch(() => []);
-      if (homes.length) all = all.map((one) => (one.home ? { ...one, home: whereItStands(one.id, homes) } : one));
+      const homes = await homesOf(data).catch(() => undefined);
+      if (homes) all = all.map((one) => (one.home ? { ...one, home: whereItStands(one.id, homes) } : one));
     }
     // Also those that are here already count, so that each is called as in the collection.
     if (what === "character") origins = await originsOf(data, readable(items, openPiece)).catch(() => origins);

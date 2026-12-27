@@ -88,10 +88,20 @@ export function standsIn(id: string, homes: readonly Home[]): Home[] {
   return its.filter(({ scene }) => !scene || !its.some((one) => one.id === scene));
 }
 
+/**
+ * What to say of something made for a story that was found in none. Only once all of them
+ * were looked through, and all of them open, is it sure that it is in none. `homes` is
+ * undefined until then.
+ */
+export function inNone(homes: readonly Home[] | undefined): string {
+  if (!homes) return "Made for a story";
+  return homes.some(({ closed }) => closed) ? "Perhaps in a story that does not open here" : "In no story any more";
+}
+
 /** Where something made for a story stands, for one line in a list. */
-export function whereItStands(id: string, homes: readonly Home[]): string {
-  const [first, ...more] = standsIn(id, homes);
-  if (!first) return "In no story any more";
+export function whereItStands(id: string, homes: readonly Home[] | undefined): string {
+  const [first, ...more] = standsIn(id, homes ?? []);
+  if (!first) return inNone(homes);
   return `In “${first.name || "No name"}”${more.length ? ` and ${more.length} more` : ""}`;
 }
 
