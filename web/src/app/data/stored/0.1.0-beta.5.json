@@ -1,0 +1,1527 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-000000000100",
+  "collection": "settings",
+  "content": {
+   "about": "keeper",
+   "form": 1,
+   "said": [
+    {
+     "from": "person",
+     "text": "What happens here?",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "The boats are late.",
+     "drafts": []
+    },
+    {
+     "from": "person",
+     "text": "What is this one about?",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "Then not.",
+     "drafts": []
+    },
+    {
+     "from": "person",
+     "text": "Make me somebody who sells bread",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "",
+     "drafts": [
+      "draft-1"
+     ]
+    },
+    {
+     "from": "person",
+     "text": "Vera should mend sails too",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "",
+     "drafts": [
+      "draft-2"
+     ]
+    },
+    {
+     "from": "assistant",
+     "text": "Changed.",
+     "drafts": []
+    },
+    {
+     "from": "person",
+     "text": "How old are they?",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "Look.",
+     "drafts": []
+    },
+    {
+     "from": "person",
+     "text": "Guess the age of Robin",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "",
+     "drafts": [
+      "draft-3"
+     ]
+    },
+    {
+     "from": "assistant",
+     "text": "A guess.",
+     "drafts": []
+    },
+    {
+     "from": "person",
+     "text": "Write lore about the tide",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "",
+     "drafts": [
+      "draft-4"
+     ]
+    },
+    {
+     "from": "person",
+     "text": "Make a scene on the quay",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "",
+     "drafts": [
+      "draft-5",
+      "draft-6"
+     ]
+    },
+    {
+     "from": "person",
+     "text": "Don’t read Tolly",
+     "drafts": []
+    },
+    {
+     "from": "assistant",
+     "text": "Done.",
+     "drafts": []
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nWhat happens here?"
+    },
+    {
+     "role": "assistant",
+     "content": "The boats are late."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-4]\nWhat is this one about?"
+    },
+    {
+     "role": "assistant",
+     "content": "Then not."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nMake me somebody who sells bread"
+    },
+    {
+     "role": "assistant",
+     "content": "It is on the screen."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nVera should mend sails too"
+    },
+    {
+     "role": "assistant",
+     "content": "Changed."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nHow old are they?"
+    },
+    {
+     "role": "assistant",
+     "content": "Look."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nGuess the age of Robin"
+    },
+    {
+     "role": "assistant",
+     "content": "A guess."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nWrite lore about the tide"
+    },
+    {
+     "role": "assistant",
+     "content": "It is on the screen."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nMake a scene on the quay"
+    },
+    {
+     "role": "assistant",
+     "content": "It is on the screen."
+    },
+    {
+     "role": "user",
+     "content": "[Open page: write, ref story-1]\nDon’t read Tolly"
+    },
+    {
+     "role": "assistant",
+     "content": "Done."
+    }
+   ],
+   "drafts": [
+    {
+     "ref": "draft-1",
+     "collection": "character",
+     "ofAges": false,
+     "exists": true,
+     "careful": false,
+     "marked": true,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": true,
+     "isTemplate": false,
+     "kind": "character",
+     "id": "00000000-0000-4000-8000-000000000101",
+     "start": {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "Odile",
+      "summary": "",
+      "picture": null,
+      "accent": null,
+      "tags": [],
+      "creator": "",
+      "age": null,
+      "sections": [
+       {
+        "id": "00000000-0000-4000-8000-000000000102",
+        "title": "Profile",
+        "text": "",
+        "reader": "everyone",
+        "locked": false,
+        "place": null,
+        "shows": null
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000103",
+        "title": "Appearance",
+        "text": "",
+        "reader": "everyone",
+        "locked": false,
+        "place": null,
+        "shows": null
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000104",
+        "title": "Personality",
+        "text": "",
+        "reader": "character",
+        "locked": false,
+        "place": null,
+        "shows": "hint"
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000105",
+        "title": "Secrets",
+        "text": "",
+        "reader": "character",
+        "locked": false,
+        "place": null,
+        "shows": null
+       }
+      ],
+      "importance": "standard",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": false,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 50,
+       "wordiness": "usual",
+       "playable": false,
+       "books": [],
+       "ledger": {
+        "lines": [],
+        "outfits": []
+       }
+      },
+      "drafted_from_private": false,
+      "drafted_from_outside": false,
+      "for_story": false,
+      "plan": null,
+      "limits": [],
+      "wishes": [],
+      "kept": {}
+     },
+     "only": null,
+     "home": null,
+     "goes": {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "The Harbour",
+      "what": "story"
+     },
+     "joined": {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "The Harbour",
+      "what": "story"
+     },
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "line",
+       "title": "",
+       "text": "Sells warm bread.",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000107",
+       "own": true
+      },
+      {
+       "what": "section",
+       "title": "Appearance",
+       "text": "Flour on her sleeves.",
+       "reader": "everyone",
+       "target": "00000000-0000-4000-8000-000000000103",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000108"
+      },
+      {
+       "what": "section",
+       "title": "Secrets",
+       "text": "She cannot swim.",
+       "reader": "character",
+       "target": "00000000-0000-4000-8000-000000000105",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000109"
+      }
+     ],
+     "decided": [
+      {
+       "what": "name",
+       "title": "",
+       "state": "kept"
+      },
+      {
+       "what": "age",
+       "title": "",
+       "state": "gone"
+      }
+     ],
+     "line": null,
+     "names": [
+      "Odile"
+     ],
+     "told": [
+      "00000000-0000-4000-8000-000000000110",
+      "00000000-0000-4000-8000-000000000111",
+      "00000000-0000-4000-8000-000000000106"
+     ],
+     "awaited": [],
+     "arrived": []
+    },
+    {
+     "ref": "draft-2",
+     "collection": "character",
+     "ofAges": false,
+     "exists": true,
+     "careful": false,
+     "marked": true,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": false,
+     "isTemplate": false,
+     "kind": null,
+     "id": "00000000-0000-4000-8000-000000000110",
+     "start": null,
+     "only": {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "The Harbour"
+     },
+     "home": null,
+     "goes": null,
+     "joined": null,
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "line",
+       "title": "",
+       "text": "Mends nets and sails.",
+       "before": "Mends nets.",
+       "id": "00000000-0000-4000-8000-000000000112"
+      }
+     ],
+     "decided": [],
+     "line": "Mends nets and sails.",
+     "names": [],
+     "told": [
+      "00000000-0000-4000-8000-000000000111",
+      "00000000-0000-4000-8000-000000000106",
+      "00000000-0000-4000-8000-000000000101"
+     ],
+     "awaited": [],
+     "arrived": []
+    },
+    {
+     "ref": "draft-3",
+     "collection": "chat",
+     "ofAges": true,
+     "exists": true,
+     "careful": false,
+     "marked": false,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": false,
+     "isTemplate": false,
+     "kind": null,
+     "id": "00000000-0000-4000-8000-000000000106",
+     "start": null,
+     "only": null,
+     "home": null,
+     "goes": null,
+     "joined": null,
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "age",
+       "title": "Age of Robin",
+       "target": "00000000-0000-4000-8000-000000000111",
+       "before": "",
+       "text": "33",
+       "aging": {
+        "who": "00000000-0000-4000-8000-000000000111",
+        "collection": "persona",
+        "only": "00000000-0000-4000-8000-000000000106",
+        "isGuess": true,
+        "isDoubtful": false
+       },
+       "id": "00000000-0000-4000-8000-000000000113"
+      }
+     ],
+     "decided": [],
+     "line": null,
+     "names": [],
+     "told": [],
+     "awaited": [],
+     "arrived": []
+    },
+    {
+     "ref": "draft-4",
+     "collection": "lore",
+     "ofAges": false,
+     "exists": false,
+     "careful": false,
+     "marked": true,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": false,
+     "isTemplate": false,
+     "kind": "place",
+     "id": "00000000-0000-4000-8000-000000000114",
+     "start": {
+      "id": "00000000-0000-4000-8000-000000000114",
+      "kind": {
+       "built_in": "place"
+      },
+      "name": "",
+      "summary": "",
+      "picture": null,
+      "accent": null,
+      "tags": [],
+      "creator": "",
+      "age": null,
+      "sections": [
+       {
+        "id": "00000000-0000-4000-8000-000000000115",
+        "title": "Description",
+        "text": "",
+        "reader": "everyone",
+        "locked": false,
+        "place": null,
+        "shows": null
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000116",
+        "title": "Secrets",
+        "text": "",
+        "reader": "narrator",
+        "locked": false,
+        "place": null,
+        "shows": null
+       }
+      ],
+      "importance": "standard",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": false,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": null,
+      "drafted_from_private": false,
+      "drafted_from_outside": false,
+      "for_story": false,
+      "plan": null,
+      "limits": [],
+      "wishes": [],
+      "kept": {}
+     },
+     "only": null,
+     "home": {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "The Harbour"
+     },
+     "goes": null,
+     "joined": null,
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "name",
+       "title": "",
+       "text": "The Tide",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000117"
+      },
+      {
+       "what": "section",
+       "title": "What it is",
+       "text": "It turns at noon.",
+       "reader": "narrator",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000118"
+      }
+     ],
+     "decided": [],
+     "line": null,
+     "names": [
+      "The Tide"
+     ],
+     "told": [
+      "00000000-0000-4000-8000-000000000110",
+      "00000000-0000-4000-8000-000000000111",
+      "00000000-0000-4000-8000-000000000106",
+      "00000000-0000-4000-8000-000000000101"
+     ],
+     "awaited": [],
+     "arrived": []
+    },
+    {
+     "ref": "draft-5",
+     "collection": "scene",
+     "ofAges": false,
+     "exists": false,
+     "careful": false,
+     "marked": true,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": false,
+     "isTemplate": false,
+     "kind": "scene",
+     "id": "00000000-0000-4000-8000-000000000119",
+     "start": {
+      "id": "00000000-0000-4000-8000-000000000119",
+      "name": "",
+      "summary": "",
+      "picture": null,
+      "tags": [],
+      "creator": "",
+      "sections": [],
+      "cast": [],
+      "groups": [],
+      "books": [],
+      "narrator": {
+       "style": {
+        "beside_cast": {
+         "speaks": "when_needed"
+        }
+       },
+       "instructions": ""
+      },
+      "turns": {
+       "order": "natural",
+       "most": 3,
+       "repeat": false
+      },
+      "openings": [],
+      "page": {
+       "accent": "gray",
+       "blocks": []
+      },
+      "level": null,
+      "drafted_from_private": false,
+      "drafted_from_outside": false
+     },
+     "only": null,
+     "home": null,
+     "goes": null,
+     "joined": null,
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "name",
+       "title": "",
+       "text": "The Quay",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000120"
+      },
+      {
+       "what": "line",
+       "title": "",
+       "text": "Fog.",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000121"
+      },
+      {
+       "what": "section",
+       "title": "Situation",
+       "text": "A bell rings.",
+       "reader": "narrator",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000122"
+      },
+      {
+       "what": "cast",
+       "title": "",
+       "text": "Vera",
+       "people": [
+        "00000000-0000-4000-8000-000000000110"
+       ],
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000123"
+      },
+      {
+       "what": "opening",
+       "title": "Fog",
+       "text": "The bell has rung twice.",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000124"
+      }
+     ],
+     "decided": [],
+     "line": "Fog.",
+     "names": [
+      "The Quay"
+     ],
+     "told": [
+      "00000000-0000-4000-8000-000000000110",
+      "00000000-0000-4000-8000-000000000111",
+      "00000000-0000-4000-8000-000000000106",
+      "00000000-0000-4000-8000-000000000101"
+     ],
+     "awaited": [
+      "Pell"
+     ],
+     "arrived": []
+    },
+    {
+     "ref": "draft-6",
+     "collection": "character",
+     "ofAges": false,
+     "exists": false,
+     "careful": false,
+     "marked": true,
+     "borrowed": false,
+     "book": null,
+     "picked": false,
+     "comesIn": false,
+     "isSettled": false,
+     "isTemplate": false,
+     "kind": "character",
+     "id": "00000000-0000-4000-8000-000000000125",
+     "start": {
+      "id": "00000000-0000-4000-8000-000000000125",
+      "kind": {
+       "built_in": "person"
+      },
+      "name": "",
+      "summary": "",
+      "picture": null,
+      "accent": null,
+      "tags": [],
+      "creator": "",
+      "age": null,
+      "sections": [
+       {
+        "id": "00000000-0000-4000-8000-000000000126",
+        "title": "Profile",
+        "text": "",
+        "reader": "everyone",
+        "locked": false,
+        "place": null,
+        "shows": null
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000127",
+        "title": "Appearance",
+        "text": "",
+        "reader": "everyone",
+        "locked": false,
+        "place": null,
+        "shows": null
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000128",
+        "title": "Personality",
+        "text": "",
+        "reader": "character",
+        "locked": false,
+        "place": null,
+        "shows": "hint"
+       },
+       {
+        "id": "00000000-0000-4000-8000-000000000129",
+        "title": "Secrets",
+        "text": "",
+        "reader": "character",
+        "locked": false,
+        "place": null,
+        "shows": null
+       }
+      ],
+      "importance": "standard",
+      "usage": {
+       "enabled": true,
+       "always": false,
+       "words": {
+        "any": [],
+        "also": [],
+        "also_rule": "any",
+        "exact_case": false,
+        "whole_words": false,
+        "patterns": false,
+        "look_back": null
+       },
+       "when_it_fits": false,
+       "when_linked": false,
+       "chance": 100,
+       "order": 100
+      },
+      "place": "auto",
+      "links": [],
+      "spoiler": false,
+      "voice": {
+       "called": "",
+       "openings": [],
+       "examples": "",
+       "talkativeness": 50,
+       "wordiness": "usual",
+       "playable": false,
+       "books": [],
+       "ledger": {
+        "lines": [],
+        "outfits": []
+       }
+      },
+      "drafted_from_private": false,
+      "drafted_from_outside": false,
+      "for_story": false,
+      "plan": null,
+      "limits": [],
+      "wishes": [],
+      "kept": {}
+     },
+     "only": null,
+     "home": null,
+     "goes": {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "The Harbour",
+      "what": "story"
+     },
+     "joined": null,
+     "readBy": null,
+     "apartFrom": null,
+     "fields": [
+      {
+       "what": "name",
+       "title": "",
+       "text": "Pell",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000130"
+      },
+      {
+       "what": "line",
+       "title": "",
+       "text": "Keeps the harbour.",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000131"
+      },
+      {
+       "what": "age",
+       "title": "",
+       "text": "60",
+       "before": "",
+       "id": "00000000-0000-4000-8000-000000000132"
+      }
+     ],
+     "decided": [],
+     "line": "Keeps the harbour.",
+     "names": [
+      "Pell"
+     ],
+     "told": [
+      "00000000-0000-4000-8000-000000000110",
+      "00000000-0000-4000-8000-000000000111",
+      "00000000-0000-4000-8000-000000000106",
+      "00000000-0000-4000-8000-000000000101"
+     ],
+     "awaited": [],
+     "arrived": []
+    }
+   ],
+   "made": 6,
+   "desk": {
+    "refs": [
+     [
+      "story-1",
+      "00000000-0000-4000-8000-000000000106"
+     ],
+     [
+      "character-2",
+      "00000000-0000-4000-8000-000000000110"
+     ],
+     [
+      "persona-3",
+      "00000000-0000-4000-8000-000000000111"
+     ],
+     [
+      "story-4",
+      "00000000-0000-4000-8000-000000000133"
+     ],
+     [
+      "character-5",
+      "00000000-0000-4000-8000-000000000101"
+     ]
+    ],
+    "gone": [],
+    "sources": [
+     {
+      "id": "00000000-0000-4000-8000-000000000110",
+      "collection": "character",
+      "name": "Vera"
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000111",
+      "collection": "persona",
+      "name": "Robin"
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "collection": "chat",
+      "name": "The Harbour"
+     },
+     {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "collection": "character",
+      "name": "Odile"
+     }
+    ],
+    "inside": [
+     "00000000-0000-4000-8000-000000000106"
+    ],
+    "texts": false,
+    "published": false,
+    "maps": [],
+    "refused": [
+     "00000000-0000-4000-8000-000000000133"
+    ],
+    "typed": [
+     "What happens here?",
+     "What is this one about?",
+     "Make me somebody who sells bread",
+     "Vera should mend sails too",
+     "How old are they?",
+     "Guess the age of Robin",
+     "Write lore about the tide",
+     "Make a scene on the quay",
+     "Don’t read Tolly"
+    ]
+   },
+   "at": 1798300800000,
+   "id": "00000000-0000-4000-8000-000000000100"
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000110",
+  "collection": "character",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000110",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Vera",
+   "summary": "Mends nets.",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "",
+   "age": 41,
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000134",
+     "title": "About",
+     "text": "She counts the boats at dusk.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "importance": "standard",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [],
+     "also": [],
+     "also_rule": "any",
+     "exact_case": false,
+     "whole_words": false,
+     "patterns": false,
+     "look_back": null
+    },
+    "when_it_fits": false,
+    "when_linked": false,
+    "chance": 100,
+    "order": 100
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": {
+    "called": "",
+    "openings": [],
+    "examples": "",
+    "talkativeness": 50,
+    "wordiness": "usual",
+    "playable": false,
+    "books": [],
+    "ledger": {
+     "lines": [],
+     "outfits": []
+    }
+   },
+   "drafted_from_private": false,
+   "drafted_from_outside": false,
+   "for_story": false,
+   "plan": null,
+   "limits": [],
+   "wishes": [],
+   "kept": {}
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000101",
+  "collection": "character",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000101",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Odile",
+   "summary": "",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "",
+   "age": null,
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000102",
+     "title": "Profile",
+     "text": "",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000103",
+     "title": "Appearance",
+     "text": "",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000104",
+     "title": "Personality",
+     "text": "",
+     "reader": "character",
+     "locked": false,
+     "place": null,
+     "shows": "hint"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000105",
+     "title": "Secrets",
+     "text": "",
+     "reader": "character",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "importance": "standard",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [],
+     "also": [],
+     "also_rule": "any",
+     "exact_case": false,
+     "whole_words": false,
+     "patterns": false,
+     "look_back": null
+    },
+    "when_it_fits": false,
+    "when_linked": false,
+    "chance": 100,
+    "order": 100
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": {
+    "called": "",
+    "openings": [],
+    "examples": "",
+    "talkativeness": 50,
+    "wordiness": "usual",
+    "playable": false,
+    "books": [],
+    "ledger": {
+     "lines": [],
+     "outfits": []
+    }
+   },
+   "drafted_from_private": true,
+   "drafted_from_outside": false,
+   "for_story": true,
+   "plan": null,
+   "limits": [],
+   "wishes": [],
+   "kept": {}
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000111",
+  "collection": "persona",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000111",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Robin",
+   "summary": "",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "",
+   "age": null,
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000135",
+     "title": "About",
+     "text": "Wet boots.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "importance": "standard",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [],
+     "also": [],
+     "also_rule": "any",
+     "exact_case": false,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": null
+    },
+    "when_it_fits": false,
+    "when_linked": false,
+    "chance": 100,
+    "order": 100
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": null,
+   "plan": null,
+   "kept": {},
+   "limits": [],
+   "wishes": [],
+   "drafted_from_private": false,
+   "drafted_from_outside": false,
+   "for_story": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000136",
+  "collection": "persona",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000136",
+   "kind": {
+    "built_in": "person"
+   },
+   "name": "Robin",
+   "summary": "",
+   "picture": null,
+   "accent": null,
+   "tags": [],
+   "creator": "",
+   "age": null,
+   "sections": [
+    {
+     "id": "00000000-0000-4000-8000-000000000137",
+     "title": "About",
+     "text": "Wet boots.",
+     "reader": "everyone",
+     "locked": false,
+     "place": null,
+     "shows": null
+    }
+   ],
+   "importance": "standard",
+   "usage": {
+    "enabled": true,
+    "always": false,
+    "words": {
+     "any": [],
+     "also": [],
+     "also_rule": "any",
+     "exact_case": false,
+     "whole_words": true,
+     "patterns": false,
+     "look_back": null
+    },
+    "when_it_fits": false,
+    "when_linked": false,
+    "chance": 100,
+    "order": 100
+   },
+   "place": "auto",
+   "links": [],
+   "spoiler": false,
+   "voice": null,
+   "plan": null,
+   "kept": {},
+   "limits": [],
+   "wishes": [],
+   "drafted_from_private": false,
+   "drafted_from_outside": false,
+   "for_story": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000106",
+  "collection": "chat",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000106",
+   "name": "The Harbour",
+   "summary": "",
+   "picture": null,
+   "scene": null,
+   "sections": [],
+   "openings": [],
+   "cast": [
+    {
+     "piece": "00000000-0000-4000-8000-000000000110",
+     "place": "stage",
+     "muted": false,
+     "group": null,
+     "voice": {
+      "model": null,
+      "length": null,
+      "settings": {
+       "temperature": null,
+       "top_p": null,
+       "top_k": null,
+       "min_p": null,
+       "repetition_penalty": null,
+       "frequency_penalty": null,
+       "presence_penalty": null,
+       "reasoning_effort": null,
+       "max_tokens": null,
+       "context_tokens": null,
+       "stop": null
+      }
+     }
+    },
+    {
+     "piece": "00000000-0000-4000-8000-000000000101",
+     "place": "stage",
+     "muted": false,
+     "group": null,
+     "voice": {
+      "model": null,
+      "length": null,
+      "settings": {
+       "temperature": null,
+       "top_p": null,
+       "top_k": null,
+       "min_p": null,
+       "repetition_penalty": null,
+       "frequency_penalty": null,
+       "presence_penalty": null,
+       "reasoning_effort": null,
+       "max_tokens": null,
+       "context_tokens": null,
+       "stop": null
+      }
+     }
+    }
+   ],
+   "groups": [],
+   "lore_fits": true,
+   "think_first": false,
+   "books": [],
+   "adjusted": [],
+   "personas": [
+    {
+     "id": "00000000-0000-4000-8000-000000000111",
+     "kind": "persona"
+    }
+   ],
+   "playing": "00000000-0000-4000-8000-000000000111",
+   "elsewhere": [],
+   "may_split": true,
+   "narrator": {
+    "style": "voices_everyone",
+    "instructions": ""
+   },
+   "narrator_voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "outside_voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "background_model": null,
+   "readers": [
+    {
+     "own": "00000000-0000-4000-8000-000000000138"
+    }
+   ],
+   "turns": {
+    "order": "natural",
+    "most": 3,
+    "repeat": false
+   },
+   "talk": {
+    "limit": 30,
+    "pause": 3
+   },
+   "director": {
+    "model": null,
+    "nudges": true,
+    "marks": true
+   },
+   "nudges": [],
+   "wishes": {
+    "on": true,
+    "dropped": []
+   },
+   "ledger": {
+    "runs": "by_itself",
+    "kept": [],
+    "starts": [],
+    "seen": null
+   },
+   "memory": {
+    "on": true,
+    "every": 30,
+    "seen": null,
+    "skips_imported": false,
+    "by_meaning": true
+   },
+   "tidying": "by_itself",
+   "map": {
+    "on": true,
+    "seed": 0,
+    "everyone": false,
+    "homes": []
+   },
+   "stamps": "shown",
+   "level": null,
+   "taste": null,
+   "short_lines": null,
+   "skip_dull": null,
+   "traits": null,
+   "moods": null,
+   "colours": null,
+   "instructions": "",
+   "closing": "",
+   "note": null,
+   "seed": 1,
+   "newest": null,
+   "drafted_from_private": false,
+   "drafted_from_outside": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000133",
+  "collection": "chat",
+  "content": {
+   "id": "00000000-0000-4000-8000-000000000133",
+   "name": "The Attic",
+   "summary": "",
+   "picture": null,
+   "scene": null,
+   "sections": [],
+   "openings": [],
+   "cast": [],
+   "groups": [],
+   "lore_fits": true,
+   "think_first": false,
+   "books": [],
+   "adjusted": [],
+   "personas": [
+    {
+     "id": "00000000-0000-4000-8000-000000000136",
+     "kind": "persona"
+    }
+   ],
+   "playing": "00000000-0000-4000-8000-000000000136",
+   "elsewhere": [],
+   "may_split": true,
+   "narrator": {
+    "style": "voices_everyone",
+    "instructions": ""
+   },
+   "narrator_voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "outside_voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "voice": {
+    "model": null,
+    "length": null,
+    "settings": {
+     "temperature": null,
+     "top_p": null,
+     "top_k": null,
+     "min_p": null,
+     "repetition_penalty": null,
+     "frequency_penalty": null,
+     "presence_penalty": null,
+     "reasoning_effort": null,
+     "max_tokens": null,
+     "context_tokens": null,
+     "stop": null
+    }
+   },
+   "background_model": null,
+   "readers": [
+    {
+     "own": "00000000-0000-4000-8000-000000000139"
+    }
+   ],
+   "turns": {
+    "order": "natural",
+    "most": 3,
+    "repeat": false
+   },
+   "talk": {
+    "limit": 30,
+    "pause": 3
+   },
+   "director": {
+    "model": null,
+    "nudges": true,
+    "marks": true
+   },
+   "nudges": [],
+   "wishes": {
+    "on": true,
+    "dropped": []
+   },
+   "ledger": {
+    "runs": "by_itself",
+    "kept": [],
+    "starts": [],
+    "seen": null
+   },
+   "memory": {
+    "on": true,
+    "every": 30,
+    "seen": null,
+    "skips_imported": false,
+    "by_meaning": true
+   },
+   "tidying": "by_itself",
+   "map": {
+    "on": true,
+    "seed": 0,
+    "everyone": false,
+    "homes": []
+   },
+   "stamps": "shown",
+   "level": null,
+   "taste": null,
+   "short_lines": null,
+   "skip_dull": null,
+   "traits": null,
+   "moods": null,
+   "colours": null,
+   "instructions": "",
+   "closing": "",
+   "note": null,
+   "seed": 1,
+   "newest": null,
+   "drafted_from_private": false,
+   "drafted_from_outside": false
+  }
+ }
+]
