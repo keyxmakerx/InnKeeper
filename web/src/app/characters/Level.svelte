@@ -20,8 +20,10 @@
     onchange: (value: LibraryLevel | null) => void;
     /** Saves an age that was missing. */
     onage: (id: string, age: number) => void | Promise<unknown>;
+    /** Closes what this stands in, once the assistant is asked for the ages. */
+    onleave: () => void;
   };
-  let { value, people, shared, titled = true, onchange, onage }: Props = $props();
+  let { value, people, shared, titled = true, onchange, onage, onleave }: Props = $props();
 
   type Choice = keyof typeof levels;
   const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
@@ -55,7 +57,7 @@
     {/if}
   </p>
   {#if !shared && !minors && ageless.length && (chosen === "nsfw" || chosen === "edge")}
-    <MissingAges people={ageless} {onage} />
+    <MissingAges people={ageless} {onage} {onleave} />
   {/if}
 </div>
 

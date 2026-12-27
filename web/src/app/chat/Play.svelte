@@ -1133,6 +1133,7 @@
         deciders={models.deciders}
         writers={models.choices}
         bind:picked={colours}
+        onleave={() => (settings = false)}
       />
     {/if}
   </Dialog>

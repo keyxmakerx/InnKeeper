@@ -74,6 +74,13 @@ test("missing ages are one draft, which changes nobody before it is kept", async
   expect((await talk.lackAges()).map(({ name }) => name)).toEqual(["Sela"]);
 });
 
+test("a page that asks while everything is still being read gets the names too", async () => {
+  begin([bram, sela, wren]);
+  const [, words] = await Promise.all([talk.lackAges(), talk.wordsForAges([bram.id, sela.id])]);
+  expect(words).toContain("Bram Holt");
+  expect(words).toContain("Sela");
+});
+
 test("whoever is written as a child is never made grown up", async () => {
   begin([ada, wren, sela]);
   const draft = await give({ Ada: 18, Sela: 30 });
