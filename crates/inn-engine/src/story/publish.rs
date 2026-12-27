@@ -242,6 +242,9 @@ impl Publisher<'_> {
             plan,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
+            drafted_from_outside: _,
+            // Which story of theirs it was made for is nobody else's either.
+            for_story: _,
             // What its player wishes and does not want is nobody else's.
             limits: _,
             wishes: _,
@@ -359,6 +362,8 @@ impl Publisher<'_> {
             look_back,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
+            drafted_from_outside: _,
+            for_story: _,
             kept: _,
         } = book;
         Ok(PublicBook {
@@ -399,6 +404,7 @@ impl Publisher<'_> {
             level: _,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
+            drafted_from_outside: _,
         } = scene;
         let mut public = PublicScene {
             name: text(name),
@@ -832,6 +838,7 @@ mod tests {
             },
             level: Some(LibraryLevel::Edge),
             drafted_from_private: false,
+            drafted_from_outside: false,
         };
         Example {
             scene,
@@ -897,20 +904,27 @@ mod tests {
     }
 
     #[test]
-    fn that_the_assistant_read_something_private_stays_behind() {
+    fn what_only_its_owner_is_told_stays_behind() {
         let plain = example();
         let mut marked = example();
         marked.scene.drafted_from_private = true;
+        marked.scene.drafted_from_outside = true;
         marked.book.drafted_from_private = true;
+        marked.book.drafted_from_outside = true;
+        marked.book.for_story = true;
         for piece in marked.cast.iter_mut().chain(&mut marked.lore) {
             piece.drafted_from_private = true;
+            piece.drafted_from_outside = true;
+            piece.for_story = true;
         }
         let [plain, marked] = [plain, marked].map(|one| {
             let Published { story, .. } = publish_scene(&one, &mut Numbers::default());
             serde_json::to_string(&story).unwrap()
         });
         assert_eq!(plain, marked);
-        assert!(!marked.contains("drafted_from_private"));
+        for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+            assert!(!marked.contains(mark));
+        }
     }
 
     #[test]

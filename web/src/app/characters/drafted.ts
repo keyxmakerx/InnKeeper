@@ -72,7 +72,7 @@ export async function takeMarkOff(data: Data, shown: Marked): Promise<boolean> {
     id: content.id,
     collection,
     parent,
-    content: { ...now, drafted_from_private: false },
+    content: { ...now, drafted_from_private: false, drafted_from_outside: false },
   });
   return true;
 }

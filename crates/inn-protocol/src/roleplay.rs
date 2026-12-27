@@ -229,6 +229,9 @@ pub struct SavedRoleplay {
     /// For the texts of this record alone. Comes along from a scene.
     #[serde(default)]
     pub drafted_from_private: bool,
+    /// See [`Piece::drafted_from_outside`](crate::Piece::drafted_from_outside).
+    #[serde(default)]
+    pub drafted_from_outside: bool,
 }
 
 fn yes() -> bool {

@@ -197,4 +197,8 @@ newest: string | null,
  * See [`Piece::drafted_from_private`](crate::Piece::drafted_from_private).
  * For the texts of this record alone. Comes along from a scene.
  */
-drafted_from_private: boolean, };
+drafted_from_private: boolean, 
+/**
+ * See [`Piece::drafted_from_outside`](crate::Piece::drafted_from_outside).
+ */
+drafted_from_outside: boolean, };

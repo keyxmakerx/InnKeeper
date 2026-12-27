@@ -287,6 +287,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         newest: _,
         // The screen asks the user to read it over first.
         drafted_from_private: _,
+        drafted_from_outside: _,
     } = story;
     let member = |member: &RoleplayMember| CastMember {
         piece: member.piece,
@@ -319,6 +320,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         },
         level: None,
         drafted_from_private: false,
+        drafted_from_outside: false,
     }
 }
 
@@ -724,6 +726,7 @@ fn copy_play(
             ..MapSettings::default()
         },
         drafted_from_private: false,
+        drafted_from_outside: false,
     };
     CopiedPlay {
         personas,
@@ -983,6 +986,7 @@ mod tests {
             tidying: Tidying::default(),
             map: MapSettings::default(),
             drafted_from_private: false,
+            drafted_from_outside: false,
         };
         Example {
             story,
@@ -1336,10 +1340,15 @@ mod tests {
         let plain = example();
         let mut marked = example();
         marked.story.drafted_from_private = true;
+        marked.story.drafted_from_outside = true;
         marked.book.drafted_from_private = true;
+        marked.book.drafted_from_outside = true;
+        marked.book.for_story = true;
         let pieces = marked.cast.iter_mut().chain(&mut marked.personas);
         for piece in pieces.chain(&mut marked.lore) {
             piece.drafted_from_private = true;
+            piece.drafted_from_outside = true;
+            piece.for_story = true;
         }
         for (plain, marked) in [
             (make(&plain, all), make(&marked, all)),
@@ -1347,7 +1356,9 @@ mod tests {
         ] {
             let marked = serde_json::to_string(&marked).unwrap();
             assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
-            assert!(!marked.contains("drafted_from_private"));
+            for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+                assert!(!marked.contains(mark));
+            }
         }
     }
 

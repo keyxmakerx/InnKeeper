@@ -133,6 +133,8 @@ pub(crate) mod testing {
             wishes: Vec::new(),
             kept: Private::default(),
             drafted_from_private: false,
+            drafted_from_outside: false,
+            for_story: false,
         }
     }
 
