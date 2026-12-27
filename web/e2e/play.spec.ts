@@ -82,6 +82,37 @@ for (const [size, viewport] of Object.entries(sizes)) {
   }
 }
 
+/** Else a phone's address bar slides away with it, and all is laid out anew at each step. */
+test("the page itself has no height, so there is nothing to scroll but the story", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await open(page, "/#play");
+  const high = () => page.evaluate(() => [document.body.offsetHeight, document.querySelector(".room")!.clientHeight]);
+  expect(await high()).toEqual([0, sizes.phone.height]);
+  await page.setViewportSize({ ...sizes.phone, height: 400 });
+  await expect.poll(high).toEqual([0, 400]);
+  await expect(box(page)).toBeInViewport({ ratio: 1 });
+});
+
+test("a story follows its end when words come just as the room for them gets larger", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await open(page, "/#play-long");
+  const below = await log(page).evaluate(async (it) => {
+    const frame = () => new Promise((next) => requestAnimationFrame(next));
+    const soon = () => new Promise((next) => setTimeout(next));
+    it.scrollTop = it.scrollHeight;
+    for (let n = 0; n < 5; n += 1) await frame();
+    document.querySelector<HTMLElement>(".foot")!.style.display = "none";
+    await soon();
+    // Before the browser tells of the new place.
+    const words = document.createElement("p");
+    words.style.height = "500px";
+    it.querySelector("li:last-child")!.append(words);
+    for (let n = 0; n < 5; n += 1) await frame();
+    return it.scrollHeight - it.scrollTop - it.clientHeight;
+  });
+  expect(below).toBeLessThan(3);
+});
+
 test("the buttons under the box stay on one line, down to a small phone", async ({ page }) => {
   await open(page, "/#play");
   for (const width of [360, 390, 412, 450, 480]) {

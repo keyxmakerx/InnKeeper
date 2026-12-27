@@ -27,7 +27,7 @@
   .door {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(400px, 36vw, 560px);
-    height: 100dvh;
+    height: 100svh;
   }
   /* As in the app's Doorstep.svelte. */
   header {

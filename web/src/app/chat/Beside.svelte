@@ -8,6 +8,7 @@
   import Button from "../../ui/Button.svelte";
   import type { Speaker as Shown } from "../../ui/cast";
   import Dialog from "../../ui/Dialog.svelte";
+  import { holdEnd } from "../../ui/end";
   import Fold from "../../ui/Fold.svelte";
   import Icon from "../../ui/Icon.svelte";
   import Portrait from "../../ui/Portrait.svelte";
@@ -130,6 +131,7 @@
     void playing.writing?.text;
     if (isThere) end?.scrollIntoView({ block: "end" });
   });
+  $effect(() => (end?.parentElement ? holdEnd(end.parentElement) : undefined));
   // The newest is what one comes for, and what one has just said.
   $effect(() => {
     void [last, end];

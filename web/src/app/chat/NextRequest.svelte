@@ -87,7 +87,7 @@
     margin: 18px 0;
   }
   .whole {
-    max-height: 50dvh;
+    max-height: 50svh;
     overflow-y: auto;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
