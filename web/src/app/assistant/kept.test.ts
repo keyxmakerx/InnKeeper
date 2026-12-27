@@ -460,3 +460,14 @@ test("lore whose lorebook was deleted meanwhile gets a new one", async () => {
   await talk.drafts.keep(second!, second!.fields[0]!.id);
   expect(await store.get((await store.get(second!.id))!.parent!)).toBeDefined();
 });
+
+test("a long conversation still fits into one record, in any script", async () => {
+  await asked("Don't read Ines please", "Fine.");
+  for (let n = 0; n < 8; n++) await asked("ж".repeat(30_000), "Да.");
+  await talk.keep();
+  const [kept] = await records();
+  expect(kept!.content.said.length).toBeGreaterThan(2);
+  expect(new TextEncoder().encode(JSON.stringify(kept!.content)).length).toBeLessThan(700_000);
+  // What they want left alone is not forgotten with the rest.
+  expect(kept!.content.desk.typed[0]).toBe("Don't read Ines please");
+});

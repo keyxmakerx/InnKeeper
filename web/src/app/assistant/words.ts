@@ -70,6 +70,9 @@ const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story"
 const LEAVE =
   /\b(?:don['’]?t|do not|never|not|without)\s+(?!you\b)(?:\p{L}+\s+){0,2}?(?:read|reading|look|looking|open|opening|search|searching|use|using|touch|touching|ask|asking|need|want|include|including)\b(?:(?!\b(?:but|only|instead|just)\b)[^.!?;,\n])*/giu;
 
+/** Only what the person wants left alone in these words. */
+export const noesIn = (words: string): string[] => words.match(LEAVE) ?? [];
+
 /** Whether the newest of these messages with its name wants it left alone. */
 export function isLeftAlone(name: string, messages: readonly string[]): boolean {
   const newest = messages.findLast((one) => isIn(name, one));

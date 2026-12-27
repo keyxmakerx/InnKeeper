@@ -15,7 +15,7 @@ import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from ".
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
-import { type KeptDesk, placesOf } from "./kept";
+import { type KeptDesk, lately, placesOf } from "./kept";
 import { INSIDE } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
@@ -29,7 +29,7 @@ import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere }
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -98,6 +98,8 @@ const LONGEST_ABOUT = 1500;
 /** The most things that one search names. */
 const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
+/** Letters of what the person typed that a kept conversation holds. */
+const MOST_TYPED = 50_000;
 /** Drafts that wait for the person at the same time. */
 const MOST_DRAFTS = 10;
 /** Whom one draft of a scene may bring along. */
@@ -507,6 +509,8 @@ export class Desk {
     const { things, drafts } = this.options;
     const places = [...this.sources.keys(), ...this.circles.map(({ place }) => place), ...drafts.all.flatMap(placesOf)];
     if (places.some((id) => things.isShared({ id }))) return undefined;
+    // What they want left alone stays, however long ago they said it.
+    const typed = lately(this.messages, MOST_TYPED, (one) => one);
     return {
       refs: [...this.refs],
       gone: [...this.gone],
@@ -516,7 +520,7 @@ export class Desk {
       published: this.published,
       maps: [...this.maps],
       refused: [...this.refused],
-      typed: this.messages,
+      typed: [...this.messages.slice(0, -typed.length || undefined).flatMap(noesIn), ...typed],
     };
   }
 

@@ -114,6 +114,11 @@ export const heldBy = ({ desk, drafts }: Pick<KeptTalk, "desk" | "drafts">): str
   ]),
 ];
 
+/** The newest of them, up to so many letters. A record of the server's holds 1 MiB. */
+export function lately<T>(all: readonly T[], most: number, textOf: (one: T) => string): T[] {
+  let size = 0;
+  return all.slice(all.findLastIndex((one) => (size += textOf(one).length) > most) + 1);
+}
 /** Stories and scenes whose names a draft holds. */
 export const placesOf = ({ home, goes, joined, only }: { [K in "home" | "goes" | "joined" | "only"]?: { id: string } | null | undefined }): string[] =>
   [home, goes, joined, only].flatMap((one) => (one ? [one.id] : []));

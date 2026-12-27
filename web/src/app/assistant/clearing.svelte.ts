@@ -96,7 +96,8 @@ export class Clearing {
     const homes = await homesOf(data);
     const rows = await Promise.all(things.map(({ id, kind }) => rowOf(data, id, kind, homes)));
     card.rows = rows.filter((one) => !!one);
-    for (const { id, uses } of card.rows) if (!careful && !uses.length) card.ticked.add(id);
+    // A whole story is much to lose, so the person always ticks that themselves.
+    for (const { id, uses, what } of card.rows) if (!careful && !uses.length && what !== "story") card.ticked.add(id);
     return card.rows.length ? card : undefined;
   }
 

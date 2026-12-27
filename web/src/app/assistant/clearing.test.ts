@@ -118,6 +118,14 @@ test("whatever a story or scene uses is named, and has no tick at first", async 
   expect(shown.going.map(({ id }) => id)).toEqual([other.id]);
 });
 
+test("a story has no tick at first, also if nothing uses it", async () => {
+  const vera = somebody("Vera at the quay");
+  const quay = story("The Quay", []);
+  const shown = (await card("Delete the quay", "quay"))!;
+  expect(new Set(shown.rows.map(({ id }) => id))).toEqual(new Set([vera.id, quay.id]));
+  expect(shown.going.map(({ id }) => id)).toEqual([vera.id]);
+});
+
 test("in an open story it finds what lies outside of it", async () => {
   const harbour = story("The Harbour", [somebody("Vera")]);
   for (let n = 0; n < 3; n++) somebody("Net mender");
@@ -270,5 +278,7 @@ test("a persona says what goes with it, and a story counts its messages", async 
   expect(shown.rows.find((one) => one.id === id)?.uses).toEqual(["the story “Robin's Harbour”"]);
   expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes are deleted.");
   expect(shown.rows.find(({ id }) => id === saved.id)).toMatchObject({ what: "story", size: "0 messages" });
+  expect(shown.hasHomes).toBe(false);
+  shown.tick(saved.id, true);
   expect(shown.hasHomes).toBe(true);
 });

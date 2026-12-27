@@ -24,7 +24,7 @@ import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
-import { forgetKept, heldBy, type KeptTalk, readKept } from "./kept";
+import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
@@ -98,7 +98,7 @@ export interface TalkOptions {
 /** So that a few presses in a row are saved once. */
 const SAVE_AFTER = 300;
 /** Of what was said, the end stays. What the AI gets again is less than that. */
-const MOST_KEPT = 200_000;
+const MOST_KEPT = 100_000;
 
 /** A conversation with the assistant. One encrypted record keeps it (`kept.ts`) until the
  * person starts over, or until something is deleted that it holds. */
@@ -328,15 +328,11 @@ export class Talk {
   private toKeep(): string | undefined {
     const desk = this.desk.toKeep();
     if (!desk) return undefined;
-    const lately = <T>(all: readonly T[], sizeOf: (one: T) => number) => {
-      let size = 0;
-      return all.slice(all.findLastIndex((one) => (size += sizeOf(one)) > MOST_KEPT) + 1);
-    };
     const talk: Omit<KeptTalk, "at"> = {
       about: "keeper",
       form: 1,
-      said: lately(this.said, ({ text }) => text.length).map(({ from, text, drafts }) => ({ from, text, drafts: drafts.map(({ ref }) => ref) })),
-      messages: lately(this.messages, ({ content }) => content.length),
+      said: lately(this.said, MOST_KEPT, ({ text }) => text).map(({ from, text, drafts }) => ({ from, text, drafts: drafts.map(({ ref }) => ref) })),
+      messages: lately(this.messages, MOST_KEPT, ({ content }) => content),
       drafts: this.drafts.all.map((one) => one.toKeep()),
       made: this.drafts.made,
       desk,
