@@ -689,6 +689,11 @@ line of whoever it plays, before their sections. For somebody under 18 a sentenc
 that they talk, think and behave like it: with the bare number, a small model still let a
 child talk like a grown-up. The other voices hear only the age of somebody under 18.
 
+**Asking back.** Asked "which day did you say?" about something that was never said, a small
+model makes a day up. So only when the user's newest message asks back like that, which a
+few English words tell, a character is told that "I don't remember" is a good answer. Told
+always, they forgot their own lives too.
+
 **Coming and going.** A reply ends with a line that says who is in the scene then,
 `[Here: names]`. It is cut off like the others. The app compares it with who was there:
 one can come in with a reply. Whoever comes must be
