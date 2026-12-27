@@ -91,12 +91,12 @@
     grid-template-columns: 236px minmax(0, 1fr);
     gap: 24px;
     align-items: start;
-    min-height: min(620px, calc(100dvh - 140px)); /* one size, whoever is chosen */
+    min-height: min(620px, calc(100svh - 140px)); /* one size, whoever is chosen */
   }
   nav {
     position: sticky;
     top: 0;
-    max-height: min(620px, calc(100dvh - 150px));
+    max-height: min(620px, calc(100svh - 150px));
     padding: 2px;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -160,7 +160,7 @@
   @media (max-width: 640px) {
     .ledger {
       display: block;
-      min-height: calc(100dvh - 190px);
+      min-height: calc(100svh - 190px);
     }
     nav {
       position: static;

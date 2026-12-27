@@ -948,6 +948,22 @@ for (const [name, viewport] of Object.entries(sizes)) {
     await expect(thinking).toHaveCount(0);
     expect([await topOf(mine), await topOf(keep), await topOf(panel(page).getByRole("textbox", { name: "Ask Keeper" }))]).toEqual(before);
 
+    // Whoever reads the end sees it above the keyboard too, and whoever reads further up stays there.
+    const end = () => body.evaluate((it) => Math.round(it.scrollHeight - it.scrollTop - it.clientHeight));
+    const high = page.viewportSize()!;
+    const lower = async (isLower: boolean) => {
+      await page.setViewportSize({ ...high, height: isLower ? 460 : high.height });
+      await page.waitForTimeout(200);
+    };
+    for (const at of [0, 100_000]) {
+      await body.evaluate((it, at) => (it.scrollTop = at), at);
+      await page.waitForTimeout(100);
+      await lower(true);
+      if (at === 0) expect(await body.evaluate((it) => it.scrollTop)).toBe(0);
+      else expect(await end()).toBeLessThan(3);
+      await lower(false);
+    }
+
     // Whoever scrolls stays there, also when it asks something or is done.
     ai.moves = [{ read: { ref: "story-1" } }, many("Rope")];
     hold();

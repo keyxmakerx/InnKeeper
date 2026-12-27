@@ -340,6 +340,55 @@ test("a finger's first press on a face says who it is, and the second has them a
   await context.close();
 });
 
+test("what one reads stays in view while a phone's keyboard comes and goes", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await play(page);
+  const long = "She counts the lamps along the harbour wall, one after the other. ".repeat(12);
+  service.answers = [say(`“One.” ${long}`, YOURS), say(`“Two.” ${long}`, YOURS)];
+  await write(page, "Marta, what do you see?");
+  await allow(page);
+  await button(page, "Show all").click();
+  await quiet(page);
+  await write(page, "And then?");
+  await button(page, "Show all").click();
+  await quiet(page);
+
+  const keyboard = async (isUp: boolean) => {
+    await page.setViewportSize({ ...sizes.phone, height: isUp ? 460 : sizes.phone.height });
+    await page.waitForTimeout(300);
+  };
+  const log = page.getByRole("region", { name: "The story", exact: true });
+  const below = () => log.evaluate((it) => Math.round(it.scrollHeight - it.scrollTop - it.clientHeight));
+  const place = () => log.evaluate((it) => it.scrollTop);
+  await box(page).focus();
+  for (const isUp of [true, false]) {
+    await keyboard(isUp);
+    expect(await below()).toBeLessThan(3);
+    await expect(button(page, "Swipe up to write")).toHaveCount(0);
+  }
+  // Somebody who reads back stays there.
+  await log.evaluate((it) => (it.scrollTop -= 400));
+  await button(page, "Newest").waitFor();
+  const before = await place();
+  for (const isUp of [true, false]) {
+    await keyboard(isUp);
+    expect(await place()).toBe(before);
+    await expect(button(page, "Swipe up to write")).toHaveCount(0);
+  }
+
+  // The same in the talk beside the story.
+  service.answers = [say(long)];
+  await wish(page, "What did I miss?");
+  const end = talk(page).getByRole("article").last();
+  await expect(end).toContainText("She counts");
+  await quiet(page);
+  await expect(end).toBeInViewport();
+  const lower = () => end.evaluate((it) => Math.round(it.getBoundingClientRect().bottom - it.closest(".body")!.getBoundingClientRect().bottom));
+  await expect.poll(lower).toBeLessThan(1);
+  await keyboard(true);
+  expect(await lower()).toBeLessThan(1);
+});
+
 test("on a phone the box makes room while somebody reads back, and the line stays where it is", async ({ browser }) => {
   const context = await browser.newContext({ baseURL: "http://localhost:8095", viewport: sizes.phone, hasTouch: true, isMobile: true });
   const page = await context.newPage();

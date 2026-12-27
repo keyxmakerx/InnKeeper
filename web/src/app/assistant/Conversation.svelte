@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Button from "../../ui/Button.svelte";
+  import { holdEnd } from "../../ui/end";
   import Icon from "../../ui/Icon.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
@@ -45,6 +46,10 @@
     latest = asked;
     void tick().then(() => [...(page?.querySelectorAll(".mine") ?? [])].at(-1)?.scrollIntoView({ block: "start" }));
   });
+
+  // The start page is read from its top.
+  const hasBegun = $derived(talk.said.length > 0);
+  $effect(() => (hasBegun ? holdEnd(page.parentElement!, page) : undefined));
 
   /** Keeper asks something further down. */
   let isBelow = $state(false);

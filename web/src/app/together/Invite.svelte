@@ -456,7 +456,7 @@
   ol {
     display: grid;
     gap: 10px;
-    max-height: 50dvh;
+    max-height: 50svh;
     margin: 0 0 10px;
     padding: 0 0 0 26px;
     overflow-y: auto;

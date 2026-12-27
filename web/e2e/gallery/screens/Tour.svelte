@@ -100,7 +100,7 @@
 <Toasts />
 
 <style>
-  .tour { display: flex; flex-direction: column; height: 100dvh; }
+  .tour { display: flex; flex-direction: column; height: 100svh; }
   nav { display: flex; background: var(--wine); }
   nav a { flex: 1 1 auto; display: grid; place-items: center; min-height: 48px; padding: 0 8px; border-bottom: 3px solid #0000; color: var(--onwine); font: 600 18px/1 var(--head); text-decoration: none; white-space: nowrap; }
   nav a[aria-current] { border-color: var(--lamplight); color: #fff; }
@@ -110,7 +110,7 @@
   .which :global(fieldset) { flex: none; }
   .which :global(fieldset span) { padding: 4px 11px; }
   select { flex: none; max-width: 58%; min-height: 44px; padding: 0 10px; border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--field); color: inherit; font: 600 15px/1.2 var(--ui); }
-  .hold { flex: 1; min-height: 0; }
-  .hold > :global(.frame) { height: 100%; }
+  /* The `Frame` fills it, in place of the window. */
+  .hold { contain: layout; flex: 1; min-height: 0; }
   @media (min-width: 900px) { nav a { flex: none; padding: 0 26px; } .which { justify-content: start; gap: 20px; } .which p { flex: none; } .which > :global(:last-child) { order: -1; } }
 </style>

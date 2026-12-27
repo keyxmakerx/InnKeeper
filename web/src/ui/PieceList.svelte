@@ -202,7 +202,7 @@
     align-items: flex-end;
     max-width: 45%;
   }
-  .off :is(.picture, .marks),
+  .off .picture,
   .off :global(.arch) {
     opacity: 0.5;
   }

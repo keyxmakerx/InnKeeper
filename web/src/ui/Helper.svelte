@@ -320,7 +320,7 @@
       inset: auto 0 0;
       width: 100%;
       max-width: none;
-      height: 82dvh;
+      height: 82svh;
       border-radius: var(--r-big) var(--r-big) 0 0;
     }
     .top {
