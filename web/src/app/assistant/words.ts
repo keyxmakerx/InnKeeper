@@ -22,6 +22,12 @@ const NOT = /\b(?:don['’]?t|do not|without|not|never|no|instead of|rather than
 const CLEARS =
   /\b(?:delet(?:e|es|ing)|eras(?:e|ing)|get(?:ting)? rid of|(?:clear|clean)(?:ing)? (?:out|up|away)|throw(?:ing)? (?:out|away)|remov(?:e|ing) (?:all|both|these|those|them|every|the (?:duplicates?|doubles?|copies|extras?|others?|rest|old|unused|empty)))\b/iu;
 export const wantsCleared = (words: string): boolean => CLEARS.test(words.replace(NOT, " "));
+/** “Shall I delete them?” */
+export const offersToClear = (text: string): boolean => (text.match(/[^.!?\n]+\?/gu) ?? []).some(wantsCleared);
+const YES = /^\P{L}*(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|go on|do it|do that|do so|of course|all of them|both of them)\b/iu;
+/** A yes that opens no card, because nobody typed what should go. */
+export const isPlainYes = (words: string): boolean => YES.test(words) && !wantsCleared(words);
+
 /** Something that is there already, or a wish to look for it. */
 const THERE =
   /\b(?:my|mine|our|ours|this|these|here|existing|already|saved|based on|the story|look|find|search|read|show|list|change|edit|which)\b/iu;

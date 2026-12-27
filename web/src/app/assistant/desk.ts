@@ -468,6 +468,10 @@ export class Desk {
 
   constructor(private readonly options: DeskOptions) {}
 
+  /** Whether the person may get a card for deleting now. */
+  get mayClear(): boolean {
+    return this.clears;
+  }
   /** The person typed that they want something deleted. A press on an answer that the AI
    * offered does not count, and it ends with what they write next. */
   private clears = false;
