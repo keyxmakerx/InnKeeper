@@ -117,6 +117,11 @@ test("somebody hidden is named to nobody", async () => {
   expect(await talk.lackAges()).toHaveLength(1);
   await give({ Sela: 30 });
   expect(ai.sent).not.toContain("Nix");
+  // Nor does it look as if somebody were left.
+  await talk.drafts.keep(talk.drafts.all[0]!, talk.drafts.all[0]!.fields[0]!.id);
+  ai.moves = ["Hello."];
+  await talk.send("Hello");
+  expect(JSON.stringify((ai.asked.at(-1) as { tools?: unknown }).tools)).not.toContain('"ages"');
 });
 
 test("a page can open Keeper with the names, and nothing is sent", async () => {

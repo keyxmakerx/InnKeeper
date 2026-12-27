@@ -293,3 +293,29 @@ test("a question about a scene does not count or let in whom the person said no 
   expect(seen[0]!.circles).toMatchObject([{ people: 1, names: ["Marta"] }]);
   expect(sent).not.toContain("Line of Osric");
 });
+
+test("what stands only in one story does not go along to a service of another story", async () => {
+  const marta = somebody("Marta");
+  const harbour = story("The Harbour", [marta]);
+  story("The Mill", [marta], { readers: [HOME, AWAY] });
+  await changeIn(harbour, marta, (now) => ({ ...now, age: null, sections: [section("About", "ONLY AT THE HARBOUR")] }));
+  screen = { name: "write", story: harbour.id };
+  expect((await send("Fill in the missing ages", [{ ages: {} }, "Look."])).sent).toContain("ONLY AT THE HARBOUR");
+  talk.use({ service: AWAY, model: talk.choice!.ref.model });
+  const { seen, sent } = await send("And you?", ["Hello."], false);
+  expect(seen[0]!.things.map(({ name }) => name)).toContain("The Harbour");
+  expect(JSON.parse(sent)).toEqual([]);
+});
+
+test("nor does a line that a search told", async () => {
+  const [marta, osric] = [somebody("Marta"), somebody("Osric", { summary: "Smokes eels." })];
+  const harbour = story("The Harbour", [marta, osric]);
+  story("The Mill", [marta, osric], { readers: [HOME, AWAY] });
+  await changeIn(harbour, marta, (now) => ({ ...now, summary: "Steals eels." }));
+  screen = { name: "write", story: harbour.id };
+  await send("Read Osric", [find("osric"), "He."]);
+  expect((await send("Who has to do with eels?", [find("eels"), "Two."])).sent).toContain("Steals eels.");
+  talk.use({ service: AWAY, model: talk.choice!.ref.model });
+  const { seen } = await send("And you?", ["Hello."], false);
+  expect(seen[0]!.things.map(({ name }) => name)).toContain("The Harbour");
+});

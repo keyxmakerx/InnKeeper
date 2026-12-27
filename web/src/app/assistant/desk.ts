@@ -537,12 +537,17 @@ export class Desk {
 
   /** Text of somebody or something as it is in a circle goes to the AI. */
   private takeHere({ place, members }: Circle, thing: Thing, onlyName = false): void {
-    if (members.get(thing.id)?.byAi) {
-      this.sources.set(place.id, place);
-      // What the Scribe wrote comes from the story.
-      this.texts ||= this.options.things.isFromOutside(place);
-    }
+    this.takeOwn(place, members.get(thing.id)?.own);
     this.take(thing, onlyName);
+  }
+
+  /** A version of a story's own stands nowhere else. So whoever may read the original in
+   * another story may not have it for that. */
+  private takeOwn(place: Place, own: { byAi: boolean } | undefined): void {
+    if (!own) return;
+    this.sources.set(place.id, place);
+    // What the Scribe wrote comes from the story.
+    this.texts ||= own.byAi && this.options.things.isFromOutside(place);
   }
 
   private letIn(place: Place, service: ServiceRef): void {
@@ -1360,23 +1365,23 @@ export class Desk {
     if (!place) return false;
     const lacks = (id: string) => {
       const thing = this.options.things.get(id);
-      return !!thing && "age" in thing.content && thing.content.age === null;
+      return !!thing && !this.options.things.isSpoiler(thing) && "age" in thing.content && thing.content.age === null;
     };
     return /\bages?\b/i.test(this.words) || peopleIn(place).some(lacks);
   }
 
   /** Everybody in an open story or scene as they are there, whom the person plays too. Nobody
    * who is hidden from the person. */
-  private async peopleOn(place: Thing & { collection: "chat" | "scene" }): Promise<{ thing: Person; byAi: boolean }[]> {
+  private async peopleOn(place: Thing & { collection: "chat" | "scene" }): Promise<{ thing: Person; own?: { byAi: boolean } }[]> {
     const { things } = this.options;
     const story = place.collection === "chat" ? await things.inStory(place.content) : undefined;
     return peopleIn(place).flatMap((id) => {
       const thing = things.get(id);
       if (!thing || !isPerson(thing) || things.isSpoiler(thing)) return [];
-      if (place.collection === "scene") return [{ thing, byAi: false }];
+      if (place.collection === "scene") return [{ thing }];
       const piece = story?.piece(id);
       if (!piece || piece.spoiler) return [];
-      return [{ thing: { ...thing, name: piece.name, content: piece }, byAi: !!story!.ownOf(id)?.byAi }];
+      return [{ thing: { ...thing, name: piece.name, content: piece }, own: story!.ownOf(id) }];
     });
   }
 
@@ -1413,13 +1418,9 @@ export class Desk {
         return { people: [], note: "Nobody here of whom you may know is without an age." };
       }
       const people = [];
-      for (const { thing, byAi } of free) {
+      for (const { thing, own } of free) {
         this.take(thing);
-        // What the Scribe wrote comes from the story.
-        if (byAi) {
-          this.sources.set(place.id, place);
-          this.texts ||= things.isFromOutside(place);
-        }
+        this.takeOwn(place, own);
         this.agesTold.add(this.placeOf(thing.id, place.id));
         const [about = ""] = (await this.pagesOf(thing, service)) ?? [];
         people.push({ ...this.lineOf(thing), about: about.slice(0, LONGEST_ABOUT) });
