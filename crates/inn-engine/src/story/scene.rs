@@ -660,6 +660,24 @@ impl Heard<'_> {
 /// Whoever has no secret of their own. No piece has this id.
 const ANYBODY: Audience = Audience::Character(Uuid::nil());
 
+fn years(age: u32) -> String {
+    let word = if age == 1 { "year" } else { "years" };
+    format!("{age} {word} old")
+}
+
+/// With only the number, a small model still let a child of eight talk like a grown-up.
+fn age_told(piece: &Piece) -> Option<String> {
+    let age = piece.age?;
+    Some(match age {
+        0..18 => format!(
+            "{} is {}, and talks, thinks and behaves like it.",
+            called(piece),
+            years(age)
+        ),
+        _ => format!("Age: {age}"),
+    })
+}
+
 impl<'a> Telling<'a> {
     /// With the messages that may be sent to this voice at all, and who has asked
     /// it, if that is another person.
@@ -779,8 +797,8 @@ impl<'a> Telling<'a> {
             // `notes` has those of the speaker that stand elsewhere.
             let here = |section: &Section| !own || !is_among(piece, section);
             let told = self.told(piece, Some(piece.id), here);
-            let about: Vec<String> = summary.into_iter().chain(told).collect();
-            (about.join("\n"), None)
+            let about = age_told(piece).into_iter().chain(summary).chain(told);
+            (about.collect::<Vec<_>>().join("\n"), None)
         } else {
             let about = self.about(piece);
             (about.core, about.rest)
@@ -899,7 +917,7 @@ impl<'a> Telling<'a> {
             let at = |wanted: PromptPlace| told(&|section| place(section) == wanted);
             card.system_prompt = beside_the_usual(at(PromptPlace::Instructions));
             card.post_history_instructions = beside_the_usual(at(PromptPlace::End));
-            card.description = told(&|section| {
+            let sections = told(&|section| {
                 matches!(
                     place(section),
                     PromptPlace::Auto
@@ -907,21 +925,35 @@ impl<'a> Telling<'a> {
                         | PromptPlace::AfterCharacters
                 )
             });
+            card.description = self.whole(piece, sections);
             if let Some(voice) = &piece.voice {
                 card.mes_example = voice.examples.expose().clone();
             }
         } else if self.knows_all() {
             // How to play them is for a model that plays only them.
-            card.description = told(&|section| {
+            let sections = told(&|section| {
                 section.reader != Reader::Character
                     || !matches!(place(section), PromptPlace::Instructions | PromptPlace::End)
             });
+            card.description = self.whole(piece, sections);
         }
         card
     }
 
+    /// With the age and the one line, which may be all that says that somebody is a child.
+    fn whole(&self, piece: &Piece, sections: String) -> String {
+        let summary = readable_summary(piece, self.voice).map(str::to_owned);
+        let parts = age_told(piece).into_iter().chain(summary);
+        let parts = parts.chain((!sections.is_empty()).then_some(sections));
+        parts.collect::<Vec<_>>().join("\n")
+    }
+
     fn summary(&self, piece: &Piece) -> Option<String> {
         let mut summary = readable_summary(piece, self.voice).map(one_line)?;
+        // Anybody sees that, and treats them so.
+        if let Some(age) = piece.age.filter(|age| *age < 18) {
+            summary = format!("({}) {summary}", years(age));
+        }
         if piece.spoiler {
             summary.push_str(SECRET_SO_FAR);
         }

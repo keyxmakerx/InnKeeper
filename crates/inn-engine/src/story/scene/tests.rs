@@ -100,6 +100,33 @@ fn wren() -> Audience {
     Audience::Character(id(1))
 }
 
+#[test]
+fn somebody_is_told_their_age_and_their_own_line() {
+    let mut story = story();
+    story.characters[0].age = Some(12);
+    story.characters[1].age = Some(44);
+    let child = "Wren is 12 years old, and talks, thinks and behaves like it.\nWren-Summary\n";
+    let wrens = sent(&story, wren());
+    holds(&wrens, &[child, "- Teodor: Teodor-Summary"]);
+    lacks(&wrens, &["44"]);
+    let teodors = sent(&story, Audience::Character(id(2)));
+    holds(
+        &teodors,
+        &[
+            "Age: 44\nTeodor-Summary\n",
+            "- Wren: (12 years old) Wren-Summary",
+        ],
+    );
+    let one_for_all = sent(&story, Audience::Narrator);
+    holds(&one_for_all, &[child, "Age: 44\nTeodor-Summary\n"]);
+    // Nor does anybody hear the age of somebody whom they may not know of.
+    story.characters[0].spoiler = true;
+    lacks(&sent(&story, Audience::Character(id(2))), &["12 years"]);
+    story.characters[3].age = Some(15);
+    story.characters[3].summary = "Sam-Summary".to_owned().into();
+    holds(&sent(&story, wren()), &["(15 years old) Sam-Summary"]);
+}
+
 fn book(n: u128, pieces: Vec<Piece>) -> StoryBook {
     let book = serde_json::json!({ "id": id(n), "name": "Lore" });
     StoryBook {

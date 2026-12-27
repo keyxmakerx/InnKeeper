@@ -684,6 +684,11 @@ whether characters tell of themselves as "I". Both are taken from the first
 message that the voice reads, by a few English words. In another language they are only asked for one tense.
 A first message with quotation marks also asks for them. None of this is sent to a voice with main instructions of the user's or the card's own.
 
+**Acting one's age.** Each voice, and a narrator who knows all, is told the age and the one
+line of whoever it plays, before their sections. For somebody under 18 a sentence also says
+that they talk, think and behave like it: with the bare number, a small model still let a
+child talk like a grown-up. The other voices hear only the age of somebody under 18.
+
 **Coming and going.** A reply ends with a line that says who is in the scene then,
 `[Here: names]`. It is cut off like the others. The app compares it with who was there:
 one can come in with a reply. Whoever comes must be
