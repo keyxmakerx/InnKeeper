@@ -6,6 +6,9 @@ import { Names } from "../account/security/names.svelte";
 import { Models } from "../ai/mine.svelte";
 import { ownKey, Uses } from "../ai/uses.svelte";
 import { Voices } from "../aloud/voices.svelte";
+import type { KeptTalk } from "../assistant/kept";
+import { Talk } from "../assistant/talk.svelte";
+import { modelsOf, Store } from "../assistant/testing";
 import { readPlaces, savePlace } from "../chat/shelf";
 import { ownId } from "../chat/sources";
 import { readNotes, saveChoices, saveFollow, saveLink } from "../library/notes";
@@ -13,17 +16,19 @@ import { bookmarks } from "../together/book";
 import { Taste } from "../taste/taste.svelte";
 import { newRecoveryCode, createVault, type Place, toBase64 } from "../vault";
 import { initSync } from "../../wasm/inn_wasm";
+import type { Collection } from "../../protocol/Collection";
 import type { Data, Draft, Item } from "./index";
 import { hashOf, isAboutOldKeys, OldVaults } from "./old";
 import first from "./stored/0.1.0.json";
 import third from "./stored/0.1.0-beta.3.json";
 import fourth from "./stored/0.1.0-beta.4.json";
+import fifth from "./stored/0.1.0-beta.5.json";
 
 // The kinds of records that only the page knows. What people have stored has to open
 // in every later version, so never edit the files in `stored`: something new goes into a
 // file of its own beside them. `crates/inn-engine/tests/stored.rs` has the other kinds.
 
-const stored = [...first, ...third, ...fourth];
+const stored = [...first, ...third, ...fourth, ...fifth];
 const id = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const contentOf = (number: number) => stored.find((one) => one.id === id(number))!.content;
 
@@ -129,6 +134,28 @@ test("one's place in a story with others", async () => {
   expect(player!.now).toEqual(contentOf(12));
   await host!.remember({ seen: null, story_keys: [] });
   expect(now(11)).toEqual(contentOf(11));
+});
+
+test("a conversation with Keeper goes on with its drafts, and is saved as it was", async () => {
+  const all = new Store();
+  for (const { id, collection, content } of structuredClone(fifth)) all.put(collection as Collection, { ...content, id });
+  const before = contentOf(100) as unknown as KeptTalk;
+  const talk = new Talk({ data: all.data, models: modelsOf([]), has: () => true, screen: () => ({ name: "start" }), onsignedout: () => {} });
+  await talk.loaded;
+  expect(talk.said.map(({ from, text }) => ({ from, text }))).toEqual(before.said.map(({ from, text }) => ({ from, text })));
+  expect(talk.said.flatMap(({ drafts }) => drafts.map(({ ref }) => ref))).toEqual(before.drafts.map(({ ref }) => ref));
+
+  // One decision more, so that it is saved again.
+  const pell = talk.drafts.byRef("draft-6")!;
+  const [name, line, age] = before.drafts[5]!.fields;
+  talk.drafts.throwAway(pell, age!.id);
+  await talk.keep();
+  const saved = (await all.get(id(100)))!;
+  const { at, ...now } = (saved.state === "open" ? saved.content : {}) as KeptTalk;
+  expect(at).toBeGreaterThan(before.at);
+  const drafts = before.drafts.with(5, { ...before.drafts[5]!, fields: [name!, line!], decided: [{ what: "age", title: "", state: "gone" }] });
+  expect(now).toEqual({ ...before, id: id(100), at: undefined, drafts });
+  talk.close();
 });
 
 test("the key of an earlier vault, and the list of what it may open", async () => {
