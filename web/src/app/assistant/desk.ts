@@ -336,7 +336,7 @@ const problem = (text: string) => ({ problem: text });
 const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
 function isMaybeYoung({ fields }: Draft): boolean {
-  const textOf = (what: string) => fields.find((one) => one.what === what && !one.state && !one.own)?.text ?? "";
+  const textOf = (what: string) => fields.find((one) => one.what === what && one.state !== "gone" && (what !== "age" || (!one.state && !one.own)))?.text ?? "";
   return Number(textOf("age")) >= GROWN && soundsYoung(`${textOf("name")} ${textOf("line")}`);
 }
 const NOT_WRITTEN = "Not written yet";
@@ -1452,7 +1452,9 @@ export class Desk {
       const { content, name } = thing;
       const sounds = (toAi: boolean) =>
         age >= GROWN && (soundsYoung(textsOf(content, toAi)) || youngElsewhere(name, others(thing.id, toAi), names));
-      if (age >= GROWN && isWrittenYoung(content)) {
+      // In a story somebody can lack an age that their original has.
+      const original = things.get(thing.id)?.content as Person["content"] | undefined;
+      if (age >= GROWN && (isWrittenYoung(content) || (original?.age ?? GROWN) < GROWN)) {
         problems.push(`${name} is written as a child or a teenager, so ${age} does not fit. Give the age that fits, or ask the person how old ${name} is.`);
         return [];
       }
@@ -1576,7 +1578,7 @@ export class Desk {
     draft.careful ||= this.outside;
     this.wrote.push({ thing: draft.id, service });
     drafts.expect(draft, fresh);
-    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast })];
+    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -1608,7 +1610,7 @@ export class Desk {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
     }
-    if (draft.isNew && !this.grown.has(draft) && isMaybeYoung(draft)) {
+    if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
       problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }

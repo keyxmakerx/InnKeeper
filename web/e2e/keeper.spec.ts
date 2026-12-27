@@ -325,6 +325,17 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+test("an age that the rest of a draft speaks against has its own button", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ draft: { ...mender, age: 25, sections: [{ title: "Profile", text: "She is 14 years old and mends nets." }] } }, "Here."];
+  await ask(page, "Make me somebody new");
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Reed" });
+  await expect(draft).toContainText("What is written here speaks of a child or somebody young.");
+  await draft.getByRole("button", { name: /^Keep all but/ }).click();
+  await expect(draft.getByRole("button", { name: "Keep Age" })).toBeVisible();
+});
+
 test("a no is kept, and an answer is plain text", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();

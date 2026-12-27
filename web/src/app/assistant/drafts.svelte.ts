@@ -245,9 +245,10 @@ export class Drafts {
 
   /**
    * Puts what the AI wrote in the draft, on top of what is not decided yet.
-   * `now` is the thing as it is. Returns what did not fit, in words for the AI.
+   * `now` is the thing as it is, and `original` what it is outside of the story. Returns
+   * what did not fit, in words for the AI.
    */
-  fill(draft: Draft, now: Content, wanted: Wanted): string[] {
+  fill(draft: Draft, now: Content, wanted: Wanted, original: Content = now): string[] {
     const problems: string[] = [];
     const fields = [...draft.fields];
     const add = (one: Omit<Field, "id" | "before" | "state">) => {
@@ -269,7 +270,8 @@ export class Drafts {
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
     const stands = pieceOf(now)?.age ?? null;
-    if (Number(wanted.age) >= GROWN && ((stands !== null && stands < GROWN) || (stands === null && !draft.isNew && isWrittenYoung(now)))) {
+    const isChild = [stands, pieceOf(original)?.age ?? null].some((age) => age !== null && age < GROWN);
+    if (Number(wanted.age) >= GROWN && (isChild || (stands === null && draft.exists && isWrittenYoung(now as Piece)))) {
       problems.push("This is a child or a teenager. Only the person can make them grown up, by hand on the page of this character.");
     } else line("age", wanted.age, 60);
     if (wanted.age?.trim() && !/^\d+$/.test(wanted.age.trim())) {

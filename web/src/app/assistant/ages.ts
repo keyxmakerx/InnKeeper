@@ -4,9 +4,15 @@ import { wholeText } from "../characters/whole";
 /** From this age on somebody is grown up. */
 export const GROWN = 18;
 
+const WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen";
+/** Not the end of “thirty-five” or “three hundred and five”. */
+const YEARS = `(?:\\d|1[0-7]|(?<!ty[- ]|and )(?:${WORDS}))`;
+
 /** In a name or a line these leave no doubt. Plurals are whom somebody teaches or looks after. */
-const YOUNG =
-  /(?<![\p{L}\p{N}])(?:teenager|teenaged?|preteen|schoolboy|schoolgirl|school ?child|toddler|baby|infant|little (?:boy|girl)|(?:aged? |age: ?)(?:\d|1[0-7])|(?:\d|1[0-7])[- ]years?[- ]old|(?:\d|1[0-7]) years of age)(?![\p{L}\p{N}])/iu;
+const YOUNG = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:teenager|teenaged?|preteen|schoolboy|schoolgirl|school ?child|toddler|baby|infant|little (?:boy|girl)|(?:aged? |age: ?)${YEARS}|${YEARS}[- ]years?[- ]old|${YEARS} years of age|(?:\\d|1[0-7]) ?(?:yo|y/o))(?![\\p{L}\\p{N}])`,
+  "iu",
+);
 /** These can also be about somebody else, or a grown-up son. */
 const MAYBE =
   /(?<![\p{L}\p{N}])(?:sons?|daughters?|child(?:ren)?|boys?|girls?|kids?|teens?|teenagers|pupils?|minors?|underage)(?![\p{L}\p{N}])/iu;
@@ -22,6 +28,10 @@ export const textsOf = ({ name, summary, sections }: Written, toAi: boolean): st
 
 /** The name or the line says that this is a child or a teenager. */
 export const isWrittenYoung = ({ name, summary }: Pick<Written, "name" | "summary">): boolean => YOUNG.test(`${name}\n${summary}`);
+
+/** The same for everything that somebody has after this draft. */
+export const isDraftedYoung = (start: Partial<Written>, drafted: readonly string[]): boolean =>
+  YOUNG.test([start.name ?? "", start.summary ?? "", ...(start.sections ?? []).map(wholeText), ...drafted].join("\n"));
 
 /** Whether a text by or about others says of somebody what one says of a child: next to their
  * name, or of nobody by name, such as “his young son”. `names` are of everybody there. */

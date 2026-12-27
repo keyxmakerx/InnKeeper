@@ -7,7 +7,7 @@
   import type { Pictures } from "../characters/pictures.svelte";
   import { stretches } from "../characters/hidden";
   import Shown from "../characters/Shown.svelte";
-  import { GROWN } from "./ages";
+  import { GROWN, isDraftedYoung } from "./ages";
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
@@ -56,7 +56,9 @@
 
   /** An age that nothing says, or that what is written speaks against. A story counts as one
    * for grown-ups by such ages. */
-  const needsLook = ({ aging, text }: Field) => !!aging && Number(text) >= GROWN && (aging.isGuess || aging.isDoubtful);
+  const needsLook = (one: Field) => Number(one.text) >= GROWN && (!!one.aging?.isGuess || isDoubtful(one));
+  const isDoubtful = ({ what, aging, own }: Field) =>
+    aging ? aging.isDoubtful : what === "age" && !own && isDraftedYoung(draft.start, draft.fields.flatMap(({ text, state }) => (state === "gone" ? [] : [text])));
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
@@ -86,7 +88,7 @@
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
-  const doubtful = $derived(undecided.filter((one) => one.aging?.isDoubtful && Number(one.text) >= GROWN));
+  const doubtful = $derived(undecided.filter((one) => isDoubtful(one) && Number(one.text) >= GROWN));
   const left = $derived(worthSaying(draft, talk.asked));
   const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
   const loose = $derived(left.filter(({ locked }) => !locked));

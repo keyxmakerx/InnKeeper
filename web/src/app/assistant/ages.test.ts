@@ -2,10 +2,13 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { openScene } from "../../engine";
 import type { Piece } from "../../protocol/Piece";
+import { openRoleplay } from "../../engine/saved";
+import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
+import { Story } from "../chat/story.svelte";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
-import { isStated, isWrittenYoung, youngElsewhere } from "./ages";
+import { isDraftedYoung, isStated, isWrittenYoung, youngElsewhere } from "./ages";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { answerOf, modelsOf, person, section, Store } from "./testing";
@@ -159,4 +162,63 @@ test("the one yes for the scene is enough, and somebody the person wants left al
   expect(asked).toEqual([["The Quay"]]);
   expect([...refs().keys()].sort()).toEqual(["Bram Holt", "Sela"]);
   expect(ai.sent).not.toContain("Rings the bell");
+});
+
+test("an age drafted for somebody new counts what was kept of them before", async () => {
+  begin([sela]);
+  ai.moves = [{ draft: { kind: "character", name: "Rue", line: "A schoolgirl who sells eels." } }, "Look."];
+  await talk.send("Make me a new character");
+  const draft = answerOf(talk).drafts[0]!;
+  for (const { id } of draft.fields) await talk.drafts.keep(draft, id);
+  ai.moves = [{ draft: { ref: draft.ref, age: 25 } }, "Look."];
+  await talk.send("Go on");
+  expect(draft.fields.map(({ what }) => what)).toEqual(["name", "line"]);
+  expect(ai.sent).toContain("Only the person can make them grown up");
+});
+
+test("a line and an age that do not fit are asked about, also of somebody who is there", async () => {
+  begin([sela]);
+  ai.moves = [{ search: { words: "Sela" } }, "Here."];
+  await talk.send("Find Sela");
+  const ref = JSON.stringify(ai.results).match(/character-\d+(?=[^{}]*Sela)/)![0];
+  ai.moves = [{ read: { ref } }, { draft: { ref, line: "A schoolgirl who mends sails.", age: 25 } }, "Look."];
+  await talk.send("Change Sela");
+  expect(ai.sent).toContain("sounds like a child");
+});
+
+test("in a story the age that the original states counts too", async () => {
+  store.put("character", sela);
+  const robin = newPersona("Robin", "Wet boots.");
+  store.put("persona", robin);
+  const saved = openRoleplay(JSON.stringify({
+    id: crypto.randomUUID(), name: "The Harbour", personas: [{ id: robin.id, kind: "persona" }], playing: robin.id,
+    narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [{ piece: sela.id, place: "stage" }],
+  }));
+  store.put("chat", saved);
+  const story = new Story(store.data, saved.id);
+  await story.open();
+  await story.changeHere(sela.id, (now) => ({ ...now, summary: "Limps." }));
+  story.close();
+  const fifteen: Piece = { ...sela, age: 15 };
+  store.put("character", fifteen);
+  screen = { name: "write", story: saved.id };
+  talk = new Talk({ data: store.data, models: modelsOf([ai.choice(HOME)]), has: () => true, screen: () => screen, onsignedout: () => {} });
+  expect(await give({ Sela: 30 })).toBeUndefined();
+  expect(ai.sent).toContain("so 30 does not fit");
+  ai.moves = [{ search: { words: "Sela" } }, "Here."];
+  await talk.send("Find Sela");
+  const ref = JSON.stringify(ai.results).match(/character-\d+(?=[^{}]*Sela)/)![0];
+  ai.moves = [{ read: { ref } }, { draft: { ref, age: 30 } }, "Look."];
+  await talk.send("Make Sela 30");
+  expect(answerOf(talk).drafts).toEqual([]);
+  expect(ai.sent).toContain("Only the person can make them grown up");
+});
+
+test("numbers in words, and what a draft holds as a whole", () => {
+  const young = (summary: string) => isWrittenYoung({ name: "Ada", summary });
+  for (const one of ["A twelve-year-old thief", "12yo thief", "Aged nine"]) expect(young(one)).toBe(true);
+  for (const one of ["A thirty-five-year-old cook", "Forty two years old", "Three hundred and five years old", "A 30yo cook"]) expect(young(one)).toBe(false);
+  const kim = person("Kim", { sections: [section("Profile", "Kim is 14 years old.")] });
+  expect(isDraftedYoung(kim, ["25"])).toBe(true);
+  expect(isDraftedYoung(sela, ["A mother of two boys.", "25"])).toBe(false);
 });
