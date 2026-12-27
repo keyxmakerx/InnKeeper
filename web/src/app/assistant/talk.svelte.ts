@@ -22,6 +22,7 @@ import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
+import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
@@ -46,12 +47,14 @@ export interface Said {
   links: readonly Link[];
   /** Each draft stands where it was last written. */
   drafts: readonly Draft[];
+  /** What the person may want to delete. */
+  clearings: readonly Clearing[];
   /** Short answers to press. */
   answers: readonly string[];
 }
 
 /** From the top of a bubble to its end. */
-const PARTS = ["text", "found", "published", "drafts", "links"] as const;
+const PARTS = ["text", "found", "published", "drafts", "clearings", "links"] as const;
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
@@ -154,6 +157,13 @@ export class Talk {
   /** Where a draft went: the page of the story, if it counts only there. */
   draftPlace = (draft: Draft): string =>
     draft.only && this.options.has("write") ? address.write(draft.only.id, draft.id) : this.placeOf(draft);
+  get data(): Data {
+    return this.options.data;
+  }
+  placeOfId(id: string): string | undefined {
+    const thing = this.things.get(id);
+    return thing && placeOf(thing, this.options.has);
+  }
   beginPlace = (draft: Draft): string | undefined =>
     draft.collection === "scene" && this.options.has("begin") ? address.begin(draft.id) : undefined;
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
@@ -235,7 +245,7 @@ export class Talk {
       if (data.problem === "closed") return this.close();
       // The messages of a story say nothing about who is in it.
       if (changes.some(({ collection }) => collection !== "message")) this.changes++;
-      const look = this.drafts.look(changes.map(({ id }) => id));
+      const look = this.lookAt(changes.map(({ id }) => id));
       // The store can close on the way.
       look.catch((error: unknown) => {
         if (!this.closed) throw error;
@@ -243,9 +253,21 @@ export class Talk {
     });
   }
 
+  /** After something was saved or deleted, here or on another page. */
+  private async lookAt(changed: readonly string[]): Promise<void> {
+    await this.drafts.look(changed);
+    for (const id of this.desk.knownOf(changed)) {
+      if (await this.options.data.get(id)) continue;
+      this.desk.forget(id);
+      const without = this.drafts.forget(id);
+      if (without) this.said = this.said.map((one) => ({ ...one, drafts: one.drafts.filter((draft) => draft !== without) }));
+    }
+  }
+
   private newDesk(): Desk {
     // One that was let go may still be at work, and must not reach the next.
     const isNow = () => desk === this.desk;
+    const { data } = this.options;
     const desk: Desk = new Desk({
       things: this.things,
       drafts: this.drafts,
@@ -267,6 +289,12 @@ export class Talk {
         const without = ({ drafts }: Said) => drafts.filter((one) => one !== draft);
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.show("drafts", [draft]);
+      },
+      showClearing: async (things, careful) => {
+        const card = await Clearing.of(data, things, careful);
+        if (!card || !isNow()) return undefined;
+        this.show("clearings", [card]);
+        return card;
       },
       showAnswers: (answers) => isNow() && this.update(() => ({ answers })),
       map: () => (isNow() ? onMap.map : undefined),
@@ -685,7 +713,7 @@ export class Talk {
   }
 
   private add(from: Said["from"], text: string): void {
-    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], answers: [] }];
+    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], clearings: [], answers: [] }];
   }
 
   /** What was answered to the last thing that the person wrote. */
@@ -703,7 +731,7 @@ export class Talk {
   }
 
   /** Puts something new under all that is there. */
-  private show<P extends "found" | "published" | "drafts" | "links">(part: P, more: readonly Said[P][number][]): void {
+  private show<P extends "found" | "published" | "drafts" | "clearings" | "links">(part: P, more: readonly Said[P][number][]): void {
     if (!more.length) return;
     this.waitAnew();
     this.goBelow(part);

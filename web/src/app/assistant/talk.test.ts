@@ -912,6 +912,7 @@ test("stopping, starting over and locking leave nothing behind", async () => {
   expect(ai.asked).toHaveLength(4);
 });
 
+// The one that shows a card for deleting is not among them: see `clearing.test.ts`.
 test("no tool can publish, delete, spend or change security, and the texts hold no secrets", async () => {
   expect(TOOLS.map(({ name }) => name)).toEqual(["search", "library", "read", "open", "explain", "draft", "offer"]);
   const wide = JSON.stringify(TOOLS);

@@ -610,6 +610,24 @@ export class Drafts {
     return saving;
   }
 
+  /** It is deleted, so nothing may bring it back into a scene. Gives its own draft. */
+  forget(id: string): Draft | undefined {
+    const own = this.all.find((one) => one.id === id);
+    if (own) this.drop(own);
+    for (const draft of this.all) {
+      if (!draft.fields.some(({ people }) => people?.includes(id))) continue;
+      draft.fields = draft.fields.flatMap((one) => {
+        if (!one.people?.includes(id)) return [one];
+        const people = one.people.filter((it) => it !== id);
+        const names = one.text.split(", ");
+        const at = one.people.indexOf(id);
+        const text = names.length === one.people.length ? names.filter((_, one) => one !== at).join(", ") : one.text;
+        return people.length ? [{ ...one, people, text }] : [];
+      });
+    }
+    return own;
+  }
+
   /** Looks again who is in the scenes, after something was saved. */
   async look(changed: readonly string[]): Promise<void> {
     for (const scene of this.all.filter(({ id, collection }) => collection === "scene" && changed.includes(id))) {

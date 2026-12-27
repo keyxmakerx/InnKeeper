@@ -2034,8 +2034,15 @@ same assistant with the open card in view.
   propose a change. "Open" takes a screen from a fixed list and an item id,
   never an address.
 - **It proposes and the user applies.** Changes arrive as drafts to accept, edit
-  or reject. Publishing, deleting, spending settings, security settings and
-  unlock methods are not among its tools.
+  or reject. Publishing, spending settings, security settings and unlock
+  methods are not among its tools.
+- **It deletes nothing.** Only after the user typed that they want something
+  deleted is there a tool that names things by their refs, and it shows a card.
+  The card is written from the records (what each is, how much stands in it, which
+  stories and scenes use it), never by the AI. Nothing that is in use is ticked at
+  first, and nothing at all once text by somebody else was read. At the press all
+  of it is read again, and whatever changed waits for another press. The AI then
+  hears which refs are gone.
 - **It can adjust one section at a time.** The request names the section, and
   the code applies the answer to that section only. Locked sections are refused.
   The user sees before and after.

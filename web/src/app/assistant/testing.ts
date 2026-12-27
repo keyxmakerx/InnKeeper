@@ -38,6 +38,12 @@ export class Store {
     this.put(collection, { ...(content as object), id: id! }, parent ?? this.items.get(id!)?.parent);
     return id!;
   };
+  remove = async (id: string) => {
+    const gone = [...this.items.values()].filter((one) => one.id === id || one.parent === id);
+    for (const one of gone) this.items.delete(one.id);
+    this.tell(gone.map(({ id, collection, parent }) => ({ id, collection, parent })));
+  };
+  sync = async () => {};
   private readonly ids = new Map<string, string>();
   /** The same for the same words. */
   idFor = async (what: string) => {
@@ -92,12 +98,13 @@ export const modelsOf = (choices: Choice[], speakers: Choice[] = []): Models => 
 };
 
 /** The whole answer to what the person wrote last, whichever bubble its parts stand in. */
-export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "links" | "drafts"> {
+export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "links" | "drafts" | "clearings"> {
   const all = said.slice(said.findLastIndex(({ from }) => from === "person") + 1);
   return {
     found: all.flatMap(({ found }) => found),
     published: all.flatMap(({ published }) => published),
     links: all.flatMap(({ links }) => links),
     drafts: all.flatMap(({ drafts }) => drafts),
+    clearings: all.flatMap(({ clearings }) => clearings),
   };
 }

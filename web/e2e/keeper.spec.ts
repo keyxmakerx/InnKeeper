@@ -149,6 +149,45 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+for (const size of ["computer", "phone"] as const) {
+  test(`what the person wants deleted stands on a card, and goes with their press: ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    const card = (name: string) => panel(page).getByRole("region", { name: `Draft: ${name}` });
+    ai.moves = [{ draft: saltGate }, { draft: barges, "draft#2": harbour }, "Here is your story."];
+    await ask(page, "Make me a story in a port");
+    for (const name of ["The Salt Gate", "Ondra"]) await card(name).getByRole("button", { name: "Keep all" }).click();
+    await expect(card("Ondra")).toContainText("In “The Salt Gate”.");
+    await card("Pell").getByRole("button", { name: "Keep all" }).click();
+    await card("Pell").getByRole("button", { name: "Take out again" }).click();
+    await panel(page).getByRole("button", { name: "Start over" }).click();
+
+    ai.moves = [{ search: { words: "barges" } }, { search: { words: "harbour" } }, { clear_out: { refs: ["character-2", "character-3"] } }, "Here they are."];
+    await ask(page, "Delete all my characters about barges and the harbour");
+    const clearing = panel(page).getByRole("region", { name: "Delete for good?" });
+    await expect(clearing).toContainText("Used by the scene “The Salt Gate”.");
+    await expect(clearing.getByRole("checkbox", { name: "Ondra" })).not.toBeChecked();
+    await expect(clearing.getByRole("checkbox", { name: "Pell" })).toBeChecked();
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await clearing.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-clear-${size}.png` });
+    }
+    await clearing.getByRole("checkbox", { name: "Ondra" }).check();
+    await expect(clearing.getByRole("button", { name: "Delete these 2" })).toBeVisible();
+    await clearing.getByRole("checkbox", { name: "Ondra" }).uncheck();
+    await clearing.getByRole("button", { name: "Delete this one" }).click();
+    await expect(panel(page)).toContainText("Deleted: Pell.");
+    await panel(page).getByRole("button", { name: "Close" }).click();
+    await page.goto("#/collection");
+    const main = page.locator("main");
+    await main.getByRole("radio", { name: /^In your stories/ }).check();
+    await expect(main).toContainText("Ondra");
+    await expect(main).not.toContainText("Pell");
+  });
+}
+
 test("a story with nobody in it says so, and Keeper makes its people", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
