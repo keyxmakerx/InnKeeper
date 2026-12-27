@@ -68,7 +68,11 @@
   const isOwn = ({ from }: SavedMessage) => isPerson(from) && own.has(from.persona);
   /** What goes along by itself: the last thing the user said in this talk. */
   const mine = $derived(talk.findLast(isOwn));
-  const reader = $derived(readerKey(playing.readsNext));
+  /** What was picked for it while that is being saved. Another save, or somebody new in the
+   * scene, would otherwise put back what stood there before for a moment. */
+  let pressed = $state.raw<{ id: string; reader?: string; standing?: boolean }>();
+  const shows = $derived(pressed && pressed.id === mine?.id ? pressed : undefined);
+  const reader = $derived(shows?.reader ?? readerKey(playing.readsNext));
   /** What the AI says the talk came to. It goes along in place of all of it. */
   const agreed = $derived(playing.agreement);
   const covered = $derived(new Set(steps.flatMap((one) => (one.covered ? one.lines.map(({ id }) => id) : []))));
@@ -81,21 +85,30 @@
     return `Only ${key === "narrator" ? "the narrator" : nameOf(key)} hears it`;
   };
 
+  /** Whether all that was picked could be saved. */
+  let saved = Promise.resolve(true);
+  async function press(what: { reader?: string; standing?: boolean }, save: () => Promise<boolean>) {
+    if (!mine) return;
+    const now = { ...shows, id: mine.id, ...what };
+    pressed = now;
+    const before = saved;
+    const its = save();
+    saved = its.then(async (isSaved) => (await before) && isSaved);
+    await saved;
+    if (pressed !== now) return;
+    pressed = undefined;
+    // It shows what is stored again, also where something could not be saved.
+    saved = Promise.resolve(true);
+  }
+
   /** All of this talk goes the same way: the answer as well as what it answers. */
   function tell(key: string) {
     playing.picked = key;
     const its = talk.filter((one) => isOwn(one) || one.from === "outside").map(({ id }) => id);
-    void story.regard(its, { reader: readerOf(key) });
+    void press({ reader: key }, () => story.regard(its, { reader: readerOf(key) }));
   }
-
-  /** What was pressed while it is being saved. The save of something pressed before it
-   * would otherwise put the switch back for a moment. */
-  let pressed = $state.raw<{ id: string; standing: boolean }>();
-  async function keep(id: string, standing: boolean) {
-    const now = { id, standing };
-    pressed = now;
-    await story.regard([id], { standing });
-    if (pressed === now) pressed = undefined;
+  function keep(id: string, standing: boolean) {
+    void press({ standing }, () => story.regard([id], { standing }));
   }
 
   /** Whom the user picked to go on. Nobody yet, or "anyone". */
@@ -123,8 +136,14 @@
     const short = words.length > 18 ? `${words.slice(0, 17).trimEnd()}…` : words;
     return words ? `Say “${short}” and go on` : "Go on with the story";
   });
-  function go() {
+  let isGoing = false;
+  async function go() {
+    if (isGoing) return;
     const who = goesOn(goes);
+    isGoing = true;
+    // What was picked goes first.
+    const isSaved = await saved.finally(() => (isGoing = false));
+    if (!isSaved || !open) return;
     open = false;
     ongo(who);
   }
@@ -238,8 +257,8 @@
         {people}
         {narrator}
         bind:lasts={
-          () => (pressed?.id === mine.id ? pressed.standing : (mine.out_of_character?.standing ?? false)),
-          (standing) => void keep(mine.id, standing)
+          () => shows?.standing ?? mine.out_of_character?.standing ?? false,
+          (standing) => keep(mine.id, standing)
         }
       />
     {/if}

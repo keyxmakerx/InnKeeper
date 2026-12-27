@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { Data } from "../src/app/data";
 import { button } from "./account/people";
 import { change, talk, touch, wish } from "./chat/line";
@@ -241,27 +241,20 @@ test("a talk comes to a few lines, which one can change before they go along in 
   await expect(button(page, "Open it again")).toHaveCount(0);
 });
 
-test("a switch stays as it was pressed while what was picked before it is still being saved", async ({ page }) => {
-  await play(page);
-  service.answers = [say("No spiders, then.")];
-  await wish(page, "No spiders.");
-  await allow(page);
-  const beside = talk(page);
-  await expect(beside.getByText("No spiders, then.")).toBeVisible();
-  const agreed = beside.getByRole("region", { name: "Goes along into the story" });
-  const keep = agreed.getByRole("switch", { name: "Keep to this from now on" });
-  // As on a slow device.
-  await page.evaluate(() => {
+/** What the browser keeps takes `ms` longer from now on, as on a slow device. */
+const slowly = (page: Page, ms: number) =>
+  page.evaluate((ms) => {
     const { data } = window as unknown as { data: Data };
     const save = data.saveAll.bind(data);
     data.saveAll = async (drafts) => {
-      await new Promise((done) => setTimeout(done, 300));
+      await new Promise((done) => setTimeout(done, ms));
       return save(drafts);
     };
-  });
-  await agreed.getByRole("radio", { name: "Marta Quill" }).check();
-  await keep.click();
-  const seen = await keep.evaluate(async (box: HTMLInputElement) => {
+  }, ms);
+
+/** Whether it is checked, at every picture the browser draws in two seconds. */
+const checkedIn2s = (box: Locator) =>
+  box.evaluate(async (box: HTMLInputElement) => {
     const all = new Set<boolean>();
     for (const end = performance.now() + 2000; performance.now() < end; ) {
       all.add(box.checked);
@@ -269,8 +262,38 @@ test("a switch stays as it was pressed while what was picked before it is still 
     }
     return [...all];
   });
-  expect(seen).toEqual([true]);
-  await expect(agreed).toContainText("Only Marta Quill hears it.");
+
+for (const { what, role, name } of [
+  { what: "a switch", role: "switch", name: "Keep to this from now on" },
+  { what: "whom one picks", role: "radio", name: "Osric Vane" },
+] as const) {
+  test(`${what} stays as it was pressed while what was picked before it is still being saved`, async ({ page }) => {
+    await play(page);
+    service.answers = [say("No spiders, then.")];
+    await wish(page, "No spiders.");
+    await allow(page);
+    await expect(talk(page).getByText("No spiders, then.")).toBeVisible();
+    const agreed = talk(page).getByRole("region", { name: "Goes along into the story" });
+    await slowly(page, 300);
+    await agreed.getByRole("radio", { name: "Marta Quill" }).click();
+    const pressed = agreed.getByRole(role, { name });
+    await pressed.click();
+    expect(await checkedIn2s(pressed)).toEqual([true]);
+    await expect(agreed).toContainText(`Only ${role === "radio" ? name : "Marta Quill"} hears it.`);
+  });
+}
+
+test("going on waits for what was picked just before", async ({ page }) => {
+  await play(page);
+  service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];
+  await wish(page, "No spiders.");
+  await allow(page);
+  await expect(talk(page).getByText("No spiders, then.")).toBeVisible();
+  await slowly(page, 1000);
+  await talk(page).getByRole("radio", { name: "Nobody else" }).click();
+  await button(page, "Go on with the story").click();
+  await expect.poll(() => service.asked.length).toBeGreaterThan(1);
+  expect(JSON.stringify(service.asked[1]!.messages)).not.toContain("No spiders");
 });
 
 test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
