@@ -89,6 +89,42 @@ test("the tool is there only after the person typed it, and ends with what they 
   expect(hasTool()).toBe(false);
 });
 
+test("a plain yes to its question opens no card, and the page says what to write", async () => {
+  somebody("Vera");
+  const ask = async () => {
+    ai.moves = ["I found two. Shall I delete them?"];
+    await talk.send("Which Veras do I have?");
+    expect(talk.needsWords).toBe(false);
+    ai.moves = ["I cannot do that."];
+  };
+  for (const yes of ["Yes", "ok, please do", "Yeah both"]) {
+    await ask();
+    await talk.send(yes);
+    expect(talk.needsWords, yes).toBe(true);
+    expect(hasTool()).toBe(false);
+  }
+  await ask();
+  await talk.press("Delete them all");
+  expect(talk.needsWords).toBe(true);
+  expect(hasTool()).toBe(false);
+  // The AI is told nothing of it.
+  expect(JSON.stringify(ai.asked)).not.toContain("a yes alone");
+  for (const other of ["Yes, delete them", "No", "Who is Vera?"]) {
+    await ask();
+    await talk.send(other);
+    expect(talk.needsWords, other).toBe(false);
+  }
+  ai.moves = ["The mill is old. Shall I write more?"];
+  await talk.send("Tell me of the mill");
+  ai.moves = ["More."];
+  await talk.send("Yes");
+  expect(talk.needsWords).toBe(false);
+  await ask();
+  await talk.send("Yes");
+  talk.startOver();
+  expect(talk.needsWords).toBe(false);
+});
+
 test("nothing goes before the press, and then only what is ticked", async () => {
   const veras = [somebody("Vera"), somebody("Vera", { summary: "The one I worked on.", sections: [section("About", "Many more words stand in this one.")] }), somebody("Vera")];
   const shown = (await card())!;

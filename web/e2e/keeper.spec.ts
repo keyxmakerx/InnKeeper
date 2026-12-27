@@ -163,6 +163,15 @@ for (const size of ["computer", "phone"] as const) {
     await card("Pell").getByRole("button", { name: "Take out again" }).click();
     await panel(page).getByRole("button", { name: "Start over" }).click();
 
+    ai.moves = ["There are two. Shall I delete them?"];
+    await ask(page, "Who works at the port?");
+    await expect(panel(page)).toContainText("Shall I delete them?");
+    ai.moves = ["I cannot do that."];
+    await ask(page, "Yes");
+    await expect(panel(page)).toContainText("Write what should go, such as “delete the copies”");
+    await expect(panel(page).getByRole("region", { name: "Delete for good?" })).toHaveCount(0);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-yes-${size}.png` });
+
     ai.moves = [{ search: { words: "barges" } }, { search: { words: "harbour" } }, { clear_out: { refs: ["character-2", "character-3"] } }, "Here they are."];
     await ask(page, "Delete all my characters about barges and the harbour");
     const clearing = panel(page).getByRole("region", { name: "Delete for good?" });

@@ -175,6 +175,11 @@
   </p>
   <!-- Last, and only once the answer is there, so that it pushes nothing away. -->
   {#if talk.choice && talk.said.length && !talk.busy}
+    {#if talk.needsWords}
+      <p class="state">
+        Nothing is deleted by a yes alone. Write what should go, such as “delete the copies”, and you get a card to choose from.
+      </p>
+    {/if}
     {#if talk.notKept}
       <p class="state">
         {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},

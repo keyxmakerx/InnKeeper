@@ -34,7 +34,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
-import { inBrackets } from "./words";
+import { inBrackets, isPlainYes, offersToClear, wantsCleared } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -112,6 +112,8 @@ export class Talk {
   busy = $state(false);
   /** Only while an answer is on its way. */
   waiting = $state.raw<Waiting | null>(null);
+  /** They said yes to deleting, and nothing can come of it before they type what should go. */
+  needsWords = $state(false);
   /** How often something was saved, here or elsewhere. Whoever shows what stands in the
    * records looks again. */
   changes = $state(0);
@@ -460,6 +462,7 @@ export class Talk {
     clearTimeout(this.timer);
     this.kept = { at: this.kept.at, what: "" };
     this.notKept = "";
+    this.needsWords = false;
     this.stop();
     this.aloud.stop();
     this.stopper = undefined;
@@ -611,10 +614,13 @@ export class Talk {
     this.running = choice;
     this.problem = "";
     this.waiting ??= { since: Date.now(), thinks: false };
+    const offered = this.answers.some((one) => offersToClear(one.text));
     this.add("person", words);
     this.add("assistant", "");
     const { desk } = this;
     if (!pressed) desk.begin(words);
+    // Without tools there is no card at all.
+    this.needsWords = offered && !this.plain && !desk.mayClear && (isPlainYes(words) || (pressed && wantsCleared(words)));
     try {
       const messages = await answer(words, choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();
