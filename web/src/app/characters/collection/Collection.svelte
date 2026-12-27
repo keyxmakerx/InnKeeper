@@ -658,7 +658,7 @@
   {const line = $derived(groupLine(home, stories))}
   <div class="home">
     <h2>
-      {#if home}<a href={homeHref(home)}>{home.name || "No name"}</a>{:else}In no story any more{/if}
+      {#if home}<a href={homeHref(home)}>{home.name || "No name"}</a>{:else}{inNone(shelf.homes)}{/if}
     </h2>
     {#if line}<p>{line}</p>{/if}
   </div>
