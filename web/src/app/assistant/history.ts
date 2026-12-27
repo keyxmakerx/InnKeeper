@@ -20,23 +20,45 @@ export const spoken = (messages: readonly ChatMessage[]): ChatMessage[] =>
 
 const LEFT_OUT = JSON.stringify({ note: "Left out to make room. Read it again if you need it." });
 
+/** Letters of an old answer that stay once room runs out. */
+const SHORT = 400;
+
+/** An exchange without what happened between the question and the answer. */
+function gist(exchange: readonly ChatMessage[]): ChatMessage[] {
+  const said = spoken(exchange);
+  const answers = said.filter(({ role }) => role !== "user").map(({ content }) => content);
+  const all = answers.join("\n\n");
+  const short = [...all].length > SHORT ? `${[...all].slice(0, SHORT).join("")}…` : all;
+  return [...said.filter(({ role }) => role === "user"), { role: "assistant", content: short || "Done." }];
+}
+
 /**
- * The newest part of a conversation that fits. It begins with something the
- * person wrote, and a tool call never loses its answer.
+ * A conversation that fits. What was looked up goes first, then long answers, and only
+ * then what the person said, the oldest first each time. A tool call never loses its answer.
  */
 export function shorten(messages: readonly ChatMessage[], room: number): ChatMessage[] {
-  let kept = [...messages];
-  while (sizeOf(kept) > room) {
-    const next = kept.findIndex(({ role }, at) => at > 0 && role === "user");
-    if (next < 0) break;
-    kept = kept.slice(next);
+  const exchanges: ChatMessage[][] = [];
+  for (const message of messages) {
+    if (message.role === "user" || !exchanges.length) exchanges.push([message]);
+    else exchanges.at(-1)!.push(message);
   }
+  let size = sizeOf(messages);
+  const put = (at: number, next: ChatMessage[]) => {
+    size += sizeOf(next) - sizeOf(exchanges[at]!);
+    exchanges[at] = next;
+  };
+  const emptied = (message: ChatMessage): ChatMessage =>
+    message.role === "tool" && message.content.length > LEFT_OUT.length ? { ...message, content: LEFT_OUT } : message;
+  const newest = exchanges.length - 1;
+  for (let at = 0; at < newest && size > room; at++) put(at, exchanges[at]!.map(emptied));
+  for (let at = 0; at < newest && size > room; at++) put(at, gist(exchanges[at]!));
+  while (exchanges.length > 1 && size > room) size -= sizeOf(exchanges.shift()!);
   // One question alone can lead to more than fits.
-  for (let at = 0; at < kept.length && sizeOf(kept) > room; at++) {
-    const message = kept[at]!;
-    if (message.role === "tool" && message.content.length > LEFT_OUT.length) {
-      kept[at] = { ...message, content: LEFT_OUT };
-    }
+  const kept = exchanges.flat();
+  for (let at = 0; at < kept.length && size > room; at++) {
+    const next = emptied(kept[at]!);
+    size += sizeOf([next]) - sizeOf([kept[at]!]);
+    kept[at] = next;
   }
   return kept;
 }

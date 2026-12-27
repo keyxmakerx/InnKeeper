@@ -13,10 +13,17 @@ const turn = (n: number, size = 400): ChatMessage[] => [
   { role: "assistant", content: `Answer ${n}` },
 ];
 
-test("the oldest exchanges go first, and always whole", () => {
+test("what was looked up goes first, then long answers, and what the person said last", () => {
+  const said = (n: number) => [{ role: "user", content: `Question ${n}` }, { role: "assistant", content: `Answer ${n}` }];
   const all = [1, 2, 3].flatMap((n) => turn(n));
   expect(shorten(all, 100_000)).toEqual(all);
-  expect(shorten(all, sizeOf(turn(3)) + 50)).toEqual(turn(3));
+  const emptied = shorten(all, sizeOf(turn(3)) + 200);
+  expect(emptied).toHaveLength(12);
+  expect(emptied.slice(8)).toEqual(turn(3));
+  expect(shorten(all, sizeOf(turn(3)) + 70)).toEqual([...said(1), ...said(2), ...turn(3)]);
+  expect(shorten(all, sizeOf(turn(3)) + 5)).toEqual(turn(3));
+  const long = [{ role: "user", content: "Why?" }, { role: "assistant", content: "word ".repeat(900) }, ...said(2)] as ChatMessage[];
+  expect(shorten(long, 200)[1]!.content).toHaveLength(401);
 });
 
 test("one long exchange loses what it read, but no answer to a call", () => {

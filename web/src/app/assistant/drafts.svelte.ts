@@ -27,6 +27,7 @@ import {
   wordsIn,
 } from "./apply";
 import type { Voicings } from "./voicing.svelte";
+import { inBrackets, isNobody } from "./words";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
@@ -174,15 +175,32 @@ export class Drafts {
     );
   }
 
-  /** Something new that the AI already gave this name, so that it goes on with it. */
-  named(kind: NewKind, name: string): Draft | undefined {
-    return this.all.findLast((one) => one.kind === kind && [...one.names].some((other) => isSame(other, name)));
+  /** Something new that the AI already gave this name, so that it goes on with it. Somebody
+   * can be “Vera” first and “Vera Holt” later. */
+  named(kind: NewKind, name: string, exactly = false): Draft | undefined {
+    const all = this.all.filter((one) => one.kind === kind);
+    const same = all.findLast(({ names }) => [...names].some((other) => isSame(other, name)));
+    if (same || exactly || (kind !== "character" && kind !== "persona")) return same;
+    // Two whom a scene names side by side are two.
+    const areTwo = (other: string) =>
+      this.all.some(({ awaited }) => [name, other].every((one) => awaited.some((it) => isSame(it, one))));
+    const like = all.filter(({ names }) => [...names].some((other) => isPartOf(other, name) && !areTwo(other)));
+    return like.length === 1 ? like[0] : undefined;
   }
 
   /** Names of new people for a scene. They are drafted before or after this. */
   expect(scene: Draft, names: readonly string[]): void {
     const fresh = names.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
     scene.awaited = [...scene.awaited, ...fresh];
+  }
+
+  /** Somebody for whom a scene had only something like “Person 2” gets a name. */
+  nameAwaited(name: string): void {
+    if (this.all.some(({ awaited }) => awaited.some((one) => isSame(one, name)))) return;
+    const scene = this.all.findLast(({ awaited }) => awaited.some(isNobody));
+    if (!scene) return;
+    const at = scene.awaited.findIndex(isNobody);
+    scene.awaited = scene.awaited.with(at, name);
   }
 
   /** Nobody new has that name after all. Returns the scenes that waited for them. */
@@ -562,12 +580,14 @@ export class Drafts {
     });
   }
 
-  /** What the person decided, for the AI. Says only what it wrote itself. */
-  state(): string {
+  /** What the person decided, for the AI. Says only what it wrote itself, and what
+   * `toldName` gives for something that was there before. */
+  state(toldName: (id: string) => string | undefined): string {
     return this.all
-      .map(({ ref, fields }) => {
+      .map(({ ref, id, kind, names, fields }) => {
+        const name = inBrackets([...names].at(-1) ?? "");
         const those = (state: Field["state"]) =>
-          fields.filter((one) => one.state === state).map(labelOf).join(", ");
+          fields.filter((one) => one.state === state).map((one) => inBrackets(labelOf(one))).join(", ");
         const parts = (
           [
             ["kept", those("kept")],
@@ -575,7 +595,10 @@ export class Drafts {
             ["not decided", those(undefined)],
           ] as const
         ).filter(([, names]) => names);
-        return `${ref}: ${parts.map(([how, names]) => `${how} ${names}`).join("; ")}`;
+        const line = fields.find(({ what, state, own }) => what === "line" && state !== "gone" && !own)?.text;
+        const about = [`new ${kind}${name ? ` “${name}”` : ""}`, ...(line ? [inBrackets(line)] : [])].join(": ");
+        const told = kind ? about : inBrackets(toldName(id) ?? "");
+        return `${ref}${told ? ` (${told})` : ""}: ${parts.map(([how, names]) => `${how} ${names}`).join("; ")}`;
       })
       .join(". ");
   }
@@ -640,8 +663,14 @@ export function readerFor(collection: ThingKind, wanted: string | undefined): Re
   return collection === "character" || collection === "persona" ? "character" : "narrator";
 }
 
-const isSame = (one: string, two: string) =>
-  one.trim().toLocaleLowerCase() === two.trim().toLocaleLowerCase();
+const plainName = (name: string) => name.trim().toLocaleLowerCase().replace(/^(?:the|an?) (?=\S)/, "");
+export const isSame = (one: string, two: string) => plainName(one) === plainName(two);
+
+/** Whether one name is the other with something left out. “Tom's son” is not Tom. */
+function isPartOf(one: string, two: string): boolean {
+  const [short, long] = [one, two].map((name) => new Set(name.toLocaleLowerCase().match(/[\p{L}\p{N}’']+/gu) ?? [])).sort((a, b) => a.size - b.size) as [Set<string>, Set<string>];
+  return short.size > 0 && [...short].every((word) => long.has(word));
+}
 
 const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">): boolean =>
   one.kept && two.kept
