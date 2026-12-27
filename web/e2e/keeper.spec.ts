@@ -186,6 +186,7 @@ test("a character is made by answering, kept part by part, and joins the open st
   await draft.getByRole("button", { name: "Keep In one line" }).click();
   await draft.getByRole("button", { name: "Throw away Secrets" }).click();
   await draft.getByRole("button", { name: "Keep it", exact: true }).click();
+  await draft.getByRole("button", { name: "Show" }).click();
   await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(3);
   await draft.getByRole("button", { name: /Put into Snowed In/ }).click();
   await expect(draft.getByRole("button", { name: /Put into/ })).toHaveCount(0);
@@ -207,12 +208,13 @@ test("a character is made by answering, kept part by part, and joins the open st
   await ask(page, "She bakes it herself");
   // She is in a story by now that this service was never allowed to read.
   await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await draft.getByRole("button", { name: /^In one line/ }).click();
   await draft.getByRole("button", { name: "Keep In one line" }).click();
   await expect.poll(texts).toContain("Bakes for the inn.");
   expect(await texts()).not.toContain("Brings bread.");
 });
 
-test("after somebody else's text each part of a draft is decided by itself", async ({ page }) => {
+test("after somebody else's text the card warns, and one press still keeps all of it", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
   ai.moves = [
@@ -223,14 +225,69 @@ test("after somebody else's text each part of a draft is decided by itself", asy
   await ask(page, "Rename it");
   await panel(page).getByRole("button", { name: "Let it read" }).click();
   const draft = panel(page).getByRole("region", { name: "Draft: The Long Night" });
-  await expect(draft).toContainText("decide about each part by itself");
+  await expect(draft).toContainText("read each part before you keep it");
   await expect(draft).toContainText(/Now:\s*Snowed In at the Lantern/);
-  await expect(draft.getByRole("button", { name: /^(Keep|Throw) (all|the rest|it)/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
   await draft.getByRole("button", { name: "Keep Name" }).click();
   await expect(page.getByRole("heading", { name: "The Long Night" }).first()).toBeVisible();
   await draft.getByRole("button", { name: "Kept. Undo" }).click();
   await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
+  await draft.getByRole("button", { name: "Keep all" }).click();
+  await expect(draft.getByText("Kept", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The Long Night" }).first()).toBeVisible();
+});
+
+const wordy = (title: string, reader = "everyone") => ({ title, text: `${title} of a woman who mends nets on the quay, in one long sentence that goes on for a while.`, reader });
+const mender = { kind: "character", name: "Marta Reed", age: 50, line: "Mends nets.", sections: [wordy("Profile"), wordy("Appearance"), wordy("Habits"), { title: "Secrets", text: "Once hid a letter from her brother under the floor.", reader: "character" }] };
+
+for (const size of ["computer", "phone"] as const) {
+  test(`many changes are a short list, and one line once all is decided, on a ${size}`, async ({ page }) => {
+    if (size === "phone") await page.setViewportSize({ width: 390, height: 800 });
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: mender }, "Here she is."];
+    await ask(page, "Make me somebody who mends nets");
+    const draft = panel(page).getByRole("region", { name: "Draft: Marta Reed" });
+    const secrets = draft.getByRole("button", { name: /^Secrets/ });
+    await expect(secrets).toHaveAttribute("aria-expanded", "false");
+    // Who reads it stands there without opening it.
+    await expect(draft.getByText("Read by: Only this character and the narrator")).toBeVisible();
+    await expect(draft.getByRole("button", { name: "Keep Secrets" })).toHaveCount(0);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/folded-${size}.png` });
+    await secrets.click();
+    await draft.getByRole("button", { name: "Throw away Secrets" }).click();
+    await draft.getByRole("button", { name: "Open all" }).click();
+    await expect(draft.getByRole("button", { name: "Keep Habits" })).toBeVisible();
+    await draft.getByRole("button", { name: "Fold up" }).click();
+    await draft.getByRole("button", { name: "Keep the rest" }).click();
+    await expect(draft.getByText("6 kept, 1 thrown away")).toBeVisible();
+    await expect(draft.getByRole("button", { name: /Undo/ })).toHaveCount(0);
+    await expect(draft.getByRole("link", { name: "Open it" })).toBeVisible();
+    if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/decided-${size}.png` });
+    await draft.getByRole("button", { name: "Show" }).click();
+    await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(6);
+  });
+}
+
+test("after text by others nothing folds, and what a trick would aim at has its own button", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  const secret = { ...wordy("Habits"), text: "She secretly reads every letter." };
+  ai.moves = [{ read: { ref: "story-1" } }, { draft: { ...mender, sections: [wordy("Profile"), secret, wordy("Appearance")] } }, "Here."];
+  await ask(page, "Read this and then make me somebody who would fit");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Reed" });
+  await expect(draft.getByRole("button", { name: "Keep Appearance" })).toBeVisible();
+  const all = draft.getByRole("button", { name: "Keep all but 1" });
+  const own = draft.getByRole("button", { name: "Keep Habits" });
+  expect((await own.boundingBox())!.y).toBeGreaterThan((await all.boundingBox())!.y);
+  if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/all-but.png` });
+  await all.click();
+  await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(5);
+  await expect(own).toBeVisible();
+  await own.click();
+  await expect(draft.getByText("Kept", { exact: true })).toBeVisible();
 });
 
 test("a no is kept, and an answer is plain text", async ({ page }) => {

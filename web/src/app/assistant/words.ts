@@ -7,8 +7,12 @@ const KIND = "(?:scenes?|scenarios?|characters?|personas?|people|person|somebody
 /** Up to three words between, none of which makes it a part of something that is there. */
 const BETWEEN = "(?:(?!of\\b|to\\b|for\\b|in\\b|the\\b|about\\b)[\\p{L}\\p{N}’'-]+[\\s,]+){0,3}";
 const MANY = "(?:an?|some|one|two|three|four|\\d)";
+/** What belongs to something that is there, or is no thing of the app at all. “A thief with a secret” is somebody. */
+const PART =
+  "(?:list|summar(?:y|ie)|recap|map|picture|image|portrait|cop(?:y|ie)|change|version|backup|name|title|line|joke|suggestion|plan|table|note|link|voice|password|opening|greeting|message|repl(?:y|ie)|answer|letter|poem|song|description|section|trait|secret|example|backstor(?:y|ie)|histor(?:y|ie)|event|hint|wish|wishe|limit|ending|paragraph|sentence|word|idea|question)s?";
+const BEFORE = "(?:(?!(?:with|who|whose|that|and|of|for|from|in|on)\\b)[\\p{L}’'-]+[\\s,]+){0,3}";
 const NEW = new RegExp(
-  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?(?:${MANY}\\s+${BETWEEN}${KIND}|some(?:one|body))\\b`,
+  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?(?:${MANY}\\s+${BETWEEN}${KIND}|some(?:one|body))\\b|\\b(?:make|create|invent|write|draft|design)\\s+me\\s+an?\\s+(?!${BEFORE}${PART}\\b)\\p{Ll}`,
   "iu",
 );
 /** “Don't look at my other scenes” points at nothing. */
@@ -51,7 +55,7 @@ export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.repla
 export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
 
 /** What small models call people whom they have not thought of yet. */
-const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$/i;
+const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
 
 /** Too common to name one thing by. */
