@@ -75,9 +75,10 @@ test("lore is added to a scene, and what was done is taken back", async ({ page 
   await saved(page);
   await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await page.getByRole("radio", { name: "Lore" }).check();
-  // It was made for the scene, and stands with it.
+  // It was made for the scene, and stands with it. The story of this page has the same name and
+  // lorebook but no link to the scene, so it stands below by itself, with the same entries.
   await page.getByRole("radio", { name: /^In your stories/ }).check();
-  await expect(list(page, "Snowed In at the Lantern").getByRole("button", { name: /^The stable/ })).toBeVisible();
+  await expect(list(page, "Snowed In at the Lantern").first().getByRole("button", { name: /^The stable/ })).toBeVisible();
 });
 
 test("a scene that is gone says so", async ({ page }) => {
