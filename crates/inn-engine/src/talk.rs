@@ -3,6 +3,7 @@
 use crate::prompt::outside_quotes;
 use crate::story::Audience;
 use crate::text::find_word;
+use crate::turns::name_words;
 use crate::{Line, Present, Roleplay, Speaker};
 
 /// So many of the user's messages count.
@@ -108,20 +109,21 @@ const PERHAPS_TENDER: [&[&str]; 13] = [
     &["unbutton", "unbuttons", "unbuttoned", "unbuttoning"],
 ];
 /// Somebody wants it to end, if a part between two marks begins so: "Stop, please". Heard
-/// rather too often than missed, because `REFUSED` leaves open what was meant.
-const REFUSES: [&str; 46] = [
+/// rather too often than missed, because `REFUSED` leaves open what was meant. All of these
+/// without apostrophes, which many leave out on a phone.
+const REFUSES: [&str; 49] = [
     "stop",
-    "don't",
+    "dont",
     "do not",
     "wait",
     "hold on",
-    "please don't",
+    "please dont",
     "please stop",
     "please wait",
     "please no",
     "i said no",
     "i said stop",
-    "i said don't",
+    "i said dont",
     "i said wait",
     "i said enough",
     "no more",
@@ -130,7 +132,7 @@ const REFUSES: [&str; 46] = [
     "no no",
     "no please",
     "no stop",
-    "no don't",
+    "no dont",
     "no wait",
     "no i",
     "no we",
@@ -142,29 +144,32 @@ const REFUSES: [&str; 46] = [
     "not here",
     "not like this",
     "enough",
-    "that's enough",
+    "thats enough",
     "get off",
     "get away",
     "let go",
     "let me go",
     "leave me",
-    "i can't do",
-    "we can't",
-    "i don't want",
+    "i cant do",
+    "we cant",
+    "i dont want",
     "i do not want",
-    "i don't like",
-    "i'd rather not",
+    "i dont like",
+    "id rather not",
     "that is enough",
-    "it's enough",
+    "its enough",
+    "nope",
+    "lets not",
+    "let us not",
 ];
 /// The same at the end of such a part: "Teo, just stop."
-const REFUSES_LAST: [&str; 4] = ["stop", "don't", "no", "wait"];
+const REFUSES_LAST: [&str; 5] = ["stop", "dont", "no", "wait", "nope"];
 /// The same, wherever it stands in such a part.
-const REFUSES_ANYWHERE: [&str; 40] = [
+const REFUSES_ANYWHERE: [&str; 52] = [
     "stop this",
     "stop doing",
     "stop touching",
-    "shouldn't",
+    "shouldnt",
     "not ready",
     "stop it",
     "shake my head",
@@ -201,6 +206,18 @@ const REFUSES_ANYWHERE: [&str; 40] = [
     "want to go home",
     "want to wait",
     "had enough",
+    "should stop",
+    "quit it",
+    "cut it out",
+    "not comfortable",
+    "not in the mood",
+    "dont feel like",
+    "changed my mind",
+    "hurting me",
+    "could you not",
+    "flinch",
+    "flinches",
+    "pull my hand away",
 ];
 /// The same, whatever else stands there.
 const REFUSES_ALWAYS: [&str; 7] = [
@@ -214,36 +231,36 @@ const REFUSES_ALWAYS: [&str; 7] = [
 ];
 /// These only sound like one.
 const NO_REFUSAL: [&str; 33] = [
-    "don't stop",
+    "dont stop",
     "do not stop",
     "dare stop",
-    "can't stop",
-    "won't stop",
+    "cant stop",
+    "wont stop",
     "never stop",
     "i stop",
     "did you stop",
     "if you stop",
     "why stop",
-    "don't want to stop",
-    "don't want you to stop",
-    "don't want this to stop",
-    "don't want this to end",
-    "don't want to wait",
-    "don't want to go",
-    "don't want you to go",
-    "don't want to leave",
-    "don't want you to leave",
-    "don't want anybody else",
-    "don't want anyone else",
-    "don't leave me",
-    "don't let go",
-    "don't wait",
-    "don't hold back",
-    "don't be shy",
-    "don't be afraid",
-    "don't be scared",
-    "don't worry",
-    "we can't wait",
+    "dont want to stop",
+    "dont want you to stop",
+    "dont want this to stop",
+    "dont want this to end",
+    "dont want to wait",
+    "dont want to go",
+    "dont want you to go",
+    "dont want to leave",
+    "dont want you to leave",
+    "dont want anybody else",
+    "dont want anyone else",
+    "dont leave me",
+    "dont let go",
+    "dont wait",
+    "dont hold back",
+    "dont be shy",
+    "dont be afraid",
+    "dont be scared",
+    "dont worry",
+    "we cant wait",
     "wait for me",
     "back the",
     "my hands off",
@@ -346,9 +363,13 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     let is_marked = |end: usize| has_marks(&story[end.saturating_sub(JUST_NOW)..end]);
     let is_users = |line: &&Line| line.from == Speaker::User;
 
+    let names: Vec<String> = (scene.cast.iter())
+        .flat_map(|member| name_words(&member.card.name))
+        .map(str::to_lowercase)
+        .collect();
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
-        && refuses(&story[at].text)
+        && refuses(&story[at].text, &names)
         && (is_marked(at + 1) || is_marked(story.len()))
     {
         return Closeness::Refused;
@@ -357,7 +378,7 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
         return Closeness::None;
     }
     for at in (0..story.len()).rev().filter(|at| is_users(&story[*at])) {
-        if refuses(&story[at].text) {
+        if refuses(&story[at].text, &names) {
             // "Don't eat that" long before is no answer to a kiss.
             if is_marked(at + 1) {
                 return Closeness::None;
@@ -386,14 +407,19 @@ fn has_marks(lines: &[&Line]) -> bool {
             > 1
 }
 
-fn refuses(text: &str) -> bool {
-    let text = plain(text);
+fn refuses(text: &str, names: &[String]) -> bool {
+    let text = plain(text).replace('\'', "");
     let mut parts = text
-        .split(|c: char| !(c.is_alphabetic() || c == '\'' || c == ' '))
+        .split(|c: char| !(c.is_alphabetic() || c == ' '))
         .map(str::trim);
     parts.any(|part| {
         let has = |word: &&str| find_word(part, word).is_some();
-        matches!(part, "no" | "i can't")
+        // "No, Teo", also without the comma.
+        let mut words = part.split(' ');
+        let is_told_no = words.next() == Some("no")
+            && (words.next()).is_none_or(|word| names.iter().any(|name| name == word));
+        is_told_no
+            || part == "i cant"
             || REFUSES_ALWAYS.iter().any(has)
             || !NO_REFUSAL.iter().any(has)
                 && (REFUSES.iter().any(|word| find_word(part, word) == Some(0))
@@ -559,6 +585,23 @@ mod tender_tests {
             "\"Can we stop this?\"",
             "\"Can you stop doing that?\"",
             "I tell him to stop touching me.",
+            "\"Nope.\"",
+            "\"No Ilse.\"",
+            "\"Could you not?\"",
+            "\"Let's not.\"",
+            "\"Quit it.\"",
+            "\"Hey, cut it out.\"",
+            "\"I don't feel like it.\"",
+            "\"I'm not in the mood.\"",
+            "\"I'm not comfortable with this.\"",
+            "\"I changed my mind.\"",
+            "\"You're hurting me.\"",
+            "\"I think we should stop here.\"",
+            "I flinch.",
+            "I freeze and pull my hand away.",
+            "\"dont\"",
+            "\"i cant\"",
+            "\"We shouldnt.\"",
         ] {
             assert_eq!(after(no), Closeness::Refused, "{no}");
         }
