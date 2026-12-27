@@ -5,6 +5,7 @@ import { openRoleplay } from "../../engine/saved";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Choice } from "../ai/mine.svelte";
 import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
 import { Story } from "../chat/story.svelte";
@@ -18,17 +19,20 @@ loadVault();
 
 const HOME = { own: "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11" };
 const AWAY = { own: "b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02" };
+const speaker = { ref: { service: { own: "voices" }, model: "small-voice" }, name: "small-voice", service: "Lamp", target: { own: { base_url: "http://localhost:1/v1" } } } as Choice;
 let ai: PretendAi;
 let store: Store;
 let talk: Talk;
 let screen: Screen;
 beforeEach(async () => {
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [], cancel: () => {} });
   ai = await PretendAi.start();
   store = new Store();
   screen = { name: "start" };
   talk = new Talk({
     data: store.data,
-    models: modelsOf([ai.choice(HOME.own), ai.choice(AWAY.own, "Far Away")]),
+    models: modelsOf([ai.choice(HOME.own), ai.choice(AWAY.own, "Far Away")], [speaker]),
+    speech: { list: async () => ({ voices: [{ id: "af_heart", name: "Heart", language: "en-US" }], mixes: true }), askTry: async () => new ArrayBuffer(8) },
     has: () => true,
     screen: () => screen,
     onsignedout: () => {},
@@ -37,6 +41,7 @@ beforeEach(async () => {
 afterEach(() => {
   talk.close();
   ai.stop();
+  vi.unstubAllGlobals();
 });
 
 const somebody = (name: string, part: Partial<Piece> = {}) => {
@@ -148,6 +153,32 @@ test("in a story everybody is read as they are there, and the original stays out
   expect(sent).not.toMatch(/ALL OF Marta|Line of Marta|“Marta”/);
 });
 
+test("whoever is hidden on the open page is not named by another place that was let in", async () => {
+  const [marta, heir] = [somebody("Marta"), somebody("Heir")];
+  const saved = story("The Harbour", [marta, heir]);
+  await changeIn(saved, heir, (now) => ({ ...now, spoiler: true }));
+  const quay = scene("The Quay", [marta, heir]);
+  screen = { name: "change", thing: quay.id };
+  await send("Read it", [{ read: { ref: "scene-1" } }, "Done."]);
+  screen = { name: "write", story: saved.id };
+  await send("Who is here?", ["Marta."]);
+  const last = JSON.stringify(ai.asked.at(-1)!.messages.at(-1));
+  expect(last).toContain("“Marta”");
+  expect(last).not.toContain("Heir");
+});
+
+test("the list for voices tells of everybody as they are in the story", async () => {
+  await readStranger();
+  const marta = somebody("Marta");
+  const saved = story("The Harbour", [marta]);
+  await changeIn(saved, marta, (now) => ({ ...now, name: "Magda", summary: "Limps." }));
+  screen = { name: "write", story: saved.id };
+  await send("Read it", [{ read: { ref: "story-2" } }, "Done."], true);
+  const { sent } = await send("Give everybody a voice", [{ voice: {} }, "Done."]);
+  expect(sent).toContain("Limps.");
+  expect(sent).not.toMatch(/Line of Marta|Marta/);
+});
+
 test("another story stays closed, also if somebody is in both", async () => {
   await readStranger();
   const marta = somebody("Marta");
@@ -230,4 +261,27 @@ test("what a piece links to or names stays outside", async () => {
   expect(seen[0]!.circles).toMatchObject([{ books: 0 }]);
   const { sent } = await send("Find all of the deep", [find("deep"), "No."], false);
   expect(sent).not.toContain("RULE The deep");
+});
+
+test("somebody to be left alone is not read or named either where nothing would ask", async () => {
+  const saved = story("The Harbour", [somebody("Marta"), somebody("Osric")]);
+  screen = { name: "write", story: saved.id };
+  const { sent } = await send("Don’t read Osric. What happens here?", [{ read: { ref: "story-1" } }, find("osric"), "Snow."]);
+  expect(sent).toContain("Line of Marta.");
+  expect(sent).not.toMatch(/Line of Osric|“Osric”/);
+  await send("Then find Osric", [find("osric"), "He."]);
+  const ref = refOf("Osric");
+  await send("No, don’t read Osric", [{ read: { ref } }, "Fine."]);
+  expect(JSON.stringify(ai.results.at(-1))).not.toContain("ALL OF Osric");
+  await send("Read Osric after all", [{ read: { ref } }, "He."]);
+  expect(JSON.stringify(ai.results.at(-1))).toContain("ALL OF Osric");
+});
+
+test("a question about a scene does not count or let in whom the person said no to", async () => {
+  await readStranger();
+  const quay = scene("The Quay", [somebody("Marta"), somebody("Osric")]);
+  screen = { name: "change", thing: quay.id };
+  const { seen, sent } = await send("Don’t read Osric. What happens here?", [{ read: { ref: "scene-2" } }, "Fog."], true);
+  expect(seen[0]!.circles).toMatchObject([{ people: 1, names: ["Marta"] }]);
+  expect(sent).not.toContain("Line of Osric");
 });
