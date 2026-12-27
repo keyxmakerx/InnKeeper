@@ -455,7 +455,7 @@ export class Story {
 
   /** Saves an outfit with somebody. It is theirs in every story. Outfits never leave
    * with a character, so a story drafted from a private one does not mark them. If
-   * they ever do, `drafted_from_private` has to come along. */
+   * they ever do, `drafted_from_private` and `drafted_from_outside` have to come along. */
   async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
     const who = this.same.find(({ piece }) => piece === whose)?.is ?? whose;
     try {
@@ -521,7 +521,8 @@ export class Story {
       if (!piece) throw new ApiError("closed");
       const version = await this.versionWith(piece);
       if (!("piece" in version.now)) throw new ApiError("closed");
-      const now = { piece: { ...version.now.piece, drafted_from_private: false } };
+      const read = { drafted_from_private: false, drafted_from_outside: false };
+      const now = { piece: { ...version.now.piece, ...read } };
       await this.store([{ ...version, now }]);
     });
   }
@@ -880,7 +881,7 @@ export class Story {
         if (!base) return [];
         const sections = now.piece.sections.map((section) => ({ ...section, title: "", text: "", traits: undefined }));
         // No version holds what a persona wishes for.
-        const rest = { ...base, picture: null, limits: [], wishes: [], spoiler: now.piece.spoiler, sections };
+        const rest = { ...base, picture: null, limits: [], wishes: [], for_story: false, spoiler: now.piece.spoiler, sections };
         const content = saveOwn({ ...one, id: crypto.randomUUID(), own_picture: false, original: null, now: { piece: rest } });
         return [{ id: content.id, collection: "own", parent: this.id, content }];
       });

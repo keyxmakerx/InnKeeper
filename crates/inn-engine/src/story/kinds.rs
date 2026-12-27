@@ -140,6 +140,8 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
     }
 }
 

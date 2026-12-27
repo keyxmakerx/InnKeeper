@@ -64,6 +64,19 @@ voice: Voice | null,
  */
 drafted_from_private: boolean, 
 /**
+ * The assistant drafted some of it while its conversation held text that somebody
+ * else may have written. A conversation that reads this counts it as such text too.
+ * It goes as [`Piece::drafted_from_private`] goes, and leaves as little.
+ */
+drafted_from_outside: boolean, 
+/**
+ * Made for a story or a scene, or came along with one, so it stands with those that
+ * use it and not among one's templates. Which ones they are is never written here,
+ * but looked up in what uses it. Nothing that leaves the user's own records carries
+ * this, and no AI is told.
+ */
+for_story: boolean, 
+/**
  * Present on events.
  */
 plan: Plan<string> | null, 

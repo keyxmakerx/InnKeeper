@@ -13,6 +13,14 @@ look_back: number | null,
  */
 drafted_from_private: boolean, 
 /**
+ * See [`Piece::drafted_from_outside`].
+ */
+drafted_from_outside: boolean, 
+/**
+ * See [`Piece::for_story`].
+ */
+for_story: boolean, 
+/**
  * See [`Piece::kept`].
  */
 kept: Record<string, unknown>, };

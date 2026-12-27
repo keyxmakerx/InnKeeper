@@ -31,4 +31,8 @@ level: LibraryLevel | null,
 /**
  * See [`Piece::drafted_from_private`].
  */
-drafted_from_private: boolean, };
+drafted_from_private: boolean, 
+/**
+ * See [`Piece::drafted_from_outside`].
+ */
+drafted_from_outside: boolean, };

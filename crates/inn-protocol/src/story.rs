@@ -81,6 +81,17 @@ pub struct Piece {
     /// this. Only the user switches it off, after reading all of the text.
     #[serde(default)]
     pub drafted_from_private: bool,
+    /// The assistant drafted some of it while its conversation held text that somebody
+    /// else may have written. A conversation that reads this counts it as such text too.
+    /// It goes as [`Piece::drafted_from_private`] goes, and leaves as little.
+    #[serde(default)]
+    pub drafted_from_outside: bool,
+    /// Made for a story or a scene, or came along with one, so it stands with those that
+    /// use it and not among one's templates. Which ones they are is never written here,
+    /// but looked up in what uses it. Nothing that leaves the user's own records carries
+    /// this, and no AI is told.
+    #[serde(default)]
+    pub for_story: bool,
     /// Present on events.
     #[serde(default)]
     pub plan: Option<Plan<Uuid>>,
@@ -748,6 +759,12 @@ pub struct Book {
     /// See [`Piece::drafted_from_private`].
     #[serde(default)]
     pub drafted_from_private: bool,
+    /// See [`Piece::drafted_from_outside`].
+    #[serde(default)]
+    pub drafted_from_outside: bool,
+    /// See [`Piece::for_story`].
+    #[serde(default)]
+    pub for_story: bool,
     /// See [`Piece::kept`].
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
@@ -801,6 +818,9 @@ pub struct Scene {
     /// See [`Piece::drafted_from_private`].
     #[serde(default)]
     pub drafted_from_private: bool,
+    /// See [`Piece::drafted_from_outside`].
+    #[serde(default)]
+    pub drafted_from_outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

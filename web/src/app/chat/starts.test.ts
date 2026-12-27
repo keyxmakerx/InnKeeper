@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
 import { newPersona } from "../characters/personas";
 import { beginFrom, draftsOf } from "./begin";
@@ -34,19 +35,23 @@ test("a story begins with a copy of everyone's own page", async () => {
   ]);
 });
 
-test("a story knows that the assistant drafted its texts from something private", async () => {
+test("a story knows what the assistant had read when it drafted its texts", async () => {
   const { scene, persona, pieces, who } = await playInn();
   const marta = pieces.get(who.Marta.character)!;
+  const marks = ["drafted_from_private", "drafted_from_outside"] as const;
   const marked = (from: typeof scene, piece: Piece) => {
     const made = beginFrom(from, persona, from.openings[0], new Map([...pieces, [piece.id, piece]]));
-    return (draftsOf(made)[0]!.content as { drafted_from_private: boolean }).drafted_from_private;
+    const story = draftsOf(made)[0]!.content as SavedRoleplay;
+    return marks.filter((mark) => story[mark]);
   };
-  expect(marked(scene, marta)).toBe(false);
-  expect(marked({ ...scene, drafted_from_private: true }, marta)).toBe(true);
-  // Marta's own record carries the mark, and the story only if it copies something of it.
-  const drafted = { ...marta, drafted_from_private: true };
-  expect(marked(scene, drafted)).toBe(false);
-  expect(marked(scene, beginning(drafted, "a ring of keys"))).toBe(true);
+  expect(marked(scene, marta)).toEqual([]);
+  for (const mark of marks) {
+    expect(marked({ ...scene, [mark]: true }, marta)).toEqual([mark]);
+    // Marta's own record carries the mark, and the story only if it copies something of it.
+    const drafted = { ...marta, [mark]: true };
+    expect(marked(scene, drafted)).toEqual([]);
+    expect(marked(scene, beginning(drafted, "a ring of keys"))).toEqual([mark]);
+  }
 });
 
 test("whoever joins later brings their page, once", async () => {

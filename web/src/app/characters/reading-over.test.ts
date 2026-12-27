@@ -48,7 +48,7 @@ const piece = (): Piece => ({
       outfits: [{ id: "outfit", name: next(), pieces: [{ name: next(), state: next() }] }],
     },
   },
-  limits: [], wishes: [], drafted_from_private: true,
+  limits: [], wishes: [], drafted_from_private: true, drafted_from_outside: true, for_story: true,
   plan: {
     starts: [{ words: triggers() }, { reached: { point: next(), watched: true } }],
     lasts: null,
@@ -60,7 +60,7 @@ const piece = (): Piece => ({
 
 const book = (): Book => ({
   id: "book", name: next(), summary: next(), picture: null, tags: [next()], creator: next(), look_back: null,
-  drafted_from_private: true, kept: {},
+  drafted_from_private: true, drafted_from_outside: true, for_story: true, kept: {},
 });
 
 const voice = { model: null, length: null, settings: {} };
@@ -75,7 +75,7 @@ const story = (): Partial<SavedRoleplay> => ({
   instructions: next(),
   closing: next(),
   note: { text: next(), below: 4 },
-  drafted_from_private: true,
+  drafted_from_private: true, drafted_from_outside: true,
 });
 
 const scene = (): Partial<Scene> => ({
@@ -94,7 +94,7 @@ const scene = (): Partial<Scene> => ({
       { picture: { picture: "picture", description: next() } },
     ],
   },
-  drafted_from_private: true,
+  drafted_from_private: true, drafted_from_outside: true,
 });
 
 test.each([

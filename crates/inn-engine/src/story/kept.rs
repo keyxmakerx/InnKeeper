@@ -237,6 +237,8 @@ fn bare(piece: &Piece) -> Piece {
         spoiler,
         voice,
         drafted_from_private: _,
+        drafted_from_outside: _,
+        for_story: _,
         plan,
         // What a player wishes and does not want is nobody else's, and no file brings
         // any in.
@@ -270,6 +272,8 @@ fn bare(piece: &Piece) -> Piece {
             ..voice
         }),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
         plan: plan.clone(),
         limits: Vec::new(),
         wishes: Vec::new(),

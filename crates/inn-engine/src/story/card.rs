@@ -228,6 +228,8 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
         wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
+        drafted_from_outside: false,
+        for_story: false,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {
@@ -448,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn that_the_assistant_read_something_private_is_in_no_file() {
+    fn what_only_its_owner_is_told_is_in_no_file_and_comes_from_none() {
         let mut character = import(&read(V3));
         // More than a card has fields for, so that whole pieces go along.
         character.piece.accent = Some(Accent::Teal);
@@ -457,23 +459,33 @@ mod tests {
         let plain = export_all(&character).card;
 
         character.piece.drafted_from_private = true;
+        character.piece.drafted_from_outside = true;
+        character.piece.for_story = true;
         let book = character.book.as_mut().unwrap();
         book.book.drafted_from_private = true;
+        book.book.drafted_from_outside = true;
+        book.book.for_story = true;
         for piece in &mut book.pieces {
             piece.drafted_from_private = true;
+            piece.drafted_from_outside = true;
+            piece.for_story = true;
         }
         let marked = export_all(&character).card;
         assert!(marked == plain);
 
         // A file that says it all the same.
-        let [off, on] = [false, true].map(|on| format!("\"drafted_from_private\":{on}"));
-        let file = String::from_utf8(marked.to_json()).unwrap();
-        assert!(file.matches(&off).count() >= 2);
-        let ImportedCharacter { piece, book } = import(&read(file.replace(&off, &on).as_bytes()));
+        let mut file = String::from_utf8(marked.to_json()).unwrap();
+        for mark in ["drafted_from_private", "drafted_from_outside", "for_story"] {
+            let [off, on] = [false, true].map(|on| format!("\"{mark}\":{on}"));
+            assert!(file.matches(&off).count() >= 2);
+            file = file.replace(&off, &on);
+        }
+        let ImportedCharacter { piece, book } = import(&read(file.as_bytes()));
         assert_eq!(piece.accent, Some(Accent::Teal));
         let pieces = book.iter().flat_map(|book| &book.pieces);
         for piece in pieces.chain([&piece]) {
-            assert!(!piece.drafted_from_private);
+            assert!(!piece.drafted_from_private && !piece.drafted_from_outside);
+            assert!(!piece.for_story);
         }
     }
 

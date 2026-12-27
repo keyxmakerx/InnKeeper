@@ -219,6 +219,8 @@
     }
    },
    "drafted_from_private": true,
+   "drafted_from_outside": true,
+   "for_story": true,
    "plan": null,
    "limits": [],
    "wishes": [],
@@ -344,6 +346,8 @@
     }
    },
    "drafted_from_private": false,
+   "drafted_from_outside": true,
+   "for_story": true,
    "plan": null,
    "limits": [
     {
@@ -416,6 +420,8 @@
    "spoiler": false,
    "voice": null,
    "drafted_from_private": false,
+   "drafted_from_outside": true,
+   "for_story": true,
    "plan": {
     "starts": [
      {
@@ -537,6 +543,8 @@
    "spoiler": false,
    "voice": null,
    "drafted_from_private": false,
+   "drafted_from_outside": true,
+   "for_story": true,
    "plan": null,
    "limits": [],
    "wishes": [],
@@ -555,6 +563,8 @@
    "creator": "A made-up name",
    "look_back": 4,
    "drafted_from_private": true,
+   "drafted_from_outside": true,
+   "for_story": true,
    "kept": {
     "from_an_imported_file": true
    }
@@ -650,7 +660,8 @@
     ]
    },
    "level": "nsfw",
-   "drafted_from_private": true
+   "drafted_from_private": true,
+   "drafted_from_outside": true
   }
  ],
  "kind": [
@@ -1075,7 +1086,8 @@
    },
    "seed": 12345,
    "newest": "00000000-0000-4000-8000-000000000042",
-   "drafted_from_private": true
+   "drafted_from_private": true,
+   "drafted_from_outside": true
   }
  ],
  "message": [
@@ -1491,6 +1503,8 @@
       }
      },
      "drafted_from_private": true,
+     "drafted_from_outside": true,
+     "for_story": true,
      "plan": null,
      "limits": [],
      "wishes": [],

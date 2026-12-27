@@ -58,4 +58,4 @@ export function isOriginal({ now, own_picture, from, by }: OwnPiece, original: P
 
 /** Without what a version leaves to the original: a picture that nobody chose here, and
  * the limits and secret wishes of whom the user plays. */
-export const inVersion = (piece: Piece): Piece => ({ ...piece, picture: null, limits: [], wishes: [] });
+export const inVersion = (piece: Piece): Piece => ({ ...piece, picture: null, limits: [], wishes: [], for_story: false });

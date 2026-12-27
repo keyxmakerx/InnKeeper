@@ -2029,6 +2029,9 @@ same assistant with the open card in view.
     (`drafted_from_private` on `Piece`, `Scene`, `Book` and `SavedRoleplay`).
     Publishing, sharing and exporting repeat the warning and leave the mark out.
     Only a person who has seen every text takes it off.
+  - a draft from a conversation that held text by somebody else has a second mark
+    (`drafted_from_outside`), so that a later conversation is careful with it too. It
+    goes and stays behind together with the first one.
   These rules live in the tool code and are tested with trick cards.
 - A conversation with it is not stored. It is gone when the tab closes or the
   vault locks. **[default]**

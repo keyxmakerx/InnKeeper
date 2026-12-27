@@ -76,6 +76,7 @@ fn by_ai(mut version: OwnPiece) -> OwnPiece {
     version.by = OwnBy::Ai;
     if let OwnContent::Piece(piece) = &mut version.now {
         piece.drafted_from_private = true;
+        piece.drafted_from_outside = true;
     }
     version
 }
@@ -513,6 +514,7 @@ fn what_is_gone_is_only_for_a_persons_version_and_has_a_limit() {
     let mut other = by_ai(quay(21, Some(102)));
     other.now = OwnContent::Piece(Box::new(Piece {
         drafted_from_private: true,
+        drafted_from_outside: true,
         ..piece_with(QUAY, 7)
     }));
     let mut full = version.clone();
@@ -827,7 +829,8 @@ fn a_person_writes_into_what_holds() {
     assert_eq!((theirs.by, theirs.did), (OwnBy::Person, None));
     assert!(theirs.because.is_empty() && theirs.check().is_ok());
     // An AI wrote some of it after reading the story.
-    assert!(theirs.piece_now().unwrap().drafted_from_private);
+    let now = theirs.piece_now().unwrap();
+    assert!(now.drafted_from_private && now.drafted_from_outside);
     // Before that message it is the older one, which is theirs already.
     let again = edit_own(&[], &all, edit("Dry quay")).unwrap();
     assert_eq!(again.id, all[0].id);
@@ -1145,10 +1148,11 @@ fn a_suggestion_changes_nothing_until_a_yes() {
 }
 
 #[test]
-fn limits_and_wishes_stand_only_on_the_original() {
+fn what_is_the_same_in_every_story_stands_only_on_the_original() {
     let mut story = story();
     let print = print_of(&story.characters[0]);
     with_wishes(&mut story.characters[0], "a letter");
+    story.characters[0].for_story = true;
     let original = story.characters[0].clone();
     // A change to them says nothing about the story's own version.
     assert_eq!(print_of(&original), print);
@@ -1170,7 +1174,7 @@ fn limits_and_wishes_stand_only_on_the_original() {
     let saved = add_own(&before(Vec::new()), vec![edited]).unwrap().save;
     let bare = |version: &OwnPiece| {
         let piece = version.piece_now().unwrap();
-        piece.limits.is_empty() && piece.wishes.is_empty()
+        piece.limits.is_empty() && piece.wishes.is_empty() && !piece.for_story
     };
     assert!(bare(&saved[0]));
 
@@ -1188,6 +1192,7 @@ fn limits_and_wishes_stand_only_on_the_original() {
             (&sam.limits, &sam.wishes),
             (&original.limits, &original.wishes)
         );
+        assert!(sam.for_story);
     }
 }
 

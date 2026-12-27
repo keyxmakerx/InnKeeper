@@ -132,7 +132,7 @@ function both(
   const last = path.at(-1);
   // The mark stays if either side has it, even if the other took it off. Hints that
   // one side drafted stay covered even if the other had looked at older ones.
-  if (last === "drafted_from_private" || last === "covered") return Boolean(here || there);
+  if (last === "drafted_from_private" || last === "drafted_from_outside" || last === "covered") return Boolean(here || there);
   if (was !== undefined) {
     if (same(here, was) || same(there, was)) {
       found.fitted += 1;
