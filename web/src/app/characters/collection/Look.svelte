@@ -18,6 +18,7 @@
   import { type Marked, marked } from "../drafted";
   import PieceText from "../PieceText.svelte";
   import Losing from "../Losing.svelte";
+  import LosingActions from "../LosingActions.svelte";
   import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
@@ -133,6 +134,8 @@
     if (limits && wishes) return `${limits}, and ${wishes}.`;
     return limits ? `${limits}.` : wishes && "Its secret wishes are deleted.";
   });
+
+  const back = () => ((doing = "look"), (failed = ""));
 
   async function askToDelete() {
     doing = "delete";
@@ -264,14 +267,14 @@
         <Button look={begins ? "plain" : "main"} icon="edit" href={address.change(id)}>Change</Button>
       {/if}
       {#if begins}<Button look="main" icon="play" href={address.newStory(id)}>Begin a story</Button>{/if}
+    {:else if doing === "delete" && closed.length}
+      {#key closed}<LosingActions {busy} onkeep={back} ondelete={remove} />{/key}
     {:else}
-      <Button onclick={() => ((doing = "look"), (failed = ""))}>{doing === "delete" && closed.length ? "Keep it" : "Back"}</Button>
+      <Button onclick={back}>Back</Button>
       {#if doing === "export"}
         <Button look="main" {busy} disabled={!written || unread.length > 0} onclick={save}>Save the file</Button>
       {:else}
-        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>
-          {closed.length ? "Delete it all the same" : "Delete for good"}
-        </Button>
+        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>Delete for good</Button>
       {/if}
     {/if}
   {/snippet}

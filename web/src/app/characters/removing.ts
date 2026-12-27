@@ -26,6 +26,12 @@ export class StoriesClosed extends Error {
   }
 }
 
+/** Nothing was deleted, because more kept coming from another device. */
+export class StillArriving extends Error {}
+
+/** How often it looks again before it gives up. */
+const MOST_ROUNDS = 5;
+
 const called = ({ name }: Closed) => (name ? `“${name}”` : "A story whose name cannot be read");
 const MOST_NAMED = 3;
 
@@ -43,6 +49,9 @@ export function whyNotRemoved(error: unknown): string {
   if (error instanceof StoriesClosed) {
     const may = error.stories.length === 1 ? "It may use this, and" : "They may use this, and each";
     return `${whichAreClosed(error.stories)} ${may} could not keep a copy of its own. So nothing was deleted.`;
+  }
+  if (error instanceof StillArriving) {
+    return "Your stories are still arriving from another device. So nothing was deleted. Try again in a moment.";
   }
   if (error instanceof EngineError || (error instanceof ApiError && error.code === "too_large")) {
     return "A story that uses it has no room left for a copy of its own. So it was not deleted.";
@@ -68,31 +77,61 @@ export async function removeOriginal(
     const closed = (await closedFor(data, id)).filter((story) => !losing.includes(story.id));
     if (closed.length > 0) throw new StoriesClosed(closed);
   };
-  await check();
-  const going = await goingWith(data, id);
-  if (going.length > 0) {
-    // What another device has added since uses it too.
-    const chats = await data.list<SavedRoleplay>("chat");
-    const kept: OwnPiece[] = [];
-    for (const chat of chats) {
-      if (chat.state !== "open") continue;
-      try {
-        kept.push(...(await keepIn(data, openRoleplay(JSON.stringify(chat.content)), going)));
-      } catch (error) {
-        const isClosed = error instanceof SavedError;
-        if (losing.includes(chat.id) && (isClosed || error instanceof EngineError)) continue;
-        if (isClosed) throw new StoriesClosed([{ id: chat.id, name: chat.content.name }]);
-        throw error;
-      }
+  const settled = new Set<string>();
+  const copies = new Copies();
+  for (let round = 0; round < MOST_ROUNDS; round++) {
+    await check();
+    // The original may have changed too.
+    const going = await goingWith(data, id);
+    const { versions, isNew } = going.length > 0 ? await keepAll(data, going, copies, losing) : NOTHING;
+    if (!isNew && versions.every((one) => settled.has(one.id))) return data.remove(id);
+    await data.sync();
+    for (const version of versions) {
+      await keepPicture(data, version, going);
+      settled.add(version.id);
     }
-    if (kept.length > 0) {
-      await data.sync();
-      for (const version of kept) await keepPicture(data, version, going);
-      // Something may have arrived with it.
-      await check();
+    // More stories, or other changes to them, may have arrived with it. They use it too.
+  }
+  throw new StillArriving("stories keep arriving");
+}
+
+/** The versions that hold what is going, and whether any of them was only now made. */
+type Kept = { versions: OwnPiece[]; isNew: boolean };
+const NOTHING: Kept = { versions: [], isNew: false };
+
+/** The ids of the copies of pictures. A version gets the same one with each look, or it
+ * would be a new version each time. */
+class Copies {
+  private readonly ids = new Map<string, string>();
+
+  of(story: string, piece: string, picture: string): string {
+    const key = `${story} ${piece} ${picture}`;
+    const id = this.ids.get(key) ?? crypto.randomUUID();
+    this.ids.set(key, id);
+    return id;
+  }
+}
+
+/** Has every story keep what it uses of these. */
+async function keepAll(
+  data: Store,
+  going: Going[],
+  copies: Copies,
+  losing: readonly string[],
+): Promise<Kept> {
+  const all: Kept[] = [];
+  for (const chat of await data.list<SavedRoleplay>("chat")) {
+    if (chat.state !== "open") continue;
+    try {
+      all.push(await keepIn(data, openRoleplay(JSON.stringify(chat.content)), going, copies));
+    } catch (error) {
+      const isClosed = error instanceof SavedError;
+      if (losing.includes(chat.id) && (isClosed || error instanceof EngineError)) continue;
+      if (isClosed) throw new StoriesClosed([{ id: chat.id, name: chat.content.name }]);
+      throw error;
     }
   }
-  await data.remove(id);
+  return { versions: all.flatMap(({ versions }) => versions), isNew: all.some(({ isNew }) => isNew) };
 }
 
 /**
@@ -135,21 +174,26 @@ async function goingWith(data: Store, id: string): Promise<Going[]> {
   return entries.flatMap((one) => lore(one, id, look_back));
 }
 
-/** Has one story keep what it uses of these. Gives the versions that hold them. */
-async function keepIn(data: Store, story: SavedRoleplay, going: Going[]): Promise<OwnPiece[]> {
+/** Has one story keep what it uses of these. */
+async function keepIn(
+  data: Store,
+  story: SavedRoleplay,
+  going: Going[],
+  copies: Copies,
+): Promise<Kept> {
   const { characters, books, own } = await sourcesOf(data, story);
   // One that a piece turned out to be is needed too.
   const people = new Set([...peopleOf(story), ...characters.map(({ id }) => id)]);
   const shelf = new Set(books.map(({ book }) => book.id));
   const used = going.filter(({ piece, book }) => (book ? shelf.has(book) : people.has(piece.id)));
-  if (used.length === 0) return [];
+  if (used.length === 0) return NOTHING;
   const messages = (await data.list<SavedMessage>("message", story.id)).flatMap((one) =>
     one.state === "open" ? [treeStepOf(openMessage(JSON.stringify(one.content)))] : [],
   );
   const before = { messages, own, personas: story.personas.map(({ id }) => id) };
   const leaving = used.map(({ from, piece, ...rest }): Leaving => ({
     ...rest,
-    piece: { ...piece, picture: from && crypto.randomUUID() },
+    piece: { ...piece, picture: from && copies.of(story.id, piece.id, from) },
     id: crypto.randomUUID(),
   }));
   const { save, remove } = keepOriginals(before, leaving, Date.now());
@@ -162,7 +206,9 @@ async function keepIn(data: Store, story: SavedRoleplay, going: Going[]): Promis
   const ids = new Set(used.map(({ piece }) => piece.id));
   const isKept = (one: OwnPiece) => one.from === null && one.turn === 0 && one.own_picture;
   const stay = own.filter((one) => ids.has(one.piece) && isKept(one) && !remove.includes(one.id));
-  return [...save, ...stay];
+  const savedNow = new Set(save.map(({ id }) => id));
+  const versions = [...save, ...stay.filter(({ id }) => !savedNow.has(id))];
+  return { versions, isNew: save.length > 0 };
 }
 
 async function keepPicture(data: Store, { id, now, piece }: OwnPiece, going: Going[]) {

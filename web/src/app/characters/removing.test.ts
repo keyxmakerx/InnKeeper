@@ -10,7 +10,7 @@ import { playInn } from "../chat/testing";
 import { ApiError } from "../data";
 import type { Item } from "../data";
 import { gather } from "../share/gather";
-import { closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "./removing";
+import { closedFor, removeOriginal, StillArriving, StoriesClosed, whyNotRemoved } from "./removing";
 import { whatStoriesUse } from "./using";
 
 beforeAll(() => {
@@ -261,4 +261,52 @@ test("a story uses what only its own version of somebody brings", async () => {
   await removeOriginal(data, id);
   expect(store.items.has(id)).toBe(false);
   expect(await usesBook()).toEqual([true]);
+});
+
+/** Another story of the same people, as another device made it. */
+function arrives(items: Items, from: string, id = crypto.randomUUID()) {
+  const item = items.get(from)!;
+  if (item.state !== "open") throw new Error("not open");
+  items.set(id, { ...item, id, content: { ...(item.content as object), id, newest: null } });
+  return id;
+}
+
+test("a story that arrives while another keeps its copy keeps one too", async () => {
+  const { story, store, data, id } = await inn();
+  const arrived: string[] = [];
+  // One more with the second look.
+  store.sync = async () => {
+    if (arrived.length < 2) arrived.push(arrives(store.items, story.id));
+  };
+  await removeOriginal(data, id);
+  expect(store.items.has(id)).toBe(false);
+  expect(arrived).toHaveLength(2);
+  for (const one of [story.id, ...arrived]) {
+    const again = new Story(data, one);
+    await again.open();
+    expect(again.pieces.get(id)?.name).toBe("Marta Quill");
+  }
+  expect(versionsIn(store.items)).toHaveLength(3);
+});
+
+test("what another device changed meanwhile is what the stories keep", async () => {
+  const { store, data, id } = await inn();
+  store.sync = async () => {
+    const item = store.items.get(id)!;
+    if (item.state !== "open") throw new Error("not open");
+    store.items.set(id, { ...item, content: { ...(item.content as object), name: "Marta the Bold" } });
+  };
+  await removeOriginal(data, id);
+  const versions = versionsIn(store.items);
+  expect(versions).toHaveLength(1);
+  expect(JSON.stringify(versions)).toContain("Marta the Bold");
+});
+
+test("it gives up and deletes nothing if stories keep arriving", async () => {
+  const { story, store, data, id } = await inn();
+  store.sync = async () => void arrives(store.items, story.id);
+  const error = await removeOriginal(data, id).catch((error: unknown) => error);
+  expect(error).toBeInstanceOf(StillArriving);
+  expect(whyNotRemoved(error)).toContain("still arriving");
+  expect(store.items.has(id)).toBe(true);
 });

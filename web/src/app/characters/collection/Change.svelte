@@ -33,6 +33,7 @@
   import OpenThing from "../story/OpenThing.svelte";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
   import Losing from "../Losing.svelte";
+  import LosingActions from "../LosingActions.svelte";
   import { type Closed, StoriesClosed, whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
   import Look from "./Look.svelte";
@@ -422,10 +423,12 @@
       {#if closed.length}<Losing stories={closed} name={deleting.name || "this entry"} />{/if}
       {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
-        <Button onclick={() => (asking = false)}>Keep it</Button>
-        <Button look="danger" {busy} onclick={remove}>
-          {closed.length ? "Delete it all the same" : "Delete for good"}
-        </Button>
+        {#if closed.length}
+          {#key closed}<LosingActions {busy} onkeep={() => (asking = false)} ondelete={remove} />{/key}
+        {:else}
+          <Button onclick={() => (asking = false)}>Keep it</Button>
+          <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
+        {/if}
       {/snippet}
     </Dialog>
   {/if}

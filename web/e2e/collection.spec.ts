@@ -131,6 +131,7 @@ test("nothing is deleted before the person knows which story does not open", asy
     }
   }).toPass();
   await expect(button(page, "Delete for good")).toHaveCount(0);
+  await expect(button(page, "Keep it")).toBeFocused();
   await expect(dialog(page)).toContainText("that story loses Marta Quill for good");
   for (const viewport of Object.values(sizes)) {
     await page.setViewportSize(viewport);
@@ -142,6 +143,21 @@ test("nothing is deleted before the person knows which story does not open", asy
   await button(page, "Delete it all the same").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(marta).toHaveCount(0);
+
+  // An entry of lore says so after the first press, and the second half of a double press is lost.
+  await page.getByRole("radio", { name: "Lore" }).check();
+  await page.getByRole("searchbox").fill("room 1000");
+  await list(page, "Lore").getByRole("button", { name: "Room 1000" }).click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  await button(page, "Delete this entry").click();
+  const red = await button(page, "Delete for good").boundingBox();
+  await button(page, "Delete for good").click();
+  await expect(button(page, "Keep it")).toBeFocused();
+  await expect(button(page, "Delete it all the same")).toBeDisabled();
+  await page.mouse.click(red!.x + red!.width / 2, red!.y + red!.height / 2);
+  await expect(button(page, "Delete it all the same")).toBeEnabled();
+  await button(page, "Keep it").click();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Room 1000");
 });
 
 test("a story keeps a character that is deleted from the collection", async ({ page }) => {
