@@ -2,6 +2,7 @@
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Shown from "../characters/Shown.svelte";
+  import type { Told } from "./circle";
   import { NAME } from "./name";
   import type { Talk } from "./talk.svelte";
 
@@ -11,9 +12,14 @@
   const question = $derived(talk.question);
   const service = $derived(question?.choice.service ?? "");
   const stories = $derived(question?.things.filter(({ collection }) => collection === "chat") ?? []);
-  const holdsOthers = $derived(
-    question?.things.some(({ collection }) => ["chat", "scene", "lorebook"].includes(collection)) ?? false,
-  );
+  const holdsOthers = $derived(question?.things.some(({ collection }) => collection === "lorebook") ?? false);
+  const listed = new Intl.ListFormat("en");
+  const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+  /** What a story or a scene brings along. */
+  const toldOf = (id: string) => question?.circles?.find(({ place }) => place.id === id);
+  const inIt = ({ people, books, hasMap, hasChat }: Told) =>
+    listed.format([...some(people, "person", "people"), ...some(books, "lorebook", "lorebooks"), ...(hasMap ? ["the map"] : []), ...(hasChat ? ["the chat"] : [])]);
+  const scenes = $derived(question?.circles?.filter(({ place }) => place.collection === "scene") ?? []);
 </script>
 
 {#if question}
@@ -25,15 +31,35 @@
       {:else if question.onlyNames}
         {NAME} wants to tell {service} the names and lines of these:
       {:else}
-        {NAME} wants to read this{holdsOthers ? ", and the names of what is in it," : ""} and send it
+        {NAME} wants to read this{question.circles ? " and everything in it" : holdsOthers ? ", and the names of what is in it," : ""} and send it
         to {service}:
       {/if}
     </p>
     <ul>
       {#each question.things as thing (thing.id)}
-        <li><Shown text={thing.name || "Without a name"} /></li>
+        {const told = $derived(toldOf(thing.id))}
+        <li>
+          <Shown text={thing.name || "Without a name"} />
+          {#if told}
+            {#if told.names.length > told.fresh.length}
+              <details>
+                <summary>{inIt(told)}</summary>
+                <Shown text={listed.format(told.names)} />
+              </details>
+            {:else if inIt(told)}<p class="in">{inIt(told)}</p>{/if}
+            {#if told.fresh.length}
+              <p class="in">{service} may not read these yet: <Shown text={listed.format(told.fresh)} /></p>
+            {/if}
+          {/if}
+        </li>
       {/each}
     </ul>
+    {#if question.circles}
+      <p class="why">
+        {scenes.length ? `What you add later is asked about if ${service} may not read it yet.` : "Also what you add later."}
+        What is hidden, and what no AI may read, stays out.
+      </p>
+    {/if}
     <p class="why">
       {#if question.asksOthers}
         They are asked while you have the story open. Until everybody has said yes, {NAME} reads nothing of it
@@ -45,6 +71,9 @@
       {:else if question.newReader}
         It may hold something from a story that {service} may not read. If you let it, that counts for
         this conversation.
+      {:else if question.circles}
+        This conversation holds text that somebody else or an AI may have written, and such text can
+        hold tricks. After your yes {NAME} no longer asks about anything in {question.circles.length > 1 ? "these" : "it"}.
       {:else}
         This conversation holds text that somebody else or an AI may have written, and such text can
         hold tricks. So {NAME} asks each time.
@@ -86,8 +115,19 @@
     font-weight: 700;
     overflow-wrap: anywhere;
   }
-  .why {
+  .why,
+  .in,
+  details {
     font-size: 14px;
+  }
+  .in,
+  details {
+    font-weight: 400;
+  }
+  summary {
+    min-height: 32px;
+    align-content: center;
+    cursor: pointer;
   }
   .buttons {
     display: flex;

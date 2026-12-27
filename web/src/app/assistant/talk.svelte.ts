@@ -328,7 +328,7 @@ export class Talk {
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
-      const kept = await desk.kept();
+      const kept = await desk.kept(choice.ref.service);
       const asked: ChatMessage = {
         role: "user",
         content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.awaitsDraft ? DRAFT_FIRST : this.mayChange(words) ? CHANGE_NOW : ""}`,

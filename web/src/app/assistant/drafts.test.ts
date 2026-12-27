@@ -714,7 +714,7 @@ test("an age inside a section goes to the age, and one in words is sent back", a
 test("trigger words for a scene are left out without a word", async () => {
   ai.moves = [{ draft: { kind: "scene", name: "Library", words: ["Ivo"] } }, "Here."];
   await talk.send("A scene");
-  expect(said(0)).not.toContain("problems");
+  expect(JSON.parse(said(0)).problems).toEqual([expect.stringContaining("Nobody is in this scene yet.")]);
   expect(drafted().fields.map(({ what }) => what)).toEqual(["name"]);
 });
 
@@ -1503,4 +1503,12 @@ test("any long text that loses most of itself has its own button", () => {
   expect(which(before)).toEqual([]);
   const kept = { does: "forget", memory: crypto.randomUUID(), run: null, at: { newest: undefined, apart: "" } } as const;
   expect(shrinks({ what: "memory", before: "It rained.", text: "No longer counts", kept })).toBe(true);
+});
+
+test("a new scene without anybody is asked about once, and may stay empty", async () => {
+  const scene = { kind: "scene", name: "The Quay", setting: "Fog over the water." };
+  ai.moves = [{ draft: scene }, { draft: { ref: "draft-1", line: "A foggy quay." } }, "Here."];
+  await talk.send("Make a scene with three people on a foggy quay");
+  expect(said(0)).toContain("Nobody is in this scene yet.");
+  expect(said(1)).not.toContain("Nobody is in this scene yet.");
 });

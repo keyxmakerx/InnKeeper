@@ -38,6 +38,13 @@ export class Store {
     this.put(collection, { ...(content as object), id: id! }, parent ?? this.items.get(id!)?.parent);
     return id!;
   };
+  private readonly ids = new Map<string, string>();
+  /** The same for the same words. */
+  idFor = async (what: string) => {
+    const id = this.ids.get(what) ?? crypto.randomUUID();
+    this.ids.set(what, id);
+    return id;
+  };
   saveAll = async (drafts: Draft[]) => Promise.all(drafts.map((one) => this.save(one)));
   subscribe = (listener: (changes: Change[]) => void) => {
     this.listeners.add(listener);

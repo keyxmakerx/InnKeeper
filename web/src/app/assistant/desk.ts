@@ -11,6 +11,7 @@ import { fold, hasAll, wordsIn } from "../search/words";
 import { address, type Screen } from "../shell/address";
 import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
+import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { InStory } from "./instory";
 import type { Shown } from "../memory/view";
@@ -23,7 +24,7 @@ import { NARRATOR } from "../aloud/script";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { inBrackets, isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, points, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -45,6 +46,8 @@ export interface Question {
   /** These are shared stories. The others in them are asked, and until all have agreed the
    * service reads nothing of them. */
   asksOthers?: boolean;
+  /** One yes lets the service into these stories and scenes with all that belongs to them. */
+  circles?: readonly Told[];
 }
 
 /** What a search found, for the screen. */
@@ -93,6 +96,8 @@ const MOST_ANSWERS = 4;
 const LONGEST_ANSWER = 60;
 /** Things read before that every request names. */
 const MOST_KNOWN = 8;
+/** How long the line may be that says who is in an open story or scene. About 400 tokens. */
+const LONGEST_LIST = 1400;
 /** Letters of what is likely an answer to a question. */
 const SHORT_ANSWER = 40;
 /** Characters of a thing that go out at once. */
@@ -352,6 +357,9 @@ export class Desk {
   private readonly allowed: { thing: string; service: ServiceRef }[] = [];
   /** What a service has drafted here, it knows. */
   private readonly wrote: { thing: string; service: ServiceRef }[] = [];
+  /** Stories and scenes that a service was let into in this conversation, the last one read
+   * at the end. For a story that is not enough: the service has to stand in it as well. */
+  private circles: { place: string; service: ServiceRef }[] = [];
   /** What the person said no to. It holds until they name it or have its page open. */
   private readonly refused = new Set<string>();
   /** They said no since they last wrote. Nothing else is asked, or an AI that wants
@@ -366,7 +374,10 @@ export class Desk {
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
   /** All that they wrote in this conversation. */
-  private everything = "";
+  private readonly messages: string[] = [];
+  private get everything(): string {
+    return this.messages.join("\n");
+  }
   /** They want it to look beyond what is open. */
   private wide = false;
   /** Names of somebody new whom they may not have asked for. Asked twice, it is meant. */
@@ -375,6 +386,8 @@ export class Desk {
   private readonly aged = new WeakSet<Draft>();
   /** Those whose age was doubted. A grown-up son is right too. */
   private readonly grown = new WeakSet<Draft>();
+  /** New scenes for which it was asked who is there. */
+  private readonly empty = new WeakSet<Draft>();
   /** What is on the screen now. */
   private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
@@ -400,7 +413,7 @@ export class Desk {
   /** The person wrote something of their own. */
   begin(words: string): void {
     this.words = words;
-    this.everything += `\n${words}`;
+    this.messages.push(words);
     // “The baker, yes” still answers what they were asked.
     this.wide = looksWide(words) || (this.wide && words.length <= SHORT_ANSWER);
     this.doubted.clear();
@@ -424,7 +437,7 @@ export class Desk {
   /** What stays of the conversation, whatever had to make room: the drafts, and what was
    * read in full. Only names that the AI was told already, as it was told them: in a story
    * somebody can have another one than their original. Call it after `where`. */
-  async kept(): Promise<string> {
+  async kept(service: ServiceRef): Promise<string> {
     const { things, drafts } = this.options;
     await things.ready();
     const isHidden = await this.hiddenHere();
@@ -437,7 +450,96 @@ export class Desk {
       return name === undefined ? [] : [`${this.refOf(things.get(id)!)} “${inBrackets(name)}”`];
     });
     const state = drafts.state(toldName);
-    return [...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
+    const list = await this.listHere(service);
+    return [...(list ? [list] : []), ...(state ? [`drafts: ${state}`] : []), ...(read.length ? [`you have read: ${read.join(", ")}`] : [])].join(", ");
+  }
+
+  /** Who and which lorebooks are in the open story or scene, once the service was let in. The
+   * AI is told nothing of what was left out or why. */
+  private async listHere(service: ServiceRef): Promise<string> {
+    const circles = await this.openCircles(service);
+    const circle = circles.find(({ place }) => this.inFront.has(place.id)) ?? circles[0];
+    if (!circle) return "";
+    const { things } = this.options;
+    // Whoever is hidden on the open page is not named, also if they are in another circle.
+    const isHidden = await this.hiddenHere();
+    const names: string[] = [];
+    let length = 0;
+    for (const { thing } of circle.members.values()) {
+      if (thing.collection === "lore" || isHidden(things.get(thing.id)!) || !this.isWithin(circle, thing, service)) continue;
+      const entries = [...circle.members.values()].filter(({ thing: one }) => one.collection === "lore" && one.book === thing.id);
+      const count = thing.collection === "lorebook" ? ` with ${entries.length} ${entries.length === 1 ? "entry" : "entries"}` : "";
+      const name = `${this.refOf(thing)} “${inBrackets(thing.name)}”${count}`;
+      length += name.length;
+      if (length > LONGEST_LIST) break;
+      names.push(name);
+      this.takeHere(circle, thing, true);
+    }
+    const there = things.get(circle.place.id)!;
+    return `in ${this.refOf(there)}: ${[...names, "there may be more, search for it"].join(", ")}`;
+  }
+
+  // Circles
+
+  /** Those that the service may read now, the one of the open page first, then the last read. */
+  private async openCircles(service: ServiceRef): Promise<Circle[]> {
+    const { things } = this.options;
+    const open: Circle[] = [];
+    for (const one of this.circles.toReversed()) {
+      const place = things.get(one.place);
+      if (!sameService(one.service, service) || !isPlace(place) || !this.mayGoTo(place, service)) continue;
+      const circle = await circleOf(things, place);
+      if (circle) open.push(circle);
+    }
+    return open.sort((a, b) => Number(this.inFront.has(b.place.id)) - Number(this.inFront.has(a.place.id)));
+  }
+
+  /** Whether nothing asks about it any more. Whoever joins a scene later is in it only if
+   * the service may read them anyway, because nobody asked about them. */
+  private isWithin({ place, members }: Circle, { id }: Thing, service: ServiceRef): boolean {
+    if (id === place.id) return true;
+    const thing = members.get(id)?.thing;
+    return !!thing && !this.isLeftOut(thing) && (place.collection === "chat" || this.mayGoTo(thing, service));
+  }
+
+  /** “Don't read Osric” counts whether or not anything would ask. Whatever is open, they talk
+   * about anyway. */
+  private isLeftAlone({ id, name }: Thing): boolean {
+    return !this.inFront.has(id) && isLeftAlone(name, this.messages);
+  }
+
+  /** The person said no to it, by name or on a question. */
+  private isLeftOut(thing: Thing): boolean {
+    const { id, name } = thing;
+    if (this.isLeftAlone(thing)) return true;
+    return this.refused.has(id) && !this.inFront.has(id) && !isNamedIn(name, this.words);
+  }
+
+  /** Text of somebody or something as it is in a circle goes to the AI. */
+  private takeHere({ place, members }: Circle, thing: Thing, onlyName = false): void {
+    if (members.get(thing.id)?.byAi) {
+      this.sources.set(place.id, place);
+      // What the Scribe wrote comes from the story.
+      this.texts ||= this.options.things.isFromOutside(place);
+    }
+    this.take(thing, onlyName);
+  }
+
+  private letIn(place: Place, service: ServiceRef): void {
+    const others = this.circles.filter((one) => one.place !== place.id || !sameService(one.service, service));
+    this.circles = [...others, { place: place.id, service }];
+  }
+  private isLetIn = (place: Thing, service: ServiceRef): boolean =>
+    this.circles.some((one) => one.place === place.id && sameService(one.service, service));
+
+  /** The open story or scene, if one question about it answers for this thing too. */
+  private async placeToAsk(thing: Thing, home: Thing | undefined, service: ServiceRef): Promise<Place | undefined> {
+    const { things } = this.options;
+    const open = home ?? [...this.inFront].map((id) => things.get(id)).find(isPlace);
+    if (!isPlace(open) || this.isLetIn(open, service)) return undefined;
+    const circle = await circleOf(things, open);
+    const member = circle?.members.get(thing.id);
+    return member && !this.isLeftOut(member.thing) ? open : undefined;
   }
 
   private async page(screen: Screen): Promise<string> {
@@ -491,6 +593,7 @@ export class Desk {
     await this.allow([thing], service);
     this.opened.add(id);
     if (thing.collection === "chat") await this.options.things.inStory(thing.content);
+    if (isPlace(thing) && this.mayGoTo(thing, service)) this.letIn(thing, service);
     // The message that says so names it, whether or not the AI then reads it.
     this.take(thing);
     return this.refOf(thing);
@@ -585,7 +688,7 @@ export class Desk {
     if (!story || this.unsure) return undefined;
     // Names of the map that it already has tell nothing new.
     const strange = this.texts || [...this.maps].some((one) => one !== story.id);
-    const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id));
+    const needsYes = !this.mayGoTo(story, service) || (strange && !this.opened.has(story.id) && !this.isLetIn(story, service));
     if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
     await things.ready();
     const now = things.get(story.id);
@@ -634,11 +737,18 @@ export class Desk {
     await things.ready();
     const isHidden = await this.hiddenHere();
     const isNear = this.nearHere();
-    const among = things.list().filter((one) => KINDS[kind]!.includes(one.collection) && !isHidden(one) && (!isNear || isNear(one)));
+    const circles = await this.openCircles(service);
+    const circleFor = ({ id }: Thing) => (this.inFront.has(id) && !this.home ? undefined : circles.find((one) => this.isWithin(one, { id } as Thing, service)));
+    // Whoever is in a circle is found as they are there, never as their original.
+    const asThere = (thing: Thing) => circleFor(thing)?.members.get(thing.id)?.thing ?? thing;
+    const among = things
+      .list()
+      .filter((one) => KINDS[kind]!.includes(one.collection) && !isHidden(one) && (!isNear || isNear(one)))
+      .map(asThere);
     const near = isNear ? { note: ONLY_NEAR } : {};
     const all = find(among, (one) => things.kindOf(one), words);
     const free = all.filter((one) => this.mayGoTo(one, service));
-    const told = free.slice(0, MOST_FOUND);
+    let told = free.slice(0, MOST_FOUND);
     const back = all.filter((one) => !free.includes(one)).slice(0, MOST_KEPT_BACK);
     showFound([
       ...told.map((thing) => ({ thing, keptBack: false })),
@@ -646,8 +756,15 @@ export class Desk {
     ]);
     const nothing = isNear ? { found: [], note: `${ONLY_NEAR} ${GO_ON}` } : NOTHING;
     if (!told.length) return nothing;
-    if (this.outside && !(await this.askFor(told, service, true))) return nothing;
-    for (const thing of told) this.take(thing, true);
+    told = told.filter((one) => !this.isLeftAlone(one));
+    const strange = this.outside ? told.filter((one) => !circleFor(one)) : [];
+    if (strange.length && !(await this.askFor(strange, service, true))) told = told.filter((one) => !strange.includes(one));
+    if (!told.length) return nothing;
+    for (const thing of told) {
+      const circle = circleFor(thing);
+      if (circle) this.takeHere(circle, thing, true);
+      else this.take(thing, true);
+    }
     // One alone is what the question is about, and reading it would ask nobody.
     const [only] = told;
     if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)], ...near };
@@ -738,9 +855,12 @@ export class Desk {
     await things.ready();
     const known = things.get(id);
     if (!known || things.isSpoiler(known)) return problem("It is not there any more.");
-    const home = this.homeOf(known, draft);
-    const asked = home && !this.mayGoTo(home, service) ? [home] : [];
-    if ((this.outside && !this.opened.has(id)) || (!asked.length && !this.mayGoTo(known, service))) asked.push(known);
+    if (this.isLeftAlone(known)) return NOT_READ;
+    const home = await this.homeFor(known, service, draft);
+    const asked = await this.whomToAsk(known, home, service);
+    // Nothing from outside could have led here, or the person has just said yes.
+    const place = isPlace(known) ? known : home;
+    const letsIn = !this.outside || asked.some((one) => one === place);
     if (asked.length && !(await this.askFor(asked, service, false))) {
       return NOT_READ;
     }
@@ -766,6 +886,7 @@ export class Desk {
     const part = thing.collection === "chat" && this.partOf(thing, wanted);
     const pages = part ? await part : await this.pagesOf(thing, service);
     if (!pages) return problem(NOT_OPEN);
+    if (letsIn && isPlace(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     this.opened.add(id);
     this.seen.add(part ? `${String(wanted.part)} of ${id}` : this.placeOf(id, home?.id));
     this.take(thing);
@@ -820,6 +941,29 @@ export class Desk {
     const { things } = this.options;
     if (draft) return draft.only && things.get(draft.only.id);
     return this.home !== undefined && things.isUsedIn(thing, this.home) ? things.get(this.home) : undefined;
+  }
+
+  /** The same, or the story in whose circle it was read, unless its own page is open. The
+   * original of somebody is in no story's circle. */
+  private async homeFor(thing: Thing, service: ServiceRef, draft?: Draft): Promise<Thing | undefined> {
+    const home = this.homeOf(thing, draft);
+    if (home || draft || isPlace(thing) || this.inFront.has(thing.id)) return home;
+    const circles = await this.openCircles(service);
+    return circles.find((one) => one.members.has(thing.id) && one.place.collection === "chat")?.place;
+  }
+
+  /** What the person is asked about before this is read. One question about an open story or
+   * scene is enough for all that belongs to it. */
+  private async whomToAsk(thing: Thing, home: Thing | undefined, service: ServiceRef): Promise<Thing[]> {
+    const circles = await this.openCircles(service);
+    const isIn = circles.some((one) => (!home || one.place.id === home.id) && this.isWithin(one, thing, service));
+    if (isIn && !(this.inFront.has(thing.id) && !this.home && !isPlace(thing))) return [];
+    const isStrange = this.outside && !this.opened.has(thing.id);
+    if (!isStrange && this.mayGoTo(thing, service) && (!home || this.mayGoTo(home, service))) return [];
+    const place = isPlace(thing) ? undefined : await this.placeToAsk(thing, home, service);
+    if (place) return [place];
+    const asked = home && !this.mayGoTo(home, service) ? [home] : [];
+    return isStrange || !asked.length ? [...asked, thing] : asked;
   }
 
   /** Who is hidden from whoever plays, in the open story too. Whatever does not open there may be. */
@@ -921,7 +1065,7 @@ export class Desk {
       return this.fill(this.beginNew(wanted.kind as NewKind), wanted, service);
     }
     if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
-    const home = this.homeOf(thing);
+    const home = await this.homeFor(thing, service);
     // Or it would write over what it does not know.
     if (!this.seen.has(this.placeOf(thing.id, home?.id))) {
       const now = await this.read({ ref: this.refOf(thing) }, service);
@@ -1182,14 +1326,18 @@ export class Desk {
   /** Like a search for everybody in the open story. */
   private async peopleWithVoices(home: Thing & { collection: "chat" }, service: ServiceRef): Promise<object[]> {
     const { things, voicings, showFound } = this.options;
-    const isHidden = await this.hiddenHere();
-    const all = peopleOf(home.content).flatMap((id) => things.get(id) ?? []).filter((one) => !isHidden(one));
+    // As they are in this story, and nobody who is hidden there.
+    const here = await circleOf(things, home);
+    if (!here) return [];
+    const all = [...new Set(peopleOf(home.content))].flatMap((id) => here.members.get(id)?.thing ?? []);
     const free = all.filter((one) => this.mayGoTo(one, service)).slice(0, MOST_VOICES);
     // The person sees who is missing, and the AI hears nothing of it.
     const back = all.filter((one) => !this.mayGoTo(one, service)).slice(0, MOST_KEPT_BACK);
     if (back.length) showFound(back.map((thing) => ({ thing, keptBack: true })));
-    if (!free.length || (this.outside && !(await this.askFor(free, service, true)))) return [];
-    for (const thing of free) this.take(thing, true);
+    const isIn = this.isLetIn(home, service) && this.mayGoTo(home, service);
+    const strange = this.outside ? free.filter((one) => !isIn || !this.isWithin(here, one, service)) : [];
+    if (!free.length || (strange.length && !(await this.askFor(strange, service, true)))) return [];
+    for (const thing of free) this.takeHere(here, thing, true);
     return free.map((thing) => ({
       ...this.lineOf(thing),
       voice: voicings.forAi(voicings.soundOf(thing.id)),
@@ -1297,6 +1445,11 @@ export class Desk {
       problems.push(
         `${NOT_WRITTEN}: ${missing.join(", ")}. Draft each of them now as a character of that name${missing.some(isNobody) ? ", and think of a real name for whoever has none" : ""}. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
       );
+    } else if (draft.kind === "scene" && draft.isNew && !this.empty.has(draft) && !draft.awaited.length && !draft.fields.some(({ what }) => what === "cast")) {
+      this.empty.add(draft);
+      problems.push(
+        "Nobody is in this scene yet. Draft everybody the person asked for now, each as a character with a real name and an age, and then the scene's cast with this ref. If it is meant to be empty, leave it.",
+      );
     }
     return {
       draft: draft.ref,
@@ -1371,7 +1524,7 @@ export class Desk {
       // If it does not open as it is there, the original does not stand in: something may be hidden in it.
       if (story && !piece && known?.collection !== "lorebook") return [];
       const thing = known && piece ? ({ ...known, name: piece.name, content: piece } as Thing) : known;
-      if (!thing || this.options.things.isSpoiler(thing) || !this.mayGoTo(thing, service)) return [];
+      if (!thing || this.options.things.isSpoiler(thing) || this.isLeftAlone(thing) || !this.mayGoTo(thing, service)) return [];
       this.take(thing);
       return [this.lineOf(thing)];
     });
@@ -1441,7 +1594,8 @@ export class Desk {
     isNeeded = false,
   ): Promise<boolean> {
     const isMeant = things.every(({ id, name }) => this.inFront.has(id) || isNamedIn(name, this.words));
-    if (this.saidNo) return false;
+    // “Don't read Osric” is a no already.
+    if (this.saidNo || (!isNeeded && things.some(({ name }) => isLeftAlone(name, this.messages)))) return false;
     if (!isNeeded && !isMeant) {
       if (this.makesNew || this.hasAsked || things.some(({ id }) => this.refused.has(id))) return false;
       this.hasAsked = true;
@@ -1456,14 +1610,28 @@ export class Desk {
       this.saidNo = true;
       return false;
     }
+    // Names in a list let nobody in.
+    const all = onlyNames ? [] : await Promise.all(things.filter(isPlace).map((one) => circleOf(this.options.things, one)));
+    // Whom the person said no to stays out, so the question does not count them either.
+    const circles = all.flatMap((one) => (one ? [{ ...one, members: new Map([...one.members].filter(([, { thing }]) => !this.isLeftOut(thing))) }] : []));
+    const rest = things.filter(({ id }) => !circles.some(({ members }) => members.has(id)));
     const newReader = things.some((thing) => !this.mayGoTo(thing, service));
-    const question = { things, onlyNames, newReader, fromOutside: this.outside };
+    const question = {
+      things: rest,
+      onlyNames,
+      newReader,
+      fromOutside: this.outside,
+      ...(circles.length ? { circles: await Promise.all(circles.map((one) => toldOf(this.options.things, one, (thing) => this.mayGoTo(thing, service)))) } : {}),
+    };
     if (!(await this.options.ask(question))) {
       this.saidNo = true;
       for (const { id } of things) this.refused.add(id);
       return false;
     }
-    await this.allow(things, service);
+    // Whoever is in a scene now stood in the question by name. Whoever comes later did not.
+    const named = circles.flatMap(({ place, members }) => (place.collection === "scene" ? [...members.values()].map(({ thing }) => thing) : []));
+    await this.allow([...rest, ...named], service);
+    for (const { place } of circles) this.letIn(place, service);
     return true;
   }
 

@@ -2037,7 +2037,12 @@ same assistant with the open card in view.
   - it may read a roleplay only where section 11 allows that roleplay's text to
     go;
   - once a conversation holds library or imported text, each further private
-    item it reads needs a tap;
+    item it reads needs a tap. One tap is enough for a story or a scene with all
+    that belongs to it: its people, their lorebooks and its own, also what joins
+    later. The question says what that is, and names whoever the service may not
+    read yet. It holds for that service and that conversation. Outside of it stay
+    hidden people, other stories, the originals of whoever has a version there,
+    whatever a text only names or links to, and whatever the person said no to;
   - a draft shows every changed field in full, with invisible characters
     revealed. A long one is a list of titles, first words and readers that opens,
     with one press for all of it. After reading library text nothing is folded, and

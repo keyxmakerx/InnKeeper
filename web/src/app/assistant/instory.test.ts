@@ -186,9 +186,7 @@ test("what was hidden in this story is not told on its page", async () => {
 
   await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
   ai.moves = [{ read: { ref: "character-2" } }, { read: { ref: "story-1" } }, "Nothing."];
-  const sent = talk.send("And now?");
-  await allow();
-  await sent;
+  await talk.send("And now?");
   expect(ai.asked.at(-2)!.messages.at(-1)!.content).toContain("not there any more");
   // Among the people of the story it is left out too.
   const { text } = ai.results[0] as { text: string };
