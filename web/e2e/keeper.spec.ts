@@ -39,10 +39,14 @@ test("it reads the open story only after a press, and stays while the pages chan
   const question = panel(page).getByRole("group", { name: /wants to read this/ });
   await expect(question).toContainText("The Attic was never allowed to read this story.");
   await expect(question).toContainText("Snowed In at the Lantern");
+  await expect(question).toContainText("What is hidden, and what no AI may read, stays out.");
+  await expect(question).toContainText("4 people and 1 lorebook");
+  await expect(question).toContainText("Marta Quill");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await panel(page).screenshot({ path: `${process.env.PICTURES}/one-yes.png` });
   expect(ai.sent).not.toContain("Lantern");
   await question.getByRole("button", { name: "Let it read" }).click();
-  // The example is somebody else's text, so the names in a search need a press too.
-  await panel(page).getByRole("button", { name: "Tell it" }).click();
+  // The one yes was for everybody in it.
   await expect(panel(page)).toContainText("Snow closed the road.");
   expect(ai.sent).toContain("Greywether Pass");
 
@@ -881,9 +885,8 @@ for (const size of ["computer", "phone"] as const) {
       },
       "Look at both drafts.",
     ];
+    // This AI writes the story, so it may read everybody in it without a question.
     await ask(page, "Make Marta blunt, and nervous right now");
-    await panel(page).getByRole("button", { name: "Tell it" }).click();
-    await panel(page).getByRole("button", { name: "Let it read" }).click();
     await expect(panel(page)).toContainText("Look at both drafts.");
     const drafts = panel(page).getByRole("region", { name: /^Draft: / });
     await expect(drafts).toHaveCount(2);

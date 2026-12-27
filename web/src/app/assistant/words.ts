@@ -65,10 +65,17 @@ const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story"
 const LEAVE =
   /\b(?:don['’]?t|do not|never|not|without)\s+(?!you\b)(?:\p{L}+\s+){0,2}?(?:read|reading|look|looking|open|opening|search|searching|use|using|touch|touching|ask|asking|need|want|include|including)\b(?:(?!\b(?:but|only|instead|just)\b)[^.!?;,\n])*/giu;
 
+/** Whether the newest of these messages with its name wants it left alone. */
+export function isLeftAlone(name: string, messages: readonly string[]): boolean {
+  const newest = messages.findLast((one) => isIn(name, one));
+  return newest !== undefined && !isNamedIn(name, newest);
+}
+
 /** Whether the person wrote its name or a word of it, other than to have it left alone. */
-export function isNamedIn(name: string, words: string): boolean {
+export const isNamedIn = (name: string, words: string): boolean => isIn(name, words.replace(LEAVE, " "));
+function isIn(name: string, words: string): boolean {
   // Words in quotes would count as one.
-  const written = new Set(wordsIn(words.replace(LEAVE, " ").replace(/["“”„«»]/g, " ")).map((one) => fold(one)));
+  const written = new Set(wordsIn(words.replace(/["“”„«»]/g, " ")).map((one) => fold(one)));
   return wordsIn(name).some((one) => {
     const word = fold(one);
     return [...word].length > 2 && !COMMON.has(word) && written.has(word);
