@@ -5,7 +5,7 @@
   import type { SettingValue } from "../../ui/settings";
   import SettingsForm from "../../ui/SettingsForm.svelte";
   import { core } from "./core";
-  import { accepts, settingsTable, type Target } from "./index";
+  import { accepts, contextOf, settingsTable, type Target } from "./index";
   import type { Kept } from "./kept.svelte";
   import KeptSettings from "./KeptSettings.svelte";
   import { doubts, fitting, rowsFor, toTuning, toValues, type Usual, usualFor } from "./tuning";
@@ -37,8 +37,8 @@
       accepts(target),
       core(),
     ]);
-    // The same as the engine takes for a model that does not say.
-    const usual = JSON.parse(roomForModel(context ?? 8192)) as Usual;
+    // The same as a reply takes for a model that does not say.
+    const usual = JSON.parse(roomForModel(contextOf({ target, context_tokens: context }))) as Usual;
     return {
       check: checkSettings,
       rows: rowsFor(table, uses, context),

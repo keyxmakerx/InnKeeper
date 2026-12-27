@@ -13,23 +13,25 @@ export interface NewRecord {
 }
 
 /** The records of a copied item, to be saved in one go. What others point to
-    comes first, because records are sent in this order. */
+    comes first, because records are sent in this order. What comes along with a scene
+    or a map belongs to it, and one's templates stay as they are. */
 export function recordsOf({ subject, books, kinds }: Copied): NewRecord[] {
+  const for_story = subject === "map" || (subject !== "lorebook" && "scene" in subject);
   const record =
     (collection: Collection, parent: string | null = null) =>
-    (content: { id: string }): NewRecord => ({ id: content.id, collection, parent, content });
+    <T extends { id: string }>(content: T): NewRecord => ({ id: content.id, collection, parent, content });
 
   const records = [
     ...kinds.map(record("kind")),
     ...books.flatMap(({ book, pieces }) => [
-      record("lorebook")(book),
+      record("lorebook")({ ...book, for_story }),
       ...pieces.map(record("lore", book.id)),
     ]),
   ];
   if (subject === "lorebook" || subject === "map") return records;
   if ("character" in subject) return [...records, record("character")(subject.character)];
   const [scene, cast] = subject.scene;
-  return [...records, ...cast.map(record("character")), record("scene")(scene)];
+  return [...records, ...cast.map((one) => record("character")({ ...one, for_story })), record("scene")(scene)];
 }
 
 /** What opens of these. The rest is damaged, or a newer version of the app wrote it. */

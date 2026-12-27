@@ -105,7 +105,7 @@ export class ScenePage extends Editing {
 
   /** Adds someone new. Returns the id. */
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
-    const piece = { ...newPiece(kind, this.kinds), name };
+    const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
     this.unnamed.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],
@@ -121,7 +121,7 @@ export class ScenePage extends Editing {
     const entries: Entries = [];
     let book = this.bookIds.find((id) => this.records.has(id));
     if (!book) {
-      const content: Book = { ...emptyBook(), name: this.scene!.name || "Lore" };
+      const content: Book = { ...emptyBook(), name: this.scene!.name || "Lore", for_story: true };
       book = content.id;
       entries.push(
         [book, { collection: "lorebook", parent: null, content }],

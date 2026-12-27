@@ -1714,8 +1714,11 @@ which one.
   memory. Facts say when in the story they are from, and the prompt says that
   the later one holds.
 - **An answer that leaves out many of the messages is refused** and asked for
-  again. If the AI keeps refusing, or only its last try is usable in part, the
-  rest is marked as not read. Memory goes on with what comes after only if the round
+  again. On the last try what it did cover counts, and the messages after that are
+  read with the next round. Until then nothing that names them is kept. If the AI
+  keeps refusing, or leaves out the beginning, the rest is marked as not read.
+  A note that is nothing but a service's refusal is no note, also inside the right
+  form. The whole note has to be one, so a character who is sorry stays. Memory goes on with what comes after only if the round
   before was understood. Otherwise it waits with that model until a whole round of
   messages is new, and then asks once, because every request is paid for. The Scribe
   reads what is marked once more by itself, one request for each model that the user
@@ -1759,7 +1762,14 @@ which one.
 - Users can read, edit, pin, lock and delete memories. Automatic changes never
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
-  and recency.
+  and recency. It then stands in the order of the story. Where two memories told to
+  the same voice are about the same thing, they begin with "Earlier" and "Later".
+  These words count only what this voice is told, so they never hint at more.
+- If no summary fits, the newest condensed one gives its first sentences.
+- A story can keep more in mind: 24,000 tokens for each request in place of 16,000,
+  never more than the model reads. If it does not say, the user's own number for
+  that model counts. Without one, a service on the internet is taken to read 32,768
+  and a program at home 8,192.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Three searches

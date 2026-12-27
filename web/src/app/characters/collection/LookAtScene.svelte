@@ -2,10 +2,8 @@
   import type { Scene } from "../../../protocol/Scene";
   import Button from "../../../ui/Button.svelte";
   import Dialog from "../../../ui/Dialog.svelte";
-  import Notice from "../../../ui/Notice.svelte";
   import Portrait from "../../../ui/Portrait.svelte";
   import type { Accent } from "../../../ui/theme";
-  import type { Data } from "../../data";
   import { address } from "../../shell/address";
   import { screens } from "../../shell/screens";
   import { readable } from "../filled-in";
@@ -13,69 +11,41 @@
   import StoryText from "../StoryText.svelte";
 
   type Props = {
-    data: Data;
     scene: Scene;
     src?: string;
     cast: readonly { id: string; name: string; src?: string; accent?: Accent }[];
+    /** The window that asks stands by itself, because the scene goes while it is open. */
+    ondelete: () => void;
     onclose: () => void;
   };
-  let { data, scene, src, cast, onclose }: Props = $props();
+  let { scene, src, cast, ondelete, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
-  let deleting = $state(false);
-  let busy = $state(false);
-  let failed = $state(false);
-
-  async function remove() {
-    busy = true;
-    failed = false;
-    try {
-      await data.remove(scene.id);
-      open = false;
-    } catch {
-      failed = true;
-    } finally {
-      busy = false;
-    }
-  }
 </script>
 
-<Dialog bind:open wide title={deleting ? `Delete ${scene.name}?` : scene.name} {onclose}>
-  {#if deleting}
-    <p>
-      Stories that began here stay as they are, and so does everyone in it. You cannot begin another
-      story from it. This cannot be undone.
-    </p>
-    {#if failed}<Notice look="problem">It could not be deleted. Try again.</Notice>{/if}
+<Dialog bind:open wide title={scene.name} {onclose}>
+  {#if src}<img {src} alt="" />{/if}
+  <p><Shown text={readable(scene.summary) || "Nothing says what it is in one line."} /></p>
+  {#if scene.creator}<p class="note">Made by <Shown text={scene.creator} /></p>{/if}
+  {#if cast.length}
+    <ul aria-label="Who is in it">
+      {#each cast as { id, ...one } (id)}
+        <li><Portrait {...one} accent={one.accent ?? "gray"} size="small" /><Shown text={one.name} /></li>
+      {/each}
+    </ul>
   {:else}
-    {#if src}<img {src} alt="" />{/if}
-    <p><Shown text={readable(scene.summary) || "Nothing says what it is in one line."} /></p>
-    {#if scene.creator}<p class="note">Made by <Shown text={scene.creator} /></p>{/if}
-    {#if cast.length}
-      <ul aria-label="Who is in it">
-        {#each cast as { id, ...one } (id)}
-          <li><Portrait {...one} accent={one.accent ?? "gray"} size="small" /><Shown text={one.name} /></li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="note">Nobody is in it yet.</p>
-    {/if}
-    <StoryText
-      story={scene}
-      say={(text, speaker) => readable(text, cast.find(({ id }) => id === speaker)?.name)}
-    />
+    <p class="note">Nobody is in it yet.</p>
   {/if}
+  <StoryText
+    story={scene}
+    say={(text, speaker) => readable(text, cast.find(({ id }) => id === speaker)?.name)}
+  />
   {#snippet actions()}
-    {#if deleting}
-      <Button onclick={() => (deleting = false)}>Back</Button>
-      <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
-    {:else}
-      <Button icon="remove" onclick={() => (deleting = true)}>Delete</Button>
-      {#if screens.change}<Button icon="edit" href={address.change(scene.id)}>Change</Button>{/if}
-      <Button look={screens.begin ? "plain" : "main"} onclick={() => (open = false)}>Done</Button>
-      {#if screens.begin}<Button look="main" href={address.begin(scene.id)}>Begin a story</Button>{/if}
-    {/if}
+    <Button icon="remove" onclick={ondelete}>Delete</Button>
+    {#if screens.change}<Button icon="edit" href={address.change(scene.id)}>Change</Button>{/if}
+    <Button look={screens.begin ? "plain" : "main"} onclick={() => (open = false)}>Done</Button>
+    {#if screens.begin}<Button look="main" href={address.begin(scene.id)}>Begin a story</Button>{/if}
   {/snippet}
 </Dialog>
 

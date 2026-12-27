@@ -20,7 +20,8 @@
     const recent = [...stories].sort((a, b) => b.played - a.played).flatMap(({ cast }) => cast);
     const order = new Map([...new Set(recent)].map((id, at) => [id, at]));
     const at = ({ id }: Piece) => order.get(id) ?? order.size;
-    return [...all].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name));
+    // Whoever was made for a story stands here only while that story does.
+    return all.filter((one) => !one.for_story || order.has(one.id)).sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name));
   });
   const shown = $derived(people.slice(0, MOST));
 

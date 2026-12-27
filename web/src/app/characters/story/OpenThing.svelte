@@ -52,6 +52,7 @@
     usageIn,
     usageValue,
   } from "./values";
+  import { hasMinors, UNDER_18 } from "../level";
   import { whyNot } from "./words";
 
   type Props = {
@@ -308,6 +309,7 @@
             />
           {/snippet}
         </Field>
+        <p class="young" role="status">{hasMinors([piece]) ? UNDER_18 : ""}</p>
       </SideBlock>
     {/if}
     {#if likes}
@@ -455,6 +457,10 @@
 </div>
 
 <style>
+  .young {
+    margin-top: 6px;
+    font-size: 14px;
+  }
   .whole {
     display: contents;
   }

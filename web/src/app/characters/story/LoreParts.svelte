@@ -70,6 +70,14 @@
               {pieces === 1 ? "1 entry of lore" : `${pieces} entries of lore`}{by ? `, comes with ${by.name}` : ""}
             </span>
           </span>
+          {#if page.isForStory(book.id)}
+            <Button
+              small
+              icon="pin"
+              aria-label="Keep in Yours: {book.name || 'the lorebook'}"
+              onclick={() => void page.standAs(true, book.id).catch(() => (page.failed = true))}>Keep in Yours</Button
+            >
+          {/if}
           {#if own}
             <Button
               small

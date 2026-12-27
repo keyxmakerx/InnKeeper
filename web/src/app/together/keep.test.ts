@@ -65,6 +65,8 @@ test("a copy reads the same and names nothing of the shared story", async () => 
 
   // Nobody can say from it which shared story it was, or who anybody was there.
   const there = new Set((JSON.stringify([shown, await una.store.list("message", una.store.id), una.store.cast, inn.server.sent, inn.book.now, una.book.now]).match(UUID) ?? []));
+  const people = made.flatMap((one) => (one.collection === "character" && one.state === "open" ? [one.content as Piece] : []));
+  expect(people.length > 0 && people.every((one) => one.for_story)).toBe(true);
   const written = JSON.stringify(made);
   expect((written.match(UUID) ?? []).filter((id) => there.has(id) && id !== persona.id)).toEqual([]);
   expect(written).not.toMatch(/signing|receiving|"hash"|"key"/);

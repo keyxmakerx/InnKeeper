@@ -23,7 +23,7 @@ export async function wish(page: Page, words: string) {
   await beside.getByRole("button", { name: "Send", exact: true }).click();
 }
 /** Unfolds one of the parts of "Turns and settings", which is open. */
-export async function unfold(page: Page, part: "How it is told" | "Who speaks when" | "Ledger and lore" | "What you see" | "Events" | "Who may read it") {
+export async function unfold(page: Page, part: "How it is told" | "Who speaks when" | "Memory, Ledger and lore" | "What you see" | "Events" | "Who may read it") {
   await page.getByRole("dialog", { name: "Turns and settings" }).getByRole("button", { name: new RegExp(`^${part}`) }).click();
 }
 /** What stands beside the story on a computer is behind "Here" on a phone. */

@@ -23,6 +23,7 @@
   import { eventsIn } from "./happens";
   import { hasMinors } from "../characters/level";
   import Level, { levels } from "../characters/Level.svelte";
+  import InMind, { keepsMore } from "./InMind.svelte";
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
   import StoryColours from "./StoryColours.svelte";
@@ -113,6 +114,7 @@
     inWords(
       saved.ledger.runs === "off" ? "No Ledger" : "The Ledger is kept",
       ...on("lore that fits comes in", saved.lore_fits),
+      ...on("more kept in mind", keepsMore(saved)),
     ),
   );
   const seen = $derived(
@@ -205,8 +207,9 @@
       <DirectorSettings {playing} {deciders} {writers} />
     </div>
   </Row>
-  <Row title="Ledger and lore" line={kept} open={at === "kept"}>
+  <Row title="Memory, Ledger and lore" line={kept} open={at === "kept"}>
     <div class="in">
+      <InMind {playing} {saved} />
       <Switch
         label="Keep a Ledger"
         hint="What everyone is doing and wearing. One more AI request every few messages, and a small model may keep it badly. It may miss that something is secret."

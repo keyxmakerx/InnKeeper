@@ -67,7 +67,8 @@ test("a kind of one's own is made in a story, used, changed and deleted", async 
   await button(page, "Delete it").click();
   await expect(page.getByText("No kinds of your own yet.")).toBeVisible();
   await page.getByRole("radio", { name: "Lore" }).check();
-  await expect(page.getByRole("button", { name: /Lantern Charm/ })).toContainText("Other");
+  await page.getByRole("radio", { name: /^In your stories/ }).check();
+  await expect(page.getByRole("button", { name: /Lantern Charm/ }).first()).toContainText("Other");
 });
 
 test("one that speaks joins the people of the story", async ({ page }) => {

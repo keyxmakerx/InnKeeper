@@ -18,6 +18,7 @@
   import type { Inside } from "../../shell/screens";
   import { askBeforeLeaving } from "../../shell/unsent.svelte";
   import { fetchFace, painted } from "../faces";
+  import { hasMinors, UNDER_18 } from "../level";
   import Paint from "../Paint.svelte";
   import { readable } from "../records";
   import { newThing } from "../thing.svelte";
@@ -244,6 +245,7 @@
           }
         }
       />
+      <p class="young" role="status">{hasMinors([draft]) ? UNDER_18 : ""}</p>
     </div>
     {#each draft.sections as section, at (at)}
       <TextArea label={section.title || "Untitled"} hint={readsIt[section.reader]} rows={4} bind:value={section.text} />
@@ -315,6 +317,10 @@
 {/if}
 
 <style>
+  .young {
+    margin-top: 6px;
+    font-size: 14px;
+  }
   .page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

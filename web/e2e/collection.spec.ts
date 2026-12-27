@@ -260,13 +260,13 @@ test("all five parts of the collection fit on a small phone", async ({ browser }
 test("150 characters and 1,000 entries of lore on a phone", async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: sizes.phone })).newPage();
   await collection(page, true);
-  await expect(page.getByText(/^15\d in all$/)).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Templates \(150\)$/ })).toBeVisible();
   expect(await list(page, "Characters").getByRole("button").count()).toBeLessThan(60);
   await page.getByRole("searchbox").fill("guest 77");
   await expect(page.getByText(/^1 of 15\d found$/)).toBeVisible();
   await page.getByRole("searchbox").fill("");
   await page.getByRole("radio", { name: "Lore" }).check();
-  await expect(page.getByText(/^10\d\d in all$/)).toBeVisible();
+  await page.getByRole("radio", { name: /^In your stories \(10\d\d\)$/ }).check();
   await page.getByRole("searchbox").fill("room 1000");
   await list(page, "Lore").getByRole("button", { name: "Room 1000" }).click();
   await expect(dialog(page).getByRole("heading", { name: "Room 1000" })).toBeVisible();

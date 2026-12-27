@@ -293,7 +293,8 @@ test("outside of a story an AI may read until the page is left", async ({ page }
   await open(page);
   const change = async () => {
     await page.goto("/#/collection");
-    await page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Marta Quill" }).click();
+    await page.getByRole("radio", { name: /^In your stories/ }).check();
+    await page.getByRole("button", { name: "Marta Quill" }).first().click();
     await page.getByRole("dialog").getByRole("link", { name: "Change" }).click();
     await first(page).getByRole("button", { name: "Adjust with AI" }).click();
     await first(page).getByRole("button", { name: "Shorter" }).click();
