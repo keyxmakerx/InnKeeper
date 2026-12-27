@@ -329,3 +329,14 @@ test("the tool is there only while a map is open", async () => {
   await talk.send("Hello");
   expect(tools()).not.toContain('"name":"map"');
 });
+
+test("the AI hears what the story says of its place, with the map", async () => {
+  const { talk, drafting } = await open();
+  ai.moves = ["MAP\nadd 2 rooms: Kitchen, Taproom\nEND"];
+  await talk.askMap("Draw the place of this story");
+  const [rules, asked] = ai.asked[0]!.messages;
+  expect(rules!.content).toContain("draw its inside");
+  expect(asked!.content).toMatch(/^What the story says of its place:\n[^]+\n\nThe map now:/);
+  // It is the map's own story, so all of the draft can still be kept at once.
+  expect(drafting.lines.every(({ on }) => on)).toBe(true);
+});

@@ -388,7 +388,7 @@ export class Talk {
       const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
       const messages: ChatMessage[] = [
         { role: "system", content: mapInstructions() },
-        { role: "user", content: mapRequest(map, words) },
+        { role: "user", content: mapRequest(map.map, words, map.scene) },
       ];
       const asked: ChatMessage = { role: "user", content: words };
       for (let isLast = false; ; isLast = true) {

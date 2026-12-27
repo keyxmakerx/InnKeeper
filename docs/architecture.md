@@ -1530,6 +1530,9 @@ of a place is a map of its own, with rooms and floors.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.
+- **The assistant is told where the story plays** together with the map: the sections
+  of the story that every AI in it reads, up to 1,500 letters. So an inn gets rooms and
+  not a wood. A scene has no map before a story begins from it, and the assistant says so.
 - Where people are, and how they walk from place to place, comes from the
   messages, so rewinding undoes it. Only the usual place of somebody, where they go
   after a while with nothing else to do, is stored. The engine's `story_map` is

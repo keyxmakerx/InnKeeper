@@ -14,6 +14,7 @@ import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { InStory } from "./instory";
+import { INSIDE } from "./instructions";
 import { comesIn, loreApart } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
@@ -357,6 +358,19 @@ const NOT_READ = problem(`You may not read it now. ${GO_ON}`);
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
 
+/** A scene is what stories begin from, so it has no map itself. */
+const NO_MAP_YET = ", which has no map before a story begins from it. If they want one, say so and show them the page begin with the open tool";
+
+/** The most letters of a story that go along with its map. */
+const LONGEST_SCENE = 1_500;
+/** What every AI in the story reads of where it plays. */
+export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): string =>
+  sections
+    .filter(({ reader, text }) => reader === "everyone" && text.trim())
+    .map(({ title, text }) => `${title}: ${text.trim()}`)
+    .join("\n")
+    .slice(0, LONGEST_SCENE);
+
 /**
  * Runs the tools of one conversation and holds all rules about what may go to
  * an AI service. Nothing here trusts the model: what it asks for may come from a
@@ -420,7 +434,8 @@ export class Desk {
   private home: string | undefined;
   /** It holds text that somebody else may have written. Never false again. */
   private texts = false;
-  /** It holds the names of a map, some of which an AI may have made up in a story. */
+  /** It holds the names of a map, some of which an AI may have made up in a story, and what
+   * the story says of its place. */
   private readonly maps = new Set<string>();
   private get outside(): boolean {
     return this.texts || this.maps.size > 0;
@@ -586,7 +601,8 @@ export class Desk {
     const ref = refOf(id);
     const { entry } = opener;
     const open = entry && entry !== id ? refOf(entry) : undefined;
-    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}`;
+    const isScene = things.get(id)?.collection === "scene" && /\bmaps?\b/i.test(this.words);
+    return `Open page: ${screen.name}${ref ? `, ref ${ref}` : ""}${open ? `, open on it: ref ${open}` : ""}${isScene ? NO_MAP_YET : ""}`;
   }
 
   /**
@@ -719,7 +735,7 @@ export class Desk {
   }
 
   /** The open map in words, if this service may read its story. Asks if it may not. */
-  async mapInWords(service: ServiceRef): Promise<string | undefined> {
+  async mapInWords(service: ServiceRef): Promise<{ map: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
     const story = things.get(map()?.story ?? "");
@@ -733,10 +749,11 @@ export class Desk {
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
+    const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
     this.take(now, true);
     this.maps.add(story.id);
     this.toldOf.add(story.id);
-    return open.tell();
+    return { map: open.tell(), scene };
   }
 
   /** Changes nothing. The person keeps what they like, on the map. */
@@ -756,7 +773,7 @@ export class Desk {
       const map = await this.mapInWords(service);
       if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");
-      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), map, changes: mapLines() };
+      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), ...map, changes: `${mapLines()}\n${INSIDE}` };
     }
     const { shown, problems } = this.proposeOnMap(text);
     if (!shown) return notDrafted(problems.join(" "));

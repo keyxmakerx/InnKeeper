@@ -305,7 +305,7 @@
   const ideas = $derived(
     page.isInside
       ? ["A second floor with four rooms and stairs", "A platform in the largest room"]
-      : ["A river from the north to the south", "A pine wood in the west", "A desert"],
+      : ["Draw the place of this story", "A river from the north to the south", "A pine wood in the west"],
   );
   function say(words: string) {
     sayAgain = undefined;
