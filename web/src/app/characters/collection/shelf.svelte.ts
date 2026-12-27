@@ -3,9 +3,9 @@ import type { ImportedBook } from "../../../engine/types/ImportedBook";
 import type { Book } from "../../../protocol/Book";
 import type { Collection } from "../../../protocol/Collection";
 import type { Piece } from "../../../protocol/Piece";
-import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Scene } from "../../../protocol/Scene";
 import type { Change, Data, Item } from "../../data";
+import { whatStoriesUse } from "../using";
 
 type Held = { collection: Collection; parent: string | null; content: Piece | Book | Scene };
 
@@ -83,17 +83,7 @@ export class Shelf {
 
   /** How many stories use a character or a lorebook. */
   async uses(id: string): Promise<number> {
-    const chats = await this.data.list<SavedRoleplay>("chat");
-    // A lorebook also comes along with a character.
-    const through = this.characters.flatMap((one) => (one.voice?.books.includes(id) ? [one.id] : []));
-    const ids = new Set([id, ...through]);
-    return chats.filter(({ state, ...chat }) => {
-      if (state !== "open" || !("content" in chat)) return false;
-      const { cast = [], books = [], personas = [] } = chat.content as SavedRoleplay;
-      return [...books, ...cast.map(({ piece }) => piece), ...personas.map((one) => one.id)].some((one) =>
-        ids.has(one),
-      );
-    }).length;
+    return (await whatStoriesUse(this.data)).filter(({ uses }) => uses.has(id)).length;
   }
 
   private heard(changes: readonly Change[]): void {
