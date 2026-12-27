@@ -69,6 +69,10 @@ export async function expectAccessible(page: Page) {
     [...document.querySelectorAll("dialog[open] .body")].filter((body) => body.scrollWidth > body.clientWidth).map((body) => body.closest("dialog")!.querySelector("h2")?.textContent),
   );
   expect(cut, "windows that are too narrow for what is in them").toEqual([]);
+  // What is below the fold of a fixed box counts as out of sight, and is not looked at.
+  const place = (position: string) => page.evaluate((to) => document.querySelector<HTMLElement>(".frame")?.style.setProperty("position", to), position);
+  await place("absolute");
   const { violations } = await new AxeBuilder({ page }).analyze();
+  await place("");
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
 }
