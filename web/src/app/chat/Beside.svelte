@@ -85,20 +85,22 @@
     return `Only ${key === "narrator" ? "the narrator" : nameOf(key)} hears it`;
   };
 
-  /** Whether all that was picked could be saved. */
+  /** Whether all that was changed here could be saved. Going on waits for it. */
   let saved = Promise.resolve(true);
+  async function first(its: Promise<boolean>) {
+    const before = saved;
+    const all = (async () => (await its) && (await before))();
+    saved = all;
+    await all;
+    // It shows what is stored again, also where something could not be saved.
+    if (saved === all) saved = Promise.resolve(true);
+  }
   async function press(what: { reader?: string; standing?: boolean }, save: () => Promise<boolean>) {
     if (!mine) return;
     const now = { ...shows, id: mine.id, ...what };
     pressed = now;
-    const before = saved;
-    const its = save();
-    saved = its.then(async (isSaved) => (await before) && isSaved);
-    await saved;
-    if (pressed !== now) return;
-    pressed = undefined;
-    // It shows what is stored again, also where something could not be saved.
-    saved = Promise.resolve(true);
+    await first(save());
+    if (pressed === now) pressed = undefined;
   }
 
   /** All of this talk goes the same way: the answer as well as what it answers. */
@@ -141,7 +143,7 @@
     if (isGoing) return;
     const who = goesOn(goes);
     isGoing = true;
-    // What was picked goes first.
+    // What was picked or changed goes first.
     const isSaved = await saved.finally(() => (isGoing = false));
     if (!isSaved || !open) return;
     open = false;
@@ -182,8 +184,8 @@
             line={one.text}
             label={one.text}
             to={hears(readerKey(one.out_of_character!.reader))}
-            onchange={(text) => void story.edit(one.id, text)}
-            onremove={() => void story.regard([one.id], { standing: false })}
+            onchange={(text) => void first(story.edit(one.id, text))}
+            onremove={() => void first(story.regard([one.id], { standing: false }))}
           />
         {/each}
       </section>
@@ -252,7 +254,7 @@
     {:else if mine && !isBusy}
       <Agreed
         lines={[mine.text]}
-        onchange={(text) => void story.edit(mine.id, text)}
+        onchange={(text) => void first(story.edit(mine.id, text))}
         bind:reader={() => reader, tell}
         {people}
         {narrator}

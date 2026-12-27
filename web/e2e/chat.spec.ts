@@ -296,6 +296,33 @@ test("going on waits for what was picked just before", async ({ page }) => {
   expect(JSON.stringify(service.asked[1]!.messages)).not.toContain("No spiders");
 });
 
+test("going on waits for other words, and for a wish that is taken away", async ({ page }) => {
+  await play(page);
+  service.answers = [say("No spiders, then."), say("“Soup?”", YOURS), say("More soup, then."), say("“Bread?”", YOURS)];
+  await wish(page, "No spiders.");
+  await allow(page);
+  const agreed = talk(page).getByRole("region", { name: "Goes along into the story" });
+  await agreed.getByRole("switch", { name: "Keep to this from now on" }).check();
+  await agreed.getByRole("button", { name: "Change: What goes along" }).click();
+  await slowly(page, 700);
+  await agreed.getByRole("textbox").fill("No thunder.");
+  await button(page, "Go on with the story").click();
+  await expect(newest(page)).toContainText("“Soup?”");
+  await quiet(page);
+  expect(JSON.stringify(service.asked[1]!.messages)).toContain("No thunder.");
+  expect(JSON.stringify(service.asked[1]!.messages)).not.toContain("No spiders.");
+
+  await wish(page, "More soup.");
+  await expect(talk(page).getByText("More soup, then.")).toBeVisible();
+  await quiet(page);
+  await talk(page).getByRole("button", { name: "Take away: No thunder." }).click();
+  const { length } = service.asked;
+  await button(page, "Go on with the story").click();
+  await expect.poll(() => service.asked.length).toBeGreaterThan(length);
+  // It stands where it was said, and holds no longer.
+  expect(JSON.stringify(service.asked[length]!.messages)).not.toContain("- No thunder.");
+});
+
 test("a wish is heard by whom one picks, holds from then on, and can be taken away", async ({ page }) => {
   await play(page);
   service.answers = [say("No spiders, then."), say("“Soup?”", YOURS)];
