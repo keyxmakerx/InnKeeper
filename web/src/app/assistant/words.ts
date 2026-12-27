@@ -8,7 +8,7 @@ const KIND = "(?:scenes?|scenarios?|characters?|personas?|people|person|somebody
 const BETWEEN = "(?:(?!of\\b|to\\b|for\\b|in\\b|the\\b|about\\b)[\\p{L}\\p{N}’'-]+[\\s,]+){0,3}";
 const MANY = "(?:an?|some|one|two|three|four|\\d)";
 const NEW = new RegExp(
-  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?${MANY}\\s+${BETWEEN}${KIND}\\b`,
+  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?(?:${MANY}\\s+${BETWEEN}${KIND}|some(?:one|body))\\b`,
   "iu",
 );
 /** “Don't look at my other scenes” points at nothing. */
@@ -35,6 +35,24 @@ export function withoutNames(words: string, names: Iterable<string>): string {
   const all = new Set([...names].flatMap((name) => name.match(/[\p{L}\p{N}]+/gu) ?? []));
   return words.replace(/[\p{L}\p{N}]+/gu, (word) => (all.has(word) ? "" : word));
 }
+
+/** A wish to look beyond what is open. */
+const WIDE =
+  /\b(?:my|mine|our|ours|other|others|all|any|every|existing|already|saved|collection|librar(?:y|ies)|published|find|search|look for|look up|which|list|do i have|have i)\b/iu;
+export const looksWide = (words: string): boolean => WIDE.test(words.replace(NOT, " "));
+
+/** More than one person may be meant. */
+const SEVERAL =
+  /\b(?:two|three|four|five|six|both|each|some|several|few|couple|pair|many|more|and|others|people|characters|personas|cast|crew|family|group|siblings|twins|scenes?|scenarios?|story|stories|[2-9]|1\d)\b/iu;
+export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.replace(NOT, " "));
+
+/** For the line in square brackets before the person's words. A name or a line can be
+ * somebody else's, and must not end it and go on as if the person said it. */
+export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
+
+/** What small models call people whom they have not thought of yet. */
+const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$/i;
+export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
 
 /** Too common to name one thing by. */
 const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);
