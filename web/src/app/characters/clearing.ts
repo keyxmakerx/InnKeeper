@@ -40,10 +40,11 @@ export interface Plan {
 
 /** Looks what deleting these would mean. Nothing changes. */
 export async function planFor(data: Pick<Data, "list" | "get">, going: readonly Going[]): Promise<Plan> {
-  const [homes, characters, books] = await Promise.all([
+  const [homes, characters, books, personas] = await Promise.all([
     homesOf(data),
     data.list<Piece>("character"),
     data.list<Book>("lorebook"),
+    data.list<Piece>("persona"),
   ]);
   const goes = new Set(going.map(({ id }) => id));
   const staying = homes.filter(({ id }) => !goes.has(id));
@@ -57,7 +58,7 @@ export async function planFor(data: Pick<Data, "list" | "get">, going: readonly 
   }
   const leaving = homes.filter(({ id }) => goes.has(id));
   const closed = homes.filter((one) => one.closed).map(({ id, name }) => ({ id, name }));
-  const unreadable = [...characters, ...books].some(({ state }) => state !== "open");
+  const unreadable = [...characters, ...books, ...personas].some(({ state }) => state !== "open");
   const none = {
     uses,
     along: [],
@@ -73,7 +74,7 @@ export async function planFor(data: Pick<Data, "list" | "get">, going: readonly 
     items.flatMap((one) => (one.state === "open" ? [one.content as T] : []));
   const everybody = open<Piece>(characters);
   const people = everybody.filter((one) => one.for_story && isFree(one.id));
-  const having = (book: string) => everybody.filter((one) => !goes.has(one.id) && one.voice?.books.includes(book));
+  const having = (book: string) => [...everybody, ...open<Piece>(personas)].filter((one) => !goes.has(one.id) && one.voice?.books.includes(book));
   const shelf = open<Book>(books).filter(
     (one) => one.for_story && isFree(one.id) && having(one.id).every((person) => people.includes(person)),
   );
@@ -124,8 +125,9 @@ export async function clear(
   }
   let rest: readonly Going[] = going.filter((one) => !first.includes(one));
   // Something may have come in since the window opened, such as a story that uses one of them.
-  if (along.length && !kept.length) rest = [...rest, ...(await stillFree(data, along, kept))];
-  else for (const { id, name } of along) kept.push({ id, name, why: "A story or scene that it belongs to is still there." });
+  const stays = along.length === 0 ? undefined : kept.length ? STAYS : await whyAllStay(data, first);
+  if (stays) for (const { id, name } of along) kept.push({ id, name, why: stays });
+  else if (along.length) rest = [...rest, ...(await stillFree(data, along, kept))];
   const has = new Map(along.map(({ id, of }) => [id, of]));
   for (const one of rest) {
     // The people go before their lorebooks. Whoever could not go still needs theirs.
@@ -136,14 +138,36 @@ export async function clear(
   return kept;
 }
 
+const STAYS = "A story or scene that it belongs to is still there.";
+
+/**
+ * Why nobody may go along, if so. Another device may have a story that uses them, or may
+ * have played on in one that was just deleted, which can then come back. Whoever is gone
+ * would be missing there for good, so the server has to have the last word.
+ */
+async function whyAllStay(data: Data, gone: readonly Going[]): Promise<string | undefined> {
+  try {
+    await data.sync();
+  } catch (error) {
+    if (data.problem === "closed") throw error;
+    return "That needs a connection, because another device may have a story that uses it.";
+  }
+  const ids = new Set(gone.map(({ id }) => id));
+  const open = await data.conflicts();
+  return open.some(({ id, mine, theirs }) => ids.has(id) || [mine, theirs].some((one) => one?.parent && ids.has(one.parent)))
+    ? "Another device changed the story or scene that it belongs to. Settle that first, under “Changed in two places”."
+    : undefined;
+}
+
 const USED = "Something else uses it now, or may use it.";
 
 /** Those that are still for a story, and that nothing uses now. The others are added to `kept`. */
 async function stillFree(data: Data, along: readonly Along[], kept: Kept[]): Promise<Along[]> {
-  const [homes, characters, books] = await Promise.all([
+  const [homes, characters, books, personas] = await Promise.all([
     homesOf(data),
     data.list<Piece>("character"),
     data.list<Book>("lorebook"),
+    data.list<Piece>("persona"),
   ]);
   const now = new Map([...characters, ...books].map((one) => [one.id, one]));
   /** Why it stays, if it does. */
@@ -155,7 +179,7 @@ async function stillFree(data: Data, along: readonly Along[], kept: Kept[]): Pro
     return isUsed ? USED : undefined;
   };
   const free = new Set(along.filter((one) => !why(one)).map(({ id }) => id));
-  const stay = characters.filter(({ id }) => !free.has(id));
+  const stay = [...characters, ...personas].filter(({ id }) => !free.has(id));
   const isHeld = ({ id, what }: Along) =>
     what === "lorebook" && stay.some((one) => one.state !== "open" || one.content.voice?.books.includes(id));
   return along.filter((one) => {

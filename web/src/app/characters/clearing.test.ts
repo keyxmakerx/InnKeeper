@@ -169,3 +169,41 @@ test("if the story stays, so does everybody in it", async () => {
   expect(kept).toHaveLength(along.length + 1);
   expect(store.items.size).toBe(before);
 });
+
+test("nobody goes along before the server has the last word", async () => {
+  const offline = await inn(false);
+  const { along } = await planFor(offline.data, [offline.going]);
+  offline.store.sync = async () => {
+    throw new Error("no connection");
+  };
+  const kept = await clear(offline.data, [offline.going], along);
+  expect(kept.map(({ id }) => id).sort()).toEqual(along.map(({ id }) => id).sort());
+  for (const { id } of along) expect(offline.store.items.has(id)).toBe(true);
+
+  // Another device has played on in it, so it can come back.
+  const { data, going, store } = await inn(false);
+  const theirs = (await planFor(data, [going])).along;
+  const story = store.items.get(going.id)!;
+  store.conflicts = async () => [{ id: going.id, mine: undefined, theirs: story, common: undefined, versions: "" }] as never;
+  expect(await clear(data, [going], theirs)).toHaveLength(theirs.length);
+  for (const { id } of theirs) expect(store.items.has(id)).toBe(true);
+});
+
+test("a story that arrives at the last moment keeps its people", async () => {
+  const { data, who, going, store } = await inn(false);
+  const { along } = await planFor(data, [going]);
+  const story = store.items.get(going.id) as Item & { content: object };
+  const id = crypto.randomUUID();
+  store.sync = async () => void store.items.set(id, { ...story, id, content: { ...story.content, id } } as Item);
+  await clear(data, [going], along);
+  expect(store.items.has(who.Marta.character)).toBe(true);
+});
+
+test("a lorebook that a persona has too stays", async () => {
+  const { data, who, going, content, store } = await inn(false);
+  const book = (await planFor(data, [going])).along.find(({ what }) => what === "lorebook")!.id;
+  const marta = content<Piece>(who.Marta.character);
+  const id = crypto.randomUUID();
+  await store.saveAll([{ id, collection: "persona", content: { ...marta, id, for_story: false, voice: { ...marta.voice!, books: [book] } } }]);
+  expect((await planFor(data, [going])).along.map((one) => one.id)).not.toContain(book);
+});
