@@ -15,8 +15,9 @@ import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from ".
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
+import type { KeptDesk } from "./kept";
 import { INSIDE } from "./instructions";
-import { comesIn, loreApart } from "./joining";
+import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
 import { mapLines } from "../../engine/map";
@@ -349,7 +350,7 @@ export const AGE_TOOL: ToolDefinition = tool(
 const problem = (text: string) => ({ problem: text });
 
 /** Also one that the person did not want. */
-const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
+const hasAge = ({ fields, decided }: Draft): boolean => [...fields, ...decided].some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
 function isMaybeYoung({ fields }: Draft): boolean {
   const textOf = (what: string) => fields.find((one) => one.what === what && one.state !== "gone" && (what !== "age" || (!one.state && !one.own)))?.text ?? "";
@@ -424,6 +425,10 @@ export class Desk {
   private get everything(): string {
     return this.messages.join("\n");
   }
+  /** Sources of a kept conversation that do not open here. */
+  private readonly unread = new Set<string>();
+  /** Stories that a kept conversation holds something of. */
+  private back: readonly string[] = [];
   /** They want it to look beyond what is open. */
   private wide = false;
   /** Names of somebody new whom they may not have asked for. Asked twice, it is meant. */
@@ -494,6 +499,44 @@ export class Desk {
     if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
     this.clearing = card;
     return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+  }
+
+  /** What stays when the page is closed. Undefined if it must not: whoever leaves a story
+   * with others, or is taken out, would still have some of it. */
+  toKeep(): KeptDesk | undefined {
+    const { things } = this.options;
+    const places = [...this.sources.keys(), ...this.circles.map(({ place }) => place)];
+    if (places.some((id) => things.isShared({ id }))) return undefined;
+    return {
+      refs: [...this.refs],
+      gone: [...this.gone],
+      sources: [...this.sources.values()].map(({ id, collection, name }) => ({ id, collection, name })),
+      texts: this.texts,
+      published: this.published,
+      maps: [...this.maps],
+      refused: [...this.refused],
+      typed: this.messages,
+    };
+  }
+
+  /** Goes on with a conversation. Nobody is allowed anything by that. */
+  async restore(kept: KeptDesk): Promise<void> {
+    const { things } = this.options;
+    await things.ready();
+    for (const [ref, id] of kept.refs) this.refs.set(ref, id);
+    for (const ref of kept.gone) this.gone.add(ref);
+    for (const { id, collection, name } of kept.sources) {
+      const thing = things.get(id);
+      if (!thing) this.unread.add(id);
+      this.sources.set(id, { ...(thing ?? { id, collection, content: {} }), name } as Thing);
+    }
+    for (const id of kept.maps) this.maps.add(id);
+    for (const id of kept.refused) this.refused.add(id);
+    this.messages.push(...kept.typed);
+    // What does not open may be by anybody.
+    this.texts = kept.texts || this.unread.size > 0;
+    this.published = kept.published;
+    this.back = kept.sources.flatMap(({ id, collection }) => (collection === "chat" ? [id] : []));
   }
 
   /** Those that this conversation holds something of. */
@@ -695,6 +738,11 @@ export class Desk {
       const { id, exists } = draft;
       const thing = this.sources.has(id) || !exists || isOwn(draft) ? undefined : things.get(id);
       if (thing) now.push(thing);
+    }
+    for (const id of this.back) {
+      const place = things.get(id);
+      const isIn = this.circles.some((one) => one.place === id && sameService(one.service, service));
+      if (place && isPlace(place) && !isIn && !this.refused.has(id) && !things.isShared(place) && this.mayGoTo(place, service)) this.letIn(place, service);
     }
     const missing = now.filter((thing) => !this.mayGoTo(thing, service));
     if (!missing.length) return true;
@@ -1686,6 +1734,7 @@ export class Desk {
     for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
     // Each time, because the AI can name another lorebook, or have read more since.
     if (draft.collection === "lore" && !draft.exists) draft.staysOut(loreApart(things, draft));
+    draft.readBy = toldOn(things, draft);
     // Somebody kept whom this service may not read as they are now. What does not fit there
     // would tell of what the person has changed.
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
@@ -1866,6 +1915,9 @@ export class Desk {
   // Asking
 
   private mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    if (this.unread.has(thing.id) && !this.options.things.get(thing.id)) {
+      return this.allowed.some((one) => one.thing === thing.id && sameService(one.service, service));
+    }
     // Nobody can say yes for the others.
     if (this.options.things.isShared(thing)) return this.options.things.mayGoTo(thing, service);
     const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
@@ -1900,7 +1952,7 @@ export class Desk {
       return false;
     }
     // Names in a list let nobody in.
-    const all = onlyNames ? [] : await Promise.all(things.filter(isPlace).map((one) => circleOf(this.options.things, one)));
+    const all = onlyNames ? [] : await Promise.all(things.filter(isPlace).filter(({ id }) => this.options.things.get(id)).map((one) => circleOf(this.options.things, one)));
     // Whom the person said no to stays out, so the question does not count them either.
     const circles = all.flatMap((one) => (one ? [{ ...one, members: new Map([...one.members].filter(([, { thing }]) => !this.isLeftOut(thing))) }] : []));
     const rest = things.filter(({ id }) => !circles.some(({ members }) => members.has(id)));

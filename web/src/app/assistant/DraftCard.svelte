@@ -151,6 +151,13 @@
     const what = knew.length ? listed.format(knew.slice(0, 3)) : "something else";
     return `${NAME} knew of ${what} when it wrote this, and an AI of this story may not read that. It would read this.`;
   });
+  /** Somebody who is in a story already gets a part that tells of what was read since. */
+  const readBy = $derived.by(() => {
+    if (!draft.readBy || !undecided.length) return undefined;
+    const { story, knew } = draft.readBy;
+    const what = knew.length ? listed.format(knew.slice(0, 3)) : "something else";
+    return `${NAME} knew of ${what} when it wrote this. An AI of “${story || "No name"}” may not read that, and reads this once you keep it.`;
+  });
   /** Where the collection shows it. A story is not in there. */
   const shelves: Partial<Record<Drafted["collection"], string>> = {
     character: "Characters",
@@ -230,6 +237,7 @@
       <p class="only">In “<Shown text={draft.joined.name || "No name"} />”{draft.isTemplate ? ", and in your collection" : ""}.</p>
     {:else if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
     {#if apart}<p class="only"><Shown text={apart} /></p>{/if}
+    {#if readBy}<p class="only"><Shown text={readBy} /></p>{/if}
     {#if isEmpty}
       <p class="only">Nobody is in it yet.</p>
       <div class="ways">

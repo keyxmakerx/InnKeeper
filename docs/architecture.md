@@ -2081,8 +2081,17 @@ same assistant with the open card in view.
     (`drafted_from_outside`), so that a later conversation is careful with it too. It
     goes and stays behind together with the first one.
   These rules live in the tool code and are tested with trick cards.
-- A conversation with it is not stored. It is gone when the tab closes or the
-  vault locks. **[default]**
+- A conversation with it is one encrypted record in `settings` (`about: "keeper"`,
+  `web/src/app/assistant/kept.ts`), so that closing the page loses nothing.
+  - It holds what was said, the parts of drafts that nobody decided, and by id and
+    name what the AI was told of. It holds no text of those, no list of who may read
+    what, and nothing of an AI service. A service has to be let in anew, except where
+    it stands among a story's readers.
+  - "Start over" deletes it, on every device. So does deleting a story, character,
+    scene, lorebook or persona that it holds something of. A conversation that holds
+    something of a story with others is never kept.
+  - Opening it sends nothing. If two devices changed it, the newer one counts.
+  - It is not in the backup file.
 - Steps and tokens per request are limited.
 - It works with models that cannot call tools, with fewer abilities.
 

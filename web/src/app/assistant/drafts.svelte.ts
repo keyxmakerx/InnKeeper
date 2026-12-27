@@ -29,9 +29,10 @@ import {
   withPeople,
   wordsIn,
 } from "./apply";
+import type { Decided, KeptDraft } from "./kept";
 import type { Voicings } from "./voicing.svelte";
 import { inBrackets, isNobody } from "./words";
-import { type Apart, type Joins, withoutPerson, withPerson } from "./joining";
+import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor } from "./tidy";
@@ -108,6 +109,8 @@ export class Draft {
   joined = $state.raw<Joins | undefined>();
   /** Why they did not join by themselves. */
   apartFrom = $state.raw<Apart | undefined>();
+  /** An AI that reads this once it is kept, and may not read all that it was written from. */
+  readBy = $state.raw<ReadBy | undefined>();
   /** The person decided where they are, so nothing changes that by itself. */
   isSettled = false;
   /** The person wants them in their collection for other stories too. */
@@ -122,6 +125,10 @@ export class Draft {
   readonly arrived = new Set<string>();
   /** Why the last part was not saved. */
   problem = $state("");
+  /** Parts that were decided before the page was opened anew. Their texts are not here. */
+  decided: readonly Decided[] = [];
+  /** The line among them, as the AI wrote it. */
+  private oldLine: string | undefined;
 
   constructor(
     /** What the AI calls it. */
@@ -137,6 +144,54 @@ export class Draft {
   ) {
     this.exists = !this.isNew;
     if (collection === "scene") this.cast = (start as Scene).cast.map(({ piece }) => piece);
+  }
+
+  /** What stays when the page is closed. */
+  toKeep(): KeptDraft {
+    const { ref, collection, start, only, ofAges, exists, careful, marked, borrowed, home, book, picked, goes, comesIn, joined, isSettled, isTemplate } = this;
+    const hasName = this.fields.some(({ what, state }) => what === "name" && !state);
+    const decided = this.fields.flatMap(({ what, title, state }): Decided[] => (state ? [{ what, title, state }] : []));
+    return {
+      ref, collection, ofAges, exists, careful, marked, borrowed, book, picked, comesIn, isSettled, isTemplate,
+      kind: this.kind ?? null,
+      id: this.id,
+      start: this.isNew ? ({ ...start, name: hasName ? start.name : this.title } as Content) : null,
+      only: only ?? null,
+      home: home ?? null,
+      goes: goes ?? null,
+      joined: joined ?? null,
+      readBy: this.readBy ?? null,
+      fields: this.fields.filter(({ state }) => !state),
+      decided: [...this.decided, ...decided],
+      line: this.lineForAi ?? null,
+      names: [...this.names],
+      told: [...this.told],
+      awaited: this.awaited,
+      arrived: [...this.arrived],
+    };
+  }
+
+  static from(kept: KeptDraft, start: Content): Draft {
+    const draft = new Draft(kept.ref, kept.collection, kept.kind ?? undefined, start, kept.only ?? undefined, kept.ofAges);
+    const { fields, exists, careful, marked, borrowed, book, picked, comesIn, isSettled, isTemplate, awaited, decided } = kept;
+    Object.assign(draft, { fields, exists, careful, marked, borrowed, book, picked, comesIn, isSettled, isTemplate, awaited, decided });
+    draft.home = kept.home ?? undefined;
+    draft.goes = kept.goes ?? undefined;
+    draft.joined = kept.joined ?? undefined;
+    draft.readBy = kept.readBy ?? undefined;
+    draft.oldLine = kept.line ?? undefined;
+    for (const one of kept.names) draft.names.add(one);
+    // If nobody can say what Keeper knew, it may have been anything. Something that is not
+    // there keeps it out of every story until the person decides.
+    for (const one of (kept.told as readonly string[] | undefined) ?? ["unknown"]) draft.told.add(one);
+    for (const one of kept.arrived) draft.arrived.add(one);
+    return draft;
+  }
+
+  /** Not what the person made of it. */
+  get lineForAi(): string | undefined {
+    const now = this.fields.find(({ what }) => what === "line");
+    return now ? (now.state === "gone" || now.own ? undefined : now.text) : this.oldLine;
   }
 
   /** The person decides where it goes. */
@@ -190,6 +245,20 @@ export class Drafts {
   /** Once all that was pressed until now is saved. */
   async settled(): Promise<void> {
     await this.queue;
+  }
+
+  /** Those of a conversation that goes on. */
+  async restore(all: readonly KeptDraft[], made: number): Promise<void> {
+    const drafts = await Promise.all(
+      all.map(async (one) => {
+        const item = one.start ? undefined : await this.data.get(one.id);
+        const start = one.start ?? (item?.state === "open" ? opened(one.collection, item.content) : undefined);
+        return start ? [Draft.from(one, start)] : [];
+      }),
+    );
+    this.all = drafts.flat();
+    this.made = made;
+    await this.look(this.all.map(({ id }) => id));
   }
 
   /** Lets go of all that was not kept. */
@@ -264,7 +333,7 @@ export class Drafts {
     this.all = this.all.filter((one) => one !== draft);
   }
 
-  private made = 0;
+  made = 0;
   private nextRef = () => `draft-${++this.made}`;
   private add(draft: Draft): Draft {
     this.all = [...this.all, draft];
@@ -741,10 +810,10 @@ export class Drafts {
    * `toldName` gives for something that was there before. */
   state(toldName: (id: string) => string | undefined): string {
     return this.all
-      .map(({ ref, id, kind, names, fields }) => {
+      .map(({ ref, id, kind, names, fields, decided, lineForAi: line }) => {
         const name = inBrackets([...names].at(-1) ?? "");
         const those = (state: Field["state"]) =>
-          fields.filter((one) => one.state === state).map((one) => inBrackets(labelOf(one))).join(", ");
+          [...decided, ...fields].filter((one) => one.state === state).map((one) => inBrackets(labelOf(one))).join(", ");
         const parts = (
           [
             ["kept", those("kept")],
@@ -752,7 +821,6 @@ export class Drafts {
             ["not decided", those(undefined)],
           ] as const
         ).filter(([, names]) => names);
-        const line = fields.find(({ what, state, own }) => what === "line" && state !== "gone" && !own)?.text;
         const about = [`new ${kind}${name ? ` “${name}”` : ""}`, ...(line ? [inBrackets(line)] : [])].join(": ");
         const told = kind ? about : inBrackets(toldName(id) ?? "");
         return `${ref}${told ? ` (${told})` : ""}: ${parts.map(([how, names]) => `${how} ${names}`).join("; ")}`;

@@ -1,0 +1,138 @@
+import type { ChatMessage } from "../../protocol/ChatMessage";
+import type { Conflict, Data, Item } from "../data";
+import type { Content, Field } from "./apply";
+import type { NewKind } from "./drafts.svelte";
+import type { Joins, ReadBy } from "./joining";
+import type { ThingKind } from "./things";
+
+/** Something that the conversation holds text of. What stood in it is not kept here. */
+export interface KeptSource {
+  id: string;
+  collection: ThingKind;
+  /** As the AI was told it. */
+  name: string;
+}
+
+/** What the person decided about a part. Its text is not kept. */
+export type Decided = Pick<Field, "what" | "title"> & { state: "kept" | "gone" };
+
+export interface KeptDraft {
+  ref: string;
+  collection: ThingKind;
+  kind: NewKind | null;
+  id: string;
+  /** As something new begins. Null for a change to what is there, which is read again. */
+  start: Content | null;
+  only: { id: string; name: string } | null;
+  ofAges: boolean;
+  exists: boolean;
+  /** Those that are not decided. */
+  fields: readonly Field[];
+  decided: readonly Decided[];
+  /** The line that the AI wrote, which it is told again. */
+  line: string | null;
+  names: readonly string[];
+  careful: boolean;
+  marked: boolean;
+  borrowed: boolean;
+  home: { id: string; name: string } | null;
+  book: string | null;
+  picked: boolean;
+  goes: Joins | null;
+  comesIn: boolean;
+  told: readonly string[];
+  joined: Joins | null;
+  readBy: ReadBy | null;
+  isSettled: boolean;
+  isTemplate: boolean;
+  awaited: readonly string[];
+  arrived: readonly string[];
+}
+
+/** What the desk knows, without who was allowed what. */
+export interface KeptDesk {
+  refs: readonly (readonly [string, string])[];
+  gone: readonly string[];
+  sources: readonly KeptSource[];
+  /** It holds text that somebody else may have written. */
+  texts: boolean;
+  /** It holds something that others have published. */
+  published: boolean;
+  maps: readonly string[];
+  /** What the person said no to. */
+  refused: readonly string[];
+  /** What they typed, and did not press. */
+  typed: readonly string[];
+}
+
+/** The conversation with the assistant, in one encrypted record. */
+export interface KeptTalk {
+  about: "keeper";
+  form: 1;
+  at: number;
+  said: readonly { from: "person" | "assistant"; text: string; drafts: readonly string[] }[];
+  /** What the AI gets again. */
+  messages: readonly ChatMessage[];
+  drafts: readonly KeptDraft[];
+  /** How many drafts there were, so that no ref comes twice. */
+  made: number;
+  desk: KeptDesk;
+}
+
+type Records = Pick<Data, "list" | "remove">;
+
+const contentOf = (item: Item | undefined): KeptTalk | undefined => {
+  const content = item?.state === "open" ? (item.content as Partial<KeptTalk> | null) : undefined;
+  return content?.about === "keeper" ? (content as KeptTalk) : undefined;
+};
+
+/** The newest first. Two devices can each have made one. */
+export async function readKept(data: Pick<Data, "list">): Promise<{ id: string; talk: KeptTalk }[]> {
+  const settings = await data.list("settings");
+  return settings
+    .flatMap((item) => {
+      const talk = contentOf(item);
+      return talk ? [{ id: item.id, talk }] : [];
+    })
+    .sort((a, b) => b.talk.at - a.talk.at || (a.id < b.id ? -1 : 1));
+}
+
+export async function forgetKept(data: Records, but?: string): Promise<void> {
+  for (const { id } of await readKept(data)) if (id !== but) await data.remove(id);
+}
+
+/** All that has to be there, or what was deleted would live on in the conversation. */
+export const heldBy = ({ desk, drafts }: KeptTalk): string[] => [
+  ...desk.sources.map(({ id }) => id),
+  ...drafts.flatMap(({ exists, id }) => (exists ? [id] : [])),
+];
+
+/** While no conversation is open here: one that holds something that is deleted goes too. */
+export function watchKept(data: Pick<Data, "list" | "get" | "remove" | "subscribe" | "problem">, isOpen: () => boolean): () => void {
+  return data.subscribe((changes) => {
+    if (data.problem === "closed" || isOpen()) return;
+    const ids = new Set(changes.filter(({ collection }) => collection !== "settings").map(({ id }) => id));
+    if (ids.size) void dropIfGone(data, ids).catch(() => undefined);
+  });
+}
+
+async function dropIfGone(data: Pick<Data, "list" | "get" | "remove">, ids: ReadonlySet<string>): Promise<void> {
+  for (const { id, talk } of await readKept(data)) {
+    const those = heldBy(talk).filter((one) => ids.has(one));
+    const items = await Promise.all(those.map((one) => data.get(one)));
+    if (items.some((one) => !one)) await data.remove(id);
+  }
+}
+
+/** Two devices changed it. The newer one counts, and what was deleted stays deleted.
+ * False if it is about something else. */
+export async function settleKept(data: Pick<Data, "join" | "pick">, conflict: Conflict): Promise<boolean> {
+  const { id, mine, theirs } = conflict;
+  const [here, there] = [contentOf(mine), contentOf(theirs)];
+  if (here && there) return data.join(conflict, here.at >= there.at ? here : there);
+  if ((here && !theirs) || (there && !mine)) {
+    await data.pick(id, here ? "theirs" : "mine", undefined, false);
+    return true;
+  }
+  return false;
+}

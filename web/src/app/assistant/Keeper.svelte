@@ -8,7 +8,8 @@
   import type { Screen } from "../shell/address";
   import Ask from "./Ask.svelte";
   import Conversation from "./Conversation.svelte";
-  import { NAME } from "./name";
+  import { watchKept } from "./kept";
+import { NAME } from "./name";
   import { onMap } from "./onmap.svelte";
   import { opener } from "./opener.svelte";
   import { Talk } from "./talk.svelte";
@@ -44,6 +45,8 @@
     const talk = desk?.talk;
     if (talk && (talk.question || talk.taken !== null)) opener.open = true;
   });
+  $effect(() => desk?.talk.keepSoon());
+  $effect(() => watchKept(data, () => !!desk));
   // The vault locked, or the person signed out.
   onDestroy(() => {
     opener.open = false;

@@ -100,7 +100,7 @@
   {#if !talk.said.length}
     <p>
       I can find things, explain how something works, and write drafts with you. Nothing changes until
-      you keep it, and this conversation is not saved.
+      you keep it. This conversation is kept, locked like all you write, until you press “Start over”.
     </p>
     {#if talk.choice}
       <p>
@@ -175,6 +175,12 @@
   </p>
   <!-- Last, and only once the answer is there, so that it pushes nothing away. -->
   {#if talk.choice && talk.said.length && !talk.busy}
+    {#if talk.notKept}
+      <p class="state">
+        {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
+        so the conversation is gone when this page closes.
+      </p>
+    {/if}
     <section aria-labelledby="{uid}-else">
       <h3 id="{uid}-else">Ask for something else</h3>
       {@render ideas()}

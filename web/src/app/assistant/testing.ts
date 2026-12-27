@@ -34,9 +34,9 @@ export class Store {
   get = async (id: string) => this.items.get(id);
   list = async (collection: Collection, parent: string | null = null) =>
     [...this.items.values()].filter((one) => one.collection === collection && one.parent === parent);
-  save = async ({ id, collection, parent, content }: Draft) => {
-    this.put(collection, { ...(content as object), id: id! }, parent ?? this.items.get(id!)?.parent);
-    return id!;
+  save = async ({ id = crypto.randomUUID(), collection, parent, content }: Draft) => {
+    this.put(collection, { ...(content as object), id }, parent ?? this.items.get(id)?.parent);
+    return id;
   };
   remove = async (id: string) => {
     const gone = [...this.items.values()].filter((one) => one.id === id || one.parent === id);

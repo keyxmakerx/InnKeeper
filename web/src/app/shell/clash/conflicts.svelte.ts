@@ -1,4 +1,5 @@
 import type { Conflict, Data, Item } from "../../data";
+import { settleKept } from "../../assistant/kept";
 import { type Compared, compare } from "./compare";
 
 /** What is put together: a piece can also have moved to another lorebook. */
@@ -61,6 +62,7 @@ export class Conflicts {
   }
 
   private async fits(conflict: Conflict): Promise<boolean> {
+    if (await settleKept(this.data, conflict)) return true;
     const compared = together(conflict);
     if (!compared || compared.clashes.length > 0) return false;
     const { content, parent } = compared.joined as Whole;
