@@ -311,7 +311,6 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(keeper).toContainText("She asks after the rope.");
     // It has read a story, so she decides about each part by itself.
     for (const part of ["Name", "In one line", "Appearance"]) await button(ada, `Keep ${part}`).click();
-    await draft.getByRole("button", { name: /^Put into/ }).click();
     await expect(ada.locator('[data-part="people"]')).toContainText("Odile Marrow");
     await keeper.getByRole("button", { name: "Close" }).click();
     await saved(ada);

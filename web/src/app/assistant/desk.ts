@@ -14,6 +14,7 @@ import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { InStory } from "./instory";
+import { apartFrom, comesIn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
 import { mapLines } from "../../engine/map";
@@ -596,9 +597,16 @@ export class Desk {
     const { things, drafts } = this.options;
     await things.ready();
     const now = [...this.sources].map(([id, then]) => things.get(id) ?? then);
-    // What was kept of a draft is a thing of its own by now.
-    for (const { id, exists } of drafts.all) {
-      const thing = this.sources.has(id) || !exists ? undefined : things.get(id);
+    // What was kept of a draft is a thing of its own by now. The conversation holds only what
+    // was drafted, which tells nothing to a service that wrote all of it, wherever it went
+    // since. What the person changed on the card is told to nobody (`Drafts.state`).
+    const isOwn = ({ id, isNew }: Draft) => {
+      const by = this.wrote.filter((one) => one.thing === id);
+      return isNew && by.length > 0 && by.every((one) => sameService(one.service, service));
+    };
+    for (const draft of drafts.all) {
+      const { id, exists } = draft;
+      const thing = this.sources.has(id) || !exists || isOwn(draft) ? undefined : things.get(id);
       if (thing) now.push(thing);
     }
     const missing = now.filter((thing) => !this.mayGoTo(thing, service));
@@ -1052,6 +1060,8 @@ export class Desk {
   /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
   private async draft(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts } = this.options;
+    // What was kept a moment ago may still be on its way.
+    await drafts.settled();
     await things.ready();
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
     const id = this.refs.get(ref);
@@ -1159,6 +1169,11 @@ export class Desk {
     const draft = drafts.begin(kind);
     this.awaitsDraft = false;
     const home = this.home === undefined ? undefined : things.get(this.home);
+    const open = this.placeOn(this.screen);
+    if (draft.collection === "character" && open) {
+      draft.goes = { id: open.id, name: open.name, what: open.collection === "chat" ? "story" : "scene" };
+      draft.comesIn = comesIn(this.words);
+    }
     if (draft.collection === "lore" && home?.collection === "chat") {
       draft.home = { id: home.id, name: home.name };
       const book = home.content.books.flatMap((id) => things.get(id) ?? []).find((one) => !things.isSpoiler(one));
@@ -1576,6 +1591,11 @@ export class Desk {
     draft.marked ||= isStory || [...this.sources.keys()].some((id) => id !== draft.id);
     draft.borrowed ||= this.published;
     draft.careful ||= this.outside;
+    for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
+    if (draft.collection === "lore" && draft.home && !draft.exists) {
+      const apart = apartFrom(things, draft.home.id, draft.told);
+      if (apart) draft.staysOut(apart);
+    }
     this.wrote.push({ thing: draft.id, service });
     drafts.expect(draft, fresh);
     const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content)];

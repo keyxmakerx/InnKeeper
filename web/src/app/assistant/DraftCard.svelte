@@ -140,7 +140,16 @@
   const story = $derived.by(() => {
     if (!draft.exists || !draft.isNew || draft.collection !== "character") return undefined;
     const open = talk.openStory();
-    return open?.id === draft.joined ? undefined : open;
+    const place = open ? { id: open.id, name: open.name, what: "story" as const } : draft.joined ? undefined : draft.goes;
+    return place?.id === draft.joined?.id ? undefined : place;
+  });
+  /** Why they are not in the open story already. */
+  const apart = $derived.by(() => {
+    if (!draft.apartFrom || (draft.exists && !story)) return undefined;
+    const { isShared, knew } = draft.apartFrom;
+    if (isShared) return "Others play in this story too, so you decide.";
+    const what = knew.length ? listed.format(knew.slice(0, 3)) : "something else";
+    return `${NAME} knew of ${what} when it wrote this, and an AI of this story may not read that. It would read this.`;
   });
   /** Where the collection shows it. A story is not in there. */
   const shelves: Partial<Record<Drafted["collection"], string>> = {
@@ -177,7 +186,7 @@
   writing={draft.writing}
   folds={!isCareful}
   {note}
-  foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
+  foot={draft.only || apart || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
   {#snippet more({ id, name })}
@@ -217,7 +226,10 @@
     {#if goesInto.length}
       <p class="only">Goes into <Shown text={goesInto.join(", ")} /> once you keep both.</p>
     {/if}
-    {#if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
+    {#if draft.joined}
+      <p class="only">In “<Shown text={draft.joined.name || "No name"} />”{draft.isTemplate ? ", and in your collection" : ""}.</p>
+    {:else if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
+    {#if apart}<p class="only"><Shown text={apart} /></p>{/if}
     {#if isEmpty}
       <p class="only">Nobody is in it yet.</p>
       <div class="ways">
@@ -261,11 +273,15 @@
     {#if link}
       <div class="ways">
         {#if story}
-          <Button small onclick={() => talk.drafts.putInto(draft, story.id)}>
+          <Button small onclick={() => talk.drafts.putInto(draft, story)}>
             Put into <Shown text={story.name || "this story"} />
           </Button>
         {/if}
         <Button small href={link} onclick={onvisit}>Open it</Button>
+        {#if draft.joined}
+          <Button small onclick={() => talk.drafts.takeOut(draft)}>Take out again</Button>
+          {#if !draft.isTemplate}<Button small onclick={() => talk.drafts.keepInYours(draft)}>Keep in Yours</Button>{/if}
+        {/if}
         {#if begin}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
       </div>
     {/if}
