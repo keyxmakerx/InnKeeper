@@ -6,6 +6,9 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 export const hasMinors = (people: readonly Pick<Piece, "age">[]): boolean =>
   people.some(({ age }) => typeof age === "number" && age < 18);
 
+/** What a young age means, said where the age is given. */
+export const UNDER_18 = "Everybody in the scene is told, and the story counts as SFW.";
+
 /** Others play in it too. Nobody who joined was told of a level, so it does not count there. */
 export const isPlayedWithOthers = ({ personas }: Pick<SavedRoleplay, "personas">): boolean =>
   personas.some(({ kind }) => kind === "player");

@@ -575,6 +575,24 @@ test("a yes to what a memory adds to lore tells everybody, and a gone memory lea
   page.close();
 });
 
+test("a template says what the story says, and whoever is made here is none", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, for_story: true } });
+  await vi.waitFor(() => expect(page.isForStory(marta.id)).toBe(true));
+  page.editPiece(marta.id, "a", { summary: "Here" }, true);
+  await page.standAs(true, marta.id);
+  expect(await stored(data, marta.id)).toMatchObject({ summary: "Here", for_story: false });
+  expect(await versions(data, id)).toEqual([]);
+
+  const added = page.addPerson("Wren");
+  await page.flush();
+  expect(await stored(data, added)).toMatchObject({ name: "Wren", for_story: true });
+  page.close();
+});
+
 test("the original can get what the story says, and Undo gives both back", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);

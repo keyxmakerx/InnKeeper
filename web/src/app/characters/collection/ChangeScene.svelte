@@ -61,6 +61,8 @@
     shelved = shelf.open();
     return data.subscribe(() => (problem = data.problem));
   });
+  const stand = (id: string) => void page.standAs(true, id).catch(() => (page.failed = true));
+
   onDestroy(() => {
     assistant.close();
     models.close();
@@ -213,7 +215,12 @@
                 page.takeOut(piece.id);
               }}>Take out of this scene</Button
             >
-            <p class="note">They stay in your collection.</p>
+            {#if page.isForStory(piece.id)}
+              <Button small icon="pin" onclick={() => stand(piece.id)}>Keep in Yours</Button>
+              <p class="note">They were made for a story or a scene, and stand in Yours under “In your stories”.</p>
+            {:else}
+              <p class="note">They stay among your templates.</p>
+            {/if}
           </SideBlock>
         {/if}
       {/snippet}

@@ -216,7 +216,7 @@ export function storyOf(found: FoundChat, { name, who, note, now, director = nul
       kind = one.mine ? "persona" : "character";
       piece = one.mine
         ? newPersona(called, "")
-        : { ...(newThing("character").content as Piece), name: called };
+        : { ...(newThing("character").content as Piece), name: called, for_story: true };
       made.push({ id: piece.id, collection: kind, parent: null, content: piece });
     }
     if (one.mine) personas.set(piece.id, { id: piece.id, kind });

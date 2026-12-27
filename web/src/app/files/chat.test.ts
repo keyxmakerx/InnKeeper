@@ -67,6 +67,11 @@ test("a group chat becomes a story with every version, and what was hidden stays
   }
 });
 
+test("whoever is made for the chat is no template", async () => {
+  const { pieces } = make(await readChatFile(fileOf(says("Ilse", "Hello."), says("Sam", "Hi."))));
+  expect(pieces.map(({ content }) => content as Piece)).toMatchObject([{ name: "Sam", for_story: false }, { name: "Ilse", for_story: true }]);
+});
+
 test("nothing of the file is an id here, and twice is two stories", async () => {
   const found = await readChatFile(fileOf(says("Ilse", "Hello."), says("Sam", "Hi.")));
   const ids = ({ roleplay, messages, pieces }: ReturnType<typeof make>) => [

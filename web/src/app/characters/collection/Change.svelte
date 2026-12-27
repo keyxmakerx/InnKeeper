@@ -32,9 +32,11 @@
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
+  import { standsIn, whereItStands } from "../homes";
   import Losing from "../Losing.svelte";
   import LosingActions from "../LosingActions.svelte";
   import { type Closed, StoriesClosed, whyNotRemoved } from "../removing";
+  import Shown from "../Shown.svelte";
   import { ThingPage } from "../thing.svelte";
   import Look from "./Look.svelte";
   import { Shelf } from "./shelf.svelte";
@@ -59,6 +61,7 @@
   onMount(() => {
     void page.open();
     shelved = shelf.open();
+    void shelf.follow();
     return data.subscribe(() => (problem = data.problem));
   });
   onDestroy(() => {
@@ -178,6 +181,16 @@
 
   let looking = $state(false);
 
+  /** Among the templates, or with the stories that it was made for. */
+  const homes = $derived(shelf.homes ?? []);
+  const whereNow = $derived(shelf.homes ? `${whereItStands(page.book?.id ?? id, homes)}. Not among your templates.` : "");
+  const stands = $derived.by(() => {
+    const template = !page.isForStory(id);
+    if (!person || persona || (template && !standsIn(id, homes).length)) return undefined;
+    return { template, line: whereNow, onmove: () => page.standAs(!template, id) };
+  });
+  const keepIt = (id: string) => void page.standAs(true, id).catch(() => (page.failed = true));
+
   /** What was just typed goes along too. */
   async function begin() {
     await page.flush();
@@ -286,6 +299,15 @@
   {/if}
 {/snippet}
 
+{#snippet kept(id: string)}
+  {#if page.isForStory(id)}
+    <div class="row">
+      <p class="mut"><Shown text={whereNow} /></p>
+      <Button small icon="pin" onclick={() => keepIt(id)}>Keep in Yours</Button>
+    </div>
+  {/if}
+{/snippet}
+
 {#if page.state === "opening"}
   <p class="unseen" role="status">Opening it…</p>
 {:else if page.state === "open" && (person || book)}
@@ -308,6 +330,7 @@
         </Front>
         <div class="about">
           <PageNotices {data} {page} {problem} {id} {what} />
+          {@render kept(id)}
           <h2 class="unseen">About them</h2>
           <div class={["sheet", voiceClass(line.accent)]}>{@render unfold(line)}</div>
         </div>
@@ -319,6 +342,7 @@
         <SavedNote waiting={page.waiting()} />
       </div>
       <PageNotices {data} {page} {problem} id={book.id} {what} />
+      {@render kept(book.id)}
       {const stories = $derived(page.storiesWith(book.id))}
       {#if stories}
         <Notice>
@@ -388,6 +412,7 @@
       {persona}
       src={pictures.get(person.picture)}
       uses={() => shelf.uses(id)}
+      {stands}
       whole
       onclose={() => (looking = false)}
     />

@@ -1,0 +1,121 @@
+import type { Book } from "../../protocol/Book";
+import type { Piece } from "../../protocol/Piece";
+import type { Scene } from "../../protocol/Scene";
+import type { Data, Item } from "../data";
+import { whatStoriesUse } from "./using";
+
+/** A story or a scene, with what stands in it. */
+export interface Home {
+  id: string;
+  /** Empty if it has none, or if nobody here can say. */
+  name: string;
+  what: "story" | "scene";
+  /** The scene that a story began from, if it began from one. */
+  scene: string | null;
+  /** The characters and lorebooks that it uses, by their ids. */
+  uses: ReadonlySet<string>;
+  /** Not all of it opens here, so it may use more than `uses` says. */
+  closed: boolean;
+}
+
+/** Every story and every scene. What was made for one is looked up here, and never stored. */
+export async function homesOf(data: Pick<Data, "list">): Promise<Home[]> {
+  const [stories, scenes, characters] = await Promise.all([
+    whatStoriesUse(data),
+    data.list<Scene>("scene"),
+    data.list<Piece>("character"),
+  ]);
+  const people = new Map(characters.map((one) => [one.id, one]));
+  return [
+    ...scenes.map((one) => sceneHome(one, people)),
+    ...stories.map(({ id, name, story, uses, unsure, unsureOfBooks }): Home => ({
+      id, name, what: "story", scene: story?.scene ?? null, uses, closed: unsure || unsureOfBooks,
+    })),
+  ];
+}
+
+function sceneHome(item: Item<Scene>, people: ReadonlyMap<string, Item<Piece>>): Home {
+  const { id } = item;
+  if (item.state !== "open") {
+    return { id, name: item.last?.name ?? "", what: "scene", scene: null, uses: new Set(), closed: true };
+  }
+  const { name, cast, books } = item.content;
+  const uses = new Set([...cast.map(({ piece }) => piece), ...books]);
+  let closed = false;
+  for (const { piece } of cast) {
+    const person = people.get(piece);
+    if (person && person.state !== "open") closed = true;
+    else for (const book of person?.content.voice?.books ?? []) uses.add(book);
+  }
+  return { id, name, what: "scene", scene: null, uses, closed };
+}
+
+/** What a list shows together: a scene with the stories that began from it, or one story. */
+export interface Group<T> {
+  /** Undefined for what nothing uses any more. */
+  home?: Home;
+  /** How many stories began from the scene. */
+  stories: number;
+  items: T[];
+}
+
+/**
+ * Sorts things under the stories and scenes that use them. What several use stands
+ * under each. What nothing uses any more comes last.
+ */
+export function grouped<T>(items: readonly T[], homes: readonly Home[], idOf: (item: T) => string): Group<T>[] {
+  const scenes = new Map(homes.flatMap((one) => (one.what === "scene" ? [[one.id, one]] : [])));
+  const groups = new Map<string, { home: Home; stories: number; uses: Set<string> }>();
+  for (const home of homes) {
+    const top = (home.scene && scenes.get(home.scene)) || home;
+    const group = groups.get(top.id) ?? { home: top, stories: 0, uses: new Set<string>() };
+    if (home !== top) group.stories++;
+    for (const id of home.uses) group.uses.add(id);
+    groups.set(top.id, group);
+  }
+  const found = [...groups.values()]
+    .map(({ home, stories, uses }): Group<T> => ({ home, stories, items: items.filter((one) => uses.has(idOf(one))) }))
+    .filter((group) => group.items.length > 0)
+    .sort((a, b) => a.home!.name.localeCompare(b.home!.name, undefined, { numeric: true }));
+  const placed = new Set(found.flatMap((group) => group.items));
+  const left = items.filter((one) => !placed.has(one));
+  return left.length ? [...found, { stories: 0, items: left }] : found;
+}
+
+/** The ids of what a home is made of, once for each: a scene counts before its own stories. */
+export function standsIn(id: string, homes: readonly Home[]): Home[] {
+  const its = homes.filter(({ uses }) => uses.has(id));
+  return its.filter(({ scene }) => !scene || !its.some((one) => one.id === scene));
+}
+
+/** Where something made for a story stands, for one line in a list. */
+export function whereItStands(id: string, homes: readonly Home[]): string {
+  const [first, ...more] = standsIn(id, homes);
+  if (!first) return "In no story any more";
+  return `In “${first.name || "No name"}”${more.length ? ` and ${more.length} more` : ""}`;
+}
+
+/**
+ * Puts characters and lorebooks among the person's templates, or takes them out of there.
+ * A character brings its lorebooks along to the templates, because it could not be used
+ * without them. The other way they stay, because somebody else may have them too.
+ */
+export async function standFor(
+  data: Pick<Data, "get" | "save">,
+  ids: readonly string[],
+  for_story: boolean,
+): Promise<void> {
+  const left = [...ids];
+  const seen = new Set<string>();
+  for (let id = left.shift(); id !== undefined; id = left.shift()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const item = await data.get<Piece | Book>(id);
+    if (item?.state !== "open") continue;
+    const { collection, parent, content } = item;
+    if (collection !== "character" && collection !== "lorebook") continue;
+    if (!for_story && "voice" in content) left.push(...(content.voice?.books ?? []));
+    if ((content.for_story ?? false) === for_story) continue;
+    await data.save({ id, collection, parent, content: { ...content, for_story } });
+  }
+}

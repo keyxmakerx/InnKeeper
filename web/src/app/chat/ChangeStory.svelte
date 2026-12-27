@@ -9,9 +9,10 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte";
+  import Deleting from "../characters/Deleting.svelte";
   import type { Data } from "../data";
   import SaveAsText from "../files/SaveAsText.svelte";
-  import { type Place, removeStory, savePlace } from "./shelf";
+  import { type Place, savePlace } from "./shelf";
   import { saveProblem } from "./story.svelte";
   import { inTurnFor } from "./one-by-one";
 
@@ -71,25 +72,18 @@
       const content = JSON.parse(saveRoleplay({ ...now, name: to })) as unknown;
       await data.save({ id: story.id, collection: "chat", content });
     });
-  const remove = () =>
-    run(async () => {
-      await removeStory(data, story.id);
-      toast("The story is deleted");
-    });
 </script>
 
 {#if deleting}
-  <Dialog title="Delete “{story.name}”?" bind:open={() => true, (open) => open || (deleting = false)}>
-    <p>
-      The story, all its messages and its pictures are gone for good, on every device. Its
-      characters and personas stay.
-    </p>
-    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-    {#snippet actions()}
-      <Button onclick={() => (deleting = false)}>Keep it</Button>
-      <Button look="danger" {busy} onclick={remove}>Delete the story</Button>
-    {/snippet}
-  </Dialog>
+  <Deleting
+    {data}
+    going={[{ id: story.id, name: story.name, what: "story" }]}
+    onclose={() => (deleting = false)}
+    ondone={() => {
+      toast("The story is deleted");
+      onclose();
+    }}
+  />
 {:else if asText}
   <SaveAsText {data} story={story.id} onclose={() => (asText = false)} />
 {:else}

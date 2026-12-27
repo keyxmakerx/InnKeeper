@@ -52,7 +52,7 @@ export async function keepCopy(
   const kept: Kept[] = [
     ...others.map((one): Kept => {
       const piece = renamed(one);
-      return { shown: one.picture, draft: (picture) => ({ id: piece.id, collection: "character", content: { ...piece, picture } }) };
+      return { shown: one.picture, draft: (picture) => ({ id: piece.id, collection: "character", content: { ...piece, picture, for_story: true } }) };
     }),
     { shown: shown.picture, draft: (picture) => ({ id: told.id, collection: "chat", content: JSON.parse(saveRoleplay({ ...told, picture })) }) },
     ...messages.map((one, at): Kept => {
@@ -102,11 +102,12 @@ export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<vo
       if (!persona) continue;
       const draft = { id: persona.id, collection: "character", parent: null } as const;
       if (await data.get(persona.id)) continue;
-      await data.save({ ...draft, content: { ...persona, picture: null } });
+      const content = { ...persona, for_story: true };
+      await data.save({ ...draft, content: { ...content, picture: null } });
       if (!portrait) continue;
       try {
         const picture = await data.savePicture(persona.id, await data.loadPicture(portrait.own));
-        await data.save({ ...draft, content: { ...persona, picture } });
+        await data.save({ ...draft, content: { ...content, picture } });
       } catch (error) {
         if (data.problem === "closed") throw error;
       }

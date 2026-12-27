@@ -69,6 +69,7 @@ test("a line changed in one story leaves the other story and the collection alon
   await row(page, "Marta Quill").click();
   await expect(field(page, "In one line")).not.toHaveValue(/telescope/);
   await lookAt(page, "the collection");
+  await page.getByRole("radio", { name: /^In your stories/ }).check();
   await expect(page.getByText("Marta Quill").first()).toBeVisible();
   await expect(page.getByText(/telescope/)).toHaveCount(0);
 

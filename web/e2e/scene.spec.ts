@@ -75,7 +75,9 @@ test("lore is added to a scene, and what was done is taken back", async ({ page 
   await saved(page);
   await page.getByRole("main").getByRole("link", { name: "Yours", exact: true }).click();
   await page.getByRole("radio", { name: "Lore" }).check();
-  await expect(list(page, "Lore").getByRole("button", { name: /^The stable/ })).toBeVisible();
+  // It was made for the scene, and stands with it.
+  await page.getByRole("radio", { name: /^In your stories/ }).check();
+  await expect(list(page, "Snowed In at the Lantern").getByRole("button", { name: /^The stable/ })).toBeVisible();
 });
 
 test("a scene that is gone says so", async ({ page }) => {

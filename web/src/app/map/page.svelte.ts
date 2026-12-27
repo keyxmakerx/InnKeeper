@@ -877,7 +877,7 @@ export class MapPage {
     const isThere = (id: string) => this.story.books.some(({ book }) => book.id === id && book.name);
     let book = saved.books.find(isThere);
     if (!book) {
-      const made = { ...emptyBook(), name: saved.name || "Lore" };
+      const made = { ...emptyBook(), name: saved.name || "Lore", for_story: true };
       book = made.id;
       drafts.push({ id: book, collection: "lorebook", parent: null, content: made });
     }

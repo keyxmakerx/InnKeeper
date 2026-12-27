@@ -18,10 +18,15 @@
   const original = $derived(page.original(id));
   const written = $derived(writtenOf(page, id, names));
 
-  let sheet = $state<"take" | "back">();
+  let sheet = $state<"take" | "back" | "keep">();
+  const forStory = $derived(!page.isLore(id) && page.isForStory(id));
   let busy = $state(false);
   let problem = $state(false);
   const all = $derived(sheet && piece && original ? differs(original, piece, names) : []);
+
+  /** Other stories follow the original too, so then the person sees what changes for them. */
+  const asks = $derived(page.isOwn(id) && !!original && (page.usesOf(id) > 1 || page.changedSince(id)));
+  const keep = () => run(() => page.standAs(true, id));
 
   async function run(work: () => Promise<void>) {
     busy = true;
@@ -40,16 +45,18 @@
 <!-- That a change stays in this story, and the two ways out of that. -->
 <div class="here">
   {#if page.isNew(id)}
-    <p>It is new, so {page.isLore(id) ? "its lorebook" : "your collection"} has it like this too.</p>
+    {#if forStory}<p>New, and made for this story.</p>
+    {:else}<p>It is new, so {page.isLore(id) ? "its lorebook" : "your collection"} has it like this too.</p>{/if}
   {:else if !original}
     <p>It is only in this story.</p>
   {:else}
-    <p>Changes here count only in this story.</p>
+    <p>{forStory ? "Made for its story, and not among your templates. " : ""}Changes here count only in this story.</p>
     {#if page.isOwn(id)}
       <Button small onclick={() => (sheet = "take")}>Also change the original</Button>
       <Button small onclick={() => (sheet = "back")}>Back to the original</Button>
     {/if}
   {/if}
+  {#if forStory}<Button small icon="pin" {busy} onclick={() => (asks ? (sheet = "keep") : keep())}>Keep in Yours</Button>{/if}
   <UndoButton at={`${id}/own`} last={page.changedAt} what="that" onclick={() => page.undo()} />
 </div>
 {#if written.length}
@@ -65,29 +72,33 @@
   <Dialog
     wide
     open
-    title={sheet === "take" ? "Also change the original" : "Back to the original"}
+    title={{ take: "Also change the original", back: "Back to the original", keep: "Keep in Yours" }[sheet]}
     onclose={() => (sheet = undefined)}
   >
     <p>
       {#if sheet === "take"}
         The original then says what this story says, and so does every story that has no version of its own.
+      {:else if sheet === "keep"}
+        It is kept as this story has it now. Every other story that has no version of its own then says the same.
       {:else}
         This story then follows the original again. What it says here goes, for the whole story.
       {/if}
     </p>
-    {#if sheet === "take" && page.changedSince(id)}
+    {#if sheet !== "back" && page.changedSince(id)}
       <div class="gap">
         <Notice look="warning" title="The original has changed since">
           What was changed there goes, where this story says something else.
         </Notice>
       </div>
     {/if}
-    {#if all.length}<TwoTexts {all} goes={sheet === "take" ? "original" : "story"} />{:else}<p>Both say the same.</p>{/if}
+    {#if all.length}<TwoTexts {all} goes={sheet === "back" ? "story" : "original"} />{:else}<p>Both say the same.</p>{/if}
     {#if problem}<div class="gap"><Notice look="problem">That did not work. Nothing has changed. Try again in a moment.</Notice></div>{/if}
     {#snippet actions()}
       <Button onclick={() => (sheet = undefined)}>Leave it</Button>
       {#if sheet === "take"}
         <Button look="main" {busy} onclick={() => run(() => page.alsoOriginal(id))}>Change the original</Button>
+      {:else if sheet === "keep"}
+        <Button look="main" {busy} onclick={keep}>Keep in Yours</Button>
       {:else}
         <Button look="main" {busy} onclick={() => run(() => page.backToOriginal(id))}>Back to the original</Button>
       {/if}
