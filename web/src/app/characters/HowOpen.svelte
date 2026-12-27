@@ -32,7 +32,7 @@
   <LevelBadge level={counts} about="" />
 </button>
 <Dialog bind:open title="How open it is">
-  <Level {value} {people} shared={false} titled={false} {onchange} {onage} />
+  <Level {value} {people} shared={false} titled={false} {onchange} {onage} onleave={() => (open = false)} />
   {#snippet actions()}<Button look="main" onclick={() => (open = false)}>Done</Button>{/snippet}
 </Dialog>
 

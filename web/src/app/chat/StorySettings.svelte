@@ -48,8 +48,10 @@
     writers: readonly Choice[];
     /** Colours that are picked and not saved yet. */
     picked: Colours | null | undefined;
+    /** Closes these settings. */
+    onleave: () => void;
   };
-  let { playing, saved, cast, at, shared, models, deciders, writers, picked = $bindable() }: Props = $props();
+  let { playing, saved, cast, at, shared, models, deciders, writers, picked = $bindable(), onleave }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -137,6 +139,7 @@
         {shared}
         onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
         onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
+        {onleave}
       />
       <!-- What an AI is told about the way of talking. Each one off means none of its words. -->
       <fieldset>

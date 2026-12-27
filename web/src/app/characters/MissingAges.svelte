@@ -1,12 +1,17 @@
 <script lang="ts">
+  import Button from "../../ui/Button.svelte";
   import "../../ui/control.css";
+  import { NAME } from "../assistant/name";
+  import { askKeeper } from "../assistant/opener.svelte";
 
   type Props = {
     people: readonly { id: string; name: string }[];
     /** Saves it. Whoever has an age then is not in `people` any more. */
     onage: (id: string, age: number) => void | Promise<unknown>;
+    /** Closes what this stands in, which would cover the assistant. */
+    onleave: () => void;
   };
-  let { people, onage }: Props = $props();
+  let { people, onage, onleave }: Props = $props();
   const note = $props.id();
 
   let failed = $state(false);
@@ -20,6 +25,12 @@
     } catch {
       failed = true;
     }
+  }
+
+  function ask() {
+    const ages = people.map(({ id }) => id);
+    onleave();
+    askKeeper({ ages });
   }
 </script>
 
@@ -44,6 +55,7 @@
       />
     </label>
   {/each}
+  <Button icon="lamp" onclick={ask}>Ask {NAME} for these ages</Button>
   {#if failed}<p role="alert" class="bad">That was not saved. Please try again.</p>{/if}
 </fieldset>
 

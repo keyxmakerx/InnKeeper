@@ -208,6 +208,23 @@ test("where a story is for adults, it says whose age is missing and takes it the
   await choice.getByRole("radio", { name: "Edge", exact: true }).check();
   await expect(missing.getByRole("textbox")).toHaveCount(1);
   await looksRight(page, "level-ages");
+
+  // The assistant can be asked for them. It gets the words, and the person sends them.
+  await choice.getByRole("button", { name: "Ask Keeper for these ages" }).click();
+  await expect(choice).toHaveCount(0);
+  const keeper = page.getByRole("dialog", { name: "Keeper" });
+  await expect(keeper.getByRole("textbox", { name: "Ask Keeper" })).toHaveValue(/^Fill in the missing ages of .*Sam/);
+  await keeper.getByRole("button", { name: "Close" }).click();
+  await page.goto(page.url().replace(/\/write$/, ""));
+  await page.getByRole("button", { name: "Turns and settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Turns and settings" });
+  await settings.getByText("How it is told", { exact: true }).click();
+  await settings.getByRole("button", { name: "Ask Keeper for these ages" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(keeper).toBeVisible();
+  await keeper.getByRole("button", { name: "Close" }).click();
+  await page.goto(`${page.url()}/write`);
+  await open();
   await missing.getByLabel("Age of Sam").fill("17");
   await missing.getByLabel("Age of Sam").press("Enter");
   await expect(choice.getByText("Somebody here is under 18.")).toBeVisible();

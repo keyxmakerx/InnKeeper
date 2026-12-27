@@ -97,7 +97,8 @@ export class Things {
 
   /** Reads again what has changed. Call it before each look. */
   async ready(): Promise<void> {
-    while (this.stale && !this.closed) {
+    // Whoever asks while it is being read waits too.
+    while ((this.stale || this.loading) && !this.closed) {
       this.loading ??= this.load().finally(() => (this.loading = undefined));
       await this.loading;
     }
