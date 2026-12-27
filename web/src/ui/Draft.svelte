@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import "./control.css";
+  import { SvelteSet } from "svelte/reactivity";
   import Button from "./Button.svelte";
   import type { DraftField } from "./draft";
+  import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Notice from "./Notice.svelte";
   import Portrait from "./Portrait.svelte";
@@ -18,8 +20,10 @@
      * field and no other.
      */
     onchange: (field: DraftField) => void;
-    /** After reading something from a stranger, each field is decided by itself. */
-    single?: boolean;
+    /** It is still being written, so nothing keeps all of it yet. */
+    writing?: boolean;
+    /** Shows a long draft as a list whose parts open. Not after a stranger's text was read. */
+    folds?: boolean;
     /** Something to know before keeping it, such as that it was made after reading a private story. */
     note?: string;
     /** Draws the title, names and texts, for an app that reveals characters nobody can see. */
@@ -30,62 +34,130 @@
     foot?: Snippet;
   };
 
-  let { title, src, accent = "purple", fields, onchange, single = false, note, words = plain, more, foot }: Props = $props();
+  let { title, src, accent = "purple", fields, onchange, writing = false, folds = true, note, words = plain, more, foot }: Props = $props();
   let editing = $state<string>();
   let panel: HTMLElement;
+  /** More parts than this are a list. */
+  const MOST_OPEN = 4;
+
   const open = $derived(fields.filter((field) => !field.state));
+  const isList = $derived(folds && fields.length > MOST_OPEN);
+  /** Those of a list that the person opened. */
+  const opened = new SvelteSet<string>();
+  const isShown = (field: DraftField) => !isList || opened.has(field.id) || (!!field.look && !field.state);
+  const folded = $derived(fields.filter((field) => !isShown(field)));
 
+  /** These are kept only by their own button, and stand under the one for all. */
+  const alone = $derived(fields.filter((field) => field.alone));
+  const together = $derived(fields.filter((field) => !field.alone));
+  const taken = $derived(open.filter((field) => !field.alone));
   const which = $derived(open.length === 1 ? "it" : open.length < fields.length ? "the rest" : "all");
+  const but = $derived(open.length - taken.length);
 
+  /** Nothing is left to decide, so one line stands for all of it until it is opened again. */
+  let unfolded = $state(false);
+  const isDone = $derived(fields.length > 1 && !open.length);
+  const isOneLine = $derived(isDone && !unfolded);
+  const outcome = $derived.by(() => {
+    const kept = fields.filter(({ state }) => state === "kept").length;
+    if (kept === fields.length) return "Kept";
+    return kept ? `${kept} kept, ${fields.length - kept} thrown away` : "Thrown away";
+  });
+
+  /** The button that was pressed goes away. */
+  function focusNext(within = "[data-field]") {
+    requestAnimationFrame(() => {
+      const next = panel.querySelector<HTMLElement>(`${within} button`) ?? panel.querySelector<HTMLElement>("header button");
+      next?.focus();
+    });
+  }
   function decide(field: DraftField, state: DraftField["state"]) {
     if (editing === field.id) editing = undefined;
+    // Whoever takes something back goes on with the rest of it.
+    unfolded = !state;
     onchange({ ...field, state });
-    // The button that was pressed goes away.
-    requestAnimationFrame(() => panel.querySelector<HTMLElement>(`[data-field="${CSS.escape(field.id)}"] button`)?.focus());
+    focusNext(`[data-field="${CSS.escape(field.id)}"]`);
   }
-  function rest(state: DraftField["state"]) {
+  function rest(those: readonly DraftField[], state: DraftField["state"]) {
     editing = undefined;
-    for (const field of open) onchange({ ...field, state });
-    requestAnimationFrame(() => panel.querySelector<HTMLElement>("[data-field] button")?.focus());
+    unfolded = false;
+    for (const field of those) onchange({ ...field, state });
+    focusNext();
+  }
+  function toggle(id: string) {
+    if (!opened.delete(id)) opened.add(id);
   }
 </script>
 
 {#snippet plain(text: string)}{text}{/snippet}
 
-<!-- What the assistant wrote, in full. -->
-<section aria-label="Draft: {title}" bind:this={panel}>
-  <header><Portrait name={title} {src} {accent} /><div><small>Draft</small><h3>{@render words(title)}</h3></div></header>
-  {#if note}<div class="note"><Notice look="warning">{note}</Notice></div>{/if}
-  {#each fields as field (field.id)}
-    <div class={["field", field.state]} data-field={field.id}>
-      <div class="name">
-        <b>{@render words(field.name)}</b>
-        {#if field.state}
-          <button type="button" class="undo" onclick={() => decide(field, undefined)}>{field.state === "kept" ? "Kept" : "Thrown away"}. Undo</button>
-        {:else}
+{#snippet part(field: DraftField)}
+  {const shown = $derived(isShown(field))}
+  <div class={["field", field.state]} data-field={field.id}>
+    <div class="name">
+      {#if isList && (field.state || !field.look)}
+        <button type="button" class="line" aria-expanded={shown} onclick={() => toggle(field.id)}>
+          <Icon name="next" />
           <span>
-            {#if !field.fixed}<IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} onclick={() => (editing = editing === field.id ? undefined : field.id)} />{/if}
-            <IconButton icon="remove" label="Throw away {field.name}" onclick={() => decide(field, "gone")} />
-            <IconButton icon="done" label="Keep {field.name}" onclick={() => decide(field, "kept")} />
+            <b>{@render words(field.name)}</b>
+            {#if !field.state}<small>{field.before ? "Changed" : "New"}</small>{/if}
+            {#if !shown && field.state !== "gone"}<span class="first">{@render words(field.text)}</span>{/if}
           </span>
-        {/if}
-      </div>
-      {#if field.state !== "gone"}
-        {#if field.reader}<p class="reader">Read by: {field.reader}</p>{/if}
-        {#if field.known}<p class="reader">Known to: {@render words(field.known)}</p>{/if}
-        {#if field.before && !field.state}<p class="before"><span class="unseen">Now: </span><del>{@render words(field.before)}</del></p>{/if}
-        {#if editing === field.id}
-          <textarea autocomplete="off" class="control" rows="3" aria-label="{field.name}, draft" value={field.text} oninput={(event) => onchange({ ...field, text: event.currentTarget.value })}></textarea>
-        {:else}<p class="text">{@render words(field.text)}</p>{/if}
-        {#if more}{@render more(field)}{/if}
+        </button>
+      {:else}<b>{@render words(field.name)}</b>{/if}
+      {#if field.state}
+        <button type="button" class="undo" onclick={() => decide(field, undefined)}>{field.state === "kept" ? "Kept" : "Thrown away"}. Undo</button>
+      {:else if shown}
+        <span class="ways">
+          {#if !field.fixed}<IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} onclick={() => (editing = editing === field.id ? undefined : field.id)} />{/if}
+          <IconButton icon="remove" label="Throw away {field.name}" onclick={() => decide(field, "gone")} />
+          <IconButton icon="done" label="Keep {field.name}" onclick={() => decide(field, "kept")} />
+        </span>
       {/if}
     </div>
-  {/each}
-  {#if open.length && (!single || fields.length === 1)}
-    <div class="all">
-      <Button small look="main" onclick={() => rest("kept")}>Keep {which}</Button>
-      <Button small onclick={() => rest("gone")}>Throw {which} away</Button>
-    </div>
+    {#if field.state !== "gone" && (shown || !field.state)}
+      <!-- Also while it is folded, because all of them can be kept without being opened. -->
+      {#if field.reader}<p class="reader">Read by: {field.reader}</p>{/if}
+      {#if field.known}<p class="reader">Known to: {@render words(field.known)}</p>{/if}
+    {/if}
+    {#if shown && field.state !== "gone"}
+      {#if field.before && !field.state}<p class="before"><span class="unseen">Now: </span><del>{@render words(field.before)}</del></p>{/if}
+      {#if editing === field.id}
+        <textarea autocomplete="off" class="control" rows="3" aria-label="{field.name}, draft" value={field.text} oninput={(event) => onchange({ ...field, text: event.currentTarget.value })}></textarea>
+      {:else}<p class="text">{@render words(field.text)}</p>{/if}
+      {#if more}{@render more(field)}{/if}
+    {/if}
+  </div>
+{/snippet}
+
+<!-- What the assistant wrote, in full. -->
+<section aria-label="Draft: {title}" class={{ list: isList }} bind:this={panel}>
+  <header>
+    <Portrait name={title} {src} {accent} />
+    <div><small>{isDone ? outcome : "Draft"}</small><h3>{@render words(title)}</h3></div>
+    {#if isDone}
+      <button type="button" class="undo" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? "Fold up" : "Show"}<span class="unseen"> what became of {title}</span></button>
+    {/if}
+  </header>
+  {#if !isOneLine}
+    {#if note}<div class="note"><Notice look="warning">{note}</Notice></div>{/if}
+    {#if isList && open.length}
+      <div class="all">
+        <span class="count">{fields.length} parts</span>
+        <Button small onclick={() => { if (folded.length) for (const { id } of folded) opened.add(id); else opened.clear(); }}>{folded.length ? "Open all" : "Fold up"}</Button>
+      </div>
+    {/if}
+    {#each together as field (field.id)}{@render part(field)}{/each}
+    {#if open.length}
+      <div class="all">
+        {#if taken.length}
+          <Button small look="main" disabled={writing} onclick={() => rest(taken, "kept")}>Keep {which}{but ? ` but ${but}` : ""}</Button>
+        {/if}
+        <Button small disabled={writing} onclick={() => rest(open, "gone")}>Throw {which} away</Button>
+      </div>
+    {/if}
+    {#if but}<p class="alone">{but === 1 ? "Look at this one yourself:" : "Look at these yourself:"}</p>{/if}
+    {#each alone as field (field.id)}{@render part(field)}{/each}
   {/if}
   {#if foot}<div class="foot">{@render foot()}</div>{/if}
 </section>
@@ -140,9 +212,65 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .name > span {
+  .ways {
     display: flex;
+    flex: none;
     margin-right: -8px;
+  }
+  header > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .line {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 44px;
+    text-align: left;
+  }
+  .line > span {
+    min-width: 0;
+  }
+  .line > :global(svg) {
+    flex: none;
+    width: 16px;
+    color: var(--mut);
+    transition: rotate 0.2s var(--ease);
+  }
+  .line[aria-expanded="true"] > :global(svg) {
+    rotate: 90deg;
+  }
+  .line:hover b {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  .first {
+    display: block;
+    overflow: hidden;
+    color: var(--mut);
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .list .field {
+    padding-block: 4px 8px;
+  }
+  /* In line with the words after the arrow. */
+  .list .reader {
+    padding-left: 24px;
+  }
+  .count {
+    align-self: center;
+    margin-right: auto;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .alone {
+    padding: 12px 14px 4px;
+    color: var(--mut);
+    font-size: 14px;
   }
   .undo {
     flex: none;
@@ -157,7 +285,7 @@
     white-space: pre-wrap;
   }
   .reader {
-    margin: -4px 0 6px;
+    margin: 0 0 4px;
     color: var(--mut);
     font-size: 14px;
   }

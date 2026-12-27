@@ -130,6 +130,11 @@ test("each part of a draft is kept or left by keyboard, and can be taken back", 
   await draft.getByRole("button", { name: "Keep How they talk" }).click();
   await expect(draft.getByText("Loudly.")).toBeVisible();
   await draft.getByRole("button", { name: "Throw the rest away" }).click();
+  // Nothing is left to decide, so one line stands for all of it.
+  await expect(draft.getByText("1 kept, 3 thrown away")).toBeVisible();
+  await expect(draft.getByText("Thrown away. Undo")).toHaveCount(0);
+  await expect(draft.getByRole("button", { name: "Show" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(draft.getByText("Thrown away. Undo")).toHaveCount(3);
   await expect(draft.getByText("Kept. Undo")).toHaveCount(1);
 });

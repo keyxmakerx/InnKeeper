@@ -22,6 +22,7 @@ import { acceptLore } from "../../memory/accept";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
 import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
+import { isStoryFromOthers } from "../outside";
 import { emptyBook } from "../records";
 import { isThere } from "../removing";
 import { same } from "./merge";
@@ -450,6 +451,8 @@ export class StoryPage extends Editing {
     const goes = all.filter((one) => (one.state === "holds" && this.isOnBranch(one)) || isLastWord(one));
     const stays = all.filter((one) => !goes.includes(one));
     await this.keepPictures(goes);
+    // An AI's text in a story with text by others would look like the person's own there.
+    const isStrange = !this.story || (await isStoryFromOthers(this.data, this.story, this.isShared));
     const held = this.records.get(id);
     const [piece, original] = [this.piece(id), this.original(id)];
     const version = this.ofOwn.find((one) => one.id === this.holding.get(id));
@@ -457,7 +460,15 @@ export class StoryPage extends Editing {
     // In this story, a link can lead to another one than it names.
     const { links } = version.now.piece;
     const { limits, wishes, for_story } = original;
-    const content: Piece = { ...piece, picture, links, limits, wishes, for_story };
+    const content: Piece = {
+      ...piece,
+      ...(isStrange && piece.drafted_from_private ? { drafted_from_outside: true } : {}),
+      picture,
+      links,
+      limits,
+      wishes,
+      for_story,
+    };
     const word = this.lastWord(content, version, all);
     const isAbove = stays.some(({ by, state }) => by === "person" && state === "holds");
     // One that does not open could be such a word of theirs too.

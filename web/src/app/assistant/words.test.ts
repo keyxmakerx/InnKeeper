@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, wantsNew, withoutNames } from "./words";
+import { isNamedIn, isNobody, wantsNew, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -7,6 +7,7 @@ test.each([
   "Make me a story",
   "create a character",
   "Make me someone who mends clocks",
+  "Make me an old miller and his granddaughter who still goes to school",
   "I want a new character, a baker who is afraid of bread",
   "Another scene please, in a harbour",
   "Now a second character, her rival",
@@ -26,6 +27,9 @@ test.each([
   "Make a change to the character",
   "Write a summary of the story",
   "Give Ivo a scar",
+  "Make me a short list of ideas",
+  "Make me a map",
+  "Make me the old miller",
   "Which character is afraid of water?",
   "What is new?",
   "Look for a new character in the library",
@@ -58,4 +62,9 @@ test("a name in quotes counts, and one that is to be left alone does not", () =>
   expect(isNamedIn("Marta", "don't use Gable but Marta")).toBe(true);
   expect(isNamedIn("Gable", "Why don't you read Gable?")).toBe(true);
   expect(isNamedIn("Gable", "Gable does not talk like that")).toBe(true);
+});
+
+test("knows what small models write instead of a name", () => {
+  expect(["Person 2", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true]);
+  expect(["The Stranger", "Persona", "Vera"].map(isNobody)).toEqual([false, false, false]);
 });

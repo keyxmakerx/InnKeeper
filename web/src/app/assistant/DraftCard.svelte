@@ -5,6 +5,7 @@
   import { readerNames } from "../../ui/readers";
   import Select from "../../ui/Select.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
+  import { stretches } from "../characters/hidden";
   import Shown from "../characters/Shown.svelte";
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
@@ -16,6 +17,40 @@
   let { talk, pictures, draft, onvisit }: Props = $props();
 
   $effect(() => pictures.want(draft.start.picture));
+
+  /** As if nothing were decided, or parts would change their place at a press. */
+  const undone = $derived({ start: draft.start, fields: draft.fields.map((one) => ({ ...one, state: undefined })) } as unknown as Drafted);
+  /** What a note on the card may be about, or what nobody would see in a folded part. */
+  const looked = $derived.by(() => {
+    const secret = givenAway(undone);
+    const lost = left.flatMap(({ from }) => from.map(({ id }) => id));
+    const isHidden = (text: string | undefined) => !!text && stretches(text).some(({ hidden }) => hidden);
+    const those = undone.fields.filter(
+      (one) =>
+        one.voicing ||
+        one.twin ||
+        one.again !== undefined ||
+        lost.includes(one.id) ||
+        (secret !== undefined && (one.what === "line" || one.title === secret)) ||
+        [one.title, one.text, one.before, one.known].some(isHidden),
+    );
+    return new Set([...those.map(({ id }) => id), ...risky]);
+  });
+  /** One could miss these in a text by a trick: most of a text goes, a secret gets more
+   * readers, or somebody learns what is remembered. */
+  const risky = $derived.by(() => {
+    const secret = givenAway(undone);
+    const told = tellSecrets(undone).map(({ id }) => id);
+    const those = undone.fields.filter(
+      (one) =>
+        (one.what === "section" && losesMost(one.before, one.text)) ||
+        (one.meant && !one.own) ||
+        (one.what === "line" && secret !== undefined) ||
+        (one.what === "memory" && one.known) ||
+        told.includes(one.id),
+    );
+    return new Set(those.map(({ id }) => id));
+  });
 
   const fields = $derived(
     draft.fields.map((one): DraftField => {
@@ -29,6 +64,8 @@
         ...(known ? { known } : {}),
         ...(state ? { state } : {}),
         ...(voicing || off || what === "moods" ? { fixed: true } : {}),
+        ...(looked.has(id) ? { look: true } : {}),
+        ...(isCareful && risky.has(id) ? { alone: true } : {}),
       };
     }),
   );
@@ -70,7 +107,7 @@
       draft.borrowed &&
         `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
       isCareful &&
-        `${NAME} had read text by others, which can hold tricks. So decide about each part by itself.`,
+        `${NAME} had read text by others, which can hold tricks. So read each part before you keep it.`,
     ]
       .filter(Boolean)
       .join(" ") || undefined,
@@ -126,7 +163,8 @@
   accent={talk.accentOf(draft.start)}
   {fields}
   onchange={decide}
-  single={isCareful}
+  writing={draft.writing}
+  folds={!isCareful}
   {note}
   foot={draft.only || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >

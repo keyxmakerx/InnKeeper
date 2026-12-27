@@ -1036,3 +1036,27 @@ test("people and lorebooks come from the collection and go again", async () => {
   expect(again.cast.map(({ piece }) => piece.id)).not.toContain(speaker);
   expect(await stored(data, speaker)).toBeDefined();
 });
+
+test("an AI's text from a story with text by others is marked in the original, and one's own is not", async () => {
+  for (const kind of ["persona", "left"] as const) {
+    const [data] = await twoDevices();
+    const id = await begin(data);
+    const saved = (await stored(data, id)) as unknown as SavedRoleplay;
+    const personas = kind === "left" ? [...saved.personas, { id: crypto.randomUUID(), kind }] : saved.personas;
+    const uses = [...saved.cast.map(({ piece }) => piece), ...saved.personas.map((one) => one.id), ...saved.books, ...(saved.scene ? [saved.scene] : [])];
+    const things = [...(await Promise.all(uses.map((one) => data.get(one)))), ...(await Promise.all(saved.books.map((book) => data.list("lore", book)))).flat()];
+    // The example names who made it.
+    for (const item of things) {
+      if (item?.state === "open") await data.save({ id: item.id, collection: item.collection, content: { ...(item.content as object), creator: "" } });
+    }
+    await data.save({ id, collection: "chat", content: { ...saved, personas } });
+    const page = await openPage(data, id);
+    const marta = page.cast[0]!.piece;
+    page.editPiece(marta.id, "a", { summary: "By an AI", drafted_from_private: true }, true);
+    await page.flush();
+    await page.alsoOriginal(marta.id);
+    expect(await stored(data, marta.id)).toMatchObject({ summary: "By an AI", drafted_from_private: true });
+    expect(((await stored(data, marta.id)) as unknown as Piece).drafted_from_outside ?? false).toBe(kind === "left");
+    page.close();
+  }
+});

@@ -8,7 +8,7 @@ const KIND = "(?:scenes?|scenarios?|characters?|personas?|people|person|somebody
 const BETWEEN = "(?:(?!of\\b|to\\b|for\\b|in\\b|the\\b|about\\b)[\\p{L}\\p{N}’'-]+[\\s,]+){0,3}";
 const MANY = "(?:an?|some|one|two|three|four|\\d)";
 const NEW = new RegExp(
-  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?(?:${MANY}\\s+${BETWEEN}${KIND}|some(?:one|body))\\b`,
+  `\\b(?:new|another|one more|an?\\s+(?:second|third|fourth))\\s+${BETWEEN}${KIND}\\b|\\b(?:make|create|invent|write|draft|design|generate|come up with)\\s+(?:me\\s+|up\\s+)?(?:${MANY}\\s+${BETWEEN}${KIND}|some(?:one|body))\\b|\\b(?:make|create|invent|write|draft|design)\\s+me\\s+an?\\s+(?!(?:[\\p{L}’'-]+\\s+){0,2}(?:list|summary|recap|map|picture|image|portrait|copy|change|version|backup|name|title|line|joke|suggestion|plan|table|note|link|voice|password)\\b)\\p{Ll}`,
   "iu",
 );
 /** “Don't look at my other scenes” points at nothing. */
@@ -51,7 +51,7 @@ export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.repla
 export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
 
 /** What small models call people whom they have not thought of yet. */
-const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$/i;
+const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
 
 /** Too common to name one thing by. */

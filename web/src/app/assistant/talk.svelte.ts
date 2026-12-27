@@ -241,7 +241,9 @@ export class Talk {
         isNow() && this.show("links", this.unseen("links", [link], ({ href }) => href)),
       showDraft: (draft) => {
         // One that the person looks at is not taken away from under their hand.
-        if (!isNow() || this.answers.some(({ drafts }) => drafts.includes(draft)) || this.isInSight(draft)) return;
+        if (!isNow()) return;
+        draft.writing = true;
+        if (this.answers.some(({ drafts }) => drafts.includes(draft)) || this.isInSight(draft)) return;
         const without = ({ drafts }: Said) => drafts.filter((one) => one !== draft);
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.show("drafts", [draft]);
@@ -442,6 +444,7 @@ export class Talk {
       if (this.stopper === stopper) {
         this.stopper = undefined;
         this.busy = false;
+        for (const draft of this.drafts.all) draft.writing = false;
         this.waiting = null;
         this.running = undefined;
         this.said = this.said.filter(

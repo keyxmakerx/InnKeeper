@@ -311,6 +311,13 @@ const problem = (text: string) => ({ problem: text });
 
 /** Also one that the person did not want. */
 const hasAge = ({ fields }: Draft): boolean => fields.some(({ what }) => what === "age");
+/** Small models make a young son nineteen. */
+const CHILD = /\b(?:sons?|daughters?|child(?:ren)?|boys?|girls?|kids?|toddler|baby|schoolboy|schoolgirl)\b/i;
+const GROWN = 18;
+function soundsYoung({ fields }: Draft): boolean {
+  const textOf = (what: string) => fields.find((one) => one.what === what && !one.state && !one.own)?.text ?? "";
+  return Number(textOf("age")) >= GROWN && CHILD.test(`${textOf("name")} ${textOf("line")}`);
+}
 const NOT_WRITTEN = "Not written yet";
 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
@@ -366,6 +373,8 @@ export class Desk {
   private readonly doubted = new Set<string>();
   /** Drafts whose age was asked for. The person may have thrown it away. */
   private readonly aged = new WeakSet<Draft>();
+  /** Those whose age was doubted. A grown-up son is right too. */
+  private readonly grown = new WeakSet<Draft>();
   /** What is on the screen now. */
   private readonly inFront = new Set<string>();
   /** Something waits for the others in a shared story, since the person last wrote. */
@@ -481,6 +490,7 @@ export class Desk {
     }
     await this.allow([thing], service);
     this.opened.add(id);
+    if (thing.collection === "chat") await this.options.things.inStory(thing.content);
     // The message that says so names it, whether or not the AI then reads it.
     this.take(thing);
     return this.refOf(thing);
@@ -747,8 +757,8 @@ export class Desk {
       if (!here) return problem(NOT_OPEN);
       if (here.own) {
         this.sources.set(story.id, story);
-        // What the Scribe wrote comes from the story.
-        this.texts ||= here.own.byAi;
+        // What the Scribe wrote comes from the story, which was looked at just now.
+        this.texts ||= here.own.byAi && things.isFromOutside(story);
       }
       thing = here.thing;
       if (things.isSpoiler(thing)) return problem("It is not there any more.");
@@ -1276,6 +1286,10 @@ export class Desk {
     if ((draft.kind === "character" || draft.kind === "persona") && !this.aged.has(draft) && !hasAge(draft)) {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
+    }
+    if (draft.isNew && !this.grown.has(draft) && soundsYoung(draft)) {
+      this.grown.add(draft);
+      problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));

@@ -159,7 +159,7 @@ gallery, or `/?screens#memory` for one of them.
 | `AgesField` | How old everyone is, before something sexual is shared |
 | `LinkTicket` | A link that works once: copy it, stop it, when it ends. `cast` shows who is in it when it has no picture |
 | `Parcel` | The copy one person gets, as a ticket: what goes along, what stays behind. Give it new `lines` at every choice |
-| `Draft` | What the assistant proposes, kept or thrown away part by part. `single` takes away "keep all", for a draft made after reading a stranger's text, and `note` says why. `words` draws every text, so that the app can reveal characters nobody can see |
+| `Draft` | What the assistant proposes, kept or thrown away part by part. `writing` holds "keep all" back while more may come, and a field with `alone` is kept only by its own button. With more than four parts it is a list whose parts open, unless `folds` is false; a field with `look` never folds. Once all is decided, one line stands for it. `note` says what to know first. `words` draws every text, so that the app can reveal characters nobody can see |
 | `Easel` | A picture by an AI: waiting, being made, choosing, and a file of your own. `now` is the picture it has, shown until another is made |
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |

@@ -198,7 +198,7 @@ test("a draft made after reading a stranger's text is marked, and saves nothing 
   expect(draft).toMatchObject({ careful: true, marked: true, exists: false });
   expect(await saved(draft.id)).toBeUndefined();
   await keep(draft, "line");
-  expect(await saved(draft.id)).toMatchObject({ drafted_from_private: true });
+  expect(await saved(draft.id)).toMatchObject({ drafted_from_private: true, drafted_from_outside: true });
   // Later it counts as text that somebody else may have written.
   talk.startOver();
   expect(talk.drafts.all).toEqual([]);
@@ -1468,4 +1468,29 @@ test("an answer that breaks off leaves what was asked, and which drafts came of 
   expect(messages[1]!.content).toContain("fears the sea");
   expect(messages[2]!.content).toContain("This answer broke off here.");
   expect(messages.at(-1)!.content).toContain("draft-1 (new character “Marta Quill”: Mends nets, try");
+});
+
+test("what the person's own Keeper wrote is their own, unless it had read text by others", async () => {
+  store.put("character", person("Wren", { summary: "Afraid of water." }));
+  ai.moves = [{ search: { words: "wren" } }, { draft: { kind: "character", name: "Tern", age: 30, line: "Wren's sister." } }, "Here."];
+  await talk.send("Who is Wren? A sister of hers would be nice");
+  const draft = drafted();
+  expect(draft).toMatchObject({ careful: false, marked: true });
+  await keep(draft, "line");
+  expect(await saved(draft.id)).toMatchObject({ drafted_from_private: true });
+  expect((await saved(draft.id))!.drafted_from_outside).toBeFalsy();
+});
+
+test("a young son who is drafted grown up is asked about once, and may stay so", async () => {
+  ai.moves = [{ draft: { kind: "character", name: "Pip", age: 19, line: "The miller's young son." } }, "He is grown up."];
+  await talk.send("Make me the miller's young son");
+  expect(said(0)).toContain("sounds like a child");
+  expect(part(drafted(), "age").text).toBe("19");
+  ai.moves = [{ draft: { ref: "draft-1", line: "The miller's son." } }];
+  const { length } = ai.asked;
+  await talk.send("Shorter please");
+  expect(ai.asked).toHaveLength(length + 1);
+  ai.moves = [{ draft: { kind: "character", name: "Old Tom", age: 70, line: "Mills flour." } }];
+  await talk.send("Now make me another character, an old miller");
+  expect(ai.asked).toHaveLength(length + 2);
 });

@@ -11,6 +11,10 @@ export type DraftField = {
   known?: string;
   /** It is kept or thrown away as it is, so its text cannot be changed. */
   fixed?: boolean;
+  /** Something on the card is about it, so it never folds. */
+  look?: boolean;
+  /** Only its own button keeps it. */
+  alone?: boolean;
   /** Not decided yet while it is undefined. */
   state?: "kept" | "gone";
 };

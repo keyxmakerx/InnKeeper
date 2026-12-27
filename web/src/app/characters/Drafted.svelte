@@ -48,10 +48,18 @@
   <div tabindex="-1" bind:this={box} role="group" aria-label="Read this before it leaves InnKeeper">
     {#if unread.length}
       <Notice look="warning" title="Read this before it leaves InnKeeper">
-        <p>
-          The assistant wrote some of it after reading something private of yours. Check that nothing
-          of that is in the text.
-        </p>
+        {#if unread.some(({ content }) => content.drafted_from_private)}
+          <p>
+            The assistant wrote some of it after reading something private of yours. Check that nothing
+            of that is in the text.
+          </p>
+        {/if}
+        {#if unread.some(({ content }) => content.drafted_from_outside)}
+          <p>
+            It wrote some of it after reading text by others, which can hold tricks. Check that you want
+            all that it says.
+          </p>
+        {/if}
       </Notice>
       {#each unread as one (one.content.id)}
         <article>
@@ -61,7 +69,7 @@
           {#if "creator" in one.content && one.content.creator}<p class="note">Made by <Shown text={one.content.creator} /></p>{/if}
           {#if "openings" in one.content}<StoryText story={one.content} />
           {:else if "sections" in one.content}<PieceText piece={one.content} />{/if}
-          <Button small {busy} onclick={() => read(one)}>I have read it, nothing private is in it</Button>
+          <Button small {busy} onclick={() => read(one)}>{one.content.drafted_from_private ? "I have read it, nothing private is in it" : "I have read it"}</Button>
         </article>
       {/each}
     {:else if done}
