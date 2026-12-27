@@ -105,6 +105,26 @@ test("moods start off, and one that is set tells its own voice how it shows unti
   expect(said.join("\n")).not.toMatch(/angry/);
 });
 
+test("a story keeps the usual in mind until the user picks more, and says what that costs", async ({ page }) => {
+  await play(page);
+  await button(page, "Turns and settings").click();
+  await unfold(page, "Memory, Ledger and lore");
+  const mind = page.getByRole("group", { name: "How much characters keep in mind" });
+  await expect(mind.getByRole("radio", { name: "Usual" })).toBeChecked();
+  await expect(page.getByText("each reply costs about half as many tokens again")).toBeVisible();
+  await mind.getByRole("radio", { name: "More" }).check();
+  await expect(mind.getByRole("radio", { name: "More" })).toBeChecked();
+  await expect(page.getByText("so less is forgotten")).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/mind.png` });
+  await page.keyboard.press("Escape");
+  await button(page, "Turns and settings").click();
+  await expect(page.getByText("more kept in mind")).toBeVisible();
+  await unfold(page, "Memory, Ledger and lore");
+  await mind.getByRole("radio", { name: "Usual" }).check();
+  await expect(mind.getByRole("radio", { name: "Usual" })).toBeChecked();
+});
+
 test("how people talk here starts off, goes along with every reply once picked, and leads to its words", async ({ page }) => {
   await play(page);
   service.answers = [say("“Hm.”", YOURS), say("“Yes?”", YOURS), say("“Well.”", YOURS)];

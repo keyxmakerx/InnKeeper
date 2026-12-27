@@ -6,7 +6,7 @@ import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
-import { accepts, AiError, type Chat, explain, lasts, readerOf, staysHere, stream } from "../ai";
+import { accepts, AiError, type Chat, contextOf, explain, lasts, readerOf, stream } from "../ai";
 import { type Choice, type Models, sameModel } from "../ai/mine.svelte";
 import { Aloud } from "../aloud/aloud.svelte";
 import { TRY } from "../aloud/try";
@@ -57,12 +57,6 @@ const MOST_STEPS = 8;
 const MOST_CALLS = 6;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
 const MOST_TOKENS = 60_000;
-/** Assumed for a model that does not say how much it reads: a program at home, and a
- * service on the internet. */
-const SMALL_CONTEXT = 8_192;
-const USUAL_CONTEXT = 32_768;
-const contextOf = ({ target, context_tokens }: Pick<Choice, "target" | "context_tokens">): number =>
-  context_tokens ?? ("own" in target && !staysHere(target.own) ? USUAL_CONTEXT : SMALL_CONTEXT);
 /** What the conversation may take up, however much the model reads. */
 const MOST_ROOM = 16_000;
 const MOST_REPLY = 4_000;

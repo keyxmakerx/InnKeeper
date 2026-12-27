@@ -20,6 +20,7 @@ import { failed, worked } from "./spent";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 import { alwaysThinks, lookUpThinking, sawThinking } from "./thinks";
 
+export { contextOf } from "./context";
 export { limitsUsed, listGlobalModels } from "./global";
 export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";

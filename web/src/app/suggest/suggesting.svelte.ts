@@ -9,7 +9,7 @@ import {
 } from "../../engine";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Tuning } from "../../protocol/Tuning";
-import { AiError, explain } from "../ai";
+import { AiError, contextOf, explain } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { mayRead, modelFor } from "../chat/models";
 import type { Playing } from "../chat/playing.svelte";
@@ -148,7 +148,7 @@ export class Suggesting {
     if (!moment) return "";
     const speaker = { character: moment.roleplay.playing };
     const own = tuningOf(model.ref);
-    const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
+    const { params, room } = settingsFor(moment.roleplay, speaker, own, contextOf(model, own?.context_tokens));
     const scene = { ...sceneOf(moment, speaker, newSeed()), draft };
     const turn = { speaker, aim: "suggest" as const, room };
     const window = promptWindow(scene, turn);

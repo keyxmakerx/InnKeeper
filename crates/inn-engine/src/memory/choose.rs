@@ -7,6 +7,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::book::{Kind, Knowers, Wording};
+use super::recall::terms;
 use super::request::{Limits, PieceRef, names, shorten, when_and_where};
 use super::text::{Haystack, one_line, sentences, short_name, words};
 use super::view::{Remembered, Version, View};
@@ -151,9 +152,73 @@ impl Said {
     }
 }
 
+/// What a fact is about apart from the people and places of the story, which many facts
+/// have in common.
+struct Things {
+    title: BTreeSet<String>,
+    about: BTreeSet<String>,
+}
+
+impl Things {
+    fn new(version: &Version, names: &BTreeSet<String>) -> Self {
+        let wording: &Wording = &version.wording;
+        let about = wording.about.iter().map(|name| terms([name.as_str()]));
+        let about = about.filter(|name| !name.is_subset(names));
+        Self {
+            title: &terms([wording.title.as_str()]) - names,
+            about: about.flatten().collect(),
+        }
+    }
+
+    /// "Silver key" and "The silver key is gone", or two that name the key in their
+    /// titles and say that they are about it.
+    fn are_the_same(&self, other: &Self) -> bool {
+        let is_in =
+            |one: &Self, other: &Self| !one.title.is_empty() && one.title.is_subset(&other.title);
+        let mut both = self.title.intersection(&other.title);
+        is_in(self, other)
+            || is_in(other, self)
+            || both.any(|word| self.about.contains(word) && other.about.contains(word))
+    }
+}
+
+/// Where something stands in the story: the message it begins with, and a summary before
+/// the facts from the same one. `None` for what the user wrote.
+type Place = Option<(usize, bool, usize)>;
+
+fn place(version: &Version) -> Place {
+    let is_fact = version.kind != Kind::Summary;
+    version.run.map(|_| (version.start, is_fact, version.end))
+}
+
+/// For each of these, whether the reader is told something older or newer about the same
+/// thing. Both can be true for them, as when they alone saw where the key was hid and
+/// then all saw it moved.
+fn over_time(all: &[&(Place, Option<Things>)]) -> Vec<&'static str> {
+    let is_same = |one: &Option<Things>, other: &Option<Things>| match (one, other) {
+        (Some(one), Some(other)) => one.are_the_same(other),
+        _ => false,
+    };
+    let at = |place: &Place| place.map(|(start, ..)| start);
+    let marks = all.iter().map(|(place, things)| {
+        let others = all.iter().filter(|(_, other)| is_same(things, other));
+        let (mut older, mut newer) = (false, false);
+        for (other, _) in others.filter(|(other, _)| other.is_some() && place.is_some()) {
+            older |= at(other) < at(place);
+            newer |= at(other) > at(place);
+        }
+        match (newer, older) {
+            (true, _) => "Earlier: ",
+            (false, true) => "Later: ",
+            (false, false) => "",
+        }
+    });
+    marks.collect()
+}
+
 impl<'a> View<'a> {
-    /// The memories that matter now, most important first, so that a prompt
-    /// with too little room can drop from the end. Pinned ones lead.
+    /// The memories that matter now, in the order of the story, after what the user wrote.
+    /// Which ones is settled by how much they matter, and pinned ones come before others.
     ///
     /// `limits` is about what the prompt has for memories. When they do not fit,
     /// those about minor pieces are shortened first, and then those left out
@@ -178,7 +243,17 @@ impl<'a> View<'a> {
             .collect();
         ranked.sort_by_key(|(_, memory, _)| !memory.pinned);
         let ranked = without_doubles(ranked);
-        // Importance decides the order, so summaries say where they belong.
+        let names = moment.pieces.iter();
+        let names = names.flat_map(|piece| piece.other_names.iter().chain([&piece.name]));
+        let names = terms(names.map(String::as_str));
+        let things = |version: &Version| {
+            (version.kind != Kind::Summary).then(|| Things::new(version, &names))
+        };
+        let places: Vec<_> = ranked
+            .iter()
+            .map(|(_, _, version)| (place(version), things(version)))
+            .collect();
+        // Some may be left out below, so the summaries say where they belong.
         let mut parts: Vec<_> = ranked
             .iter()
             .filter(|(_, _, version)| version.kind == Kind::Summary)
@@ -187,6 +262,9 @@ impl<'a> View<'a> {
         parts.sort_unstable();
         let importance = by_id(moment.pieces);
         let mut minor = Vec::new();
+        let is_joined: Vec<bool> = ranked.iter().map(|(.., v)| v.level > 0).collect();
+        let is_summary = ranked.iter().map(|(.., v)| v.kind == Kind::Summary);
+        let is_summary: Vec<bool> = is_summary.collect();
         let mut chosen: Vec<Chosen> = ranked
             .into_iter()
             .map(|(_, memory, version)| {
@@ -211,29 +289,42 @@ impl<'a> View<'a> {
             })
             .collect();
 
-        let mut costs: Vec<usize> = chosen.iter().map(|c| (limits.count)(&c.text) + 2).collect();
+        let marks = over_time(&places.iter().collect::<Vec<_>>());
+        let with_mark = |mark: &str| {
+            if mark.is_empty() {
+                0
+            } else {
+                (limits.count)(mark)
+            }
+        };
+        let marked: Vec<usize> = marks.iter().map(|mark| with_mark(mark)).collect();
+        let costs = chosen.iter().zip(&marked);
+        let mut costs: Vec<usize> = costs
+            .map(|(one, mark)| (limits.count)(&one.text) + mark + 2)
+            .collect();
         if costs.iter().sum::<usize>() > limits.tokens {
             for at in (0..chosen.len()).filter(|at| minor[*at]) {
                 chosen[at].text = first_sentence(&chosen[at].text);
-                costs[at] = (limits.count)(&chosen[at].text) + 2;
+                costs[at] = (limits.count)(&chosen[at].text) + marked[at] + 2;
             }
         }
-        let mut left = limits.tokens;
-        let mut fitting = Vec::new();
-        for (mut chosen, mut cost) in chosen.into_iter().zip(costs) {
-            // A pinned one that is larger than all the room must not vanish, and
-            // must not push out everything else.
-            let most = limits.tokens / 2;
-            if chosen.pinned && cost > limits.tokens {
-                chosen.text = shorten(&chosen.text, most.saturating_sub(2), limits.count);
-                cost = (limits.count)(&chosen.text) + 2;
-            }
-            if cost <= left {
-                left -= cost;
-                fitting.push(chosen);
-            }
+        let joined = is_joined.iter().position(|is_joined| *is_joined);
+        let is_told = |fits: &[(usize, Chosen)]| fits.iter().any(|(at, _)| is_summary[*at]);
+        let mut fits = fit(&chosen, &costs, joined, 0, limits);
+        // In a small request the facts can leave no room for any summary. Then the first
+        // sentences of a joined one say more of the story than the last of the facts.
+        if joined.is_some() && !is_told(&fits) {
+            fits = fit(&chosen, &costs, joined, limits.tokens / 5, limits);
         }
-        fitting
+        // Again, because what it was compared with may have found no room.
+        let places: Vec<_> = fits.iter().map(|(at, _)| &places[*at]).collect();
+        let marks = over_time(&places);
+        let mut told: Vec<_> = places.iter().map(|(place, _)| *place).zip(fits).collect();
+        for ((_, (_, chosen)), mark) in told.iter_mut().zip(marks) {
+            chosen.text.insert_str(0, mark);
+        }
+        told.sort_by_key(|(place, _)| *place);
+        told.into_iter().map(|(_, (_, chosen))| chosen).collect()
     }
 
     /// Scores what `pick` lets through, best first. Zero means that nothing
@@ -306,6 +397,61 @@ fn first_sentence(text: &str) -> String {
         Some((at, c)) => text[..at + c.len_utf8()].to_owned(),
         None => text.to_owned(),
     }
+}
+
+/// What there is room for, with its place in the list. `kept` is held back from the facts
+/// for the joined summary at `joined`.
+fn fit(
+    chosen: &[Chosen],
+    costs: &[usize],
+    joined: Option<usize>,
+    mut kept: usize,
+    limits: Limits,
+) -> Vec<(usize, Chosen)> {
+    let mut left = limits.tokens;
+    let mut fits = Vec::new();
+    for (at, (chosen, cost)) in chosen.iter().zip(costs).enumerate() {
+        let (mut chosen, mut cost) = (chosen.clone(), *cost);
+        // A pinned one that is larger than all the room must not vanish, and
+        // must not push out everything else.
+        let most = limits.tokens / 2;
+        if chosen.pinned && cost > limits.tokens {
+            chosen.text = shorten(&chosen.text, most.saturating_sub(2), limits.count);
+            cost = (limits.count)(&chosen.text) + 2;
+        }
+        if joined == Some(at) {
+            kept = 0;
+            if cost > left
+                && let Some(short) = first_sentences(&chosen.text, left, limits.count)
+            {
+                chosen.text = short;
+                cost = (limits.count)(&chosen.text) + 2;
+            }
+        }
+        let held = if chosen.pinned { 0 } else { kept };
+        if cost + held <= left {
+            left -= cost;
+            fits.push((at, chosen));
+        }
+    }
+    fits
+}
+
+/// As many whole sentences as there is room for, at least one.
+fn first_sentences(text: &str, room: usize, count: &dyn Fn(&str) -> usize) -> Option<String> {
+    let mut fits = None;
+    let mut short = String::new();
+    for sentence in sentences(text) {
+        if !short.is_empty() {
+            short.push(' ');
+        }
+        short += sentence.trim();
+        if count(&short) + 2 > room {
+            break;
+        }
+        fits = Some(short.clone());
+    }
+    fits
 }
 
 fn seen_by<'v, 'a>(memory: &'v Remembered<'a>, viewer: Viewer) -> Option<&'v Version<'a>> {

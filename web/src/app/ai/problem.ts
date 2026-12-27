@@ -73,7 +73,8 @@ const WORDS: Record<Problem, string> = {
     "The AI service does not let your key use MODEL. Your plan there may not include it. Look there, or pick another model.",
   rate_limited:
     "The AI service is getting too many requests, or the plan there is used up for now. Wait a moment and try again, or pick another model.",
-  context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
+  context_too_long: 
+    "This is too long for MODEL. On the page “AI services”, open “How it writes” beside it and set a smaller number for “How much of the chat to send”. Or pick a model that reads more.",
   refused: "The AI service declined under its own content rules. Another model may answer.",
   no_tools: "This model cannot run the assistant. Pick another one for it.",
   keeps_record:

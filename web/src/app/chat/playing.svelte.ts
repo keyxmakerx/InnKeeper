@@ -46,6 +46,7 @@ import {
   AiError,
   askAgain,
   checkWorks,
+  contextOf,
   decide,
   explain,
   canSkipThinking,
@@ -1900,7 +1901,7 @@ export class Playing {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
     const own = this.tuningOf(model);
     const { roleplay } = moment;
-    const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, model.context_tokens, thinks);
+    const settings = (thinks: Thinks) => settingsFor(roleplay, speaker, own, contextOf(model, own?.context_tokens), thinks);
     const effort = settings("no").params.reasoning_effort ?? null;
     const { target } = model;
     const isWanted = roleplay.think_first && aim === "reply";
@@ -1922,6 +1923,15 @@ export class Playing {
     if (scene.moods) scene.moods = this.ledger.moods(speaker, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params, thinks };
+  }
+
+  /** What each model that writes here can read, and what the user has set for it, in tokens. */
+  readersOf(saved: SavedRoleplay): { name: string; reads: number; set: number | null }[] {
+    return this.writersOf(saved).map((model) => {
+      const set = this.tuningOf(model)?.context_tokens ?? null;
+      const reads = contextOf(model, set);
+      return { name: model.name, reads, set: set && Math.min(set, reads) };
+    });
   }
 
   /** Every model that writes replies in this story, once each. */

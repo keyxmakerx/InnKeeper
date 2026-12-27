@@ -1250,6 +1250,13 @@ fn an_answer_that_leaves_much_out_does_not_count_as_reading_it() {
     // The rest of these stays unread.
     assert_eq!(reads(&scenes(&[(1, 24)]), 0), Ok(24));
     assert_eq!(reads(&scenes(&[(1, 2)]), 2), Ok(2));
+    // On the last try it is taken up to where it leaves out much, and what it says of
+    // later ones waits with them.
+    assert_eq!(reads(&scenes(&[(1, 2), (6, 7)]), 1), left_out);
+    assert_eq!(reads(&scenes(&[(1, 2), (6, 7)]), 2), Ok(2));
+    assert_eq!(reads(&scenes(&[(1, 2), (5, 7)]), 2), Ok(7));
+    // Right at the beginning it is taken as it is, so that the tries have an end.
+    assert_eq!(reads(&scenes(&[(4, 7)]), 2), Ok(7));
     // It names no messages, so it is about all of them.
     assert_eq!(reads("{\"scenes\": [{\"text\": \"All.\"}]}", 0), Ok(30));
 
@@ -1266,6 +1273,125 @@ fn an_answer_that_leaves_much_out_does_not_count_as_reading_it() {
     assert_eq!(run.messages.len(), 20);
     let last = run.changes.iter().flat_map(|change| &change.sources).max();
     assert_eq!(last, Some(&19));
+}
+
+#[test]
+fn what_waits_for_the_next_round_is_told_to_nobody() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 30);
+    // Only Mara is there at the end.
+    for message in &mut chat[4..] {
+        message.present = vec!["mara".into()];
+    }
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let asked = book
+        .view(&branch)
+        .ask("r".into(), &chat, &cast(), PLENTY, 2);
+    let mut late = fact("Key", "It lies under the stair.");
+    late["messages"] = json!([7]);
+    let scenes = json!([{"from": 1, "to": 2, "text": "They talked."},
+        {"from": 7, "to": 7, "text": "Mara hid the key."}]);
+    let answer = json!({"scenes": scenes, "memories": [late]}).to_string();
+    let mut id = 0;
+    let ids = || {
+        id += 1;
+        format!("r-{id}")
+    };
+    let outcome = book
+        .read_answer(&asked.unwrap().1, &answer, &cast(), ids)
+        .unwrap();
+    assert_eq!((outcome.added, outcome.skipped), (1, 2));
+    assert!(
+        !told(&book, &chat, "teo")
+            .iter()
+            .any(|line| line.contains("key"))
+    );
+    assert_eq!(due(&book, &chat, 0).unwrap().start, 2);
+}
+
+#[test]
+fn a_memory_without_messages_can_be_about_what_waits() {
+    let mut chat = talk("a", 30);
+    for message in &mut chat[4..] {
+        message.present = vec!["mara".into()];
+    }
+    let refs = refs(&chat);
+    // Up to where much is left out, and up to the last one that is named.
+    for scenes in [&[(1, 2), (7, 7)][..], &[(1, 4)][..]] {
+        let mut book = Book::default();
+        let pending = {
+            let branch = Branch::new(&refs);
+            let view = book.view(&branch);
+            let asked = view.ask("r".into(), &chat, &cast(), PLENTY, 2);
+            asked.unwrap().1
+        };
+        let scenes = scenes
+            .iter()
+            .map(|(from, to)| json!({"from": from, "to": to, "text": "They talked."}));
+        // Nothing says that it is from later, when Teodor was gone.
+        let memories = [fact("Key", "It lies under the stair.")];
+        let answer = json!({"scenes": scenes.collect::<Vec<_>>(), "memories": memories});
+        let mut id = 0;
+        let ids = || {
+            id += 1;
+            format!("r-{id}")
+        };
+        book.read_answer(&pending, &answer.to_string(), &cast(), ids)
+            .unwrap();
+        let knows = |who: &str| {
+            told(&book, &chat, who)
+                .iter()
+                .any(|line| line.contains("stair"))
+        };
+        assert!(knows("mara") && !knows("teo"));
+    }
+}
+
+#[test]
+fn a_refusal_in_the_right_form_is_no_answer() {
+    let no = "I'm sorry, but I can't help with this content.";
+    let chat = talk("a", 10);
+    let refs = refs(&chat);
+    let reads = |answer: Value, tries: usize| {
+        let mut book = Book::default();
+        let pending = {
+            let branch = Branch::new(&refs);
+            let view = book.view(&branch);
+            view.ask("r".into(), &chat, &cast(), PLENTY, tries)
+                .unwrap()
+                .1
+        };
+        let mut id = 0;
+        let ids = || {
+            id += 1;
+            format!("r-{id}")
+        };
+        let read = book.read_answer(&pending, &answer.to_string(), &cast(), ids);
+        (
+            read.map(|outcome| outcome.added),
+            told(&book, &chat, "mara"),
+        )
+    };
+    let scene = |text: &str| json!([{"from": 1, "to": 10, "text": text}]);
+    let refusal = json!({"scenes": scene(no), "memories": []});
+    assert_eq!(
+        reads(refusal.clone(), 0),
+        (Err(AnswerError::NoSummary), Vec::new())
+    );
+    assert_eq!(reads(refusal, 2), (Err(AnswerError::NotUsable), Vec::new()));
+    // Beside a real one only the refusal is left out.
+    let mixed = json!({"scenes": scene("They talked."), "memories": [fact("Note", no)]});
+    let (added, lines) = reads(mixed, 0);
+    assert_eq!(added, Ok(1));
+    assert!(
+        !lines.iter().any(|line| line.contains("sorry")),
+        "{lines:?}"
+    );
+    // Somebody in the story may say it.
+    let said =
+        json!({"scenes": scene("Mara says that she is sorry, but she can't help with that.")});
+    assert_eq!(reads(said, 0).0, Ok(1));
 }
 
 #[test]
@@ -1459,8 +1585,155 @@ fn a_long_memory_does_not_push_out_the_others() {
     assert!(key(&choose(&book)));
     book.pin("r-2", true);
     let chosen = choose(&book);
-    assert!(chosen[0].starts_with("Lantern: The lantern") && chosen[0].contains("[...]"));
+    let mut lantern = chosen
+        .iter()
+        .filter(|text| text.starts_with("Lantern: The lantern"));
+    assert!(lantern.any(|text| text.contains("[...]")));
     assert!(key(&chosen));
+}
+
+#[test]
+fn the_past_is_told_in_the_order_of_the_story() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 30);
+    // Only Mara sees where the key is put at first.
+    for message in &mut chat[..10] {
+        message.present = vec!["mara".into()];
+    }
+    let about = |title: &str, text: &str, about: Value| json!({"kind": "item", "title": title, "text": text, "about": about});
+    let round = |text: &str, facts: Vec<Value>| {
+        let scenes = json!([{"from": 1, "to": 10, "text": text}]);
+        json!({"scenes": scenes, "memories": facts})
+    };
+    let mut hid = about(
+        "Silver key",
+        "It lies under the stair.",
+        json!(["Mara Venn", "silver key"]),
+    );
+    hid["messages"] = json!([2]);
+    let mut roof = about("Roof", "It leaks.", json!(["Mara Venn"]));
+    roof["messages"] = json!([5]);
+    read(
+        &mut book,
+        "r1",
+        &chat[..10],
+        0,
+        &round("Mara hid the key.", vec![hid, roof]),
+    );
+    let moved = about(
+        "The silver key moved",
+        "It hangs in the kitchen.",
+        json!(["Mara Venn"]),
+    );
+    read(
+        &mut book,
+        "r2",
+        &chat[..20],
+        10,
+        &round("They moved the key.", vec![moved]),
+    );
+    let owned = Wording {
+        text: "Mara was a sailor.".into(),
+        ..book.changes().next().unwrap().1.wording.clone()
+    };
+    book.write(
+        "mine".into(),
+        Kind::Person,
+        Wording {
+            title: String::new(),
+            known_by: Knowers::Everyone,
+            ..owned
+        },
+    );
+
+    assert_eq!(
+        told(&book, &chat, "mara"),
+        [
+            "Mara was a sailor.",
+            "Story part 1 of 2: Mara hid the key.",
+            "Earlier: Silver key: It lies under the stair.",
+            "Roof: It leaks.",
+            "Story part 2 of 2: They moved the key.",
+            "Later: The silver key moved: It hangs in the kitchen.",
+        ]
+    );
+    // Nothing tells Teodor that there is something older.
+    assert_eq!(
+        told(&book, &chat, "teo"),
+        [
+            "Mara was a sailor.",
+            "Story part 1 of 1: They moved the key.",
+            "The silver key moved: It hangs in the kitchen.",
+        ]
+    );
+}
+
+#[test]
+fn a_joined_summary_without_room_gives_its_first_sentences() {
+    let mut book = Book::default();
+    let chat = talk("a", 20);
+    for (run, to) in [("one", 5), ("two", 10)] {
+        let scene = json!({"scenes": [{"text": "They sailed."}]});
+        read(&mut book, run, &chat[..to], to - 5, &scene);
+    }
+    let pending = {
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        let asked = view.ask_to_condense("both".into(), &["one-1", "two-1"], false, PLENTY);
+        asked.unwrap().1
+    };
+    let long = "They came to the harbour. ".repeat(40) + "They left.";
+    let long = json!({"scenes": [{"text": long}]}).to_string();
+    let ids = || "both-1".into();
+    book.read_answer(&pending, &long, &cast(), ids).unwrap();
+    let facts = (0..6).map(|n| {
+        fact(
+            &format!("Thing {n}"),
+            "It is one of all of the things that they own.",
+        )
+    });
+    let mut last = answer(facts.collect());
+    last["scenes"] = json!([{"text": "They rest."}]);
+    read(&mut book, "last", &chat, 10, &last);
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let stage = ["mara".to_owned()];
+    let told = |tokens| -> Vec<String> {
+        let moment = Moment {
+            pieces: &cast(),
+            stage: &stage,
+            recent: "Mara Venn",
+            history_from: Some(chat.len() - 10),
+        };
+        let limits = Limits { tokens, ..PLENTY };
+        let chosen = book
+            .view(&branch)
+            .choose(Viewer::Character("mara"), &moment, limits);
+        assert!(
+            chosen
+                .iter()
+                .map(|c| (limits.count)(&c.text) + 2)
+                .sum::<usize>()
+                <= tokens
+        );
+        chosen.into_iter().map(|chosen| chosen.text).collect()
+    };
+    assert!(told(2_000).iter().any(|line| line.ends_with("They left.")));
+    for tokens in [100, 140, 220] {
+        let told = told(tokens);
+        let line = told
+            .iter()
+            .find(|line| line.contains("They came to the harbour."));
+        assert!(
+            line.is_some_and(|line| line.ends_with("harbour.")),
+            "{tokens} {told:?}"
+        );
+        assert!(
+            told.iter().any(|line| line.contains("It is one of")),
+            "{told:?}"
+        );
+    }
 }
 
 /// What is due with the default settings.
