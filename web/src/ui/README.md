@@ -49,7 +49,9 @@ http://localhost:5176.
   nothing is as high as so many `dvh`. `Frame` fills the window by being fixed, and
   sheets and boxes count in `svh`. The page itself then has nothing to scroll.
   The keyboard makes the window smaller, because the pages ask for it with
-  `interactive-widget`, and the rules for low windows are for that.
+  `interactive-widget`, and the rules for low windows are for that. An iPhone before
+  iOS 27.3 doesn't know that word, and there the keyboard still lies over the page.
+  `holdEnd` in `end.ts` keeps the last lines of a box in view meanwhile, as a `StoryLog` does.
 - A character's model is always visible beside its name.
 
 | Part | For |
