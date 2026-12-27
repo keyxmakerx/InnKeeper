@@ -4,19 +4,24 @@
 
 <script lang="ts">
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import type { Piece } from "../../protocol/Piece";
   import Segments from "../../ui/Segments.svelte";
+  import { hasMinors, UNDER_18, withoutAge } from "./level";
+  import MissingAges from "./MissingAges.svelte";
 
   type Props = {
     value: LibraryLevel | null;
-    /** Somebody in the story is said to be under 18. */
-    minors: boolean;
+    /** Everybody in the story, also whom the user plays. */
+    people: readonly Piece[];
     /** Other people play in this story too, so the level does not count. */
     shared: boolean;
     /** False where what is around it says so already. */
     titled?: boolean;
     onchange: (value: LibraryLevel | null) => void;
+    /** Saves an age that was missing. */
+    onage: (id: string, age: number) => void | Promise<unknown>;
   };
-  let { value, minors, shared, titled = true, onchange }: Props = $props();
+  let { value, people, shared, titled = true, onchange, onage }: Props = $props();
 
   type Choice = keyof typeof levels;
   const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
@@ -28,6 +33,8 @@
     edge: "For adults. The kinks and dark themes that you, the characters or the story name shape such scenes.",
   };
   const chosen = $derived<Choice>(value ?? "none");
+  const minors = $derived(hasMinors(people));
+  const ageless = $derived(withoutAge(people));
 </script>
 
 <div class="level">
@@ -40,13 +47,16 @@
   <p>
     {#if shared}
       While others play in this story, it is told as openly as all of you write, whatever is chosen here.
-    {:else}
+    {:else if !minors || chosen === "sfw"}
       {says[chosen]}
     {/if}
     {#if minors && chosen !== "sfw"}
-      Somebody in this story is under 18, so the AI is not invited to write sexual scenes.
+      Somebody here is under 18. {UNDER_18}
     {/if}
   </p>
+  {#if !shared && !minors && ageless.length && (chosen === "nsfw" || chosen === "edge")}
+    <MissingAges people={ageless} {onage} />
+  {/if}
 </div>
 
 <style>

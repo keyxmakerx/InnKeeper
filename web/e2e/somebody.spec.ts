@@ -188,3 +188,30 @@ test("how open a story is stands on its picture, is chosen there, and shows on H
   await page.getByRole("radio", { name: "Scenes" }).check();
   await expect(page.getByRole("list", { name: "Scenes" }).getByText("NSFW", { exact: true })).toBeVisible();
 });
+
+test("where a story is for adults, it says whose age is missing and takes it there", async ({ page }) => {
+  await join(page);
+  await page.getByRole("button", { name: /Snowed In/ }).click();
+  await button(page, "Add a persona").click();
+  const adding = page.getByRole("dialog", { name: "Add a persona" });
+  await adding.getByLabel("Name").fill("Sam");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  await button(page, "Begin the story").click();
+  await expect(page).toHaveURL(/#\/story\/[^/]+$/);
+  await page.goto(`${page.url()}/write`);
+
+  const open = () => page.getByRole("button", { name: /^How open it is/ }).click();
+  const choice = page.getByRole("dialog", { name: "How open it is" });
+  const missing = choice.getByRole("group", { name: "Whose age is missing" });
+  await open();
+  await expect(missing).toHaveCount(0);
+  await choice.getByRole("radio", { name: "Edge", exact: true }).check();
+  await expect(missing.getByRole("textbox")).toHaveCount(1);
+  await looksRight(page, "level-ages");
+  await missing.getByLabel("Age of Sam").fill("17");
+  await missing.getByLabel("Age of Sam").press("Enter");
+  await expect(choice.getByText("Somebody here is under 18.")).toBeVisible();
+  await expect(missing).toHaveCount(0);
+  await choice.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "How open it is: as you write" })).toBeVisible();
+});

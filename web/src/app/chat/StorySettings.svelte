@@ -21,6 +21,7 @@
   import Events from "./Events.svelte";
   import { hadOthers } from "./groups";
   import { eventsIn } from "./happens";
+  import { hasMinors } from "../characters/level";
   import Level, { levels } from "../characters/Level.svelte";
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
@@ -72,7 +73,8 @@
 
   const setOrder = (order: Order) =>
     story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
-  const minors = $derived([...story.pieces.values()].some(({ age }) => age !== null && age < 18));
+  const people = $derived([...new Set(story.pieces.values())]);
+  const minors = $derived(hasMinors(people));
 
   /** The AI that writes for everybody here, if it thinks whether or not it is asked. */
   let thinksAnyway = $state<string>();
@@ -93,7 +95,7 @@
   const inWords = (...all: string[]) => all.join(", ");
   const told = $derived(
     inWords(
-      shared ? "As all of you write" : levels[saved.level ?? "none"],
+      shared ? "As all of you write" : levels[minors ? "sfw" : (saved.level ?? "none")],
       ...on("short lines", isOn(saved, "short_lines")),
       ...on("thinks first", saved.think_first),
       ...on("moods", isOn(saved, "moods")),
@@ -129,9 +131,10 @@
     <div class="in">
       <Level
         value={saved.level}
-        {minors}
+        {people}
         {shared}
         onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
+        onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
       />
       <!-- What an AI is told about the way of talking. Each one off means none of its words. -->
       <fieldset>

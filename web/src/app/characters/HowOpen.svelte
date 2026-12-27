@@ -1,22 +1,25 @@
 <script lang="ts">
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import type { Piece } from "../../protocol/Piece";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import { levelNames } from "../../ui/library";
-  import { countingLevel } from "./level";
+  import { countingLevel, hasMinors } from "./level";
   import Level from "./Level.svelte";
 
   type Props = {
     value: LibraryLevel | null;
-    /** Somebody in it is said to be under 18. */
-    minors: boolean;
+    /** Everybody in it, also whom the user plays. */
+    people: readonly Piece[];
     onchange: (value: LibraryLevel | null) => void;
+    /** Saves an age that was missing. */
+    onage: (id: string, age: number) => void;
   };
-  let { value, minors, onchange }: Props = $props();
+  let { value, people, onchange, onage }: Props = $props();
 
   let open = $state(false);
-  const counts = $derived(countingLevel(value, minors));
+  const counts = $derived(countingLevel(value, hasMinors(people)));
 </script>
 
 <!-- How openly a story is told, on its picture. A press opens the choice. -->
@@ -29,7 +32,7 @@
   <LevelBadge level={counts} about="" />
 </button>
 <Dialog bind:open title="How open it is">
-  <Level {value} {minors} shared={false} titled={false} {onchange} />
+  <Level {value} {people} shared={false} titled={false} {onchange} {onage} />
   {#snippet actions()}<Button look="main" onclick={() => (open = false)}>Done</Button>{/snippet}
 </Dialog>
 
