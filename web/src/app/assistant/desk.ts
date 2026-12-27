@@ -15,7 +15,7 @@ import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from ".
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
-import type { KeptDesk } from "./kept";
+import { type KeptDesk, placesOf } from "./kept";
 import { INSIDE } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
@@ -427,7 +427,7 @@ export class Desk {
   }
   /** Sources of a kept conversation that do not open here. */
   private readonly unread = new Set<string>();
-  /** Stories that a kept conversation holds something of. */
+  /** Stories that a service was let into before the page was opened anew. */
   private back: readonly string[] = [];
   /** They want it to look beyond what is open. */
   private wide = false;
@@ -504,13 +504,14 @@ export class Desk {
   /** What stays when the page is closed. Undefined if it must not: whoever leaves a story
    * with others, or is taken out, would still have some of it. */
   toKeep(): KeptDesk | undefined {
-    const { things } = this.options;
-    const places = [...this.sources.keys(), ...this.circles.map(({ place }) => place)];
+    const { things, drafts } = this.options;
+    const places = [...this.sources.keys(), ...this.circles.map(({ place }) => place), ...drafts.all.flatMap(placesOf)];
     if (places.some((id) => things.isShared({ id }))) return undefined;
     return {
       refs: [...this.refs],
       gone: [...this.gone],
       sources: [...this.sources.values()].map(({ id, collection, name }) => ({ id, collection, name })),
+      inside: [...new Set([...this.back, ...this.circles.map(({ place }) => place)])].filter((id) => things.get(id)?.collection === "chat"),
       texts: this.texts,
       published: this.published,
       maps: [...this.maps],
@@ -536,7 +537,7 @@ export class Desk {
     // What does not open may be by anybody.
     this.texts = kept.texts || this.unread.size > 0;
     this.published = kept.published;
-    this.back = kept.sources.flatMap(({ id, collection }) => (collection === "chat" ? [id] : []));
+    this.back = kept.inside;
   }
 
   /** Those that this conversation holds something of. */

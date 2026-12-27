@@ -2,7 +2,7 @@ import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { Conflict, Data, Item } from "../data";
 import type { Content, Field } from "./apply";
 import type { NewKind } from "./drafts.svelte";
-import type { Joins, ReadBy } from "./joining";
+import type { Apart, Joins, ReadBy } from "./joining";
 import type { ThingKind } from "./things";
 
 /** Something that the conversation holds text of. What stood in it is not kept here. */
@@ -43,6 +43,7 @@ export interface KeptDraft {
   told: readonly string[];
   joined: Joins | null;
   readBy: ReadBy | null;
+  apartFrom: Apart | null;
   isSettled: boolean;
   isTemplate: boolean;
   awaited: readonly string[];
@@ -54,6 +55,9 @@ export interface KeptDesk {
   refs: readonly (readonly [string, string])[];
   gone: readonly string[];
   sources: readonly KeptSource[];
+  /** Stories that the person let a service read whole, without which one. The others were
+   * only named in a list. */
+  inside: readonly string[];
   /** It holds text that somebody else may have written. */
   texts: boolean;
   /** It holds something that others have published. */
@@ -102,10 +106,17 @@ export async function forgetKept(data: Records, but?: string): Promise<void> {
 }
 
 /** All that has to be there, or what was deleted would live on in the conversation. */
-export const heldBy = ({ desk, drafts }: KeptTalk): string[] => [
-  ...desk.sources.map(({ id }) => id),
-  ...drafts.flatMap(({ exists, id }) => (exists ? [id] : [])),
+export const heldBy = ({ desk, drafts }: Pick<KeptTalk, "desk" | "drafts">): string[] => [
+  ...new Set([
+    ...desk.sources.map(({ id }) => id),
+    ...desk.refs.map(([, id]) => id),
+    ...drafts.flatMap((one) => [...(one.exists ? [one.id] : []), ...placesOf(one)]),
+  ]),
 ];
+
+/** Stories and scenes whose names a draft holds. */
+export const placesOf = ({ home, goes, joined, only }: { [K in "home" | "goes" | "joined" | "only"]?: { id: string } | null | undefined }): string[] =>
+  [home, goes, joined, only].flatMap((one) => (one ? [one.id] : []));
 
 /** While no conversation is open here: one that holds something that is deleted goes too. */
 export function watchKept(data: Pick<Data, "list" | "get" | "remove" | "subscribe" | "problem">, isOpen: () => boolean): () => void {

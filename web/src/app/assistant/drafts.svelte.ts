@@ -161,6 +161,7 @@ export class Draft {
       goes: goes ?? null,
       joined: joined ?? null,
       readBy: this.readBy ?? null,
+      apartFrom: this.apartFrom ?? null,
       fields: this.fields.filter(({ state }) => !state),
       decided: [...this.decided, ...decided],
       line: this.lineForAi ?? null,
@@ -179,6 +180,7 @@ export class Draft {
     draft.goes = kept.goes ?? undefined;
     draft.joined = kept.joined ?? undefined;
     draft.readBy = kept.readBy ?? undefined;
+    draft.apartFrom = kept.apartFrom ?? undefined;
     draft.oldLine = kept.line ?? undefined;
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
@@ -766,7 +768,11 @@ export class Drafts {
   private async write(draft: Draft, content: Content): Promise<void> {
     const { id, collection } = draft;
     if (draft.exists) return void (await this.data.save({ id, collection, content }));
-    if (collection === "lore") await this.loreStaysOut(draft);
+    if (collection === "lore") {
+      // Deleted meanwhile, and nobody would find the lore in there.
+      if (draft.book && !(await this.data.get(draft.book))) draft.book = null;
+      await this.loreStaysOut(draft);
+    }
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
     } else if (draft.book) {

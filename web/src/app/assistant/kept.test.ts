@@ -121,7 +121,7 @@ test("the record holds no text that was decided, no text of what was read, and n
   await talk.keep();
   const { content } = (await records())[0]!;
   const all = JSON.stringify(content);
-  expect(Object.keys(content.desk).sort()).toEqual(["gone", "maps", "published", "refs", "refused", "sources", "texts", "typed"]);
+  expect(Object.keys(content.desk).sort()).toEqual(["gone", "inside", "maps", "published", "refs", "refused", "sources", "texts", "typed"]);
   for (const one of content.desk.sources) expect(Object.keys(one).sort()).toEqual(["collection", "id", "name"]);
   expect(all).not.toMatch(/ALL OF|Flour|Line of/);
   expect(all).not.toContain(HOME.own);
@@ -392,4 +392,71 @@ test("two devices are settled without a question: the newer one, and deleted bef
   expect(await between(item(2), undefined)).toBe(true);
   expect(pick).toHaveBeenLastCalledWith("a", "theirs", undefined, false);
   expect(await between({ ...item(1), content: { about: "taste" } }, { ...item(1), content: { about: "taste" } })).toBe(false);
+});
+
+/** Whom the questions were about, each with a yes. */
+async function asked(words: string, ...moves: typeof ai.moves): Promise<string[]> {
+  ai.moves = moves;
+  const names: string[] = [];
+  const timer = setInterval(() => {
+    if (!talk.question) return;
+    names.push(...talk.question.things.map(({ name }) => name), ...(talk.question.circles ?? []).map(({ place }) => place.name));
+    talk.reply(true);
+  }, 2);
+  await talk.send(words);
+  clearInterval(timer);
+  return names;
+}
+
+test("a story that was only named in a list is not let in by a refresh", async () => {
+  const harbour = story("The Harbour", [somebody("Vera")]);
+  somebody("Gable", { creator: "Gull" });
+  await asked("Find the Harbour and Gable", { search: { words: "harbour" } }, { search: { words: "gable" } }, "Found.");
+  await asked("Read Gable", { read: { ref: "character-2" } }, "Read.");
+  await refresh();
+  // Words of somebody else may lead there, so the person is asked.
+  expect(await asked("Go on", { read: { ref: "story-1" } }, "Read.")).toContain(harbour.name);
+  await refresh();
+  expect(await asked("Go on", { read: { ref: "story-1" } }, "Read.")).toEqual([]);
+});
+
+test("a story of which only the name stands on a card takes the conversation along too", async () => {
+  const harbour = story("The Harbour", []);
+  screen = { name: "write", story: harbour.id };
+  const draft = await make();
+  await talk.drafts.keep(draft, fieldOf(draft, "name").id);
+  await talk.keep();
+  expect((await records())[0]!.content.desk.sources).toEqual([]);
+  expect(JSON.stringify(await records())).toContain("The Harbour");
+  talk.close();
+  const stop = watchKept(store.data, () => false);
+  await store.remove(harbour.id);
+  await vi.waitFor(async () => expect(await records()).toEqual([]));
+  stop();
+});
+
+test("why somebody stayed out of a story is still said after a refresh", async () => {
+  story("The Attic", [somebody("Ines")]);
+  const harbour = story("The Harbour", [], [HOME, AWAY]);
+  screen = { name: "write", story: harbour.id };
+  await asked("Find Ines", { search: { words: "ines" } }, "Found.");
+  const draft = await make();
+  await talk.drafts.keep(draft, fieldOf(draft, "name").id);
+  await refresh();
+  expect(talk.drafts.byRef("draft-1")!.apartFrom?.knew).toEqual(["Ines"]);
+});
+
+test("lore whose lorebook was deleted meanwhile gets a new one", async () => {
+  const harbour = story("The Harbour", []);
+  screen = { name: "write", story: harbour.id };
+  const rule = (name: string) => ({ draft: { kind: "rule", name, sections: [{ title: "Rule", text: "None at night." }] } });
+  await asked("Make a rule", rule("No lamps"), "Here.");
+  const [first] = answerOf(talk).drafts;
+  await talk.drafts.keep(first!, first!.fields[0]!.id);
+  await asked("Make another rule", rule("No boats"), "Here.");
+  const [second] = answerOf(talk).drafts;
+  expect(second!.book).toBe(first!.book);
+  await store.remove(first!.book!);
+  await talk.drafts.keep(second!, second!.fields[0]!.id);
+  expect(await store.get((await store.get(second!.id))!.parent!)).toBeDefined();
 });
