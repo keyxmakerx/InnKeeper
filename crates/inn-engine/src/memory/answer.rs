@@ -14,6 +14,7 @@ use super::book::{Book, Change, Kind, Knowers, MessageRef, Run, Touched, Wording
 use super::json;
 use super::question::{self, Answered, Subject};
 use super::recall::terms;
+use super::refusal::is_refusal;
 use super::repeat::says_nothing_new;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
 use super::text::{Haystack, is_unspaced, one_line, short_name, title_key, words};
@@ -129,7 +130,8 @@ impl Book {
             if !answer.complete {
                 return Err(AnswerError::CutShort);
             }
-            let texts: Vec<String> = answer.scenes.iter().filter_map(text_of).collect();
+            let texts = answer.scenes.iter().filter_map(text_of);
+            let texts: Vec<String> = texts.filter(|text| !refuses(text, pieces)).collect();
             if texts.is_empty() {
                 return Err(AnswerError::NoSummary);
             }
@@ -151,16 +153,32 @@ impl Book {
         }
 
         if pending.present.iter().any(Option::is_some) {
-            let answer = parse(answer).ok_or(AnswerError::NotUsable)?;
-            let beyond = |items: usize| items.saturating_sub(MOST_ITEMS);
-            outcome.skipped = beyond(answer.scenes.len()) + beyond(answer.memories.len());
+            let mut answer = parse(answer).ok_or(AnswerError::NotUsable)?;
+            let items = |answer: &Answer| answer.scenes.len() + answer.memories.len();
+            let all = items(&answer);
+            for list in [&mut answer.scenes, &mut answer.memories] {
+                list.truncate(MOST_ITEMS);
+                list.retain(|item| !text_of(item).is_some_and(|text| refuses(&text, pieces)));
+            }
             // Messages at the end that it does not mention stay unread.
-            let pending = &pending.up_to(pending.read_to(&answer)?);
+            let end = pending.read_to(&answer)?;
+            // What comes from those is written down when they are read. Its numbers would
+            // mean nothing here, and so it would count as known to everybody.
+            let is_read = |places: Option<Vec<usize>>| {
+                let mut places = places.into_iter().flatten();
+                places.all(|at| at < end)
+            };
+            let scenes = &mut answer.scenes;
+            scenes.retain(|scene| is_read(pending.named_by_scene(scene)));
+            let memories = &mut answer.memories;
+            memories.retain(|item| is_read(pending.cited(item.get("messages"))));
+            outcome.skipped = all - items(&answer);
+            let pending = &pending.up_to(end);
             run.messages.clone_from(&pending.messages);
             run.passed.clone_from(&pending.passed);
             let known = self.known(pending);
             let common = pending.common_ground(&known, pieces);
-            for scene in answer.scenes.iter().take(MOST_ITEMS) {
+            for scene in &answer.scenes {
                 let Some(text) = text_of(scene) else {
                     outcome.skipped += 1;
                     continue;
@@ -205,7 +223,7 @@ impl Book {
                 run: &mut run,
                 outcome: &mut outcome,
             };
-            for item in answer.memories.iter().take(MOST_ITEMS) {
+            for item in &answer.memories {
                 if reader.read(item, &mut new_id).is_none() {
                     reader.outcome.skipped += 1;
                 }
@@ -468,7 +486,7 @@ impl Pending {
                 None => return Ok(len),
             }
         }
-        let cited = answer.memories.iter().take(MOST_ITEMS);
+        let cited = answer.memories.iter();
         let cited = cited.filter_map(|item| self.cited(item.get("messages")));
         let last = cited.flatten().chain(covered.iter().copied()).max();
         let Some(last) = last.filter(|_| !covered.is_empty()) else {
@@ -477,15 +495,41 @@ impl Pending {
         let unsent = (last + 1..len).take_while(|at| !self.is_sent(*at)).count();
         let end = last + 1 + unsent;
         let sent = self.all_sent();
-        let left_out = sent
-            .iter()
-            .filter(|at| **at < end && !covered.contains(*at));
-        let many = left_out.count() > (sent.len() / 5).max(2);
+        let left_out = |end: usize| {
+            let left_out = sent
+                .iter()
+                .filter(|at| **at < end && !covered.contains(*at));
+            left_out.count()
+        };
+        let most = (sent.len() / 5).max(2);
+        let many = left_out(end) > most;
         // So little at a time would take far too many requests.
         let own = |end: usize| end - self.passed.iter().filter(|at| **at < end).count();
         let is_short = own(end) * 2 < own(len);
         if (many || is_short) && !self.last_try {
             return Err(AnswerError::LeavesOut);
+        }
+        if many {
+            // No other try comes after it, so it is taken up to where it begins to leave
+            // out much. The rest joins the next round. If that is right at the beginning
+            // it is taken as it is, or the same would be asked without an end.
+            let scenes = answer
+                .scenes
+                .iter()
+                .filter_map(|scene| self.named_by_scene(scene));
+            let scenes: Vec<Vec<usize>> = scenes.collect();
+            let is_between = |end: usize| {
+                let mut scenes = scenes.iter();
+                scenes.all(|places| {
+                    places.iter().all(|at| *at < end) || places.iter().all(|at| *at >= end)
+                })
+            };
+            let ends = covered
+                .iter()
+                .map(|at| at + 1)
+                .filter(|end| is_between(*end));
+            let last = ends.filter(|end| left_out(*end) <= most).max();
+            return Ok(last.unwrap_or(end));
         }
         Ok(end)
     }
@@ -1043,6 +1087,13 @@ fn objects(value: Option<Value>) -> Vec<Map<String, Value>> {
         Some(one) => as_object(one).into_iter().collect(),
         None => Vec::new(),
     }
+}
+
+fn refuses(text: &str, pieces: &[PieceRef]) -> bool {
+    let names = pieces
+        .iter()
+        .flat_map(|piece| std::iter::once(&piece.name).chain(&piece.other_names));
+    is_refusal(text, names.map(String::as_str))
 }
 
 fn text_of(item: &Map<String, Value>) -> Option<String> {
