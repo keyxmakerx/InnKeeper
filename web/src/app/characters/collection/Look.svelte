@@ -17,7 +17,8 @@
   import Drafted from "../Drafted.svelte";
   import { type Marked, marked } from "../drafted";
   import PieceText from "../PieceText.svelte";
-  import { removeOriginal, whyNotRemoved } from "../removing";
+  import Losing from "../Losing.svelte";
+  import { type Closed, closedFor, removeOriginal, StoriesClosed, whyNotRemoved } from "../removing";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
@@ -56,6 +57,8 @@
   let busy = $state(false);
   let failed = $state("");
   let used = $state<number>();
+  /** Stories that would lose it, because they do not open. */
+  let closed = $state.raw<readonly Closed[]>([]);
 
   const name = $derived(piece?.name ?? book!.book.name);
   const id = $derived(piece?.id ?? book!.book.id);
@@ -134,16 +137,19 @@
   async function askToDelete() {
     doing = "delete";
     used = undefined;
-    used = await uses();
+    closed = [];
+    [used, closed] = await Promise.all([uses(), closedFor(data, id)]);
   }
 
   async function remove() {
     busy = true;
     try {
-      await removeOriginal(data, id);
+      // Only those that the window names.
+      await removeOriginal(data, id, closed.map(({ id }) => id));
       close();
     } catch (error) {
-      failed = whyNotRemoved(error);
+      if (error instanceof StoriesClosed) closed = [...closed, ...error.stories];
+      else failed = whyNotRemoved(error);
       busy = false;
     }
   }
@@ -230,13 +236,14 @@
         {used === 1
           ? "One story uses it, and keeps a copy of its own."
           : `${used} stories use it, and each keeps a copy of its own.`}
-      {:else}No story uses it.{/if}
+      {:else if !closed.length}No story uses it.{/if}
       {#if used && goes}{goes}{/if}
     </p>
     <p>
       {#if !piece}Its {book!.pieces.length} entries of lore are deleted too.{/if}
       This cannot be undone.
     </p>
+    {#if closed.length}<Losing stories={closed} {name} />{/if}
   {/if}
   {#if failed}<Notice look="problem">{failed}</Notice>{/if}
 
@@ -258,11 +265,13 @@
       {/if}
       {#if begins}<Button look="main" icon="play" href={address.newStory(id)}>Begin a story</Button>{/if}
     {:else}
-      <Button onclick={() => ((doing = "look"), (failed = ""))}>Back</Button>
+      <Button onclick={() => ((doing = "look"), (failed = ""))}>{doing === "delete" && closed.length ? "Keep it" : "Back"}</Button>
       {#if doing === "export"}
         <Button look="main" {busy} disabled={!written || unread.length > 0} onclick={save}>Save the file</Button>
       {:else}
-        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>Delete for good</Button>
+        <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>
+          {closed.length ? "Delete it all the same" : "Delete for good"}
+        </Button>
       {/if}
     {/if}
   {/snippet}

@@ -32,7 +32,8 @@
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
-  import { whyNotRemoved } from "../removing";
+  import Losing from "../Losing.svelte";
+  import { type Closed, StoriesClosed, whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
   import Look from "./Look.svelte";
   import { Shelf } from "./shelf.svelte";
@@ -143,6 +144,8 @@
   let asking = $state(false);
   let busy = $state(false);
   let failed = $state("");
+  /** Stories that would lose it, because they do not open. */
+  let closed = $state.raw<readonly Closed[]>([]);
 
   async function remove() {
     const gone = deleting!.id;
@@ -151,11 +154,13 @@
     try {
       // The address of the entry would lead nowhere.
       const home = gone === id ? page.book?.id : undefined;
-      await page.remove(gone);
+      // Only those that the window names.
+      await page.remove(gone, closed.map(({ id }) => id));
       if (home) location.replace(address.change(home));
       asking = false;
     } catch (error) {
-      failed = whyNotRemoved(error);
+      if (error instanceof StoriesClosed) closed = [...closed, ...error.stories];
+      else failed = whyNotRemoved(error);
     } finally {
       busy = false;
     }
@@ -238,6 +243,7 @@
               onclick={() => {
                 deleting = piece;
                 failed = "";
+                closed = [];
                 asking = true;
               }}>Delete this entry</Button
             >
@@ -413,10 +419,13 @@
   {#if deleting}
     <Dialog bind:open={asking} title="Delete {deleting.name || 'this entry'}?" onclose={() => (deleting = undefined)}>
       <p>Stories that use it keep a copy of their own, and no other can use it any more. This cannot be undone.</p>
+      {#if closed.length}<Losing stories={closed} name={deleting.name || "this entry"} />{/if}
       {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
         <Button onclick={() => (asking = false)}>Keep it</Button>
-        <Button look="danger" {busy} onclick={remove}>Delete for good</Button>
+        <Button look="danger" {busy} onclick={remove}>
+          {closed.length ? "Delete it all the same" : "Delete for good"}
+        </Button>
       {/snippet}
     </Dialog>
   {/if}

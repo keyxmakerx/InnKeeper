@@ -17,6 +17,7 @@ import { changedHere } from "../chat/sources";
 import type { Change, Conflict, Data, Item } from "../data";
 import { Kinds } from "./kinds/kinds.svelte";
 import { removeOriginal } from "./removing";
+import { whatStoriesUse } from "./using";
 import { merge, same } from "./story/merge";
 
 export type Content = SavedRoleplay | Scene | Piece | Book | OwnPiece;
@@ -320,28 +321,15 @@ export abstract class Editing {
 
   /** Counts the stories that use each character and lorebook. */
   protected async count(): Promise<void> {
-    const [chats, characters] = await Promise.all([
-      this.data.list<SavedRoleplay>("chat"),
-      this.data.list<Piece>("character"),
-    ]);
+    const stories = await whatStoriesUse(this.data);
     if (this.isClosed()) return;
-    const books = new Map(
-      characters.flatMap((one) =>
-        one.state === "open" ? [[one.id, one.content.voice?.books ?? []] as const] : [],
-      ),
-    );
     const uses = new Map<string, number>();
     const apart = new Map<string, number>();
-    for (const chat of chats) {
-      if (chat.state !== "open") continue;
-      const { cast = [], books: own = [], personas = [] } = chat.content;
-      const people = [...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
-      const used = new Set([...people, ...own, ...people.flatMap((id) => books.get(id) ?? [])]);
+    for (const { story, uses: used } of stories) {
       for (const id of used) uses.set(id, (uses.get(id) ?? 0) + 1);
       // On the page of a story, nobody asks.
       if (this.story || ![...this.records.keys()].some((id) => used.has(id))) continue;
-      const saved = attempt((content) => openRoleplay(JSON.stringify(content)), chat.content);
-      const here = saved && (await changedHere(this.data, saved));
+      const here = story && (await changedHere(this.data, story));
       if (this.isClosed()) return;
       for (const { piece } of here?.holding ?? []) apart.set(piece, (apart.get(piece) ?? 0) + 1);
     }
@@ -521,10 +509,10 @@ export abstract class Editing {
     this.change(front ? "front" : `${id}/picture`, this.with(id, { picture }));
   }
 
-  /** Deletes a record for good. Not a step of Undo. */
-  async remove(id: string): Promise<void> {
+  /** Deletes a record for good. Not a step of Undo. See `removeOriginal` for `losing`. */
+  async remove(id: string, losing: readonly string[] = []): Promise<void> {
     await this.flush();
-    await removeOriginal(this.data, id);
+    await removeOriginal(this.data, id, losing);
     // A change that could not be saved would bring it back, or lore without its lorebook.
     for (const one of id === this.id ? [...this.dirty] : [id]) {
       this.dirty.delete(one);

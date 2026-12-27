@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { button, join, password, someone } from "./account/people";
+import { button, join, openDatabase, password, someone } from "./account/people";
 import { cutOff, expectAccessible, sizes } from "./gallery/checks";
 
 // The server of the story tests.
@@ -89,6 +89,59 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await button(page, "Delete for good").click();
   await expect(rows).toHaveCount(0);
   await expect(page.getByText("No lore yet.")).toBeVisible();
+});
+
+/** The server gives out this record altered, as one that was damaged on its disk. */
+function damage(id: string) {
+  const database = openDatabase("e2e-story-data");
+  const record = Buffer.from(id.replaceAll("-", ""), "hex");
+  const { user_id, blob } = database
+    .prepare("SELECT user_id, blob FROM records WHERE id = ?")
+    .get(record) as { user_id: Uint8Array; blob: Uint8Array };
+  blob[blob.length - 1]! ^= 1;
+  database
+    .prepare(
+      `UPDATE records SET blob = ?, version = version + 1,
+       seq = (SELECT MAX(seq) + 1 FROM records WHERE user_id = ?) WHERE user_id = ? AND id = ?`,
+    )
+    .run(blob, user_id, user_id, record);
+  database.close();
+}
+
+test("nothing is deleted before the person knows which story does not open", async ({ page }) => {
+  await collection(page, true);
+  await page.goto("/#/");
+  const link = page.getByRole("main").getByRole("listitem").getByRole("link", { name: /Not played yet/ });
+  damage((await link.getAttribute("href"))!.split("/").at(-1)!);
+  await page.goto("/#/collection");
+  await page.reload();
+  await page.getByRole("searchbox").fill("marta");
+  const marta = list(page, "Characters").getByRole("button", { name: "Marta Quill" });
+  await marta.click();
+  await button(page, "Share, save or delete").click();
+  // The altered record arrives a little later.
+  await expect(async () => {
+    await button(page, "Delete").click();
+    const seen = dialog(page).getByText(/does not open completely on this device/);
+    try {
+      await expect(seen).toBeVisible({ timeout: 1000 });
+    } catch (error) {
+      await button(page, "Back").click();
+      throw error;
+    }
+  }).toPass();
+  await expect(button(page, "Delete for good")).toHaveCount(0);
+  await expect(dialog(page)).toContainText("that story loses Marta Quill for good");
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+  }
+  await button(page, "Keep it").click();
+  await button(page, "Delete").click();
+  await button(page, "Delete it all the same").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(marta).toHaveCount(0);
 });
 
 test("a story keeps a character that is deleted from the collection", async ({ page }) => {

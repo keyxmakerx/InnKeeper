@@ -12,6 +12,7 @@ import type { Accent } from "../../protocol/Accent";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Kind } from "../../protocol/Kind";
+import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -20,6 +21,7 @@ import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
 import { inTurnFor } from "../chat/one-by-one";
+import { type Using, whatStoriesUse } from "../characters/using";
 import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
@@ -36,11 +38,12 @@ export type Thing = { id: string; name: string } & (
 );
 
 export type ThingKind = Thing["collection"];
+type Person = Extract<Thing, { collection: "character" | "persona" }>;
 
 const SHOWN = ["character", "persona", "lorebook", "scene", "chat"] as const;
 /** What names other things that it uses. */
 const USERS: readonly Collection[] = ["chat", "character", "persona"];
-const WATCHED: readonly Collection[] = [...SHOWN, "lore", "kind"];
+const WATCHED: readonly Collection[] = [...SHOWN, "lore", "kind", "own"];
 
 /**
  * Everything of the person's own, readable, and what about it no AI may be told.
@@ -51,6 +54,9 @@ export class Things {
   private kinds: readonly Kind[] = [];
   /** The stories that use a thing, by its id. */
   private users: ReadonlyMap<string, readonly SavedRoleplay[]> = new Map();
+  /** Whom stories have a version of that brings a lorebook, which the original does not
+   * bring or is gone. As they are there. */
+  private apart: readonly Person[] = [];
   /** A story, or somebody whose lorebooks a story uses, does not open. So what
    * seems to be in no story may be in one. */
   private someUnread = false;
@@ -82,6 +88,7 @@ export class Things {
     this.unsubscribe();
     this.all = new Map();
     this.users = new Map();
+    this.apart = [];
     this.kinds = [];
   }
 
@@ -97,9 +104,10 @@ export class Things {
 
   private async load(): Promise<void> {
     this.stale = false;
-    const [lists, kinds] = await Promise.all([
+    const [lists, kinds, stories] = await Promise.all([
       Promise.all(SHOWN.map((one) => this.data.list(one))),
       this.data.list("kind"),
+      whatStoriesUse(this.data),
     ]);
     const items = lists.flat();
     const books = items.filter(({ collection }) => collection === "lorebook");
@@ -112,30 +120,29 @@ export class Things {
         return thing ? [[thing.id, thing] as const] : [];
       }),
     );
-    this.users = this.countUsers();
-    this.someUnread = items.some(
-      ({ id, collection }) => USERS.includes(collection) && !this.all.has(id),
-    );
+    this.users = this.countUsers(stories);
+    this.apart = stories.flatMap(({ own }) => own.flatMap((one) => this.apartIn(one) ?? []));
+    this.someUnread =
+      stories.some(({ unsure }) => unsure) ||
+      items.some(({ id, collection }) => USERS.includes(collection) && !this.all.has(id));
   }
 
-  private countUsers(): Map<string, SavedRoleplay[]> {
+  private countUsers(stories: readonly Using[]): Map<string, SavedRoleplay[]> {
     const users = new Map<string, SavedRoleplay[]>();
-    for (const story of this.of("chat")) {
-      const { content } = story;
-      const people = [...content.cast.map(({ piece }) => piece), ...content.personas.map(({ id }) => id)];
-      const books = [...content.books, ...people.flatMap((id) => this.booksOf(id))];
-      for (const id of new Set([...people, ...books, ...(content.scene ? [content.scene] : [])])) {
-        users.set(id, [...(users.get(id) ?? []), content]);
-      }
+    for (const { story, uses } of stories) {
+      if (!story) continue;
+      for (const id of uses) users.set(id, [...(users.get(id) ?? []), story]);
     }
     return users;
   }
 
-  private booksOf(id: string): readonly string[] {
-    const thing = this.all.get(id);
-    return thing?.collection === "character" || thing?.collection === "persona"
-      ? (thing.content.voice?.books ?? [])
-      : [];
+  private apartIn({ piece: id, what, state, now }: OwnPiece): Person | undefined {
+    if (state !== "holds" || !("piece" in now)) return undefined;
+    if (what !== "character" && what !== "persona") return undefined;
+    const original = this.all.get(id)?.content as Piece | undefined;
+    const books = now.piece.voice?.books ?? [];
+    if (books.every((book) => original && bringsBook(original, book))) return undefined;
+    return { id, name: now.piece.name, collection: what, content: now.piece };
   }
 
   get(id: string): Thing | undefined {
@@ -222,9 +229,12 @@ export class Things {
     return book !== undefined && this.isSpoiler(book);
   }
 
-  /** Whom a lorebook comes along with. */
-  ownersOf(book: string) {
-    return [...this.of("character"), ...this.of("persona")].filter(({ content }) => content.voice?.books.includes(book));
+  /** Whom a lorebook comes along with, also if only in a story's own version. */
+  ownersOf(book: string): Person[] {
+    const brings = ({ content }: Person) => bringsBook(content, book);
+    const owners = [...this.of("character"), ...this.of("persona")].filter(brings);
+    const known = new Set(owners.map(({ id }) => id));
+    return [...owners, ...this.apart.filter((one) => !known.has(one.id) && brings(one))];
   }
 
   storiesWith(book: string): readonly SavedRoleplay[] {
@@ -315,6 +325,8 @@ export class Things {
     return new InStory(story, branch, storyHere(story, branch, sources), sources.own);
   }
 }
+
+const bringsBook = (piece: Piece, book: string) => piece.voice?.books.includes(book) ?? false;
 
 /** The sections that an AI may read. Every text of a thing goes through here. */
 export function sectionsForAi(thing: Thing): readonly Section[] {
