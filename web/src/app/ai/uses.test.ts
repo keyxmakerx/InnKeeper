@@ -46,6 +46,9 @@ const own: OwnService = {
   no_retention: true,
 };
 
+/** Uses are counted by day, so no test may run into midnight. */
+const NOW = new Date(2026, 11, 22, 12, 0).getTime();
+
 const REPLY =
   'data: {"choices":[{"delta":{"content":"Tea."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
 
@@ -63,6 +66,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (name: string) => kept.get(name) ?? null,
@@ -104,7 +108,7 @@ test("answers are counted by service and day, and nothing else is written down",
 });
 
 test("the server cannot tell from the number of saves how many answers there were", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW });
   const { records } = memory();
   const save = vi.spyOn(records, "save");
   const tab = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -199,7 +203,6 @@ test("another device keeps its own record, and an old one goes", async () => {
   stop();
 });
 
-const NOW = new Date(2026, 11, 22, 12, 0).getTime();
 const HOUR = 3_600_000;
 const plan: ServiceUsage = {
   plan: "Lite",
