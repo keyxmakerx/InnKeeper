@@ -1565,7 +1565,7 @@ impl Build<'_> {
     }
 
     fn tender_cue(&self) -> Option<String> {
-        match closeness(self.scene) {
+        match closeness(self.scene, self.voice) {
             Closeness::None => None,
             now => self.tender(now == Closeness::Refused),
         }
@@ -3410,6 +3410,16 @@ mod tests {
             let sent = sent(&refused, speaker);
             assert!(sent.contains("Sam has just said no") && !sent.contains(FIRST));
             assert!(!sent.contains("[In a talk,") && !sent.contains("{{"));
+        }
+
+        // Nobody is told of what they were not there for, neither the closeness nor the no.
+        for scene in [&scene, &refused] {
+            let mut away = scene.clone();
+            for line in &mut away.branch {
+                line.present = Present::Known(vec![id(2)]);
+            }
+            let sent = sent(&away, 1);
+            assert!(!sent.contains("has just said no") && !sent.contains("lets go at once"));
         }
 
         // One voice for everybody has it too, a narrator beside them does not.

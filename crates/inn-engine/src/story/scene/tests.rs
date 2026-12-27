@@ -265,6 +265,11 @@ fn everybody_counts_as_grown_only_with_an_age() {
             story.characters[at].age = before;
         }
     }
+    // Somebody whose piece does not open may have any age.
+    let mut missing = story.clone();
+    let away = missing.characters.remove(2);
+    assert!(missing.roleplay.cast.iter().any(|one| one.piece == away.id));
+    assert!(!grown(&missing));
     story.roleplay.personas.push(RoleplayPersona {
         id: story.characters[2].id,
         kind: PersonaKind::Player,
