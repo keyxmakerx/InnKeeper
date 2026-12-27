@@ -31,7 +31,7 @@ use crate::mood::{Mood, told};
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{is_close, is_talk, is_tender};
+use crate::talk::{is_close, is_refused, is_talk, is_tender};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -234,6 +234,10 @@ const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sente
 const TENDER: &str = "[If {{user}} says no, stop or wait, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no trying again. If both want it, {{char}} does not wait or put it off: tell in a few plain sentences what {{char}} does and says, one step further than {{user}} did. Where the description above does not say what {{char}} wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more and {{char}} belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, {{char}} feels nothing at the touch, and the whole reply is one short sentence with a clear no in it, never a maybe.]";
 /// In place of `TALK_EVERYONE`.
 const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go at once, step back and accept it: no asking why, no arguing, no trying again. If both want it, they do not wait or put it off: tell in a few plain sentences what they do and say, one step further than {{user}} did. Where the descriptions above do not say what somebody wants, go by how the two have been with each other so far, and a touch that is only comfort or affection, as between friends or family, gets just that back. But if {{user}} wants more, whoever belongs to somebody else, dislikes {{user}} or wants only a friend, by the description above, feels nothing at the touch and answers with one short sentence with a clear no in it, never a maybe. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// In place of both once the user has said no. Beside anything about going on, small models
+/// went on in about one reply of four.
+const REFUSED: &str = "[{{user}} has just said no, stop or wait. If that was meant for what {{char}} does or wants, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
+const REFUSED_EVERYONE: &str = "[{{user}} has just said no, stop or wait. If that was meant for what somebody does or wants, they let go at once, step back and accept it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -1515,7 +1519,7 @@ impl Build<'_> {
     /// The same whether or not something passes.
     fn talk_room(&self) -> usize {
         let talk = estimate_tokens(&self.talk_cue());
-        let talk = talk.max(self.tender().map_or(0, |cue| estimate_tokens(&cue)));
+        let talk = talk.max(self.tender(false).map_or(0, |cue| estimate_tokens(&cue)));
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1540,12 +1544,16 @@ impl Build<'_> {
     }
 
     /// None where the user or the card says how it is told, and beside a cast.
-    fn tender(&self) -> Option<String> {
+    fn tender(&self, is_refused: bool) -> Option<String> {
         if !self.may_begin() || self.suggests || self.is_told_their_way() {
             return None;
         }
         let cue = match self.speaker {
-            Some(speaker) => TENDER.replace("{{char}}", &plain_name(speaker.name())),
+            Some(speaker) => {
+                let cue = if is_refused { REFUSED } else { TENDER };
+                cue.replace("{{char}}", &plain_name(speaker.name()))
+            }
+            None if self.scene.one_voice() && is_refused => REFUSED_EVERYONE.to_owned(),
             None if self.scene.one_voice() => TENDER_EVERYONE.to_owned(),
             None => return None,
         };
@@ -1557,7 +1565,8 @@ impl Build<'_> {
     }
 
     fn tender_cue(&self) -> Option<String> {
-        self.tender().filter(|_| is_tender(self.scene))
+        self.tender(is_refused(self.scene))
+            .filter(|_| is_tender(self.scene))
     }
 
     /// The user has chosen one, for this voice or for this reply.
@@ -3386,6 +3395,20 @@ mod tests {
             scene.limits = vec![serde_json::from_value(limit).unwrap()];
         });
         assert!(sent(&limited, 1).contains(&format!("never a maybe.{LIMITS_FIRST}]")));
+
+        // Once the user says no, nothing speaks of going on.
+        let refused = changed(&|scene| {
+            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Stop.\"");
+        });
+        for speaker in [1, 0] {
+            let mut refused = refused.clone();
+            if speaker == 0 {
+                refused.narrator.style = NarratorStyle::VoicesEveryone;
+            }
+            let sent = sent(&refused, speaker);
+            assert!(sent.contains("Sam has just said no") && !sent.contains(FIRST));
+            assert!(!sent.contains("[In a talk,") && !sent.contains("{{"));
+        }
 
         // One voice for everybody has it too, a narrator beside them does not.
         let one = changed(&|scene| scene.narrator.style = NarratorStyle::VoicesEveryone);

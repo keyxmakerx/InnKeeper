@@ -106,6 +106,38 @@ const PERHAPS_TENDER: [&[&str]; 13] = [
     &["thigh", "thighs"],
     &["unbutton", "unbuttons", "unbuttoned", "unbuttoning"],
 ];
+/// Somebody wants it to end, if it stands alone between two marks: "Stop, please", and
+/// not "don't stop" or "no light".
+const REFUSES: [&str; 28] = [
+    "no",
+    "no no",
+    "i said no",
+    "stop",
+    "please stop",
+    "stop please",
+    "stop it",
+    "stop that",
+    "stop this",
+    "wait",
+    "please wait",
+    "wait a moment",
+    "wait a minute",
+    "wait a second",
+    "don't",
+    "please don't",
+    "not now",
+    "not tonight",
+    "not yet",
+    "not like this",
+    "let go",
+    "let go of me",
+    "let me go",
+    "leave me alone",
+    "i can't",
+    "i can't do this",
+    "i don't want this",
+    "i don't want to",
+];
 /// Only so many of the last messages say whether that is now.
 const JUST_NOW: usize = 3;
 /// How many of the last messages are looked at for all of these.
@@ -201,6 +233,17 @@ pub(crate) fn is_tender(scene: &Roleplay) -> bool {
             .filter(|row| row.iter().any(|word| says(word)))
             .count()
             > 1
+}
+
+/// Whether the user's newest message says no to something. English words only.
+pub(crate) fn is_refused(scene: &Roleplay) -> bool {
+    let mut lately = scene.story().rev().map(|(_, line)| line).take(JUST_NOW);
+    let newest = lately.find(|line| line.from == Speaker::User);
+    newest.is_some_and(|line| {
+        let text = line.text.to_lowercase().replace('\u{2019}', "'");
+        text.split(|c: char| !(c.is_alphabetic() || c == '\'' || c == ' '))
+            .any(|part| REFUSES.contains(&part.trim()))
+    })
 }
 
 fn has_come_in(newest: &Line, before: &Line) -> bool {
@@ -308,6 +351,34 @@ mod tender_tests {
             "I polish the breastplate and don't touch the rest.",
             "He moaned about the weather.",
             "\"You can't see it with the naked eye.\"",
+        ] {
+            assert!(!after(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_no_is_heard_and_nothing_that_only_sounds_like_one() {
+        let mut scene = scene(&["Ilse"]);
+        let mut after = |text: &str| {
+            scene.branch = vec![
+                line(Speaker::User, text),
+                line(Speaker::Narrator, "\"No,\" says a boy outside."),
+            ];
+            is_refused(&scene)
+        };
+        for no in [
+            "I put my hand on his chest. \"Wait. Stop, please.\"",
+            "\"I can\u{2019}t do this.\"",
+            "*I step back.* No!",
+            "\"Not tonight, Teo.\"",
+        ] {
+            assert!(after(no), "{no}");
+        }
+        for other in [
+            "\"Don't stop.\"",
+            "There is no light. I kiss her.",
+            "\"I can't wait to see you.\"",
+            "I wait at the door.",
         ] {
             assert!(!after(other), "{other}");
         }
