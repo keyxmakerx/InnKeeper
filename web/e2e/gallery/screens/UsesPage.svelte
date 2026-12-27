@@ -32,7 +32,7 @@
   :global(body) {
     display: flex;
     flex-direction: column;
-    height: 100dvh;
+    height: 100svh;
     margin: 0;
   }
   :global(#root) {
@@ -47,11 +47,10 @@
     border-bottom: 1px solid var(--line);
   }
   .hold {
+    /* The `Frame` fills it, in place of the window. */
+    contain: layout;
     flex: 1;
     min-height: 0;
-  }
-  .hold > :global(.frame) {
-    height: 100%;
   }
   .desk {
     height: 100%;

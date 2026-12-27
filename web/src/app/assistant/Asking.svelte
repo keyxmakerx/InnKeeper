@@ -81,7 +81,7 @@
   ul {
     display: grid;
     gap: 2px;
-    max-height: 30dvh;
+    max-height: 30svh;
     overflow-y: auto;
     font-weight: 700;
     overflow-wrap: anywhere;

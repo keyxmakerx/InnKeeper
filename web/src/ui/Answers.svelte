@@ -294,7 +294,7 @@
     flex: 1;
     min-width: 0;
     min-height: 46px;
-    max-height: 30dvh;
+    max-height: 30svh;
     padding: 12px 0;
     border: 0;
     outline: 0;

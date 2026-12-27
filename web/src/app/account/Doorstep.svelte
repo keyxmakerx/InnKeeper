@@ -53,13 +53,13 @@
   .doorstep {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(400px, 36vw, 560px);
-    min-height: 100dvh;
+    min-height: 100svh;
   }
   /* The picture reaches a little under the form's side and fades into it. */
   header {
     position: sticky;
     top: 0;
-    height: 100dvh;
+    height: 100svh;
     margin-right: -28px;
     isolation: isolate;
     --beside: 28px;

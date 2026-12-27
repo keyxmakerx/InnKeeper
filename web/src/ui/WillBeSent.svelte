@@ -78,7 +78,7 @@
     opacity: 0.65;
   }
   .text {
-    max-height: 40dvh;
+    max-height: 40svh;
     overflow-y: auto;
     overflow-wrap: anywhere;
     white-space: pre-wrap;

@@ -93,6 +93,8 @@
 
   /** Where the page was when it last moved. */
   let last = 0;
+  /** How high it was when that was last seen to. */
+  let high = 0;
 
   /** Goes to the end and stays there, such as after writing something. */
   export function newest() {
@@ -123,8 +125,9 @@
   function look() {
     if (!box) return; // A last call can come when the page is gone already.
     const below = box.scrollHeight - box.scrollTop - box.clientHeight;
-    // A picture that has just arrived makes the page longer below. Only going up leaves the end.
-    const stays = below < 40 || (pinned && box.scrollTop >= last);
+    // A picture that has just arrived makes the page longer below, and a phone's keyboard makes
+    // the box lower, which can move it too. Only going up leaves the end.
+    const stays = below < 40 || (pinned && (box.scrollTop >= last || box.clientHeight !== high));
     pinned = stays && to >= items.length;
     last = box.scrollTop;
     // What has the focus is never taken away.
@@ -141,7 +144,11 @@
   onMount(() => {
     // A reply that is being written makes the page longer all the time.
     const watcher = new ResizeObserver(() => {
-      if (pinned && !opening) box.scrollTop = box.scrollHeight;
+      high = box.clientHeight;
+      if (!pinned || opening) return;
+      box.scrollTop = box.scrollHeight;
+      // In a higher box this is less far down than before, and that is nobody going up.
+      last = box.scrollTop;
     });
     watcher.observe(inside);
     // What stands below it can grow too, and then less of it is left.

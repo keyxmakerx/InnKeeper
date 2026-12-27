@@ -153,7 +153,8 @@
   .tool a, .tool button { display: flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 4px; color: #fff; text-decoration: none; font-weight: 600; }
   .tool span { margin: 0 auto; opacity: 0.75; }
   .tool :focus-visible { outline-color: #fff; outline-offset: -3px; }
-  .hold > :global(.frame) { height: calc(100dvh - 44px); }
+  /* A `Frame` fills it, in place of the window. */
+  .hold { contain: layout; height: calc(100svh - 44px); }
   .list { max-width: 900px; margin: 0 auto; padding: 36px 18px 60px; }
   .list p { max-width: 56ch; margin: 10px 0 24px; }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 30px; }

@@ -61,11 +61,13 @@
     --item-gap: 13px;
     --item-pad: 12px;
     --item-size: 15.5px;
-    position: relative;
+    /* Fixed, so that the page itself never has anything to scroll. Else a phone's address bar
+       comes and goes with it, and all of this is laid out anew at every step of that. */
+    position: fixed;
+    inset: 0;
     display: grid;
     grid-template-columns: 204px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    height: 100dvh;
     overflow: clip;
   }
   .slim {
