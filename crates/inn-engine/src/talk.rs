@@ -160,7 +160,10 @@ const REFUSES: [&str; 46] = [
 /// The same at the end of such a part: "Teo, just stop."
 const REFUSES_LAST: [&str; 4] = ["stop", "don't", "no", "wait"];
 /// The same, wherever it stands in such a part.
-const REFUSES_ANYWHERE: [&str; 37] = [
+const REFUSES_ANYWHERE: [&str; 40] = [
+    "stop this",
+    "stop doing",
+    "stop touching",
     "shouldn't",
     "not ready",
     "stop it",
@@ -198,6 +201,16 @@ const REFUSES_ANYWHERE: [&str; 37] = [
     "want to go home",
     "want to wait",
     "had enough",
+];
+/// The same, whatever else stands there.
+const REFUSES_ALWAYS: [&str; 7] = [
+    "any further",
+    "go on with this",
+    "go through with this",
+    "i stop him",
+    "i stop her",
+    "i stop them",
+    "i stop you",
 ];
 /// These only sound like one.
 const NO_REFUSAL: [&str; 33] = [
@@ -381,6 +394,7 @@ fn refuses(text: &str) -> bool {
     parts.any(|part| {
         let has = |word: &&str| find_word(part, word).is_some();
         matches!(part, "no" | "i can't")
+            || REFUSES_ALWAYS.iter().any(has)
             || !NO_REFUSAL.iter().any(has)
                 && (REFUSES.iter().any(|word| find_word(part, word) == Some(0))
                     || (part.split(' ').next_back())
@@ -534,6 +548,17 @@ mod tender_tests {
             "\"Teo, just stop.\"",
             "\"I want you to leave.\"",
             "\"Don't go any further.\"",
+            "\"I don't want to go any further.\"",
+            "\"I don't want you to go any further.\"",
+            "\"I don't want to go on with this.\"",
+            "\"I don't want to go through with this.\"",
+            "I stop him.",
+            "I stop her hand.",
+            "I stop them.",
+            "\"I stop you there.\"",
+            "\"Can we stop this?\"",
+            "\"Can you stop doing that?\"",
+            "I tell him to stop touching me.",
         ] {
             assert_eq!(after(no), Closeness::Refused, "{no}");
         }
@@ -543,6 +568,10 @@ mod tender_tests {
             "\"I can't keep my hands off you.\"",
             "\"I don't want you to leave.\"",
             "\"Why did you stop?\"",
+            "\"I don't want to go.\"",
+            "\"I don't want you to go.\"",
+            "I stop at the door.",
+            "\"I don't want you to stop touching me.\"",
             "There is no light. I kiss her.",
             "No light falls in. I kiss her.",
             "\"I can't wait to see you.\"",
