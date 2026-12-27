@@ -2084,12 +2084,15 @@ same assistant with the open card in view.
 - A conversation with it is one encrypted record in `settings` (`about: "keeper"`,
   `web/src/app/assistant/kept.ts`), so that closing the page loses nothing.
   - It holds what was said, the parts of drafts that nobody decided, and by id and
-    name what the AI was told of. It holds no text of those, no list of who may read
-    what, and nothing of an AI service. A service has to be let in anew, except where
-    it stands among a story's readers.
+    name what the AI was told of. Of the text of those it holds only what an undecided
+    change would replace. It holds no list of who may read what, and nothing of an AI
+    service. A service has to be let in anew, except for a story that was open to it as
+    a whole and has it among its readers.
   - "Start over" deletes it, on every device. So does deleting a story, character,
     scene, lorebook or persona that it holds something of. A conversation that holds
     something of a story with others is never kept.
+  - If something of it is missing, the device first fetches all that the server has.
+    Offline the conversation then stays unseen, and nothing is deleted.
   - Opening it sends nothing. If two devices changed it, the newer one counts.
   - It is not in the backup file.
 - Steps and tokens per request are limited.

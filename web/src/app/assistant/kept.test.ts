@@ -471,3 +471,70 @@ test("a long conversation still fits into one record, in any script", async () =
   // What they want left alone is not forgotten with the rest.
   expect(kept!.content.desk.typed[0]).toBe("Don't read Ines please");
 });
+
+/** Says yes to whatever is asked, and gives the names in each question. */
+async function askedAbout(words: string, ...moves: typeof ai.moves): Promise<string[][]> {
+  ai.moves = moves;
+  const seen: string[][] = [];
+  const timer = setInterval(() => {
+    if (!talk.question) return;
+    seen.push(talk.question.things.map(({ name }) => name));
+    talk.reply(true);
+  }, 2);
+  await talk.send(words);
+  clearInterval(timer);
+  return seen;
+}
+
+test("a story of which it knew the name is asked about after a refresh as before it", async () => {
+  somebody("Gable", { creator: "Gull" });
+  for (const isOpened of [false, true]) {
+    talk.startOver();
+    const name = isOpened ? "The Mill" : "The Harbour";
+    story(name, [somebody("Vera")]);
+    await askedAbout("What about Gable?", { search: { words: "gable" } }, { read: { ref: "character-1" } }, "Read.");
+    await askedAbout(`Find ${name}`, { search: { words: name } }, "There.");
+    if (isOpened) expect(await askedAbout("Read it", { read: { ref: "story-2" } }, "Read.")).toHaveLength(1);
+    // Twice, because what was let in once has to be kept again.
+    await refresh();
+    await askedAbout("Go on", "Yes.");
+    await refresh();
+    expect(await askedAbout("Read it", { read: { ref: "story-2" } }, "Read.")).toHaveLength(isOpened ? 0 : 1);
+    expect(JSON.stringify(ai.results)).toContain("Line of Vera");
+  }
+});
+
+test("a new device deletes nothing that is only on its way, and nothing while it is offline", async () => {
+  const saved = await readsStory();
+  await talk.keep();
+  talk.close();
+  const [before] = await records();
+  const here = ((await store.get(saved.id)) as { content: SavedRoleplay }).content;
+  await store.remove(saved.id);
+  store.put("settings", { ...before!.content, id: before!.id } as unknown as { id: string });
+  const sync = vi.spyOn(store, "sync").mockRejectedValue(new Error("offline"));
+  talk = begin();
+  await talk.loaded;
+  expect(talk.said).toEqual([]);
+  expect(await records()).toHaveLength(1);
+  talk.close();
+  sync.mockImplementation(async () => store.put("chat", here));
+  talk = begin();
+  await talk.loaded;
+  expect(talk.said).toHaveLength(2);
+  expect(await records()).toHaveLength(1);
+});
+
+test("a story that a draft only goes into takes the conversation along too", async () => {
+  const saved = story("The Harbour", []);
+  screen = { name: "write", story: saved.id };
+  await make();
+  await talk.keep();
+  const [before] = await records();
+  expect(before!.content.drafts[0]!.goes?.name).toBe("The Harbour");
+  talk.close();
+  const stop = watchKept(store.data, () => false);
+  await store.remove(saved.id);
+  await vi.waitFor(async () => expect(await records()).toEqual([]));
+  stop();
+});

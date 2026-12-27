@@ -282,8 +282,9 @@ export class Talk {
     return this.busy && this.isLoaded;
   }
 
-  /** What another device or an earlier page left, if it is newer than what is here. */
-  private async lookForKept(): Promise<void> {
+  /** What another device or an earlier page left, if it is newer than what is here.
+   * `isWhole`: this device has everything that the server has. */
+  private async lookForKept(isWhole = false): Promise<void> {
     await this.saving;
     const { data } = this.options;
     const [newest] = await readKept(data);
@@ -300,7 +301,12 @@ export class Talk {
     const { id, talk } = newest;
     if (talk.at <= this.kept.at || talk.form !== 1) return;
     const items = await Promise.all(heldBy(talk).map((one) => data.get(one)));
-    if (items.some((one) => !one)) return void (await data.remove(id));
+    if (items.some((one) => !one)) {
+      if (isWhole) return void (await data.remove(id));
+      // On a new device it may only be on its way. Offline nobody knows, so it stays unseen.
+      const isHere = await data.sync().then(() => true, () => false);
+      return isHere && !this.closed ? this.lookForKept(true) : undefined;
+    }
     if (this.closed || this.isAtWork) return;
     this.clear();
     const { desk } = this;
