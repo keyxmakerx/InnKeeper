@@ -41,6 +41,7 @@ use crate::turns::name_words;
 use crate::work::Work;
 use crate::{Macros, private_debug, stamp};
 
+mod drawn;
 mod ground;
 mod paint;
 mod public;
@@ -51,6 +52,7 @@ mod steps;
 mod wording;
 pub(crate) mod words;
 
+pub use drawn::{DrawnWay, WayEnd, drawn_ways};
 pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
 };
