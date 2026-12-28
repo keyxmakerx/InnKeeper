@@ -23,6 +23,7 @@
   import { type Inside, screens } from "../../shell/screens";
   import PageNotices from "../PageNotices.svelte";
   import HowOpen from "../HowOpen.svelte";
+  import NoteField from "../NoteField.svelte";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { ScenePage } from "../scene.svelte";
@@ -328,6 +329,20 @@
         narrator={scene.narrator}
         onchange={(narrator, typing) => page.edit("narrator", { narrator }, typing)}
       />
+    </PagePart>
+    <PagePart id="writes" title="How it writes">
+      {#snippet action()}{@render back("writes", "how it writes")}{/snippet}
+      <div class="narrow">
+        <NoteField
+          value={scene.note}
+          hint="How it should be told here. Every AI in a story from this scene reads this, just before the newest messages."
+          onchange={(note) => page.edit("writes", { note }, true)}
+        />
+        <p class="note">
+          A story takes it over when it begins. From then on you change it on the story's page. If you
+          publish the scene, the note stays with you.
+        </p>
+      </div>
     </PagePart>
     <PagePart id="turns" title="Whose turn it is">
       {#snippet action()}{@render back("turns", "whose turn it is")}{/snippet}

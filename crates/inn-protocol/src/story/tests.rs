@@ -163,6 +163,10 @@ fn scene() -> Scene {
             ],
         },
         level: Some(LibraryLevel::Nsfw),
+        note: Some(AuthorNote {
+            text: text("MARKER"),
+            below: 4,
+        }),
         drafted_from_private: false,
         drafted_from_outside: false,
     }

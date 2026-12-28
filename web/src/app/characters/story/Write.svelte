@@ -15,7 +15,6 @@
   import StoryFront from "../../../ui/StoryFront.svelte";
   import { showPicture } from "../../../ui/picture";
   import inn from "../../../ui/scenes/inn.webp";
-  import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import { SCRIBE } from "../../ai/jobs";
   import { Models } from "../../ai/mine.svelte";
@@ -30,6 +29,7 @@
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
   import LoreParts from "./LoreParts.svelte";
+  import NoteField from "../NoteField.svelte";
   import MainText from "./MainText.svelte";
   import NarratorPart from "./NarratorPart.svelte";
   import OpenThing from "./OpenThing.svelte";
@@ -447,14 +447,10 @@
           shared={story.personas.some(({ kind }) => kind === "player")}
           onchange={(instructions, typing) => page.edit("writes", { instructions }, typing)}
         />
-        <TextArea
-          label="Author's note"
+        <NoteField
+          value={story.note}
           hint="Every AI in the scene reads this, just before the newest messages."
-          bind:value={
-            () => story.note?.text ?? "",
-            (text) =>
-              page.edit("writes", { note: text ? { below: 4, ...story.note, text } : null }, true)
-          }
+          onchange={(note) => page.edit("writes", { note }, true)}
         />
         <ModelField
           {page}

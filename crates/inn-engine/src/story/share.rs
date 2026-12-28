@@ -319,6 +319,7 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
             blocks: Vec::new(),
         },
         level: None,
+        note: None,
         drafted_from_private: false,
         drafted_from_outside: false,
     }

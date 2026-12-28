@@ -146,6 +146,10 @@ export const beginsWith = (own: Own, all: Holdings): boolean =>
     ({ voice }) => voice !== null && voice.ledger.lines.length + voice.ledger.outfits.length > 0,
   );
 
+/** It has a note to the AIs that write, which no copy takes along. */
+export const keepsNote = (own: Own): boolean =>
+  (own.kind === "scene" || own.kind === "story") && Boolean(own.content.note?.text.trim());
+
 /** Who made the maps that these were taken from, as long as they are in the library.
     Only the note of that says so when none of their places has a text. */
 export const makersOfMaps = (

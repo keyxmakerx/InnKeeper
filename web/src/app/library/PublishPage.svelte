@@ -63,6 +63,7 @@
     sourceOf,
     tidy,
     beginsWith,
+    keepsNote,
     unreadIn,
   } from "./publish";
   import { readable } from "../characters/filled-in";
@@ -284,6 +285,7 @@
 
   const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
   const begins = $derived(own !== undefined && beginsWith(own, owned.all));
+  const hasNote = $derived(own !== undefined && keepsNote(own));
   const attached = $derived(own ? booksOf(own, owned.all) : []);
   const makers = $derived.by(() => {
     if (!own) return [];
@@ -1078,17 +1080,19 @@
           {/if}
           {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
         </Row>
-      {:else if made && (made.leftOut.length || begins)}
+      {:else if made && (made.leftOut.length || begins || hasNote)}
         {const kept = $derived([
           made.leftOut.length === 1 && "1 section for no AI",
           made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,
           begins && "what characters begin with in the Ledger",
+          hasNote && "your author's note",
         ])}
         <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
           {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
           {#if begins}
             <p>What characters begin a new story with in the Ledger, and their outfits.</p>
           {/if}
+          {#if hasNote}<p>Your author's note, which tells an AI what to do.</p>{/if}
         </Row>
       {/if}
     </section>
