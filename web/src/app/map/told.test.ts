@@ -14,7 +14,7 @@ beforeAll(() => {
 });
 
 /** The story as it is played, with its map open beside it. */
-async function open({ after = 1, secret = false } = {}) {
+async function open({ after = 1, secret = false, players = false } = {}) {
   const { records, story: id, self, other } = await partedRecords(secret, after);
   const { data, store } = pretendData();
   await store.saveAll(records);
@@ -27,7 +27,7 @@ async function open({ after = 1, secret = false } = {}) {
   const change = (more: Partial<SavedRoleplay>) =>
     data.save({ id, collection: "chat", parent: null, content: { ...story, ...more } });
   await change({});
-  const isShared = () => false;
+  const isShared = () => players;
   const playing = new Playing({ data, id, models: () => [], fallback: () => null, isShared });
   const page = new MapPage(data, id);
   await Promise.all([playing.open(), page.open()]);
@@ -41,7 +41,9 @@ async function open({ after = 1, secret = false } = {}) {
     return playing.ledger.tell({ character: self }, 900, { ...moment, whole }).join("\n");
   };
   const shown = () => page.crowd.people.find((one) => one.id === other);
-  return { page, told, shown, change, story };
+  /** Where an AI hears that one can go, by the ways on the map. */
+  const ways = () => playing.story.momentNow?.ways ?? [];
+  return { page, told, shown, ways, change, story };
 }
 
 test("the AI is told the same as the map shows, on the way and there", async () => {
@@ -77,4 +79,29 @@ test("a way that only the user sees is in no prompt", async () => {
   await page.showEveryone(true);
   await expect.poll(() => shown()?.heading).toBeDefined();
   expect(told()).toBe(before);
+});
+
+test("a way that is drawn counts from the next reply on, and one's own place is not told to players", async () => {
+  for (const players of [false, true]) {
+    const { page, ways, change, story } = await open({ players });
+    expect(ways()).toEqual([]);
+    page.begin();
+    const [inn, pass] = ["The Lantern Inn", "Greywether Pass"].map(
+      (name) => page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place,
+    ) as [MapPlace, MapPlace];
+    page.join(inn, pass);
+    page.addPlace();
+    const { place: unnamed } = page.picked as { place: MapPlace };
+    page.join(inn, unnamed);
+    await page.maps.flush();
+    await expect.poll(() => ways().length).toBe(2);
+    await page.rename(unnamed, "Old Mill");
+    await page.maps.flush();
+    const [from, to] = [inn, pass].map((one) => one.slice("piece:".length)) as [string, string];
+    const both = [{ from, to: { piece: to } }, { from: to, to: { piece: from } }];
+    const own = { from, to: { named: "Old Mill" } };
+    await expect.poll(ways).toEqual(players ? both : [...both, own]);
+    await change({ map: { ...story.map, on: false } });
+    await expect.poll(ways).toEqual([]);
+  }
 });

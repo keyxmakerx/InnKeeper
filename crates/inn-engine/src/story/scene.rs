@@ -24,6 +24,7 @@ use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::macros::without_notes;
+use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
 use crate::players::{plain_piece, told_apart, without_macros};
@@ -87,6 +88,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub changed: Vec<Uuid>,
+    /// The ways on the story's maps, from [`crate::map::drawn_ways`]. Each voice is told
+    /// only of those places that it may know.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<DrawnWay>>", optional)]
+    pub ways: Vec<DrawnWay>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -601,6 +607,14 @@ fn is_place(piece: &Piece) -> bool {
     piece.kind == KindRef::BuiltIn(BuiltInKind::Place)
 }
 
+/// The other end of a way.
+enum Beyond {
+    /// One of the pieces.
+    Place(usize),
+    /// A place that is only on the map.
+    Name(String),
+}
+
 /// All places of a scene and the links between them, looked up once. A story can hold a
 /// thousand places with two hundred links each.
 struct Places<'a> {
@@ -610,6 +624,8 @@ struct Places<'a> {
     by_id: HashMap<Uuid, usize>,
     /// Which places link to one, in the order of the books.
     back: HashMap<Uuid, Vec<usize>>,
+    /// Where the ways on the map lead from one.
+    drawn: HashMap<Uuid, Vec<Beyond>>,
     #[cfg(test)]
     looks: std::cell::Cell<usize>,
 }
@@ -639,27 +655,46 @@ impl<'a> Places<'a> {
                 }
             }
         }
+        let mut drawn: HashMap<Uuid, Vec<Beyond>> = HashMap::new();
+        for way in &telling.story.ways {
+            let to = match &way.to {
+                WayEnd::Piece(id) => by_id.get(id).map(|at| Beyond::Place(*at)),
+                WayEnd::Suggested(_) if !telling.knows_all() => None,
+                WayEnd::Named(name) | WayEnd::Suggested(name) => {
+                    Some(Beyond::Name(one_line(name.expose())))
+                }
+            };
+            drawn.entry(way.from).or_default().extend(to);
+        }
         Self {
             all,
             by_id,
             back,
+            drawn,
             #[cfg(test)]
             looks: Default::default(),
         }
     }
 
-    /// The names of those that a place links to, then of those that link to it. One can
-    /// come more than once.
+    /// The names of those that a place links to, then of those that link to it, then of
+    /// those to which a way leads on the map. One can come more than once.
     fn around(&self, place: &Piece) -> impl Iterator<Item = &str> {
         let id = place.id;
         let from_here = place.links.iter().filter_map(|id| self.by_id.get(id));
         let to_here = self.back.get(&id).into_iter().flatten();
-        from_here.chain(to_here).filter_map(move |at| {
+        let named = move |at: usize| {
             #[cfg(test)]
             self.looks.set(self.looks.get() + 1);
-            let (other, name) = &self.all[*at];
+            let (other, name) = &self.all[at];
             name.as_deref().filter(|_| other.id != id)
-        })
+        };
+        let drawn = self.drawn.get(&id).into_iter().flatten();
+        let drawn = drawn.filter_map(move |to| match to {
+            Beyond::Place(at) => named(*at),
+            Beyond::Name(name) => Some(name.as_str()),
+        });
+        let linked = from_here.chain(to_here);
+        linked.filter_map(move |at| named(*at)).chain(drawn)
     }
 }
 

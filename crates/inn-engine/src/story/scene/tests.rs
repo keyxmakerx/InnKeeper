@@ -1,11 +1,12 @@
 use inn_protocol::{
-    Again, LibraryLevel, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength,
-    RoleplayGroup, RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings,
-    Wordiness,
+    Again, LibraryLevel, MapPlace, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength,
+    RoleplayGroup, RoleplayMember, RoleplayPersona, ServiceRef, Shows, StoryMap, Voice,
+    VoiceSettings, Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
 use super::*;
+use crate::map::drawn_ways;
 use crate::{
     Aim, MessageReader, NextTurn, OutOfCharacter, Present, PromptError, Room, StopReason, Stretch,
     Turns, build_prompt, next_turn,
@@ -92,6 +93,7 @@ fn story() -> Story {
         met: Vec::new(),
         user: None,
         changed: Vec::new(),
+        ways: Vec::new(),
         turn_seed: 1,
     }
 }
@@ -1376,6 +1378,91 @@ fn a_way_to_a_place_is_told_only_to_who_may_read_of_it() {
     let text = sent(&story, Audience::Narrator);
     holds(&text, &["From here one can go to: Inn"]);
     lacks(&text, &["Old harbour"]);
+}
+
+/// The first map of a story, with a way from the old harbour to each of these.
+fn joined(to: &[MapPlace]) -> StoryMap {
+    let mut map = StoryMap::new(id(70), String::new().into());
+    let from = MapPlace::Piece(id(21));
+    map.ways = to
+        .iter()
+        .map(|to| inn_protocol::MapWay {
+            from: from.clone(),
+            to: to.clone(),
+            bends: Vec::new(),
+            gone: false,
+        })
+        .collect();
+    map
+}
+
+#[test]
+fn a_way_on_the_map_counts_like_a_link() {
+    let piece = |n| MapPlace::Piece(id(n));
+    let mut story = at("Old harbour");
+    let map = joined(&[piece(20), piece(22), piece(24)]);
+    story.ways = drawn_ways(&[map], false);
+    // What is linked comes first, and nothing comes twice.
+    let line = "From Old harbour one can go to: Inn, Mill, Harbour.";
+    holds(&sent(&story, wren()), &[line]);
+    // It leads back too.
+    story.branch[0].stamp.as_mut().unwrap().stamp.place = "The harbour".to_owned().into();
+    story.books[0].pieces.remove(1);
+    let old = spot(21, "Quay", &[]);
+    story.books[0].pieces.push(old);
+    holds(
+        &sent(&story, wren()),
+        &["From Harbour one can go to: Quay."],
+    );
+
+    // One that was taken away, or a place that was, leads nowhere.
+    let mut map = joined(&[piece(20)]);
+    map.ways[0].gone = true;
+    assert!(drawn_ways(&[map], false).is_empty());
+    let mut map = joined(&[piece(20)]);
+    map.left_off = vec![piece(20)];
+    assert!(drawn_ways(&[map], false).is_empty());
+}
+
+#[test]
+fn a_way_on_the_map_gives_no_secret_away() {
+    let mut story = at("Old harbour");
+    let old = &mut story.books[0].pieces;
+    old[1].links.clear();
+    old[4].links.clear();
+    old[0].summary = Default::default();
+    old[0]
+        .sections
+        .retain(|section| section.reader == Reader::Narrator);
+    old[2].usage.enabled = false;
+    let loose = ["pond", "tunnel", "ford", "new place"].map(MapPlace::loose);
+    let [pond, tunnel, _, unnamed] = loose.clone();
+    let mut ends: Vec<MapPlace> = [20, 22, 23, 24].map(|n| MapPlace::Piece(id(n))).into();
+    ends.extend(loose);
+    let mut map = joined(&ends);
+    // Nobody but the story named the ford, and an AI the tunnel.
+    map.thought_of = vec![pond.clone(), tunnel.clone(), unnamed];
+    map.suggested = vec![tunnel];
+    map.called = vec![inn_protocol::MapCalled {
+        place: pond,
+        name: "The Pond".to_owned().into(),
+    }];
+    story.ways = drawn_ways(&[map.clone()], false);
+    let text = sent(&story, wren());
+    holds(&text, &["From Old harbour one can go to: Mill, The Pond."]);
+    let text = sent(&story, Audience::Narrator);
+    let all = "one can go to: Harbour, Cellar (a secret so far), Mill, The Pond, tunnel.";
+    holds(&text, &[all]);
+    lacks(&text, &["ford", "new place", "Inn,"]);
+    assert!(!format!("{:?}", story.ways).contains("Pond"));
+
+    // Other people do not see on their map what only the user thought of.
+    story.ways = drawn_ways(&[map], true);
+    let text = sent(&story, Audience::Narrator);
+    holds(
+        &text,
+        &["one can go to: Harbour, Cellar (a secret so far), Mill."],
+    );
 }
 
 #[test]

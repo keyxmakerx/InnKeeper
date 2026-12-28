@@ -20,6 +20,7 @@ import type { MapName } from "../../engine/types/MapName";
 import type { OwnBefore } from "../../engine/types/OwnBefore";
 import type { OwnWrites } from "../../engine/types/OwnWrites";
 import type { ShortHere } from "../../engine/types/ShortHere";
+import type { DrawnWay } from "../../engine/types/DrawnWay";
 import type { Same } from "../../engine/types/Same";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { StoryBook } from "../../engine/types/StoryBook";
@@ -143,6 +144,9 @@ export class Story {
   /** Messages that may still have pictures nobody uses. */
   private readonly unclean = new Set<string>();
   private readonly unsubscribe: () => void;
+
+  /** The ways on its maps. Whoever plays it says where they are. */
+  ways: (same: readonly Same[]) => readonly DrawnWay[] = () => [];
 
   constructor(
     private readonly data: Data,
@@ -994,7 +998,8 @@ export class Story {
     const { roleplay, pieces, books, same, short, holding } = storyHere(now, messages, this.sources);
     const changed = describedAnew(messages, this.sources.own, holding);
     const whole = this.asHere(messages, same);
-    const shared = { whole, group, pieces, books, same, short, changed };
+    const ways = roleplay.map.on ? this.ways(same) : [];
+    const shared = { whole, group, pieces, books, same, short, changed, ways };
     if (group === null && roleplay.elsewhere.length === 0) {
       return { roleplay, branch: stampedHere(roleplay, whole), ...shared };
     }

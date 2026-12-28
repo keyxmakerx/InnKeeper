@@ -17,6 +17,7 @@ import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
+import type { DrawnWay } from "./types/DrawnWay";
 import type { KnownPlace } from "./types/KnownPlace";
 import type { MapBeside } from "./types/MapBeside";
 import type { MapOffer } from "./types/MapOffer";
@@ -117,6 +118,14 @@ export const mapsHere = (
   same: readonly Same[],
 ): [StoryMap[], MapHome[]] =>
   same.length === 0 ? [maps, homes] : answer(() => core.mapsHere(json([maps, homes]), json(same)));
+
+/**
+ * The ways on the maps, for `ways` of a story that goes to an AI. Take the maps from
+ * `mapsHere`. `players` is whether other people play along: they do not see a place
+ * that only the user thought of.
+ */
+export const drawnWays = (maps: readonly StoryMap[], players: boolean): DrawnWay[] =>
+  answer(() => core.drawnWays(json(maps), players));
 
 const pair = ({ places, ways }: Knowing) => json([places, ways]);
 

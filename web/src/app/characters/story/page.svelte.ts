@@ -18,6 +18,7 @@ import { ApiError, type Data, type Item } from "../../data";
 import { isCovered as isCoveredIn } from "../../chat/groups";
 import { todayIn } from "../../chat/happens";
 import { stampedHere } from "../../chat/stamps";
+import { withOtherStarts, withStarts } from "../../chat/starts";
 import { acceptLore } from "../../memory/accept";
 import { memoriesOf } from "../../memory/stored";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
@@ -56,6 +57,8 @@ export class StoryPage extends Editing {
   });
   /** Made while the page is open. Nothing older can be lost, so it is changed itself. */
   private readonly made = new Set<string>();
+  /** Whoever came into the story on this page and was never in it before. */
+  private readonly joined = new Set<string>();
   /** The id that a new version of a piece gets, by the piece and the version that it
    * goes on from. The same after Undo, in another tab and on another device, so that
    * two of them never make two versions but ask, as with every other record. */
@@ -94,8 +97,8 @@ export class StoryPage extends Editing {
   /** Everybody and all lore as they are at the newest message. */
   private readonly here = $derived.by(() => this.hereWith(() => true));
 
-  private hereWith(counts: (one: OwnPiece) => boolean): Here | undefined {
-    if (!this.story) return undefined;
+  private hereWith(counts: (one: OwnPiece) => boolean, saved = this.story): Here | undefined {
+    if (!saved) return undefined;
     const { hidden } = this;
     const characters: Piece[] = [];
     const books = new Map<string, StoryBook>();
@@ -110,7 +113,7 @@ export class StoryPage extends Editing {
       if (collection === "lore" && !hidden.has(id)) books.get(parent!)?.pieces.push(content as Piece);
     }
     const own = this.ofOwn.filter((one) => !hidden.has(one.piece) && counts(one));
-    const { story: saved, messages: branch, held } = this;
+    const { messages: branch, held } = this;
     return whatIsHere({ saved, branch, characters, books: [...books.values()], own, held });
   }
   private readonly byId = $derived.by(() => {
@@ -137,8 +140,8 @@ export class StoryPage extends Editing {
     const isTogether = roleplay.elsewhere.length === 0;
     return todayIn({ roleplay, branch: isTogether ? stampedHere(roleplay, this.messages) : this.messages });
   });
-  /** Looks up when it is, once somebody plans an event. */
-  readToday(): Promise<void> {
+  /** Reads the messages, once somebody plans an event or comes in. */
+  readStory(): Promise<void> {
     return this.inTurn(async () => {
       if (!this.messagesRead && !this.isClosed()) await this.readMessages();
     });
@@ -510,7 +513,9 @@ export class StoryPage extends Editing {
     await this.flush();
     const goes = this.versionsAt(id).filter(({ state }) => state !== "undone");
     await this.keepPictures(goes);
-    this.change(`${id}/own`, withoutThem(goes));
+    const [before, after] = [this.piece(id), this.original(id)];
+    const begins = before && after ? this.beginningWith(before, after) : {};
+    this.change(`${id}/own`, [...withoutThem(goes), ...(Object.keys(begins).length ? this.with(this.id, begins) : [])]);
     await this.flush();
   }
 
@@ -674,8 +679,27 @@ export class StoryPage extends Editing {
     story: Partial<SavedRoleplay> = {},
   ): void {
     const entries = this.with(id, part);
-    if (Object.keys(story).length) entries.push(...this.with(this.id, story));
+    const before = this.piece(id);
+    const all = { ...story, ...(before && this.beginningWith(before, { ...before, ...part })) };
+    if (Object.keys(all).length) entries.push(...this.with(this.id, all));
     this.change(at, entries, typing);
+  }
+
+  /** What changes in the story when somebody new to it begins in another way. Whoever is
+   * in a story that has begun has a page there already, and that stays as it is. */
+  private beginningWith(before: Piece, after: Piece): Partial<SavedRoleplay> {
+    const { story } = this;
+    if (!story || !(this.joined.has(before.id) || story.newest === null)) return {};
+    return begunWith(story, withOtherStarts(story, before, after));
+  }
+
+  /** Whether somebody has said something in the story, or the Ledger has noted something of
+   * them, on any branch. */
+  private wasHere(id: string): boolean {
+    return this.tree.messages().some(({ from, ledger }) => {
+      const speaker = typeof from === "string" ? undefined : "persona" in from ? from.persona : from.character;
+      return speaker === id || ledger.changes.some(({ whose }) => whose === id);
+    });
   }
 
   /** Adds someone new, who is on stage. Returns the id. */
@@ -683,6 +707,7 @@ export class StoryPage extends Editing {
     const piece = { ...newPiece(kind, this.kinds), name, for_story: true };
     const cast = [onStage(piece.id), ...this.story!.cast];
     this.made.add(piece.id);
+    this.joined.add(piece.id);
     this.unnamed.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],
@@ -701,11 +726,22 @@ export class StoryPage extends Editing {
       if (collection === "lorebook") return item.state === "open" ? [item.id] : [];
       return this.records.has(item.id) || this.take(item) ? [item.id] : [];
     });
+    // Whoever was in it before keeps what stands there of them.
+    if (collection === "character" && this.story.newest !== null) {
+      await this.readStory();
+      if (this.state !== "open" || !this.story) return 0;
+    }
     const { cast, books } = this.story;
     const add = (have: readonly string[]) => here.filter((id) => !have.includes(id));
     if (collection === "character") {
-      const added = add(cast.map(({ piece }) => piece)).map(onStage);
-      if (added.length) this.edit("people", { cast: [...added, ...cast] });
+      const added = add(cast.map(({ piece }) => piece));
+      const fresh = added.filter((id) => !this.isPlayed(id) && !this.wasHere(id));
+      for (const id of fresh) this.joined.add(id);
+      const next = { ...this.story, cast: [...added.map(onStage), ...cast] };
+      // As they are in this story, which can have a version of them already.
+      const pieces = this.hereWith(() => true, next)?.pieces;
+      const begun = withStarts(this.story, fresh.flatMap((id) => pieces?.get(id) ?? []));
+      if (added.length) this.edit("people", { cast: next.cast, ...begunWith(this.story, begun) });
     } else {
       const added = add(books);
       if (added.length) this.edit("world", { books: [...books, ...added] });
@@ -777,6 +813,13 @@ export class StoryPage extends Editing {
  */
 const isNeeded = (others: readonly OwnPiece[], { gone }: OwnPiece) =>
   others.some(({ by, state }) => by === "person" || state === "holds") || (others.length > 0 && gone.length > 0);
+
+/** What the Ledger of the story and its marks became, or nothing. */
+const begunWith = (before: SavedRoleplay, after: SavedRoleplay): Partial<SavedRoleplay> => {
+  if (after === before) return {};
+  const { ledger, drafted_from_private, drafted_from_outside } = after;
+  return { ledger, drafted_from_private, drafted_from_outside };
+};
 
 const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
 

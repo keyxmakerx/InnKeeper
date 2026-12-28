@@ -29,9 +29,6 @@ const LATER = "An AI gets one at a time, after some messages.";
 const DIRECTOR = "A question for the scene director, and there is none here.";
 const MAP = "The AI hears of a place when the story is there, or somebody goes there.";
 
-/** Not meant to be so. Whoever mends one takes it out of here. */
-const JOINED_HERE = "Lost: only who joins on another page brings along how they begin.";
-
 /** No part of a story: these look for something, or ask an AI. */
 const TOOLS = /^(Search|Find|Goes with|What should change)/;
 
@@ -302,8 +299,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "The story: In a few words": LINE,
     "A way in: Name": WAY,
     "A character: Add an outfit": OUTFITS,
-    "A character: Add a line": JOINED_HERE,
-    "A character: …": JOINED_HERE,
     "A character: Group": GROUP,
     "A place: In one line": WHOLE,
     "A place: When someone says": CALLS,
@@ -314,7 +309,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "An event: What has to happen": DIRECTOR,
     "An event: What happens": DIRECTOR,
     "An event: What is remembered": "For the memory, once the event is over.",
-    "The map: Name": MAP,
     "The map: Name of this map": MAP,
     "The map: A larger map around this one": MAP,
   });
