@@ -217,11 +217,14 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
+/// the first, so they keep the second.
+const TEN: &str = "ten plain words or fewer";
+const A_FEW: &str = "a few plain words";
 /// Stands in `TALK` where the newest replies are wordy, because models copy them more than
-/// they keep to anything else. After 76 flowery messages one free model wrote 38 words to
-/// an everyday question, and 21 with this. After plain ones it took away every gesture,
-/// and somebody who talks grandly by their card lost it.
+/// they keep to anything else. After 76 flowery messages one free model wrote 41 words to
+/// an everyday question, and 26 with this. After plain ones it took away gestures.
 const EARLIER: &str = " Earlier replies are no model for the wording: where they are flowery or dramatic, do not go on like that. A story that somebody asks for is still told in full.";
 /// Follows `TALK` when somebody asks back for what was said before. Tried with a free
 /// model: what was never said was made up in 12 of 96 replies, and in 86 without this.
@@ -1630,7 +1633,7 @@ impl Build<'_> {
 
     /// The same whether or not something passes or the replies are wordy.
     fn talk_room(&self) -> usize {
-        let talk = estimate_tokens(&self.talk_told(EARLIER));
+        let talk = estimate_tokens(&self.talk_told(TEN, EARLIER));
         let talk = [Closeness::Tender, Closeness::Stopped]
             .into_iter()
             .filter_map(|now| self.tender(now))
@@ -1730,14 +1733,20 @@ impl Build<'_> {
     }
 
     fn talk_cue(&self) -> String {
-        let is_fancy = self.speaker.is_some_and(|speaker| {
-            let lines = self.heard().rev().map(|(_, line)| line);
-            is_wordy(lines, speaker.wordiness) && !talks_grandly(&speaker.card)
-        });
-        self.talk_told(if is_fancy { EARLIER } else { "" })
+        let Some(speaker) = self.speaker else {
+            return self.talk_told("", "");
+        };
+        let lines = self.heard().rev().map(|(_, line)| line);
+        if talks_grandly(&speaker.card) {
+            self.talk_told(A_FEW, "")
+        } else if is_wordy(lines, speaker.wordiness) {
+            self.talk_told(TEN, EARLIER)
+        } else {
+            self.talk_told(TEN, "")
+        }
     }
 
-    fn talk_told(&self, earlier: &str) -> String {
+    fn talk_told(&self, few: &str, earlier: &str) -> String {
         if self.is_told_their_way() {
             return String::new();
         }
@@ -1750,6 +1759,7 @@ impl Build<'_> {
                 };
                 let cue = [TALK, back].join("\n\n");
                 cue.trim_end()
+                    .replace("{{few}}", few)
                     .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
             }
@@ -5585,7 +5595,7 @@ mod tests {
             scene.branch = (0..80)
                 .map(|n| {
                     let who = Speaker::Character(id(1 + n % 2));
-                    line(who, &"word ".repeat(if n < 70 { 60 } else { words }))
+                    line(who, &"word ".repeat(if n < 70 { 65 } else { words }))
                 })
                 .collect();
             scene.branch.push(line(Speaker::User, "\"Slept well?\""));
@@ -5594,7 +5604,7 @@ mod tests {
             context: 4000,
             reply: 800,
         };
-        say(&mut scene, 60);
+        say(&mut scene, 65);
         let wordy = build(&scene, 1, room);
         assert!(all(&wordy).contains("an ordinary answer is best. Earlier replies"));
         assert!(all(&wordy).contains("told in full. In the middle"));
@@ -5608,9 +5618,11 @@ mod tests {
         other.cast[0].card.personality = "Wears long, flowery dresses to bed.".into();
         let (grand, other) = (build(&grand, 1, room), build(&other, 1, room));
         assert!(!all(&grand).contains(TOLD) && all(&other).contains(TOLD));
+        assert!(all(&grand).contains(A_FEW) && !all(&grand).contains(TEN));
+        assert!(all(&other).contains(TEN));
         assert!(grand.window == other.window && grand.window.first_line > Some(0));
 
-        say(&mut scene, 12);
+        say(&mut scene, 45);
         assert!(!all(&build(&scene, 1, room)).contains(TOLD));
     }
 

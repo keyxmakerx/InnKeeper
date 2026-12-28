@@ -496,10 +496,11 @@ fn has_come_in(newest: &Line, before: &Line) -> bool {
 /// fewer than `FEWEST` say nothing: a first message is often long.
 const NEWEST: usize = 10;
 const FEWEST: usize = 5;
-/// Words in one on average. Plain replies had 18 and flowery ones 94 where this was tried.
-const WORDY: usize = 35;
+/// Words in one on average. Flowery replies had 94 where this was tried. Up to 45 the talk
+/// stayed short by itself.
+const WORDY: usize = 60;
 /// For somebody who is to say a lot.
-const WORDY_IF_TALKATIVE: usize = 70;
+const WORDY_IF_TALKATIVE: usize = 90;
 
 /// `lines` begins with the newest.
 pub(crate) fn is_wordy<'a>(lines: impl Iterator<Item = &'a Line>, own: Wordiness) -> bool {
@@ -866,9 +867,9 @@ mod tender_tests {
             let lines: Vec<&Line> = (0..count).flat_map(|_| &both).collect();
             is_wordy(lines.into_iter().rev(), own)
         };
-        assert!(is(5, 36, Wordiness::Usual) && !is(5, 35, Wordiness::Usual));
+        assert!(is(5, 61, Wordiness::Usual) && !is(5, 60, Wordiness::Usual));
         assert!(!is(4, 200, Wordiness::Usual));
-        assert!(is(20, 71, Wordiness::Talkative) && !is(20, 70, Wordiness::Talkative));
+        assert!(is(20, 91, Wordiness::Talkative) && !is(20, 90, Wordiness::Talkative));
     }
 
     #[test]
