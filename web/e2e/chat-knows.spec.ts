@@ -272,6 +272,35 @@ test("what the Scribe could not read is said in a quiet line, and one button has
   await expect(memory.getByText("Not remembered yet")).toHaveCount(0);
 });
 
+test("a story that outgrows the AI says nothing while the Scribe is on, and offers it where it is off", async ({ page }) => {
+  await play(page);
+  const long = "The snow lies deep on the road over the pass. ".repeat(160);
+  const grown = page.getByText("This story has grown long");
+  service.answers = Array.from({ length: 6 }, (_, one) => say(`Marta nods, ${one}.`, YOURS));
+  for (let at = 0; at < 4; at += 1) {
+    await write(page, `Marta, ${at}. ${long}`);
+    if (at === 0) await allow(page);
+    await expect(newest(page)).toContainText(`Marta nods, ${at}.`);
+  }
+  await quiet(page);
+  // The first message is no longer sent.
+  expect(JSON.stringify(service.asked.at(-1)!.messages)).not.toContain("Marta, 0.");
+  await expect(grown).toHaveCount(0);
+
+  await button(page, "What is remembered").click();
+  const remembers = page.getByRole("switch", { name: "Remember by itself" });
+  await remembers.uncheck();
+  await expect(remembers).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(grown).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/grown-long.png` });
+  await button(page, "Switch on").click();
+  await expect(grown).toHaveCount(0);
+  await button(page, "What is remembered").click();
+  await expect(remembers).toBeChecked();
+});
+
 test("with more people than fit in a row, what is remembered still fits on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 411, height: 801 });
   await play(page);

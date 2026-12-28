@@ -119,6 +119,31 @@ test("a chat comes in, goes on here, and goes out as a text", async ({ page }) =
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/tape|Ilse/);
 });
 
+test("a long chat from a file says that the Scribe has not read it, and leads to where it can", async ({ page }) => {
+  await join(page);
+  await addService(page);
+  await openBring(page);
+  const lines = Array.from({ length: 120 }, (_, at) =>
+    JSON.stringify({ name: at % 2 ? "Sam" : "Ilse", is_user: at % 2 === 1, mes: `Line ${at}. ${"The rain goes on. ".repeat(40)}` }),
+  );
+  await page.locator("input[type=file]").setInputFiles({ name: "long.jsonl", mimeType: "", buffer: Buffer.from(lines.join("\n")) });
+  await button(page, "Make it a story").click();
+  service.answers = [say("“Still raining,” says Ilse.")];
+  await page.getByRole("textbox", { name: /^Your message/ }).fill("How is the weather?");
+  await button(page, "Send").click();
+  await button(page, "Allow for this story").click();
+  await expect(page.getByText("“Still raining,” says Ilse.")).toBeVisible();
+  expect(JSON.stringify(service.asked[0]!.messages)).not.toContain("Line 0.");
+  const note = page.getByText("has not read the part that came from a file");
+  await expect(note).toBeVisible();
+  await expectAccessible(page);
+  await button(page, "Have it read").click();
+  await expect(page.getByRole("dialog", { name: "What is remembered" }).getByRole("button", { name: "Read the old part too" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "All right").click();
+  await expect(note).toHaveCount(0);
+});
+
 test("a chat of 20,000 lines", async ({ page }) => {
   test.setTimeout(240_000);
   await join(page);
