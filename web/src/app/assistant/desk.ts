@@ -393,6 +393,7 @@ const NOT_WRITTEN = "Not written yet";
 const NOT_ALL_FITS = "Not all of it fits what stands there now, and the rest is on the card. To know why, read it with this ref.";
 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
+const ONLY_OWN_WORDS = "The person's text for a level is read and written only with own_words, once they ask about it.";
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
 /** For an AI that would otherwise go on looking. */
@@ -1150,6 +1151,7 @@ export class Desk {
       return problem("Only the person can look into it. Show them where it is with the open tool.");
     }
     const draft = this.options.drafts.byRef(String(wanted.ref));
+    if (draft?.collection === "level") return problem(ONLY_OWN_WORDS);
     if (draft && !draft.exists) return this.written(draft);
     const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
     if (!id) return problem("No such ref. Search first.");
@@ -1349,6 +1351,7 @@ export class Desk {
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
     const id = this.refs.get(ref);
     let draft = drafts.byRef(ref);
+    if (draft?.collection === "level") return notDrafted(ONLY_OWN_WORDS);
     let thing = id ? things.get(id) : undefined;
     if (!draft && !thing) {
       const { kind } = wanted;

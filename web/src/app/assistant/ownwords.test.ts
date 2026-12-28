@@ -217,6 +217,18 @@ test("one that beta 6 kept opens as it was", async () => {
 
 const kept = async () => (await store.list("settings")).filter((one) => (one as unknown as { content: { about: string } }).content.about === "keeper");
 
+test("such a draft is neither read nor changed with the tools for everything else", async () => {
+  ai.moves = [{ own_words: { of: "nsfw", text: "SLOW evenings, and a warm room." } }, { own_words: { of: "nsfw", text: "SLOW evenings, and a warm room." } }, "Here."];
+  await says("Make my text for NSFW warmer");
+  const draft = drafted();
+  const before = JSON.stringify(draft.toKeep());
+  ai.moves = [{ read: { ref: draft.ref } }, { draft: { ref: draft.ref, name: "Warm", line: "Cosy." } }, "Hm."];
+  await says("And now?");
+  const told = ai.asked.at(-1)!.messages.flatMap(({ role, content }) => (role === "tool" ? [content] : [])).slice(-2);
+  for (const one of told) expect(one).toContain("only with own_words");
+  expect(JSON.stringify(draft.toKeep())).toBe(before);
+});
+
 test("whoever empties a text deletes it, so a conversation that holds it goes too", async () => {
   for (const isOpen of [true, false]) {
     await saveLevel(store.data, "nsfw", "SLOW evenings.");
