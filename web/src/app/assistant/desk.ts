@@ -30,7 +30,7 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
-import { lackingIn } from "./whole";
+import { lackingIn, withoutPeople } from "./whole";
 import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
@@ -1819,7 +1819,8 @@ export class Desk {
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     if (!this.adds?.isWho) drafts.expect(draft, fresh);
-    const texts = tidy(wantedIn(wanted));
+    const all = tidy(wantedIn(wanted));
+    const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
     // Not before it is written, or nobody could answer again after an answer that broke off.

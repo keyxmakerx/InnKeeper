@@ -35,7 +35,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
-import { inBrackets, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
+import { inBrackets, isNobody, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -1011,7 +1011,7 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const those = (what: Gap["what"]) => gaps.flatMap((one) => (one.what === what ? one.name : []));
   const [people, scenes, thin, ages] = [those("who"), those("cast"), [...new Set(those("part"))], those("age")];
   const parts = thin.map((ref) => `${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
-  const who = people.length && `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`;
+  const who = people.length && (people.every(isNobody) ? `Draft the ${people.length > 1 ? `${people.length} people` : "person"} of the scene now, each as a whole character with a real name that you think of.` : `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`);
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
   const names = those("name");
   const name = names.length && `Draft a real name for ${names.join(", ")}, each with its ref.`;

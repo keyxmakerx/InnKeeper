@@ -313,8 +313,13 @@ export class Drafts {
 
   /** Names of new people for a scene. They are drafted before or after this. */
   expect(scene: Draft, names: readonly string[]): void {
-    const fresh = names.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
-    scene.awaited = [...scene.awaited, ...fresh];
+    // Four times “character” is four people.
+    const isMany = (name: string) => isNobody(name) && names.filter((one) => isSame(one, name)).length > 1;
+    const all = names.map((name, at) => (isMany(name) ? `${name} ${names.slice(0, at + 1).filter((one) => isSame(one, name)).length}` : name));
+    const fresh = all.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
+    // Heard again, “Person 1” can have a name by now.
+    let room = all.length - scene.awaited.length;
+    scene.awaited = [...scene.awaited, ...fresh.filter((name) => !scene.awaited.length || !isNobody(name) || room-- > 0)];
   }
 
   /** Somebody for whom a scene had only something like “Person 2”, or a role, gets a name.

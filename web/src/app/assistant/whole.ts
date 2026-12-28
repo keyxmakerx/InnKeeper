@@ -1,6 +1,14 @@
 /** Whether somebody whom an AI drafted can be played as they are. */
-import type { Draft } from "./drafts.svelte";
+import type { Draft, Wanted } from "./drafts.svelte";
 import { isSameTitle } from "./tidy";
+
+/** Small models write the people of a scene into the scene as well. They get cards of their own. */
+export function withoutPeople(wanted: Wanted): Wanted {
+  const isPart = ({ title }: { title: string }) => [...PARTS, "Secrets"].some((one) => isSameTitle(title, one));
+  const [theirs, rest] = [wanted.sections.filter(isPart), wanted.sections.filter((one) => !isPart(one))];
+  if (new Set(theirs.map(({ title }) => title)).size < 2) return wanted;
+  return { ...wanted, sections: rest, age: undefined, examples: undefined };
+}
 
 const PARTS = ["Profile", "Appearance", "Personality", "Background", "Way of talking"];
 

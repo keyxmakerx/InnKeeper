@@ -203,7 +203,7 @@ export const sayYou = ({ fields, kind }: Pick<Draft, "fields" | "kind">): Field[
   kind === "character"
     ? fields.filter(
         ({ what, state, text }) =>
-          what === "section" && state !== "gone" && /(?<![\p{L}{])(?:you|your|yours|yourself)(?![\p{L}}])/iu.test(text.replace(/“[^”]*”|"[^"]*"/g, "")),
+          what === "section" && state !== "gone" && /(?<![\p{L}{])(?:you|your|yours|yourself)(?![\p{L}}])/iu.test(text.replace(/“[^”]*”|"[^"]*"/g, "").replace(/(?<!\p{L})(?:you|one) (?:can|could|will|would|always) (?:always )?(?:tell|know|see|notice|spot|hear)(?!\p{L})/giu, "")),
       )
     : [];
 

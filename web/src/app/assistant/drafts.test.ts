@@ -1481,6 +1481,25 @@ test("the two sons of a scene are two people, whatever it calls them", async () 
   expect(titles()).toEqual(["The Cabin", "Elias", "Thomas", "Owen"]);
 });
 
+test("four people without names are four, also when they are told again", async () => {
+  const cast = ["character", "character", "character", "character"];
+  const scene = { kind: "scene", name: "The Bakery", cast, sections: [{ title: "Situation", text: "Flour." }] };
+  const named = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE } });
+  ai.moves = [{ draft: scene }, { draft: scene }, "Here is the scene.", named("Ada"), named("Ben"), { draft: { ref: "draft-1", cast: ["Ada", ...cast.slice(1)] } }, named("Cem"), named("Dora")];
+  await talk.send("Make a scene with four friends in a bakery");
+  expect(ai.sent).toContain("Draft the 4 people of the scene now");
+  expect(talk.drafts.all[0]!.awaited).toEqual(["Ada", "Ben", "Cem", "Dora"]);
+  expect(titles()).toEqual(["The Bakery", "Ada", "Ben", "Cem", "Dora"]);
+});
+
+test("what a scene says of how its people look and are is left to their own cards", async () => {
+  const situation = { title: "Situation", text: "Dust." };
+  ai.moves = [{ draft: { kind: "scene", name: "The Farm", cast: ["Silas"], ...WHOLE, sections: [situation, ...WHOLE.sections] } }, { draft: { kind: "character", name: "Silas", age: 58, ...WHOLE } }];
+  await talk.send("Make a scene on a farm");
+  expect(talk.drafts.all[0]!.fields.filter(({ what }) => what === "section").map(({ title }) => title)).toEqual(["Situation"]);
+  expect(lackingIn(talk.drafts.all[1]!)).toEqual([]);
+});
+
 test("a scene that was left without a name is asked back for one", async () => {
   ai.moves = [
     { draft: { kind: "scene", cast: ["Elias"], sections: [{ title: "Situation", text: "Snow." }] } },
@@ -1729,6 +1748,7 @@ test("whom the person plays is never drafted or waited for, and a section that s
   expect(sayYou(talk.drafts.all[1]!)).toEqual([]);
   expect(ai.asked).toHaveLength(2);
   expect(sayYou({ kind: "character", fields: [{ what: "section", state: undefined, text: "Your boss, {{user}}, young." } as never] })).toHaveLength(1);
+  expect(sayYou({ kind: "character", fields: [{ what: "section", state: undefined, text: "You can tell he likes someone by the tea." } as never] })).toEqual([]);
 });
 
 test("who the person is to somebody goes into the opening and the Situation, and nowhere else", async () => {
