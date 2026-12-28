@@ -1664,7 +1664,11 @@ every story that was shared or received, because it costs whoever plays.
   error or a log. They are taken out before anything else in the reply is read. If the
   mark behind them is missing, nothing after the first one is shown, and the model is
   asked once more without the note. If only the mark behind them comes, all before it is
-  taken back. Thoughts without any mark can't be told from a reply.
+  taken back. If a model that was asked to think begins with a mark that isn't ours,
+  such as "<Sam's words are", and closes it behind whole sentences at the end of a
+  line, what follows is the reply. If that can't be told, nothing is shown, and it is
+  asked once more without the note. Marks that shape words, such as
+  `<i>`, are left alone. Thoughts without any mark can't be told from a reply.
 - **Work in the background.** For forms (who speaks next, the Ledger) a model that can
   skip thinking is told to. For the rest it is asked to think little, where its service
   offers that. One that thinks all the same gets up to 4,000 tokens for it beside the
