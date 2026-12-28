@@ -308,14 +308,16 @@ export class MapPage {
   // The map that is looked at
 
   /** The one on which the persona is, or the one that the story began with. A house that
-   * was laid out by itself comes first only while nothing else is known around it. */
+   * was laid out by itself comes first only with more than one room, and while nothing
+   * else is known around it. */
   private readonly home = $derived.by(() => {
     const { room } = this;
     const { maps } = this.maps.atlas;
     const on = (place: MapPlace) => maps.find((map) => isOn(map, place));
     const inner = room && on(room);
     const outer = inner?.laid_out && inner.inside ? on(inner.inside) : undefined;
-    return (outer && outer.spots.length > 1 ? outer : inner)?.map;
+    const isAround = outer && (outer.spots.length > 1 || inner!.spots.length < 2);
+    return (isAround ? outer : inner)?.map;
   });
   readonly ground = $derived.by((): Ground => {
     const { wanted, maps, home } = this;
