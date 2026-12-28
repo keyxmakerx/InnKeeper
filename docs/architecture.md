@@ -2060,8 +2060,11 @@ same assistant with the open card in view.
   lorebook outside of the story for the same reason.
 - **Somebody new is whole from the first draft**: what they do, what they look like,
   how they are, two or three things from their past, how they talk, an age and example
-  lines. If a part is empty, the assistant hears that once and fills it
-  (`web/src/app/assistant/whole.ts`). How long a part is counts for nothing. Traits are
+  lines. If parts are empty, the assistant hears that, at most twice, and fills them
+  (`web/src/app/assistant/whole.ts`). The same holds for people whom a new scene names and
+  nobody wrote. Small models call them “Person 1” or write one person's text under
+  another's ref, so such names only keep a place free, and `meansOther` puts the text on
+  the card of whoever it begins with. How long a part is counts for nothing. Traits are
   only offered afterwards. Above each new card stands what the assistant made up, because
   long parts are folded and one press keeps them all.
   An answer that runs out of room keeps every draft that was whole by then, and only
