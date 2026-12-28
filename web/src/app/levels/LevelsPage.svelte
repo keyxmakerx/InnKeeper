@@ -53,6 +53,7 @@
 
     <Panel title="How it works">
       <ul>
+        <li>Only in stories with a level. Where “How open it is” says “As I write”, none of these counts. You pick it when you begin a story, or later under “Turns and settings”.</li>
         <li>It counts in stories you already play too, from the next reply on.</li>
         <li>For a single scene, write an author’s note on the page of that scene.</li>
         <li>With somebody under 18 in a story, only what you wrote for SFW counts, whatever the level. Nobody under 18 is ever part of anything sexual, and nothing you write here changes that.</li>
