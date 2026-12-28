@@ -225,6 +225,13 @@ export class Draft {
     this.book = book;
     this.forScene = undefined;
   }
+  /** New lore is for this scene, and for no story that is open. */
+  goesWith(scene: string): void {
+    this.forScene = scene;
+    this.home = undefined;
+    this.apartFrom = undefined;
+    this.book = null;
+  }
   /** New lore gets a lorebook of its own where a story could not have it by itself, and one
    * outside of the open story if that is the one. What the person picked stays. */
   staysOut({ story, book }: { story?: Apart; book?: Apart }): void {

@@ -241,12 +241,14 @@ export class Talk {
   /** How many stories use a lorebook, beside this one. */
   storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
   /** The scene that new lore goes with, and how many stories began from it already. */
-  sceneFor({ forScene }: Draft): { name: string; begun: number } | undefined {
+  sceneFor({ forScene }: Draft): { name: string; begun: number; isKept: boolean } | undefined {
     if (!forScene) return undefined;
     const draft = this.drafts.all.find(({ id }) => id === forScene);
-    if (draft && !draft.exists) return isThrownAway(draft) ? undefined : { name: draft.title, begun: 0 };
+    if (draft && !draft.exists) return isThrownAway(draft) ? undefined : { name: draft.title, begun: 0, isKept: false };
     const thing = this.things.get(forScene);
-    return thing && { name: thing.name, begun: this.things.of("chat").filter(({ content }) => content.scene === forScene).length };
+    // A moment after it was kept, `things` may not have it yet.
+    const name = draft?.title ?? thing?.name;
+    return name === undefined ? undefined : { name, isKept: true, begun: this.things.of("chat").filter(({ content }) => content.scene === forScene).length };
   }
   /** Says one made-up sentence as somebody would sound, or stops. Only on a press. */
   hear({ id, voicing }: Field): void {

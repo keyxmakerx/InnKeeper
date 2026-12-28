@@ -1430,13 +1430,18 @@ export class Desk {
     return draft;
   }
 
-  /** Lore that is written with a new scene, or on the page of one, is lore of that scene. */
+  /** Lore that is written with a new scene, or on the page of one, is lore of that scene. With a
+   * new one it is so also while a story is open. */
   private besideScene(draft: Draft, open: Thing | undefined): void {
     const all = this.options.drafts.all.filter((one) => one.isNew && one !== draft);
+    const isFresh = (one: Draft) => !this.older.has(one);
     if (draft.collection === "scene") {
-      for (const one of all) if (one.collection === "lore" && !this.older.has(one) && !one.exists && !one.home && !one.book && !one.picked) one.forScene = draft.id;
-    } else if (draft.collection === "lore" && !draft.home) {
-      draft.forScene = (all.findLast((one) => one.collection === "scene" && !this.older.has(one)) ?? (open?.collection === "scene" ? open : undefined) ?? all.findLast((one) => one.collection === "scene"))?.id;
+      for (const one of all) if (one.collection === "lore" && isFresh(one) && !one.exists && !one.picked && (one.home || !one.book)) one.goesWith(draft.id);
+    } else if (draft.collection === "lore") {
+      const scenes = all.filter(({ collection }) => collection === "scene");
+      const fresh = scenes.findLast(isFresh);
+      if (fresh) draft.goesWith(fresh.id);
+      else if (!draft.home) draft.forScene = open?.collection === "scene" ? open.id : scenes.at(-1)?.id;
     }
   }
 

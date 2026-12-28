@@ -144,6 +144,8 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  /** Where lore is once it is kept, if the person did not pick another place. */
+  const loreOf = $derived(draft.exists && draft.isNew && !draft.picked ? talk.sceneFor(draft) : undefined);
   const scene = $derived(books && talk.sceneFor(draft));
   /** Other stories that find new lore too. */
   const others = $derived(books && draft.home && draft.book ? talk.storiesWith(draft.book, draft.home.id) : 0);
@@ -266,6 +268,10 @@
     {/if}
     {#if draft.joined}
       <p class="only">In “<Shown text={draft.joined.name || "No name"} />”{draft.isTemplate ? ", and in your collection" : ""}.</p>
+    {:else if loreOf}
+      <p class="only">
+        {#if loreOf.isKept}In the lore of “<Shown text={loreOf.name || "No name"} />”.{:else}Goes into <Shown text={loreOf.name || "the scene"} /> once you keep both.{/if}
+      </p>
     {:else if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
     {#if apart}<p class="only"><Shown text={apart} /></p>{/if}
     {#if readBy}<p class="only"><Shown text={readBy} /></p>{/if}

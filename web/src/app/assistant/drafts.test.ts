@@ -896,6 +896,24 @@ test("a place and an event beside a new scene go into one lorebook of that scene
   expect([place, scene, event].map(({ problem }) => problem)).toEqual(["", "", ""]);
 });
 
+test("with a new scene it is for that scene also while a story is open, before or after the scene", async () => {
+  const story = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "The Harbour", narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [], personas: [{ id: HOME, kind: "persona" }], playing: HOME }));
+  store.put("chat", story);
+  screen = { name: "write", story: story.id };
+  ai.moves = [{ draft: pass, "draft#2": hut, "draft#3": storm }];
+  await talk.send("Make a new scene in a hut, with the pass and a storm");
+  const [place, scene, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  for (const one of [place, scene, event]) await talk.drafts.keepAll(one);
+  expect(await booksOf(scene.id)).toEqual([place.book]);
+  expect(event.book).toBe(place.book);
+  expect((await saved<SavedRoleplay>(story.id))!.books).toEqual([]);
+  // Alone it is the story's, as before.
+  ai.moves = [{ draft: { ...pass, name: "The Mole" } }];
+  await talk.send("Make a new place, the mole");
+  await talk.drafts.keepAll(drafted());
+  expect((await saved<SavedRoleplay>(story.id))!.books).toEqual([drafted().book]);
+});
+
 test("a lorebook that the person picks for it is not given to the scene", async () => {
   const sea = crypto.randomUUID();
   store.put("lorebook", { id: sea, name: "Sea", summary: "", tags: [], creator: "" } as { id: string });

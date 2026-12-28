@@ -151,6 +151,37 @@ for (const size of ["computer", "phone"] as const) {
 }
 
 for (const size of ["computer", "phone"] as const) {
+  test(`a place and an event that Keeper writes with a scene come along into its stories, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    const text = (words: string) => [{ title: "Description", text: words, reader: "everyone" }];
+    ai.moves = [
+      {
+        draft: { kind: "scene", name: "The Hut", sections: [{ title: "Situation", text: "Snow up to the door.", reader: "everyone" }] },
+        "draft#2": { kind: "place", name: "The Pass", sections: text("Closed until spring."), words: ["pass"] },
+        "draft#3": { kind: "event", name: "The Storm", sections: text("It breaks at dusk.") },
+      },
+      "Here it is.",
+    ];
+    await ask(page, "Make a scene in a hut, with the pass and a storm");
+    const card = (name: string) => panel(page).getByRole("region", { name: `Draft: ${name}` });
+    await expect(card("The Pass")).toContainText("The lore of “The Hut”");
+    await card("The Pass").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("The Pass")).toContainText("Goes into The Hut once you keep both.");
+    await card("The Hut").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("The Pass")).toContainText("In the lore of “The Hut”.");
+    await card("The Storm").scrollIntoViewIfNeeded();
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-scene-lore-${size}.png` });
+    await expectAccessible(page);
+    await card("The Storm").getByRole("button", { name: "Keep all" }).click();
+    await expect(card("The Storm")).toContainText("In the lore of “The Hut”.");
+
+    await card("The Hut").getByRole("link", { name: "Open it" }).click();
+    await expect(page).toHaveURL(/#\/collection\/[^/]+\/change$/);
+    for (const name of ["The Pass", "The Storm"]) await expect(page.locator("main")).toContainText(name);
+  });
+
   test(`what the person wants deleted stands on a card, and goes with their press: ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
     await enter(page);
