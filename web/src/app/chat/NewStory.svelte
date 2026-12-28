@@ -195,7 +195,7 @@
   <TextArea
     label={ABOUT}
     hint="The narrator and everybody in the story read this. Empty it, and they are told nothing."
-    placeholder="What is going on, and what could go wrong?"
+    placeholder="What is going on, and who are you in it?"
     rows={3}
     bind:value={() => about, (now) => (written = now)}
   />
