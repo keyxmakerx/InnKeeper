@@ -72,6 +72,6 @@ test("a name in quotes counts, and one that is to be left alone does not", () =>
 });
 
 test("knows what small models write instead of a name", () => {
-  expect(["Person 2", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true]);
+  expect(["Person 2", "name1", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true, true]);
   expect(["The Stranger", "Persona", "Vera"].map(isNobody)).toEqual([false, false, false]);
 });

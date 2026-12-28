@@ -710,6 +710,7 @@ test("an age inside a section goes to the age, and one in words is sent back", a
   expect(tidied({ sections: [{ title: "Example lines", text: "Ada: “Come in.”" }] })).toMatchObject({ examples: "Ada: “Come in.”", sections: [] });
   // What it is stands in the form and says nothing.
   expect(tidied({ sections: [{ title: "Kind", text: "Character" }, { title: "Kind", text: "To cats." }] }).sections).toMatchObject([{ title: "Kind", text: "To cats." }]);
+  expect(tidied({ traits: [{ name: "32" }, { name: "Blunt" }], sections: [] } as never)).toMatchObject({ age: "32", traits: [{ name: "Blunt" }] });
   // Two that differ both stay.
   expect(tidied({ age: "40", sections: profile("Age: 52") })).toMatchObject({ age: "40", sections: profile("Age: 52") });
   expect(tidied({ sections: profile("Age: under 18") })).toMatchObject({ age: undefined, sections: profile("Age: under 18") });

@@ -150,9 +150,13 @@ export function tidy(wanted: Wanted): Wanted {
     if (before) kept[at] = now;
     else kept.push(now);
   }
+  // Small models take an age for a trait.
+  const isAge = ({ name, text, off }: NonNullable<Wanted["traits"]>[number]) => !off && !text && AGE.test(name);
+  const traits = rest.traits?.filter((one) => !isAge(one));
+  fields.age ??= rest.traits?.find(isAge)?.name;
   if (fields.line) fields.line = withoutLabel("line", fields.line);
   if (fields.age) fields.age = ageIn(fields.age);
-  return { ...rest, ...fields, ...(examples === undefined ? {} : { examples }), sections: kept };
+  return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), sections: kept };
 }
 
 /** Beginnings of the longer words, so that “letters” is the same as “letter”. */

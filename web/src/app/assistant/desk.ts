@@ -228,7 +228,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         description: "Only for something new. persona: whom the person plays. place to other: lore.",
       },
       name: TEXT,
-      made_up: { type: "string", description: "Only for something new: what you made up that the person should know before they keep it, one short sentence, such as: She has a brother at sea." },
+      made_up: { type: "string", description: "For something new: what you made up that they should know first, one short sentence, such as: She has a brother at sea." },
       line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
       age: { type: "integer" },
       sections: {
