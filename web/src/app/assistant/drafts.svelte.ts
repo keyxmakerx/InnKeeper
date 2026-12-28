@@ -826,7 +826,8 @@ export class Drafts {
       if (!(await this.data.get(forScene))) continue;
       try {
         await this.changePlace({ id: forScene, name: "", what: "scene" }, (now) => (now.books.includes(book) ? now : { ...now, books: [...now.books, book] }));
-        await standFor(this.data, [book], true);
+        // One that the person had before stays where it stands.
+        if (this.all.some(({ arrived }) => arrived.has(book))) await standFor(this.data, [book], true);
         // Taken off on the scene's page, it does not come back.
         for (const one of this.all) if (one.book === book) one.arrived.add(one.id);
       } catch (error) {

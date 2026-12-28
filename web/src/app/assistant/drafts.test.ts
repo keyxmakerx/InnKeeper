@@ -958,6 +958,7 @@ test("lore written on the page of a scene goes into a lorebook that only this sc
   await talk.send("Make a mountain pass");
   await talk.drafts.keepAll(drafted());
   expect((await store.get(drafted().id))!.parent).toBe(own);
+  expect((await saved<Book>(own))!.for_story ?? false).toBe(false);
   // Its only one is shared, so it gets another.
   screen = { name: "change", thing: other.id };
   ai.moves = [{ draft: storm }];
