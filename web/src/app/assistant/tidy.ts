@@ -57,11 +57,13 @@ const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text
 
 /** A name for now, as in “New Character”. */
 const isStandIn = (name: string) => /^\W*(new|unnamed) (character|persona|person|place|scene)\W*$/i.test(name);
-/** “Age: 52” under Age. The label is not part of the text. */
+/** “Age: 52” under Age, or “Background (character): Born at sea.” The label is not part of the text. */
 const withoutLabel = (label: string, text: string) => {
   const [first = "", ...more] = text.split(":");
-  return more.length && isSameTitle(first.replace(/[*_#]/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
+  return more.length && isSameTitle(first.replace(/[*_#]|\s*\((everyone|character|narrator)\)\s*$/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
 };
+/** Lines that show how somebody talks have a place of their own. */
+const EXAMPLES = /^(example|sample)s?( (lines?|dialogues?|dialogs?|exchanges?))?$/;
 const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
 
 /** From the widest to the narrowest. Without one it is for the narrator, or in
@@ -75,6 +77,11 @@ export const meantFor = (wanted: string | undefined, given: Reader | undefined):
     : undefined;
 export const narrower = (one: string | undefined, two: string | undefined) =>
   WIDTHS[Math.max(widthOf(one), widthOf(two))];
+
+/** For a joined text of which a part was not for everyone. Without any reader it would get
+ * the usual one of its title, which can be everyone. No reader is called this. */
+const unsureOf = (...parts: readonly (string | undefined)[]): string | undefined =>
+  parts.some((one) => one !== undefined && one !== "everyone") ? "unsure" : undefined;
 
 /** An age and nothing else. “Under 18” is no age. */
 const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
@@ -98,6 +105,7 @@ export function tidy(wanted: Wanted): Wanted {
   const { sections, ...rest } = wanted;
   const text = (one: string | undefined) => (one && !isPlaceholder(one.trim()) ? one : undefined);
   const fields = { name: text(rest.name), line: text(rest.line), age: text(rest.age) };
+  let examples = text(rest.examples);
   const kept: Titled[] = [];
   for (const one of sections) {
     const { title, reader = one.reader } = titleIn(one.title);
@@ -115,7 +123,13 @@ export function tidy(wanted: Wanted): Wanted {
       fields.age = age;
       words = others.join("\n").trim();
     }
-    if (!words.trim() || isPlaceholder(words.trim())) continue;
+    // Small models put the title there again.
+    if (!words.trim() || isPlaceholder(words.trim()) || isSameTitle(words.replace(/[\p{P}\p{S}]+/gu, " "), title)) continue;
+    if (field === "kind" && !/\s/.test(words.trim())) continue;
+    if (EXAMPLES.test(field)) {
+      examples ??= words;
+      continue;
+    }
     if (isOpen && (field === "name" || field === "line" || field === "age")) {
       const now = (fields[field] ??= words);
       if (now === words || (field === "age" && ageIn(now) === ageIn(words))) continue;
@@ -124,7 +138,7 @@ export function tidy(wanted: Wanted): Wanted {
     const before = kept[at];
     // Without a reader it gets the narrowest that fits.
     const own = reader === "everyone" && isSecret(title) ? undefined : reader;
-    const joined = before ? narrower(before.reader, own) : own;
+    const joined = before ? narrower(before.reader, own) ?? unsureOf(before.reader, own) : own;
     const now = {
       title: before?.title ?? title,
       text: before ? `${before.text.trim()}\n\n${words.trim()}` : words,
@@ -133,9 +147,13 @@ export function tidy(wanted: Wanted): Wanted {
     if (before) kept[at] = now;
     else kept.push(now);
   }
+  // Small models take an age for a trait.
+  const isAge = ({ name, text, off }: NonNullable<Wanted["traits"]>[number]) => !off && !text && AGE.test(name);
+  const traits = rest.traits?.filter((one) => !isAge(one));
+  fields.age ??= rest.traits?.find(isAge)?.name;
   if (fields.line) fields.line = withoutLabel("line", fields.line);
   if (fields.age) fields.age = ageIn(fields.age);
-  return { ...rest, ...fields, sections: kept };
+  return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), sections: kept };
 }
 
 /** Beginnings of the longer words, so that “letters” is the same as “letter”. */
@@ -174,6 +192,16 @@ export function givenAwayBy(line: string, name: string, sections: readonly { tit
     return told.filter((word) => hidden.has(word)).length >= 2;
   })?.title;
 }
+
+/** Sections that say “you” of whoever plays. An AI that reads its own page takes that for itself.
+ * What somebody says aloud may have it. */
+export const sayYou = ({ fields, kind }: Pick<Draft, "fields" | "kind">): Field[] =>
+  kind === "character"
+    ? fields.filter(
+        ({ what, state, text }) =>
+          what === "section" && state !== "gone" && /(?<![\p{L}{])(?:you|your|yours|yourself)(?![\p{L}}])/iu.test(text.replace(/“[^”]*”|"[^"]*"/g, "").replace(/(?<!\p{L})(?:you|one) (?:can|could|will|would|always) (?:always )?(?:tell|know|see|notice|spot|hear)(?!\p{L})/giu, "")),
+      )
+    : [];
 
 /** What somebody does in secret, in the languages of `isSecret`. */
 const SECRETLY =

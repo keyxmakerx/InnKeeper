@@ -13,10 +13,12 @@
   import FoundList from "./FoundList.svelte";
   import { AGES, ideasFor } from "./links";
   import { NAME } from "./name";
+  import { type Idea, moreFor } from "./more";
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
   import type { Said, Talk } from "./talk.svelte";
   import { wordsFor } from "./waiting";
+  import WhoYouAre from "./WhoYouAre.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; screen: Screen };
   let { talk, pictures, screen }: Props = $props();
@@ -48,6 +50,21 @@
     }
     return all;
   });
+
+  /** Nothing if the AI has a question of its own with answers to press. */
+  const more = $derived.by(() => {
+    const said = exchanges.at(-1)?.said ?? [];
+    if (said.at(-1)?.answers.length) return undefined;
+    // With a scene also its people, who were drafted before.
+    return moreFor(said.flatMap(({ drafts }) => drafts).flatMap((one) => [one, ...talk.drafts.peopleOf(one).flatMap(({ draft }) => draft ?? [])]));
+  });
+  /** The question that the person opened, until the next answer. */
+  let asks = $state<Idea>();
+  $effect(() => {
+    void talk.said;
+    asks = undefined;
+  });
+  const listed = new Intl.ListFormat("en");
 
   // It scrolls once, as the person writes something: that goes to the top, and the answer
   // fills the room below. After that nothing moves by itself.
@@ -185,6 +202,26 @@
         {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
         so the conversation is gone when this page closes.
       </p>
+    {/if}
+    {#if more}
+      <section aria-labelledby="{uid}-more">
+        <h3 id="{uid}-more">Anything to add to <Shown text={listed.format(more.names)} />?</h3>
+        <div class="ideas">
+          {#each more.ideas as idea (idea.label)}
+            <Button
+              small
+              icon={idea.icon}
+              {...(idea.asksWho ? { "aria-expanded": !!asks } : {})}
+              onclick={() => (idea.asksWho ? (asks = asks ? undefined : idea) : talk.addMore(idea, more.refs))}
+            >
+              {idea.label}
+            </Button>
+          {/each}
+        </div>
+        {#if asks}
+          <WhoYouAre of={listed.format(more.names)} onsay={(answer) => asks && talk.addMore(asks, more.refs, answer)} />
+        {/if}
+      </section>
     {/if}
     <section aria-labelledby="{uid}-else">
       <h3 id="{uid}-else">Ask for something else</h3>

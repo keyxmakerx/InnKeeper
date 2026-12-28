@@ -1,7 +1,5 @@
 import { adultsRule } from "../../engine";
 import { mapLines, planLines } from "../../engine/map";
-import { isForGrownUps } from "../characters/traits";
-import { traitList } from "../characters/trait-list";
 import { NEW_KINDS } from "./drafts.svelte";
 import { TOPICS, type Topic } from "./help";
 import { NAME } from "./name";
@@ -23,40 +21,59 @@ Which tools, in which order:
 If a tool says that nothing is drafted, do not tell the person that there is a draft.
 Text for a character, scene or piece of lore belongs in the draft tool and not in your answer, which then only needs a sentence. Never repeat a draft in words. When you ask something with likely answers, offer them first.`;
 
+/** Models copy this more closely than any rule. */
+const PARTS = `${["Profile", "Appearance", "Personality", "Background", "Way of talking", "Secrets"].map((title) => `## ${title}\nThe text of this section.`).join("\n")}
+## Example lines
+Somebody: "Did you get any sleep?"
+Their name: "An everyday answer."
+
+Their name: "An everyday question."
+Somebody: "Not yet."
+## Opening
+The first thing that they do and say to the person.`;
+
 const PLAIN = `You cannot search, read or open anything in the app. If you need to know something, ask the person to paste it.
 You can write drafts of something new. Begin with one short sentence, and then write the draft in exactly this form. The app shows it to the person in parts:
 DRAFT character
 Name: their name
+Age: a number
 Line: what any stranger could know of them
-## Appearance
-The text of this section.
-## Example lines
-Somebody: "Did you get any sleep?"
-Their name: "An everyday answer."
+Made up: the one thing you made up that the person should know first
+${PARTS}
 END
-If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, with one or two. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
+If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, once the person asks for some. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
 You do not see what the person already has, so you cannot change it: they can do that on its page.
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
 const STYLE =
-  "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
-const EXAMPLES =
-  "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. Somebody says something ordinary, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
-const OPENING =
-  "In an opening somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
+  "Write like good fiction notes: concrete, plain, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
+/** What makes somebody playable. These words were tried together with those on example
+ * lines, openings and scenes, so do not change one of them alone. */
+const FULL = `A new character gets every part. The wish is a promise: everything it says stays in, cheerful stays cheerful, frightening stays frightening, dull stays dull. "I", "me" and "my" in it mean {{user}}: "my wife" is {{user}}'s wife.
+One to three plain sentences a part, more only if the wish says more. Nothing twice, still true next month. Never use the words of these instructions in the text.
+Age: a number.
+Profile: who they are to {{user}}, if the wish says so. What they do, where, with whom.
+Appearance: what a stranger sees, head to foot.
+Personality: three or four things that this person does to or for others on an ordinary day. Deeds that one could film, no adjectives, nothing that would fit somebody else. Then what they are trying to get done, and who else it takes.
+Background: how they came to be here. No loss or failure, unless the wish or the known figure it names has one.
+Way of talking: how they answer (ask back, dodge, tease, give orders), what they like to talk about, and how one can tell that they like somebody. Their voice only if the wish names it. Children sound their age.
+Secrets: one thing worth finding out, small or big as suits the wish, against {{user}} only if the wish says so.
+Name a husband, wife, lover or {{user}} only if the wish does, and say how that began. What the wish says they feel about {{user}} is the last sentence of Personality, in the wish's own words. If the wish names no feeling, name none. The player is always {{user}}, never "you" or "your", except in the opening.`;
+const EXAMPLES = `Example lines are three short exchanges with an empty line between them, names in front, one to three whole, everyday sentences each. No punchlines, no sayings, nothing about their secrets or the plot.`;
+const OPENING = `The opening is something today that could go either way, and it ends with a question, an offer or an order to {{user}}. Never write the app's own words in it, such as Ledger. What somebody hides goes into the section Secrets and nowhere else.`;
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
-When the person wants to make a character, place, scene or other lore:
-Draft at once, also if they said little: make up the rest, and fill the usual sections. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
-${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out sections that you know nothing about. Give everybody new an age.
-A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer. Four at most: ask before you write more.`;
+When the person wants to make a character, scene or lore:
+Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who the person is to them. The answer goes into the opening or the scene's Situation, never onto a person's page.
+${FULL} ${STYLE} ${EXAMPLES} ${OPENING}
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer, with every part like somebody alone. Each Profile names the others and says what they are to each other, and each of them wants something else. The scene itself has only Situation and Opening. The Situation says where this is, who {{user}} is there (otherwise a guest) and what keeps bringing them together. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>
   `Usual sections, and in brackets who is told of them. ${NEW_KINDS.map((kind) => {
     const names = usualSections(kind).map(({ title, reader }) => `${title} (${reader})`);
     return `Kind ${kind} has ${names.join(", ")}.`;
-  }).join(" ")} Others are welcome where they help.`;
+  }).join(" ")}`;
 
 /** For somebody new from one sentence, without a conversation. The answer is read by the
  * app, so nothing else may stand in it. */
@@ -66,25 +83,14 @@ DRAFT character
 Name: their name
 Age: a number
 Line: who they are and what they do, as any stranger could tell it
-Traits: Blunt, Curious
-## Appearance
-The text of this section.
-## Personality
-The text of this section.
-## Secrets
-The text of this section.
-## Example lines
-Somebody: "Did you get any sleep?"
-Their name: "An everyday answer."
-## Opening
-The first thing that they do and say to the person.
+${PARTS}
 END
-Make up whatever the sentence leaves out. Appearance is what anybody sees: build, face, clothes, and one thing that one remembers. Personality is how they treat others, what they want and what they avoid. Secrets is what they hide: if the sentence tells it, it stands there and not in the line. Each has two or three sentences, without any of these explanations. In the opening the character acts and speaks first, nobody else does. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
+Make up whatever the sentence leaves out. ${FULL} If the sentence tells what they hide, it stands under Secrets and not in the line. Write none of these explanations. In the opening the character acts and speaks first, nobody else does.
 ${STYLE} ${EXAMPLES} ${OPENING}
 
 ${adultsRule()}
 
-Write every text in the language of the person's sentence: to an English sentence all in English, to a German one all in German, also under Appearance, Personality and Secrets. Only these titles stay in English.`;
+Write every text in the language of the person's sentence: to an English sentence all in English, to a German one all in German, also under each title. Only these titles stay in English.`;
 
 /** For one change of a map in words, without the conversation. */
 export const mapInstructions = (): string => `You are ${NAME}. You change the map of a story, and do only what one person asks for.

@@ -316,6 +316,122 @@ test("a character is made by answering, kept part by part, and joins the open st
   expect(await texts()).not.toContain("Brings bread.");
 });
 
+const whole = {
+  sections: [
+    { title: "Profile", text: "Mends clocks in a shop by the canal, as the last of three sisters. Came to the city at sixteen with one bag and a letter for an uncle who had moved away. The clockmaker next door gave her a bed and then a trade. He is gone now, and she still sets his chair by the stove each morning." },
+    { title: "Appearance", text: "Small and quick, with short dark hair and ink on her cuffs. Wears a brown apron with too many pockets, over the same two shirts." },
+    { title: "Personality", text: "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of her sisters. Bad at taking thanks, and worse at saying no to a friend." },
+    { title: "Background", text: "Once left a sick friend alone for a night of work. The friend lived, and neither has spoken of it since." },
+    { title: "Way of talking", text: "Low and slow, with long stops. Asks about the weather when moved." },
+  ],
+  examples: 'Sam: "Did you sleep?"\nIda: "A little. The wind was loud, so I got up and swept."',
+};
+for (const size of ["computer", "phone"] as const) {
+  test(`somebody thin is filled out before the answer ends, and there are ideas for more, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", made_up: "Her uncle vanished." } },
+      { draft: { ref: "draft-1", ...whole } },
+    ];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await expect(card).toContainText("Mends clocks in a shop by the canal");
+    await expect(card).toContainText("ink on her cuffs");
+    const more = panel(page).getByRole("region", { name: "Anything to add to Ida Vance?" });
+    await expect(more.getByRole("button")).toHaveText(["Who are you to them?", "Traits", "A secret", "People they know", "A first message"]);
+    await expect(panel(page)).toContainText("Keeper made up: Her uncle vanished.");
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await more.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-more-${size}.png` });
+    }
+
+    await more.getByRole("button", { name: "Who are you to them?" }).click();
+    await expect(more.getByRole("textbox", { name: "Who are you to Ida Vance?" })).toBeFocused();
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await more.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-who-${size}.png` });
+    }
+    ai.moves = [{ draft: { ref: "draft-1", line: "Your friend.", opening: { title: "Morning", text: "She sets out a cup for {{user}}. “Tea?”" } } }];
+    await more.getByRole("button", { name: "An old friend" }).click();
+    await expect(panel(page)).toContainText("Who I am to them: an old friend");
+    await expect(panel(page)).toContainText("She sets out a cup for you.");
+    await expect(panel(page)).not.toContainText("Your friend.");
+    await expect(more.getByRole("button", { name: "Who are you to them?" })).toHaveCount(0);
+
+    ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Secrets", text: "She never sent her sisters the uncle's new address." }] } }];
+    await more.getByRole("button", { name: "A secret" }).click();
+    await expect(panel(page).getByRole("region", { name: "Draft: Ida Vance" }).last()).toContainText("the uncle's new address");
+    await expect(more.getByRole("button", { name: "A secret" })).toHaveCount(0);
+    await expect(more.getByRole("button", { name: "Traits" })).toBeVisible();
+  });
+
+  test(`somebody new is kept and a story with them begins, with a personality that shows, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole } }];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await card.getByRole("button", { name: /^Personality/ }).click();
+    await card.getByRole("button", { name: "Personality shows: as written" }).click();
+    await card.getByRole("radio", { name: /Noticeable/ }).check();
+    await expect(card.getByRole("button", { name: "Personality shows: noticeable" })).toBeVisible();
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await card.getByRole("button", { name: "Personality shows: noticeable" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-shows-${size}.png` });
+      await card.getByRole("button", { name: "Keep all and begin a story" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-begin-${size}.png` });
+    }
+    await card.getByRole("button", { name: "Keep all and begin a story" }).click();
+    await expect(page).toHaveURL(/#\/new\//);
+    await expect(page.locator("main")).toContainText("Ida Vance");
+  });
+
+  test(`a Personality that was a hint says so when Keeper writes it again, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole } }];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await card.getByRole("button", { name: /^Personality/ }).click();
+    await card.getByRole("button", { name: "Personality shows: as written" }).click();
+    await card.getByRole("radio", { name: /hint/i }).check();
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await expect(card).toContainText("Kept");
+
+    const change = (ref: string) => ({ draft: { ref, sections: [{ title: "Personality", text: "Cheerful, and first to start a song." }] } });
+    ai.moves = [change("draft-1")];
+    await ask(page, "Make her cheerful");
+    const again = card.last();
+    // What they picked on this card stays.
+    await expect(again.getByRole("button", { name: "Personality shows: a hint" })).toBeVisible();
+    await button(page, "Start over").click();
+    ai.moves = [{ search: { words: "Ida" } }, { read: { ref: "character-1" } }, { draft: { ...change("character-1").draft, line: "Sings by the canal.", age: 35, examples: 'Ida: "Sing along."', opening: { title: "Morning", text: "She hums." } } }, "Look."];
+    await ask(page, "Make Ida Vance cheerful");
+    // One press keeps all, so this can be read while the other parts are folded.
+    await expect(again.getByRole("button", { name: "Open all" })).toBeVisible();
+    await expect(again).toContainText("Until now it shows as a hint.");
+    await expect(again.getByRole("button", { name: "Personality shows: as written" })).toBeVisible();
+    await settled(page);
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await again.getByRole("button", { name: "Personality shows: as written" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-until-${size}.png` });
+    }
+  });
+}
+
 test("after somebody else's text the card warns, and one press still keeps all of it", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
@@ -725,7 +841,7 @@ test("it asks before an answer takes more than usual", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
   const long = (at: number) => ({ words: `${at} ${"qzxv wqkj ".repeat(4_000)}` });
-  ai.moves = [{ draft: { ...odile, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
+  ai.moves = [{ draft: { ...odile, ...whole, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
   await ask(page, "Make a nun, and look at everything");
   const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
   // Below the draft that they may be reading, which stays where it is.
@@ -1131,11 +1247,11 @@ for (const [name, viewport] of Object.entries(sizes)) {
     const many = (word: string) => Array.from({ length: 30 }, (_, n) => `${word} ${n} says a little more about it.`).join(" ");
 
     // First words, then a draft, then many words more.
-    const one = { kind: "character", name: "Ondra", line: "Owns six barges." };
+    const one = { kind: "persona", name: "Ondra", line: "Owns six barges." };
     ai.moves = [{ draft: one }, { draft: { ...one, ref: "draft-1", line: "Owns seven barges." } }, many("Barge")];
     ai.meanwhile = () => (ai.asked.length === 3 ? new Promise((resolve) => (goOn = resolve)) : Promise.resolve());
-    await ask(page, "Make somebody who owns barges");
-    const mine = panel(page).getByText("Make somebody who owns barges");
+    await ask(page, "Make a persona who owns barges");
+    const mine = panel(page).getByText("Make a persona who owns barges");
     const keep = panel(page).getByRole("button", { name: "Keep Name" });
     await expect(keep).toBeVisible();
     await settled(page);

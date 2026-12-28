@@ -14,7 +14,7 @@ import { type KeptTalk, settleKept, watchKept } from "./kept";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
 import { Things } from "./things";
-import { answerOf, modelsOf, person, section, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -72,7 +72,7 @@ async function readsStory(name = "The Harbour", readers = [HOME]) {
   clearInterval(timer);
   return saved;
 }
-const odile = { kind: "character", name: "Odile", age: 50, line: "Sells bread.", sections: [{ title: "Appearance", text: "Flour on her sleeves." }] };
+const odile = { kind: "character", name: "Odile", age: 50, line: "Sells bread.", ...WHOLE, sections: [{ title: "Hands", text: "Flour on her sleeves." }, ...WHOLE.sections] };
 async function make(): Promise<Draft> {
   ai.moves = [{ draft: odile }, "Here she is."];
   await talk.send("Make me somebody who sells bread");
@@ -89,7 +89,7 @@ test("what was said and drafted is there after a refresh, and opening it sends n
   expect(talk.said.map(({ text }) => text)).toEqual(["Make me somebody who sells bread", ""]);
   const [again] = answerOf(talk).drafts;
   expect(again!.title).toBe("Odile");
-  expect(again!.fields.map(({ what, text }) => [what, text])).toEqual([["line", "Sells bread."], ["section", "Flour on her sleeves."]]);
+  expect(again!.fields.map(({ what, text }) => [what, text])).toEqual([["line", "Sells bread."], ["section", "Flour on her sleeves."], ...WHOLE.sections.map(({ text }) => ["section", text]), ["examples", WHOLE.examples]]);
   expect(ai.asked).toHaveLength(length);
 
   // It goes on where it was: the AI knows what became of the draft, and changes it by its ref.
@@ -327,6 +327,25 @@ test("after “Start over” elsewhere a page at work never writes it down again
   await make();
   await talk.keep();
   expect(await records()).toHaveLength(1);
+});
+
+test("a conversation kept by an older version, without how strongly a Personality shows, opens and can be kept", async () => {
+  await make();
+  await talk.keep();
+  talk.close();
+  const { id, content } = (await records())[0]!;
+  const personality = content.drafts[0]!.fields.find(({ title }) => title === "Personality")!;
+  expect(personality).toHaveProperty("shows");
+  delete (personality as { shows?: unknown }).shows;
+  store.put("settings", { ...content, id } as unknown as { id: string });
+  talk = begin();
+  await talk.loaded;
+  const [draft] = answerOf(talk).drafts;
+  await talk.drafts.keepAll(draft!);
+  expect(draft!.problem).toBe("");
+  const { sections } = ((await store.get(draft!.id)) as { content: Piece }).content;
+  // As that version would have saved it.
+  expect(sections.find(({ title }) => title === "Personality")).toMatchObject({ text: personality.text, shows: "hint" });
 });
 
 test("a draft still knows what it was written from, and joins nothing by itself if that is missing", async () => {
