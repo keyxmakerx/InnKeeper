@@ -222,7 +222,7 @@ test("the AI cannot tell from a cast who is open on the page", async () => {
   await story.changeHere(marta, (now) => ({ ...now, spoiler: true }));
   expect(await ask("Marta Quill")).toBe(await ask("Somebody Else"));
   // Nor is there a ref for somebody who is hidden there.
-  const asked = JSON.stringify(ai.asked.at(-1)!.messages.filter(({ role }) => role === "user").at(-2));
+  const asked = JSON.stringify(ai.asked.at(-1)!.messages.findLast(({ role, content }) => role === "user" && content.includes("Open page")));
   expect(asked).toContain("Open page: write");
   expect(asked).not.toContain("open on it");
 });

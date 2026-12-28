@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, isNobody, wantsNew, withoutNames } from "./words";
+import { isNamedIn, isNobody, isRole, wantsNew, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -16,6 +16,9 @@ test.each([
   "Come up with three people for a heist",
   "Make a character: Sister Odile, a nun who brings bread to the prison",
   "write a new scene with a girl called Vera Holt",
+  "Make my wife Clara, a baker who is tired of my jokes",
+  "Make my little brother Tim",
+  "Create my boss, a woman who forgets every name",
 ])("wants something new: %s", (words) => {
   // A name that is not said to be a new one may be of somebody they have.
   expect(wantsNew(words)).toBe(!words.includes("Odile"));
@@ -37,12 +40,23 @@ test.each([
   "Write me a short, funny poem",
   "Write me an example of how she talks",
   "Make me the old miller",
+  "Make my wife older",
+  "Make my wife Clara older",
+  "Make my brother a baker",
+  "Make my knight Tom, a man who sings",
   "Which character is afraid of water?",
   "What is new?",
   "Look for a new character in the library",
   "Mach mir eine neue Szene",
 ])("may be about something that is there: %s", (words) => {
   expect(wantsNew(words)).toBe(false);
+});
+
+test("somebody of the person's is new only if they have nobody of that name", () => {
+  const words = "Make my wife Clara, a baker who is tired of my jokes";
+  expect(wantsNew(words, ["Ivo"])).toBe(true);
+  expect(wantsNew(words, ["Clara Holt"])).toBe(false);
+  expect(wantsNew("Make my brother Tim, a friend of Ivo")).toBe(false);
 });
 
 test("somebody new may belong to somebody who is only drafted", () => {
@@ -60,6 +74,17 @@ test("knows a thing by a word of its name, and not by a common one", () => {
   expect(isNamedIn("A new scene", "Make a new scene")).toBe(false);
 });
 
+test("a word with a letter behind it is no name", () => {
+  expect(["CharacterA", "Friend One", "char 2", "Person B", "Mana", "Charlotte", "Friend"].map(isNobody)).toEqual([true, true, true, true, false, false, false]);
+});
+
+test("a role is no name, and a name in small letters is no role", () => {
+  const words = "a scene with anna, the director and her young son";
+  expect(["Director", "The Director", "son", "Anna", "The Sun"].map((one) => isRole(one, words))).toEqual([true, true, true, false, false]);
+  const several = "a scene with a father and his two sons, and a robot called Unit 7";
+  expect(["Son 1", "Son_Two", "Father", "Unit 7", "Daughter 1"].map((one) => isRole(one, several))).toEqual([true, true, true, false, false]);
+});
+
 test("a name in quotes counts, and one that is to be left alone does not", () => {
   expect(isNamedIn("Marta Quill", "Read “Marta Quill” first")).toBe(true);
   expect(isNamedIn("Marta Quill", 'What does "Marta Quill" want?')).toBe(true);
@@ -72,6 +97,6 @@ test("a name in quotes counts, and one that is to be left alone does not", () =>
 });
 
 test("knows what small models write instead of a name", () => {
-  expect(["Person 2", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true]);
+  expect(["Person 2", "name1", "character", "ferryman_son", "New woman"].map(isNobody)).toEqual([true, true, true, true, true]);
   expect(["The Stranger", "Persona", "Vera"].map(isNobody)).toEqual([false, false, false]);
 });

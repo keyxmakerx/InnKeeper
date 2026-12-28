@@ -51,11 +51,15 @@ test("a scene shows all of it, is changed, and the next story begins from that",
   await button(page, "Take out of this scene").click();
   await expect(people).not.toContainText("Osric Vane");
   await page.getByRole("combobox", { name: "Who speaks next" }).selectOption({ index: 1 });
+  const note = page.getByRole("textbox", { name: "Author's note" });
+  await note.fill("Slow, and with dry humour.");
+  await expect(page.locator('[data-part="writes"]')).toContainText(/About \d+ tokens with each reply/);
   await saved(page);
 
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Snowed Out");
   await expect(people).toContainText("Tobias Fenn");
+  await expect(note).toHaveValue("Slow, and with dry humour.");
   await button(page, "Begin a story").click();
   await expect(page.getByRole("heading", { name: "Snowed Out" })).toBeVisible();
   await expect(page.getByText("Tobias Fenn")).toBeVisible();

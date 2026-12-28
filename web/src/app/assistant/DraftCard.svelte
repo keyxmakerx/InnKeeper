@@ -6,12 +6,13 @@
   import Select from "../../ui/Select.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
   import { stretches } from "../characters/hidden";
+  import HowItShows from "../characters/HowItShows.svelte";
   import Shown from "../characters/Shown.svelte";
   import { GROWN, isDraftedYoung } from "./ages";
-  import type { Field } from "./apply";
+  import { type Field, STARTS_WITH } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost, shrinks, tellSecrets, worthSaying } from "./tidy";
+  import { givenAway, losesMost, sayYou, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -19,6 +20,8 @@
 
   $effect(() => pictures.want(draft.start.picture));
 
+  /** The app's own word for the person, as they read it. */
+  const forPerson = (text: string) => text.replace(/\{\{user\}\}(['’]s)?/gi, (_, owns) => (owns ? "your" : "you"));
   /** As if nothing were decided, or parts would change their place at a press. */
   const undone = $derived({ start: draft.start, fields: draft.fields.map((one) => ({ ...one, state: undefined })) } as unknown as Drafted);
   /** What a note on the card may be about, or what nobody would see in a folded part. */
@@ -30,6 +33,7 @@
       (one) =>
         one.voicing ||
         one.twin ||
+        (one.shows !== undefined && one.before) ||
         one.again !== undefined ||
         lost.includes(one.id) ||
         (secret !== undefined && (one.what === "line" || one.title === secret)) ||
@@ -78,6 +82,8 @@
       };
     }),
   );
+  /** Long parts are folded, and one press keeps them all, so what was made up is said first. */
+  const isMadeUp = $derived(!draft.exists && draft.kind === "character" && draft.fields.some(({ state }) => !state));
   const names = (those: readonly Field[]) => those.map((one) => `“${labelOf(one)}”`).join(", ");
   const undecided = $derived(draft.fields.filter(({ state }) => !state));
   const again = $derived(undecided.filter((one) => one.again !== undefined));
@@ -85,6 +91,7 @@
   /** For whom the AI wanted them, and who reads them instead. */
   const wider = $derived(undecided.filter(({ meant, own }) => meant && !own));
   const secret = $derived(givenAway(draft));
+  const saysYou = $derived(sayYou(draft).filter(({ state }) => !state));
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
@@ -104,6 +111,8 @@
           `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
       ),
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
+      saysYou.length > 0 &&
+        `${names(saysYou)} says “you”, which an AI that plays them may read as itself. To mean yourself, write {{user}} there.`,
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
       left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
@@ -172,7 +181,7 @@
     talk.drafts
       .peopleOf(draft)
       .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
-      .map(({ name }) => name),
+      .map(({ name, draft }) => draft?.title || name),
   );
   const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
   const goesInto = $derived(
@@ -182,8 +191,25 @@
   const waits = $derived(!draft.isNew && undecided.length > 0);
   const begin = $derived(draft.exists ? talk.beginPlace(draft) : undefined);
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
+  /** One press for somebody who is meant for no story yet, unless a part needs a look of its own. */
+  const canBegin = $derived(
+    talk.canBegin && draft.kind === "character" && !draft.exists && !draft.writing && !draft.goes && !goesInto.length && !draft.borrowed &&
+      !isCareful && undecided.length > 0 && !undecided.some((one) => looked.has(one.id) || needsLook(one)),
+  );
+  async function keepAndBegin() {
+    await talk.drafts.keepAll(draft);
+    const place = draft.problem ? undefined : begin;
+    if (!place) return;
+    onvisit();
+    location.hash = place;
+  }
 </script>
 
+{#if (draft.madeUp && draft.isNew && draft.fields.some(({ state }) => !state)) || isMadeUp}
+  <p class="made">
+    {#if draft.madeUp}<b>{NAME} made up:</b> <Shown text={draft.madeUp} />{:else}{NAME} made up whatever you did not say. Read it before you keep it.{/if}
+  </p>
+{/if}
 <Draft
   title={draft.ofAges ? `Ages in ${draft.title || "this story"}` : draft.title || "Without a name"}
   src={pictures.get(draft.start.picture)}
@@ -193,15 +219,19 @@
   writing={draft.writing}
   folds={!isCareful}
   {note}
-  foot={draft.only || apart || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
+  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >
-  {#snippet words(text)}<Shown {text} />{/snippet}
+  {#snippet words(text)}<Shown text={forPerson(text)} />{/snippet}
   {#snippet more({ id, name })}
     {const field = $derived(draft.fields.find((one) => one.id === id))}
     {#if field?.voicing}
       <div class="hear"><Button small disabled={!talk.canHear(field)} icon={talk.isHeard(id) ? "stop" : "sound"} aria-label="{talk.isHeard(id) ? "Stop" : "Hear it"}: {name}" onclick={() => talk.hear(field)}>
         {talk.isHeard(id) ? "Stop" : "Hear it"}
       </Button></div>
+    {/if}
+    {#if field?.shows !== undefined && !field.state}
+      {#if field.before && field.shows !== STARTS_WITH}<p class="until">Until now it shows as a hint. Pick how strongly it shows once you keep this.</p>{/if}
+      <HowItShows of={name} shows={field.shows} onchange={(shows) => talk.drafts.show(draft, id, shows)} />
     {/if}
   {/snippet}
 </Draft>
@@ -278,8 +308,14 @@
         <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
       {/if}
     {/if}
+    {#if canBegin}
+      <div class="ways"><Button small icon="play" onclick={keepAndBegin}>Keep all and begin a story</Button></div>
+    {/if}
     {#if link}
       <div class="ways">
+        {#if begin && draft.kind === "character"}
+          <Button small look="main" icon="play" href={begin} onclick={onvisit}>Begin a story with <Shown text={draft.title || "them"} /></Button>
+        {/if}
         {#if story}
           <Button small onclick={() => talk.drafts.putInto(draft, story)}>
             Put into <Shown text={story.name || "this story"} />
@@ -290,7 +326,7 @@
           <Button small onclick={() => talk.drafts.takeOut(draft)}>Take out again</Button>
           {#if !draft.isTemplate}<Button small onclick={() => talk.drafts.keepInYours(draft)}>Keep in Yours</Button>{/if}
         {/if}
-        {#if begin}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
+        {#if begin && draft.collection === "scene"}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
       </div>
     {/if}
   </div>
@@ -300,6 +336,14 @@
   .foot {
     display: grid;
     gap: 10px;
+  }
+  .made {
+    margin-bottom: 8px;
+  }
+  .until {
+    padding-left: 15px;
+    font-size: 14px;
+    color: var(--mut);
   }
   .hear {
     margin-top: 8px;

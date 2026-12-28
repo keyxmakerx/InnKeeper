@@ -17,7 +17,7 @@ import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
-import { Desk, type Found, type Link, type Question } from "./desk";
+import { Desk, type Found, type Gap, type Link, type Question } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
@@ -26,6 +26,7 @@ import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
+import type { Idea } from "./more";
 import { NAME } from "./name";
 import { onMap } from "./onmap.svelte";
 import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
@@ -34,7 +35,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
-import { inBrackets, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
+import { inBrackets, isNobody, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -61,25 +62,40 @@ const PARTS = ["text", "found", "published", "drafts", "clearings", "links"] as 
 
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
+/** And so many more, each for a step that drafted something. A scene with four people needs them. */
+const MORE_STEPS = 4;
 const MOST_CALLS = 6;
+/** So many missing parts make somebody who cannot be played. */
+const BARE = 2;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
 const MOST_TOKENS = 60_000;
 /** What the conversation may take up, however much the model reads. */
 const MOST_ROOM = 16_000;
-const MOST_REPLY = 4_000;
+/** Room for a scene and four whole people in one answer. */
+const MOST_REPLY = 6_000;
 /** Asked for once more, in the same words. */
 const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
 /** Small models go on asking, and forget what they heard. */
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 /** It stands last, because small models lose it before the words. */
 const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. If the words leave open whether somebody is a child, ask that beside the draft.]";
+/** “Make me a baker” says nothing of the person. */
+const FOR_ME = /^\W*(?:\p{L}+ ){1,3}me\b|\bI(?:['’]d| would)? (?:want|like|need)\b/iu;
+const WHO_I_AM = "\n[“I”, “me” and “my” are {{user}}. Their Profile begins with who they are to {{user}}, and the rest keeps what the words say about the two.]";
 /** Small models ask how, instead of doing it. */
 const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
+const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
+const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
+/** More of them would cost more than the change. */
+const MOST_WRITTEN = 2;
 const ON_SCREEN = "It is on the screen.";
 /** In place of the end of an answer. What was drafted by then stands in `Desk.kept`. */
 const BROKE_OFF = "[This answer broke off here. What was drafted by then is on the screen.]";
 const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
+/** What was whole by then is done, and the rest never came. */
+const CUT_OFF = "[Your answer was too long and broke off here. Whatever you wrote after this is lost. Go on with that, one draft in each answer from now on.]";
 /** What a model leaves unanswered must still be answered. */
+const MOST_ASKED = 300;
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
 
 export interface TalkOptions {
@@ -181,8 +197,14 @@ export class Talk {
     const thing = this.things.get(id);
     return thing && placeOf(thing, this.options.has);
   }
-  beginPlace = (draft: Draft): string | undefined =>
-    draft.collection === "scene" && this.options.has("begin") ? address.begin(draft.id) : undefined;
+  /** Whoever is in a story or scene already begins there. */
+  beginPlace = (draft: Draft): string | undefined => {
+    if (draft.collection === "scene") return this.options.has("begin") ? address.begin(draft.id) : undefined;
+    return draft.kind === "character" && !draft.joined && this.canBegin ? address.newStory(draft.id) : undefined;
+  };
+  get canBegin(): boolean {
+    return this.options.has("new");
+  }
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
   /** The story whose page is open. */
@@ -522,6 +544,19 @@ export class Talk {
     await this.send(answer, undefined, true);
   }
 
+  /** Something to add that the app suggests. Like an answer to press, it lets the AI into
+   * nothing new. `answer` is what the person says to an idea that asks them something. */
+  async addMore({ text, section, asksWho = false, refs: own }: Idea, all: string, answer = ""): Promise<void> {
+    if (this.busy) return;
+    const refs = own ?? all;
+    this.desk.adds = { ...(section ? { section } : {}), ...(asksWho ? { isWho: true } : {}) };
+    try {
+      await this.send(asksWho ? `${text}: ${answer.trim()}` : `${text}.`, refs, true);
+    } finally {
+      this.desk.adds = undefined;
+    }
+  }
+
   /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
    * a page wrote into the box. */
   send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
@@ -531,9 +566,11 @@ export class Talk {
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
       const kept = await desk.kept(choice.ref.service);
+      const isChange = !desk.awaitsDraft && this.mayChange(words);
+      const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
       const asked: ChatMessage = {
         role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}${desk.awaitsDraft ? DRAFT_FIRST : this.mayChange(words) ? CHANGE_NOW : ""}`,
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}` : desk.adds ? (desk.adds.isWho ? WHO_NOW : ADD_NOW) : isChange ? CHANGE_NOW : ""}`,
       };
       const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
       // Only what was said stays. Each later request would carry the rest again, and small
@@ -677,11 +714,26 @@ export class Talk {
     let spent = 0;
     let before = 0;
     let steps = 0;
+    let more = 0;
     /** Calls with what they gave back. */
     const done = new Set<string>();
     let drafted = false;
-    /** What the AI has been told to finish, or left out before. */
-    let known = [...desk.missing, ...desk.ageless];
+    const keysOf = (gaps: readonly Gap[]) => gaps.map(({ key }) => key);
+    /** Left out before. The person may want it so. */
+    const old = keysOf(desk.gaps);
+    /** How often the AI was told to finish it. */
+    const told = new Map<string, number>();
+    /** Answers that ran out of room. */
+    let cuts = 0;
+    const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
+    /** What it may still be told to finish. Once, but small models draft one of the people of a
+     * scene and stop, ask back who they are, or say that all is done. */
+    const toFinish = (): Gap[] => {
+      const gaps = desk.gaps.filter(({ key }) => !old.includes(key));
+      /** They sometimes write other things instead, and somebody is left with nearly nothing. */
+      const isBare = ({ what, name }: Gap) => what === "part" && gaps.filter((one) => one.what === "part" && one.name === name).length >= BARE;
+      return gaps.filter((one) => (told.get(one.key) ?? 0) < (isMissing(one) || isBare(one) ? 2 : 1));
+    };
     /** Steps that brought nothing new. */
     let circles = 0;
     for (;;) {
@@ -702,7 +754,7 @@ export class Talk {
           if (!this.hasShown()) throw new NotAnswered(STOPPED);
           return [...now, { role: "assistant", content: ON_SCREEN }];
         }
-        [spent, steps] = [0, 0];
+        [spent, steps, more] = [0, 0, 0];
         // What it may read can have changed while it waited.
         continue;
       }
@@ -719,18 +771,29 @@ export class Talk {
       }
       const { text, calls, reason } = one;
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
+      const isCut = reason === "length";
+      // What it was writing is lost, and a shorter answer fits.
+      if (isCut && !calls.length && !this.plain && !cuts && (text.trim() ? drafted || desk.awaitsDraft : !one.thought)) {
+        cuts++;
+        now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: CUT_OFF });
+        continue;
+      }
       if (!calls.length) {
         if (isToolAnswer(text)) {
           this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
-          if (this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
+          // Small models write one of those instead of filling in what is missing.
+          if (this.hasShown() && !(drafted && toFinish().length)) return [...now, { role: "assistant", content: ON_SCREEN }];
         }
         // Small models stop after the scene, and ask who its people are.
-        const [people, ages] = [desk.missing, desk.ageless].map((all) => all.filter((one) => !known.includes(one))) as [string[], string[]];
-        if (drafted && !this.plain && (people.length || ages.length)) {
-          known = [...desk.missing, ...desk.ageless];
+        const all = drafted && !this.plain ? toFinish() : [];
+        // All at once would not fit again.
+        const gaps = cuts ? all.filter(({ what, name }) => what === all[0]!.what && name === all[0]!.name) : all;
+        if (gaps.length) {
+          const isAgain = gaps.some(({ key }) => told.has(key));
+          for (const { key } of gaps) told.set(key, (told.get(key) ?? 0) + 1);
           // It asked for what it can make up itself.
-          if (people.length) this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
-          now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(people, ages) });
+          if (gaps.some(({ what }) => what !== "age")) this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
+          now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(gaps, isAgain, desk.asked, cuts ? this.writtenOf(gaps.map(({ name }) => name)) : "") });
           continue;
         }
         // A draft can be the whole answer.
@@ -744,7 +807,8 @@ export class Talk {
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
-      if (steps >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
+      if (steps >= MOST_STEPS + more) throw new NotAnswered(TOO_LONG);
+      if (calls.some(({ name }) => name === "draft")) more = Math.min(more + 1, MORE_STEPS);
       now.push({ role: "assistant", content: text, tool_calls: calls });
       let isNew = false;
       let isDrafted = true;
@@ -759,10 +823,11 @@ export class Talk {
         drafted ||= call.name === "draft";
         // Answers to press belong to a question.
         isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
-        now.push({ role: "tool", content: isAgain ? AGAIN : content, tool_call_id: call.id });
+        now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (isCut && at === calls.length - 1 ? `\n${CUT_OFF}` : ""), tool_call_id: call.id });
       }
+      if (isCut) cuts++;
       // Another request would bring one more sentence, and cost as much as the drafts.
-      if (isDrafted && !desk.wantsMore() && desk.ageless.every((one) => known.includes(one))) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
+      if (isDrafted && !isCut && !desk.wantsMore() && !toFinish().length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
       circles = isNew ? 0 : circles + 1;
       if (circles === 2) {
         if (!this.hasShown()) throw new NotAnswered(TOO_LONG);
@@ -779,6 +844,23 @@ export class Talk {
   }
 
   /** Something is drafted, and the person did not ask a question. */
+  /** Those of the last answer, the newest first. */
+  private get lastDrafted(): string[] {
+    const last = this.said.findLast(({ drafts }) => drafts.length)?.drafts ?? [];
+    return last.filter((one) => one.fields.some(({ state }) => !state)).map(({ ref }) => ref).reverse();
+  }
+
+  private writtenOf(refs: readonly string[]): string {
+    const { things, drafts } = this;
+    const texts = refs.slice(0, MOST_WRITTEN).flatMap((ref) => {
+      const draft = drafts.byRef(ref);
+      const thing = draft?.exists ? things.get(draft.id) : undefined;
+      // Somebody whom the person has hidden since is like nobody.
+      return (thing && things.isSpoiler(thing) ? "" : drafts.written(ref, thing?.content)) || [];
+    });
+    return texts.join("\n\n");
+  }
+
   private mayChange(words: string): boolean {
     return !words.includes("?") && this.drafts.all.some(({ fields }) => fields.some(({ state }) => !state));
   }
@@ -920,11 +1002,19 @@ export class Talk {
   }
 }
 
-/** `ages` are the refs of those who still need one. */
-function finishWith(people: readonly string[], ages: readonly string[]): string {
-  const who = people.length && `Draft ${people.map(inBrackets).join(", ")} now, each as a character under that name, with an age. Whoever has no real name yet gets one.`;
+/** With little room the question and the drafts are out of sight by then, so both are told again. */
+function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, written: string): string {
+  const those = (what: Gap["what"]) => gaps.flatMap((one) => (one.what === what ? one.name : []));
+  const [people, scenes, thin, ages] = [those("who"), those("cast"), [...new Set(those("part"))], those("age")];
+  const parts = thin.map((ref) => `${gaps.find(({ name }) => name === ref)!.title}, ref ${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
+  const who = people.length && (people.every(isNobody) ? `Draft the ${people.length > 1 ? `${people.length} people` : "person"} of the scene now, each as a whole character with a real name that you think of.` : `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`);
+  const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
+  const names = those("name");
+  const name = names.length && `Draft a real name for ${names.join(", ")}, each with its ref.`;
+  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}. Each is a section of exactly that title, and example lines go into examples.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
-  return `[${[who, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.]`;
+  const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
+  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>

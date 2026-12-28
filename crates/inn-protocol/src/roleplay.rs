@@ -860,10 +860,7 @@ impl SavedRoleplay {
         for text in [&self.instructions, &self.closing] {
             meter.text(part, text, STORY_LIMITS.text)?;
         }
-        if let Some(note) = &self.note {
-            within(part, note.below, 0, STORY_LIMITS.messages)?;
-            meter.text(part, &note.text, STORY_LIMITS.text)?;
-        }
+        meter.note(self.note.as_ref())?;
         fits(self)
     }
 }

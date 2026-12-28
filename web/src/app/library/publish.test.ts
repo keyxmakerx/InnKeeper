@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test, vi } from "vitest";
-import { EngineError, newPiece } from "../../engine";
+import { EngineError, newPiece, openScene } from "../../engine";
 import type { Piece } from "../../protocol/Piece";
 import type { Publish } from "../../protocol/Publish";
 import { initSync } from "../../wasm/inn_wasm";
@@ -11,6 +11,7 @@ import { withPictures } from "./copy";
 import {
   asPublish,
   beginsWith,
+  keepsNote,
   booksOf,
   draft,
   frontOf,
@@ -207,6 +208,14 @@ test("what a character begins with in the Ledger stays behind and is named", () 
   expect(beginsWith({ kind: "character", content: plain }, all)).toBe(false);
   expect(beginsWith({ kind: "character", content: piece }, all)).toBe(true);
   expect(JSON.stringify(draft({ kind: "character", content: piece }, all, [], {}))).not.toContain("red scarf");
+});
+
+test("the note of a scene stays behind and is named", () => {
+  const plain = openScene({ id: crypto.randomUUID(), name: "The Quay" });
+  const scene = { ...plain, note: { text: "Slow, and with dry humour.", below: 4 } };
+  expect(keepsNote({ kind: "scene", content: plain })).toBe(false);
+  expect(keepsNote({ kind: "scene", content: scene })).toBe(true);
+  expect(JSON.stringify(draft({ kind: "scene", content: scene }, holdings({ scenes: [scene] }), [], {}))).not.toContain("dry humour");
 });
 
 test("themes get the spelling of the library", () => {

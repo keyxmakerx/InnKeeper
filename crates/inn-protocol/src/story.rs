@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{LedgerStart, LibraryLevel, Private};
+use crate::{AuthorNote, LedgerStart, LibraryLevel, Private};
 
 mod limits;
 mod public;
@@ -820,6 +820,12 @@ pub struct Scene {
     /// never shared, published or exported, and no AI sets it.
     #[serde(default)]
     pub level: Option<LibraryLevel>,
+    /// The user's own words to every AI of a story that begins here, see
+    /// [`SavedRoleplay::note`]. The story takes it over once. It tells an AI what to do,
+    /// so it is never shared, published or exported, and none is taken from outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub note: Option<AuthorNote>,
     /// See [`Piece::drafted_from_private`].
     #[serde(default)]
     pub drafted_from_private: bool,

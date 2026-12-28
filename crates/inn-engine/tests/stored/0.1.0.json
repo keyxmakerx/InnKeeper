@@ -663,6 +663,10 @@
     ]
    },
    "level": "nsfw",
+   "note": {
+    "text": "It is raining.",
+    "below": 3
+   },
    "drafted_from_private": true,
    "drafted_from_outside": true
   }
