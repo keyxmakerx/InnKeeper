@@ -1481,6 +1481,18 @@ test("the two sons of a scene are two people, whatever it calls them", async () 
   expect(titles()).toEqual(["The Cabin", "Elias", "Thomas", "Owen"]);
 });
 
+test("a scene that was left without a name is asked back for one", async () => {
+  ai.moves = [
+    { draft: { kind: "scene", cast: ["Elias"], sections: [{ title: "Situation", text: "Snow." }] } },
+    { draft: { kind: "character", name: "Elias", age: 45, ...WHOLE } },
+    "Here.",
+    { draft: { ref: "draft-1", name: "The Cabin" } },
+  ];
+  await talk.send("Make a scene in a cabin");
+  expect(ai.sent).toContain("Draft a real name for draft-1, each with its ref.");
+  expect(titles()).toEqual(["The Cabin", "Elias"]);
+});
+
 test("a section that only says its own title again is an empty one", async () => {
   const sections = WHOLE.sections.map((one, at) => (at ? one : { ...one, text: `**${one.title}**` }));
   ai.moves = [{ draft: { kind: "character", name: "Vera", age: 40, ...WHOLE, sections } }, "Here."];

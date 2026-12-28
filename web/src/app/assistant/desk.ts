@@ -854,7 +854,7 @@ export class Desk {
     const several = wantsSeveral(this.words);
     return [
       ...this.missing.map((name): Gap => ({ key: `who ${fold(name)}`, what: "who", name: inBrackets(name) })),
-      ...this.nameless.map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
+      ...[...this.nameless, ...all.filter(hasNoName)].map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
         (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, part })),
