@@ -32,7 +32,6 @@ const MAP = "The AI hears of a place when the story is there, or somebody goes t
 
 /** Not meant to be so. Whoever mends one takes it out of here. */
 const LINE_ALONE = "Lost: the page says that everybody may be told this line, and nobody is.";
-const JOINED_HERE = "Lost: only who joins on another page brings along how they begin.";
 
 /** No part of a story: these look for something, or ask an AI. */
 const TOOLS = /^(Search|Find|Goes with|What should change)/;
@@ -305,8 +304,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "The story: In a few words": LINE,
     "A way in: Name": WAY,
     "A character: Add an outfit": OUTFITS,
-    "A character: Add a line": JOINED_HERE,
-    "A character: …": JOINED_HERE,
     "A character: Group": GROUP,
     "A place: In one line": WHOLE,
     "A place: When someone says": CALLS,

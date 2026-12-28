@@ -3,6 +3,7 @@ import type { Outfit } from "../../protocol/Outfit";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Voice } from "../../protocol/Voice";
+import { same } from "../characters/story/merge";
 
 /** `LEDGER_LIMITS.starts` in inn-protocol. */
 const MOST_STARTS = 2000;
@@ -28,6 +29,19 @@ export function withStarts(now: SavedRoleplay, joining: Iterable<Piece>): SavedR
   if (brought.length === 0) return now;
   const starts = [...now.ledger.starts, ...brought].slice(0, MOST_STARTS);
   return { ...now, ledger: { ...now.ledger, starts }, drafted_from_private, drafted_from_outside };
+}
+
+/**
+ * The roleplay with what this character now begins with, in place of what they began with
+ * `before`. If something else stands there, it was changed in the story, and stays.
+ */
+export function withOtherStarts(now: SavedRoleplay, before: Piece, after: Piece): SavedRoleplay {
+  const from = (piece: Piece) => (piece.voice?.ledger ? startsOf(piece.id, piece.voice.ledger) : []);
+  const isTheirs = ({ whose }: { whose: string }) => whose === before.id;
+  const { starts } = now.ledger;
+  if (same(from(before), from(after)) || !same(from(before), starts.filter(isTheirs))) return now;
+  const others = starts.filter((one) => !isTheirs(one));
+  return withStarts({ ...now, ledger: { ...now.ledger, starts: others } }, [after]);
 }
 
 /** What the engine takes for a piece without a voice, such as a new persona. */
