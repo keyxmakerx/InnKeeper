@@ -10,6 +10,7 @@ import { newPersona } from "../characters/personas";
 import { recordsOf } from "../characters/records";
 import { screenAt } from "../shell/address";
 import Begin from "./Begin.svelte";
+import { toldTo } from "./begin";
 import { beginningOf } from "./excerpt";
 import { pretendData } from "./testing";
 
@@ -91,6 +92,44 @@ test("nothing that somebody may not read is on the page", async () => {
   expect(text()).toContain("Some of it is kept from whoever plays.");
   expect(text()).not.toMatch(/truth|Marta did it|mark|Osric knows|My plan|all leave|cellar/);
   expect(text()).toContain("nobody would answer you");
+});
+
+test("what only the narrator knows is read at a press, and then everyone can be told", async () => {
+  const text = await open(() => ({
+    sections: [
+      section({ title: "The flood", text: "It lasts three days.", reader: "narrator" }),
+      section({ title: "Secrets", text: "Marta did it.", reader: "narrator" }),
+    ],
+  }));
+  const press = (label: string, at = 0) => {
+    [...document.querySelectorAll("button")].filter((one) => one.textContent?.trim() === label)[at]!.click();
+    flushSync();
+  };
+  expect(text()).not.toMatch(/flood|three days|Secrets|Marta did it|kept from whoever plays/);
+  press("Read it", 1);
+  expect(text()).toContain("Marta did it.");
+  // Something that is called a secret stays one.
+  expect(text()).not.toContain("Tell everyone in the story");
+  press("Read it");
+  expect(text()).toContain("It lasts three days.");
+  press("Tell everyone in the story");
+  expect(text()).toContain("Everyone in the story is told this.");
+  press("Take it back");
+  expect(text()).not.toContain("Everyone in the story is told this.");
+  expect(text()).toContain("Tell everyone in the story");
+});
+
+test("only the texts that were picked are for everyone, and the scene keeps them as they are", () => {
+  const all = [
+    section({ title: "The storm", reader: "narrator" }),
+    section({ title: "Her secret", reader: "narrator" }),
+    section({ title: "Geheimnis", reader: "narrator" }),
+    section({ title: "My plan", reader: "nobody" }),
+    section({ title: "The road", reader: "narrator" }),
+  ];
+  const readers = toldTo(all, all.slice(0, 4).map(({ id }) => id)).map(({ reader }) => reader);
+  expect(readers).toEqual(["everyone", "narrator", "narrator", "nobody", "narrator"]);
+  expect(all[0]!.reader).toBe("narrator");
 });
 
 test("of several openings the chosen one can be read whole", async () => {

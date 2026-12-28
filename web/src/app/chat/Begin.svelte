@@ -4,6 +4,7 @@
   import type { Piece } from "../../protocol/Piece";
   import type { Scene } from "../../protocol/Scene";
   import type { SceneOpening } from "../../protocol/SceneOpening";
+  import type { Section } from "../../protocol/Section";
   import Button from "../../ui/Button.svelte";
   import Faces from "../../ui/Faces.svelte";
   import Front from "../../ui/Front.svelte";
@@ -19,9 +20,12 @@
   import Shown from "../characters/Shown.svelte";
   import { shortened } from "../characters/personas";
   import { Models } from "../ai/mine.svelte";
+  import { isSecret } from "../assistant/words";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, copyPicture, openingText, saveAge, YOUR_NAME } from "./begin";
+  import { beginFrom, draftsOf, copyPicture, openingText, saveAge, toldTo, YOUR_NAME } from "./begin";
+  import StoryNote from "../../ui/StoryNote.svelte";
+  import { wholeText } from "../characters/whole";
   import Excerpt from "./Excerpt.svelte";
   import { Pictures } from "./pictures.svelte";
   import { askedOther } from "./asked.svelte";
@@ -47,6 +51,10 @@
   const pictures = untrack(() => new Pictures(data));
   const models = untrack(() => new Models(data));
   const asks = new WhoMayRead();
+  /** Texts for the narrator, by id: those that were read here, and those that everyone in the
+   * story that begins here is told. The scene keeps them as they are. */
+  let read = $state.raw<string[]>([]);
+  let told = $state.raw<string[]>([]);
   /** For the story that begins here. The scene keeps its own. */
   let level = $state<LibraryLevel | null>(null);
 
@@ -129,7 +137,7 @@
     // Whoever leaves meanwhile takes these from the page.
     const you = played;
     if (!scene || !you || busy) return;
-    const from = { ...scene, level };
+    const from = { ...scene, level, sections: toldTo(scene.sections, told) };
     const pieces = new Map(cast.map((one) => [one.id, one]));
     const chosen = from.openings.find((one) => one.id === opening);
     busy = true;
@@ -168,9 +176,18 @@
   const filled = (text: string) => fillPlaceholders(text, "", played?.name || YOUR_NAME, seed);
   const openingOf = (one: SceneOpening) => openingText({ seed }, one, played, cast).text;
   const written = $derived(scene?.sections.filter(({ text }) => text.trim()) ?? []);
-  /** What everybody in the scene may read, and so whoever is about to play too. */
-  const situation = $derived(written.filter(({ reader }) => reader === "everyone"));
+  /** What everybody in the scene may read, and so whoever is about to play too. Of what is
+   * for the narrator the page says only that it is there, until somebody asks to read it. */
+  const situation = $derived(written.filter(({ reader }) => reader === "everyone" || reader === "narrator"));
   const isKeptBack = $derived(situation.length < written.length);
+  const knows = $derived(scene?.narrator.style === "none" ? "Nobody in the story knows this." : "Only the narrator knows this.");
+  const noteOn = (id: string) => (told.includes(id) ? "Everyone in the story is told this." : knows);
+  function actionOn({ id, title }: Section) {
+    if (told.includes(id)) return { label: "Take it back", onclick: () => (told = told.filter((one) => one !== id)) };
+    if (!read.includes(id)) return { label: "Read it", onclick: () => (read = [...read, id]) };
+    if (isSecret(title)) return undefined;
+    return { label: "Tell everyone in the story", onclick: () => (told = [...told, id]) };
+  }
   const ways = $derived(scene?.openings.filter(({ text }) => text.trim()) ?? []);
   const way = $derived(ways.find((one) => one.id === opening));
 </script>
@@ -221,10 +238,15 @@
       {#if written.length}
         <section aria-labelledby="begin-what">
           <h2 id="begin-what">The situation</h2>
-          {#each situation as { id, title, text } (id)}
+          {#each situation as one (one.id)}
             <div class="text">
-              {#if title}<h3><Shown text={title} /></h3>{/if}
-              <Excerpt text={filled(text)} what={title || "The situation"} />
+              {#if one.reader === "everyone" || read.includes(one.id)}
+                {#if one.title}<h3><Shown text={one.title} /></h3>{/if}
+                <Excerpt text={filled(wholeText(one))} what={one.title || "The situation"} />
+              {/if}
+              {#if one.reader === "narrator"}
+                <StoryNote text={noteOn(one.id)} action={actionOn(one)} />
+              {/if}
             </div>
           {/each}
           {#if isKeptBack}<p class="more">Some of it is kept from whoever plays.</p>{/if}

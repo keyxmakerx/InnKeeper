@@ -8,6 +8,7 @@ import { traitLines, wholeText } from "../characters/whole";
 import { isNamed } from "../../ui/suggest";
 import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { isSecret } from "./words";
 
 type Titled = Wanted["sections"][number];
 
@@ -22,11 +23,6 @@ const plain = (title: string) => title.trim().toLocaleLowerCase();
 /** “Secret” is meant for “Secrets”. */
 export const isSameTitle = (one: string, two: string) =>
   plain(one).replace(/s$/, "") === plain(two).replace(/s$/, "");
-
-/** In the languages that people here are likely to write in. Whatever is missed
- * still says on the card who reads it. */
-export const isSecret = (title: string) =>
-  /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);
 
 const READERS: readonly string[] = ["everyone", "character", "narrator"];
 
