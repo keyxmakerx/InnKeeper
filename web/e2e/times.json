@@ -15,6 +15,7 @@
   "delete-account.spec.ts": 21,
   "door.spec.ts": 31,
   "email.spec.ts": 192,
+  "fields.spec.ts": 31,
   "files.spec.ts": 25,
   "gallery.spec.ts": 21,
   "jobs.spec.ts": 8,
