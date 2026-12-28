@@ -74,6 +74,10 @@ test("knows a thing by a word of its name, and not by a common one", () => {
   expect(isNamedIn("A new scene", "Make a new scene")).toBe(false);
 });
 
+test("a word with a letter behind it is no name", () => {
+  expect(["CharacterA", "Friend One", "char 2", "Person B", "Mana", "Charlotte", "Friend"].map(isNobody)).toEqual([true, true, true, true, false, false, false]);
+});
+
 test("a role is no name, and a name in small letters is no role", () => {
   const words = "a scene with anna, the director and her young son";
   expect(["Director", "The Director", "son", "Anna", "The Sun"].map((one) => isRole(one, words))).toEqual([true, true, true, false, false]);

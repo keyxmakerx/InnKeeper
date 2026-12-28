@@ -85,6 +85,9 @@ export function withoutLines(words: string, given: string): string {
 /** What small models call people whom they have not thought of yet. */
 const NOBODY = /^(?:name|friend|guest|member|role) ?\d+$|^(?:new )?(?:man|woman|person|character|figure|stranger|npc)(?:\d+| (?:\d+|[a-d]|one|two|three|four|five))$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
 
+/** “CharacterA”, and not “Mana”. */
+const LETTERED = /^(?:[Cc]har(?:acter)?|[Pp]erson|[Ff]riend|[Gg]uest|[Mm]ember|[Rr]ole|[Nn]pc|NPC) ?(?:[A-H]|[Oo]ne|[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|\d+)$/;
+
 /** “The director” of the person's words, who gets a name once somebody is drafted. */
 export const isRole = (name: string, words: string): boolean => {
   const plain = name.trim().toLowerCase().replaceAll("_", " ").replace(/^(?:the|an?) /, "");
@@ -96,7 +99,7 @@ export const isRole = (name: string, words: string): boolean => {
 
 /** Whom the person plays. The app has them already, whatever scene they are in. */
 export const isPlayer = (name: string): boolean => /^\W*(?:user|you|the player)\W*$/i.test(name);
-export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
+export const isNobody = (name: string): boolean => NOBODY.test(name.trim()) || LETTERED.test(name.trim());
 
 /** Too common to name one thing by. */
 const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);
