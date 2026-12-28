@@ -862,7 +862,7 @@ export class Desk {
       ...[...this.nameless, ...all.filter(hasNoName)].map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
-        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.title), part })),
+        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
       ),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
@@ -1567,7 +1567,7 @@ export class Desk {
         return [];
       }
       const sound = { voice: second && second !== voice && voicings.mixes ? `${voice}+${second}` : voice, pace };
-      const name = isNarrator ? "the narrator" : (thing?.name ?? draft!.title);
+      const name = isNarrator ? "the narrator" : (thing?.name ?? draft!.nameForAi);
       return [{ who, name, sound, before, thing, draft: thing || isNarrator ? undefined : draft }];
     });
 
@@ -1899,7 +1899,7 @@ export class Desk {
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
-      problems.unshift(`${inBrackets(draft.title)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.`);
+      problems.unshift(`${inBrackets(draft.nameForAi)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.`);
     }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);

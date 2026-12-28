@@ -1685,6 +1685,20 @@ test("somebody thin is asked back for what is missing, once, and becomes whole",
   expect(ai.asked).toHaveLength(4);
 });
 
+test("a name that the person wrote on the card is told to no AI, also while parts are missing", async () => {
+  ai.moves = [{ draft: thin }, "Here she is.", "Here."];
+  // While the AI goes on with her.
+  ai.meanwhile = async () => {
+    const draft = talk.drafts.all[0];
+    if (draft) talk.drafts.change(draft, part(draft, "name").id, "QUILL");
+  };
+  await talk.send("Make me somebody who mends nets");
+  ai.meanwhile = async () => {};
+  expect(drafted().title).toBe("QUILL");
+  expect(JSON.stringify(ai.asked)).toContain("Vera, ref draft-1 (");
+  expect(JSON.stringify(ai.asked)).not.toContain("QUILL");
+});
+
 test("somebody who is left with nearly nothing is asked for once more", async () => {
   const other = { draft: { ref: "draft-1", sections: [{ title: "Morning", text: "Fog." }] } };
   ai.moves = [{ draft: thin }, other, "Here.", "Here she is.", { draft: { ref: "draft-1", ...WHOLE } }];

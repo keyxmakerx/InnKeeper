@@ -235,6 +235,10 @@ export class Draft {
   get id(): string {
     return this.start.id;
   }
+  /** What the AI called them last. What the person wrote there instead is told to no AI. */
+  get nameForAi(): string {
+    return [...this.names].at(-1) ?? this.start.name;
+  }
   /** What to call it on the screen. */
   get title(): string {
     return (
