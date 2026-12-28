@@ -405,7 +405,7 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): str
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "cast" | "part" | "age";
+  what: "who" | "name" | "cast" | "part" | "age";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
@@ -457,6 +457,8 @@ export class Desk {
   private readonly aged = new WeakSet<Draft>();
   /** Whose AI has heard once what they still need. */
   private readonly filled = new WeakSet<Draft>();
+  /** People of a scene who are drafted, and are only called something like “Person 2”. */
+  private readonly unnamed = new Map<Draft, string>();
   /** Heard once that a section says “you” of whoever plays. */
   private readonly saidYou = new WeakSet<Draft>();
   /** Those whose age was doubted. A grown-up son is right too. */
@@ -835,6 +837,11 @@ export class Desk {
     return drafts.all.flatMap((one) => drafts.peopleOf(one)).flatMap(({ name, draft }) => (draft ? [] : [name]));
   }
 
+  /** Of those, whoever still waits for a real name. */
+  private get nameless(): Draft[] {
+    return this.options.drafts.all.filter((one) => this.unnamed.get(one) === one.title && one.fields.some(({ what, own, state }) => what === "name" && !own && !state));
+  }
+
   /** New people without an age. The person may not want one, which counts as decided. */
   get ageless(): string[] {
     return this.options.drafts.all.flatMap((one) => (this.aged.has(one) && !hasAge(one) ? [one.ref] : []));
@@ -847,6 +854,7 @@ export class Desk {
     const several = wantsSeveral(this.words);
     return [
       ...this.missing.map((name): Gap => ({ key: `who ${fold(name)}`, what: "who", name: inBrackets(name) })),
+      ...this.nameless.map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
         (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, part })),
@@ -1278,7 +1286,7 @@ export class Desk {
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
       // A scene that had no name until now is the same one.
-      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : undefined);
+      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : kind === "character" && !isNobody(name) && !this.missing.some((one) => isSameTitle(one, name)) ? this.nameless[0] : undefined);
       thing = draft ? undefined : await this.namesake(kind, name, service);
     }
     if (draft) return this.fill(draft, wanted, service);
@@ -1287,7 +1295,15 @@ export class Desk {
     }
     if (!thing) {
       if (wanted.kind === "character" && this.missing.length) {
-        if (isNobody(String(wanted.name))) return notDrafted(`That is no name. Draft them again under a name that somebody would have, in place of “${inBrackets(String(wanted.name))}”.`);
+        const called = String(wanted.name);
+        if (isNobody(called)) {
+          // What is written about them would be lost. They get a name after it.
+          const one = this.beginNew("character");
+          one.names.add(called);
+          const label = called.replaceAll("_", " ").trim();
+          this.unnamed.set(one, label);
+          return this.fill(one, { ...wanted, name: label }, service);
+        }
         drafts.nameAwaited(String(wanted.name), (one) => isNobody(one) || isRole(one, this.words), JSON.stringify(wanted));
       }
       const names = this.waitedFor(wanted.kind as NewKind, String(wanted.name));
@@ -1858,6 +1874,7 @@ export class Desk {
       this.grown.add(draft);
       problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }
+    if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));

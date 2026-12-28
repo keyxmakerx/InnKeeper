@@ -127,7 +127,8 @@ export function tidy(wanted: Wanted): Wanted {
       fields.age = age;
       words = others.join("\n").trim();
     }
-    if (!words.trim() || isPlaceholder(words.trim())) continue;
+    // Small models put the title there again.
+    if (!words.trim() || isPlaceholder(words.trim()) || isSameTitle(words.replace(/[\p{P}\p{S}]+/gu, " "), title)) continue;
     if (field === "kind" && NEW_KINDS.some((kind) => kind === plain(words))) continue;
     if (EXAMPLES.test(field)) {
       examples ??= words;

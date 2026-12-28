@@ -181,7 +181,7 @@
     talk.drafts
       .peopleOf(draft)
       .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
-      .map(({ name }) => name),
+      .map(({ name, draft }) => draft?.title || name),
   );
   const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
   const goesInto = $derived(

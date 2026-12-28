@@ -79,6 +79,9 @@ const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer th
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 /** It stands last, because small models lose it before the words. */
 const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the name too. Ask nothing before it. For a scene, draft each of its people as a character as well. Everybody gets an age that fits their words: a young son is a child. If the words leave open whether somebody is a child, ask that beside the draft.]";
+/** “Make me a baker” says nothing of the person. */
+const FOR_ME = /^\W*(?:\p{L}+ ){1,3}me\b|\bI(?:['’]d| would)? (?:want|like|need)\b/iu;
+const WHO_I_AM = "\n[“I”, “me” and “my” are {{user}}. Their Profile begins with who they are to {{user}}, and the rest keeps what the words say about the two.]";
 /** Small models ask how, instead of doing it. */
 const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
 const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
@@ -567,7 +570,7 @@ export class Talk {
       const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
       const asked: ChatMessage = {
         role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? DRAFT_FIRST : desk.adds ? (desk.adds.isWho ? WHO_NOW : ADD_NOW) : isChange ? CHANGE_NOW : ""}`,
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}` : desk.adds ? (desk.adds.isWho ? WHO_NOW : ADD_NOW) : isChange ? CHANGE_NOW : ""}`,
       };
       const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
       // Only what was said stays. Each later request would carry the rest again, and small
@@ -1010,10 +1013,12 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const parts = thin.map((ref) => `${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
   const who = people.length && `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`;
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
+  const names = those("name");
+  const name = names.length && `Draft a real name for ${names.join(", ")}, each with its ref.`;
   const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}. Each is a section of exactly that title, and example lines go into examples.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
   const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
-  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, cast, more, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
+  return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, name, cast, more, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
 const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
