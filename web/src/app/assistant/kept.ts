@@ -48,6 +48,8 @@ export interface KeptDraft {
   isTemplate: boolean;
   awaited: readonly string[];
   arrived: readonly string[];
+  /** Not in what an older version kept. */
+  madeUp?: string;
 }
 
 /** What the desk knows, without who was allowed what. */

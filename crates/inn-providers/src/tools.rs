@@ -165,17 +165,31 @@ impl Pending {
             .into_iter()
             .enumerate()
             .map(|(place, (_, mut call))| {
-                if call.id.is_empty() {
-                    call.id = format!("call_{place}");
-                }
                 if call.arguments.expose().trim().is_empty() {
                     call.arguments = "{}".to_owned().into();
                 }
-                let arguments = serde_json::from_str::<Value>(call.arguments.expose()).ok()?;
-                (arguments.is_object() && !call.name.is_empty()).then_some(call)
+                checked(place, call)
             })
             .collect()
     }
+
+    /// Those that were finished before the reply ran out of room.
+    pub fn finished(&mut self) -> Vec<ToolCall> {
+        std::mem::take(&mut self.calls)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(place, (_, call))| checked(place, call))
+            .collect()
+    }
+}
+
+/// None if it is no whole call.
+fn checked(place: usize, mut call: ToolCall) -> Option<ToolCall> {
+    if call.id.is_empty() {
+        call.id = format!("call_{place}");
+    }
+    let arguments = serde_json::from_str::<Value>(call.arguments.expose()).ok()?;
+    (arguments.is_object() && !call.name.is_empty()).then_some(call)
 }
 
 /// OpenRouter wants its reasoning notes back with the calls that followed them.

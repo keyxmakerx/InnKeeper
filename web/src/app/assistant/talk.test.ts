@@ -14,7 +14,7 @@ import { NAME } from "./name";
 import { PretendAi } from "./pretendAi";
 import { Things } from "./things";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf, person, section, Store } from "./testing";
+import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -442,8 +442,8 @@ test("something new is drafted without a question, whatever the AI would like to
     look("gable"),
     { read: { ref: "character-1" } },
     { draft: gate },
-    { draft: { kind: "character", name: "Oda", age: 41, line: "Guards the gate." } },
-    { draft: { kind: "character", name: "Pell", age: 23, line: "Guards it with her." } },
+    { draft: { kind: "character", name: "Oda", age: 41, line: "Guards the gate.", ...WHOLE } },
+    { draft: { kind: "character", name: "Pell", age: 23, line: "Guards it with her.", ...WHOLE } },
   ];
   await talk.send("make a new scene with two characters");
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(expect.arrayContaining(["The Gate", "Oda", "Pell"]));
@@ -461,7 +461,7 @@ test("a second person is drafted at once too, and a change of the first asks for
   strangers();
   const talk = begin();
   const last = () => ai.asked.at(-1)!.messages.findLast(({ role }) => role === "user")!.content;
-  ai.moves = [{ draft: { kind: "character", name: "Vera", age: 30, line: "Mends nets." } }];
+  ai.moves = [{ draft: { kind: "character", name: "Vera", age: 30, line: "Mends nets.", ...WHOLE } }];
   await talk.send("make a new character");
   ai.moves = ["Older now."];
   await talk.send("make her older");
@@ -471,7 +471,7 @@ test("a second person is drafted at once too, and a change of the first asks for
   await talk.send("Now another character, the brother of Vera");
   expect(last()).toContain("Write the draft now");
   // Still owed, because nothing was drafted yet.
-  ai.moves = [{ draft: { kind: "character", name: "Joss", age: 28, line: "Builds boats." } }];
+  ai.moves = [{ draft: { kind: "character", name: "Joss", age: 28, line: "Builds boats.", ...WHOLE } }];
   await talk.send("he builds boats");
   expect(last()).toContain("Write the draft now");
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Vera", "Joss"]);
@@ -822,7 +822,7 @@ test("an answer that the person ends sends nothing more, and leaves what it has 
 
 test("asking for the same again and again ends the answer with what is on the screen", async () => {
   const talk = begin();
-  ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile", age: 40 } }));
+  ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile", age: 40, ...WHOLE } }));
   await talk.send("Make two people, Odile first");
   expect(ai.asked).toHaveLength(3);
   expect(ai.results).toEqual([{ problem: "You did exactly that already. Answer the person now." }]);

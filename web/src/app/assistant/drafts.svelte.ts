@@ -6,8 +6,10 @@ import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Shows } from "../../protocol/Shows";
 import { standFor } from "../characters/homes";
 import { newPersona } from "../characters/personas";
+import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
 import { inTurnFor } from "../chat/one-by-one";
@@ -20,11 +22,13 @@ import {
   type Content,
   type Field,
   keep,
+  KEEPER_SETS,
   NotApplied,
   opened,
   openingsOf,
   pieceOf,
   standing,
+  STARTS_WITH,
   takeBack,
   withPeople,
   wordsIn,
@@ -35,7 +39,7 @@ import { inBrackets, isNobody } from "./words";
 import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
-import { isSameTitle, meantFor } from "./tidy";
+import { isSameTitle, meantFor, usualSections } from "./tidy";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, type WantedTrait, wordsForTrait } from "./traits";
 
 /** What can be made new. */
@@ -62,10 +66,13 @@ export const collectionOf = (kind: NewKind): ThingKind =>
 export interface Wanted {
   name?: string;
   line?: string;
+  /** What the AI made up that the person should know. */
+  madeUp?: string | undefined;
   age?: string;
   words?: readonly string[];
   examples?: string;
-  sections: readonly { title: string; text: string; reader?: string }[];
+  /** `theirs`: the app put it together with text that the person may have written. */
+  sections: readonly { title: string; text: string; reader?: string; theirs?: boolean }[];
   opening?: { title: string; text: string };
   traits?: readonly WantedTrait[];
   cast?: readonly { id: string; name: string }[];
@@ -123,6 +130,10 @@ export class Draft {
   cast = $state.raw<readonly string[]>([]);
   /** Those who did, so that nobody who was taken out comes back. */
   readonly arrived = new Set<string>();
+  /** What Keeper made up, in its words. Stands above the card. */
+  madeUp = $state("");
+  /** The person said who they are to them. */
+  knowsYou = $state(false);
   /** Why the last part was not saved. */
   problem = $state("");
   /** Parts that were decided before the page was opened anew. Their texts are not here. */
@@ -169,6 +180,7 @@ export class Draft {
       told: [...this.told],
       awaited: this.awaited,
       arrived: [...this.arrived],
+      ...(this.madeUp ? { madeUp: this.madeUp } : {}),
     };
   }
 
@@ -182,6 +194,7 @@ export class Draft {
     draft.readBy = kept.readBy ?? undefined;
     draft.apartFrom = kept.apartFrom ?? undefined;
     draft.oldLine = kept.line ?? undefined;
+    draft.madeUp = kept.madeUp ?? "";
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
     // there keeps it out of every story until the person decides.
@@ -221,6 +234,10 @@ export class Draft {
 
   get id(): string {
     return this.start.id;
+  }
+  /** What the AI called them last. What the person wrote there instead is told to no AI. */
+  get nameForAi(): string {
+    return [...this.names].at(-1) ?? this.start.name;
   }
   /** What to call it on the screen. */
   get title(): string {
@@ -300,16 +317,25 @@ export class Drafts {
 
   /** Names of new people for a scene. They are drafted before or after this. */
   expect(scene: Draft, names: readonly string[]): void {
-    const fresh = names.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
-    scene.awaited = [...scene.awaited, ...fresh];
+    // Four times “character” is four people.
+    const isMany = (name: string) => isNobody(name) && names.filter((one) => isSame(one, name)).length > 1;
+    const all = names.map((name, at) => (isMany(name) ? `${name} ${names.slice(0, at + 1).filter((one) => isSame(one, name)).length}` : name));
+    const fresh = all.filter((name) => !scene.awaited.some((one) => isSame(one, name)));
+    // Heard again, “Person 1” can have a name by now.
+    let room = all.length - scene.awaited.length;
+    scene.awaited = [...scene.awaited, ...fresh.filter((name) => !scene.awaited.length || !isNobody(name) || room-- > 0)];
   }
 
-  /** Somebody for whom a scene had only something like “Person 2” gets a name. */
-  nameAwaited(name: string): void {
+  /** Somebody for whom a scene had only something like “Person 2”, or a role, gets a name.
+   * `text` is what is written about them, which can say who of several they are. */
+  nameAwaited(name: string, isOpen = isNobody, text = ""): void {
     if (this.all.some(({ awaited }) => awaited.some((one) => isSame(one, name)))) return;
-    const scene = this.all.findLast(({ awaited }) => awaited.some(isNobody));
+    const isFree = (one: string) => isOpen(one) && !this.named("character", one);
+    const scene = this.all.findLast(({ awaited }) => awaited.some(isFree));
     if (!scene) return;
-    const at = scene.awaited.findIndex(isNobody);
+    const told = text.toLocaleLowerCase();
+    const meant = scene.awaited.findIndex((one) => isFree(one) && told.includes(one.toLocaleLowerCase()));
+    const at = meant < 0 ? scene.awaited.findIndex(isFree) : meant;
     scene.awaited = scene.awaited.with(at, name);
   }
 
@@ -365,6 +391,8 @@ export class Drafts {
 
     line("name", wanted.name, LONGEST_NAME);
     if (wanted.name?.trim()) draft.names.add(wanted.name);
+    const madeUp = [...(wanted.madeUp ?? "").trim().replace(/\s+/g, " ")];
+    if (draft.isNew && madeUp.length && madeUp.length <= LONGEST_LINE) draft.madeUp = madeUp.join("");
     // A story's own line is only for its page, and no AI is told of it.
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
@@ -379,7 +407,7 @@ export class Drafts {
     const words = wordsIn((wanted.words ?? []).join(",")).join(", ");
     // Small models give a scene some and draft it again if told that it has none.
     if (standing(now, { what: "words" } as Field) !== undefined) add({ what: "words", title: "", text: words });
-    for (const { title: long, text, reader } of wanted.sections) {
+    for (const { title: long, text, reader, theirs } of wanted.sections) {
       const title = long.trim().replace(/\s+/g, " ");
       if (!title || [...title].length > LONGEST_NAME) {
         problems.push("A section needs a short title.");
@@ -393,6 +421,10 @@ export class Drafts {
         ? same
         : open.filter((one) => isSameTitle(one.title, title) && !meantFor(reader, one.reader));
       const [there] = known;
+      // The person took one of this title from every AI, or it was drafted for fewer before.
+      const isClosed =
+        ("sections" in now && now.sections.some((one) => one.reader === "nobody" && isSameTitle(one.title, title))) ||
+        fields.some((one) => one.what === "section" && one.reader !== "everyone" && isSameTitle(one.title, title));
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
       else {
@@ -404,9 +436,13 @@ export class Drafts {
           what: "section",
           title: there?.title ?? title,
           text: text.trim(),
-          reader: there?.reader ?? readerFor(draft.collection, reader),
+          reader: there?.reader ?? readerFor(draft.collection, reader ?? (isClosed ? undefined : usualReader(draft.kind, title))),
           ...(there ? { target: there.id } : {}),
+          ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),
+          ...(draft.collection === "character" && isPersonality({ title }) && (!there || there.shows === STARTS_WITH)
+            ? { shows: KEEPER_SETS }
+            : {}),
           ...(!there && "sections" in now && now.sections.some((one) => isSame(one.title, title))
             ? { twin: true }
             : {}),
@@ -496,10 +532,19 @@ export class Drafts {
     });
   }
 
+  /** How strongly it shows once it is kept. */
+  show(draft: Draft, id: string, shows: Shows | null): void {
+    this.set(draft, id, (one) => (one.state || one.shows === undefined ? one : { ...one, shows }));
+  }
+
   /** Keeps what stands there and puts the new text after it. Saved only by `keep`. */
   addTo(draft: Draft, id: string): void {
     const field = draft.fields.find((one) => one.id === id);
     if (field) this.change(draft, id, `${field.before.trim()}\n\n${field.text}`);
+  }
+
+  async keepAll(draft: Draft): Promise<void> {
+    for (const { id } of draft.fields) await this.keep(draft, id);
   }
 
   async keep(draft: Draft, id: string): Promise<void> {
@@ -812,6 +857,21 @@ export class Drafts {
     });
   }
 
+  /** The texts of somebody new, so that the AI does not write over them blindly. Only what it
+   * wrote itself. `now` is who was kept, as they are now: the person may have changed a part on
+   * their page, or set it to be for no AI, and then not even its title is told. */
+  written(ref: string, now?: Content): string {
+    const draft = this.byRef(ref);
+    if (!draft?.isNew || !draft.kind || (draft.exists && !now)) return "";
+    const texts = draft.fields.flatMap((one) => {
+      if (one.state === "gone" || !WRITTEN.includes(one.what)) return [];
+      const there = one.state && now ? standsIn(now, one) : one.text;
+      if (there === undefined) return [];
+      return `${inBrackets(labelOf(one))}: ${one.own || there !== one.text ? "(the person's own words, which stay)" : one.text}`;
+    });
+    return texts.length ? `${ref} says now:\n${texts.join("\n")}` : "";
+  }
+
   /** What the person decided, for the AI. Says only what it wrote itself, and what
    * `toldName` gives for something that was there before. */
   state(toldName: (id: string) => string | undefined): string {
@@ -835,6 +895,18 @@ export class Drafts {
   }
 }
 
+/** What a kept part says now. Undefined if it is gone or no AI may read it. */
+function standsIn(now: Content, one: Field): string | undefined {
+  if (one.what === "section") {
+    const id = one.target ?? one.id;
+    return "sections" in now ? now.sections.find((it) => it.id === id && it.reader !== "nobody")?.text : undefined;
+  }
+  if (one.what === "opening") return openingsOf(now).find(({ id }) => id === (one.target ?? one.id))?.text;
+  return standing(now, one) || undefined;
+}
+
+const WRITTEN: readonly Field["what"][] = ["name", "line", "age", "section", "examples", "opening", "trait"];
+
 /** Puts one part where the last one for the same place stands, unless the person has
  * changed that. False if there is no more room. */
 function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
@@ -843,7 +915,9 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
   const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
   const old = fields[at];
   const isTheirs = old?.own && !old.state && !one.off;
-  const field: Field = isTheirs
+  const field: Field = isTheirs && one.own
+    ? { ...one, ...(one.target ? {} : { reader: old.reader }), id }
+    : isTheirs
     ? {
         ...one,
         ...(one.target ? {} : { reader: old.reader }),
@@ -853,6 +927,8 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
         ...(one.text === old.text ? {} : { again: one.text }),
       }
     : { ...one, id };
+  // They may have chosen it on the card.
+  if (field.shows !== undefined && old?.shows !== undefined) field.shows = old.shows;
   if (at >= 0) fields[at] = field;
   else if (fields.length < MOST_FIELDS) fields.push(field);
   else return false;
@@ -890,6 +966,11 @@ const newBook = (): Book => ({
   for_story: false,
 });
 
+/** Who reads a section of this title if nobody says otherwise. A scene starts without its
+ * Situation, and its people have to know that. */
+const usualReader = (kind: NewKind | undefined, title: string): Reader | undefined =>
+  kind && usualSections(kind).find((one) => isSameTitle(one.title, title))?.reader;
+
 /** Never for no AI, and if in doubt the narrowest. */
 export function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
   const fits: readonly string[] =
@@ -923,7 +1004,7 @@ const LABELS: Record<Field["what"], string> = {
   line: "In one line",
   age: "Age",
   words: "Trigger words",
-  examples: "How they talk",
+  examples: "Example lines",
   section: "Section",
   opening: "Opening",
   cast: "Cast",

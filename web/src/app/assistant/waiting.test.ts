@@ -45,17 +45,17 @@ function hosted(model: string): Choice {
 
 test("a model that can skip its thoughts is told to", async () => {
   await begin(hosted("phala/deepseek-v4.1-flash")).send("Hello");
-  expect(ai.asked[0]).toMatchObject({ reasoning_effort: "none", max_tokens: 4_000 });
+  expect(ai.asked[0]).toMatchObject({ reasoning_effort: "none", max_tokens: 6_000 });
 });
 
 test("one that always thinks is asked to think little, and has room for it", async () => {
   await begin(hosted("phala/glm-5.3")).send("Hello");
-  expect(ai.asked[0]).toMatchObject({ reasoning_effort: "low", max_tokens: 8_000 });
+  expect(ai.asked[0]).toMatchObject({ reasoning_effort: "low", max_tokens: 10_000 });
 });
 
 test("nothing about thinking is sent where we do not know the model", async () => {
   await begin().send("Hello");
-  expect(ai.asked[0]).toMatchObject({ max_tokens: 4_000 });
+  expect(ai.asked[0]).toMatchObject({ max_tokens: 6_000 });
   expect(ai.asked[0]).not.toHaveProperty("reasoning_effort");
 });
 

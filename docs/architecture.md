@@ -2062,6 +2062,27 @@ same assistant with the open card in view.
   themselves only if every AI service that reads it may read all that the
   assistant knew when it wrote them, and nobody else plays there. New lore gets a
   lorebook outside of the story for the same reason.
+- **Somebody new is whole from the first draft**: what they do, what they look like,
+  how they are, two or three things from their past, how they talk, an age and example
+  lines. If parts are empty, the assistant hears that, at most twice, and fills them
+  (`web/src/app/assistant/whole.ts`). The same holds for people whom a new scene names and
+  nobody wrote. Small models call them “Person 1” or write one person's text under
+  another's ref, so such names only keep a place free, and `meansOther` puts the text on
+  the card of whoever it begins with. How long a part is counts for nothing. Traits are
+  only offered afterwards. Above each new card stands what the assistant made up, because
+  long parts are folded and one press keeps them all.
+  An answer that runs out of room keeps every draft that was whole by then, and only
+  the rest is asked for again.
+- **What it writes under Personality is not set to “a hint”**, as an empty one is, or
+  most of it would stay out of sight in play. `KEEPER_SETS` in `apply.ts` is the
+  setting. The draft shows it and lets the person change it, also when the assistant
+  rewrites a Personality that was “a hint” until then. Any other setting stays.
+- Afterwards the page offers what to add, such as traits or a secret. Those buttons are
+  the app's own and ask no AI until one is pressed. After a press nothing that is there
+  is replaced, whatever the AI writes (`onlyAdded` in `more.ts`). The first button asks
+  the person who they are to somebody. The answer changes only the opening and a scene's
+  Situation, because a character's page goes into every story with them. If a draft is to
+  change, the AI is told again what it wrote there, and never what the person wrote.
 - It drafts missing ages for people who are in an open story or scene, all on one
   card, which marks each guess. It never raises a stated age under 18 to 18 or
   over, nor gives such an age to somebody who is written as a child.

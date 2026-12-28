@@ -108,3 +108,15 @@ export function answerOf({ said }: Talk): Pick<Said, "found" | "published" | "li
     clearings: all.flatMap(({ clearings }) => clearings),
   };
 }
+
+/** Enough of somebody new, so that no more is asked of the AI. */
+export const WHOLE = {
+  sections: [
+    { title: "Profile", text: "Works from the first light until the lamps go out. Came down from the hills at sixteen with one bag, and stayed because an old neighbour gave them a bed. The neighbour is gone now, and the house has been too quiet since. Writes to a sister once a month and hears back twice a year." },
+    { title: "Appearance", text: "Tall and a little stooped, with cropped grey hair and pale eyes. Wears the same brown coat all year, mended at both elbows." },
+    { title: "Personality", text: "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of the hills. Bad at taking thanks, and worse at saying no to a friend." },
+    { title: "Background", text: "Once left a sick friend alone for a night of work. The friend lived, and neither of them has ever spoken of it. Since then nobody who knocks is sent away." },
+    { title: "Way of talking", text: "Low and slow, with long stops. Says less when angry, and asks about the weather when moved." },
+  ],
+  examples: 'Sam: "Did you sleep?"\nThem: "A little. The wind was loud."',
+};
