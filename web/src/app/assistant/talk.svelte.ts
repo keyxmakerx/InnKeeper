@@ -1010,7 +1010,7 @@ export class Talk {
 function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, written: string): string {
   const those = (what: Gap["what"]) => gaps.flatMap((one) => (one.what === what ? one.name : []));
   const [people, scenes, thin, ages] = [those("who"), those("cast"), [...new Set(those("part"))], those("age")];
-  const parts = thin.map((ref) => `${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
+  const parts = thin.map((ref) => `${gaps.find(({ name }) => name === ref)!.title}, ref ${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
   const who = people.length && (people.every(isNobody) ? `Draft the ${people.length > 1 ? `${people.length} people` : "person"} of the scene now, each as a whole character with a real name that you think of.` : `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`);
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
   const names = those("name");

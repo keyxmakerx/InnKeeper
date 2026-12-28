@@ -10,6 +10,17 @@ export function withoutPeople(wanted: Wanted): Wanted {
   return { ...wanted, sections: rest, age: undefined, examples: undefined };
 }
 
+/** Small models count from the first person and not from the scene, and write one's text under
+ * another's ref. Whom at least two of the texts begin with, and none with `draft`'s own name. */
+export function meansOther({ line, sections }: Pick<Wanted, "line" | "sections">, draft: Draft, all: readonly Draft[]): Draft | undefined {
+  const first = (one: Draft) => one.title.toLocaleLowerCase().match(/[\p{L}\p{M}]+/u)?.[0] ?? "";
+  const begins = [line ?? "", ...sections.map(({ text }) => text)].map((text) => text.toLocaleLowerCase().match(/[\p{L}\p{M}]+/u)?.[0] ?? "");
+  const count = (one: Draft) => begins.filter((word) => word.length > 1 && word === first(one)).length;
+  if (count(draft)) return;
+  const meant = all.filter((one) => one !== draft && one.kind === "character" && one.isNew && count(one) > 1);
+  return meant.length === 1 ? meant[0] : undefined;
+}
+
 const PARTS = ["Profile", "Appearance", "Personality", "Background", "Way of talking"];
 
 /** Names of the parts that a character still needs. Secrets and traits they can do without.

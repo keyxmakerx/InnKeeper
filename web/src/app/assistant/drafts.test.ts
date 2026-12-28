@@ -1500,6 +1500,34 @@ test("what a scene says of how its people look and are is left to their own card
   expect(lackingIn(talk.drafts.all[1]!)).toEqual([]);
 });
 
+test("what is written about one person never lands on the card of another", async () => {
+  const thin = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE, sections: WHOLE.sections.slice(1) } });
+  const about = (name: string, ref: string, more = {}) => ({ draft: { ref, line: `${name} bakes.`, sections: [{ title: WHOLE.sections[0]!.title, text: `${name} is one of the two.` }], ...more } });
+  ai.moves = [
+    { draft: { kind: "scene", name: "The Bakery", cast: ["Ada Holt", "Ben"], sections: [{ title: "Situation", text: "Flour." }] } },
+    thin("Ada Holt"),
+    thin("Ben"),
+    // It counts from the first person, and so writes to the scene and to the one before.
+    about("Ada", "draft-1", { cast: ["Ada Holt", "Ben", "Cem"] }),
+    about("Ben", "draft-2"),
+  ];
+  await talk.send("Make a scene with two friends in a bakery");
+  expect(titles()).toEqual(["The Bakery", "Ada Holt", "Ben"]);
+  const [scene, ...people] = talk.drafts.all;
+  expect(scene!.awaited).toEqual(["Ada Holt", "Ben"]);
+  expect(people.map((one) => part(one, "line").text)).toEqual(["Ada bakes.", "Ben bakes."]);
+  expect(people.flatMap(lackingIn)).toEqual([]);
+  // The same with a name in place of the words.
+  ai.moves = [{ draft: { ref: "draft-2", name: "Ben", line: "Sweeps." } }, "Here."];
+  await talk.send("Ben should sweep");
+  expect(titles()).toEqual(["The Bakery", "Ada Holt", "Ben"]);
+  expect(part(people[1]!, "line").text).toBe("Sweeps.");
+  // One of them may well be named first in a text about the other.
+  ai.moves = [{ draft: { ref: "draft-2", line: "Ben and she grew up together." } }, "Here."];
+  await talk.send("Say how Ada knows Ben");
+  expect(part(people[0]!, "line").text).toBe("Ben and she grew up together.");
+});
+
 test("a scene that was left without a name is asked back for one", async () => {
   ai.moves = [
     { draft: { kind: "scene", cast: ["Elias"], sections: [{ title: "Situation", text: "Snow." }] } },
@@ -1517,7 +1545,7 @@ test("a section that only says its own title again is an empty one", async () =>
   ai.moves = [{ draft: { kind: "character", name: "Vera", age: 40, ...WHOLE, sections } }, "Here."];
   await talk.send("Make me a character");
   expect(drafted().fields.some(({ title }) => title === WHOLE.sections[0]!.title)).toBe(false);
-  expect(ai.sent).toContain(`Draft what is missing with their refs: draft-1 (${WHOLE.sections[0]!.title})`);
+  expect(ai.sent).toContain(`Draft what is missing with their refs: Vera, ref draft-1 (${WHOLE.sections[0]!.title})`);
 });
 
 test("only when the person speaks of themselves is the AI told who that is", async () => {

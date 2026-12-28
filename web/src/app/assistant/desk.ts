@@ -30,7 +30,7 @@ import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
-import { lackingIn, withoutPeople } from "./whole";
+import { lackingIn, meansOther, withoutPeople } from "./whole";
 import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
@@ -409,6 +409,8 @@ export interface Gap {
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
+  /** What the draft is called. */
+  title?: string;
 }
 
 export class Desk {
@@ -857,7 +859,7 @@ export class Desk {
       ...[...this.nameless, ...all.filter(hasNoName)].map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
-        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, part })),
+        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.title), part })),
       ),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
@@ -1264,6 +1266,15 @@ export class Desk {
     return { done: "They show under your question. Ask it now." };
   }
 
+  /** Whom a draft that came with the ref of this one is really about. */
+  private otherOf(draft: Draft, wanted: Record<string, unknown>): Draft | undefined {
+    const { drafts } = this.options;
+    const texts = tidy(wantedIn(wanted));
+    if (texts.name === undefined) return meansOther(texts, draft, drafts.all);
+    const named = draft.kind === "character" ? drafts.named("character", texts.name, true) : undefined;
+    return named?.isNew && named !== draft ? named : undefined;
+  }
+
   /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
   private async draft(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts } = this.options;
@@ -1288,6 +1299,12 @@ export class Desk {
       // A scene that had no name until now is the same one.
       draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : kind === "character" && !isNobody(name) && !this.missing.some((one) => isSameTitle(one, name)) ? this.nameless[0] : undefined);
       thing = draft ? undefined : await this.namesake(kind, name, service);
+    }
+    const other = draft?.isNew && !this.adds ? this.otherOf(draft, wanted) : undefined;
+    if (other) {
+      // The scene's title and cast are not theirs.
+      const { cast: _, opening: __, ...theirs } = wanted;
+      return this.fill(other, theirs, service);
     }
     if (draft) return this.fill(draft, wanted, service);
     if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
@@ -1869,7 +1886,7 @@ export class Desk {
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
-      problems.unshift(`They cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with this ref. Leave out what another part says.`);
+      problems.unshift(`${inBrackets(draft.title)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.`);
     }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
