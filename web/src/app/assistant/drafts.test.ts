@@ -708,6 +708,8 @@ test("an age inside a section goes to the age, and one in words is sent back", a
   // Who reads it is no part of the text, and example lines have their own place.
   expect(tidied({ sections: [{ title: "Background", text: "Background (character): Born at sea." }] }).sections).toMatchObject([{ title: "Background", text: "Born at sea." }]);
   expect(tidied({ sections: [{ title: "Example lines", text: "Ada: “Come in.”" }] })).toMatchObject({ examples: "Ada: “Come in.”", sections: [] });
+  // What it is stands in the form and says nothing.
+  expect(tidied({ sections: [{ title: "Kind", text: "Character" }, { title: "Kind", text: "To cats." }] }).sections).toMatchObject([{ title: "Kind", text: "To cats." }]);
   // Two that differ both stay.
   expect(tidied({ age: "40", sections: profile("Age: 52") })).toMatchObject({ age: "40", sections: profile("Age: 52") });
   expect(tidied({ sections: profile("Age: under 18") })).toMatchObject({ age: undefined, sections: profile("Age: under 18") });
@@ -1005,7 +1007,7 @@ test("a scene stays whole without somebody who was thrown away", async () => {
 
 test("a scene brings at most four new people at once, and only a scene does", async () => {
   ai.moves = [
-    { draft: { kind: "character", name: "Fay", line: "Sings.", cast: ["Gus"] }, "draft#2": { ...reckoning, cast: ["A1 Ann", "Bo", "Cy", "Di", "Ed"] } },
+    { draft: { kind: "character", name: "Fay", line: "Sings.", ...WHOLE, cast: ["Gus"] }, "draft#2": { ...reckoning, cast: ["A1 Ann", "Bo", "Cy", "Di", "Ed"] } },
     "Here.",
   ];
   await talk.send("A story with a crowd");
@@ -1453,7 +1455,7 @@ test("a number is no name, and somebody's son is not that somebody", async () =>
 });
 
 test("somebody new without an age is asked back for one, once", async () => {
-  ai.moves = [{ draft: { kind: "character", name: "Pip", line: "The baker's son." } }, { draft: { ref: "draft-1", line: "The baker's boy." } }];
+  ai.moves = [{ draft: { kind: "character", name: "Pip", line: "The baker's son.", ...WHOLE } }, { draft: { ref: "draft-1", line: "The baker's boy." } }];
   await talk.send("Make me a character");
   expect(said(0)).toContain("There is no age yet");
   // It stopped without one all the same.
@@ -1540,6 +1542,18 @@ test("somebody thin is asked back for what is missing, once, and becomes whole",
   ai.moves = [{ draft: { ref: "draft-2", age: 41 } }];
   await talk.send("A year older");
   expect(ai.asked).toHaveLength(4);
+});
+
+test("somebody who is left with nearly nothing is asked for once more", async () => {
+  const other = { draft: { ref: "draft-1", sections: [{ title: "Morning", text: "Fog." }] } };
+  ai.moves = [{ draft: thin }, other, "Here.", "Here she is.", { draft: { ref: "draft-1", ...WHOLE } }];
+  await talk.send("Make me somebody who mends nets");
+  expect(lackingIn(drafted())).toEqual([]);
+  expect(ai.moves).toEqual([]);
+  // Not a third time.
+  ai.moves = [{ draft: { ...thin, name: "Nora" } }, "Here.", "Here.", "Here.", "Never asked for"];
+  await talk.send("Now make me another character");
+  expect(ai.moves).toEqual(["Never asked for"]);
 });
 
 test("a scene that nobody was drafted for is asked for its people, once more if it only asks back", async () => {

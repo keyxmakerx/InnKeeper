@@ -128,6 +128,7 @@ export function tidy(wanted: Wanted): Wanted {
       words = others.join("\n").trim();
     }
     if (!words.trim() || isPlaceholder(words.trim())) continue;
+    if (field === "kind" && NEW_KINDS.some((kind) => kind === plain(words))) continue;
     if (EXAMPLES.test(field)) {
       examples ??= words;
       continue;

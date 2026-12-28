@@ -65,6 +65,8 @@ const MOST_STEPS = 8;
 /** And so many more, each for a step that drafted something. A scene with four people needs them. */
 const MORE_STEPS = 4;
 const MOST_CALLS = 6;
+/** So many missing parts make somebody who cannot be played. */
+const BARE = 3;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
 const MOST_TOKENS = 60_000;
 /** What the conversation may take up, however much the model reads. */
@@ -728,7 +730,9 @@ export class Talk {
     const toFinish = (text = ""): Gap[] => {
       const gaps = desk.gaps.filter(({ key }) => !old.includes(key));
       const goesOn = text.includes("?") || gaps.filter(isMissing).length < missed;
-      return gaps.filter((one) => (told.get(one.key) ?? 0) < (isMissing(one) && goesOn ? 2 : 1));
+      /** They sometimes write other things instead, and somebody is left with nearly nothing. */
+      const isBare = ({ what, name }: Gap) => what === "part" && gaps.filter((one) => one.what === "part" && one.name === name).length >= BARE;
+      return gaps.filter((one) => (told.get(one.key) ?? 0) < ((isMissing(one) && goesOn) || isBare(one) ? 2 : 1));
     };
     /** Steps that brought nothing new. */
     let circles = 0;
@@ -1006,9 +1010,9 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const parts = thin.map((ref) => `${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
   const who = people.length && `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`;
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
-  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}.`;
+  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}. Each is a section of exactly that title, and example lines go into examples.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
-  const how = isAgain ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
+  const how = isAgain && (people.length || scenes.length) ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
   return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, cast, more, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;
 }
 
