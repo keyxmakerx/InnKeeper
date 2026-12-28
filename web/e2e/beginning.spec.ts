@@ -167,7 +167,10 @@ test("the level is picked where a story begins, and a missing age is asked for o
   const level = page.getByRole("region", { name: "How open it is" });
   await expect(level).toContainText("The characters never make the first move.");
   await expect(level.getByRole("textbox")).toHaveCount(0);
+  const again = page.getByText("With Keeper, pick how open it is again where the story begins.");
+  await expect(again).toHaveCount(0);
   await level.getByRole("radio", { name: "NSFW" }).check();
+  await expect(again).toBeVisible();
   const age = level.getByRole("textbox", { name: "Age of Sam" });
   await expect(age).toHaveValue("");
   await looksRight(page, "new-story-level");

@@ -271,6 +271,8 @@
     <Button icon="edit" busy={busy === "write"} disabled={!persona} onclick={() => make("write")}>Set it up first</Button>
     <Button onclick={letKeeper}>Let {NAME} write it</Button>
     {#if !persona}<span>Say who you are first.</span>{/if}
+    <!-- No AI is told of it, so the scene that comes back cannot know. -->
+    {#if level}<span>With {NAME}, pick how open it is again where the story begins.</span>{/if}
     {#if leftOut.length}
       <span role="status">
         {NAME} was not told of {new Intl.ListFormat("en").format(leftOut)}, because you marked them as hidden.
