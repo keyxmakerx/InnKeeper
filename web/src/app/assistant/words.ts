@@ -73,6 +73,8 @@ export function withoutLines(words: string, given: string): string {
 
 /** What small models call people whom they have not thought of yet. */
 const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
+/** Whom the person plays. The app has them already, whatever scene they are in. */
+export const isPlayer = (name: string): boolean => /^\W*(?:user|you|the player)\W*$/i.test(name);
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
 
 /** Too common to name one thing by. */

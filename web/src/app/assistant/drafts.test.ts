@@ -9,7 +9,7 @@ import { loadVault } from "../data/testing";
 import { Draft, Drafts } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
-import { givenAway, leftOver, losesMost, shrinks, tellSecrets, tidy, worthSaying } from "./tidy";
+import { givenAway, leftOver, losesMost, sayYou, shrinks, tellSecrets, tidy, worthSaying } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { KEEPER_SETS } from "./apply";
 import { joined, moreFor } from "./more";
@@ -1630,6 +1630,22 @@ test("what Keeper made up stands with the draft, stays when the page closes, and
   expect(JSON.stringify(ai.asked)).not.toContain("drowned");
   const [plain] = readDrafts("DRAFT character\nName: Ivo\nMade up: He lost a boat.\n## Appearance\nTall.\nEND").drafts;
   expect(plain!.wanted).toMatchObject({ name: "Ivo", made_up: "He lost a boat." });
+});
+
+test("whom the person plays is never drafted or waited for, and a section that says you is sent back once", async () => {
+  const scene = { kind: "scene", name: "The Quay", cast: ["Nora", "{{user}}"], sections: [{ title: "Situation", text: "Fog." }] };
+  const sections = [{ title: "Personality", text: 'Likes you. Says "you there" to strangers.' }, ...WHOLE.sections.slice(3), ...WHOLE.sections.slice(0, 2)];
+  ai.moves = [
+    { draft: scene, "draft#2": { kind: "character", name: "{{user}}", age: 30, line: "A guest." }, "draft#3": vera({ name: "Nora", sections }).draft },
+    { draft: { ref: "draft-2", sections: [{ title: "Personality", text: 'Likes {{user}}. Says "you there" to strangers.' }] } },
+  ];
+  await talk.send("Make a new scene on a quay with Nora");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["The Quay", "Nora"]);
+  expect(talk.drafts.all[0]!.awaited).toEqual(["Nora"]);
+  expect(ai.sent).toContain("“Personality” says “you”");
+  expect(sayYou(talk.drafts.all[1]!)).toEqual([]);
+  expect(ai.asked).toHaveLength(2);
+  expect(sayYou({ kind: "character", fields: [{ what: "section", state: undefined, text: "Your boss, {{user}}, young." } as never] })).toHaveLength(1);
 });
 
 test("who the person is to somebody goes into the opening and the Situation, and nowhere else", async () => {

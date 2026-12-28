@@ -237,7 +237,7 @@ test("the name of a voice that not everybody has goes to no AI, and the person s
   expect(JSON.stringify(answered())).toContain('"voice":"Voice 1"');
   // It typed the last one itself, and got the answer of a voice that is not there.
   expect(answered().at(-1).problem).toContain("There is no voice ilse-clone.");
-  expect(ai.sent.replaceAll("ilse-clone", "")).not.toMatch(/ilse|again|typed/i);
+  expect(ai.sent.replaceAll("ilse-clone", "")).not.toMatch(/ilse|again(?!st)|typed/i);
   expect(ai.asked.slice(0, -1).map((one) => JSON.stringify(one)).join()).not.toMatch(/ilse/i);
 });
 

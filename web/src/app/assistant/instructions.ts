@@ -47,19 +47,26 @@ What you know of how the app works is below. If it does not answer a question ab
 
 const STYLE =
   "Write like good fiction notes: concrete, plain, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
-/** What makes somebody playable. Without the numbers most models write two thin sections. */
-const FULL =
-  "A new character is whole from the first draft, also if the person said little. Each part has a job, in two to four sentences. Profile: what they do, where they live, what they are in the middle of now. Appearance: build, face, hair, clothes. Personality: what they want, a fault that costs somebody, how they treat others when asked, pressed and cornered. Background (character): two or three events that still decide something. Way of talking (character): their manner, without fixed phrases. Secrets (character): what they hide, whom it would hurt, what would make them tell. An age. No part repeats another.";
-const EXAMPLES =
-  "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. Somebody says something ordinary, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
-const OPENING =
-  "In an opening somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
+/** What makes somebody playable. These words were tried together with those on example
+ * lines, openings and scenes, so do not change one of them alone. */
+const FULL = `A new character gets every part. The wish is a promise: everything it says stays in, cheerful stays cheerful, frightening stays frightening, dull stays dull.
+One to three plain sentences a part, more only if the wish itself says more. Nothing twice, still true next month. Never use the words of these instructions in the text.
+Age: a number.
+Profile: what they do, where, with whom.
+Appearance: what a stranger sees, head to foot.
+Personality: three or four things that this person does to or for others on an ordinary day. Deeds that one could film, no adjectives, nothing that would fit somebody else. Then what they are trying to get done, and who else it takes.
+Background: how they came to be here. No loss or failure, unless the wish or the known figure it names has one.
+Way of talking: how they answer (ask back, dodge, tease, give orders, ramble), what they like to talk about, and how one can tell that they like somebody. Their voice only if the wish names it. Children sound their age.
+Secrets: one thing worth finding out, as small or big as suits the wish, against {{user}} only if the wish says so.
+Above, name a husband, wife, lover or {{user}} only if the wish does, and say how that began. What the wish says about {{user}}, who that is to them and how they feel about {{user}}, is the last sentence of Personality, in the wish's own words. If it says nothing about {{user}}, neither do you. The player is {{user}} in every part, never "you", except in the opening.`;
+const EXAMPLES = `Example lines are three short exchanges with an empty line between them, names in front, one to three whole, everyday sentences each. No punchlines, no sayings, nothing about their secrets or the plot.`;
+const OPENING = `The opening is something today that could go either way, and it ends with a question, an offer or an order to {{user}}. Never write the app's own words in it, such as Ledger. What somebody hides goes into the section Secrets and nowhere else.`;
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, scene or lore:
-Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story. The answer goes into the opening or the scene's Situation, never onto a person's page.
+Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who the person is to them. The answer goes into the opening or the scene's Situation, never onto a person's page.
 ${FULL} ${STYLE} ${EXAMPLES} ${OPENING}
-A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a whole character too, in the same answer: two sentences for a part then, and in Personality how they stand to each other. Four at most: ask before you write more.`;
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer, with every part like somebody alone. Each Profile names the others and says what they are to each other, and each of them wants something else. The scene itself has only Situation and Opening. The Situation says where this is, who {{user}} is there (otherwise a guest) and what keeps bringing them together. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>

@@ -191,6 +191,16 @@ export function givenAwayBy(line: string, name: string, sections: readonly { tit
   })?.title;
 }
 
+/** Sections that say “you” of whoever plays. An AI that reads its own page takes that for itself.
+ * What somebody says aloud may have it. */
+export const sayYou = ({ fields, kind }: Pick<Draft, "fields" | "kind">): Field[] =>
+  kind === "character"
+    ? fields.filter(
+        ({ what, state, text }) =>
+          what === "section" && state !== "gone" && /(?<![\p{L}{])(?:you|your|yours|yourself)(?![\p{L}}])/iu.test(text.replace(/“[^”]*”|"[^"]*"/g, "")),
+      )
+    : [];
+
 /** What somebody does in secret, in the languages of `isSecret`. */
 const SECRETLY =
   /(?<!\p{L})(secretly|in secret|heimlich|insgeheim|en secreto|secretamente|en secret|secrètement|in segreto|segretamente|em segredo|potajemnie)(?!\p{L})/iu;

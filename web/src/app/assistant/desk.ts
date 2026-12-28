@@ -27,11 +27,11 @@ import { find } from "./search";
 import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
-import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn } from "./whole";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -457,6 +457,8 @@ export class Desk {
   private readonly aged = new WeakSet<Draft>();
   /** Whose AI has heard once what they still need. */
   private readonly filled = new WeakSet<Draft>();
+  /** Heard once that a section says “you” of whoever plays. */
+  private readonly saidYou = new WeakSet<Draft>();
   /** Those whose age was doubted. A grown-up son is right too. */
   private readonly grown = new WeakSet<Draft>();
   /** New scenes for which it was asked who is there. */
@@ -1270,6 +1272,7 @@ export class Desk {
       const tidied = tidy(wantedIn(wanted));
       const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? NO_NAME : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
+      if (kind === "character" && isPlayer(name)) return notDrafted("That is whom the person plays, and they are there already. Leave them out.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
       // A scene that had no name until now is the same one.
@@ -1762,6 +1765,8 @@ export class Desk {
     await this.options.things.ready();
     const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
+    // The app has them already.
+    if (kind === "character" && name && isPlayer(name)) return false;
     if (!name) return "draft" in await this.fill(last ?? this.beginNew(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
     const known = await this.namesake(kind, name, service);
     const draft =
@@ -1817,6 +1822,13 @@ export class Desk {
     if (open.length && ("line" in wanted || "sections" in wanted)) {
       problems.push(
         `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
+      );
+    }
+    const says = this.saidYou.has(draft) ? [] : sayYou(draft).filter(({ own }) => !own);
+    if (says.length) {
+      this.saidYou.add(draft);
+      problems.push(
+        `${says.map(({ title }) => `“${title}”`).join(" and ")} says “you”, and whoever plays them would think that it means themselves. Draft that again with {{user}} in place of “you”.`,
       );
     }
     const left = isUnread ? [] : leftOver(draft, true).slice(0, 8);
@@ -1889,6 +1901,7 @@ export class Desk {
       }
       const drafted = typeof ref === "string" ? drafts.byRef(ref) : undefined;
       const name = drafted?.kind === "character" ? [...drafted.names][0] : nameIn(ref);
+      if (isScene && name && isPlayer(name)) continue;
       if (!isScene || !name || (drafted && drafted.kind !== "character")) {
         unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
       } else if (fresh.length < MOST_NEW_PEOPLE) fresh.push(name);
