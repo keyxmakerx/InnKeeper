@@ -36,6 +36,8 @@ pub enum PartKind {
     /// The app's or the user's, with what the character's card adds, and the rules
     /// that are always there.
     Instructions,
+    /// The user's own words for all their stories of this level.
+    Level,
     /// What the user asked for out of character and wants to hold.
     Wishes,
     /// The speaker's own page.

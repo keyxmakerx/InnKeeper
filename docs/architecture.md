@@ -1345,6 +1345,23 @@ A persona has a page, "Likes and limits", with two halves that never mix
 - The server does not learn that somebody has any. They are part of the persona's
   record.
 
+### What the user wants at a level
+
+"SFW, NSFW and Edge" in the settings holds a text of the user's own for each level, for all
+their stories of it (`web/src/app/levels/`). It is one encrypted `settings` record,
+`about: "levels"`, with the same id on every device, and nothing of it is in a story, a
+share or a published item. Each text has at most 2,000 letters **[default]**.
+
+- **One place picks the text**, `level_note` in `story/scene.rs`: that of the story's level,
+  and that of SFW as soon as somebody is under 18, whatever the level. Without a level and
+  without anybody under 18, none.
+- **Never the last word.** Where nothing may invite a sexual scene it stands in front of our
+  sentence about the level, elsewhere behind it. The rule about adults comes after it.
+- **Never where others play or have played**, nor to the AI beside the story. The page also
+  leaves it out as soon as a story is open to others.
+- It goes only with the requests that write in the story, to services that the user has
+  allowed for it. One that does not open counts as empty.
+
 ### What the user enjoys
 
 "Your taste" in the settings is a list of what the user enjoys in stories and what they

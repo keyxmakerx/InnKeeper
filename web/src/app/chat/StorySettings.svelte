@@ -147,6 +147,11 @@
         onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
         {onleave}
       />
+      {#if !shared && !hadOthers(saved) && (minors || saved.level)}
+        <p>
+          <a href={address.levels}>What you want in all {levels[minors ? "sfw" : saved.level!]} stories</a>
+        </p>
+      {/if}
       <!-- What an AI is told about the way of talking. Each one off means none of its words. -->
       <fieldset>
         <legend>How they talk</legend>

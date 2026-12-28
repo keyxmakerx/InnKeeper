@@ -81,6 +81,7 @@
     somebody: Somebody,
     likes: Likes,
     taste: TastePage,
+    levels: LevelsPage,
     worth: WorthPage,
     followed: Followed,
     library: Library,
@@ -138,6 +139,7 @@
     change: "Yours",
     likes: "Yours",
     taste: "Your taste",
+    levels: "SFW, NSFW and Edge",
     worth: "Worth a look",
     share: "Share with one person",
     library: "Library",
@@ -168,7 +170,7 @@
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     const inStories = ["begin", "new", "bring", "changed", "together", "joined"].includes(screen.name);
     if (full || inStories) return "start";
-    return ["security", "services", "taste", "worth"].includes(screen.name) ? "settings" : screen.name;
+    return ["security", "services", "taste", "levels", "worth"].includes(screen.name) ? "settings" : screen.name;
   });
 
   const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
@@ -244,6 +246,7 @@
   {:else if screen.name === "likes" && Likes}
     {#key screen.persona}<Likes {...inside} persona={screen.persona} />{/key}
   {:else if screen.name === "taste" && TastePage}<TastePage {...inside} />
+  {:else if screen.name === "levels" && LevelsPage}<LevelsPage {...inside} />
   {:else if screen.name === "worth" && WorthPage}
     {#key screen.story}<WorthPage {...inside} {...(screen.story && { story: screen.story })} />{/key}
   {:else if screen.name === "share" && Share}

@@ -98,6 +98,14 @@
           href={address.taste}
         />
       {/if}
+      {#if screens.levels}
+        <Row
+          icon="quill"
+          title="SFW, NSFW and Edge"
+          line="What you want in all your stories of a level"
+          href={address.levels}
+        />
+      {/if}
       <Row
         icon="shield"
         title="Security"

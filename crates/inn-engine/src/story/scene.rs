@@ -4,9 +4,9 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
-    Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, NarratorStyle,
-    PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember, SavedMessage, SavedRoleplay,
-    Section, Shows, Triggers, Usage,
+    Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, LibraryLevel,
+    NarratorStyle, PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember, SavedMessage,
+    SavedRoleplay, Section, Shows, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -93,6 +93,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<DrawnWay>>", optional)]
     pub ways: Vec<DrawnWay>,
+    /// What the user wants in all their stories of a level. Only one of them is ever sent,
+    /// and none where other people play.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub levels: Option<LevelNotes>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -105,7 +110,17 @@ pub struct StoryBook {
     pub pieces: Vec<Piece>,
 }
 
-private_debug!(Story, StoryBook, KeptBack);
+/// The user's own words for each level, for all their stories.
+#[derive(Clone, PartialEq, Eq, Default, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LevelNotes {
+    pub sfw: String,
+    pub nsfw: String,
+    pub edge: String,
+}
+
+private_debug!(Story, StoryBook, KeptBack, LevelNotes);
 
 /// What happens in a story whose user never touched the switches. The page shows the
 /// same. Short lines have more speech in them, but
@@ -114,6 +129,22 @@ const SHORT_LINES: bool = false;
 const TRAITS: bool = true;
 const MOODS: bool = false;
 const SKIP_DULL: bool = true;
+
+/// The one text for the level that counts. With somebody under 18 that is SFW, whatever
+/// was chosen, so what the user wrote for the others stays out.
+fn level_note(story: &Story, minors: bool) -> Option<String> {
+    let notes = story.levels.as_ref()?;
+    let level = match minors {
+        true => LibraryLevel::Sfw,
+        false => story.roleplay.level?,
+    };
+    let note = match level {
+        LibraryLevel::Sfw => &notes.sfw,
+        LibraryLevel::Nsfw => &notes.nsfw,
+        LibraryLevel::Edge => &notes.edge,
+    };
+    (!note.trim().is_empty()).then(|| note.clone())
+}
 
 /// What the engine needs for a turn in which a model writes as `voice`. Of pieces
 /// and the scene it holds only what this voice may read, and no prompt can be
@@ -196,6 +227,14 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         let text = text.expose();
         (!text.trim().is_empty()).then(|| text.clone())
     };
+    let with_others = (saved.personas.iter()).any(|one| one.kind == PersonaKind::Player);
+    // They wrote it for themselves, so it stays out also once the others have left.
+    let mut personas = saved.personas.iter();
+    let is_alone = !personas.any(|one| matches!(one.kind, PersonaKind::Player | PersonaKind::Left));
+    let minors = story
+        .characters
+        .iter()
+        .any(|piece| piece.age.is_some_and(|age| age < 18));
     let mut scene = Roleplay {
         made_for: Some(voice),
         asked_by,
@@ -222,24 +261,16 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         },
         // Nobody who joined was told of a level, so with others it is as openly as all
         // of them write.
-        level: saved.level.filter(|_| {
-            let mut personas = saved.personas.iter();
-            !personas.any(|one| one.kind == PersonaKind::Player)
-        }),
+        level: saved.level.filter(|_| !with_others),
+        level_note: level_note(story, minors).filter(|_| is_alone && asked_by.is_none()),
         moods: (saved.moods.unwrap_or(MOODS) && saved.ledger.runs != LedgerRuns::Off)
             .then(Vec::new),
         short_lines: saved.short_lines.unwrap_or(SHORT_LINES),
         skip_dull: saved.skip_dull.unwrap_or(SKIP_DULL),
-        minors: story
-            .characters
-            .iter()
-            .any(|piece| piece.age.is_some_and(|age| age < 18)),
+        minors,
         // A missing age is not enough, nor somebody whose piece is not here, and nobody
         // who joined has agreed to it.
-        grown: !saved
-            .personas
-            .iter()
-            .any(|one| one.kind == PersonaKind::Player)
+        grown: !with_others
             && (saved.cast.iter().map(|one| one.piece))
                 .chain(saved.personas.iter().map(|one| one.id))
                 .all(|id| find(id).is_some())

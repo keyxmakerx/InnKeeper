@@ -22,6 +22,7 @@
   "jobs.spec.ts": 8,
   "keeper.spec.ts": 169,
   "kinds.spec.ts": 15,
+  "levels.spec.ts": 6,
   "library-looks.spec.ts": 37,
   "library-maps.spec.ts": 21,
   "library.spec.ts": 90,

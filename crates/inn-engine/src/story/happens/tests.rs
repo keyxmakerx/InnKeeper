@@ -69,6 +69,7 @@ fn story(events: Vec<Piece>, texts: &[&str]) -> Story {
         user: None,
         changed: Vec::new(),
         ways: Vec::new(),
+        levels: None,
         turn_seed: 1,
     }
 }

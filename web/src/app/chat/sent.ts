@@ -10,6 +10,7 @@ import { keptFrom, type Moment } from "./scene";
 
 const NAMES: Record<PartKind, string> = {
   instructions: "How to play",
+  level: "What you want at this level",
   wishes: "What you asked for out of character",
   speaker: "Their own page",
   character: "Another character",
