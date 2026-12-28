@@ -17,7 +17,11 @@ number: number, kind: PublicKindRef, name: string, summary: string,
 /**
  * Counted from 0 among the pictures published with the item.
  */
-picture: number | null, accent: Accent | null, tags: Array<string>, age: number | null, sections: Array<PublicSection>, importance: Importance, 
+picture: number | null, accent: Accent | null, tags: Array<string>, age: number | null, 
+/**
+ * See [`Piece::nicknames`].
+ */
+nicknames?: Array<string>, sections: Array<PublicSection>, importance: Importance, 
 /**
  * Whoever takes a copy gets it with `when_it_fits` off, and with
  * nothing `watched` in its plan.

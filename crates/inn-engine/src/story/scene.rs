@@ -159,6 +159,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
                 card: telling.card(piece),
                 brief,
                 more,
+                nicknames: nicknames(piece),
                 place: member.place,
                 muted: member.muted,
                 persona: saved
@@ -860,6 +861,7 @@ impl<'a> Telling<'a> {
         Some(Persona {
             id,
             name: called(piece).to_owned(),
+            nicknames: nicknames(piece),
             description,
             more,
         })
@@ -1536,6 +1538,13 @@ pub(super) fn called(piece: &Piece) -> &str {
     called
         .filter(|called| !called.trim().is_empty())
         .unwrap_or(piece.name.expose())
+}
+
+/// Without blank ones and those that are the name itself.
+fn nicknames(piece: &Piece) -> Vec<String> {
+    let all = piece.nicknames.iter().map(|one| one_line(one.expose()));
+    all.filter(|one| !one.is_empty() && one != called(piece))
+        .collect()
 }
 
 /// Whether this section of the speaker's stands with the scenario or among the

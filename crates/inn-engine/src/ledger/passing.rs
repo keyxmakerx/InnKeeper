@@ -343,6 +343,7 @@ mod tests {
             id: Uuid::from_u128(id),
             name: (*name).to_owned(),
             other_names: Vec::new(),
+            nicknames: Vec::new(),
             importance: Default::default(),
             by_player: false,
         });

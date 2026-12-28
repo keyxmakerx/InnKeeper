@@ -294,6 +294,7 @@ fn read_entry(
         tags: Vec::new(),
         creator: Private::default(),
         age: None,
+        nicknames: Vec::new(),
         sections,
         importance: Importance::default(),
         usage: entry_usage(&source),
@@ -330,6 +331,7 @@ pub(super) fn adopt(piece: &mut Piece, carried: Piece) {
     piece.summary = carried.summary;
     piece.accent = carried.accent;
     piece.age = carried.age;
+    piece.nicknames = carried.nicknames;
     piece.importance = carried.importance;
     piece.links = carried.links;
     piece.spoiler = carried.spoiler;

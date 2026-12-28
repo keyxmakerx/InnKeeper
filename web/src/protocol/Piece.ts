@@ -39,7 +39,12 @@ creator: string,
 /**
  * In years, for anything that has one.
  */
-age: number | null, sections: Array<Section>, importance: Importance, usage: Usage, 
+age: number | null, 
+/**
+ * What others call them beside their name. Whoever may know the person may know
+ * these too, so a name that is a secret belongs in a section.
+ */
+nicknames?: Array<string>, sections: Array<Section>, importance: Importance, usage: Usage, 
 /**
  * Where its sections stand, unless one says otherwise.
  */

@@ -130,6 +130,13 @@ test("somebody is taken out, and comes back from the collection", async ({ page 
   await expect(age).toHaveValue("51");
   await age.fill("52");
   await age.press("Tab");
+  const nickname = page.getByRole("textbox", { name: "Nicknames", exact: true });
+  await nickname.fill("Quills, Marty");
+  await nickname.press("Enter");
+  if (process.env.PICTURES) {
+    await nickname.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.PICTURES}/story-nicknames.png` });
+  }
   await page.getByRole("button", { name: "Take out of this story" }).click();
   await expect(people).not.toContainText("Marta Quill");
   await people.getByRole("button", { name: "From your collection" }).click();
@@ -142,6 +149,7 @@ test("somebody is taken out, and comes back from the collection", async ({ page 
   await expect(dialog).toHaveCount(0);
   await people.getByRole("button", { name: /Marta Quill/ }).click();
   await expect(age).toHaveValue("52");
+  await expect(page.getByRole("list", { name: "Nicknames, added" })).toHaveText(/Quills\s*Marty/);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 
   const world = page.locator('[data-part="world"]');

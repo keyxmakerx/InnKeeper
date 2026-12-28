@@ -116,6 +116,7 @@ export function contentsOf(share: Share): { groups: Group[]; messages: Line[] } 
         ...more,
         ...part("Tags", one.tags.join(", ")),
         ...part("Called", voice?.called ?? "", readerNames.everyone),
+        ...part("Nicknames", one.nicknames?.join(", ") ?? "", readerNames.everyone),
         ...sections(one.sections),
         ...words("Comes in when one of these is said", usage.words),
         ...(plan ? planned(plan) : []),

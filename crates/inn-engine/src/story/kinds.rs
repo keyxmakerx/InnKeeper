@@ -136,6 +136,7 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         tags: Vec::new(),
         creator: Private::default(),
         age: None,
+        nicknames: Vec::new(),
         sections: sections
             .into_iter()
             .map(|start| {

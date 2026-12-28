@@ -121,6 +121,7 @@ pub(crate) mod testing {
             tags: Vec::new(),
             creator: Private::default(),
             age: None,
+            nicknames: Vec::new(),
             sections: Vec::new(),
             importance: Importance::default(),
             usage: Usage::default(),

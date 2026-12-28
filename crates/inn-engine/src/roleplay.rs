@@ -244,6 +244,10 @@ pub struct Member {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub more: Option<String>,
+    /// What others call them beside their name.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub nicknames: Vec<String>,
     pub place: Presence,
     /// On stage, but does not take turns unless asked by hand.
     #[serde(default)]
@@ -279,6 +283,10 @@ pub struct Persona {
     /// Stays the same when the persona is renamed.
     pub id: Uuid,
     pub name: String,
+    /// What others call them beside their name.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub nicknames: Vec<String>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub description: String,

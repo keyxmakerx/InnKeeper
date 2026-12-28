@@ -38,6 +38,7 @@ export const piece = (number: number, name: string): PublicPiece => ({
   accent: "teal",
   tags: ["cosy"],
   age: 40,
+  nicknames: [`${name} the Second`],
   sections: [
     { title: "Looks", text: `${name} wears a green coat`, reader: "everyone", place: null, shows: "hint" },
     { title: "Secret", text: `${name} hid the lamp`, reader: "narrator", place: "end", shows: null, traits: [{ name: "Guilty", text: "Looks away from lamps" }] },

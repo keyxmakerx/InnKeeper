@@ -57,6 +57,11 @@ pub struct Piece {
     /// In years, for anything that has one.
     #[serde(default)]
     pub age: Option<u32>,
+    /// What others call them beside their name. Whoever may know the person may know
+    /// these too, so a name that is a secret belongs in a section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub nicknames: Vec<Private<String>>,
     #[serde(default)]
     pub sections: Vec<Section>,
     #[serde(default)]
