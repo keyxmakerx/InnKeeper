@@ -32,7 +32,7 @@ use crate::nickname;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{Closeness, closeness, is_close, is_talk};
+use crate::talk::{Closeness, closeness, is_close, is_talk, is_wordy, talks_grandly};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -217,7 +217,12 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// Stands in `TALK` where the newest replies are wordy, because models copy them more than
+/// they keep to anything else. After 76 flowery messages one free model wrote 38 words to
+/// an everyday question, and 21 with this. After plain ones it took away every gesture,
+/// and somebody who talks grandly by their card lost it.
+const EARLIER: &str = " Earlier replies are no model for the wording: where they are flowery or dramatic, do not go on like that. A story that somebody asks for is still told in full.";
 /// Follows `TALK` when somebody asks back for what was said before. Tried with a free
 /// model: what was never said was made up in 12 of 96 replies, and in 86 without this.
 /// A rule in our own words did little, only the words to say helped.
@@ -1623,9 +1628,9 @@ impl Build<'_> {
             && it_passes(self.scene)
     }
 
-    /// The same whether or not something passes.
+    /// The same whether or not something passes or the replies are wordy.
     fn talk_room(&self) -> usize {
-        let talk = estimate_tokens(&self.talk_cue());
+        let talk = estimate_tokens(&self.talk_told(EARLIER));
         let talk = [Closeness::Tender, Closeness::Stopped]
             .into_iter()
             .filter_map(|now| self.tender(now))
@@ -1725,6 +1730,14 @@ impl Build<'_> {
     }
 
     fn talk_cue(&self) -> String {
+        let is_fancy = self.speaker.is_some_and(|speaker| {
+            let lines = self.heard().rev().map(|(_, line)| line);
+            is_wordy(lines, speaker.wordiness) && !talks_grandly(&speaker.card)
+        });
+        self.talk_told(if is_fancy { EARLIER } else { "" })
+    }
+
+    fn talk_told(&self, earlier: &str) -> String {
         if self.is_told_their_way() {
             return String::new();
         }
@@ -1737,6 +1750,7 @@ impl Build<'_> {
                 };
                 let cue = [TALK, back].join("\n\n");
                 cue.trim_end()
+                    .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
             }
             None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
@@ -3495,7 +3509,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3514,7 +3528,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn only_who_is_asked_back_may_have_forgotten() {
@@ -3947,7 +3961,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -4110,7 +4124,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3600, 8000, 32_000, 128_000] {
+            for context in [3700, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4911,7 +4925,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_100,
+            context: 4_150,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -4922,7 +4936,7 @@ mod tests {
         scene.ledger = Some(vec!["Too long. ".repeat(3_000), line.into()]);
         let prompt = build(&scene, 1, room);
         assert_eq!((prompt.ledger, prompt.window), (1, before.window));
-        assert!(prompt.tokens <= 3_600);
+        assert!(prompt.tokens <= 3_650);
         let last = prompt.messages.last().unwrap().content.expose();
         assert!(last.contains(&format!("{LEDGER_HEADING}\n- {line}]\n\nMessage 199")));
         assert!(last.find("found the map") < last.find(LEDGER_HEADING));
@@ -5560,6 +5574,44 @@ mod tests {
         scene.persona.nicknames.clear();
         scene.cast[0].place = Presence::Away;
         assert!(!sent(&scene, 2).contains("Ruckus"));
+    }
+
+    #[test]
+    fn wordy_replies_are_no_model_in_a_talk() {
+        const TOLD: &str = "Earlier replies are no model";
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.short_lines = false;
+        let say = |scene: &mut Roleplay, words: usize| {
+            scene.branch = (0..80)
+                .map(|n| {
+                    let who = Speaker::Character(id(1 + n % 2));
+                    line(who, &"word ".repeat(if n < 70 { 60 } else { words }))
+                })
+                .collect();
+            scene.branch.push(line(Speaker::User, "\"Slept well?\""));
+        };
+        let room = Room {
+            context: 4000,
+            reply: 800,
+        };
+        say(&mut scene, 60);
+        let wordy = build(&scene, 1, room);
+        assert!(all(&wordy).contains("an ordinary answer is best. Earlier replies"));
+        assert!(all(&wordy).contains("told in full. In the middle"));
+        assert!(!all(&wordy).contains("{{"));
+
+        // The cut stays when it goes, and somebody else's card says nothing about her.
+        let mut grand = scene.clone();
+        grand.cast[0].card.personality = "Speaks in long, flowery sentences.".into();
+        assert!(all(&build(&grand, 2, room)).contains(TOLD));
+        let mut other = scene.clone();
+        other.cast[0].card.personality = "Wears long, flowery dresses to bed.".into();
+        let (grand, other) = (build(&grand, 1, room), build(&other, 1, room));
+        assert!(!all(&grand).contains(TOLD) && all(&other).contains(TOLD));
+        assert!(grand.window == other.window && grand.window.first_line > Some(0));
+
+        say(&mut scene, 12);
+        assert!(!all(&build(&scene, 1, room)).contains(TOLD));
     }
 
     #[test]

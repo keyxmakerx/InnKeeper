@@ -4,7 +4,7 @@ use crate::prompt::outside_quotes;
 use crate::story::Audience;
 use crate::text::find_word;
 use crate::turns::name_words;
-use crate::{Line, Present, Roleplay, Speaker};
+use crate::{Card, Line, Present, Roleplay, Speaker, Wordiness};
 
 /// So many of the user's messages count.
 const LOOK_BACK: usize = 3;
@@ -492,6 +492,71 @@ fn has_come_in(newest: &Line, before: &Line) -> bool {
     }
 }
 
+/// So many of the newest replies of characters say how wordy the story has become, and
+/// fewer than `FEWEST` say nothing: a first message is often long.
+const NEWEST: usize = 10;
+const FEWEST: usize = 5;
+/// Words in one on average. Plain replies had 18 and flowery ones 94 where this was tried.
+const WORDY: usize = 35;
+/// For somebody who is to say a lot.
+const WORDY_IF_TALKATIVE: usize = 70;
+
+/// `lines` begins with the newest.
+pub(crate) fn is_wordy<'a>(lines: impl Iterator<Item = &'a Line>, own: Wordiness) -> bool {
+    let of_characters = lines.filter(|line| matches!(line.from, Speaker::Character(_)));
+    let counts: Vec<usize> = of_characters
+        .take(NEWEST)
+        .map(|line| line.text.split_whitespace().count())
+        .collect();
+    let most = match own {
+        Wordiness::Talkative => WORDY_IF_TALKATIVE,
+        Wordiness::FewWords | Wordiness::Usual => WORDY,
+    };
+    counts.len() >= FEWEST && counts.iter().sum::<usize>() > most * counts.len()
+}
+
+/// Whether the card says that this one talks in a grand way. In one sentence have to stand
+/// a word for talking and one for the way. If in doubt they do, and nothing changes.
+pub(crate) fn talks_grandly(card: &Card) -> bool {
+    const TALKS: [&str; 6] = ["speak", "talk", "sentence", "speech", "word", "voice"];
+    const GRANDLY: [&str; 19] = [
+        "grandly",
+        "grandiose",
+        "flowery",
+        "florid",
+        "poet",
+        "archaic",
+        "eloquen",
+        "theatrical",
+        "dramatic",
+        "pompous",
+        "ornate",
+        "elaborate",
+        "lofty",
+        "old-fashioned",
+        "long-winded",
+        "metaphor",
+        "comparison",
+        "rhym",
+        "verse",
+    ];
+    const NOT: [&str; 6] = ["no", "not", "never", "nothing", "without", "hates"];
+    let text = format!("{}\n{}", card.description, card.personality).to_lowercase();
+    text.split(['.', '!', '?', ';', '\n']).any(|sentence| {
+        let words: Vec<&str> = sentence
+            .split(|c: char| !(c.is_alphabetic() || c == '-'))
+            .collect();
+        let begins = |all: &[&str]| {
+            words
+                .iter()
+                .any(|word| all.iter().any(|one| word.starts_with(one)))
+        };
+        begins(&TALKS)
+            && (begins(&GRANDLY) || words.contains(&"grand"))
+            && !NOT.iter().any(|word| words.contains(word))
+    })
+}
+
 /// If in doubt it is no talk: a moment that breaks off in one line is worse than one
 /// long line in a talk.
 pub(crate) fn is_talk(scene: &Roleplay) -> bool {
@@ -788,6 +853,47 @@ mod tender_tests {
             line(Speaker::Narrator, "She kisses him."),
         ];
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
+    }
+
+    #[test]
+    fn only_long_replies_are_wordy() {
+        let is = |count: usize, words: usize, own| {
+            let ilse = Speaker::Character(scene(&["Ilse"]).cast[0].id);
+            let both = [
+                line(ilse, &"word ".repeat(words)),
+                line(Speaker::User, &"mine ".repeat(200)),
+            ];
+            let lines: Vec<&Line> = (0..count).flat_map(|_| &both).collect();
+            is_wordy(lines.into_iter().rev(), own)
+        };
+        assert!(is(5, 36, Wordiness::Usual) && !is(5, 35, Wordiness::Usual));
+        assert!(!is(4, 200, Wordiness::Usual));
+        assert!(is(20, 71, Wordiness::Talkative) && !is(20, 70, Wordiness::Talkative));
+    }
+
+    #[test]
+    fn only_a_card_that_says_so_talks_grandly() {
+        let is = |text: &str| {
+            let mut scene = scene(&["Ilse"]);
+            scene.cast[0].card.description = text.into();
+            talks_grandly(&scene.cast[0].card)
+        };
+        for grand in [
+            "A cook. Speaks like an old stage actor: long, grand, old-fashioned sentences.",
+            "Her voice is theatrical.",
+            "Talks in rhymes.",
+        ] {
+            assert!(is(grand), "{grand}");
+        }
+        for other in [
+            "Her grandmother talks a lot.",
+            "Wears an old-fashioned coat. Says few words.",
+            "Dramatic. Treats a small setback as a disaster.",
+            "Never speaks in flowery sentences.",
+            "",
+        ] {
+            assert!(!is(other), "{other}");
+        }
     }
 
     #[test]
