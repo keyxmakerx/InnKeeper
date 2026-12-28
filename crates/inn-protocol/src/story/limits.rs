@@ -264,6 +264,15 @@ impl Meter {
         Ok(())
     }
 
+    pub fn note(&mut self, note: Option<&AuthorNote>) -> Checked {
+        let part = StoryPart::Instructions;
+        let Some(AuthorNote { text, below }) = note else {
+            return Ok(());
+        };
+        within(part, *below, 0, STORY_LIMITS.messages)?;
+        self.text(part, text, STORY_LIMITS.text)
+    }
+
     pub fn stamp(&mut self, stamp: Option<&Stamp>) -> Checked {
         let part = StoryPart::Stamp;
         let Some(Stamp { time, place }) = stamp else {
@@ -539,6 +548,7 @@ impl Scene {
         let instructions = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, instructions, STORY_LIMITS.text)?;
         meter.scene_openings(&self.openings)?;
+        meter.note(self.note.as_ref())?;
         meter.page(&self.page)
     }
 }

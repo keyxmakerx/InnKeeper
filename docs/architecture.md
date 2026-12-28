@@ -1708,6 +1708,9 @@ A roleplay may hold 100 or more characters, and a library many more.
   usually two to six. Only characters on stage take turns. Someone who is named,
   or whose lore is triggered, can be brought on. The user can always do it by
   hand.
+- A scene can hold an author's note. A story takes it over when it begins there, and
+  has its own from then on. It tells an AI what to do, so it never goes into a published,
+  shared or exported copy, and none is taken from outside.
 - The prompt budget is shared out: everything the speaker may read about
   itself, the open sections of the others on stage, one line for those nearby,
   and nothing for the rest.

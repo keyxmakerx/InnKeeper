@@ -33,8 +33,8 @@
   {@render part(title || "A way in", stampText(stamp), text, speaker)}
 {/each}
 {@render filled("How the narrator tells it", readerNames.narrator, story.narrator.instructions)}
-{#if "note" in story}
-  {@render filled("Author’s note", readerNames.everyone, story.note?.text ?? "")}
+{@render filled("Author’s note", readerNames.everyone, story.note?.text ?? "")}
+{#if "instructions" in story}
   {@render filled("Your own instructions, at the start", readerNames.everyone, story.instructions)}
   {@render filled("Your own instructions, at the end", readerNames.everyone, story.closing)}
   {@render filled("Your own nudges", "", story.nudges.join(", "))}

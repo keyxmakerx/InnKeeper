@@ -469,6 +469,8 @@ impl Copier<'_> {
             },
             // The receiver's own choice.
             level: None,
+            // A stranger's words are no instructions of the user's.
+            note: None,
             drafted_from_private: false,
             drafted_from_outside: false,
         };
