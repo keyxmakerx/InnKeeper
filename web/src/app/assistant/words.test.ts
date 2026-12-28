@@ -77,6 +77,8 @@ test("knows a thing by a word of its name, and not by a common one", () => {
 test("a role is no name, and a name in small letters is no role", () => {
   const words = "a scene with anna, the director and her young son";
   expect(["Director", "The Director", "son", "Anna", "The Sun"].map((one) => isRole(one, words))).toEqual([true, true, true, false, false]);
+  const several = "a scene with a father and his two sons, and a robot called Unit 7";
+  expect(["Son 1", "Son_Two", "Father", "Unit 7", "Daughter 1"].map((one) => isRole(one, several))).toEqual([true, true, true, false, false]);
 });
 
 test("a name in quotes counts, and one that is to be left alone does not", () => {

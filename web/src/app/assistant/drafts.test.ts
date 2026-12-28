@@ -1468,6 +1468,19 @@ test("somebody else of the scene does not take the place of whoever has no name 
   expect(titles()).toEqual(["The Cabin", "Finn", "Tom"]);
 });
 
+test("the two sons of a scene are two people, whatever it calls them", async () => {
+  const named = (name: string, age: number) => ({ draft: { kind: "character", name, age, ...WHOLE } });
+  ai.moves = [
+    { draft: { kind: "scene", name: "The Cabin", cast: ["Father", "Son 1", "Son 2"], sections: [{ title: "Situation", text: "Snow." }] } },
+    named("Elias", 45),
+    named("Thomas", 20),
+    named("Owen", 18),
+  ];
+  await talk.send("Make a scene in a cabin with a father and his two sons");
+  expect(talk.drafts.all[0]!.awaited).toEqual(["Elias", "Thomas", "Owen"]);
+  expect(titles()).toEqual(["The Cabin", "Elias", "Thomas", "Owen"]);
+});
+
 test("a section that only says its own title again is an empty one", async () => {
   const sections = WHOLE.sections.map((one, at) => (at ? one : { ...one, text: `**${one.title}**` }));
   ai.moves = [{ draft: { kind: "character", name: "Vera", age: 40, ...WHOLE, sections } }, "Here."];
