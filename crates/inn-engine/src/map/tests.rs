@@ -8,6 +8,7 @@ use super::*;
 use crate::memory::Limits;
 use crate::story::testing::{id, piece, section};
 
+mod rooms;
 mod shared;
 
 const TOM: Uuid = Uuid::from_u128(1);

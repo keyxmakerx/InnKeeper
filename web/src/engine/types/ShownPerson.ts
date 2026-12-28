@@ -8,7 +8,11 @@ export type ShownPerson = { id: string,
 /**
  * Where they stand. None while they walk, and if no place is known.
  */
-at: MapPlace | null, walk: Walk | null, 
+at: MapPlace | null, 
+/**
+ * The room of that house to draw them in, one of [`MapView::drawn`] or a place.
+ */
+room: MapPlace | null, walk: Walk | null, 
 /**
  * They are where the persona is, or was when it last was in a scene.
  */

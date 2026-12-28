@@ -15,7 +15,7 @@ const town = { ...ground("town", null, "inn", "harbour"), within: [{ place: "loo
 const inn = ground("inn", "inn", "kitchen", "loft");
 const maps = [town, inn];
 
-const nobody = { at: null, walk: null, here: false, said: null, seen: null, shown: false, somewhere: false };
+const nobody = { at: null, room: null, walk: null, here: false, said: null, seen: null, shown: false, somewhere: false };
 const person = (id: string, more: Partial<ShownPerson>): ShownPerson => ({ ...nobody, id, ...more });
 const on = (map: Ground, ...people: ShownPerson[]) =>
   peopleOn(map, maps, people, "robin", (id) => ({ name: id }));
@@ -28,6 +28,12 @@ test("whoever is in a place with a map of its own stands at that place, and is c
   expect([...seen.inside]).toEqual([["loose:inn", 1]]);
   // From inside, nobody sees who is out in the town.
   expect(on(inn, mara, tam).people.map(({ id }) => id)).toEqual(["mara"]);
+});
+
+test("whoever is in a house stands in the room that the story named", () => {
+  const mara = person("mara", { at: "loose:inn", room: "loose:kitchen", here: true });
+  expect(on(inn, mara).people.map(({ place }) => place)).toEqual(["loose:kitchen"]);
+  expect([...on(town, mara).inside]).toEqual([["loose:inn", 1]]);
 });
 
 test("it says how the persona knows where somebody is", () => {

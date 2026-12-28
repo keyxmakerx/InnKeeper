@@ -1505,6 +1505,12 @@ of a place is a map of its own, with rooms and floors.
   what somebody chose or drew. Where everything else lies is worked out from
   the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
   wait, and looks the same on every device.
+- **A house is laid out by itself** once the story names a room of it, as in "The
+  Lantern, kitchen", or goes straight from one room to the next (`map/rooms.rs`). Its
+  rooms lie wall to wall on a map of their own (`map/house.rs`), in the order in which
+  the persona came to know them, and none moves for a new one. That map is stored only
+  when the user changes it, and then under a new, random id. It decides nothing of who is where or who hears whom, and in
+  doubt a place stays a plain one.
 - **Who knows a place** comes from the messages, so rewinding undoes it. Only the
   places that the user thought of themselves have a list of their own on the
   first map (`thought_of`), because no message names them.

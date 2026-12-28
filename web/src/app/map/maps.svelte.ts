@@ -119,7 +119,30 @@ export class Maps {
 
   /** The map with this id. One on which nothing is known yet is blank. */
   ground(map: string): Ground {
-    return this.atlas.maps.find((one) => one.map === map) ?? blank(map);
+    const id = this.idOf(map);
+    return this.atlas.maps.find((one) => one.map === id) ?? blank(id);
+  }
+
+  /** Of houses that were stored since the page opened: the id that each was laid out with,
+   * by those that it got. Undo takes it back, and the next one is stored under a new id. */
+  private readonly laidOut = new Map<string, string>();
+
+  /** The id that this map has now. */
+  idOf(map: string): string {
+    const has = (id: string) => this.atlas.maps.some((one) => one.map === id);
+    if (has(map)) return map;
+    const from = this.laidOut.get(map) ?? map;
+    if (has(from)) return from;
+    return this.atlas.maps.find((one) => this.laidOut.get(one.map) === from)?.map ?? map;
+  }
+
+  /** Before it is stored a house gets a random id. The one that it was laid out with
+   * would tell the server when it guesses the name. */
+  private named(map: StoryMap, houses: readonly string[]): StoryMap {
+    if (!houses.includes(map.id)) return map;
+    const id = crypto.randomUUID();
+    this.laidOut.set(id, map.id);
+    return { ...map, id };
   }
 
   /** As it is stored, for what the page needs beside the drawing. */
@@ -228,9 +251,10 @@ export class Maps {
     if (!this.canChange || !this.settings) return steps.map((_, index) => [index, "impossible"]);
     if (stroke !== undefined && this.stroke?.key === stroke && this.stroke.done) this.undo();
     const from = this.kept;
-    const changed = changeMaps(this.story, this.settings, this.all, this.knowing, map, steps);
+    const changed = changeMaps(this.story, this.settings, this.all, this.knowing, this.idOf(map), steps);
     const { settings, refused } = changed;
-    const maps = changed.maps.map((one) => {
+    const maps = changed.maps.map((map) => {
+      const one = this.named(map, changed.houses);
       const { theme } = one;
       return theme.from ? one : { ...one, theme: { ...theme, from: guess } };
     });
@@ -315,12 +339,28 @@ export class Maps {
     });
   }
 
+  /** Stores a house as it was laid out, with nothing changed. Gives back the id that the
+   * map has from now on. */
+  private stays(map: string): string {
+    const ground = this.ground(map);
+    if (!ground.laid_out || !this.canChange || !this.settings) return ground.map;
+    const look = ground.look === "painted" ? "drawn" : "painted";
+    const steps: MapStep[] = [{ map: { name: null, distance: null, look } }];
+    const { maps, houses } = changeMaps(this.story, this.settings, this.all, this.knowing, ground.map, steps);
+    const house = maps.find(({ id }) => id === ground.map);
+    if (!house) throw new Error("the map cannot be stored");
+    const now = { ...this.named(house, houses), look: ground.look };
+    this.put(new Map([[now.id, now]]));
+    return now.id;
+  }
+
   /**
    * Keeps a picture that belongs to a map, such as one of a thing of one's own on
    * the first. Returns its id, which goes into the map with a step. Needs a
    * connection.
    */
   async savePicture(map: string, bytes: Uint8Array): Promise<string> {
+    map = this.stays(map);
     // The server takes a picture only for a record that it has.
     if (!this.stored.has(map) && !this.dirty.has(map)) {
       this.put(new Map([[map, this.kept.get(map) ?? openMap(JSON.stringify({ id: map, name: "" }))]]));
@@ -372,6 +412,7 @@ const blank = (map: string): Ground => ({
   name: "",
   inside: null,
   somewhere: false,
+  laid_out: false,
   cut: false,
   distance: "some_way",
   look: "drawn",

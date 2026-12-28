@@ -690,3 +690,136 @@ fn the_look_of_a_map_holds_no_words_that_do_not_show() {
     assert!(all.contains("red"));
     assert!(!all.contains(['\u{e0041}', '\u{200b}']), "{all}");
 }
+
+#[test]
+fn each_player_gets_only_the_rooms_that_they_know() {
+    let mut question = question();
+    question.maps.clear();
+    question.pieces.retain(|piece| piece.id == id(INN));
+    question.say("The Inn, taproom", &[TOM, MARA], "One.");
+    question.say("The Inn, QUILL cellar", &[MARA], "Two.");
+    question.say("Main deck, the Halcyon", &[TOM, MARA], "Three.");
+    question.say("Galley", &[TOM], "Four.");
+    let question = question.hosted();
+    let given = question.to_players(&[TOM, MARA]);
+    // Nobody changed these houses, so each browser lays them out from its messages.
+    assert_eq!(given.maps.len(), 1);
+    assert!(given.maps[0].shapes.is_empty() && !text(&given).contains("QUILL"));
+
+    let rooms = |persona| {
+        let view = question.of_player(persona, &[TOM, MARA]).view();
+        let mut ids: Vec<String> = view
+            .atlas
+            .maps
+            .iter()
+            .filter(|ground| ground.inside.is_some())
+            .flat_map(|ground| &ground.spots)
+            .map(|spot| String::from(spot.place.clone()))
+            .collect();
+        ids.sort_unstable();
+        (ids, view)
+    };
+    let inn = new(id(INN));
+    let taproom = format!("loose:taproom, {inn}");
+    let (tom, view) = rooms(TOM);
+    assert_eq!(tom, ["loose:galley", "loose:main deck", &*taproom]);
+    let (mara, _) = rooms(MARA);
+    assert_eq!(
+        mara,
+        [
+            "loose:main deck",
+            &*format!("loose:quill cellar, {inn}"),
+            &*taproom
+        ]
+    );
+    // The houses stand where the host sees them.
+    let host = question.view();
+    for (there, here) in [
+        (MapPlace::Piece(inn), on(INN)),
+        (loose("halcyon"), loose("halcyon")),
+    ] {
+        let there = view.atlas.stands(&there).unwrap().1.at;
+        assert_eq!(there, host.atlas.stands(&here).unwrap().1.at);
+    }
+}
+
+#[test]
+fn a_house_that_the_host_changed_goes_along_without_unknown_rooms() {
+    let mut question = question();
+    question.maps.clear();
+    question.pieces.retain(|piece| piece.id == id(INN));
+    question.say("The Inn, taproom", &[TOM, MARA], "One.");
+    question.say("The Inn, QUILL cellar", &[MARA], "Two.");
+    question.persona = MARA;
+    question.maps = question.view().atlas.houses;
+    question.persona = TOM;
+    assert_eq!(question.maps[0].shapes.len(), 2);
+    let question = question.hosted();
+    let given = question.to_players(&[TOM]);
+    assert!(!text(&given).to_lowercase().contains("quill"));
+    let house = given.maps.iter().find(|map| map.inside.is_some()).unwrap();
+    let taproom = loose(&format!("taproom, {}", new(id(INN))));
+    assert_eq!(house.shapes.len(), 1);
+    assert_eq!(house.shapes[0].belongs, Some(taproom.clone()));
+    let view = question.of_player(TOM, &[TOM]).view();
+    let (ground, _) = view.atlas.stands(&taproom).unwrap();
+    assert_eq!((ground.shapes.len(), ground.spots.len()), (1, 1));
+
+    // A room that comes later has walls for the players too, and lies where it would if
+    // there were no cellar.
+    let mut question = question;
+    question.say("The Inn, guest room", &[TOM], "Three.");
+    let hosted = question.clone().hosted();
+    let view = hosted.of_player(TOM, &[TOM]).view();
+    let (ground, _) = view.atlas.stands(&taproom).unwrap();
+    assert_eq!((ground.shapes.len(), ground.spots.len()), (2, 2));
+    let tom = question.view();
+    let here = loose(&format!("taproom, {}", id(INN)));
+    let (own, _) = tom.atlas.stands(&here).unwrap();
+    let at = |ground: &Ground| -> Vec<MapPoint> { ground.spots.iter().map(|one| one.at).collect() };
+    assert_eq!(at(ground), at(own));
+}
+
+#[test]
+fn a_house_that_is_only_drawn_goes_by_the_words_that_they_read() {
+    let hosted = |stamps: &[&str], name: &str| {
+        let mut question = question();
+        question.maps.clear();
+        question.pieces.clear();
+        for stamp in stamps {
+            question.say(stamp, &[TOM], "They look around.");
+        }
+        // The host thought of it, and called it something else at first.
+        let mut first = StoryMap::new(first_map(question.story), String::new().into());
+        first.thought_of = vec![loose("quill nook")];
+        first.called = vec![inn_protocol::MapCalled {
+            place: loose("quill nook"),
+            name: name.to_owned().into(),
+        }];
+        question.maps.push(first);
+        question.hosted()
+    };
+    for (stamps, name) in [
+        (&["Kitchen, the Grey House"][..], "The Grey House"),
+        (&["The Grey House, kitchen"], "The Grey House"),
+        (&["Kitchen", "Hallway"], "Kitchen"),
+    ] {
+        let mut question = hosted(stamps, name);
+        let drawn = question.view().atlas.houses;
+        assert_eq!(drawn.len(), 1, "{stamps:?}");
+        for is_changed in [false, true] {
+            if is_changed {
+                question.maps.extend(drawn.clone());
+                question = question.hosted();
+            }
+            let given = question.to_players(&[TOM]);
+            let sent = text(&given).to_lowercase();
+            assert!(!sent.contains("quill"), "{sent}");
+            // The player's own browser calls all of them the same.
+            let view = question.of_player(TOM, &[TOM]).view();
+            let known: Vec<&MapPlace> = view.known.iter().map(|one| &one.place).collect();
+            let mut spots = given.maps.iter().flat_map(|map| &map.spots);
+            assert!(spots.all(|spot| known.contains(&&spot.place)), "{sent}");
+        }
+    }
+}

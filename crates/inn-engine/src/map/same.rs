@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use inn_protocol::{MapHome, MapPlace, StoryMap};
 use uuid::Uuid;
 
+use super::rooms::renamed;
 use crate::story::Same;
 
 /// The maps, and where people usually are, as if each place had always been the one
@@ -20,7 +21,10 @@ pub fn maps_here(maps: &mut [StoryMap], homes: &mut Vec<MapHome>, same: &[Same])
     let same: HashMap<Uuid, Uuid> = same.iter().map(|one| (one.piece, one.is)).collect();
     let now = |place: &MapPlace| match place {
         MapPlace::Piece(id) => same.get(id).map(|id| MapPlace::Piece(*id)),
-        MapPlace::Loose(_) => None,
+        // A room of it, by the id that it has from its house.
+        MapPlace::Loose(_) => same
+            .iter()
+            .find_map(|(id, is)| renamed(place, &MapPlace::Piece(*id), &MapPlace::Piece(*is))),
     };
     let rename = |place: &mut MapPlace, taken: &mut HashSet<MapPlace>| {
         if let Some(other) = now(place).filter(|other| taken.insert(other.clone())) {

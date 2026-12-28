@@ -38,6 +38,8 @@ impl Page {
             near: None,
             been: true,
             open: true,
+            room: None,
+            part: false,
         });
         self.names.extend(name.map(|name| NamedPlace {
             place,

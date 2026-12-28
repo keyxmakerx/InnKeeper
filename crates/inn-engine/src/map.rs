@@ -43,9 +43,11 @@ use crate::{Macros, private_debug, stamp};
 
 mod drawn;
 mod ground;
+mod house;
 mod paint;
 mod public;
 mod room;
+mod rooms;
 mod same;
 mod shared;
 mod steps;
@@ -54,7 +56,8 @@ pub(crate) mod words;
 
 pub use drawn::{DrawnWay, WayEnd, drawn_ways};
 pub use ground::{
-    Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
+    Atlas, Ground, GroundShape, GroundWay, KnownPlace, KnownRoom, Leg, Route, Standing, draw,
+    draw_to_change,
 };
 pub use public::{
     MapBeside, MapOffer, MapPick, MapSecrets, MapTarget, NamedPart, OfferedMap, OfferedName,
@@ -71,7 +74,8 @@ pub use steps::{
 };
 pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
 
-pub use words::is_room;
+use rooms::Rooms;
+pub use words::{RoomKind, is_room};
 use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
 
 /// How many messages somebody stays where they went: this many, and up to
@@ -211,6 +215,10 @@ pub struct MapView {
     /// In the order in which the persona came to know them. Those that only
     /// "Show everyone" adds come last.
     pub places: Vec<ShownPlace>,
+    /// Rooms that the story only named behind their house, and houses that it only named
+    /// behind a room. They are on the drawing, but nobody is said to be there: whoever is
+    /// in such a room is at the house.
+    pub drawn: Vec<ShownPlace>,
     /// Pairs of places, each once.
     pub ways: Vec<[MapPlace; 2]>,
     /// The same places once more as [`draw`] takes them, for drawing again while
@@ -275,6 +283,8 @@ pub struct ShownPerson {
     pub id: Uuid,
     /// Where they stand. None while they walk, and if no place is known.
     pub at: Option<MapPlace>,
+    /// The room of that house to draw them in, one of [`MapView::drawn`] or a place.
+    pub room: Option<MapPlace>,
     pub walk: Option<Walk>,
     /// They are where the persona is, or was when it last was in a scene.
     pub here: bool,
@@ -412,6 +422,8 @@ struct Gazetteer<'a> {
     /// Those of which the user made something, see [`kept`]. They stay what they are, also
     /// where the story only seems to mean another place by them.
     kept: HashSet<&'a MapPlace>,
+    /// Which of them are drawn as rooms of a house.
+    rooms: Rooms,
     /// Where the reader is now.
     scene: Option<MapPlace>,
     /// Where those of the message that is being read are, or were before it. Of a story at
@@ -454,6 +466,7 @@ impl<'a> Gazetteer<'a> {
                 .map(|(id, name)| (bare(main_part(name)), id.clone()))
                 .collect(),
             kept: kept(sources.maps),
+            rooms: Rooms::default(),
             scene: None,
             stood: None,
             reading: None,
@@ -482,6 +495,7 @@ impl<'a> Gazetteer<'a> {
                 .min();
             places.found[at].near = near.map(|near| places.found[near].id.clone());
         }
+        places.linked_rooms();
         places
     }
 
@@ -766,18 +780,6 @@ impl<'a> Gazetteer<'a> {
     fn pairs(&self, ways: &BTreeSet<(usize, usize)>) -> Vec<[MapPlace; 2]> {
         let id = |at: usize| self.found[at].id.clone();
         ways.iter().map(|&(a, b)| [id(a), id(b)]).collect()
-    }
-
-    fn known(&self) -> Vec<KnownPlace> {
-        self.found
-            .iter()
-            .map(|found| KnownPlace {
-                place: found.id.clone(),
-                near: found.near.clone().filter(|near| *near != found.id),
-                been: self.knows_all || found.known == MapKnown::Visited,
-                open: self.knows_all || Self::is_open(found),
-            })
-            .collect()
     }
 
     fn draw(&self, sources: &Sources, ways: &BTreeSet<(usize, usize)>) -> Atlas {
@@ -1139,8 +1141,8 @@ impl<'a> Chart<'a> {
                 heard.extend(named.into_iter().map(|at| ids[at]));
             }
             places.scene = last.map(|at| places.found[at].id.clone());
-            let before = goes_on_from(messages, at).filter(|&one| messages[one].meets(message));
-            let before = before.and_then(|one| stood[one]);
+            let from = goes_on_from(messages, at).filter(|&one| messages[one].meets(message));
+            let before = from.and_then(|one| stood[one]);
             places.stood = match own {
                 Some(_) => places.scene.clone(),
                 None => before.map(|at| places.found[at].id.clone()),
@@ -1152,6 +1154,11 @@ impl<'a> Chart<'a> {
                 false => places.at(place, house, MapKnown::Visited),
             };
             if let Some(here) = here {
+                // Most messages are where the one before was.
+                let same = from.filter(|&from| scenes[from].place == place);
+                if !same.is_some_and(|from| places.stay_in(at, from, &moment)) {
+                    places.go_in(at, place, here, from, &moment, by_player);
+                }
                 places.found[here].stamped = true;
                 places.found[here].last_there = Some(moment.clone());
                 if let Some(from) = last.replace(here).filter(|from| *from != here) {
@@ -1185,6 +1192,9 @@ impl<'a> Chart<'a> {
                     true => places.at_by_player(to, house, MapKnown::Named),
                     false => places.at(to, house, MapKnown::Named),
                 });
+                if let (Some(to), Some(words)) = (to, note.to) {
+                    places.hear_of_room(at, words, to);
+                }
                 leaves.entry(note.whose).or_default().push(Leaves {
                     since: note.at,
                     to,
@@ -1526,6 +1536,7 @@ impl MapQuestion {
         };
         let last = ledger.messages().iter().rposition(LedgerMessage::is_story);
         if self.hidden {
+            let before: HashSet<MapPlace> = chart.places.positions.keys().cloned().collect();
             // After all others, so that these stay where they are.
             for at in 0..chart.places.pieces.len() {
                 chart.places.add_piece(at, MapKnown::Shown);
@@ -1533,6 +1544,7 @@ impl MapQuestion {
             for found in &truth.places.found {
                 chart.places.true_place(found);
             }
+            chart.places.add_rooms(&truth.places.rooms, &before);
             chart.places.knows_all = true;
             chart.ways.extend(chart.places.links());
         }
@@ -1578,6 +1590,11 @@ impl MapQuestion {
                 (None, Some(known)) => known_way(known),
                 (None, None) => return None,
             };
+            // As long as they are where the words of the stamp said it.
+            let is_there =
+                known.filter(|known| real.is_none() && known.stand == Stand::At(known.seen.place));
+            let room = is_there.and_then(|known| chart.places.rooms.stood(known.seen.at));
+            let room = room.filter(|room| atlas.stands(room).is_some());
             let (at, walk, somewhere) = match way {
                 None => (at.map(id_of), None, real.is_some() && at.is_none()),
                 // Half a way would tell where the rest of it leads.
@@ -1589,6 +1606,7 @@ impl MapQuestion {
             Some(ShownPerson {
                 id: person.id,
                 at,
+                room: room.cloned(),
                 walk,
                 here: is_here && real.is_none(),
                 said: known
@@ -1611,6 +1629,7 @@ impl MapQuestion {
                 .iter()
                 .map(|found| chart.places.shown(found))
                 .collect(),
+            drawn: chart.places.drawn(&atlas),
             ways: chart.places.pairs(&chart.ways),
             known: chart.places.known(),
             atlas,

@@ -105,9 +105,12 @@ export class MapDrafting implements OpenMap {
 
   // For the person
 
-  readonly draft = $derived.by(() =>
-    this.drafted?.map === this.page.ground.map ? this.drafted : undefined,
-  );
+  readonly draft = $derived.by(() => {
+    const { drafted, page } = this;
+    // A house has another id once it is stored.
+    const map = drafted && page.maps.idOf(drafted.map);
+    return drafted && map === page.ground.map ? { ...drafted, map } : undefined;
+  });
 
   private readonly steps = $derived(
     this.draft?.lines.flatMap(({ on, steps }) => (on ? steps : [])) ?? [],
