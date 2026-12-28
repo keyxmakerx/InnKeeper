@@ -6,6 +6,8 @@ export interface Proposed {
   shown: number;
   /** What could not be read or done, in words for the AI. Nothing hidden is ever named. */
   problems: string[];
+  /** All that could be read stands on the map already. */
+  isThere?: boolean;
 }
 
 /**

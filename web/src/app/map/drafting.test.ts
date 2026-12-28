@@ -373,6 +373,14 @@ test("a place is drawn from a plan, in the house that it is about", async () => 
   expect(page.problem).toBeUndefined();
   expect(page.ground.inside).toBe(inside);
   expect(names()).toEqual(expect.arrayContaining(["Blue room", "Kitchen", "Taproom"]));
+
+  // Drawn a second time, there is nothing to add.
+  const things = page.ground.things.length;
+  ai.moves = [PLAN];
+  await talk.askMap(DRAW_PLACE);
+  expect(drafting.draft).toBeUndefined();
+  expect(talk.said.at(-1)!.text).toBe("All of that is on the map already.");
+  expect(page.ground.things).toHaveLength(things);
   page.undo();
   expect(page.mapIn(inside)).toBeUndefined();
 });

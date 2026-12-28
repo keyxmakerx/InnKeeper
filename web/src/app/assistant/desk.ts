@@ -374,6 +374,8 @@ const NOTHING = { found: [], note: `Nothing to tell you about. ${GO_ON}` };
 /** The same whether or not there is more, so that it tells nothing. */
 const ONLY_NEAR = "This looked only at what belongs to what is open or drafted here. If the person means something else of theirs, they have to name it.";
 const NOT_READ = problem(`You may not read it now. ${GO_ON}`);
+/** Of a map. */
+export const ALL_THERE = "All of that is on the map already.";
 const NOT_OPEN = "Something in this story does not open, so it cannot be read now. The person sees what when they open the story. Go on without it.";
 
 
@@ -913,8 +915,8 @@ export class Desk {
       const given = whole === true ? { places, changes: planLines() } : { map: map.map, changes: mapLines() };
       return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), ...given, scene };
     }
-    const { shown, problems } = this.proposeOnMap(text);
-    if (!shown) return notDrafted(problems.join(" "));
+    const { shown, problems, isThere } = this.proposeOnMap(text);
+    if (!shown) return notDrafted([isThere ? ALL_THERE : "", ...problems].filter(Boolean).join(" "));
     return {
       note: "The person sees it on the map and decides about each change. Nothing is saved yet. Other changes take the place of these, so give all of them again.",
       ...(problems.length ? { problems } : {}),

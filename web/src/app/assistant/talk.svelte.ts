@@ -17,7 +17,7 @@ import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
-import { Desk, type Found, type Link, type Question } from "./desk";
+import { ALL_THERE, Desk, type Found, type Link, type Question } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
@@ -27,7 +27,7 @@ import { apartFrom, loreApart } from "./joining";
 import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
 import { NAME } from "./name";
-import { DRAW_PLACE, onMap } from "./onmap.svelte";
+import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
 import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
@@ -580,10 +580,12 @@ export class Talk {
         if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
         const isTurning = !isPlan && wantsPlan(text);
         const { said, changes } = readChanges(text);
-        const { shown, problems } = isTurning ? { shown: 0, problems: [] } : desk.proposeOnMap(changes ?? text);
+        const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : desk.proposeOnMap(changes ?? text);
         const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
-        if (shown || isQuestion) {
-          const answer = shown ? [said, "Look at the map."].filter(Boolean).join("\n\n") : text;
+        const isDone = isPlan && !!isThere && !shown;
+        if (shown || isQuestion || isDone) {
+          const found = isDone ? ALL_THERE : "Look at the map.";
+          const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
           this.update(() => ({ text: answer }));
           if (reason === "length") this.problem = "The AI stopped before it was done.";
           return [...this.messages, asked, { role: "assistant", content: answer }];

@@ -132,8 +132,9 @@ export class MapDrafting implements OpenMap {
       const label = line[0]!.toUpperCase() + line.slice(1);
       return [{ id: String(index), label, on: !careful, steps: stepsOf(one) }];
     });
+    const isThere = read.lines.every(({ problem }) => typeof problem === "object" && problem && "no_picture" in problem);
     // If nothing could be read, it may have been a question.
-    if (lines.length || hidden) this.leftOut = leftOut;
+    if (lines.length || hidden || isThere) this.leftOut = leftOut;
     if (lines.length) {
       this.page.begin();
       this.page.picked = this.page.joining = undefined;
@@ -141,7 +142,7 @@ export class MapDrafting implements OpenMap {
       this.drafted = { map, from: ground.map, first, asked, lines };
       if (map !== ground.map) this.page.visit(map);
     }
-    return { shown, problems };
+    return isThere ? { shown, problems, isThere } : { shown, problems };
   }
 
   // For the person

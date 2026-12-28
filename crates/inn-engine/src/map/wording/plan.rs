@@ -5,6 +5,7 @@
 //! one change that the person can leave out.
 
 use super::super::house::is_laid_out;
+use super::super::room::is_inside;
 use super::super::steps::IN_ROOMS;
 use super::super::words;
 use super::*;
@@ -46,8 +47,9 @@ const THINGS: usize = 6;
 /// How deep a room is, and a corridor with rooms on both sides.
 const DEEP: i32 = 480;
 const CORRIDOR: i32 = 240;
-/// The widest that a floor can be.
+/// The widest that a floor can be, and the deepest, with places on both sides of it.
 const WIDEST: i32 = 3_700;
+const DEEPEST: i32 = 3_000;
 /// The middle of the map.
 const MIDDLE: i32 = 2_048;
 /// How far a place in the west lies from one in the middle.
@@ -507,6 +509,26 @@ impl Said {
     }
 }
 
+/// Rows of about the same width, for what is this wide. As many as it takes for none to be
+/// wider than a floor.
+fn in_rows(wide: &[i32], least: usize) -> Vec<std::ops::Range<usize>> {
+    const MOST: i32 = 10;
+    let all: i32 = wide.iter().sum();
+    let many = (all + WIDEST - 1) / WIDEST;
+    let many = (many.min(MOST) as usize).max(least).min(wide.len()).max(1);
+    let mut from = 0;
+    let rows = (1..=many).map(|row| {
+        let before = |at: &usize| wide[..*at].iter().sum::<i32>();
+        let ideal = all * row as i32 / many as i32;
+        let ends = from + 1..=wide.len() + row - many;
+        let end = ends.min_by_key(|at| (before(at) - ideal).abs());
+        let start = from;
+        from = end.unwrap_or(wide.len());
+        start..from
+    });
+    rows.collect()
+}
+
 /// Side by side in one row or two, with a corridor between them if there is one. All
 /// rows are equally wide, so that a house has straight walls. Every room comes with the
 /// width that it would like to have, and with whether it is a corridor.
@@ -517,24 +539,26 @@ fn laid(rooms: &[(i32, bool)]) -> Vec<Area> {
         .filter(|at| Some(*at) != corridor)
         .collect();
     let wide = |row: &[usize]| -> i32 { row.iter().map(|at| rooms[*at].0).sum() };
-    let cut = if corridor.is_some() || others.len() > 3 {
-        let uneven = |cut: &usize| (wide(&others[..*cut]) - wide(&others[*cut..])).abs();
-        (1..others.len()).min_by_key(uneven).unwrap_or(1)
+    let least = if corridor.is_some() || others.len() > 3 {
+        2
     } else {
-        others.len()
+        1
     };
-    let rows = [&others[..cut], &others[cut..]];
-    let all = wide(rows[0]).max(wide(rows[1])).min(WIDEST);
+    let sums: Vec<i32> = others.iter().map(|at| rooms[*at].0).collect();
+    let rows = in_rows(&sums, least);
+    let rows: Vec<&[usize]> = rows.into_iter().map(|row| &others[row]).collect();
+    let all = rows.iter().map(|row| wide(row)).max();
+    let all = all.unwrap_or_default().min(WIDEST);
     let left = MIDDLE - all / 2;
     let between = corridor.map_or(0, |_| CORRIDOR);
-    let top = MIDDLE
-        - if rows[1].is_empty() {
-            DEEP / 2
-        } else {
-            DEEP + between / 2
-        };
+    let count = rows.len() as i32;
+    let deep = DEEP.min((DEEPEST - between) / count);
+    let first = MIDDLE - (count * deep + between) / 2;
+    let hall = first + (count / 2) * deep;
     let mut areas = vec![Area::around(MapPoint(0, 0), 0, 0); rooms.len()];
-    for (row, top) in rows.iter().zip([top, top + DEEP + between]) {
+    for (at, row) in (0..).zip(&rows) {
+        let beyond = if at < count / 2 { 0 } else { between };
+        let top = first + at * deep + beyond;
         let sum = wide(row).max(1);
         let mut before = 0;
         for at in *row {
@@ -545,16 +569,16 @@ fn laid(rooms: &[(i32, bool)]) -> Vec<Area> {
                 left: from,
                 top,
                 right: left + before * all / sum,
-                bottom: top + DEEP,
+                bottom: top + deep,
             };
         }
     }
     if let Some(at) = corridor {
         areas[at] = Area {
             left,
-            top: top + DEEP,
+            top: hall,
             right: left + all,
-            bottom: top + DEEP + between,
+            bottom: hall + between,
         };
     }
     areas
@@ -704,9 +728,9 @@ fn ground_of(word: &str) -> Option<MapGround> {
 }
 
 fn is_sea(word: &str) -> bool {
-    ["sea", "ocean", "bay", "coast"]
-        .iter()
-        .any(|one| key(word).ends_with(one))
+    let word = key(word);
+    let last = word.rsplit(' ').next().unwrap_or_default();
+    ["sea", "ocean", "bay", "coast"].contains(&last)
 }
 
 /// Puts a place on its side of the map, and away from the others. One that the plan gave
@@ -898,6 +922,26 @@ impl Book<'_> {
             .retain(|way| !way.ends.iter().any(|end| is_copied(end)));
     }
 
+    /// What stands in this room, with its form.
+    fn things_in(&self, name: &str) -> Vec<(MapThingKind, String)> {
+        let Some(ground) = self.ground else {
+            return Vec::new();
+        };
+        let is_it = |place: &MapPlace| self.place(place).is_some_and(|one| key(one) == key(name));
+        let mut shapes = ground.shapes.iter();
+        let room = shapes.find(|shape| shape.belongs.as_ref().is_some_and(is_it));
+        let things = ground.things.iter().filter(|thing| {
+            let is_in = |room: &GroundShape| {
+                let outline = room.edges.first();
+                room.floor == thing.floor && outline.is_some_and(|all| is_inside(all, thing.at))
+            };
+            thing.belongs.as_ref().is_some_and(is_it) || room.is_some_and(is_in)
+        });
+        things
+            .map(|thing| (thing.thing, thing.form.expose().clone()))
+            .collect()
+    }
+
     /// Whether the story knows rooms in it.
     fn is_house(&self, name: &str) -> bool {
         let is_it = |place: &MapPlace| self.place(place).is_some_and(|one| key(one) == key(name));
@@ -1077,6 +1121,12 @@ impl Book<'_> {
             free.reverse();
             let mut has = Vec::new();
             let mut shown = Vec::new();
+            // What stands there already is not drawn a second time.
+            let there = if is_there && !is_blank {
+                self.things_in(&room.name)
+            } else {
+                Vec::new()
+            };
             for word in room.has.iter().filter(|word| !is_plain(word)) {
                 let new = thing_of(word)
                     .filter(|new| matches!(new.kind, Kind::Thing(..) | Kind::Platform));
@@ -1084,6 +1134,10 @@ impl Book<'_> {
                     lost.push(word.clone());
                     continue;
                 };
+                let is_same = |one: &(MapThingKind, String)| matches!(new.kind, Kind::Thing(kind, form) if one.0 == kind && one.1 == form);
+                if there.iter().any(is_same) {
+                    continue;
+                }
                 shown.push(word.clone());
                 for _ in 0..new.many.min(THINGS) {
                     let at = free.pop();
@@ -1191,7 +1245,8 @@ impl Book<'_> {
         let said = &*said;
         let mut seas: Vec<MapSide> = Vec::new();
         // The sea is no place, but what lies on one side.
-        let is_only_sea = |spot: &Spot| is_sea(&spot.name) && !spot.name.contains(' ');
+        let is_only_sea =
+            |spot: &Spot| is_sea(&spot.name) && !key(&spot.name).contains(' ') && !told(spot);
         for spot in said.spots.iter().filter(|spot| is_only_sea(spot)) {
             if is_blank && seas.is_empty() {
                 let side = spot.side.filter(|side| *side != MapSide::Middle);
@@ -1385,6 +1440,7 @@ impl Book<'_> {
                         self.add_one(&new, None, &at, floor, &mut steps)?;
                     }
                 }
+                go_with(&place, &mut steps);
                 Ok(steps)
             }
         }
@@ -1467,8 +1523,26 @@ impl Book<'_> {
             let floor = there.map_or(floor, |one| one.floor);
             self.add_one(&new, None, &at, floor, &mut steps)?;
         }
+        go_with(&place, &mut steps);
         Ok(steps)
     }
+}
+
+/// Whoever does not know a place must not see what stands in it or lies under it: a bed
+/// without its room would tell of the room.
+fn go_with(place: &MapPlace, steps: &mut Vec<MapStep>) {
+    let added = steps.iter().filter_map(|step| match step {
+        MapStep::Thing { id, .. } => Some(MapItem::Thing(*id)),
+        MapStep::Ground {
+            id, place: None, ..
+        } => Some(MapItem::Shape(*id)),
+        _ => None,
+    });
+    let added: Vec<MapItem> = added.collect();
+    steps.extend(added.into_iter().map(|item| MapStep::Belongs {
+        item,
+        place: Some(place.clone()),
+    }));
 }
 
 /// Whether the name of a room says that it lies above or below the others.
@@ -1517,6 +1591,8 @@ fn is_corridor(name: &str) -> bool {
 
 /// The rooms of one floor, and below them what lies around the house.
 fn lay_floor(rooms: &[Room], floor: usize, areas: &mut [Option<(Area, bool)>]) {
+    /// Between what lies around a house.
+    const GAP: i32 = 40;
     let wide = |room: &Room| match (room.size, words::inner(&room.name)) {
         (Some(MapSize::Small), _) | (None, Some(words::RoomKind::Small)) => 420,
         (Some(MapSize::Large), _) | (None, Some(words::RoomKind::Large)) => 840,
@@ -1531,23 +1607,38 @@ fn lay_floor(rooms: &[Room], floor: usize, areas: &mut [Option<(Area, bool)>]) {
         .iter()
         .map(|at| (wide(&rooms[*at]), is_corridor(&rooms[*at].name)))
         .collect();
-    let mut bottom = MIDDLE - DEEP / 2;
+    let (mut top, mut bottom) = (MIDDLE - DEEP / 2, MIDDLE - DEEP / 2);
     for (at, area) in inside.iter().zip(laid(&all)) {
-        bottom = bottom.max(area.bottom);
+        (top, bottom) = (top.min(area.top), bottom.max(area.bottom));
         areas[*at] = Some((area, is_corridor(&rooms[*at].name)));
     }
+    // Below the house, then above it, then further below.
     let around = on(true);
-    let all: i32 = around.iter().map(|at| wide(&rooms[*at])).sum();
-    let mut left = MIDDLE - all.min(WIDEST) / 2;
-    for at in around {
-        let right = left + wide(&rooms[at]) * all.min(WIDEST) / all;
-        let area = Area {
-            left,
-            top: bottom + 40,
-            right: right - 40,
-            bottom: bottom + 40 + DEEP,
-        };
-        areas[at] = Some((area, false));
-        left = right;
+    let sums: Vec<i32> = around.iter().map(|at| wide(&rooms[*at])).collect();
+    let rows = in_rows(&sums, 1);
+    let sides = [
+        rows.len().div_ceil(2) as i32,
+        (rows.len() / 2).max(1) as i32,
+    ];
+    let free = [2 * MIDDLE - 20 - bottom, top - 20];
+    for (at, row) in rows.into_iter().enumerate() {
+        let (side, out) = (at % 2, (at / 2) as i32);
+        let deep = DEEP.min(free[side] / sides[side] - GAP);
+        let away = GAP + out * (deep + GAP);
+        let top = [bottom + away, top - away - deep][side];
+        let sum: i32 = sums[row.clone()].iter().sum();
+        let all = sum.min(WIDEST);
+        let mut left = MIDDLE - all / 2;
+        for at in row {
+            let right = left + sums[at] * all / sum;
+            let area = Area {
+                left,
+                top,
+                right: right - GAP,
+                bottom: top + deep,
+            };
+            areas[around[at]] = Some((area, false));
+            left = right;
+        }
     }
 }

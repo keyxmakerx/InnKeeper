@@ -504,3 +504,82 @@ fn a_house_with_rooms_that_the_plan_forgot_is_drawn_as_a_house() {
     let has = |kind: MapThingKind| map.things.iter().filter(|one| one.thing == kind).count();
     assert_eq!(has(MapThingKind::Dwelling), 1);
 }
+
+#[test]
+fn a_town_is_no_sea() {
+    let mut page = Page::new(&["Swansea", "Ravencoast"]);
+    drawn(
+        &mut page,
+        "OUTSIDE country\nSwansea | west | house, boat\nChelsea | north | house\nSaltbay | east | house\nThe sea | south\nEND",
+    );
+    let map = page.map();
+    for name in ["Swansea", "Ravencoast", "Chelsea", "Saltbay"] {
+        let place = MapPlace::loose(name);
+        assert!(map.spots.iter().any(|spot| spot.place == place), "{name}");
+    }
+    assert_eq!(map.spots.len(), 4);
+    let is_water = |shape: &&inn_protocol::MapShape| shape.ground == Some(MapGround::Water);
+    assert_eq!(map.shapes.iter().filter(is_water).count(), 1);
+
+    // One that the story knows is a place, whatever it is called.
+    let mut page = Page::new(&["The bay"]);
+    drawn(&mut page, "OUTSIDE country\nThe bay | west\nEND");
+    assert_eq!(page.map().spots.len(), 1);
+}
+
+#[test]
+fn no_room_is_lost_on_a_very_full_floor() {
+    let names = |many: usize| -> Vec<String> { (1..=many).map(|n| format!("Cabin {n}")).collect() };
+    for known in [0, 1, 7, 20, 40] {
+        let names = names(known);
+        let mut page = Page::new(&names.iter().map(|name| &**name).collect::<Vec<_>>());
+        let around: Vec<String> = (1..=16).map(|n| format!("Yard {n} | usual")).collect();
+        let text = format!(
+            "INSIDE The Halcyon\nPantry | small | shelf\nHallway | long\nAROUND IT\n{}\nEND",
+            around.join("\n")
+        );
+        // Nothing is refused in there.
+        drawn(&mut page, &text);
+        let map = page.map();
+        assert_eq!(map.spots.len(), known + 18);
+        for (at, one) in map.shapes.iter().enumerate() {
+            let one = Area::of(&one.points);
+            let mut others = map.shapes[at + 1..].iter();
+            assert!(!others.any(|other| one.meets(Area::of(&other.points))));
+        }
+    }
+}
+
+#[test]
+fn what_a_plan_puts_at_a_place_goes_with_it() {
+    let mut page = Page::new(&[]);
+    drawn(&mut page, INN);
+    assert!(!page.map().things.is_empty());
+    assert!(page.map().things.iter().all(|one| one.belongs.is_some()));
+
+    let mut page = Page::new(&[]);
+    drawn(
+        &mut page,
+        "OUTSIDE country\nCove | north | hill, tower\nEND",
+    );
+    let map = page.map();
+    let cove = Some(MapPlace::loose("Cove"));
+    assert!(map.things.len() == 1 && map.shapes.len() == 1);
+    assert!(map.things.iter().all(|one| one.belongs == cove));
+    assert!(map.shapes.iter().all(|one| one.belongs == cove));
+}
+
+#[test]
+fn a_second_plan_adds_only_what_is_new() {
+    let mut page = Page::new(&[]);
+    drawn(&mut page, INN);
+    let before = page.map().clone();
+    assert!(!before.things.is_empty());
+    assert!(page.read(INN).steps.is_empty());
+    drawn(
+        &mut page,
+        "INSIDE\nTaproom | large | 1 harpsichord, chest\nEND",
+    );
+    assert_eq!(page.map().things.len(), before.things.len() + 1);
+    assert_eq!(page.map().spots.len(), before.spots.len());
+}

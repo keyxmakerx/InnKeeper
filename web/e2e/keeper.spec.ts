@@ -1219,3 +1219,20 @@ test("a whole place is drawn from what an AI says is there", async ({ page }) =>
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(mark("Kitchen")).toHaveCount(0);
 });
+
+test("a village that was just drawn is in sight with its roofs", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  ai.moves = ["OUTSIDE village\nThe chapel | north | chapel, tower, 2 houses\nPine wood | north | wood\nMarket square | middle | square\nHarbour | south | lighthouse\nEND"];
+  await button(page, "Draw this place").click();
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+  const map = (await page.locator(".hold").boundingBox())!;
+  const highest = (what: string) =>
+    page.locator(`.hold ${what}`).evaluateAll((all) => Math.min(...all.map((one) => one.getBoundingClientRect().top)));
+  await expect.poll(() => highest("[data-mark]")).toBeGreaterThan(map.y);
+  await expect.poll(() => highest("g.thing")).toBeGreaterThan(map.y + 10);
+});
