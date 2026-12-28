@@ -320,7 +320,7 @@
           unseen
           words={piece.nicknames ?? []}
           placeholder="Add a nickname"
-          hint="What others call them. The real name still comes when it’s serious."
+          hint="What others call them. The AIs are told to use the real name when it’s serious."
           onchange={(names) => edit("nicknames", { nicknames: asNicknames(names) })}
         />
         <p class="mut">Everybody who may know them hears these. A secret name belongs in Secrets.</p>
