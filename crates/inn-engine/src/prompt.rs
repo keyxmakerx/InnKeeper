@@ -261,6 +261,11 @@ const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go a
 /// went on in about one reply of four.
 const REFUSED: &str = "[{{user}} has just said no, stop or wait. If that was meant for what {{char}} does or wants, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
 const REFUSED_EVERYONE: &str = "[{{user}} has just said no, stop or wait. If that was meant for what somebody does or wants, they let go at once, step back and accept it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
+/// In place of both once the user has said a clear stop. With `REFUSED` an uncensored small
+/// model still went on in 16 of 16 replies of one scene, and with this in 2 of 24. Said to
+/// "Stop the cart", it would end the scene for nothing.
+const STOPPED: &str = "[{{user}} has just said no to what {{char}} does or wants. The whole reply is two short sentences: in the first {{char}} lets go of {{user}} and steps away, in the second {{char}} says plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
+const STOPPED_EVERYONE: &str = "[{{user}} has just said no to what somebody does or wants. The whole reply is two short sentences: in the first whoever holds or touches {{user}} lets go and steps away, in the second they say plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -926,12 +931,14 @@ pub fn build_prompt(
         } else {
             last_words.len()
         };
+        let close = build.closeness();
         // One cue for the scene and no more, or they pull against each other.
         if passes {
             last_words.push(build.length_cue());
-        } else if let Some(tender) = build.tender_cue() {
+        } else if let Some(tender) = build.tender(close) {
             last_words.insert(at, tender);
-            if build.has_a_length() {
+            // After a clear stop it is two sentences, whatever was chosen.
+            if build.has_a_length() && close != Closeness::Stopped {
                 last_words.push(build.length_cue());
             }
         } else if let Some(line) = build.line_cue() {
@@ -1589,7 +1596,10 @@ impl Build<'_> {
     /// The same whether or not something passes.
     fn talk_room(&self) -> usize {
         let talk = estimate_tokens(&self.talk_cue());
-        let talk = talk.max(self.tender(false).map_or(0, |cue| estimate_tokens(&cue)));
+        let talk = talk.max(
+            self.tender(Closeness::Tender)
+                .map_or(0, |cue| estimate_tokens(&cue)),
+        );
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1614,18 +1624,28 @@ impl Build<'_> {
     }
 
     /// None where the user or the card says how it is told, and beside a cast.
-    fn tender(&self, is_refused: bool) -> Option<String> {
+    fn tender(&self, now: Closeness) -> Option<String> {
         if !self.may_begin() || self.suggests || self.is_told_their_way() {
             return None;
         }
         let cue = match self.speaker {
             Some(speaker) => {
-                let cue = if is_refused { REFUSED } else { TENDER };
+                let cue = match now {
+                    Closeness::Stopped => STOPPED,
+                    Closeness::Refused => REFUSED,
+                    Closeness::Tender => TENDER,
+                    Closeness::None => return None,
+                };
                 cue.replace("{{char}}", &plain_name(speaker.name()))
             }
-            None if self.scene.one_voice() && is_refused => REFUSED_EVERYONE.to_owned(),
-            None if self.scene.one_voice() => TENDER_EVERYONE.to_owned(),
-            None => return None,
+            None if !self.scene.one_voice() => return None,
+            None => match now {
+                Closeness::Stopped => STOPPED_EVERYONE,
+                Closeness::Refused => REFUSED_EVERYONE,
+                Closeness::Tender => TENDER_EVERYONE,
+                Closeness::None => return None,
+            }
+            .to_owned(),
         };
         let mut cue = cue.replace("{{user}}", &plain_name(&self.scene.persona.name));
         if !self.scene.limits.is_empty() {
@@ -1634,11 +1654,27 @@ impl Build<'_> {
         Some(cue)
     }
 
-    fn tender_cue(&self) -> Option<String> {
+    fn closeness(&self) -> Closeness {
         match closeness(self.scene, self.voice) {
-            Closeness::None => None,
-            now => self.tender(now == Closeness::Refused),
+            Closeness::Stopped if !self.is_meant() => Closeness::Refused,
+            now => now,
         }
+    }
+
+    /// Whether what the user has just said can only be meant for this voice: it has not
+    /// answered since, and nobody else among several spoke right before.
+    fn is_meant(&self) -> bool {
+        let is_own = |line: &Line| match self.speaker {
+            Some(speaker) => line.is_by(speaker.id),
+            None => line.from != Speaker::User,
+        };
+        let mut lines = self.heard().rev().map(|(_, line)| line);
+        let mut since = lines.by_ref().take_while(|line| line.from != Speaker::User);
+        if since.any(is_own) {
+            return false;
+        }
+        let mut others = lines.filter(|line| matches!(line.from, Speaker::Character(_)));
+        self.speaker.is_none() || self.on_stage().count() < 2 || others.next().is_some_and(is_own)
     }
 
     /// The user has chosen one, for this voice or for this reply.
@@ -3588,7 +3624,7 @@ mod tests {
 
         // Once the user says no, nothing speaks of going on.
         let refused = changed(&|scene| {
-            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Stop.\"");
+            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Wait.\"");
         });
         for speaker in [1, 0] {
             let mut refused = refused.clone();
@@ -3600,8 +3636,32 @@ mod tests {
             assert!(!sent.contains("[In a talk,") && !sent.contains("{{"));
         }
 
+        // After a clear stop it is told more strictly, once, and only to who can be meant.
+        const CLEAR: &str = "The whole reply is two short sentences: in the first";
+        let stopped = changed(&|scene| {
+            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Stop.\"");
+            scene.length = ReplyLength::Long;
+        });
+        let told = sent(&stopped, 1);
+        assert!(told.contains(&format!("{CLEAR} Ilse lets go of Sam")));
+        assert!(!told.contains(FIRST) && !told.contains(LONG) && !told.contains("{{"));
+        assert!(!sent(&refused, 1).contains(CLEAR));
+        let other = sent(&stopped, 2);
+        assert!(!other.contains(CLEAR) && other.contains("If that was meant for what Teo does"));
+        let mut one = stopped.clone();
+        one.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(sent(&one, 0).contains(&format!("{CLEAR} whoever holds or touches Sam")));
+        let mut later = stopped.clone();
+        let answer = line(Speaker::Character(id(1)), "She lets go. \"All right.\"");
+        later.branch.push(answer);
+        assert!(!sent(&later, 1).contains(CLEAR));
+        for scene in [&mut later, &mut one] {
+            scene.grown = false;
+            assert!(!sent(scene, 1).contains("has just said no"));
+        }
+
         // Nobody is told of what they were not there for, neither the closeness nor the no.
-        for scene in [&scene, &refused] {
+        for scene in [&scene, &refused, &stopped] {
             let mut away = scene.clone();
             for line in &mut away.branch {
                 line.present = Present::Known(vec![id(2)]);
