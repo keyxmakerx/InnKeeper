@@ -1083,3 +1083,78 @@ test("an AI's text from a story with text by others is marked in the original, a
     page.close();
   }
 });
+
+/** Somebody who begins every story with this in their hands. */
+function carrying(piece: Piece, now: string): Partial<Piece> {
+  const lines = now ? [{ line: { other: "Carries" }, now, secret: false }] : [];
+  return { voice: { ...piece.voice!, ledger: { outfits: [], lines } } };
+}
+const startsIn = (page: StoryPage) => page.story!.ledger.starts.map(({ whose, now }) => [whose, now]);
+
+async function saySomething(data: Data, page: StoryPage, part: Partial<SavedMessage> = {}) {
+  const content = { ...said(page.story!.newest), ...part };
+  const story = (await stored(data, page.id)) as unknown as SavedRoleplay;
+  await data.saveAll([
+    { id: content.id, collection: "message", parent: page.id, content },
+    { id: page.id, collection: "chat", content: { ...story, newest: content.id } },
+  ]);
+  await vi.waitFor(() => expect(page.story!.newest).toBe(content.id));
+}
+
+test("somebody new begins as the page says, also when it is written after they came", async () => {
+  const [data] = await twoDevices();
+  const page = await openPage(data, await begin(data));
+  await saySomething(data, page);
+  const id = page.addPerson("New person");
+  expect(startsIn(page)).toEqual([]);
+  for (const now of ["a lamp", "a lamp and a key"]) page.editPiece(id, `${id}/starts`, carrying(page.piece(id)!, now));
+  expect(startsIn(page)).toEqual([[id, "a lamp and a key"]]);
+  page.undo();
+  await page.flush();
+  expect(((await stored(data, page.id)) as unknown as SavedRoleplay).ledger.starts).toMatchObject([{ whose: id, now: "a lamp" }]);
+  // Somebody changed it in the story, and that stays.
+  const { ledger } = page.story!;
+  page.edit("ledger", { ledger: { ...ledger, starts: [{ ...ledger.starts[0]!, now: "a sword" }] } });
+  page.editPiece(id, `${id}/starts`, carrying(page.piece(id)!, "nothing"));
+  expect(startsIn(page)).toEqual([[id, "a sword"]]);
+  page.close();
+});
+
+test("who is in a story that has begun keeps their page of the Ledger", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  let page = await openPage(data, id);
+  const marta = page.cast[0]!.piece.id;
+  // Before the first message it is still how they begin.
+  page.editPiece(marta, `${marta}/starts`, carrying(page.piece(marta)!, "a lamp"));
+  expect(startsIn(page)).toEqual([[marta, "a lamp"]]);
+  await page.backToOriginal(marta);
+  expect(startsIn(page)).toEqual([]);
+  await saySomething(data, page);
+  page.editPiece(marta, `${marta}/starts`, carrying(page.piece(marta)!, "a key"));
+  expect(startsIn(page)).toEqual([]);
+  page.close();
+});
+
+test("whoever is brought in begins as their page says, and whoever comes back does not begin again", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  let page = await openPage(data, id);
+  const [spoke, noted, silent] = page.cast.map(({ piece }) => piece.id) as [string, string, string];
+  for (const one of [spoke, noted, silent]) {
+    const piece = (await stored(data, one)) as unknown as Piece;
+    await data.saveAll([{ id: one, collection: "character", content: { ...piece, ...carrying(piece, "a lamp") } }]);
+  }
+  const change = { whose: noted, line: { other: "Carries" }, now: "a key", secret: false, by_hand: false };
+  const quiet = said(page.story!.newest).ledger;
+  await saySomething(data, page, { from: { character: spoke }, ledger: { ...quiet, changes: [change] } });
+  page.close();
+  // On a page that has read no message yet.
+  page = await openPage(data, id);
+  for (const one of [spoke, noted, silent]) page.takeOut(one);
+  await page.bringIn("character", [spoke, noted, silent]);
+  expect(startsIn(page)).toEqual([[silent, "a lamp"]]);
+  page.undo();
+  expect(startsIn(page)).toEqual([]);
+  page.close();
+});
