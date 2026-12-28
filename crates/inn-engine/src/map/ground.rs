@@ -17,8 +17,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::house::{InHouses, houses};
 use super::paint::{self, beside, squared};
 use super::room::{Area, built, is_inside, shared_wall};
+use super::words::RoomKind;
 use crate::private_debug;
 use crate::random::Random;
 
@@ -39,6 +41,21 @@ pub struct KnownPlace {
     /// they have only heard of.
     #[serde(default)]
     pub open: bool,
+    /// It is drawn as a room of this house, unless the user put it somewhere.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub room: Option<KnownRoom>,
+    /// The story named it only behind its house, so it shows as a room or not at all.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub part: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct KnownRoom {
+    pub house: MapPlace,
+    pub kind: RoomKind,
 }
 
 /// All maps of a story, as far as one persona knows them.
@@ -55,6 +72,10 @@ pub struct Atlas {
     /// the persona was there. Only for whoever changes the maps.
     #[serde(skip)]
     pub(super) known: HashMap<MapPlace, bool>,
+    /// The maps of houses as they were laid out, with their rooms. A change of one of them
+    /// begins with this.
+    #[serde(skip)]
+    pub(super) houses: Vec<StoryMap>,
 }
 
 /// What may be drawn of one map.
@@ -69,6 +90,9 @@ pub struct Ground {
     pub inside: Option<MapPlace>,
     /// It lies in a place, but the persona does not know which.
     pub somewhere: bool,
+    /// Nobody has changed it yet: it shows the rooms of a house that the story named. It
+    /// only says how they are drawn, and decides nothing of who is where.
+    pub laid_out: bool,
     pub distance: MapDistance,
     pub look: MapLook,
     pub theme: MapTheme,
@@ -156,6 +180,7 @@ pub struct Leg {
 
 private_debug!(
     KnownPlace,
+    KnownRoom,
     Atlas,
     Ground,
     GroundShape,
@@ -168,6 +193,8 @@ private_debug!(
 const MARGIN: i64 = 350;
 /// More room than this between two places is not better.
 const ROOM: i64 = 700;
+/// How the id of a house without a name ends, behind that of its first room.
+pub(super) const INDOORS: &str = ", indoors";
 /// Spots to choose from for each place.
 const TRIES: usize = 48;
 
@@ -229,7 +256,14 @@ fn drawn(
         .filter_map(|(id, map)| Some((*id, map.opened(hidden)?)))
         .collect();
     all.extend(mended.iter().map(|(id, map)| (*id, map)));
+    let (houses, in_houses) = houses(first, &all, &known, &open);
+    all.extend(houses.iter().map(|map| (map.id, map)));
+    let known: Vec<&KnownPlace> = known
+        .into_iter()
+        .filter(|one| !one.part || in_houses.contains_key(&one.place))
+        .collect();
     let mut sheet = Sheet::new(first, &all, &knows, &open);
+    sheet.in_houses = in_houses;
     for one in &known {
         sheet.add(seed, one);
     }
@@ -321,6 +355,7 @@ fn drawn(
                 name: if somewhere { String::new() } else { own_name() },
                 inside: inside[&id].cloned(),
                 somewhere,
+                laid_out: id != first && maps.iter().all(|map| map.id != id),
                 distance: map.distance,
                 look: map.look,
                 theme: map.theme.clone(),
@@ -388,6 +423,7 @@ fn drawn(
             .iter()
             .map(|one| (one.place.clone(), one.been))
             .collect(),
+        houses,
     }
 }
 
@@ -605,6 +641,8 @@ struct Sheet<'a> {
     spots: HashMap<&'a MapPlace, Standing>,
     /// Which place a place lies in, for those without a spot of their own.
     within: HashMap<&'a MapPlace, &'a MapPlace>,
+    /// The rooms that were laid out by themselves.
+    in_houses: InHouses<'a>,
 }
 
 impl<'a> Sheet<'a> {
@@ -624,6 +662,7 @@ impl<'a> Sheet<'a> {
                 .unwrap_or_else(|| all[&first].floor(Uuid::nil())),
             spots: HashMap::new(),
             within: HashMap::new(),
+            in_houses: InHouses::new(),
         };
         for (id, map) in all {
             let secret = map.secret_floors(hidden);
@@ -669,7 +708,9 @@ impl<'a> Sheet<'a> {
         if self.spots.contains_key(place) {
             return;
         }
-        let near = known.near.as_ref().and_then(|near| self.stands(near));
+        // What the story names after a room lies near its house.
+        let near = known.near.as_ref().map(|near| self.outside(near));
+        let near = near.and_then(|near| self.stands(near));
         let (map, floor) = near.map_or((self.first, self.lowest), |near| (near.map, near.floor));
         let on_map = self.spots.values().filter(|spot| spot.map == map);
         if on_map.clone().count() >= MAP_LIMITS.places as usize {
@@ -678,7 +719,10 @@ impl<'a> Sheet<'a> {
         let taken = on_map
             .filter(|spot| spot.floor == floor)
             .map(|spot| spot.at);
-        let random = Random::from_text(seed, &String::from(place.clone()));
+        // A house around two rooms stands where the first of them stood.
+        let text = String::from(place.clone());
+        let text = text.strip_suffix(INDOORS).unwrap_or(&text);
+        let random = Random::from_text(seed, text);
         let at = best_spot(random, near.map(|near| near.at), taken);
         self.spots.insert(place, Standing { map, floor, at });
     }
@@ -734,7 +778,8 @@ impl<'a> Sheet<'a> {
             .map(|way| (&way.from, &way.to, way.bends.as_slice(), way.gone));
         let found = ways
             .iter()
-            .map(|[from, to]| (self.house(from), self.house(to), [].as_slice(), false));
+            .map(|[from, to]| (self.outside(from), self.outside(to)))
+            .map(|(from, to)| (self.house(from), self.house(to), [].as_slice(), false));
         own.chain(found)
             .filter(|(from, to, ..)| {
                 from != to && !done.contains(&(*to, *from)) && done.insert((*from, *to))
@@ -751,6 +796,11 @@ impl<'a> Sheet<'a> {
                 })
             })
             .collect()
+    }
+
+    /// The house of a room that was laid out by itself. There are doors in it, and no ways.
+    fn outside<'b>(&'b self, place: &'b MapPlace) -> &'b MapPlace {
+        self.in_houses.get(place).copied().unwrap_or(place)
     }
 
     fn house<'b>(&self, place: &'b MapPlace) -> &'b MapPlace
@@ -1119,6 +1169,8 @@ mod tests {
             near: near.map(place),
             been: true,
             open: true,
+            room: None,
+            part: false,
         }
     }
 

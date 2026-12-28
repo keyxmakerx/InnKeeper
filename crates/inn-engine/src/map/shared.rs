@@ -23,6 +23,7 @@ use inn_protocol::{
     TogetherMaps, TogetherPlace, check_shared_map, seen,
 };
 
+use super::house::{is_laid_out, laid_out};
 use super::*;
 use crate::Macros;
 use crate::ledger::{open_notes, open_starts};
@@ -192,14 +193,15 @@ impl MapQuestion {
     /// host's screen. A hidden one that nobody has heard of never does.
     fn settled(&self, charts: &[Chart]) -> Vec<StoryMap> {
         type When = (Option<usize>, usize);
-        let mut heard: HashMap<&MapPlace, (When, KnownPlace)> = HashMap::new();
+        let mut heard: HashMap<MapPlace, (When, KnownPlace)> = HashMap::new();
         for chart in charts {
-            let found = chart.places.found.iter().zip(chart.places.known());
-            for (at, (found, known)) in found.enumerate() {
-                let when = (found.since, at);
-                let (first, before) = heard.entry(&found.id).or_insert((when, known.clone()));
+            for (at, (since, known)) in chart.places.known_since().into_iter().enumerate() {
+                let when = (since, at);
+                let place = known.place.clone();
+                let (first, before) = heard.entry(place).or_insert((when, known.clone()));
                 before.been |= known.been;
                 before.open |= known.open;
+                before.room = before.room.take().or(known.room);
                 if when < *first {
                     *first = when;
                     before.near = known.near;
@@ -219,16 +221,21 @@ impl MapQuestion {
             let mut spots = self.maps.iter().flat_map(|map| &map.spots);
             spots.any(|spot| spot.place == *place)
         };
-        for ground in atlas.maps {
+        // What the app lays out by itself, a whole house or one more room in it, is laid out
+        // by each player's app, from the rooms that this player knows.
+        let is_laid = |map: Uuid, spot: &MapSpot| {
+            let mut house = atlas.houses.iter().filter(|house| house.id == map);
+            house.any(|house| house.spots.contains(spot))
+        };
+        for ground in atlas.maps.iter().filter(|ground| !ground.laid_out) {
             let at = maps.iter().position(|map| map.id == ground.map);
             let at = at.unwrap_or_else(|| {
                 maps.push(StoryMap::new(ground.map, String::new().into()));
                 maps.len() - 1
             });
-            let fresh = ground.spots.into_iter();
-            maps[at]
-                .spots
-                .extend(fresh.filter(|spot| !has_spot(&spot.place)));
+            let fresh = ground.spots.iter();
+            let fresh = fresh.filter(|spot| !has_spot(&spot.place) && !is_laid(ground.map, spot));
+            maps[at].spots.extend(fresh.cloned());
         }
         maps
     }
@@ -259,12 +266,20 @@ impl<'a> Known<'a> {
         let places = charts.iter().flat_map(|chart| &chart.places.found);
         let places = places.filter(|found| is_heard(found));
         let places = places.filter_map(|one| Some((&one.id, question.shared_place(one)?)));
+        let mut places: HashMap<&MapPlace, MapPlace> = places.collect();
+        for extra in charts.iter().flat_map(|chart| chart.places.rooms.extras()) {
+            let shared = Rooms::shared(extra, |house| places.get(house).cloned());
+            if let Some(shared) = shared {
+                places.insert(&extra.place, shared);
+            }
+        }
         let off: HashSet<&MapPlace> = question.maps.iter().flat_map(|map| &map.left_off).collect();
         let drawn = charts.iter().map(|chart| {
             let found = chart.places.found.iter();
             let heard: HashSet<&MapPlace> = found
                 .filter(|found| is_heard(found))
                 .map(|found| &found.id)
+                .chain(chart.places.rooms.extras().map(|extra| &extra.place))
                 .collect();
             let known = chart.places.known().into_iter();
             let known: Vec<KnownPlace> = known.filter(|one| heard.contains(&one.place)).collect();
@@ -286,7 +301,7 @@ impl<'a> Known<'a> {
         Self {
             question,
             charts,
-            places: places.collect(),
+            places,
             atlases,
             unnamed,
             user,
@@ -295,6 +310,12 @@ impl<'a> Known<'a> {
 
     fn id(&self, id: Uuid) -> Option<Uuid> {
         self.question.shared_ids.get(&id).copied()
+    }
+
+    /// Walls that the app laid keep their mark, so new rooms come to them there too.
+    fn walls(&self, id: Uuid) -> Option<Uuid> {
+        let new = self.id(id)?;
+        Some(if is_laid_out(id) { laid_out(new) } else { new })
     }
 
     fn floor(&self, id: Uuid) -> Option<Uuid> {
@@ -558,7 +579,7 @@ impl<'a> Known<'a> {
                         belongs,
                     } = shape.clone();
                     Some(MapShape {
-                        id: self.id(id)?,
+                        id: self.walls(id)?,
                         ground,
                         points,
                         mask,

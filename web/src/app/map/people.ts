@@ -70,7 +70,8 @@ export function peopleOn(
     return at && { place: at };
   };
   const shown = people.flatMap((one): MapPerson[] => {
-    const { id, at, walk, here, said, seen } = one;
+    const { id, walk, here, said, seen } = one;
+    const at = one.room ?? one.at;
     const isPast = !here && !said && !one.shown && !walk && id !== self;
     const person = {
       id,

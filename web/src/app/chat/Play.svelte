@@ -250,7 +250,18 @@
     const isOut = under ? () => true : isElsewhere;
     untrack(() => aloud.came(last, isOut));
   });
-  let toldOverflow = $state(false);
+  let toldForgets = $state(false);
+  /** Why the oldest messages are lost to the AI. What the Scribe reads is not, so nobody
+   * needs to hear of it. */
+  const forgets = $derived.by(() => {
+    if (!playing.overflows || toldForgets || !story.saved) return undefined;
+    if (!story.saved.memory.on) return "off";
+    return memory.oldPart() && "from_file";
+  });
+  async function scribeOn() {
+    const isOn = await story.trySave([], (now) => ({ ...now, memory: { ...now.memory, on: true } }));
+    if (isOn) await memory.read();
+  }
 
   const saved = $derived(story.saved);
   /** Stories from the first test version began this way, and nobody had chosen it. */
@@ -860,10 +871,17 @@
       action={{ label: "Pick another", onclick: () => openSettings("turns") }}
     />
   {/if}
-  {#if playing.overflows && !toldOverflow}
+  {#if forgets === "off"}
     <StoryNote
-      text="This story has grown long. Its oldest messages are no longer sent to the AI."
-      action={{ label: "All right", onclick: () => (toldOverflow = true) }}
+      text="This story has grown long, and the {SCRIBE} is switched off in it. So the AI forgets the oldest messages."
+      action={{ label: "Switch on", onclick: () => void scribeOn() }}
+      also={{ label: "All right", onclick: () => (toldForgets = true) }}
+    />
+  {:else if forgets === "from_file"}
+    <StoryNote
+      text="This story has grown long, and the {SCRIBE} has not read the part that came from a file. So the AI forgets its oldest messages."
+      action={{ label: "Have it read", onclick: () => (remembering = true) }}
+      also={{ label: "All right", onclick: () => (toldForgets = true) }}
     />
   {/if}
   {#if narratorPlaysAll}
