@@ -18,6 +18,7 @@ pub fn member(id: u128, name: &str) -> Member {
         },
         brief: Some(format!("BRIEF-{name} wears a grey coat.\nCarries a lamp.")),
         more: None,
+        nicknames: Vec::new(),
         place: Presence::Stage,
         muted: false,
         persona: false,
@@ -46,6 +47,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         persona: Persona {
             id: Uuid::from_u128(1000),
             name: "Sam".into(),
+            nicknames: Vec::new(),
             description: "{{user}} is new in town.".into(),
             more: None,
         },

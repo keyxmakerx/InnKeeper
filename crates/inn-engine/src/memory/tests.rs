@@ -24,6 +24,7 @@ fn person(id: &str, name: &str) -> PieceRef {
         id: id.into(),
         name: name.into(),
         other_names: Vec::new(),
+        nicknames: Vec::new(),
         importance: Importance::Standard,
         by_player: false,
     }
@@ -785,6 +786,56 @@ fn untidy_items_are_sorted_out() {
         panic!("no run");
     };
     assert_eq!(run.changes[1].wording.pieces, ["mara", "user"]);
+}
+
+#[test]
+fn a_nickname_from_a_page_says_who_is_meant() {
+    let mut pieces = cast();
+    pieces[1].nicknames = vec!["Red".into(), "Moth".into()];
+    pieces[2].nicknames = vec!["Moth".into()];
+    let chat = talk("a", 10);
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let mut book = Book::default();
+    let ask = book
+        .view(&branch)
+        .ask("r1".into(), &chat, &pieces, PLENTY, 0);
+    let (request, pending) = ask.unwrap();
+    assert!(!request.user.contains("Moth"), "only told in one place");
+    let fact = |title: &str, about: &str| json!({"kind": "fact", "title": title, "text": format!("{title} it is."), "about": [about]});
+    let answer = json!({
+        "scenes": [{"from": 1, "to": 10, "text": "They talked."}],
+        "memories": [fact("Tea", "Red"), fact("Rain", "Moth"), fact("Soup", "Mara Venn")],
+    });
+    let mut ids = 0..;
+    let new_id = || format!("n{}", ids.next().unwrap());
+    book.read_answer(&pending, &answer.to_string(), &pieces, new_id)
+        .unwrap();
+    let Some(Record::Run(run)) = book.record("r1") else {
+        panic!("no run");
+    };
+    let about = |title: &str| {
+        let mut changes = run.changes.iter();
+        let change = changes.find(|change| change.wording.title == title);
+        change.unwrap().wording.pieces.clone()
+    };
+    assert_eq!(about("Tea"), ["mara"]);
+    assert_eq!(about("Rain"), [""; 0], "two of them are called that");
+
+    let score = |recent: &str| {
+        let moment = Moment {
+            pieces: &pieces,
+            stage: &[],
+            recent,
+            history_from: None,
+        };
+        let view = book.view(&branch);
+        let ranked = view.rank(&moment, |memory| memory.versions.last());
+        let soup = ranked.iter().find(|one| one.2.wording.title == "Soup");
+        soup.unwrap().0
+    };
+    assert!(score("Where is Red?") > score("Where is the red coat?"));
+    assert_eq!(score("Where is Moth?"), score("Where is she?"));
 }
 
 #[test]

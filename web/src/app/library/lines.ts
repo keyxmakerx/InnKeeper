@@ -259,6 +259,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
     accent,
     tags,
     age,
+    nicknames,
     sections: parts,
     importance,
     usage: when,
@@ -274,6 +275,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
   out.prose("In one line", summary, spoiler ? readers.narrator : readers.everyone);
   out.words("Tags", tags.join(", "));
   out.words("Age", age === null ? "" : String(age));
+  out.words("Nicknames", nicknames?.join(", ") ?? "", readers.everyone);
   if (speaks) voice(out, speaks);
   sections(out, parts, inScene);
   if (event) plan(out, event, nameOf, outcomeOf);

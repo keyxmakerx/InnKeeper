@@ -42,6 +42,15 @@ impl Names {
             names.parts.push(folded(&name));
             names.whole.push(name);
         }
+        // Only whole: "Little" of "Little Red" is a word like any other.
+        let piece = personas.iter().find(|piece| piece.id == id);
+        for name in piece.iter().flat_map(|piece| &piece.nicknames) {
+            let name = only_what_shows(name.expose()).trim().to_owned();
+            if !name.is_empty() && !names.whole.contains(&name) {
+                names.parts.push(folded(&name));
+                names.whole.push(name);
+            }
+        }
         names
             .whole
             .sort_by_key(|name| std::cmp::Reverse(name.len()));
@@ -289,6 +298,19 @@ mod tests {
         ] {
             assert_eq!(named(name).replaced(text), replaced, "{name}");
         }
+    }
+
+    #[test]
+    fn nicknames_go_with_the_name() {
+        let mut robin = piece(1, "Robin Vale");
+        robin.nicknames = vec!["Little Red".to_owned().into(), " ".to_owned().into()];
+        let names = Names::of(id(1), &[robin], &[]);
+        let text = "Little Red, a little red hat, Little John and Robin";
+        let left = "{{user}}, a little red hat, Little John and {{user}}";
+        assert_eq!(names.replaced(text), left);
+        assert_eq!(names.whole, ["Robin Vale", "Little Red"]);
+        assert!(holds(&folded("LITTLE RED ran."), &folded("Little Red")));
+        assert!(names.parts.contains(&folded("Little Red")));
     }
 
     #[test]

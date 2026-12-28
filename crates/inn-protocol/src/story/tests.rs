@@ -40,6 +40,7 @@ fn piece() -> Piece {
         tags: vec![text("MARKER")],
         creator: text("MARKER"),
         age: Some(34),
+        nicknames: vec![text("Birdie MARKER")],
         sections: vec![Section {
             id: id(2),
             title: text("Secret MARKER"),
@@ -182,6 +183,7 @@ fn public_piece(number: u16) -> PublicPiece {
         accent: None,
         tags: Vec::new(),
         age: Some(34),
+        nicknames: vec![text("Birdie")],
         sections: vec![PublicSection {
             title: text("Looks"),
             text: text("Wind-burned."),

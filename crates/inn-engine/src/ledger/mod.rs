@@ -69,6 +69,10 @@ pub struct LedgerPerson {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub other_names: Vec<String>,
+    /// What others call them. Only to find out who is meant: no request tells it.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub nicknames: Vec<String>,
     /// As set for this roleplay.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]

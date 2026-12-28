@@ -1,8 +1,10 @@
 //! Notices that somebody goes by a nickname, so that a reply can be told when the real
 //! name fits better. Models copy what the last replies did, and say "Oh, Sparky" at a
-//! funeral too.
+//! funeral too. Also finds out whose a nickname is.
 
 use std::collections::HashMap;
+
+use crate::text::find_word;
 
 /// How many of the speaker's newest replies are looked at.
 pub(crate) const REPLIES: usize = 8;
@@ -83,6 +85,68 @@ pub(crate) fn is_in_use<'a>(replies: impl Iterator<Item = &'a str>, names: &[Str
     })
 }
 
+/// Those whom a text calls by a nickname, with the place of the first one. Only with a
+/// capital, or "a red coat" would call Red. One that two people share, or that is also
+/// somebody's name, says nothing about who is meant. `names` are in small letters.
+pub(crate) fn called<K: Copy>(
+    text: &str,
+    people: &[(K, &[String])],
+    names: &[String],
+) -> Vec<(usize, K)> {
+    let small = |name: &String| name.trim().to_lowercase();
+    let mut owners: HashMap<String, usize> = HashMap::new();
+    for (_, own) in people {
+        let mut own: Vec<String> = own.iter().map(small).collect();
+        own.sort_unstable();
+        own.dedup();
+        for name in own {
+            *owners.entry(name).or_default() += 1;
+        }
+    }
+    let is_clear = |name: &&String| {
+        let name = small(name);
+        owners.get(&name) == Some(&1) && !names.contains(&name)
+    };
+    let people = people.iter().filter_map(|(who, own)| {
+        let own = own.iter().filter(is_clear);
+        let found = own.filter_map(|name| find_word(text, &with_a_capital(name.trim())));
+        found.min().map(|at| (at, *who))
+    });
+    people.collect()
+}
+
+/// With a capital, as above, whoever else has the same one.
+pub(crate) fn has_one_of(text: &str, nicknames: &[String]) -> bool {
+    nicknames.iter().any(|name| {
+        let name = name.trim();
+        !name.is_empty() && find_word(text, &with_a_capital(name)).is_some()
+    })
+}
+
+fn with_a_capital(name: &str) -> String {
+    let mut letters = name.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
+/// Whether a word of a name stands in the text as a name. Not where a sentence begins with
+/// it and goes on, because "Will you come?" names nobody.
+pub(crate) fn is_named(text: &str, word: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = find_word(rest, word) {
+        let (before, after) = (&rest[..at], &rest[at + word.len()..]);
+        let begins = match before.trim_end().chars().next_back() {
+            Some(last) => matches!(last, '.' | '!' | '?' | '…' | ':' | '"' | '“' | '„' | '«'),
+            None => true,
+        };
+        if !begins || !after.starts_with(' ') {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
 /// What is said out loud.
 pub(crate) fn in_quotes(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
@@ -144,6 +208,45 @@ mod tests {
         ] {
             assert!(sees(replies), "{replies:?}");
         }
+    }
+
+    #[test]
+    fn a_nickname_calls_the_one_person_who_has_it() {
+        let own = [&["red", "Kit"][..], &["Kit", "Boss", "Ilse"], &[]];
+        let own = own.map(|all| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>());
+        let people: Vec<(usize, &[String])> = own.iter().map(Vec::as_slice).enumerate().collect();
+        let calls = |text: &str| -> Vec<usize> {
+            let found = called(text, &people, &["ilse".to_owned()]);
+            found.into_iter().map(|(_, who)| who).collect()
+        };
+        assert_eq!(calls("\"Red, come here!\""), [0]);
+        assert_eq!(calls("Boss and Red nod."), [0, 1]);
+        assert!(calls("A red coat, a boss, Reds.").is_empty());
+        // Of two people, and a name of somebody else.
+        assert!(calls("Kit and Ilse nod.").is_empty());
+    }
+
+    #[test]
+    fn a_word_that_begins_a_sentence_is_no_name() {
+        for text in [
+            "Oh, Will.",
+            "Will! Come here.",
+            "Is Will in?",
+            "Yes. Will?",
+            "Will’s boat.",
+        ] {
+            assert!(is_named(text, "Will"), "{text}");
+        }
+        for text in [
+            "Will you come?",
+            "Yes. Will you?",
+            "I will.",
+            "Willow, wait.",
+            "",
+        ] {
+            assert!(!is_named(text, "Will"), "{text}");
+        }
+        assert!(is_named("Will you ask Will?", "Will"));
     }
 
     #[test]

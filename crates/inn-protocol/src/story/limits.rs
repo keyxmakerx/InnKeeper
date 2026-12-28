@@ -60,6 +60,9 @@ pub struct StoryLimits {
     /// The traits of one section, and the letters in the text of one.
     pub traits: u32,
     pub trait_text: u32,
+    /// What others call somebody, and the letters in one.
+    pub nicknames: u32,
+    pub nickname: u32,
 
     /// All texts of one piece, lorebook or scene together, in bytes of UTF-8.
     /// Leaves room for the rest within the 1 MB a record can hold.
@@ -101,6 +104,8 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     hint: 300,
     traits: 12,
     trait_text: 500,
+    nicknames: 8,
+    nickname: 60,
 
     record_bytes: 600_000,
     public_bytes: 4_000_000,
@@ -383,6 +388,12 @@ impl Meter {
         })
     }
 
+    pub fn nicknames(&mut self, all: &[Private<String>]) -> Checked {
+        count(StoryPart::Name, all.len(), STORY_LIMITS.nicknames)?;
+        all.iter()
+            .try_for_each(|one| self.text(StoryPart::Name, one, STORY_LIMITS.nickname))
+    }
+
     pub fn traits(&mut self, traits: &[Trait]) -> Checked {
         count(StoryPart::Traits, traits.len(), STORY_LIMITS.traits)?;
         traits.iter().try_for_each(|one| {
@@ -462,6 +473,7 @@ impl Piece {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
         meter.heading(&self.name, &self.summary, &self.tags)?;
         meter.text(StoryPart::Creator, &self.creator, STORY_LIMITS.name)?;
+        meter.nicknames(&self.nicknames)?;
         meter.sections(&self.sections)?;
         meter.usage(&self.usage)?;
         place(self.place)?;

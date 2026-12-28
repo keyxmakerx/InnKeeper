@@ -207,6 +207,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
         tags: source.tags.iter().cloned().map(Private::new).collect(),
         creator: source.creator.clone().into(),
         age: None,
+        nicknames: Vec::new(),
         sections,
         importance: Importance::default(),
         usage: Usage::default(),

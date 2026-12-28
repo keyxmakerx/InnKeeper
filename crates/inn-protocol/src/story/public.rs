@@ -55,6 +55,10 @@ pub struct PublicPiece {
     #[ts(as = "Vec<String>")]
     pub tags: Vec<Private<String>>,
     pub age: Option<u32>,
+    /// See [`Piece::nicknames`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub nicknames: Vec<Private<String>>,
     pub sections: Vec<PublicSection>,
     pub importance: Importance,
     /// Whoever takes a copy gets it with `when_it_fits` off, and with
@@ -382,6 +386,7 @@ impl Check<'_> {
         self.picture(piece.picture)?;
         self.meter
             .heading(&piece.name, &piece.summary, &piece.tags)?;
+        self.meter.nicknames(&piece.nicknames)?;
         self.sections(&piece.sections)?;
         self.meter.usage(&piece.usage)?;
         place(piece.place)?;

@@ -20,7 +20,7 @@ use super::{Ledger, LedgerPerson};
 use crate::lenient::{as_bool, as_number, as_text, split_commas};
 use crate::memory::json;
 use crate::memory::text::{Haystack, one_line, short_name, words};
-use crate::private_debug;
+use crate::{nickname, private_debug};
 
 /// Far more than a sensible answer holds.
 const LONGEST_ANSWER: usize = 100_000;
@@ -494,12 +494,21 @@ fn who(named: &str, pending: &Pending) -> Option<Uuid> {
     }
     let short = |person: &&LedgerPerson| short_name(&person.name).as_ref() == Some(&named);
     let mut people = pending.people.iter().filter(short);
+    if let Some(person) = people.next() {
+        return people.next().is_none().then_some(person.id);
+    }
+    let called = |person: &&LedgerPerson| person.nicknames.iter().any(|n| words(n) == named);
+    let mut people = pending.people.iter().filter(called);
     let person = people.next()?;
     people.next().is_none().then_some(person.id)
 }
 
 /// Whether a message speaks of them, also by their first name.
 pub(super) fn is_named(person: &LedgerPerson, text: &str) -> bool {
+    // Two who share a nickname may both be meant, so both are looked at.
+    if nickname::has_one_of(text, &person.nicknames) {
+        return true;
+    }
     let text = Haystack::new(text);
     let mut names = std::iter::once(&person.name).chain(&person.other_names);
     names.any(|name| text.has(name) || short_name(name).is_some_and(|name| text.has(&name)))

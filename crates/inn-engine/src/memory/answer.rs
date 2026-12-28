@@ -982,6 +982,14 @@ impl Reader<'_> {
         if found.is_empty() {
             found = self.pieces.iter().filter(short).collect();
         }
+        // Two who share one are told apart by nothing, so it is nobody's.
+        if found.is_empty() {
+            let is_called = |piece: &&PieceRef| piece.nicknames.iter().any(|n| words(n) == name);
+            found = self.pieces.iter().filter(is_called).collect();
+            if found.len() > 1 {
+                return None;
+            }
+        }
         if found.len() > 1 {
             found.retain(|piece| self.pending.was_there(&piece.id));
         }
