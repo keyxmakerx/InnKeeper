@@ -557,6 +557,80 @@ fn an_event_without_a_text_is_told_by_its_line_or_its_name() {
 }
 
 #[test]
+fn a_piece_with_only_a_line_is_told_by_it() {
+    let mut story = story();
+    let mut quay = piece(21, "Quay");
+    quay.usage.always = true;
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![quay])];
+    // A name alone says nothing.
+    lacks(&sent(&story, wren()), &["Quay"]);
+    let with = |change: &dyn Fn(&mut Piece)| {
+        let mut story = story.clone();
+        let quay = &mut story.books[0].pieces[0];
+        quay.summary = "Where the boats\ntie up.".to_owned().into();
+        quay.sections = vec![section(22, "Description", " ", Reader::Everyone)];
+        change(quay);
+        story
+    };
+    let line = "Quay: Where the boats tie up.";
+    holds(&sent(&with(&|_| ()), wren()), &[line]);
+    holds(&sent(&with(&|quay| quay.sections.clear()), wren()), &[line]);
+    // By the same rules as a text: when it is mentioned, and only while it is on.
+    let by_name = with(&|quay| quay.usage.always = false);
+    lacks(&sent(&by_name, wren()), &["Where the boats"]);
+    let mut mentioned = by_name;
+    let from = inn_protocol::Speaker::Persona(id(3));
+    let asks = message(61, from, "Shall we go down to the quay?");
+    mentioned.branch.push(asks);
+    holds(&sent(&mentioned, wren()), &[line]);
+    let off = with(&|quay| quay.usage.enabled = false);
+    lacks(&sent(&off, wren()), &["Where the boats"]);
+    let kept = kept_back(&off, wren());
+    assert!(kept.iter().any(|kept| kept.piece == id(21)));
+    // Whom its empty section is for, and what is a secret, still counts.
+    let narrators = with(&|quay| quay.sections[0].reader = Reader::Narrator);
+    lacks(&sent(&narrators, wren()), &["Where the boats"]);
+    holds(&sent(&narrators, Audience::Narrator), &["Where the boats"]);
+    let secret = with(&|quay| quay.spoiler = true);
+    lacks(&sent(&secret, wren()), &["Where the boats"]);
+    // With any text it is told by that, also when this voice may not read it.
+    let written = with(&|quay| quay.sections[0].text = "Wet stone.".to_owned().into());
+    let text = sent(&written, wren());
+    holds(&text, &["Wet stone."]);
+    lacks(&text, &["Where the boats"]);
+    let hidden = with(&|quay| quay.sections = vec![section(22, "", "A body.", Reader::Narrator)]);
+    lacks(&sent(&hidden, wren()), &["Where the boats", "A body."]);
+}
+
+#[test]
+fn the_title_of_a_single_section_is_told_if_the_user_wrote_it() {
+    let mut story = story();
+    let titled = |title: &str| vec![section(22, title, "Low tide.", Reader::Everyone)];
+    let mut quay = piece(21, "Quay");
+    quay.usage.always = true;
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![quay])];
+    for title in ["", "Description", " rule ", "Quay"] {
+        story.books[0].pieces[0].sections = titled(title);
+        story.characters[3].sections = titled(title);
+        story.roleplay.sections = titled(title);
+        let text = sent(&story, wren());
+        holds(&text, &["Quay: Low tide."]);
+        lacks(&text, &["## Description", "## rule", "Quay:\n"]);
+    }
+    story.books[0].pieces[0].sections = titled("At night");
+    story.characters[3].sections = titled("Last winter");
+    story.roleplay.sections = titled("The bet");
+    let told = [
+        "Quay:\n## At night\nLow tide.",
+        "## Last winter\nLow tide.",
+        "## The bet\nLow tide.",
+    ];
+    holds(&sent(&story, wren()), &told);
+}
+
+#[test]
 fn an_event_is_there_only_while_it_runs() {
     let mut story = story();
     let mut storm = piece(21, "Storm");
@@ -678,7 +752,7 @@ fn a_persona_keeps_their_own_secrets() {
     let text = sent(&story, wren());
     holds(
         &text,
-        &["- Sam (also the user's, only standing by): Sam-Summary\nSam-Everyone"],
+        &["- Sam (also the user's, only standing by): Sam-Summary\n## Looks\nSam-Everyone"],
     );
     lacks(&text, &["Sam-Character"]);
     let text = sent(&story, Audience::Character(id(9)));

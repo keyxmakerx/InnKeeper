@@ -14,6 +14,33 @@ pub struct BuiltInStart {
 }
 
 const PERSONALITY: &str = "Personality";
+/// Titles that the app gives by itself: what the built-in kinds start with, what an
+/// imported card or lorebook is split into, and what is known of a player's persona.
+const OF_THE_APP: [&str; 17] = [
+    "",
+    "Profile",
+    "Appearance",
+    PERSONALITY,
+    "Background",
+    "Way of talking",
+    "Secrets",
+    "Description",
+    "Members",
+    "What happens",
+    "Rule",
+    "Plot",
+    "Scenario",
+    "Instructions",
+    "Final instructions",
+    "Note",
+    "About",
+];
+
+/// Whether a title says nothing that the user wrote.
+pub(super) fn is_the_apps(title: &str) -> bool {
+    let title = title.trim();
+    OF_THE_APP.iter().any(|own| own.eq_ignore_ascii_case(title))
+}
 
 pub fn built_in_kind(kind: BuiltInKind) -> BuiltInStart {
     use Reader::{Character, Everyone, Narrator};
@@ -149,6 +176,18 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
 mod tests {
     use super::super::testing::{counter, id};
     use super::*;
+
+    #[test]
+    fn a_title_of_the_apps_is_told_from_the_users() {
+        use BuiltInKind::*;
+        for kind in [Person, Place, Faction, Thing, Event, Rule, Plot, Other] {
+            for section in built_in_kind(kind).starts_with.sections {
+                assert!(is_the_apps(section.title.expose()), "{kind:?}");
+            }
+        }
+        assert!(is_the_apps(" description "));
+        assert!(!is_the_apps("Last night"));
+    }
 
     #[test]
     fn a_new_piece_starts_as_its_kind_says() {

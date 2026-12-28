@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::about::{About, Open, about};
 use super::apart::as_seen;
+use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
 use super::own::ShortHere;
 use super::shorter::in_short;
@@ -379,6 +380,11 @@ pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
         for piece in &from.pieces {
             let has_text = |section: &Section| !section.text.expose().trim().is_empty();
             if !piece.sections.iter().any(has_text) {
+                // Then only its line is told.
+                let is_off = telling.use_of(piece, &states).err();
+                if let Some(why) = is_off.filter(|_| !piece.summary.expose().trim().is_empty()) {
+                    keep(piece.id, None, why);
+                }
                 continue;
             }
             match telling.use_of(piece, &states) {
@@ -846,10 +852,10 @@ impl<'a> Telling<'a> {
 
     /// The sections that pass, as one text. None if there is nothing to say.
     ///
-    /// Titles are left out of a piece with one section, because they are often
-    /// just "Description". A voice that knows more than the characters do is told
-    /// what is secret, except where a character's sections are all for that
-    /// character alone, because an imported card marks it all so.
+    /// Of a single section only a title that the user wrote is told. A voice that
+    /// knows more than the characters do is told what is secret, except where a
+    /// character's sections are all for that character alone, because an imported
+    /// card marks it all so.
     fn told(
         &self,
         piece: &Piece,
@@ -878,7 +884,11 @@ impl<'a> Telling<'a> {
                     }
                 };
                 let title = one_line(section.title.expose());
-                let title = if several { title } else { String::new() };
+                let says_nothing = || is_the_apps(&title) || title == one_line(called(piece));
+                let title = match several || !says_nothing() {
+                    true => title,
+                    false => String::new(),
+                };
                 let text = section.text.expose().trim();
                 let text = match self.how_it_shows(piece, section) {
                     Some((above, below)) => format!("{above}{text}\n{below}"),
@@ -1068,7 +1078,8 @@ impl<'a> Telling<'a> {
                 place,
                 PromptPlace::BeforeCharacters | PromptPlace::AfterCharacters
             );
-            let is_named = beside_characters || (with_scenario && saved.sections.len() > 1);
+            let says_something = saved.sections.len() > 1 || !is_the_apps(&title);
+            let is_named = beside_characters || (with_scenario && says_something);
             let heading = match (is_named, secret) {
                 (_, true) => format!("{title} (no character knows this)"),
                 (true, false) => title.clone(),
@@ -1326,11 +1337,17 @@ impl<'a> Telling<'a> {
 
         let mut texts = self.placed(piece, owner, |_| true);
         let is_written = |section: &Section| !section.text.expose().trim().is_empty();
-        if piece.plan.is_some() && !piece.sections.iter().any(is_written) && self.may_name(piece) {
-            // Its line or its name says what happens, or nobody would hear of it.
-            let line = readable_summary(piece, self.voice).unwrap_or_default();
-            let line = Some(line.trim()).filter(|line| !line.is_empty());
-            let text = one_line(line.unwrap_or(called(piece)));
+        if !piece.sections.iter().any(is_written) && self.may_name(piece) {
+            let line = readable_summary(piece, self.voice).map(one_line);
+            let text = if piece.plan.is_some() {
+                // Its line or its name says what happens, or nobody would hear of it.
+                line.unwrap_or_else(|| one_line(called(piece)))
+            } else {
+                // Its sections say who it is for, even while they are empty.
+                let is_for_them = piece.sections.is_empty()
+                    || readable_sections(piece, owner, self.voice).next().is_some();
+                line.filter(|_| is_for_them).unwrap_or_default()
+            };
             if !text.is_empty() {
                 let place = piece.place;
                 texts.push(PlacedText { place, text });
@@ -1434,8 +1451,7 @@ pub(super) fn words_of(piece: &Piece, usage: &Usage) -> Triggers {
     words
 }
 
-/// What anyone may know of them. Without titles if there is only one section,
-/// because they are often just "Description".
+/// What anyone may know of them. Of a single section only a title that the user wrote.
 fn open_sections(piece: &Piece) -> Vec<Open> {
     let mut open: Vec<Open> = piece
         .sections
@@ -1448,7 +1464,9 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
             text: section.text.expose().trim().to_owned(),
         })
         .collect();
-    if let [only] = open.as_mut_slice() {
+    if let [only] = open.as_mut_slice()
+        && (is_the_apps(&only.heading) || only.heading == one_line(called(piece)))
+    {
         only.heading.clear();
     }
     open
