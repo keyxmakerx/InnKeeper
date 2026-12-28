@@ -72,7 +72,7 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
     case "change":
       return [
         { icon: "idea", text: "What is missing here?" },
-        { icon: "quill", text: "Write the empty sections with me" },
+        { icon: "quill", text: "Fill this out for me" },
         { icon: "show", text: "Who reads which section?" },
         make,
       ];

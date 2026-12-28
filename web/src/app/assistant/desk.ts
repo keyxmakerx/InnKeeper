@@ -29,6 +29,8 @@ import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere }
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
+import { onlyAdded } from "./more";
+import { lackingIn, wantsLittle } from "./whole";
 import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
@@ -352,6 +354,12 @@ export const AGE_TOOL: ToolDefinition = tool(
 const problem = (text: string) => ({ problem: text });
 
 /** Also one that the person did not want. */
+/** For a scene that the AI gave none. */
+const NO_NAME = "New scene";
+const hasNoName = ({ kind, isNew, fields }: Draft): boolean =>
+  kind === "scene" && isNew && fields.some(({ what, text, own, state }) => what === "name" && text === NO_NAME && !own && !state);
+const isEmptyScene = ({ kind, isNew, awaited, fields, decided }: Draft): boolean =>
+  kind === "scene" && isNew && !awaited.length && ![...fields, ...decided].some(({ what }) => what === "cast");
 const hasAge = ({ fields, decided }: Draft): boolean => [...fields, ...decided].some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
 function isMaybeYoung({ fields }: Draft): boolean {
@@ -393,6 +401,15 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): str
  * an AI service. Nothing here trusts the model: what it asks for may come from a
  * trick in somebody's character card.
  */
+/** Something that a draft still needs. */
+export interface Gap {
+  key: string;
+  what: "who" | "cast" | "part" | "age";
+  /** Of the person who is missing, or else the ref of the draft. */
+  name: string;
+  part?: string;
+}
+
 export class Desk {
   /** The AI knows things only by these, and only those it was told of. */
   private readonly refs = new Map<string, string>();
@@ -437,6 +454,8 @@ export class Desk {
   private readonly doubted = new Set<string>();
   /** Drafts whose age was asked for. The person may have thrown it away. */
   private readonly aged = new WeakSet<Draft>();
+  /** Whose AI has heard once what they still need. */
+  private readonly filled = new WeakSet<Draft>();
   /** Those whose age was doubted. A grown-up son is right too. */
   private readonly grown = new WeakSet<Draft>();
   /** New scenes for which it was asked who is there. */
@@ -564,6 +583,13 @@ export class Desk {
     // the person is still asked before another service gets that.
     this.opened.delete(id);
   }
+
+  /** What the person wrote last. */
+  get asked(): string {
+    return this.words;
+  }
+  /** Set while the AI adds to somebody after a press, so that it takes nothing away. */
+  adds: { section?: string } | undefined;
 
   /** The person wrote something of their own. */
   begin(words: string): void {
@@ -806,6 +832,21 @@ export class Desk {
   /** New people without an age. The person may not want one, which counts as decided. */
   get ageless(): string[] {
     return this.options.drafts.all.flatMap((one) => (this.aged.has(one) && !hasAge(one) ? [one.ref] : []));
+  }
+
+  /** All that what was drafted still needs, and that the AI has heard of. `key` stays the
+   * same while the same thing is missing. */
+  get gaps(): Gap[] {
+    const { all } = this.options.drafts;
+    const several = wantsSeveral(this.words);
+    return [
+      ...this.missing.map((name): Gap => ({ key: `who ${fold(name)}`, what: "who", name: inBrackets(name) })),
+      ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
+      ...all.flatMap((one) =>
+        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, part })),
+      ),
+      ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
+    ];
   }
 
   /** The person may want more than what is drafted by now. Only a scene says whom it needs. */
@@ -1225,11 +1266,12 @@ export class Desk {
         return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
       }
       const tidied = tidy(wantedIn(wanted));
-      const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? "New scene" : undefined)) : undefined);
+      const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? NO_NAME : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
-      draft = drafts.named(kind, name, this.awaitsDraft);
+      // A scene that had no name until now is the same one.
+      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : undefined);
       thing = draft ? undefined : await this.namesake(kind, name, service);
     }
     if (draft) return this.fill(draft, wanted, service);
@@ -1238,7 +1280,7 @@ export class Desk {
     }
     if (!thing) {
       if (wanted.kind === "character" && this.missing.length) {
-        if (isNobody(String(wanted.name))) return notDrafted("That is no name. Draft them again with a real one.");
+        if (isNobody(String(wanted.name))) return notDrafted(`That is no name. Draft them again under a name that somebody would have, in place of “${inBrackets(String(wanted.name))}”.`);
         drafts.nameAwaited(String(wanted.name));
       }
       const names = this.waitedFor(wanted.kind as NewKind, String(wanted.name));
@@ -1752,7 +1794,9 @@ export class Desk {
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     drafts.expect(draft, fresh);
-    const unfit = drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast }, known?.content);
+    const texts = tidy(wantedIn(wanted));
+    const { adds } = this;
+    const unfit = drafts.fill(draft, now.content, { ...(adds ? onlyAdded(texts, draft, now.content, adds.section) : texts), cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
@@ -1785,20 +1829,27 @@ export class Desk {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
     }
+    const lacks = this.filled.has(draft) || wantsLittle(this.words) ? [] : lackingIn(draft);
+    if (lacks.length) {
+      this.filled.add(draft);
+      // First, because small models do only what they hear first.
+      problems.unshift(`They cannot be played like this yet. Missing, or with hardly anything in it: ${lacks.join(", ")}. Make that up and draft it now with this ref, each section in full. Leave out what another part says.`);
+    }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
       problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }
+    if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
       problems.push(
-        `${NOT_WRITTEN}: ${missing.join(", ")}. Draft each of them now as a character of that name${missing.some(isNobody) ? ", and think of a real name for whoever has none" : ""}. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
+        `${NOT_WRITTEN}: ${missing.join(", ")}. Draft each of them now as a whole character of that name${missing.some(isNobody) ? ", and think of a real name for whoever has none" : ""}. They join the scene once they are kept. If the person has them already, search for them and draft the scene again with their refs.`,
       );
-    } else if (draft.kind === "scene" && draft.isNew && !this.empty.has(draft) && !draft.awaited.length && !draft.fields.some(({ what }) => what === "cast")) {
+    } else if (!this.empty.has(draft) && isEmptyScene(draft)) {
       this.empty.add(draft);
       problems.push(
-        "Nobody is in this scene yet. Draft everybody the person asked for now, each as a character with a real name and an age, and then the scene's cast with this ref. If it is meant to be empty, leave it.",
+        "Nobody is in this scene yet. Draft everybody the person asked for now, each as a whole character with a real name, and then the scene's cast with this ref. If it is meant to be empty, leave it.",
       );
     }
     return {

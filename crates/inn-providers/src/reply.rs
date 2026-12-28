@@ -338,18 +338,25 @@ impl ReplyParser {
     fn done(&mut self, events: &mut Vec<ChatEvent>) {
         // Refused: the calls were not meant to happen.
         if !self.refused && !self.calls.is_empty() {
-            match (self.reason, self.calls.finish()) {
-                // Nor were these: the reply was cut short.
-                (Some(FinishReason::Length), _) => {}
-                (_, Some(mut calls)) => {
-                    if let Some(notes) = self.notes.take().filter(|notes| !notes.is_empty()) {
-                        calls[0].state = Some(pack_state(&self.model, notes.into()));
-                    }
-                    events.extend(calls.into_iter().map(ChatEvent::ToolCall));
-                    // Gemini and some local servers end this with "stop".
-                    self.reason = Some(FinishReason::ToolCalls);
-                }
-                (_, None) => return self.fail(events),
+            let is_cut = self.reason == Some(FinishReason::Length);
+            let calls = if is_cut {
+                // The last one is mostly half, and the others are whole.
+                Some(self.calls.finished())
+            } else {
+                self.calls.finish()
+            };
+            let Some(mut calls) = calls else {
+                return self.fail(events);
+            };
+            if let Some(first) = calls.first_mut()
+                && let Some(notes) = self.notes.take().filter(|notes| !notes.is_empty())
+            {
+                first.state = Some(pack_state(&self.model, notes.into()));
+            }
+            events.extend(calls.into_iter().map(ChatEvent::ToolCall));
+            if !is_cut {
+                // Gemini and some local servers end this with "stop".
+                self.reason = Some(FinishReason::ToolCalls);
             }
         }
         if self.input_tokens.is_some() || self.output_tokens.is_some() {
@@ -709,9 +716,19 @@ mod tests {
         };
         let events =
             |arguments, reason| read(ProviderKind::OpenaiCompatible, &reply(arguments, reason));
-        for arguments in ["{", "{}"] {
+        for arguments in ["{", ""] {
             assert_eq!(events(arguments, "length"), [done(FinishReason::Length)]);
         }
+        // One that was finished before the room ran out is not lost.
+        assert!(matches!(
+            events("{}", "length")[..],
+            [
+                ChatEvent::ToolCall(_),
+                ChatEvent::Done {
+                    reason: FinishReason::Length
+                }
+            ]
+        ));
         assert_eq!(events("{}", "content_filter"), [refused()]);
         for arguments in ["{", "[]", "3"] {
             let events = events(arguments, "tool_calls");

@@ -70,8 +70,7 @@ export function wordsForTrait({ name, text }: WantedTrait, age: number | null): 
   const ready = traitList.find((one) => isNamed(one, name));
   const words = text.trim().replace(/\s+/g, " ") || ready?.text;
   if (!words) {
-    const names = traitList.filter((one) => !isForGrownUps(one.name, age)).map((one) => one.name);
-    return { problem: `The app has no sentence for “${name}”. Write it as “${name}: ” and a sentence about what others see them do, or pick from these: ${names.join(", ")}.` };
+    return { problem: `The app has no sentence for “${name}”. Write it as “${name}: ” and a sentence about what others see them do.` };
   }
   if ([...name].length > LONGEST_TRAIT_NAME) return { problem: "The name of a trait is a word or two." };
   if ([...words].length > LONGEST_TRAIT) return { problem: `The text of “${name}” is too long. One sentence is enough.` };

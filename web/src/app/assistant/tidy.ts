@@ -61,11 +61,13 @@ const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text
 
 /** A name for now, as in “New Character”. */
 const isStandIn = (name: string) => /^\W*(new|unnamed) (character|persona|person|place|scene)\W*$/i.test(name);
-/** “Age: 52” under Age. The label is not part of the text. */
+/** “Age: 52” under Age, or “Background (character): Born at sea.” The label is not part of the text. */
 const withoutLabel = (label: string, text: string) => {
   const [first = "", ...more] = text.split(":");
-  return more.length && isSameTitle(first.replace(/[*_#]/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
+  return more.length && isSameTitle(first.replace(/[*_#]|\s*\((everyone|character|narrator)\)\s*$/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
 };
+/** Lines that show how somebody talks have a place of their own. */
+const EXAMPLES = /^(example|sample)s?( (lines?|dialogues?|dialogs?|exchanges?))?$/;
 const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
 
 /** From the widest to the narrowest. Without one it is for the narrator, or in
@@ -102,6 +104,7 @@ export function tidy(wanted: Wanted): Wanted {
   const { sections, ...rest } = wanted;
   const text = (one: string | undefined) => (one && !isPlaceholder(one.trim()) ? one : undefined);
   const fields = { name: text(rest.name), line: text(rest.line), age: text(rest.age) };
+  let examples = text(rest.examples);
   const kept: Titled[] = [];
   for (const one of sections) {
     const { title, reader = one.reader } = titleIn(one.title);
@@ -120,6 +123,10 @@ export function tidy(wanted: Wanted): Wanted {
       words = others.join("\n").trim();
     }
     if (!words.trim() || isPlaceholder(words.trim())) continue;
+    if (EXAMPLES.test(field)) {
+      examples ??= words;
+      continue;
+    }
     if (isOpen && (field === "name" || field === "line" || field === "age")) {
       const now = (fields[field] ??= words);
       if (now === words || (field === "age" && ageIn(now) === ageIn(words))) continue;
@@ -139,7 +146,7 @@ export function tidy(wanted: Wanted): Wanted {
   }
   if (fields.line) fields.line = withoutLabel("line", fields.line);
   if (fields.age) fields.age = ageIn(fields.age);
-  return { ...rest, ...fields, sections: kept };
+  return { ...rest, ...fields, ...(examples === undefined ? {} : { examples }), sections: kept };
 }
 
 /** Beginnings of the longer words, so that “letters” is the same as “letter”. */

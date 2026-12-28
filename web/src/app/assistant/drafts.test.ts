@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -11,9 +11,12 @@ import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
 import { givenAway, leftOver, losesMost, shrinks, tellSecrets, tidy, worthSaying } from "./tidy";
 import { Talk } from "./talk.svelte";
+import { KEEPER_SETS } from "./apply";
+import { joined, moreFor } from "./more";
 import { find } from "./search";
 import type { Thing } from "./things";
-import { answerOf, modelsOf, person, section, Store } from "./testing";
+import { lackingIn } from "./whole";
+import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -487,7 +490,7 @@ test("a line that tells a secret is sent back, and marked for the person", async
     { draft: { ref: "draft-1", line: "A nun who brings bread." } },
     "Here.",
   ];
-  await talk.send("Make a nun who secretly reads every letter");
+  await talk.send("Make a sketch of a nun who secretly reads every letter");
   expect(said(0)).toContain("The line gives away what stands in “Secrets”");
   // Nothing is missing by then, so nothing is asked again.
   expect(ai.asked).toHaveLength(2);
@@ -701,11 +704,14 @@ test("an age inside a section goes to the age, and one in words is sent back", a
   const profile = (text: string) => [{ title: "Profile", text }];
   expect(tidied({ sections: profile("Age: 52\nRows.") })).toMatchObject({ age: "52", sections: profile("Rows.") });
   expect(tidied({ sections: profile("Age: 52") }).sections).toEqual([]);
+  // Who reads it is no part of the text, and example lines have their own place.
+  expect(tidied({ sections: [{ title: "Background", text: "Background (character): Born at sea." }] }).sections).toMatchObject([{ title: "Background", text: "Born at sea." }]);
+  expect(tidied({ sections: [{ title: "Example lines", text: "Ada: “Come in.”" }] })).toMatchObject({ examples: "Ada: “Come in.”", sections: [] });
   // Two that differ both stay.
   expect(tidied({ age: "40", sections: profile("Age: 52") })).toMatchObject({ age: "40", sections: profile("Age: 52") });
   expect(tidied({ sections: profile("Age: under 18") })).toMatchObject({ age: undefined, sections: profile("Age: under 18") });
   ai.moves = [{ draft: { kind: "character", name: "Odile", age: "Fifty." } }, { draft: { ref: "draft-1", age: 50 } }, "Here."];
-  await talk.send("Make Odile");
+  await talk.send("Make a sketch of Odile");
   expect(said(0)).toContain("The age has to be a number");
   expect(ai.asked).toHaveLength(2);
   expect(part(drafted(), "age").text).toBe("50");
@@ -720,8 +726,8 @@ test("trigger words for a scene are left out without a word", async () => {
 
 test("what a tool gave back is not shown as an answer", async () => {
   const answer = JSON.stringify({ draft: "draft-1", note: "The person sees it." });
-  ai.moves = [{ draft: { kind: "character", name: "Odile" } }, answer];
-  await talk.send("Make Odile");
+  ai.moves = [{ draft: { kind: "character", name: "Odile", age: 50 } }, answer];
+  await talk.send("Make a sketch of Odile");
   expect(drafted().title).toBe("Odile");
   expect(talk.said.at(-1)!.text).toBe("");
   expect(talk.problem).toBe("");
@@ -1050,7 +1056,7 @@ test("what does not fit is said and not saved", async () => {
   await talk.send("Go");
   const draft = drafted();
   expect(draft.fields.map(({ what }) => what)).toEqual(["name"]);
-  expect(ai.results[0]!.problems).toEqual(["A section needs a short title.", "How they talk does not fit here."]);
+  expect(ai.results[0]!.problems).toEqual(["A section needs a short title.", "Example lines does not fit here."]);
   talk.drafts.change(draft, part(draft, "name").id, "");
   await keep(draft, "name");
   expect(draft.problem).toBe("It needs a name first.");
@@ -1314,10 +1320,10 @@ test("a trait does not go into a section that was locked while the draft waited"
   expect(await traitsOf(wren.id)).toEqual([]);
 });
 
-test("the AI hears which traits there are if it names one that needs words, and that twelve are the most", async () => {
+test("the AI hears that a trait of its own needs words, and that twelve are the most", async () => {
   const traits = Array.from({ length: 11 }, (_, at) => ({ name: `Side ${at}`, text: "Shows." }));
   const { draft } = await withTraits(["Zesty", "Blunt", "Calm"], { sections: [personality({ traits })] });
-  expect(said(-1)).toMatch(/no sentence for “Zesty”.*Blunt, .*Flirtatious/);
+  expect(said(-1)).toMatch(/no sentence for “Zesty”\. Write it as “Zesty: ” and a sentence/);
   expect(said(-1)).toContain("“Calm” is one trait too many");
   expect(draft!.fields.map(({ title }) => title)).toEqual(["Blunt"]);
 });
@@ -1371,7 +1377,7 @@ test("a trait goes to nobody whom the card did not name, until the person saw wh
   expect(await traitsOf(wren.id)).toEqual(["Personality: Jealous. Watches the mill."]);
 });
 
-const vera = (more: object = {}) => ({ draft: { kind: "character", name: "Vera", line: "Mends nets.", age: 40, ...more } });
+const vera = (more: object = {}) => ({ draft: { kind: "character", name: "Vera", line: "Mends nets.", age: 40, ...WHOLE, ...more } });
 const titles = () => talk.drafts.all.map(({ title }) => title);
 
 test("one who was asked for stays one, whatever the AI calls them next", async () => {
@@ -1388,11 +1394,11 @@ test("one who was asked for stays one, whatever the AI calls them next", async (
   await talk.send("I don't like the name");
   expect(said(0)).toContain("There is draft-1 already");
   expect(titles()).toEqual(["Nora"]);
-  ai.moves = [{ draft: { kind: "character", name: "Joss", age: 30 } }, { draft: { kind: "character", name: "Joss", age: 30 } }];
+  ai.moves = [{ draft: { kind: "character", name: "Joss", age: 30, ...WHOLE } }, { draft: { kind: "character", name: "Joss", age: 30, ...WHOLE } }];
   await talk.send("und ihr Bruder");
   expect(titles()).toEqual(["Nora", "Joss"]);
   // Whoever is asked for as somebody else is somebody else.
-  ai.moves = [{ draft: { kind: "character", name: "Joss Quill", age: 8 } }];
+  ai.moves = [{ draft: { kind: "character", name: "Joss Quill", age: 8, ...WHOLE } }];
   await talk.send("Now another character");
   expect(titles()).toEqual(["Nora", "Joss", "Joss Quill"]);
 });
@@ -1416,7 +1422,10 @@ test("a draft is never forgotten, and its text can be read again", async () => {
   for (let n = 0; n < 30; n++) await talk.send(`And ${"word ".repeat(400)}`);
   const last = ai.asked.at(-1)!.messages;
   expect(last.at(-1)!.content).toContain("draft-1 (new character “Vera”): not decided Name, In one line, Age, Personality");
-  expect(JSON.stringify(last)).not.toContain("Counts every knot");
+  // It is told once what it wrote, or it would change that blindly. Never what the person wrote.
+  expect(JSON.stringify(last).split("Counts every knot")).toHaveLength(2);
+  expect(JSON.stringify(last)).not.toContain("MY OWN WORDS");
+  expect(last.at(-1)!.content).toContain("In one line: (the person's own words, which stay)");
   ai.moves = [{ read: { ref: "draft-1" } }, "She counts."];
   await talk.send("What is she like?");
   expect(said(0)).toContain("Counts every knot.");
@@ -1458,7 +1467,7 @@ test("somebody new without an age is asked back for one, once", async () => {
 test("an answer that breaks off leaves what was asked, and which drafts came of it", async () => {
   ai.moves = [
     { draft: { kind: "character", name: "Marta Quill", line: "Mends nets." } },
-    ...Array.from({ length: 9 }, (_, at) => ({ draft: { ref: "draft-1", line: `Mends nets, try ${at}.` } })),
+    ...Array.from({ length: 13 }, (_, at) => ({ draft: { ref: "draft-1", line: `Mends nets, try ${at}.` } })),
   ];
   await talk.send("Make me somebody who mends nets and fears the sea");
   expect(talk.problem).toContain("too many steps");
@@ -1483,7 +1492,7 @@ test("what the person's own Keeper wrote is their own, unless it had read text b
 });
 
 test("a young son who is drafted grown up is asked about once, and may stay so", async () => {
-  ai.moves = [{ draft: { kind: "character", name: "Pip", age: 19, line: "The miller's young son." } }, "He is grown up."];
+  ai.moves = [{ draft: { kind: "character", name: "Pip", age: 19, line: "The miller's young son.", ...WHOLE } }, "He is grown up."];
   await talk.send("Make me the miller's young son");
   expect(said(0)).toContain("sounds like a child");
   expect(part(drafted(), "age").text).toBe("19");
@@ -1491,7 +1500,7 @@ test("a young son who is drafted grown up is asked about once, and may stay so",
   const { length } = ai.asked;
   await talk.send("Shorter please");
   expect(ai.asked).toHaveLength(length + 1);
-  ai.moves = [{ draft: { kind: "character", name: "Old Tom", age: 70, line: "Mills flour." } }];
+  ai.moves = [{ draft: { kind: "character", name: "Old Tom", age: 70, line: "Mills flour.", ...WHOLE } }];
   await talk.send("Now make me another character, an old miller");
   expect(ai.asked).toHaveLength(length + 2);
 });
@@ -1512,4 +1521,168 @@ test("a new scene without anybody is asked about once, and may stay empty", asyn
   await talk.send("Make a scene with three people on a foggy quay");
   expect(said(0)).toContain("Nobody is in this scene yet.");
   expect(said(1)).not.toContain("Nobody is in this scene yet.");
+});
+
+const thin = { kind: "character", name: "Vera", line: "Mends nets.", age: 40, sections: [{ title: "Profile", text: "Mends nets." }] };
+
+test("somebody thin is asked back for what is missing, once, and becomes whole", async () => {
+  ai.moves = [{ draft: thin }, { draft: { ref: "draft-1", ...WHOLE } }, "Here she is."];
+  await talk.send("Make me somebody who mends nets");
+  expect(said(0)).toContain("hardly anything in it: Profile, Appearance, Personality, Background, Way of talking, example lines.");
+  expect(ai.results).toHaveLength(1);
+  expect(lackingIn(drafted())).toEqual([]);
+  expect(ai.asked).toHaveLength(2);
+  // Whole at once costs one request, and nobody is asked twice.
+  ai.moves = [{ draft: { ...thin, ...WHOLE, name: "Nora" } }];
+  await talk.send("Now make me another character");
+  expect(ai.asked).toHaveLength(3);
+  ai.moves = [{ draft: { ref: "draft-2", age: 41 } }];
+  await talk.send("A year older");
+  expect(ai.asked).toHaveLength(4);
+});
+
+test("a scene that nobody was drafted for is asked for its people, once more if it only asks back", async () => {
+  const keeper = (name: string) => ({ kind: "character", name, age: 30, line: "Tends the lamp.", ...WHOLE });
+  ai.moves = [
+    { draft: { kind: "scene", name: "The lighthouse", sections: [{ title: "Setting", text: "A lamp room above the sea." }] } },
+    "Who should be in it?",
+    { draft: { ref: "draft-1", cast: ["Ada", "Tom"] } },
+    "The scene is ready.",
+    { draft: keeper("Ada") },
+    "Ada is ready.",
+    { draft: keeper("Tom") },
+  ];
+  await talk.send("A new scene in a lighthouse with two keepers");
+  const told = () => ai.asked.flatMap(({ messages }) => messages).filter(({ role }) => role === "user").map(({ content }) => content);
+  expect(told().find((one) => one.includes("the people of draft-1"))).toContain("each as a whole character with a real name");
+  expect(told().some((one) => /Draft “?Tom”? now/.test(one))).toBe(true);
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["The lighthouse", "Ada", "Tom"]);
+  // Nothing is missing any more, so nothing more is asked.
+  expect(ai.moves).toEqual([]);
+});
+
+test("a scene that comes without a name gets it later, and is not drafted twice", async () => {
+  const setting = (text: string) => ({ sections: [{ title: "Situation", text }] });
+  ai.moves = [{ draft: { kind: "scene", ...setting("A cold cabin.") } }, { draft: { kind: "scene", name: "First Frost", ...setting("A cold cabin at dawn.") } }, "Here."];
+  await talk.send("Make a new scene in a cabin");
+  expect(said(0)).toContain("It has no name yet.");
+  expect(titles()).toEqual(["First Frost"]);
+  // Somebody who asks for another gets another.
+  ai.moves = [{ draft: { kind: "scene", name: "Thaw", ...setting("Mud.") } }, "Here."];
+  await talk.send("Make another scene");
+  expect(titles()).toEqual(["First Frost", "Thaw"]);
+});
+
+test("who wants little gets little, and what the person threw away is not asked for", async () => {
+  ai.moves = [{ draft: { ...thin, name: "Guard" } }];
+  await talk.send("Make me a nameless guard, a short sketch");
+  expect(ai.asked).toHaveLength(1);
+  const draft = drafted();
+  talk.drafts.throwAway(draft, draft.fields.find(({ title }) => title === "Profile")!.id);
+  expect(lackingIn(draft)).toEqual(["Appearance", "Personality", "Background", "Way of talking", "example lines"]);
+});
+
+test("the app offers what to add to somebody new, without a word to the AI", async () => {
+  ai.moves = [{ draft: { ...thin, ...WHOLE } }, "Here she is."];
+  await talk.send("Make me somebody who mends nets");
+  const more = moreFor(answerOf(talk).drafts)!;
+  expect(more.names).toEqual(["Vera"]);
+  expect(more.ideas.map(({ label }) => label)).toEqual(["Traits", "A secret", "People they know", "A first message"]);
+  // The name is the AI's, so it stands in no words of the person.
+  expect(JSON.stringify(more.ideas)).not.toContain("Vera");
+  const { length } = ai.asked;
+  ai.moves = [{ draft: { ref: "draft-1", traits: ["Blunt"], sections: [{ title: "Secrets", text: "Cannot swim." }] } }, "Added."];
+  await talk.addMore(more.ideas[1]!, more.refs);
+  expect(ai.asked[length]!.messages.at(-1)!.content).toContain("the message is about ref draft-1");
+  expect(moreFor(answerOf(talk).drafts)!.ideas.map(({ label }) => label)).toEqual(["Traits", "People they know", "A first message", "More background"]);
+  // A scene or a change of somebody has none.
+  expect(moreFor([])).toBeUndefined();
+});
+
+/** Answers with exactly these, one after the other, and then like the AI. */
+const answers = (...all: { text?: string; calls?: object[]; reason: string }[]) => {
+  const spy = vi.spyOn(talk as unknown as { oneReply: () => Promise<unknown> }, "oneReply");
+  for (const { text = "", calls = [], reason } of all) {
+    spy.mockResolvedValueOnce({ text, thought: false, reason, calls: calls.map((one, at) => ({ id: `c${at}`, name: "draft", arguments: JSON.stringify(one) })) });
+  }
+};
+const lastAsked = () => ai.asked.at(-1)!.messages;
+
+test("an answer that runs out of room keeps what was whole, and the rest is asked for", async () => {
+  answers({ calls: [{ ...thin, ...WHOLE }], reason: "length" });
+  ai.moves = [{ draft: { ...thin, ...WHOLE, name: "Nora" } }];
+  await talk.send("Make me two characters who mend nets, Vera and Nora");
+  expect(JSON.stringify(lastAsked())).toContain("one draft in each answer from now on");
+  expect(titles()).toEqual(["Vera", "Nora"]);
+  // Nothing at all came through.
+  answers({ reason: "length" });
+  ai.moves = [{ draft: { ...thin, ...WHOLE, name: "Ilse" } }];
+  await talk.send("Now make me another character");
+  expect(lastAsked().at(-1)!.content).toContain("broke off here");
+  expect(titles()).toEqual(["Vera", "Nora", "Ilse"]);
+  // Once is enough.
+  answers({ reason: "length" }, { reason: "length" });
+  await talk.send("Now make me another character");
+  expect(talk.problem).not.toBe("");
+});
+
+test("an answer in the form of a tool's does not end it while somebody is thin", async () => {
+  ai.moves = [{ draft: thin }, '{"draft":"draft-1","note":"The person sees it."}', { draft: { ref: "draft-1", ...WHOLE } }];
+  await talk.send("Make me somebody who mends nets");
+  expect(lackingIn(drafted())).toEqual([]);
+  expect(JSON.stringify(talk.said)).not.toContain("The person sees it");
+});
+
+test("adding never takes away what is there, whatever the AI writes", async () => {
+  ai.moves = [vera({ opening: { title: "Morning", text: "“You are early,” she says." } })];
+  await talk.send("Make me somebody who mends nets");
+  const text = (title: string) => drafted().fields.find((one) => one.title === title)!.text;
+  const [profile, background] = [text("Profile"), text("Background")];
+  const more = moreFor([drafted()])!;
+  ai.moves = [{ draft: { ref: "draft-1", line: "Somebody else.", sections: [{ title: "Profile", text: "Gone." }, { title: "Background", text: "Lost a boat at twenty." }] } }];
+  await talk.addMore(more.ideas.find(({ label }) => label === "More background")!, more.refs);
+  // It sees what is there first.
+  expect(lastAsked().findLast(({ role }) => role === "user")!.content).toContain("Once left a sick friend alone");
+  expect(text("Background")).toBe(`${background}\n\nLost a boat at twenty.`);
+  expect(text("Profile")).toBe(profile);
+  expect(part(drafted(), "line").text).toBe("Mends nets.");
+  // What the person asks for in words is a change.
+  ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Background", text: "Born at sea." }] } }];
+  await talk.send("Give her another past");
+  expect(text("Background")).toBe("Born at sea.");
+  expect(joined("A. B.", "B. C.")).toBe("A. B.\n\nC.");
+  expect(joined("A. B.", "A. New. B.")).toBe("A. New. B.");
+});
+
+test("what Keeper writes as a Personality is no hint, unless a person set or wrote something", async () => {
+  ai.moves = [vera()];
+  await talk.send("Make me somebody who mends nets");
+  const now = async (id: string) => (await saved<Piece>(id))!.sections.find(({ title }) => title === "Personality")!;
+  const draft = drafted();
+  expect(part(draft, "Personality").shows).toBe(KEEPER_SETS);
+  await talk.drafts.keepAll(draft);
+  expect((await now(draft.id)).shows).toBe(KEEPER_SETS);
+  await talk.drafts.undo(draft, part(draft, "Personality").id);
+  expect(await now(draft.id)).toMatchObject({ text: "", shows: "hint" });
+  // The person picks another on the card.
+  talk.drafts.show(draft, part(draft, "Personality").id, "strong");
+  await keep(draft, "Personality");
+  expect((await now(draft.id)).shows).toBe("strong");
+
+  // Somebody who is there: only an empty one that nobody has set.
+  const cases = [
+    ["Wren", "", "hint", KEEPER_SETS],
+    ["Tove", "", "strong", "strong"],
+    ["Alma", "Quiet.", "hint", "hint"],
+  ] as const;
+  for (const [at, [name, text, shows, then]] of cases.entries()) {
+    const one = person(name, { sections: [{ ...section("Personality", text), shows }] });
+    store.put("character", one);
+    const ref = `character-${at + 1}`;
+    ai.moves = [{ search: { words: name } }, { read: { ref } }, { draft: { ref, sections: [{ title: "Personality", text: "Watches the mill and says little." }] } }, "Look."];
+    await talk.send(`Fill in ${name}`);
+    const draft = talk.drafts.all.find(({ id }) => id === one.id)!;
+    await keep(draft, "Personality");
+    expect(await now(one.id)).toMatchObject({ text: "Watches the mill and says little.", shows: then });
+  }
 });

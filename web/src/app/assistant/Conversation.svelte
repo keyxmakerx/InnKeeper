@@ -13,6 +13,7 @@
   import FoundList from "./FoundList.svelte";
   import { AGES, ideasFor } from "./links";
   import { NAME } from "./name";
+  import { moreFor } from "./more";
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
   import type { Said, Talk } from "./talk.svelte";
@@ -48,6 +49,13 @@
     }
     return all;
   });
+
+  /** Nothing if the AI has a question of its own with answers to press. */
+  const more = $derived.by(() => {
+    const said = exchanges.at(-1)?.said ?? [];
+    return said.at(-1)?.answers.length ? undefined : moreFor(said.flatMap(({ drafts }) => drafts));
+  });
+  const listed = new Intl.ListFormat("en");
 
   // It scrolls once, as the person writes something: that goes to the top, and the answer
   // fills the room below. After that nothing moves by itself.
@@ -185,6 +193,16 @@
         {talk.notKept === "deleted" ? "Something that this was about was deleted" : "This is about a story with others"},
         so the conversation is gone when this page closes.
       </p>
+    {/if}
+    {#if more}
+      <section aria-labelledby="{uid}-more">
+        <h3 id="{uid}-more">Anything to add to <Shown text={listed.format(more.names)} />?</h3>
+        <div class="ideas">
+          {#each more.ideas as idea (idea.label)}
+            <Button small icon={idea.icon} onclick={() => talk.addMore(idea, more.refs)}>{idea.label}</Button>
+          {/each}
+        </div>
+      </section>
     {/if}
     <section aria-labelledby="{uid}-else">
       <h3 id="{uid}-else">Ask for something else</h3>

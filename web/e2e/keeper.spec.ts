@@ -315,6 +315,70 @@ test("a character is made by answering, kept part by part, and joins the open st
   expect(await texts()).not.toContain("Brings bread.");
 });
 
+const whole = {
+  sections: [
+    { title: "Profile", text: "Mends clocks in a shop by the canal, as the last of three sisters. Came to the city at sixteen with one bag and a letter for an uncle who had moved away. The clockmaker next door gave her a bed and then a trade. He is gone now, and she still sets his chair by the stove each morning." },
+    { title: "Appearance", text: "Small and quick, with short dark hair and ink on her cuffs. Wears a brown apron with too many pockets, over the same two shirts." },
+    { title: "Personality", text: "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of her sisters. Bad at taking thanks, and worse at saying no to a friend." },
+    { title: "Background", text: "Once left a sick friend alone for a night of work. The friend lived, and neither has spoken of it since." },
+    { title: "Way of talking", text: "Low and slow, with long stops. Asks about the weather when moved." },
+  ],
+  examples: 'Sam: "Did you sleep?"\nIda: "A little. The wind was loud, so I got up and swept."',
+};
+for (const size of ["computer", "phone"] as const) {
+  test(`somebody thin is filled out before the answer ends, and there are ideas for more, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    ai.moves = [
+      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal." } },
+      { draft: { ref: "draft-1", ...whole } },
+    ];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await expect(card).toContainText("Mends clocks in a shop by the canal");
+    await expect(card).toContainText("ink on her cuffs");
+    const more = panel(page).getByRole("region", { name: "Anything to add to Ida Vance?" });
+    await expect(more.getByRole("button")).toHaveText(["Traits", "A secret", "People they know", "A first message"]);
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await more.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-more-${size}.png` });
+    }
+
+    ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Secrets", text: "She never sent her sisters the uncle's new address." }] } }];
+    await more.getByRole("button", { name: "A secret" }).click();
+    await expect(panel(page).getByRole("region", { name: "Draft: Ida Vance" }).last()).toContainText("the uncle's new address");
+    await expect(more.getByRole("button", { name: "A secret" })).toHaveCount(0);
+    await expect(more.getByRole("button", { name: "Traits" })).toBeVisible();
+  });
+
+  test(`somebody new is kept and a story with them begins, with a personality that shows, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole } }];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await card.getByRole("button", { name: /^Personality/ }).click();
+    await card.getByRole("button", { name: "Personality shows: as written" }).click();
+    await card.getByRole("radio", { name: /Noticeable/ }).check();
+    await expect(card.getByRole("button", { name: "Personality shows: noticeable" })).toBeVisible();
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await card.getByRole("button", { name: "Personality shows: noticeable" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-shows-${size}.png` });
+      await card.getByRole("button", { name: "Keep all and begin a story" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-begin-${size}.png` });
+    }
+    await card.getByRole("button", { name: "Keep all and begin a story" }).click();
+    await expect(page).toHaveURL(/#\/new\//);
+    await expect(page.locator("main")).toContainText("Ida Vance");
+  });
+}
+
 test("after somebody else's text the card warns, and one press still keeps all of it", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
@@ -725,7 +789,7 @@ test("it asks before an answer takes more than usual", async ({ page }) => {
   await button(page, "Ask Keeper").click();
   const long = (at: number) => ({ words: `${at} ${"qzxv wqkj ".repeat(4_000)}` });
   ai.moves = [{ draft: { ...odile, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
-  await ask(page, "Make a nun, and look at everything");
+  await ask(page, "Make a sketch of a nun, and look at everything");
   const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
   // Below the draft that they may be reading, which stays where it is.
   await panel(page).getByRole("button", { name: "Keeper asks you something" }).click();
@@ -1133,8 +1197,8 @@ for (const [name, viewport] of Object.entries(sizes)) {
     const one = { kind: "character", name: "Ondra", line: "Owns six barges." };
     ai.moves = [{ draft: one }, { draft: { ...one, ref: "draft-1", line: "Owns seven barges." } }, many("Barge")];
     ai.meanwhile = () => (ai.asked.length === 3 ? new Promise((resolve) => (goOn = resolve)) : Promise.resolve());
-    await ask(page, "Make somebody who owns barges");
-    const mine = panel(page).getByText("Make somebody who owns barges");
+    await ask(page, "Make a sketch of somebody who owns barges");
+    const mine = panel(page).getByText("Make a sketch of somebody who owns barges");
     const keep = panel(page).getByRole("button", { name: "Keep Name" });
     await expect(keep).toBeVisible();
     await settled(page);

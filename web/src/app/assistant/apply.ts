@@ -11,6 +11,7 @@ import { openRoleplay, saveRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
+import type { Shows } from "../../protocol/Shows";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
@@ -47,6 +48,8 @@ export interface Field {
   reader?: Reader;
   /** The AI wanted it for these only, but more may read the section that it goes into. */
   meant?: Reader;
+  /** How strongly a Personality shows that stood empty until now. */
+  shows?: Shows | null;
   /** What stands there now. */
   before: string;
   text: string;
@@ -74,6 +77,13 @@ export interface Field {
   /** A section that no AI may read has the same title. Only the person is told. */
   twin?: boolean;
 }
+
+/** What an empty Personality is set to. For a trait that a person wrote in a few words that is
+ * right: more of it would take over. */
+export const STARTS_WITH: Shows = "hint";
+/** What Keeper sets instead, because it writes a whole Personality. As a hint most of it
+ * would stay out of sight. */
+export const KEEPER_SETS: Shows | null = null;
 
 /** Why a part of a draft was not saved. */
 export class NotApplied extends Error {
@@ -212,8 +222,13 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     case "section": {
       const holder = content as Piece;
       const sections = target
-        ? editSection(holder.sections, { section: target, before: from, after: to })
-        : [...holder.sections, { id, title, text: to, reader, locked: false, place: null, shows: null }];
+        ? editSection(holder.sections, { section: target, before: from, after: to }).map((one) =>
+            // Not if the person has chosen something meanwhile.
+            field.shows !== undefined && one.id === target && one.shows === (to === field.text ? STARTS_WITH : field.shows)
+              ? { ...one, shows: to === field.text ? field.shows : STARTS_WITH }
+              : one,
+          )
+        : [...holder.sections, { id, title, text: to, reader, locked: false, place: null, shows: field.shows ?? null }];
       return { ...holder, sections };
     }
     case "opening":

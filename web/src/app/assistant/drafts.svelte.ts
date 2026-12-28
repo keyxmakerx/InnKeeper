@@ -6,8 +6,10 @@ import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import type { Shows } from "../../protocol/Shows";
 import { standFor } from "../characters/homes";
 import { newPersona } from "../characters/personas";
+import { isPersonality } from "../characters/traits";
 import { whyNot } from "../characters/story/words";
 import { besideCast } from "../chat/begin";
 import { inTurnFor } from "../chat/one-by-one";
@@ -20,11 +22,13 @@ import {
   type Content,
   type Field,
   keep,
+  KEEPER_SETS,
   NotApplied,
   opened,
   openingsOf,
   pieceOf,
   standing,
+  STARTS_WITH,
   takeBack,
   withPeople,
   wordsIn,
@@ -407,6 +411,9 @@ export class Drafts {
           reader: there?.reader ?? readerFor(draft.collection, reader),
           ...(there ? { target: there.id } : {}),
           ...(meant ? { meant } : {}),
+          ...(draft.collection === "character" && isPersonality({ title }) && (!there || (!there.text.trim() && there.shows === STARTS_WITH))
+            ? { shows: KEEPER_SETS }
+            : {}),
           ...(!there && "sections" in now && now.sections.some((one) => isSame(one.title, title))
             ? { twin: true }
             : {}),
@@ -496,10 +503,19 @@ export class Drafts {
     });
   }
 
+  /** How strongly it shows once it is kept. */
+  show(draft: Draft, id: string, shows: Shows | null): void {
+    this.set(draft, id, (one) => (one.state || one.shows === undefined ? one : { ...one, shows }));
+  }
+
   /** Keeps what stands there and puts the new text after it. Saved only by `keep`. */
   addTo(draft: Draft, id: string): void {
     const field = draft.fields.find((one) => one.id === id);
     if (field) this.change(draft, id, `${field.before.trim()}\n\n${field.text}`);
+  }
+
+  async keepAll(draft: Draft): Promise<void> {
+    for (const { id } of draft.fields) await this.keep(draft, id);
   }
 
   async keep(draft: Draft, id: string): Promise<void> {
@@ -812,6 +828,18 @@ export class Drafts {
     });
   }
 
+  /** The texts of somebody new, so that the AI does not write over them blindly. Only what it
+   * wrote itself. */
+  written(ref: string): string {
+    const draft = this.byRef(ref);
+    if (!draft?.isNew || !draft.kind) return "";
+    const texts = draft.fields.flatMap((one) => {
+      if (one.state === "gone" || !WRITTEN.includes(one.what)) return [];
+      return `${inBrackets(labelOf(one))}: ${one.own ? "(the person's own words, which stay)" : one.text}`;
+    });
+    return texts.length ? `${ref} says now:\n${texts.join("\n")}` : "";
+  }
+
   /** What the person decided, for the AI. Says only what it wrote itself, and what
    * `toldName` gives for something that was there before. */
   state(toldName: (id: string) => string | undefined): string {
@@ -835,6 +863,8 @@ export class Drafts {
   }
 }
 
+const WRITTEN: readonly Field["what"][] = ["name", "line", "age", "section", "examples", "opening", "trait"];
+
 /** Puts one part where the last one for the same place stands, unless the person has
  * changed that. False if there is no more room. */
 function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
@@ -853,6 +883,8 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
         ...(one.text === old.text ? {} : { again: one.text }),
       }
     : { ...one, id };
+  // They may have chosen it on the card.
+  if (field.shows !== undefined && old?.shows !== undefined) field.shows = old.shows;
   if (at >= 0) fields[at] = field;
   else if (fields.length < MOST_FIELDS) fields.push(field);
   else return false;
@@ -923,7 +955,7 @@ const LABELS: Record<Field["what"], string> = {
   line: "In one line",
   age: "Age",
   words: "Trigger words",
-  examples: "How they talk",
+  examples: "Example lines",
   section: "Section",
   opening: "Opening",
   cast: "Cast",

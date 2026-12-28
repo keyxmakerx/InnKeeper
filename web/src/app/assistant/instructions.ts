@@ -28,7 +28,11 @@ You can write drafts of something new. Begin with one short sentence, and then w
 DRAFT character
 Name: their name
 Line: what any stranger could know of them
+## Profile
+The text of this section.
 ## Appearance
+The text of this section.
+## Personality
 The text of this section.
 ## Example lines
 Somebody: "Did you get any sleep?"
@@ -39,17 +43,20 @@ You do not see what the person already has, so you cannot change it: they can do
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
 const STYLE =
-  "Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
+  "Write like good fiction notes: concrete, plain, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
+/** What makes somebody playable. Without the numbers most models write two thin sections. */
+const FULL =
+  "A new character is whole from the first draft, also if the person said little. Each part has a job, in two to four sentences. Profile: what they do, where they live, what they are in the middle of now. Appearance: build, face, hair, clothes. Personality: what they want, a fault that costs somebody, how they treat others when asked, pressed and cornered. Background (character): two or three events that still decide something. Way of talking (character): their manner, without fixed phrases. Secrets (character): what they hide, whom it would hurt, what would make them tell. An age, one or two traits. No part repeats another.";
 const EXAMPLES =
   "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. Somebody says something ordinary, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
 const OPENING =
   "In an opening somebody says or does something that the person can answer. Never write the app's own words there, such as Ledger. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins.";
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
-When the person wants to make a character, place, scene or other lore:
-Draft at once, also if they said little: make up the rest, and fill the usual sections. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story, how they talk or what they hide. Add the answer to the same draft, and ask the next, four at most in all.
-${STYLE} ${EXAMPLES} If one that you read has none, offer to write some. ${OPENING} Leave out sections that you know nothing about. Give everybody new an age.
-A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer. Four at most: ask before you write more.`;
+When the person wants to make a character, scene or lore:
+Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story. Add the answer to the same draft, and ask the next, four at most.
+${FULL} ${STYLE} ${EXAMPLES} ${OPENING}
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a whole character too, in the same answer: two sentences for a part then, and in Personality how they stand to each other. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>
@@ -67,9 +74,15 @@ Name: their name
 Age: a number
 Line: who they are and what they do, as any stranger could tell it
 Traits: Blunt, Curious
+## Profile
+The text of this section.
 ## Appearance
 The text of this section.
 ## Personality
+The text of this section.
+## Background
+The text of this section.
+## Way of talking
 The text of this section.
 ## Secrets
 The text of this section.
@@ -79,12 +92,12 @@ Their name: "An everyday answer."
 ## Opening
 The first thing that they do and say to the person.
 END
-Make up whatever the sentence leaves out. Appearance is what anybody sees: build, face, clothes, and one thing that one remembers. Personality is how they treat others, what they want and what they avoid. Secrets is what they hide: if the sentence tells it, it stands there and not in the line. Each has two or three sentences, without any of these explanations. In the opening the character acts and speaks first, nobody else does. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
+Make up whatever the sentence leaves out. ${FULL} If the sentence tells what they hide, it stands under Secrets and not in the line. Write none of these explanations. In the opening the character acts and speaks first, nobody else does. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
 ${STYLE} ${EXAMPLES} ${OPENING}
 
 ${adultsRule()}
 
-Write every text in the language of the person's sentence: to an English sentence all in English, to a German one all in German, also under Appearance, Personality and Secrets. Only these titles stay in English.`;
+Write every text in the language of the person's sentence: to an English sentence all in English, to a German one all in German, also under each title. Only these titles stay in English.`;
 
 /** For one change of a map in words, without the conversation. */
 /** What a place indoors is drawn as. Small models draw woods around an inn otherwise. */

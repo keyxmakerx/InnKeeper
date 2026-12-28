@@ -6,6 +6,7 @@
   import Select from "../../ui/Select.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
   import { stretches } from "../characters/hidden";
+  import HowItShows from "../characters/HowItShows.svelte";
   import Shown from "../characters/Shown.svelte";
   import { GROWN, isDraftedYoung } from "./ages";
   import type { Field } from "./apply";
@@ -182,6 +183,18 @@
   const waits = $derived(!draft.isNew && undecided.length > 0);
   const begin = $derived(draft.exists ? talk.beginPlace(draft) : undefined);
   const link = $derived(draft.exists ? talk.draftPlace(draft) : undefined);
+  /** One press for somebody who is meant for no story yet, unless a part needs a look of its own. */
+  const canBegin = $derived(
+    talk.canBegin && draft.kind === "character" && !draft.exists && !draft.writing && !draft.goes && !goesInto.length && !draft.borrowed &&
+      !isCareful && undecided.length > 0 && !undecided.some((one) => looked.has(one.id) || needsLook(one)),
+  );
+  async function keepAndBegin() {
+    await talk.drafts.keepAll(draft);
+    const place = draft.problem ? undefined : begin;
+    if (!place) return;
+    onvisit();
+    location.hash = place;
+  }
 </script>
 
 <Draft
@@ -193,7 +206,7 @@
   writing={draft.writing}
   folds={!isCareful}
   {note}
-  foot={draft.only || apart || coming.length || goesInto.length || books || link || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
+  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
   {#snippet more({ id, name })}
@@ -202,6 +215,9 @@
       <div class="hear"><Button small disabled={!talk.canHear(field)} icon={talk.isHeard(id) ? "stop" : "sound"} aria-label="{talk.isHeard(id) ? "Stop" : "Hear it"}: {name}" onclick={() => talk.hear(field)}>
         {talk.isHeard(id) ? "Stop" : "Hear it"}
       </Button></div>
+    {/if}
+    {#if field?.shows !== undefined && !field.state}
+      <HowItShows of={name} shows={field.shows} onchange={(shows) => talk.drafts.show(draft, id, shows)} />
     {/if}
   {/snippet}
 </Draft>
@@ -278,8 +294,14 @@
         <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
       {/if}
     {/if}
+    {#if canBegin}
+      <div class="ways"><Button small icon="play" onclick={keepAndBegin}>Keep all and begin a story</Button></div>
+    {/if}
     {#if link}
       <div class="ways">
+        {#if begin && draft.kind === "character"}
+          <Button small look="main" icon="play" href={begin} onclick={onvisit}>Begin a story with <Shown text={draft.title || "them"} /></Button>
+        {/if}
         {#if story}
           <Button small onclick={() => talk.drafts.putInto(draft, story)}>
             Put into <Shown text={story.name || "this story"} />
@@ -290,7 +312,7 @@
           <Button small onclick={() => talk.drafts.takeOut(draft)}>Take out again</Button>
           {#if !draft.isTemplate}<Button small onclick={() => talk.drafts.keepInYours(draft)}>Keep in Yours</Button>{/if}
         {/if}
-        {#if begin}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
+        {#if begin && draft.collection === "scene"}<Button small href={begin} onclick={onvisit}>Begin a story from it</Button>{/if}
       </div>
     {/if}
   </div>
