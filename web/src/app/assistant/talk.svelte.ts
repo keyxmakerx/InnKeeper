@@ -725,17 +725,14 @@ export class Talk {
     const told = new Map<string, number>();
     /** Answers that ran out of room. */
     let cuts = 0;
-    /** People that were missing when it was last told. */
-    let missed = Infinity;
     const isMissing = ({ what }: Gap) => what === "who" || what === "cast";
     /** What it may still be told to finish. Once, but small models draft one of the people of a
-     * scene and stop, or ask back who they are. */
-    const toFinish = (text = ""): Gap[] => {
+     * scene and stop, ask back who they are, or say that all is done. */
+    const toFinish = (): Gap[] => {
       const gaps = desk.gaps.filter(({ key }) => !old.includes(key));
-      const goesOn = text.includes("?") || gaps.filter(isMissing).length < missed;
       /** They sometimes write other things instead, and somebody is left with nearly nothing. */
       const isBare = ({ what, name }: Gap) => what === "part" && gaps.filter((one) => one.what === "part" && one.name === name).length >= BARE;
-      return gaps.filter((one) => (told.get(one.key) ?? 0) < ((isMissing(one) && goesOn) || isBare(one) ? 2 : 1));
+      return gaps.filter((one) => (told.get(one.key) ?? 0) < (isMissing(one) || isBare(one) ? 2 : 1));
     };
     /** Steps that brought nothing new. */
     let circles = 0;
@@ -788,13 +785,12 @@ export class Talk {
           if (this.hasShown() && !(drafted && toFinish().length)) return [...now, { role: "assistant", content: ON_SCREEN }];
         }
         // Small models stop after the scene, and ask who its people are.
-        const all = drafted && !this.plain ? toFinish(text) : [];
+        const all = drafted && !this.plain ? toFinish() : [];
         // All at once would not fit again.
         const gaps = cuts ? all.filter(({ what, name }) => what === all[0]!.what && name === all[0]!.name) : all;
         if (gaps.length) {
           const isAgain = gaps.some(({ key }) => told.has(key));
           for (const { key } of gaps) told.set(key, (told.get(key) ?? 0) + 1);
-          missed = desk.gaps.filter(isMissing).length;
           // It asked for what it can make up itself.
           if (gaps.some(({ what }) => what !== "age")) this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
           now.push({ role: "assistant", content: text || ON_SCREEN }, { role: "user", content: finishWith(gaps, isAgain, desk.asked, cuts ? this.writtenOf(gaps.map(({ name }) => name)) : "") });

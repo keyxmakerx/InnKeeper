@@ -1016,12 +1016,12 @@ test("a scene brings at most four new people at once, and only a scene does", as
   expect(scene.awaited).toEqual(["A1 Ann", "Bo", "Cy", "Di"]);
   expect(said(1)).toContain("Ed is one too many at once.");
   expect(fay.awaited).toEqual([]);
-  // It stopped before its people were written, so it is told once.
-  expect(ai.asked).toHaveLength(3);
+  // It stopped before its people were written, so it is told, and once more.
+  expect(ai.asked).toHaveLength(4);
   expect(ai.asked.at(-1)!.messages.at(-1)!.content).toContain("Draft A1 Ann, Bo, Cy, Di now");
   ai.moves = ["Later then."];
   await talk.send("Leave them for now");
-  expect(ai.asked).toHaveLength(4);
+  expect(ai.asked).toHaveLength(5);
   expect(JSON.stringify(ai.asked.at(-1)!.messages)).not.toContain("Draft A1 Ann");
 });
 
