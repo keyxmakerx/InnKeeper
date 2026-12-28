@@ -224,8 +224,10 @@ const BACK: &str = "[\"I don't know\" and \"I don't remember\" are good answers:
 /// one free model: "may say" and "sooner says" did not help there, and with nothing about
 /// light moments the nickname went away in those too. The first is for one other person
 /// and the second for several.
-const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}. {{when}} Mum, Dad and titles stay as they are.]";
-const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}. {{when}} Mum, Dad and titles stay as they are.]";
+const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}.{{when}}]";
+const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}.{{when}}]";
+/// Left out where the user or the card says how it is told.
+const USE_OF_NAMES: &str = " {{when}} Mum, Dad and titles stay as they are.";
 const WHEN_REAL: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} says the real name and not the nickname. If somebody has said what they want to be called, that counts.";
 /// While the user's name was never said to this voice: they may go by a false one. With
 /// `WHEN_REAL` the real one came out in a quarrel. This one everywhere made friends say the
@@ -1717,7 +1719,9 @@ impl Build<'_> {
 
     /// It names nobody of whom this voice is not told anyway.
     fn names_told(&self, when: &str) -> String {
-        if self.suggests || self.is_told_their_way() || self.is_beside() {
+        let their_way = self.is_told_their_way();
+        // Who is called what is no way of telling, so what stands on a page is always told.
+        if self.suggests || self.is_beside() || (their_way && !self.has_nicknames()) {
             return String::new();
         }
         let (who, own) = match self.speaker {
@@ -1755,7 +1759,11 @@ impl Build<'_> {
             true => cue.to_owned(),
             false => cue.replacen('[', &own, 1),
         };
-        cue.replace("{{when}}", when)
+        let when = match their_way {
+            true => String::new(),
+            false => USE_OF_NAMES.replace("{{when}}", when),
+        };
+        cue.replace("{{when}}", &when)
             .replace("{{char}}", &who)
             .replace(
                 "{{names}}",
@@ -5327,6 +5335,13 @@ mod tests {
         assert!(
             sent(&scene, 2).contains("Fuse) and Ilse Ruck (also called Ruckus). In light moments")
         );
+
+        // With the user's own instructions only who is who, and not when to say what.
+        let mut theirs = scene.clone();
+        theirs.instructions = Some("Write a ballad.".into());
+        let told = sent(&theirs, 2);
+        assert!(told.contains("Fuse) and Ilse Ruck (also called Ruckus).]"));
+        assert!(!told.contains("In light moments") && !told.contains("Mum, Dad"));
 
         // Not of somebody who is away.
         scene.persona.nicknames.clear();
