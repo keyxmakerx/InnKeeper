@@ -84,7 +84,7 @@ pub(crate) fn is_in_use<'a>(replies: impl Iterator<Item = &'a str>, names: &[Str
 }
 
 /// What is said out loud.
-fn in_quotes(text: &str) -> Vec<&str> {
+pub(crate) fn in_quotes(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut from = None;
     for (at, c) in text.char_indices() {
