@@ -110,6 +110,18 @@ test("a refused answer gives no card, however much of it came", async () => {
   expect(talk.problem).toContain("declined");
 });
 
+test("a refusal that has begun gives no card, also after Stop", async () => {
+  ai.moves = [TWO];
+  ai.breaks = "refusal";
+  const sending = talk.send(ASKED);
+  await vi.waitFor(() => expect(talk.waiting?.cards).toBe(2));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  talk.stop();
+  await sending;
+  expect(talk.drafts.all).toEqual([]);
+  expect(talk).toMatchObject({ busy: false, hasRest: false });
+});
+
 test("whatever else the AI wanted in an answer that broke off does not happen", async () => {
   store.put("character", person("Tom", { creator: "Gull" }));
   ai.moves = [{ search: { words: "tom" }, draft: SCENE, "draft#2": who("Tom") }];

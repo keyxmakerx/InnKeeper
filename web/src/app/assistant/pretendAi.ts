@@ -26,7 +26,7 @@ export class PretendAi {
   /** Why its words end. */
   ends: "stop" | "length" | "content_filter" = "stop";
   /** What becomes of an answer after all of its move but the last call or word. */
-  breaks: "" | "off" | "silent" | "half" = "";
+  breaks: "" | "off" | "silent" | "half" | "refusal" = "";
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendAi> {
@@ -69,6 +69,7 @@ export class PretendAi {
         if (ai.breaks) {
           const { length: index } = tool_calls;
           send({ tool_calls: [{ index, id: "half", function: { name: "draft", arguments: '{"kind":"char' } }] });
+          if (ai.breaks === "refusal") send({ refusal: "No." });
           if (ai.breaks !== "half") return cut();
         }
         send({}, ai.ends === "stop" ? "tool_calls" : ai.ends);

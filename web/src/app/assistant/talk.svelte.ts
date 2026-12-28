@@ -1005,7 +1005,9 @@ ${written && `[${written}]
         } else if (event.type === "done") reply.reason = event.reason;
       }
     } catch (why) {
-      const isBroken = signal.aborted || (why instanceof AiError && why.problem !== "refused");
+      // It can have begun to refuse before the person pressed Stop.
+      const isRefused = why instanceof AiError && why.problem === "refused";
+      const isBroken = !isRefused && (signal.aborted || why instanceof AiError);
       if (!isBroken || !(reply.calls.length || reply.text.trim())) throw why;
       reply.broke = { why };
     }
