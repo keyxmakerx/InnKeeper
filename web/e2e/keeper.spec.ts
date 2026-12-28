@@ -1346,9 +1346,12 @@ test("a village that was just drawn is in sight with its roofs", async ({ page }
   await button(page, "Draw this place").click();
   await panel(page).getByRole("button", { name: "Let it read" }).click();
   await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
-  const map = (await page.locator(".hold").boundingBox())!;
-  const highest = (what: string) =>
-    page.locator(`.hold ${what}`).evaluateAll((all) => Math.min(...all.map((one) => one.getBoundingClientRect().top)));
-  await expect.poll(() => highest("[data-mark]")).toBeGreaterThan(map.y);
-  await expect.poll(() => highest("g.thing")).toBeGreaterThan(map.y + 10);
+  // Measured in one go, because the map moves up when the line above a draft goes.
+  const below = (what: string) =>
+    page.locator(".hold").evaluate((hold, what) => {
+      const top = (one: Element) => one.getBoundingClientRect().top;
+      return Math.min(...[...hold.querySelectorAll(what)].map(top)) - top(hold);
+    }, what);
+  await expect.poll(() => below("[data-mark]")).toBeGreaterThan(0);
+  await expect.poll(() => below("g.thing")).toBeGreaterThan(10);
 });
