@@ -141,7 +141,7 @@
         {shared}
         onchange={(level) => {
           // The box for a missing age is right here, so the story does not say it again.
-          if (saysAges(level, people)) askedOther.add(story.id);
+          if (saysAges(level, people)) askedOther.add(saved);
           void story.trySave([], (now) => ({ ...now, level }));
         }}
         onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}

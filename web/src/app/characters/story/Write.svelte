@@ -326,7 +326,7 @@
             people={everyone}
             onchange={(level) => {
               // The box for a missing age is right here, so the story does not say it again.
-              if (saysAges(level, everyone)) askedOther.add(id);
+              if (saysAges(level, everyone)) askedOther.add(story);
               page.edit("front", { level });
             }}
             onage={(id, age) => page.editPiece(id, `${id}/age`, { age })}

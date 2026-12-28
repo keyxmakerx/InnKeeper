@@ -7,6 +7,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import type { Choice } from "../ai/mine.svelte";
 import { wantsCleared, withoutLines } from "../assistant/words";
 import type { Data } from "../data";
+import { askedOther } from "./asked.svelte";
 import { ABOUT, asSaid, beginOwn, draftsOf, type Said, saveAge } from "./begin";
 import { forKeeper } from "./forKeeper";
 import { Playing } from "./playing.svelte";
@@ -135,6 +136,14 @@ test("what was typed is kept in memory until the vault locks", () => {
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("Ferry");
   store.close();
   expect(unfinishedIn(data as Data).size).toBe(0);
+});
+
+test("what is kept on the device about missing ages can't be matched with a story's address", () => {
+  const story = { id: crypto.randomUUID(), seed: 7 };
+  askedOther.add(story);
+  expect(askedOther.has(story)).toBe(true);
+  // The browser's history has the id, and nothing outside the story has the seed.
+  expect(askedOther.has({ ...story, seed: 8 })).toBe(false);
 });
 
 async function readers() {

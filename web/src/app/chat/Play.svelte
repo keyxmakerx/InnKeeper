@@ -265,9 +265,10 @@
   /** Whose age a story for adults still needs. It says so once. */
   const ageless = $derived.by(() => {
     const people = [...new Set(story.pieces.values())];
-    if (!saved || others || askedOther.has(story.id) || !saysAges(saved.level, people)) return [];
+    if (!saved || others || askedOther.has(saved) || !saysAges(saved.level, people)) return [];
     return withoutAge(people);
   });
+  const leaveAges = () => void (saved && askedOther.add(saved));
   const hasNarrator = $derived(saved !== undefined && saved.narrator.style !== "none");
   const back = { label: "Your stories", href: address.start };
 
@@ -879,10 +880,10 @@
       <MissingAges
         people={ageless}
         onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
-        onleave={() => askedOther.add(story.id)}
+        onleave={leaveAges}
       />
       <div class="answers">
-        <Button small look="plain" onclick={() => askedOther.add(story.id)}>Leave it like this</Button>
+        <Button small look="plain" onclick={leaveAges}>Leave it like this</Button>
       </div>
     </Notice>
   {/if}

@@ -157,7 +157,7 @@
         made.roleplay = { ...made.roleplay, readers };
       }
       await data.saveAll(draftsOf(made));
-      if (saysAges(level, people)) askedOther.add(made.roleplay.id);
+      if (saysAges(level, people)) askedOther.add(made.roleplay);
       // It begins with its picture. That is worth a short wait, not a long one.
       const wait = new AbortController();
       const waited = new Promise((resolve) => setTimeout(resolve, 4000));

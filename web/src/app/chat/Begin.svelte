@@ -141,7 +141,7 @@
       if (!readers) return;
       made.roleplay = { ...made.roleplay, readers };
       await data.saveAll(draftsOf(made));
-      if (saysAges(level, people)) askedOther.add(made.roleplay.id);
+      if (saysAges(level, people)) askedOther.add(made.roleplay);
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
       if (from.picture) {
         const wait = new AbortController();
