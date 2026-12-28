@@ -50,15 +50,15 @@ const STYLE =
 /** What makes somebody playable. These words were tried together with those on example
  * lines, openings and scenes, so do not change one of them alone. */
 const FULL = `A new character gets every part. The wish is a promise: everything it says stays in, cheerful stays cheerful, frightening stays frightening, dull stays dull. "I", "me" and "my" in it mean {{user}}: "my wife" is {{user}}'s wife.
-One to three plain sentences a part, more only if the wish itself says more. Nothing twice, still true next month. Never use the words of these instructions in the text.
+One to three plain sentences a part, more only if the wish says more. Nothing twice, still true next month. Never use the words of these instructions in the text.
 Age: a number.
 Profile: who they are to {{user}}, if the wish says so. What they do, where, with whom.
 Appearance: what a stranger sees, head to foot.
 Personality: three or four things that this person does to or for others on an ordinary day. Deeds that one could film, no adjectives, nothing that would fit somebody else. Then what they are trying to get done, and who else it takes.
 Background: how they came to be here. No loss or failure, unless the wish or the known figure it names has one.
-Way of talking: how they answer (ask back, dodge, tease, give orders, ramble), what they like to talk about, and how one can tell that they like somebody. Their voice only if the wish names it. Children sound their age.
-Secrets: one thing worth finding out, as small or big as suits the wish, against {{user}} only if the wish says so.
-Above, name a husband, wife, lover or {{user}} only if the wish does, and say how that began. What the wish says they feel about {{user}} is the last sentence of Personality, in the wish's own words. The player is {{user}} in every part, never "you" or "your", except in the opening.`;
+Way of talking: how they answer (ask back, dodge, tease, give orders), what they like to talk about, and how one can tell that they like somebody. Their voice only if the wish names it. Children sound their age.
+Secrets: one thing worth finding out, small or big as suits the wish, against {{user}} only if the wish says so.
+Name a husband, wife, lover or {{user}} only if the wish does, and say how that began. What the wish says they feel about {{user}} is the last sentence of Personality, in the wish's own words. If the wish names no feeling, name none. The player is always {{user}}, never "you" or "your", except in the opening.`;
 const EXAMPLES = `Example lines are three short exchanges with an empty line between them, names in front, one to three whole, everyday sentences each. No punchlines, no sayings, nothing about their secrets or the plot.`;
 const OPENING = `The opening is something today that could go either way, and it ends with a question, an offer or an order to {{user}}. Never write the app's own words in it, such as Ledger. What somebody hides goes into the section Secrets and nowhere else.`;
 
