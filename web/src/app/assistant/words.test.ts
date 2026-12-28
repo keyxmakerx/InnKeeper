@@ -16,6 +16,9 @@ test.each([
   "Come up with three people for a heist",
   "Make a character: Sister Odile, a nun who brings bread to the prison",
   "write a new scene with a girl called Vera Holt",
+  "Make my wife Clara, a baker who is tired of my jokes",
+  "Make my little brother Tim",
+  "Create my boss, a woman who forgets every name",
 ])("wants something new: %s", (words) => {
   // A name that is not said to be a new one may be of somebody they have.
   expect(wantsNew(words)).toBe(!words.includes("Odile"));
@@ -37,12 +40,23 @@ test.each([
   "Write me a short, funny poem",
   "Write me an example of how she talks",
   "Make me the old miller",
+  "Make my wife older",
+  "Make my wife Clara older",
+  "Make my brother a baker",
+  "Make my knight Tom, a man who sings",
   "Which character is afraid of water?",
   "What is new?",
   "Look for a new character in the library",
   "Mach mir eine neue Szene",
 ])("may be about something that is there: %s", (words) => {
   expect(wantsNew(words)).toBe(false);
+});
+
+test("somebody of the person's is new only if they have nobody of that name", () => {
+  const words = "Make my wife Clara, a baker who is tired of my jokes";
+  expect(wantsNew(words, ["Ivo"])).toBe(true);
+  expect(wantsNew(words, ["Clara Holt"])).toBe(false);
+  expect(wantsNew("Make my brother Tim, a friend of Ivo")).toBe(false);
 });
 
 test("somebody new may belong to somebody who is only drafted", () => {

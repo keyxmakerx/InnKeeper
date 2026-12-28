@@ -604,7 +604,9 @@ export class Desk {
     this.doubted.clear();
     // “A brother for Vera” is new too, and what is drafted here needs no look.
     const drafted = this.options.drafts.all.flatMap(({ kind, names }) => (kind ? [...names] : []));
-    const isNew = wantsNew(withoutNames(words, drafted));
+    const { things } = this.options;
+    const theirs = things.of("character").flatMap((one) => (things.isSpoiler(one) ? [] : [one.name]));
+    const isNew = wantsNew(withoutNames(words, drafted), theirs);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
