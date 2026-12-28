@@ -31,7 +31,8 @@ export function checkAgreed(readers: Readers, service: ServiceRef): void {
   if (!readers.some((agreed) => sameService(agreed, service))) throw new AiError("not_agreed");
 }
 
-/** Failures are thrown as `AiError` instead. `done` is always the last event. */
+/** Failures are thrown as `AiError` instead. `done` is always the last event. A tool call
+ * comes as soon as it is whole. If `refused` is thrown after it, forget it. */
 export type ReplyEvent = Exclude<ChatEvent, { type: "error" }>;
 
 /** Passes events on up to the first failure, and throws that. */

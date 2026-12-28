@@ -24,6 +24,25 @@ export function limitTime(milliseconds: number, signal?: AbortSignal) {
   };
 }
 
+/** After a computer or phone slept, a timer goes off before what arrived is read. */
+const TO_CATCH_UP = 2_000;
+
+/** Hangs up when nothing at all comes for longer than was last allowed. */
+export function limitSilence(problem: Problem, signal?: AbortSignal) {
+  const silent = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  const giveUp = () => silent.abort(new AiError(problem));
+  return {
+    signal: signal ? AbortSignal.any([signal, silent.signal]) : silent.signal,
+    allow(milliseconds: number) {
+      stop();
+      timer = setTimeout(() => (timer = setTimeout(giveUp, TO_CATCH_UP)), milliseconds - TO_CATCH_UP);
+    },
+    stop,
+  };
+}
+
 /** The Rust side throws the problem as a plain string. */
 export function readable<T>(work: () => T): T {
   try {

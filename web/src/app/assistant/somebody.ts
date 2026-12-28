@@ -10,7 +10,7 @@ import type { Choice } from "../ai/mine.svelte";
 import { wantedIn } from "./desk";
 import { readerFor } from "./drafts.svelte";
 import { somebodyInstructions } from "./instructions";
-import { readDrafts } from "./plain";
+import { readDrafts, wholeParts } from "./plain";
 import { isSameTitle, meantFor, tidy, usualSections } from "./tidy";
 import { wordsForTrait } from "./traits";
 
@@ -32,8 +32,12 @@ const MOST_TRAITS = 2;
 const LONGEST_REPLY = 2_500;
 const SMALL_CONTEXT = 8_192;
 
-/** Throws an `AiError`, also if the answer holds nobody. */
-export async function writeSomebody(sentence: string, choice: Choice, signal: AbortSignal): Promise<Somebody> {
+/** What ended an answer too early. Those parts are here that were finished by then. */
+export type Cut = { cut?: AiError | "stopped" };
+
+/** Throws an `AiError`, also if the answer holds nobody. After a stop it throws the signal's
+ * reason, unless something of them was finished. */
+export async function writeSomebody(sentence: string, choice: Choice, signal: AbortSignal): Promise<Somebody & Cut> {
   const { target } = choice;
   const context = choice.context_tokens ?? SMALL_CONTEXT;
   const chat = {
@@ -46,8 +50,15 @@ export async function writeSomebody(sentence: string, choice: Choice, signal: Ab
     context,
   };
   let answer = "";
-  for await (const event of stream(target, chat, [readerOf(target)], signal)) {
-    if (event.type === "delta") answer += event.text;
+  try {
+    for await (const event of stream(target, chat, [readerOf(target)], signal)) {
+      if (event.type === "delta") answer += event.text;
+    }
+  } catch (thrown) {
+    const isRefused = thrown instanceof AiError && thrown.problem === "refused";
+    const those = isRefused ? undefined : somebodyIn(wholeParts(answer));
+    if (!those?.sections.length || !(signal.aborted || thrown instanceof AiError)) throw thrown;
+    return { ...those, cut: thrown instanceof AiError ? thrown : "stopped" };
   }
   const somebody = somebodyIn(answer);
   if (!somebody) throw new AiError("service_failed");

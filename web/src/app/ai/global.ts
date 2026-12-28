@@ -13,7 +13,7 @@ import type { Utterance } from "../../protocol/Utterance";
 import type { Voices } from "../../protocol/Voices";
 import { fetchShown } from "../account/shown";
 import { core } from "./core";
-import { readAll } from "./direct";
+import { limitSilence, readAll } from "./direct";
 import { AiError, type Problem } from "./problem";
 import { type Chat, checkAgreed, pieces, type Readers, type ReplyEvent } from "./stream";
 
@@ -26,6 +26,9 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   too_large: "context_too_long",
   vault_unproven: "not_shown",
 };
+
+/** Our server says every 15 seconds that it is still there. */
+const LINE_TIME = 45_000;
 
 /** With a shared model, only the admin can do something about these. */
 const forUsers = (code: RelayErrorCode): Problem => {
@@ -56,22 +59,31 @@ export async function* streamGlobal(
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
   checkAgreed(readers, { global: model.reader });
-  const response = await post("/api/relay/chat", model, chat, signal);
-  const decoder = new TextDecoder();
-  let waiting = "";
-  for await (const piece of pieces(response, signal)) {
-    const events = (waiting + decoder.decode(piece, { stream: true })).split("\n\n");
-    waiting = events.pop() ?? "";
-    for (const event of events) {
-      // The rest are comments that keep the connection open.
-      if (!event.startsWith("data: ")) continue;
-      const parsed = read(event.slice("data: ".length));
-      if (parsed.type === "error") throw new AiError(forUsers(parsed.code), parsed.detail);
-      yield parsed;
-      if (parsed.type === "done") return;
+  const line = limitSilence("interrupted", signal);
+  try {
+    const response = await post("/api/relay/chat", model, chat, line.signal);
+    const decoder = new TextDecoder();
+    let waiting = "";
+    line.allow(LINE_TIME);
+    for await (const piece of pieces(response, line.signal)) {
+      // Whoever reads the events may take their time.
+      line.stop();
+      const events = (waiting + decoder.decode(piece, { stream: true })).split("\n\n");
+      waiting = events.pop() ?? "";
+      for (const event of events) {
+        // The rest are comments that keep the connection open.
+        if (!event.startsWith("data: ")) continue;
+        const parsed = read(event.slice("data: ".length));
+        if (parsed.type === "error") throw new AiError(forUsers(parsed.code), parsed.detail);
+        yield parsed;
+        if (parsed.type === "done") return;
+      }
+      line.allow(LINE_TIME);
     }
+    throw new AiError("interrupted");
+  } finally {
+    line.stop();
   }
-  throw new AiError("interrupted");
 }
 
 /** Asks a model the admin offers. */

@@ -182,6 +182,7 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
     "Nothing answered at this address. Check it, and that the program accepts connections from other computers.",
   timed_out: "It took too long to answer.",
   silent: "It stopped in the middle of its answer.",
+  interrupted: "The connection to it broke off.",
   bad_credentials: "It did not accept the key.",
   out_of_credit: "Your account there is out of credit, or its plan has ended.",
   not_allowed: "It does not let this key do that. Look at your account there.",

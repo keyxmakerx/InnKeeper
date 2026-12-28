@@ -937,3 +937,59 @@ test("a model that wants money is not asked again by itself, and is named", asyn
   await expect(tell()).rejects.toThrow("service_failed");
   expect(() => checkWorks(target)).not.toThrow();
 });
+
+/** A piece of a tool call, as services in the OpenAI format send it. */
+const toolPiece = (index: number, name: string, text: string) =>
+  `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index, id: name, function: { name, arguments: text } }] } }] })}\n\n`;
+
+test("whatever ends a reply too early, the calls that were whole come out first", async () => {
+  let end = (_: ServerResponse) => {};
+  const address = await serve((_, response) => {
+    response.write(toolPiece(0, "a", "{}") + toolPiece(1, "b", "{}") + toolPiece(2, "c", '{"n'));
+    end(response);
+  });
+  const names: string[] = [];
+  const read = async (signal?: AbortSignal) => {
+    names.length = 0;
+    const chat = { messages: [], params: {}, tools: [] } as unknown as Parameters<typeof stream>[1];
+    for await (const event of stream({ own: own(address) }, chat, [{ own: own(address).id }], signal)) {
+      if (event.type === "tool_call") names.push(event.name);
+    }
+  };
+  end = (response) => setTimeout(() => response.destroy(), 20);
+  expect(await problem(read())).toEqual(["interrupted", null]);
+  expect(names).toEqual(["a", "b"]);
+
+  const stop = new AbortController();
+  end = () => setTimeout(() => stop.abort(), 50);
+  await expect(read(stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+  expect(names).toEqual(["a", "b"]);
+});
+
+test("our own server counts as gone after 45 seconds without a word", async () => {
+  let answer: ServerResponse | undefined;
+  await serveApi((_, response) => {
+    response.write(": waiting\n\n");
+    answer = response;
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const settle = async () => {
+    for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  let over = false;
+  const failure = problem(collect(ask({ global: offered }))).finally(() => (over = true));
+  while (!answer) await settle();
+  // A sign of life is enough, for as long as it takes.
+  for (let quarter = 0; quarter < 8; quarter += 1) {
+    await settle();
+    vi.advanceTimersByTime(40_000);
+    answer.write(": waiting\n\n");
+  }
+  await settle();
+  expect(over).toBe(false);
+  vi.advanceTimersByTime(44_000);
+  await settle();
+  expect(over).toBe(false);
+  vi.advanceTimersByTime(1_000);
+  expect(await failure).toEqual(["interrupted", null]);
+});
