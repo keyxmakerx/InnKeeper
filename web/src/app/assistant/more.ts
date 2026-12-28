@@ -71,11 +71,16 @@ export function joined(old: string, more: string): string {
 
 /** After a press on an idea nothing that is there may go, whatever the AI writes. */
 export function onlyAdded(wanted: Wanted, draft: Draft, now: Content, section: string | undefined): Wanted {
-  const textOf = (what: Field["what"], title = ""): string => {
-    const field = draft.fields.findLast((one) => one.what === what && one.state !== "gone" && isSameTitle(one.title, title));
-    if (field) return field.text;
-    if (what === "section") return "sections" in now ? (now.sections.find((one) => isSameTitle(one.title, title))?.text ?? "") : "";
-    return standing(now, { what, title } as Field) ?? "";
+  const fieldOf = (what: Field["what"], title: string) =>
+    draft.fields.findLast((one) => one.what === what && one.state !== "gone" && isSameTitle(one.title, title));
+  const textOf = (what: Field["what"], title = ""): string => fieldOf(what, title)?.text ?? standing(now, { what, title } as Field) ?? "";
+  /** What stands in a section, and whether some of it may be the person's. What they kept is
+   * read as it is now. A section for no AI is like none, or its text would go into another. */
+  const sectionOf = (title: string): { text: string; theirs: boolean } => {
+    const field = fieldOf("section", title);
+    if (field && (!draft.exists || !field.state)) return { text: field.text, theirs: !!field.own };
+    const there = "sections" in now ? now.sections.find((one) => one.reader !== "nobody" && isSameTitle(one.title, title)) : undefined;
+    return { text: there?.text ?? "", theirs: !field || !!field.own || field.text !== there?.text };
   };
   const unless = <T>(is: string, one: T): T | undefined => (is.trim() ? undefined : one);
   return {
@@ -87,9 +92,9 @@ export function onlyAdded(wanted: Wanted, draft: Draft, now: Content, section: s
     opening: wanted.opening && unless(textOf("opening", wanted.opening.title), wanted.opening),
     traits: (wanted.traits ?? []).filter(({ name, off }) => !off && !textOf("trait", name)),
     sections: wanted.sections.flatMap((one) => {
-      const old = textOf("section", one.title);
+      const { text: old, theirs } = sectionOf(one.title);
       if (!old.trim()) return [one];
-      return section && isSameTitle(one.title, section) ? [{ ...one, text: joined(old, one.text) }] : [];
+      return section && isSameTitle(one.title, section) ? [{ ...one, text: joined(old, one.text), theirs }] : [];
     }),
   };
 }

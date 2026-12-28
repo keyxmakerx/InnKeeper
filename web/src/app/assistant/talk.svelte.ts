@@ -843,7 +843,14 @@ export class Talk {
   }
 
   private writtenOf(refs: readonly string[]): string {
-    return refs.slice(0, MOST_WRITTEN).flatMap((ref) => this.drafts.written(ref) || []).join("\n\n");
+    const { things, drafts } = this;
+    const texts = refs.slice(0, MOST_WRITTEN).flatMap((ref) => {
+      const draft = drafts.byRef(ref);
+      const thing = draft?.exists ? things.get(draft.id) : undefined;
+      // Somebody whom the person has hidden since is like nobody.
+      return (thing && things.isSpoiler(thing) ? "" : drafts.written(ref, thing?.content)) || [];
+    });
+    return texts.join("\n\n");
   }
 
   private mayChange(words: string): boolean {

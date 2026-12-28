@@ -69,7 +69,8 @@ export interface Wanted {
   age?: string;
   words?: readonly string[];
   examples?: string;
-  sections: readonly { title: string; text: string; reader?: string }[];
+  /** `theirs`: the app put it together with text that the person may have written. */
+  sections: readonly { title: string; text: string; reader?: string; theirs?: boolean }[];
   opening?: { title: string; text: string };
   traits?: readonly WantedTrait[];
   cast?: readonly { id: string; name: string }[];
@@ -383,7 +384,7 @@ export class Drafts {
     const words = wordsIn((wanted.words ?? []).join(",")).join(", ");
     // Small models give a scene some and draft it again if told that it has none.
     if (standing(now, { what: "words" } as Field) !== undefined) add({ what: "words", title: "", text: words });
-    for (const { title: long, text, reader } of wanted.sections) {
+    for (const { title: long, text, reader, theirs } of wanted.sections) {
       const title = long.trim().replace(/\s+/g, " ");
       if (!title || [...title].length > LONGEST_NAME) {
         problems.push("A section needs a short title.");
@@ -410,6 +411,7 @@ export class Drafts {
           text: text.trim(),
           reader: there?.reader ?? readerFor(draft.collection, reader),
           ...(there ? { target: there.id } : {}),
+          ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),
           ...(draft.collection === "character" && isPersonality({ title }) && (!there || (!there.text.trim() && there.shows === STARTS_WITH))
             ? { shows: KEEPER_SETS }
@@ -829,13 +831,16 @@ export class Drafts {
   }
 
   /** The texts of somebody new, so that the AI does not write over them blindly. Only what it
-   * wrote itself. */
-  written(ref: string): string {
+   * wrote itself. `now` is who was kept, as they are now: the person may have changed a part on
+   * their page, or set it to be for no AI, and then not even its title is told. */
+  written(ref: string, now?: Content): string {
     const draft = this.byRef(ref);
-    if (!draft?.isNew || !draft.kind) return "";
+    if (!draft?.isNew || !draft.kind || (draft.exists && !now)) return "";
     const texts = draft.fields.flatMap((one) => {
       if (one.state === "gone" || !WRITTEN.includes(one.what)) return [];
-      return `${inBrackets(labelOf(one))}: ${one.own ? "(the person's own words, which stay)" : one.text}`;
+      const there = one.state && now ? standsIn(now, one) : one.text;
+      if (there === undefined) return [];
+      return `${inBrackets(labelOf(one))}: ${one.own || there !== one.text ? "(the person's own words, which stay)" : one.text}`;
     });
     return texts.length ? `${ref} says now:\n${texts.join("\n")}` : "";
   }
@@ -863,6 +868,16 @@ export class Drafts {
   }
 }
 
+/** What a kept part says now. Undefined if it is gone or no AI may read it. */
+function standsIn(now: Content, one: Field): string | undefined {
+  if (one.what === "section") {
+    const id = one.target ?? one.id;
+    return "sections" in now ? now.sections.find((it) => it.id === id && it.reader !== "nobody")?.text : undefined;
+  }
+  if (one.what === "opening") return openingsOf(now).find(({ id }) => id === (one.target ?? one.id))?.text;
+  return standing(now, one) || undefined;
+}
+
 const WRITTEN: readonly Field["what"][] = ["name", "line", "age", "section", "examples", "opening", "trait"];
 
 /** Puts one part where the last one for the same place stands, unless the person has
@@ -873,7 +888,9 @@ function place(fields: Field[], one: Omit<Field, "id" | "state">): boolean {
   const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
   const old = fields[at];
   const isTheirs = old?.own && !old.state && !one.off;
-  const field: Field = isTheirs
+  const field: Field = isTheirs && one.own
+    ? { ...one, ...(one.target ? {} : { reader: old.reader }), id }
+    : isTheirs
     ? {
         ...one,
         ...(one.target ? {} : { reader: old.reader }),

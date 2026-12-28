@@ -1654,6 +1654,56 @@ test("adding never takes away what is there, whatever the AI writes", async () =
   expect(joined("A. B.", "A. New. B.")).toBe("A. New. B.");
 });
 
+test("what is added to the person's own words is theirs too, and no AI is told", async () => {
+  const mine = "ZEBRA is what I wrote.";
+  const one = () => talk.drafts.all[0]!;
+  const background = () => one().fields.findLast(({ title }) => title === "Background")!;
+  const addsAndGoesOn = async () => {
+    ai.moves = [{ draft: { ref: one().ref, sections: [{ title: "Background", text: "Once sold a boat." }] } }];
+    await talk.addMore({ icon: "book", label: "More background", text: "Give them more background", section: "Background" }, one().ref);
+    ai.moves = ["Yes."];
+    await talk.send("Make her older");
+    expect(JSON.stringify(ai.asked)).not.toContain("ZEBRA");
+  };
+  const set = async (part: Partial<Piece["sections"][number]>) => {
+    const now = (await saved<Piece>(one().id))!;
+    const changed: Piece = { ...now, sections: now.sections.map((it) => (it.title === "Background" ? { ...it, ...part } : it)) };
+    store.put("character", changed);
+  };
+  const make = async () => {
+    talk.startOver();
+    // Or it would find the one before.
+    const { length } = await store.list("character");
+    ai.moves = [vera({ name: ["Vera", "Nora", "Ilse", "Berta", "Odile"][length]! })];
+    await talk.send("Make me somebody who mends nets");
+  };
+  // Changed on the card, and not decided or kept.
+  for (const isKept of [false, true]) {
+    await make();
+    talk.drafts.change(one(), background().id, mine);
+    if (isKept) await talk.drafts.keepAll(one());
+    await addsAndGoesOn();
+    expect(background()).toMatchObject({ text: `${mine}\n\nOnce sold a boat.`, own: true });
+  }
+  // Changed on their page.
+  await make();
+  await talk.drafts.keepAll(one());
+  await set({ text: mine });
+  await addsAndGoesOn();
+  expect(background()).toMatchObject({ text: `${mine}\n\nOnce sold a boat.`, own: true });
+  // Changed there, and for no AI. Then it goes into no section that an AI reads either.
+  await make();
+  await talk.drafts.keepAll(one());
+  await set({ text: mine, reader: "nobody" });
+  await addsAndGoesOn();
+  expect(background().text).toBe("Once sold a boat.");
+  // Of what is for no AI now, not even that it is there.
+  await make();
+  await talk.drafts.keepAll(one());
+  await set({ reader: "nobody" });
+  expect(talk.drafts.written(one().ref, (await saved<Piece>(one().id))!)).not.toContain("Background");
+});
+
 test("what Keeper writes as a Personality is no hint, unless a person set or wrote something", async () => {
   ai.moves = [vera()];
   await talk.send("Make me somebody who mends nets");
