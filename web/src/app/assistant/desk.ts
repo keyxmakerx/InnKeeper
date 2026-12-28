@@ -600,6 +600,9 @@ export class Desk {
   /** Set while the AI adds to somebody after a press, so that it takes nothing away. */
   adds: Adds | undefined;
 
+  /** Set for what came of an answer that broke off. Nobody is asked anything for that. */
+  isOver = false;
+
   /** The person wrote something of their own. `own` is that without what a page wrote for
    * them: a story called “Erase the past” wants nothing deleted. */
   begin(words: string, own = words): void {
@@ -2066,6 +2069,7 @@ export class Desk {
     /** Without a yes there is no answer at all. */
     isNeeded = false,
   ): Promise<boolean> {
+    if (this.isOver) return false;
     const isMeant = things.every(({ id, name }) => this.inFront.has(id) || isNamedIn(name, this.words));
     // “Don't read Osric” is a no already.
     if (this.saidNo || (!isNeeded && things.some(({ name }) => isLeftAlone(name, this.messages)))) return false;

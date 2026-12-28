@@ -6,8 +6,6 @@ export type Problem =
   | "not_agreed"
   /** The admin moved the model to another service. Load the models again and ask. */
   | "model_moved"
-  /** The connection to our own server broke off. */
-  | "interrupted"
   | "signed_out"
   /** The server has to see once more that the stories are open here. */
   | "not_shown"

@@ -7,6 +7,7 @@
   import type { Data } from "../data";
   import type { Screen } from "../shell/address";
   import Ask from "./Ask.svelte";
+  import { stayAwake } from "./awake";
   import Conversation from "./Conversation.svelte";
   import { watchKept } from "./kept";
 import { NAME } from "./name";
@@ -46,6 +47,9 @@ import { NAME } from "./name";
     if (talk && (talk.question || talk.taken !== null)) opener.open = true;
   });
   $effect(() => desk?.talk.keepSoon());
+  /** Not while it waits for the person. */
+  const isWriting = $derived(!!desk?.talk.busy && !desk.talk.question && desk.talk.taken === null);
+  $effect(() => (isWriting ? stayAwake() : undefined));
   $effect(() => watchKept(data, () => !!desk));
   // The vault locked, or the person signed out.
   onDestroy(() => {
@@ -58,6 +62,8 @@ import { NAME } from "./name";
     desk?.pictures.close();
   });
 </script>
+
+<svelte:document onvisibilitychange={() => document.hidden && void desk?.talk.away()} />
 
 <Helper title={NAME} unseen={unseen || opener.away} {lone} bind:open={opener.open}>
   {#if desk}<Conversation talk={desk.talk} pictures={desk.pictures} {screen} />{/if}

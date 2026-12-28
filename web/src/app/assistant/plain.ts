@@ -38,6 +38,25 @@ export function readChanges(answer: string): { said: string; changes?: string } 
   return { said: said.join("\n").trim(), changes: lines.slice(from + 1, to).join("\n") };
 }
 
+/**
+ * An answer that broke off, without the draft that it was in the middle of. Undefined if no
+ * draft had begun.
+ */
+export function withoutHalf(answer: string): string | undefined {
+  const lines = answer.split("\n");
+  const last = lines.findLastIndex((line) => START.test(line));
+  if (last < 0) return undefined;
+  return lines.slice(last).some((line) => END.test(line)) ? answer : lines.slice(0, last).join("\n");
+}
+
+/** The same for an answer with only one draft: the part that it was in the middle of goes. */
+export function wholeParts(answer: string): string {
+  const lines = answer.split("\n");
+  if (lines.some((line) => END.test(line))) return answer;
+  const last = lines.findLastIndex((line) => HEADING.test(line) || BOLD.test(line));
+  return lines.slice(0, last < 0 ? -1 : last).join("\n");
+}
+
 /** Some models repeat what a tool gave back in place of an answer. */
 export function isToolAnswer(text: string): boolean {
   if (!/^\s*\{\s*"(draft|problem|done|ref)"/.test(text)) return false;

@@ -671,6 +671,29 @@ for (const [name, size] of Object.entries(sizes)) {
   }
 }
 
+test("somebody new keeps what was written of them when the line breaks", async ({ page }) => {
+  await enter(page);
+  await page.goto("/#/collection/new");
+  await page.getByLabel("Who is it?").fill("A ferrywoman who rowed the thief across.");
+  const written = "DRAFT character\nName: Marta Quill\nAge: 52\n## Appearance\nBroad hands, a grey braid.\n## Secrets\n";
+  ai.moves = [`${written}She rowed the th`];
+  ai.breaks = "off";
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Marta Quill");
+  await expect(page.getByLabel("Appearance")).toHaveValue("Broad hands, a grey braid.");
+  await expect(page.getByLabel("Secrets")).toHaveValue("");
+  await expect(page.getByText("What was finished is here, and the rest is missing.")).toBeInViewport();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/somebody-broke.png` });
+  // Keeper writes all of it anew.
+  ai.breaks = "";
+  ai.moves = [`${written}She rowed the thief across.\nEND`];
+  await button(page, "Back").click();
+  await button(page, "Go on").click();
+  await expect(page.getByLabel("Secrets")).toHaveValue("She rowed the thief across.");
+  await expect(page.locator("main")).not.toContainText("the rest is missing");
+});
+
 test("somebody new is written from one sentence, and only that sentence is sent", async ({ page }) => {
   await enter(page);
   await page.goto("/#/collection/new");
@@ -1235,6 +1258,57 @@ test("a long wait is told, and can be ended", async ({ page }) => {
 });
 
 for (const [name, viewport] of Object.entries(sizes)) {
+  test(`cards that were finished stay when the line breaks, and one press gets the rest, on a ${name}`, async ({ page }) => {
+    // How often the screen was to stay lit, and how often it was let go.
+    await page.addInitScript(() => {
+      const lit = { asked: 0, ended: 0 };
+      Object.assign(window, { lit });
+      const release = async () => void lit.ended++;
+      Object.defineProperty(navigator, "wakeLock", { value: { request: async () => (lit.asked++, { release }) } });
+    });
+    const lit = () => page.evaluate(() => (window as unknown as { lit: object }).lit);
+    await page.setViewportSize(viewport);
+    await enter(page);
+    await button(page, "Ask Keeper").click();
+    const card = (who: string) => panel(page).getByRole("region", { name: `Draft: ${who}` });
+    const state = panel(page).getByRole("status");
+    const rest = panel(page).getByRole("button", { name: "Go on with the rest" });
+    const missing = panel(page).getByText("What was finished is here. Anything after that is missing.");
+    expect(await lit()).toEqual({ asked: 0, ended: 0 });
+    ai.moves = [{ draft: saltGate, "draft#2": barges }];
+    ai.breaks = "off";
+    await ask(page, "Make me a story in a port");
+    await expect(state).toHaveText("The connection broke off before the reply was complete.");
+    await expect(card("The Salt Gate")).toBeVisible();
+    await expect(card("Ondra")).toBeVisible();
+    await expect(missing).toBeVisible();
+    expect(await lit()).toEqual({ asked: 1, ended: 1 });
+    await rest.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-broke-${name}.png` });
+
+    // The same after Stop.
+    ai.breaks = "silent";
+    ai.moves = [{ draft: harbour }];
+    await rest.click();
+    await expect.poll(() => ai.asked.length).toBe(2);
+    await expect(rest).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expect(card("Pell")).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "Stop" }).click();
+    await expect(state).toHaveText("Stopped.");
+    await expect(card("Pell")).toBeVisible();
+    await expect(card("Ondra")).toBeVisible();
+    await expect(missing).toBeVisible();
+    expect(await lit()).toEqual({ asked: 2, ended: 2 });
+
+    ai.breaks = "";
+    ai.moves = ["That was all."];
+    await rest.click();
+    await expect(panel(page)).toContainText("That was all.");
+    await expect(missing).toHaveCount(0);
+  });
+
   test(`what is there to press stays where it is while Keeper goes on, on a ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await enter(page);

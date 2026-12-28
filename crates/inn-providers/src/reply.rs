@@ -20,8 +20,13 @@ const NEXT_WORD: Duration = Duration::from_secs(60);
 /// Turns the bytes of a streamed reply into events.
 ///
 /// Feed it each piece with [`push`](Self::push) as it arrives, cut anywhere,
-/// and call [`finish`](Self::finish) when the connection closes. Exactly one
-/// `Done` or `Error` comes out, always last.
+/// and call [`finish`](Self::finish) when the connection closes, or
+/// [`hang_up`](Self::hang_up) to end it before that. Exactly one `Done` or
+/// `Error` comes out, always last.
+///
+/// A tool call comes out as soon as it is whole, so that it is not lost when the
+/// rest never arrives. A service can still refuse its whole answer at the end:
+/// after `Refused`, forget the calls that came before.
 pub struct ReplyParser {
     kind: ProviderKind,
     model: String,
@@ -34,9 +39,13 @@ pub struct ReplyParser {
     reason: Option<FinishReason>,
     /// The service marked its answer as a refusal, or blocked it.
     refused: bool,
-    /// Text or thinking has come.
+    /// The service sends its reply word by word, and has begun.
     begun: bool,
+    /// Something came that belongs to a reply.
+    heard: bool,
     calls: Pending,
+    /// At least one call has come out.
+    called: bool,
     /// OpenRouter's reasoning notes, kept in case tool calls follow.
     notes: Option<Vec<Value>>,
     notes_bytes: usize,
@@ -56,7 +65,9 @@ impl ReplyParser {
             reason: None,
             refused: false,
             begun: false,
+            heard: false,
             calls: Pending::default(),
+            called: false,
             notes: keeps_reasoning(service).then(Vec::new),
             notes_bytes: 0,
             ended: false,
@@ -91,12 +102,15 @@ impl ReplyParser {
             }
             self.line.extend_from_slice(piece);
             if self.line.len() + self.data.len() > MAX_EVENT_BYTES {
-                self.fail(&mut events);
+                self.fail(&mut events, RelayErrorCode::ServiceFailed);
             } else if piece.ends_with(b"\n") {
                 self.end_line(&mut events);
             }
         }
-        self.begun |= !events.is_empty();
+        // Some send each call in one piece and nothing while they write the next one.
+        self.begun |= events
+            .iter()
+            .any(|event| !matches!(event, ChatEvent::ToolCall(_)));
         events
     }
 
@@ -114,8 +128,25 @@ impl ReplyParser {
             if self.refused || self.reason.is_some() {
                 self.done(&mut events);
             } else {
-                self.fail(&mut events);
+                self.fail(
+                    &mut events,
+                    if self.heard {
+                        RelayErrorCode::Interrupted
+                    } else {
+                        RelayErrorCode::ServiceFailed
+                    },
+                );
             }
+        }
+        events
+    }
+
+    /// Nobody waits any longer, for the reason in `code`. Gives what was whole by
+    /// then.
+    pub fn hang_up(&mut self, code: RelayErrorCode) -> Vec<ChatEvent> {
+        let mut events = Vec::new();
+        if !self.ended {
+            self.fail(&mut events, code);
         }
         events
     }
@@ -145,14 +176,25 @@ impl ReplyParser {
             return;
         }
         let Ok(value) = serde_json::from_slice::<Value>(&data) else {
-            self.fail(events);
+            self.fail(events, RelayErrorCode::ServiceFailed);
             return;
         };
         if value.get("error").is_some_and(|error| !error.is_null()) {
-            events.push(from_json(0, Some(&value)));
+            let error = from_json(0, Some(&value));
+            self.refused |= matches!(
+                error,
+                ChatEvent::Error {
+                    code: RelayErrorCode::Refused,
+                    ..
+                }
+            );
+            self.calls.end(true);
+            self.pass_on(events);
+            events.push(error);
             self.ended = true;
             return;
         }
+        self.heard = true;
         match self.kind {
             // The others take no chats, see `ProviderKind::serves`.
             ProviderKind::OpenaiCompatible
@@ -161,9 +203,30 @@ impl ReplyParser {
             ProviderKind::Anthropic => self.anthropic(&value, events),
             ProviderKind::Gemini => self.gemini(&value, events),
         }
-        if !self.ended && self.calls.bytes() + self.notes_bytes > MAX_EVENT_BYTES {
-            self.fail(events);
+        if self.ended {
+            return;
         }
+        if self.calls.bytes() + self.notes_bytes > MAX_EVENT_BYTES {
+            self.fail(events, RelayErrorCode::ServiceFailed);
+        } else {
+            self.pass_on(events);
+        }
+    }
+
+    /// The calls that are whole by now. None of a refused answer: they were not
+    /// meant to happen.
+    fn pass_on(&mut self, events: &mut Vec<ChatEvent>) {
+        let mut calls = self.calls.take();
+        if self.refused {
+            return;
+        }
+        if let Some(first) = calls.first_mut() {
+            self.called = true;
+            if let Some(notes) = self.notes.as_mut().filter(|notes| !notes.is_empty()) {
+                first.state = Some(pack_state(&self.model, mem::take(notes).into()));
+            }
+        }
+        events.extend(calls.into_iter().map(ChatEvent::ToolCall));
     }
 
     fn openai(&mut self, value: &Value, data_bytes: usize, events: &mut Vec<ChatEvent>) {
@@ -186,15 +249,10 @@ impl ReplyParser {
                 reasoning(events, text.unwrap_or_default());
             }
         }
-        if let (Some(notes), Some(more)) = (&mut self.notes, delta["reasoning_details"].as_array())
-        {
-            self.notes_bytes += data_bytes;
-            notes.extend_from_slice(more);
-        }
         say(events, delta["content"].as_str());
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
             let function = &call["function"];
-            self.calls.add(
+            self.begun |= self.calls.add(
                 call["index"].as_u64().unwrap_or_default(),
                 call["id"].as_str().unwrap_or_default(),
                 function["name"].as_str().unwrap_or_default(),
@@ -216,6 +274,13 @@ impl ReplyParser {
                 "tool_calls" => FinishReason::ToolCalls,
                 _ => FinishReason::Other,
             });
+        }
+        // Those in the piece that begins a call belong to that call.
+        self.pass_on(events);
+        if let (Some(notes), Some(more)) = (&mut self.notes, delta["reasoning_details"].as_array())
+        {
+            self.notes_bytes += data_bytes;
+            notes.extend_from_slice(more);
         }
     }
 
@@ -252,8 +317,12 @@ impl ReplyParser {
                 reasoning(events, delta["thinking"].as_str().unwrap_or_default());
                 if let Some(piece) = delta["partial_json"].as_str() {
                     let index = value["index"].as_u64().unwrap_or_default();
-                    self.calls.add(index, "", "", piece);
+                    self.begun |= self.calls.add(index, "", "", piece);
                 }
+            }
+            "content_block_stop" => {
+                self.calls
+                    .close(value["index"].as_u64().unwrap_or_default());
             }
             "message_delta" => {
                 // A running total, not an addition.
@@ -336,27 +405,20 @@ impl ReplyParser {
     }
 
     fn done(&mut self, events: &mut Vec<ChatEvent>) {
-        // Refused: the calls were not meant to happen.
-        if !self.refused && !self.calls.is_empty() {
-            let is_cut = self.reason == Some(FinishReason::Length);
-            let calls = if is_cut {
-                // The last one is mostly half, and the others are whole.
-                Some(self.calls.finished())
-            } else {
-                self.calls.finish()
-            };
-            let Some(mut calls) = calls else {
-                return self.fail(events);
-            };
-            if let Some(first) = calls.first_mut()
-                && let Some(notes) = self.notes.take().filter(|notes| !notes.is_empty())
-            {
-                first.state = Some(pack_state(&self.model, notes.into()));
+        let is_cut = self.reason == Some(FinishReason::Length);
+        let has_half = self.calls.end(is_cut);
+        self.pass_on(events);
+        if !is_cut && !self.refused {
+            if has_half && !self.called {
+                return self.fail(events, RelayErrorCode::ServiceFailed);
             }
-            events.extend(calls.into_iter().map(ChatEvent::ToolCall));
-            if !is_cut {
-                // Gemini and some local servers end this with "stop".
-                self.reason = Some(FinishReason::ToolCalls);
+            // Gemini and some local servers end their calls with "stop".
+            if self.called {
+                self.reason = Some(if has_half {
+                    FinishReason::Other
+                } else {
+                    FinishReason::ToolCalls
+                });
             }
         }
         if self.input_tokens.is_some() || self.output_tokens.is_some() {
@@ -378,9 +440,15 @@ impl ReplyParser {
         self.ended = true;
     }
 
-    fn fail(&mut self, events: &mut Vec<ChatEvent>) {
+    fn fail(&mut self, events: &mut Vec<ChatEvent>, code: RelayErrorCode) {
+        self.calls.end(true);
+        self.pass_on(events);
         events.push(ChatEvent::Error {
-            code: RelayErrorCode::ServiceFailed,
+            code: if self.refused {
+                RelayErrorCode::Refused
+            } else {
+                code
+            },
             detail: None,
         });
         self.ended = true;
@@ -410,6 +478,7 @@ fn clamp(tokens: u64) -> u32 {
 #[cfg(test)]
 mod tests {
     use inn_protocol::ToolCall;
+    use serde_json::json;
 
     use super::*;
     use crate::service::service;
@@ -762,5 +831,230 @@ mod tests {
                 "{arguments}"
             );
         }
+    }
+
+    fn piece(index: u8, id: &str, arguments: &str) -> String {
+        let call = json!({
+            "index": index, "id": id, "function": { "name": id, "arguments": arguments },
+        });
+        let piece = json!({ "choices": [{ "delta": { "tool_calls": [call] } }] });
+        format!("data: {piece}\n\n")
+    }
+
+    fn end(reason: &str) -> String {
+        let piece = json!({ "choices": [{ "delta": {}, "finish_reason": reason }] });
+        format!("data: {piece}\n\ndata: [DONE]\n\n")
+    }
+
+    /// The names of the calls, and how it ended.
+    fn told(events: &[ChatEvent]) -> (Vec<&str>, Option<&ChatEvent>) {
+        let calls = events
+            .iter()
+            .filter_map(|event| match event {
+                ChatEvent::ToolCall(call) => {
+                    serde_json::from_str::<serde_json::Map<String, Value>>(call.arguments.expose())
+                        .unwrap();
+                    Some(call.name.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        (calls, events.last())
+    }
+
+    fn failed(code: RelayErrorCode) -> ChatEvent {
+        ChatEvent::Error { code, detail: None }
+    }
+
+    /// A scene and three people, each call in two pieces.
+    fn scene() -> [String; 8] {
+        let half = |index, id| piece(index, id, "{\"name\":");
+        let rest = |index| piece(index, "", "\"Mara\"}");
+        [
+            half(0, "scene"),
+            rest(0),
+            half(1, "one"),
+            rest(1),
+            half(2, "two"),
+            rest(2),
+            half(3, "three"),
+            rest(3),
+        ]
+    }
+
+    #[test]
+    fn a_whole_call_comes_out_when_the_next_one_begins() {
+        let mut parser = parser(ProviderKind::OpenaiCompatible);
+        let counts: Vec<usize> = scene()
+            .iter()
+            .map(|piece| parser.push(piece.as_bytes()).len())
+            .collect();
+        assert_eq!(counts, [0, 0, 1, 0, 1, 0, 1, 0]);
+        let last = parser.push(end("tool_calls").as_bytes());
+        assert_eq!(
+            told(&last),
+            (vec!["three"], Some(&done(FinishReason::ToolCalls)))
+        );
+
+        // Anthropic says itself when one is finished.
+        let reply = include_str!("../tests/replies/anthropic-tools.txt");
+        let (before, _) = reply.split_once("message_delta").unwrap();
+        let mut parser = self::parser(ProviderKind::Anthropic);
+        assert_eq!(told(&parser.push(before.as_bytes())).0.len(), 2);
+    }
+
+    #[test]
+    fn whatever_ends_a_reply_too_early_leaves_the_whole_calls() {
+        let all = ["scene", "one", "two", "three"];
+        let pieces = scene();
+        for came in 1..=pieces.len() {
+            let cut = pieces[..came].concat();
+            let whole = &all[..came / 2];
+            let code = RelayErrorCode::Interrupted;
+            let events = read(ProviderKind::OpenaiCompatible, &cut);
+            assert_eq!(
+                told(&events),
+                (whole.to_vec(), Some(&failed(code))),
+                "{came}"
+            );
+
+            let code = RelayErrorCode::Silent;
+            let mut parser = parser(ProviderKind::OpenaiCompatible);
+            let mut events = parser.push(cut.as_bytes());
+            events.extend(parser.hang_up(code));
+            assert_eq!(
+                told(&events),
+                (whole.to_vec(), Some(&failed(code))),
+                "{came}"
+            );
+            assert!(parser.ended() && parser.hang_up(code).is_empty());
+
+            for broken in ["data: {\n\n", "data: {\"error\":{\"code\":500}}\n\n"] {
+                let events = read(ProviderKind::OpenaiCompatible, &(cut.clone() + broken));
+                let (calls, last) = told(&events);
+                assert_eq!(calls, whole, "{came} {broken}");
+                assert!(
+                    matches!(
+                        last,
+                        Some(ChatEvent::Error {
+                            code: RelayErrorCode::ServiceFailed,
+                            ..
+                        })
+                    ),
+                    "{came} {broken}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_call_that_makes_no_sense_does_not_take_the_others_with_it() {
+        for bad in 0..4 {
+            let mut reply = String::new();
+            let mut whole = vec!["a", "b", "c", "d"];
+            for (at, name) in whole.iter().enumerate() {
+                let arguments = if at == bad { "{\"name\":\"Mara" } else { "{}" };
+                reply += &piece(at.try_into().unwrap(), name, arguments);
+            }
+            whole.remove(bad);
+            let events = read(
+                ProviderKind::OpenaiCompatible,
+                &(reply.clone() + &end("tool_calls")),
+            );
+            assert_eq!(
+                told(&events),
+                (whole.clone(), Some(&done(FinishReason::Other)))
+            );
+            let events = read(ProviderKind::OpenaiCompatible, &(reply + &end("length")));
+            assert_eq!(told(&events), (whole, Some(&done(FinishReason::Length))));
+        }
+    }
+
+    #[test]
+    fn a_refusal_at_the_end_is_the_last_word() {
+        let mut reply = scene().concat();
+        for ending in [
+            end("content_filter"),
+            "data: {\"choices\":[{\"delta\":{\"refusal\":\"No.\"}}]}\n\n".to_owned(),
+            "data: {\"error\":{\"code\":\"content_filter\"}}\n\n".to_owned(),
+        ] {
+            let events = read(ProviderKind::OpenaiCompatible, &(reply.clone() + &ending));
+            // The last one was not out yet, and stays in.
+            let (calls, last) = told(&events);
+            assert_eq!(calls, ["scene", "one", "two"], "{ending}");
+            assert!(
+                matches!(
+                    last,
+                    Some(ChatEvent::Error {
+                        code: RelayErrorCode::Refused,
+                        ..
+                    })
+                ),
+                "{ending}"
+            );
+        }
+        // Also if the line breaks right after it.
+        reply += "data: {\"choices\":[{\"delta\":{\"refusal\":\"No.\"}}]}\n\n";
+        let mut parser = parser(ProviderKind::OpenaiCompatible);
+        parser.push(reply.as_bytes());
+        assert_eq!(parser.hang_up(RelayErrorCode::Silent), [refused()]);
+    }
+
+    #[test]
+    fn an_empty_piece_after_a_call_is_no_call() {
+        let empty = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+                     \"function\":{\"arguments\":\"\"}}]}}]}\n\n";
+        let reply = piece(0, "a", "{}") + &piece(1, "b", "{}") + empty + &end("tool_calls");
+        let events = read(ProviderKind::OpenaiCompatible, &reply);
+        assert_eq!(
+            told(&events),
+            (vec!["a", "b"], Some(&done(FinishReason::ToolCalls)))
+        );
+    }
+
+    #[test]
+    fn a_call_in_pieces_counts_as_begun_and_one_in_one_piece_does_not() {
+        let mut parser = parser(ProviderKind::OpenaiCompatible);
+        parser.push(piece(0, "a", "{\"name\":").as_bytes());
+        assert_eq!(parser.patience(), FIRST_WORD);
+        parser.push(piece(0, "", "\"Mara\"}").as_bytes());
+        assert_eq!(parser.patience(), NEXT_WORD);
+
+        // Ollama is silent while it writes the next one, which can take long.
+        let mut parser = self::parser(ProviderKind::OpenaiCompatible);
+        parser.push(piece(0, "a", "{}").as_bytes());
+        assert_eq!(parser.push(piece(0, "b", "{}").as_bytes()).len(), 1);
+        assert_eq!(parser.patience(), FIRST_WORD);
+    }
+
+    #[test]
+    fn notes_stay_with_the_call_that_they_came_before() {
+        let note = |text: &str| {
+            let piece = json!({
+                "choices": [{ "delta": { "reasoning_details": [{ "data": text }] } }],
+            });
+            format!("data: {piece}\n\n")
+        };
+        let reply = note("1") + &piece(0, "a", "{}") + &note("2") + &piece(1, "b", "{}");
+        let calls: Vec<ToolCall> = read(
+            ProviderKind::OpenaiCompatible,
+            &(reply + &note("3") + &end("tool_calls")),
+        )
+        .into_iter()
+        .filter_map(|event| match event {
+            ChatEvent::ToolCall(call) => Some(call),
+            _ => None,
+        })
+        .collect();
+        let service = service(
+            ProviderKind::OpenaiCompatible,
+            "https://openrouter.ai/api/v1",
+            "m",
+        );
+        let sent = crate::tools::openai_calls(&service, "", &calls);
+        assert_eq!(
+            sent["reasoning_details"],
+            json!([{ "data": "1" }, { "data": "2" }, { "data": "3" }])
+        );
     }
 }
