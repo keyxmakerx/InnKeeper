@@ -1094,6 +1094,13 @@ mod tests {
                 assert_eq!(end.next.as_deref(), Some("Teodor"));
             }
         }
+        // A small model leaves out the bar. The last time and place stay then.
+        let reply = "\"Morning.\"\n\n[Now: Thursday, the bakery]\nShe nods.";
+        for pieces in [vec![reply], letters(reply)] {
+            let (story, end) = read(&pieces);
+            assert_eq!(story, "\"Morning.\"\n\nShe nods.");
+            assert!(end.stamp.is_none());
+        }
         // Whoever was not asked for one may write what looks like it.
         let mut reader = ReplyReader::new(&scene(&["Ilse"]), Speaker::Narrator);
         let story = reader.push("[Tea | Cake]\nThe sign swings.");
