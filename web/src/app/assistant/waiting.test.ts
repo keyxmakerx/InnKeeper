@@ -91,11 +91,13 @@ test("says that thoughts took all the room, and can be asked again", async () =>
 });
 
 test("a wait of twenty seconds is told, and then each minute", () => {
-  const at = (seconds: number, thinks = false) => wordsFor({ since: 0, thinks }, seconds * 1000, "The Attic");
+  const at = (seconds: number, thinks = false, cards = 0) => wordsFor({ since: 0, thinks, cards }, seconds * 1000, "The Attic");
   expect(at(19)).toBeUndefined();
   expect(at(20)).toContain("Keeper has been waiting for The Attic for over 20 seconds.");
   expect(at(59)).toBe(at(20));
   expect(at(60)).toContain("over a minute");
   expect(at(185)).toContain("over 3 minutes");
   expect(at(20, true)).toContain("The AI has been thinking for over 20 seconds.");
+  expect(at(20, false, 1)).toContain("Keeper has finished one card and is still writing.");
+  expect(at(20, false, 3)).toContain("3 cards");
 });

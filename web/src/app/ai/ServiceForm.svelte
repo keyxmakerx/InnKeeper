@@ -246,7 +246,7 @@
     <Switch
       look="box"
       label="Use it for my stories"
-      hint="Its first model that writes becomes your usual one. Stories with a model of their own keep it, and each story asks before a new service reads it."
+      hint="Its first model that writes becomes your usual one. Stories with a model of their own keep it, and each story asks before a new service reads it. Keeper uses it as well, unless you picked another for it."
       bind:checked={wanted}
     />
   {/if}

@@ -13,6 +13,7 @@
   import TextField from "../../../ui/TextField.svelte";
   import { explain, AiError } from "../../ai";
   import { type Choice, labelOf, Models } from "../../ai/mine.svelte";
+  import { stayAwake } from "../../assistant/awake";
   import { givenAwayBy, tellsSecretly } from "../../assistant/tidy";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
@@ -54,7 +55,10 @@
   );
   const canWrite = $derived(choice !== undefined);
   let writing = $state.raw<AbortController>();
+  $effect(() => (writing ? stayAwake() : undefined));
   let problem = $state("");
+  /** The AI did not get to the end. */
+  let unfinished = $state("");
   let saving = $state(false);
 
   onDestroy(() => {
@@ -105,12 +109,14 @@
     const from = wanted;
     const stop = new AbortController();
     writing = stop;
-    problem = "";
+    problem = unfinished = "";
     try {
-      const answer = await writer(sentence.trim(), choice, stop.signal);
-      if (stop.signal.aborted) return;
+      const { cut, ...answer } = await writer(sentence.trim(), choice, stop.signal);
+      if (gone || writing !== stop) return;
       draft = filledUp(answer);
-      written = { from, was: JSON.stringify(draft) };
+      // “Go on” has the rest written, with all of it anew.
+      written = { from: cut ? "" : from, was: JSON.stringify(draft) };
+      if (cut) unfinished = cut === "stopped" ? "You stopped Keeper." : explain(cut);
       await go(2);
     } catch (error) {
       if (stop.signal.aborted) return;
@@ -217,6 +223,12 @@
   {/if}
 
   {#if step === 2}
+    {#if unfinished}
+      <Notice>
+        {unfinished} What was finished is here, and the rest is missing. Write it yourself, or press “Back” and
+        then “Go on” to have Keeper write all of it again.
+      </Notice>
+    {/if}
     <TextField label="Name" autocomplete="off" maxlength={200} bind:value={draft.name} />
     <TextField
       label="In one line"
@@ -286,7 +298,7 @@
     {#if step === 1}
       {#if writing}
         <Button look="main" busy>Keeper is writing</Button>
-        <Button onclick={() => (writing?.abort(), (writing = undefined))}>Stop</Button>
+        <Button onclick={() => writing?.abort()}>Stop</Button>
       {:else}
         <Button look="main" onclick={goOn}>Go on</Button>
         <Button busy={saving} onclick={myself}>Write it all myself</Button>

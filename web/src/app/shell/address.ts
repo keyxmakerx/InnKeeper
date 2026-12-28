@@ -33,6 +33,8 @@ export type Screen =
   | { name: "likes"; persona: string }
   /** What the user enjoys in stories, whoever they play. */
   | { name: "taste" }
+  /** What the user wants in all their stories of a level. */
+  | { name: "levels" }
   /** What waits for a yes or no: of this story, and of the user's taste. */
   | { name: "worth"; story?: string }
   | { name: "share"; what: Shareable; id: string }
@@ -85,6 +87,7 @@ export const address = {
   look: "#/settings/look",
   reading: "#/settings/reading",
   taste: "#/settings/taste",
+  levels: "#/settings/levels",
   worth: (story?: string) => (story ? `#/story/${story}/worth` : "#/worth"),
   security: "#/settings/security",
 } as const;
@@ -108,6 +111,7 @@ export function screenAt(hash: string): Screen {
   if (hash === address.reading) return { name: "settings", page: "reading" };
   if (hash === address.worth()) return { name: "worth" };
   if (hash === address.taste) return { name: "taste" };
+  if (hash === address.levels) return { name: "levels" };
   if (hash === address.security) return { name: "security" };
   const inLibrary = libraryAt(hash);
   if (inLibrary) return { name: "library", page: inLibrary };

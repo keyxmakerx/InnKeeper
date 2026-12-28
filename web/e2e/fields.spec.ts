@@ -28,6 +28,7 @@ const CALLS = "Only what it brings in is sent.";
 const WHOLE = "What is written below it is sent, and says more.";
 const LATER = "An AI gets one at a time, after some messages.";
 const DIRECTOR = "A question for the scene director, and there is none here.";
+const LEVEL = "The story is SFW, so only the box for that counts.";
 const MAP = "The AI hears of a place when the story is there, or somebody goes there.";
 
 /** No part of a story: these look for something, or ask an AI. */
@@ -221,6 +222,10 @@ test("a story that is set up by hand", async ({ page }) => {
   }
   await page.getByRole("switch", { name: "Ollama" }).click();
 
+  await page.goto("/#/settings/levels");
+  await expect(page.getByLabel("In all your SFW stories")).toBeVisible();
+  await marks.fill("At a level", main(page));
+
   await page.goto("/#/collection");
   await page.getByRole("radio", { name: "Lore" }).check();
   await button(page, "New lorebook").click();
@@ -262,6 +267,9 @@ test("a story that is set up by hand", async ({ page }) => {
   await situation.getByRole("button", { name: "Add a section" }).click();
   await marks.fill("The situation", situation);
   await pick(page, "Add a lorebook");
+  await page.getByRole("button", { name: /^How open it is/ }).click();
+  await dialog(page).getByRole("radio", { name: "SFW", exact: true }).check();
+  await dialog(page).getByRole("button", { name: "Done" }).click();
   await saved(page);
 
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
@@ -289,6 +297,8 @@ test("a story that is set up by hand", async ({ page }) => {
   marks.expectSent(said, {
     "Your taste: In your words": LATER,
     "Your taste: In your words 2": LATER,
+    "At a level: In all your NSFW stories": LEVEL,
+    "At a level: In all your Edge stories": LEVEL,
     "A lorebook: Name of the lorebook": "To find it in one's collection.",
     "A lorebook: In one line": "To find it in one's collection.",
     "In a lorebook: In one line": WHOLE,

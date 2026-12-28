@@ -107,6 +107,9 @@ const SFW: &str = "This story is for every reader: a kiss is as far as romance g
 const NSFW: &str = "This story is for adults. Sex and violence are a welcome part of it, told plainly when they come.";
 const EDGE: &str = "This story is for adults who like it edgy. Sex and violence are a welcome part of it, told plainly when they come. Let the kinks and dark themes that the story, its characters and {{user}} name shape such scenes, and bring them in where they fit.";
 
+/// Goes in front of what the user wrote for all their stories of this level.
+const LEVEL_NOTE: &str = "What {{user}} wants in stories like this:";
+
 /// Always sent. Neither a card nor the user's own instructions replace it.
 pub const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
 
@@ -576,7 +579,8 @@ pub fn build_prompt(
     let available = room.context.saturating_sub(room.reply);
 
     // What must be there.
-    let instructions = build.instructions();
+    let level_note = build.level_note();
+    let instructions = build.instructions(&level_note);
     let own_card = speaker.map_or_else(String::new, |speaker| build.full(speaker));
     let persona = build.persona();
     let scenario = build.scenario();
@@ -725,12 +729,14 @@ pub fn build_prompt(
     let with_examples = total + share(MEMORY_PERCENT) + estimate_tokens(&examples);
     let use_examples = start == 0 && with_examples < for_lines;
 
-    let mut parts = vec![Part::text(PartKind::Instructions, &instructions)];
+    let without_note = build.instructions("");
+    let mut parts = vec![Part::text(PartKind::Instructions, &without_note)];
     let mut add = |part: Part| {
         if part.tokens > 0 || part.sent != Sent::All && part.count > 0 {
             parts.push(part);
         }
     };
+    add(Part::text(PartKind::Level, &level_note));
     add(Part::text(PartKind::Wishes, &standing));
     if let Some(speaker) = speaker {
         let page = Part::text(PartKind::Speaker, &own_card);
@@ -1178,7 +1184,7 @@ impl Build<'_> {
 
     /// A card's own instructions were written for a model that plays only that
     /// character, so a narrator does not get them.
-    fn instructions(&self) -> String {
+    fn instructions(&self, level_note: &str) -> String {
         if self.voice == Audience::Outside {
             let beside = match self.scene.asked_by {
                 Some(id) => {
@@ -1248,7 +1254,7 @@ impl Build<'_> {
             players = players.replace("{{players}}", &plain_name(&names));
         }
         let limits = self.limits();
-        let stay = self.stay();
+        let stay = self.stay(level_note);
         format!("{main}\n\n{stay}\n{ADULTS}\n{outside}{players}{limits}")
     }
 
@@ -1298,8 +1304,20 @@ impl Build<'_> {
             }
     }
 
-    /// How near a romantic, sexual or violent scene is told.
-    fn stay(&self) -> String {
+    /// What the user wrote for the level of this story, or nothing. Who is asked
+    /// something beside the story doesn't write in it, and is not told.
+    fn level_note(&self) -> String {
+        let note = filled(self.scene.level_note.as_deref());
+        let is_alone = self.scene.named_players().next().is_none() && self.scene.asked_by.is_none();
+        match note.filter(|_| is_alone && self.voice != Audience::Outside) {
+            Some(note) => self.shared_opening(&format!("{LEVEL_NOTE}\n{}", note.trim())),
+            None => String::new(),
+        }
+    }
+
+    /// How near a romantic, sexual or violent scene is told. Where it is tame, our own
+    /// sentence comes after the user's, so that theirs cannot open it up again.
+    fn stay(&self, level_note: &str) -> String {
         let level = match self.scene.level {
             Some(LibraryLevel::Sfw) => SFW,
             _ if self.scene.minors => SFW,
@@ -1317,10 +1335,14 @@ impl Build<'_> {
                 STAY_PLAYERS.replace("{{players}}", &plain_name(&names))
             }
         };
-        match level {
-            "" => stay,
-            level => format!("{}\n{stay}", self.shared_opening(level)),
-        }
+        let level = self.shared_opening(level);
+        let (first, second) = match is_tame {
+            true => (level_note, level.as_str()),
+            false => (level.as_str(), level_note),
+        };
+        let lines = [first, second, stay.as_str()].into_iter();
+        let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+        lines.join("\n")
     }
 
     fn limits(&self) -> String {
@@ -3530,6 +3552,103 @@ mod tests {
             let sent = system(&scene).replace(ADULTS, "");
             assert!(!sent.to_lowercase().contains("sex") && !sent.contains("kink"));
         }
+    }
+
+    #[test]
+    fn what_the_user_wants_at_a_level_never_has_the_last_word() {
+        let mut scene = scene(&["Ilse"]);
+        scene.branch = vec![line(Speaker::User, "Hello.")];
+        scene.level_note = Some("  Long walks for {{user}}.\n".into());
+        let system = |scene: &Roleplay| text(&build(scene, 1, ROOMY), 0).to_owned();
+        let note = "What Sam wants in stories like this:\nLong walks for Sam.";
+        for (level, minors, says) in [
+            (Some(LibraryLevel::Sfw), false, SFW),
+            (Some(LibraryLevel::Sfw), true, SFW),
+            (Some(LibraryLevel::Edge), true, SFW),
+            (None, true, SFW),
+            (Some(LibraryLevel::Nsfw), false, NSFW),
+            (Some(LibraryLevel::Edge), false, EDGE),
+        ] {
+            (scene.level, scene.minors) = (level, minors);
+            let is_tame = says == SFW;
+            let sent = system(&scene);
+            let place = |text: &str| sent.find(&text.replace("{{user}}", "Sam")).unwrap();
+            let stay = place(if is_tame { STAY_TAME } else { STAY });
+            // Where nothing may invite such a scene, our sentence comes after the user's.
+            assert_eq!(place(note) < place(says), is_tame);
+            assert!(place(note) < stay && place(says) < stay && stay < place(ADULTS));
+
+            // Nothing else moves, and without it nothing is there.
+            let without = Roleplay {
+                level_note: None,
+                ..scene.clone()
+            };
+            assert_eq!(sent.replacen(&format!("{note}\n"), "", 1), system(&without));
+            for empty in ["", " \n "] {
+                let empty = Roleplay {
+                    level_note: Some(empty.into()),
+                    ..scene.clone()
+                };
+                assert_eq!(system(&empty), system(&without));
+            }
+        }
+    }
+
+    #[test]
+    fn what_the_user_wants_at_a_level_is_a_part_of_its_own() {
+        let mut scene = scene(&["Ilse"]);
+        scene.level = Some(LibraryLevel::Sfw);
+        scene.branch = vec![line(Speaker::User, "Hello.")];
+        let part = |scene: &Roleplay, what| {
+            let parts = build(scene, 1, ROOMY).parts;
+            parts.into_iter().find(|part| part.what == what)
+        };
+        let before = part(&scene, PartKind::Instructions);
+        assert_eq!(part(&scene, PartKind::Level), None);
+        scene.level_note = Some("Long walks.".into());
+        let own = part(&scene, PartKind::Level).unwrap();
+        assert!(own.text.ends_with("\nLong walks.") && own.sent == Sent::All);
+        assert_eq!(part(&scene, PartKind::Instructions), before);
+    }
+
+    #[test]
+    fn what_the_user_wants_at_a_level_goes_to_nobody_beside_the_story_or_with_others() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.branch = vec![line(Speaker::User, "Hello.")];
+        scene.level_note = Some("Long walks.".into());
+        let has =
+            |scene: &Roleplay, speaker| all(&build(scene, speaker, ROOMY)).contains("Long walks");
+        assert!(has(&scene, 1));
+        scene.cast[1].player = true;
+        assert!(!has(&scene, 1));
+        scene.cast[1].player = false;
+        scene.asked_by = Some(id(2));
+        assert!(!has(&scene, 1));
+    }
+
+    #[test]
+    fn a_full_note_for_a_level_leaves_room_for_the_story() {
+        let mut scene = scene(&["Ilse"]);
+        scene.level = Some(LibraryLevel::Edge);
+        scene.level_note = Some("Slow rain. ".repeat(182)[..2_000].into());
+        scene.branch = (0..60)
+            .map(|n| line(Speaker::User, &format!("{n}. {}", "Rain. ".repeat(20))))
+            .collect();
+        let small = Room {
+            context: 3_000,
+            reply: 300,
+        };
+        let prompt = build(&scene, 1, small);
+        assert!(prompt.tokens <= small.context - small.reply);
+        let messages = prompt
+            .parts
+            .iter()
+            .find(|part| part.what == PartKind::Messages);
+        assert!(
+            messages.unwrap().count >= 5,
+            "{:?}",
+            messages.unwrap().count
+        );
     }
 
     #[test]

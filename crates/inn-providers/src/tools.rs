@@ -36,12 +36,19 @@ pub(crate) fn openai_calls(service: &Service, text: &str, calls: &[ToolCall]) ->
     if text.is_empty() {
         message["content"] = Value::Null;
     }
-    if service.is_at("openrouter.ai")
-        && let Some(details) = calls
+    if service.is_at("openrouter.ai") {
+        // They came in parts, each with the call that followed it.
+        let notes: Vec<Value> = calls
             .iter()
-            .find_map(|call| unpack_state(service.model.expose(), call))
-    {
-        message["reasoning_details"] = details;
+            .filter_map(|call| unpack_state(service.model.expose(), call))
+            .flat_map(|notes| match notes {
+                Value::Array(notes) => notes,
+                other => vec![other],
+            })
+            .collect();
+        if !notes.is_empty() {
+            message["reasoning_details"] = notes.into();
+        }
     }
     message
 }
@@ -98,32 +105,56 @@ fn anthropic_id(id: &str) -> String {
         .collect()
 }
 
-/// Calls whose arguments are still arriving.
+/// Calls whose arguments are still arriving, and those that are whole and not
+/// passed on yet.
 #[derive(Default)]
 pub(crate) struct Pending {
-    calls: Vec<(u64, ToolCall)>,
+    open: Vec<Open>,
+    whole: Vec<ToolCall>,
+    /// How many have begun.
+    count: usize,
     bytes: usize,
+}
+
+struct Open {
+    index: u64,
+    /// Counted from the first call of the reply.
+    place: usize,
+    call: ToolCall,
 }
 
 impl Pending {
     /// Adds a piece. Pieces with the same `index` belong together, unless a new
-    /// id shows that a server counts every call as the first.
-    pub fn add(&mut self, index: u64, id: &str, name: &str, arguments: &str) {
+    /// id shows that a server counts every call as the first. Says whether it is
+    /// more of a call that had begun.
+    pub fn add(&mut self, index: u64, id: &str, name: &str, arguments: &str) -> bool {
         self.bytes += id.len() + name.len() + arguments.len();
-        let known = self.calls.iter().rposition(|(known, call)| {
-            *known == index && (id.is_empty() || call.id.is_empty() || call.id == id)
+        let known = self.open.iter().rposition(|open| {
+            open.index == index && (id.is_empty() || open.call.id.is_empty() || open.call.id == id)
         });
         let place = known.unwrap_or_else(|| {
+            // Some servers send an empty piece after the end of each call.
+            if id.is_empty() && name.is_empty() && arguments.trim().is_empty() {
+                return self.open.len();
+            }
+            self.pass_last();
             let call = ToolCall {
                 id: String::new(),
                 name: String::new(),
                 arguments: String::new().into(),
                 state: None,
             };
-            self.calls.push((index, call));
-            self.calls.len() - 1
+            self.open.push(Open {
+                index,
+                place: self.count,
+                call,
+            });
+            self.count += 1;
+            self.open.len() - 1
         });
-        let call = &mut self.calls[place].1;
+        let Some(Open { call, .. }) = self.open.get_mut(place) else {
+            return false;
+        };
         if call.id.is_empty() {
             call.id = id.to_owned();
         }
@@ -135,17 +166,18 @@ impl Pending {
             so_far.push_str(arguments);
             call.arguments = so_far.into();
         }
+        known.is_some() && !arguments.is_empty()
     }
 
     /// A call that arrived in one piece, as Gemini's do.
     pub fn add_whole(&mut self, id: &str, name: &str, arguments: &Value) {
-        let index = self.calls.len() as u64;
+        let index = self.count as u64;
         let arguments = arguments.as_object().map(|_| arguments.to_string());
         self.add(index, id, name, arguments.as_deref().unwrap_or("{}"));
     }
 
     pub fn note(&mut self, state: Private<String>) {
-        if let Some((_, call)) = self.calls.last_mut() {
+        if let Some(Open { call, .. }) = self.open.last_mut() {
             self.bytes += state.expose().len();
             call.state = Some(state);
         }
@@ -155,41 +187,71 @@ impl Pending {
         self.bytes
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.calls.is_empty()
+    /// The service says that nothing more comes for this call.
+    pub fn close(&mut self, index: u64) {
+        if let Some(at) = self.open.iter().rposition(|open| open.index == index) {
+            let open = &mut self.open[at];
+            or_none(&mut open.call);
+            if is_whole(&open.call) {
+                let open = self.open.remove(at);
+                self.whole.push(named(open));
+            }
+        }
     }
 
-    /// The finished calls, or `None` if one of them makes no sense.
-    pub fn finish(&mut self) -> Option<Vec<ToolCall>> {
-        std::mem::take(&mut self.calls)
-            .into_iter()
-            .enumerate()
-            .map(|(place, (_, mut call))| {
-                if call.arguments.expose().trim().is_empty() {
-                    call.arguments = "{}".to_owned().into();
-                }
-                checked(place, call)
-            })
-            .collect()
+    /// The last one is finished once the next begins. One that is not whole by then
+    /// may still get the rest.
+    fn pass_last(&mut self) {
+        if let Some(last) = self.open.pop_if(|last| is_whole(&last.call)) {
+            self.whole.push(named(last));
+        }
     }
 
-    /// Those that were finished before the reply ran out of room.
-    pub fn finished(&mut self) -> Vec<ToolCall> {
-        std::mem::take(&mut self.calls)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(place, (_, call))| checked(place, call))
-            .collect()
+    /// Those that are whole and have not been taken yet.
+    pub fn take(&mut self) -> Vec<ToolCall> {
+        std::mem::take(&mut self.whole)
+    }
+
+    /// Nothing more comes. Leaves only what is whole, and says whether something
+    /// was not. `is_cut` tells that the end came too early.
+    pub fn end(&mut self, is_cut: bool) -> bool {
+        let mut has_half = false;
+        for mut open in std::mem::take(&mut self.open) {
+            if !is_cut {
+                or_none(&mut open.call);
+            }
+            if is_whole(&open.call) {
+                self.whole.push(named(open));
+            } else {
+                has_half = true;
+            }
+        }
+        has_half
     }
 }
 
-/// None if it is no whole call.
-fn checked(place: usize, mut call: ToolCall) -> Option<ToolCall> {
+/// A call without any arguments is a whole one.
+fn or_none(call: &mut ToolCall) {
+    if call.arguments.expose().trim().is_empty() {
+        call.arguments = "{}".to_owned().into();
+    }
+}
+
+fn is_whole(call: &ToolCall) -> bool {
+    !call.name.is_empty()
+        && serde_json::from_str::<Value>(call.arguments.expose()).is_ok_and(|all| all.is_object())
+}
+
+/// Some servers give no id, and the answer to the call has to name one.
+fn named(
+    Open {
+        place, mut call, ..
+    }: Open,
+) -> ToolCall {
     if call.id.is_empty() {
         call.id = format!("call_{place}");
     }
-    let arguments = serde_json::from_str::<Value>(call.arguments.expose()).ok()?;
-    (arguments.is_object() && !call.name.is_empty()).then_some(call)
+    call
 }
 
 /// OpenRouter wants its reasoning notes back with the calls that followed them.

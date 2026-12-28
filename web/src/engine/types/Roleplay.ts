@@ -109,6 +109,11 @@ limits: Array<PlayerLimit>,
  */
 level?: LibraryLevel | null, 
 /**
+ * What the user wants in all their stories of the level that counts here.
+ * [`crate::scene_for`] picks it, and leaves it out where other people play.
+ */
+level_note?: string | null, 
+/**
  * How those on stage feel. Fill it from the Ledger. None if nobody is to be told how
  * a mood shows.
  */

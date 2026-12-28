@@ -412,6 +412,31 @@ async fn tool_calls_pass_through() {
 }
 
 #[tokio::test]
+async fn whole_tool_calls_pass_through_before_the_connection_breaks() {
+    let inn = inn(false).await;
+    let user = &user(&inn).await;
+    let call = |index: u8, arguments: &str| {
+        let call = json!({
+            "index": index,
+            "id": index.to_string(),
+            "function": { "name": "draft", "arguments": arguments },
+        });
+        let piece = json!({ "choices": [{ "delta": { "tool_calls": [call] } }] });
+        format!("data: {piece}\n\n")
+    };
+    let reply = call(0, "{}") + &call(1, "{}") + &call(2, "{\"name\":\"Ma");
+    let fake = service::start(200, reply).await;
+    let model = offer(&inn, &fake, "sk-test").await;
+    let events = chat(&inn, user, &model).await;
+    let [ChatEvent::ToolCall(one), ChatEvent::ToolCall(two), end] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((one.id.as_str(), two.id.as_str()), ("0", "1"));
+    let (code, detail) = (RelayErrorCode::Interrupted, None);
+    assert_eq!(end, &ChatEvent::Error { code, detail });
+}
+
+#[tokio::test]
 async fn a_redirect_is_not_followed() {
     let inn = inn(false).await;
     let user = &user(&inn).await;
@@ -471,11 +496,16 @@ async fn a_service_that_falls_silent_has_failed() {
     const WORD: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"rain\"}}]}\n\n";
     const THOUGHT: &str = "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Rain?\"}}]}\n\n";
     const ALIVE: &str = ": still here\n\n";
+    // One is whole, because the next one has begun.
+    const CALLS: &str = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[\
+        {\"index\":0,\"id\":\"1\",\"function\":{\"name\":\"draft\",\"arguments\":\"{}\"}},\
+        {\"index\":1,\"id\":\"2\",\"function\":{\"name\":\"draft\",\"arguments\":\"{\"}}]}}]}\n\n";
     // What it sends, how long it waits before each piece, and when it is given up.
     for (pieces, pause, given_up) in [
         (vec![], 0, 300),
         (vec![WORD], 0, 60),
         (vec![THOUGHT], 0, 60),
+        (vec![THOUGHT, CALLS], 0, 60),
         (vec![ALIVE, ALIVE], 200, 2 * 200 + 300),
         (vec![WORD, ALIVE, THOUGHT], 50, 3 * 50 + 60),
     ] {
@@ -498,7 +528,10 @@ async fn a_service_that_falls_silent_has_failed() {
         let start = Instant::now();
         let mut body = response.into_body().into_data_stream();
         let error = b"data: {\"type\":\"error\",\"code\":\"silent\",\"detail\":null}\n\n";
-        while !body.next().await.unwrap().unwrap().ends_with(error) {}
+        let mut all = Vec::new();
+        while !all.ends_with(error) {
+            all.extend(body.next().await.unwrap().unwrap());
+        }
         // Not at the end of the body: the count is written before that, and the
         // clock runs wild while the database works.
         let took = start.elapsed().as_secs();
@@ -507,6 +540,8 @@ async fn a_service_that_falls_silent_has_failed() {
             (given_up - 1..given_up + 3).contains(&took),
             "{pieces:?}: {took}"
         );
+        let calls = String::from_utf8(all).unwrap().matches("tool_call").count();
+        assert_eq!(calls, usize::from(pieces.contains(&CALLS)), "{pieces:?}");
     }
 }
 

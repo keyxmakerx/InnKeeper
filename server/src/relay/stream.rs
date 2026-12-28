@@ -130,9 +130,9 @@ impl Reply {
                     // Closed or broken: the parser knows which one it was.
                     Ok(_) => self.take(parser.finish()),
                     Err(_) if end <= silent_until => {
-                        return self.fail(RelayErrorCode::TimedOut).await;
+                        self.take(parser.hang_up(RelayErrorCode::TimedOut));
                     }
-                    Err(_) => return self.fail(RelayErrorCode::Silent).await,
+                    Err(_) => self.take(parser.hang_up(RelayErrorCode::Silent)),
                 },
                 _ = steps.tick() => self.step().await,
             }

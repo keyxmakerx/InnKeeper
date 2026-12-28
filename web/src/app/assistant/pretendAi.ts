@@ -24,7 +24,9 @@ export class PretendAi {
   /** Happens between its thoughts and the answer. */
   afterThoughts: () => Promise<void> = async () => {};
   /** Why its words end. */
-  ends: "stop" | "length" = "stop";
+  ends: "stop" | "length" | "content_filter" = "stop";
+  /** What becomes of an answer after all of its move but the last call or word. */
+  breaks: "" | "off" | "silent" | "half" | "refusal" = "";
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendAi> {
@@ -48,8 +50,12 @@ export class PretendAi {
         response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
       if (ai.thoughts) send({ reasoning_content: ai.thoughts });
       await ai.afterThoughts();
+      const cut = () => {
+        if (ai.breaks === "off") setTimeout(() => response.destroy(), 20);
+      };
       if (typeof move === "string") {
         send({ content: move });
+        if (ai.breaks) return cut();
         send({}, ai.ends);
       } else {
         const tool_calls = Object.entries(move).map(([name, wanted], index) => ({
@@ -59,8 +65,14 @@ export class PretendAi {
           // A move may call one tool twice, as `read` and `read#2`.
           function: { name: name.split("#")[0], arguments: JSON.stringify(wanted) },
         }));
-        send({ tool_calls });
-        send({}, "tool_calls");
+        for (const one of tool_calls) send({ tool_calls: [one] });
+        if (ai.breaks) {
+          const { length: index } = tool_calls;
+          send({ tool_calls: [{ index, id: "half", function: { name: "draft", arguments: '{"kind":"char' } }] });
+          if (ai.breaks === "refusal") send({ refusal: "No." });
+          if (ai.breaks !== "half") return cut();
+        }
+        send({}, ai.ends === "stop" ? "tool_calls" : ai.ends);
       }
       response.end("data: [DONE]\n\n");
     });

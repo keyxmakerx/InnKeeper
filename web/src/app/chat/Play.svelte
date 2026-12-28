@@ -76,6 +76,7 @@
   import { isOn } from "./talk-starts";
   import Suggest from "../suggest/Suggest.svelte";
   import WriteTabs from "../../ui/WriteTabs.svelte";
+  import { OwnLevels } from "../levels/levels.svelte";
   import { Taste } from "../taste/taste.svelte";
   import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { whyEnded } from "./turns";
@@ -122,6 +123,7 @@
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
   const taste = untrack(() => new Taste(data));
+  const levels = untrack(() => new OwnLevels(data));
   const playing = untrack(
     () =>
       new Playing({
@@ -134,7 +136,7 @@
         tuningOf: (model) => models.tuningOf(model),
         // From when it was opened to others, also before the first one is in it.
         isShared: () => others !== undefined,
-        ...(!others && { taste }),
+        ...(!others && { taste, levels }),
         waits: (group) => others?.waits(group) ?? false,
         speed: () => pace.speed,
         ...(others && { met: () => others.met(), mapOthers: () => others.map(), stream: others.asks.stream, decide: others.asks.decide }),
@@ -176,6 +178,7 @@
     forget();
     aloud.close();
     taste.close();
+    levels.close();
     models.close();
     playing.close();
     pictures.close();

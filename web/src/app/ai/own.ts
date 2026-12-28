@@ -11,7 +11,7 @@ import type { Voices } from "../../protocol/Voices";
 import type { WorkflowParts } from "../../protocol/WorkflowParts";
 import { comfyPicture } from "./comfy";
 import { core } from "./core";
-import { call, limitTime, readable, readAll, send } from "./direct";
+import { call, limitSilence, limitTime, readable, readAll, send } from "./direct";
 import { AiError } from "./problem";
 import { isLocal, type OwnService, tidyAddress } from "./service";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
@@ -40,7 +40,11 @@ const SPEECH_TIME = 60_000;
 const MAX_SOUND_BYTES = 8 * 1024 * 1024;
 const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
 
-/** Streams a reply straight from the user's own service. Our server is not involved. */
+/**
+ * Streams a reply straight from the user's own service. Our server is not involved.
+ * Whatever ends it too early, the tool calls that were whole by then come out before
+ * anything is thrown.
+ */
 export async function* streamOwn(
   service: OwnService,
   chat: Chat,
@@ -53,7 +57,7 @@ export async function* streamOwn(
   const request = readable(() => chatCall(json, JSON.stringify(chat)));
   const reader = readable(() => new StreamReader(json));
   const whole = limitTime(REPLY_TIME, signal);
-  const silence = limitSilence(whole.signal);
+  const silence = limitSilence("silent", whole.signal);
   try {
     silence.allow(reader.patience());
     const response = await call(request, silence.signal);
@@ -70,6 +74,13 @@ export async function* streamOwn(
     }
     silence.stop();
     yield* checked(JSON.parse(reader.finish()) as ChatEvent[]);
+  } catch (thrown) {
+    for (const event of JSON.parse(reader.hangUp()) as ChatEvent[]) {
+      if (event.type === "tool_call") yield event;
+      // It had begun to refuse, and that comes first.
+      else if (event.type === "error" && event.code === "refused") throw new AiError("refused");
+    }
+    throw thrown;
   } finally {
     silence.stop();
     whole.stop();
@@ -201,21 +212,6 @@ export async function keepsRecord(service: OwnService, signal?: AbortSignal): Pr
 export async function readWorkflow(graph: string): Promise<WorkflowParts | undefined> {
   const parts = (await core()).readWorkflow(graph);
   return parts === undefined ? undefined : (JSON.parse(parts) as WorkflowParts);
-}
-
-/** Hangs up when the service sends nothing for longer than it was last allowed. */
-function limitSilence(signal: AbortSignal) {
-  const silent = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stop = () => clearTimeout(timer);
-  return {
-    signal: AbortSignal.any([signal, silent.signal]),
-    allow(milliseconds: number) {
-      stop();
-      timer = setTimeout(() => silent.abort(new AiError("silent")), milliseconds);
-    },
-    stop,
-  };
 }
 
 /** The models a service has. Also shows whether the address and key work. */

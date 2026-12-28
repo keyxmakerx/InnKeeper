@@ -190,6 +190,14 @@
   <p class="state" role="status">
     {#if talk.busy && !talk.question && talk.taken === null}{long || `${NAME} is thinking…`}{:else}{talk.problem}{/if}
   </p>
+  {#if talk.hasRest && !talk.busy}
+    <p class="state">What was finished is here. Anything after that is missing.</p>
+    {#if talk.choice}
+      <div class="ideas">
+        <Button small look="main" onclick={() => talk.goOn()}>Go on with the rest</Button>
+      </div>
+    {/if}
+  {/if}
   <!-- Last, and only once the answer is there, so that it pushes nothing away. -->
   {#if talk.choice && talk.said.length && !talk.busy}
     {#if talk.needsWords}

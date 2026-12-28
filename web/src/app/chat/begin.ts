@@ -80,6 +80,7 @@ export function beginFrom(
     seed,
     map: { on: true, seed: newSeed(), everyone: false, homes: [] },
     level: scene.level,
+    note: scene.note ?? null,
     drafted_from_private: scene.drafted_from_private,
     drafted_from_outside: scene.drafted_from_outside,
   };

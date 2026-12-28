@@ -202,7 +202,8 @@ pub enum ChatEvent {
         #[ts(as = "String")]
         text: Private<String>,
     },
-    /// Complete, never in parts. Comes after the text and before `usage`.
+    /// Complete, never in parts. Comes as soon as it is whole, so the reply can
+    /// still end with an error. Forget the call if that is `refused`.
     ToolCall(ToolCall),
     Usage {
         input_tokens: u32,
@@ -229,6 +230,7 @@ pub enum FinishReason {
     Length,
     /// The model waits for the answers to its tool calls.
     ToolCalls,
+    /// After tool calls: another one came that made no sense and was left out.
     Other,
 }
 
@@ -240,6 +242,8 @@ pub enum RelayErrorCode {
     TimedOut,
     /// Nothing came from the service for too long.
     Silent,
+    /// The connection to the service broke off before the reply was complete.
+    Interrupted,
     BadCredentials,
     /// The service wants money first: the account has no credit, has reached a limit
     /// on money, or its plan has ended or does not include this model.

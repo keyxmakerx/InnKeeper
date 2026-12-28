@@ -94,6 +94,7 @@ fn story() -> Story {
         user: None,
         changed: Vec::new(),
         ways: Vec::new(),
+        levels: None,
         turn_seed: 1,
     }
 }
@@ -310,6 +311,100 @@ fn a_level_does_not_count_when_the_user_plays_somebody_under_18() {
             } else {
                 lacks(&text, &welcome);
             }
+        }
+    }
+}
+
+fn notes() -> Option<LevelNotes> {
+    Some(LevelNotes {
+        sfw: "Note-Sfw".into(),
+        nsfw: "Note-Nsfw".into(),
+        edge: "Note-Edge".into(),
+    })
+}
+/// The same story, once the user has asked the AI beside it something.
+fn asking(story: &Story) -> Story {
+    let mut story = story.clone();
+    let from = inn_protocol::Speaker::Persona(id(9));
+    story.branch.push(SavedMessage {
+        out_of_character: Some(OutOfCharacter {
+            reader: inn_protocol::MessageReader::Everyone,
+            standing: false,
+        }),
+        ..message(80, from, "What could happen next?")
+    });
+    story
+}
+
+const NOTES: [&str; 3] = ["Note-Sfw", "Note-Nsfw", "Note-Edge"];
+
+#[test]
+fn only_the_note_of_the_level_that_counts_is_sent() {
+    let mut story = story();
+    story.levels = notes();
+    let levels = [
+        (None, None),
+        (Some(LibraryLevel::Sfw), Some("Note-Sfw")),
+        (Some(LibraryLevel::Nsfw), Some("Note-Nsfw")),
+        (Some(LibraryLevel::Edge), Some("Note-Edge")),
+    ];
+    let only = |story: &Story, expected: Option<&str>| {
+        for voice in [wren(), Audience::Narrator] {
+            let text = sent(story, voice);
+            for note in NOTES {
+                assert_eq!(text.contains(note), expected == Some(note), "{note}");
+            }
+        }
+        // Who is asked beside the story doesn't write in it.
+        lacks(&sent(&asking(story), Audience::Outside), &NOTES);
+    };
+    for (level, expected) in levels {
+        story.roleplay.level = level;
+        only(&story, expected);
+        // Somebody under 18, whether in the cast, away or whom the user plays.
+        for at in 0..story.characters.len() {
+            let before = story.characters[at].age.replace(17);
+            only(&story, Some("Note-Sfw"));
+            story.characters[at].age = before;
+        }
+    }
+}
+
+#[test]
+fn no_note_for_a_level_goes_where_others_play_or_have_played() {
+    let mut story = story();
+    story.levels = notes();
+    for level in [None, Some(LibraryLevel::Sfw), Some(LibraryLevel::Edge)] {
+        story.roleplay.level = level;
+        for kind in [PersonaKind::Player, PersonaKind::Left] {
+            for age in [None, Some(17)] {
+                let mut story = story.clone();
+                story.characters[1].age = age;
+                let id = story.characters[2].id;
+                story.roleplay.personas.push(RoleplayPersona { id, kind });
+                for voice in [wren(), Audience::Narrator] {
+                    lacks(&sent(&story, voice), &NOTES);
+                }
+                lacks(&sent(&asking(&story), Audience::Outside), &NOTES);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_empty_note_for_a_level_changes_nothing() {
+    let mut story = story();
+    for level in [None, Some(LibraryLevel::Sfw), Some(LibraryLevel::Edge)] {
+        story.roleplay.level = level;
+        story.levels = None;
+        let before = sent(&story, wren());
+        for empty in ["", " \n\t "] {
+            story.levels = Some(LevelNotes {
+                sfw: empty.into(),
+                nsfw: empty.into(),
+                edge: empty.into(),
+            });
+            assert_eq!(sent(&story, wren()), before);
         }
     }
 }

@@ -29,7 +29,7 @@ import { AGES, placeOf } from "./links";
 import type { Idea } from "./more";
 import { NAME } from "./name";
 import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
-import { isToolAnswer, readChanges, readDrafts, withoutCodes } from "./plain";
+import { isToolAnswer, readChanges, readDrafts, withoutCodes, withoutHalf } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
@@ -94,6 +94,11 @@ const BROKE_OFF = "[This answer broke off here. What was drafted by then is on t
 const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
 /** What was whole by then is done, and the rest never came. */
 const CUT_OFF = "[Your answer was too long and broke off here. Whatever you wrote after this is lost. Go on with that, one draft in each answer from now on.]";
+/** All others were whole. */
+const NOT_READABLE = "[One more of your tool calls could not be read, so nothing came of it. Do that one again.]";
+/** After a press on the button for it. */
+const GO_ON = "Go on";
+const REST_ONLY = "[Your last answer broke off. What is drafted stays as it is. Draft only what is still missing.]";
 /** What a model leaves unanswered must still be answered. */
 const MOST_ASKED = 300;
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
@@ -135,6 +140,10 @@ export class Talk {
   changes = $state(0);
   /** Why the last answer did not come, in words. */
   problem = $state("");
+  /** The answer broke off, and what was finished by then is here. */
+  hasRest = $state(false);
+  /** They want the rest of it now. */
+  private goesOn = false;
 
   /** Whether the person sees this draft now. The screen knows. */
   isInSight: (draft: Draft) => boolean = () => false;
@@ -354,15 +363,16 @@ export class Talk {
     this.kept = { id, at: talk.at, what: this.toKeep() ?? "" };
   }
 
-  /** All of it, as text. Undefined if it must not be kept. */
+  /** All of it, as text. Undefined if it must not be kept. While an answer is on its way, it
+   * is kept as one that broke off. */
   private toKeep(): string | undefined {
     const desk = this.desk.toKeep();
     if (!desk) return undefined;
     const talk: Omit<KeptTalk, "at"> = {
       about: "keeper",
       form: 1,
-      said: lately(this.said, MOST_KEPT, ({ text }) => text).map(({ from, text, drafts }) => ({ from, text, drafts: drafts.map(({ ref }) => ref) })),
-      messages: lately(this.messages, MOST_KEPT, ({ content }) => content),
+      said: lately(this.said.filter(({ from, text, drafts }) => from === "person" || text || drafts.length || !this.busy), MOST_KEPT, ({ text }) => text).map(({ from, text, drafts }) => ({ from, text, drafts: drafts.map(({ ref }) => ref) })),
+      messages: lately(this.busy ? this.brokenOff() : this.messages, MOST_KEPT, ({ content }) => content),
       drafts: this.drafts.all.map((one) => one.toKeep()),
       made: this.drafts.made,
       desk,
@@ -379,11 +389,17 @@ export class Talk {
     this.timer = setTimeout(() => void this.keep(), SAVE_AFTER);
   }
 
-  async keep(): Promise<void> {
+  /** The page goes out of sight, and may not come back. */
+  async away(): Promise<void> {
+    if (this.isAtWork && this.answers.some(({ drafts }) => drafts.length)) await this.keep(true);
+  }
+
+  /** `isAway`: also while an answer is on its way. */
+  async keep(isAway = false): Promise<void> {
     clearTimeout(this.timer);
     const { data } = this.options;
     const run = async () => {
-      if (this.closed || this.busy || !this.said.length || this.notKept) return;
+      if (this.closed || (this.busy && !isAway) || !this.said.length || this.notKept) return;
       const { desk } = this;
       if (this.kept.id && !(await data.get(this.kept.id))) return void (this.notKept = "deleted");
       await this.things.ready();
@@ -494,6 +510,7 @@ export class Talk {
     this.said = [];
     this.messages = [];
     this.problem = "";
+    this.hasRest = false;
     this.drafts.clear();
     this.desk = this.newDesk();
   }
@@ -557,6 +574,17 @@ export class Talk {
     }
   }
 
+  /** The rest of an answer that broke off. */
+  async goOn(): Promise<void> {
+    if (this.busy || !this.hasRest) return;
+    this.goesOn = true;
+    try {
+      await this.send(GO_ON, undefined, true);
+    } finally {
+      this.goesOn = false;
+    }
+  }
+
   /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
    * a page wrote into the box. */
   send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
@@ -566,11 +594,17 @@ export class Talk {
       // Its rules are long, so an AI without tools gets them only from the map.
       const map = this.plain && onMap.map?.canChange ? ", the person can ask for changes of it in the line “Say what to change” on the map, not here" : "";
       const kept = await desk.kept(choice.ref.service);
-      const isChange = !desk.awaitsDraft && this.mayChange(words);
+      const isChange = !desk.awaitsDraft && !this.goesOn && this.mayChange(words);
       const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
+      const how = () => {
+        if (this.goesOn) return `\n${REST_ONLY}\n${finishWith(desk.gaps, false, desk.asked, "")}`;
+        if (desk.awaitsDraft) return `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}`;
+        if (desk.adds) return desk.adds.isWho ? WHO_NOW : ADD_NOW;
+        return isChange ? CHANGE_NOW : "";
+      };
       const asked: ChatMessage = {
         role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? `${DRAFT_FIRST}${/\b(?:my|me|I)\b/.test(words.replace(FOR_ME, "")) ? WHO_I_AM : ""}` : desk.adds ? (desk.adds.isWho ? WHO_NOW : ADD_NOW) : isChange ? CHANGE_NOW : ""}`,
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${how()}`,
       };
       const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
       // Only what was said stays. Each later request would carry the rest again, and small
@@ -614,6 +648,8 @@ export class Talk {
       for (let isLast = false; ; ) {
         const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal);
         const { text, reason } = one;
+        // Half of the changes would leave a map that nobody asked for.
+        if (one.broke) throw one.broke.why;
         if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
         const isTurning = !isPlan && wantsPlan(text);
         const { said, changes } = readChanges(text);
@@ -660,7 +696,7 @@ export class Talk {
       // What came before has to be there first, or this would take its place.
       this.busy = true;
       this.running = choice;
-      this.waiting = { since: Date.now(), thinks: false };
+      this.waiting = { since: Date.now(), thinks: false, cards: 0 };
       await this.loaded;
       if (this.closed) return;
     }
@@ -669,7 +705,8 @@ export class Talk {
     this.busy = true;
     this.running = choice;
     this.problem = "";
-    this.waiting ??= { since: Date.now(), thinks: false };
+    this.hasRest = false;
+    this.waiting ??= { since: Date.now(), thinks: false, cards: 0 };
     const offered = this.answers.some((one) => offersToClear(one.text));
     this.add("person", words);
     this.add("assistant", "");
@@ -699,10 +736,9 @@ export class Talk {
         this.problem = explainLibrary(error);
         this.options.onsignedout();
       } else throw error;
-      // The next request must not begin with half an exchange, and still has to know what
-      // was asked for. What was read stays among the desk's sources either way.
-      const came = this.answers.flatMap(({ text }) => text || []);
-      this.messages = [...this.messages, { role: "user", content: words }, { role: "assistant", content: [...came, BROKE_OFF].join("\n\n") }];
+      // What the app suggested to add is there to press again, and only then nothing is replaced.
+      this.hasRest = !desk.adds && !(error instanceof NotAnswered) && this.answers.some(({ drafts }) => drafts.length);
+      this.messages = this.brokenOff();
     } finally {
       if (this.stopper === stopper) {
         this.stopper = undefined;
@@ -714,6 +750,34 @@ export class Talk {
           (one) => one.from === "person" || PARTS.some((part) => one[part].length > 0),
         );
       }
+    }
+  }
+
+  /** The conversation with what is there of the last answer. The next request must not begin
+   * with half an exchange, and still has to know what was asked for. What was read stays among
+   * the desk's sources either way. */
+  private brokenOff(): ChatMessage[] {
+    const words = this.said.findLast(({ from }) => from === "person")?.text ?? "";
+    const came = this.answers.flatMap(({ text }) => text || []);
+    return [...this.messages, { role: "user", content: words }, { role: "assistant", content: [...came, BROKE_OFF].join("\n\n") }];
+  }
+
+  /** Shows what was whole in an answer that broke off. Only drafts: whatever else the AI
+   * wanted was for the rest of its answer. */
+  private async keepWhole({ text, calls }: Pick<Reply, "text" | "calls">, desk: Desk, service: ServiceRef): Promise<void> {
+    desk.isOver = true;
+    try {
+      for (const call of calls) {
+        // They started over meanwhile.
+        if (desk !== this.desk || this.closed) return;
+        if (call.name === "draft") await desk.run(call, service);
+      }
+      const whole = calls.length ? undefined : withoutHalf(text);
+      if (whole === undefined || desk !== this.desk || this.closed) return;
+      this.update((one) => ({ text: one.text.replace(text.trim(), () => whole.trim()) }));
+      await this.takeDrafts(whole, desk, service);
+    } finally {
+      desk.isOver = false;
     }
   }
 
@@ -737,7 +801,7 @@ export class Talk {
     let drafted = false;
     const keysOf = (gaps: readonly Gap[]) => gaps.map(({ key }) => key);
     /** Left out before. The person may want it so. */
-    const old = keysOf(desk.gaps);
+    const old = this.goesOn ? [] : keysOf(desk.gaps);
     /** How often the AI was told to finish it. */
     const told = new Map<string, number>();
     /** Answers that ran out of room. */
@@ -786,9 +850,14 @@ export class Talk {
         this.withoutTools = choice.ref;
         continue;
       }
-      const { text, calls, reason } = one;
+      const { text, calls, reason, broke } = one;
+      if (broke) {
+        await this.keepWhole({ text, calls: calls.slice(0, MOST_CALLS) }, desk, service);
+        throw broke.why;
+      }
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       const isCut = reason === "length";
+      const missing = isCut ? CUT_OFF : reason === "other" ? NOT_READABLE : "";
       // What it was writing is lost, and a shorter answer fits.
       if (isCut && !calls.length && !this.plain && !cuts && (text.trim() ? drafted || desk.awaitsDraft : !one.thought)) {
         cuts++;
@@ -831,6 +900,7 @@ export class Talk {
       let isDrafted = true;
       for (const [at, call] of calls.entries()) {
         const content = at < MOST_CALLS ? await desk.run(call, service) : NOT_RUN;
+        if (signal.aborted) await this.keepWhole({ text: "", calls: calls.slice(at + 1, MOST_CALLS) }, desk, service);
         signal.throwIfAborted();
         const what = JSON.stringify([call.name, call.arguments, content]);
         // What it has read may have been left out since, to make room.
@@ -840,11 +910,11 @@ export class Talk {
         drafted ||= call.name === "draft";
         // Answers to press belong to a question.
         isDrafted &&= call.name === "offer" ? !!text.trim() && calls.length > 1 : desk.isWhole(call, content);
-        now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (isCut && at === calls.length - 1 ? `\n${CUT_OFF}` : ""), tool_call_id: call.id });
+        now.push({ role: "tool", content: (isAgain ? AGAIN : content) + (missing && at === calls.length - 1 ? `\n${missing}` : ""), tool_call_id: call.id });
       }
       if (isCut) cuts++;
       // Another request would bring one more sentence, and cost as much as the drafts.
-      if (isDrafted && !isCut && !desk.wantsMore() && !toFinish().length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
+      if (isDrafted && !missing && !desk.wantsMore() && !toFinish().length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
       circles = isNew ? 0 : circles + 1;
       if (circles === 2) {
         if (!this.hasShown()) throw new NotAnswered(TOO_LONG);
@@ -922,36 +992,50 @@ export class Talk {
     };
   }
 
+  /** Throws only if nothing came, or if the AI refused: then nothing of it counts. */
   private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal): Promise<Reply> {
     const reply: Reply = { text: "", calls: [], reason: "other", thought: false };
     let before: string | undefined;
     // `mayContinue` has just asked for everything that the conversation holds.
     const readers = [readerOf(choice.target)];
-    for await (const event of stream(choice.target, chat, readers, signal)) {
-      signal.throwIfAborted();
-      if (event.type === "delta") {
-        reply.text += event.text;
-        if (!reply.text.trim()) continue;
-        this.waitAnew();
-        if (before === undefined) {
-          this.goBelow("text");
-          before = this.said.at(-1)?.text ?? "";
+    try {
+      for await (const event of stream(choice.target, chat, readers, signal)) {
+        // Also after a stop, because it is whole.
+        if (event.type === "tool_call") {
+          const { type: _, ...call } = event;
+          reply.calls.push(call);
+          const cards = reply.calls.filter(({ name }) => name === "draft").length;
+          if (this.waiting) this.waiting = { ...this.waiting, thinks: false, cards };
+          continue;
         }
-        this.update(() => ({ text: [before, reply.text.trimStart()].filter(Boolean).join("\n\n") }));
-      } else if (event.type === "reasoning") {
-        reply.thought = true;
-        if (this.waiting && !this.waiting.thinks) this.waiting = { ...this.waiting, thinks: true };
-      } else if (event.type === "tool_call") {
-        const { type: _, ...call } = event;
-        reply.calls.push(call);
-      } else if (event.type === "done") reply.reason = event.reason;
+        signal.throwIfAborted();
+        if (event.type === "delta") {
+          reply.text += event.text;
+          if (!reply.text.trim()) continue;
+          this.waitAnew();
+          if (before === undefined) {
+            this.goBelow("text");
+            before = this.said.at(-1)?.text ?? "";
+          }
+          this.update(() => ({ text: [before, reply.text.trimStart()].filter(Boolean).join("\n\n") }));
+        } else if (event.type === "reasoning") {
+          reply.thought = true;
+          if (this.waiting && !this.waiting.thinks) this.waiting = { ...this.waiting, thinks: true };
+        } else if (event.type === "done") reply.reason = event.reason;
+      }
+    } catch (why) {
+      // It can have begun to refuse before the person pressed Stop.
+      const isRefused = why instanceof AiError && why.problem === "refused";
+      const isBroken = !isRefused && (signal.aborted || why instanceof AiError);
+      if (!isBroken || !(reply.calls.length || reply.text.trim())) throw why;
+      reply.broke = { why };
     }
     return reply;
   }
 
   /** The person has just seen or done something. */
   private waitAnew(): void {
-    if (this.waiting) this.waiting = { since: Date.now(), thinks: false };
+    if (this.waiting) this.waiting = { since: Date.now(), thinks: false, cards: 0 };
   }
 
   private askPerson(question: Question): Promise<boolean> {
@@ -1043,6 +1127,8 @@ interface Reply {
   reason: FinishReason;
   /** It sent thoughts, which the person does not see. */
   thought: boolean;
+  /** It ended too early. What came whole by then is in it. */
+  broke?: { why: unknown };
 }
 
 /** The person did that, so nobody has to be told. */

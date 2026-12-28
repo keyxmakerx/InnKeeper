@@ -344,6 +344,13 @@ impl StreamReader {
         self.0.patience().as_millis().try_into().unwrap_or(u32::MAX)
     }
 
+    /// Nobody waits any longer. Gives the tool calls that were whole by then, and an
+    /// error that says more only if the service has refused.
+    #[wasm_bindgen(js_name = hangUp)]
+    pub fn hang_up(&mut self) -> Result<String, JsValue> {
+        write(&self.0.hang_up(RelayErrorCode::Silent))
+    }
+
     /// The connection closed.
     pub fn finish(&mut self) -> Result<String, JsValue> {
         write(&self.0.finish())
