@@ -26,13 +26,9 @@ const WAY = "To tell the ways to begin apart.";
 const GROUP = "Whoever is not there is folded away under it.";
 const CALLS = "Only what it brings in is sent.";
 const WHOLE = "What is written below it is sent, and says more.";
-const ALONE = "The only section goes without its title.";
 const LATER = "An AI gets one at a time, after some messages.";
 const DIRECTOR = "A question for the scene director, and there is none here.";
 const MAP = "The AI hears of a place when the story is there, or somebody goes there.";
-
-/** Not meant to be so. Whoever mends one takes it out of here. */
-const LINE_ALONE = "Lost: the page says that everybody may be told this line, and nobody is.";
 
 /** No part of a story: these look for something, or ask an AI. */
 const TOOLS = /^(Search|Find|Goes with|What should change)/;
@@ -297,7 +293,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "A lorebook: In one line": "To find it in one's collection.",
     "In a lorebook: In one line": WHOLE,
     "In a lorebook: When someone says": CALLS,
-    "Whom you play: Section name": ALONE,
     "Whom you play: Add an outfit": OUTFITS,
     "Likes and limits: What do you wish for?": "Only the AI that writes the hints is told, after a yes.",
     "Likes and limits: Hint 1": LATER,
@@ -317,11 +312,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "An event: What has to happen": DIRECTOR,
     "An event: What happens": DIRECTOR,
     "An event: What is remembered": "For the memory, once the event is over.",
-    "A short place: Name": LINE_ALONE,
-    "A short place: In one line": LINE_ALONE,
-    "A short rule: Name": LINE_ALONE,
-    "A short rule: In one line": LINE_ALONE,
-    "The situation: Section name": ALONE,
     "The map: Name of this map": MAP,
     "The map: A larger map around this one": MAP,
   });
