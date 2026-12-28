@@ -14,6 +14,7 @@
 //! personas. As in `story/together.rs`, the types are taken apart field by field, all
 //! ids are new, and what has no new id stays behind.
 
+use std::borrow::Cow;
 use std::hash::Hash;
 
 use inn_protocol::{
@@ -168,8 +169,8 @@ impl MapQuestion {
         let charts: Vec<Chart> = readers
             .map(|reader| Chart::new(&ledger, &sources, reader))
             .collect();
-        let settled = self.settled(&charts);
-        let known = Known::new(self, &charts, &settled, &sent.user);
+        let (settled, laid) = self.settled(&charts);
+        let known = Known::new(self, &charts, &settled, &laid, &sent.user);
         let maps = settled.iter().filter_map(|map| known.map(map, story));
         // With all spots written out, one that was full can have become too large.
         let maps = maps.filter(|map| check_shared_map(map).is_ok());
@@ -191,7 +192,10 @@ impl MapQuestion {
     /// get the spots written out, so that they see each place where the host does.
     /// Places that are no secret take part before anybody was there, as they do on the
     /// host's screen. A hidden one that nobody has heard of never does.
-    fn settled(&self, charts: &[Chart]) -> Vec<StoryMap> {
+    ///
+    /// And the rooms that the app laid out in houses, each with the map and the spot where its
+    /// house is.
+    fn settled(&self, charts: &[Chart]) -> (Vec<StoryMap>, Vec<(Uuid, MapSpot)>) {
         type When = (Option<usize>, usize);
         let mut heard: HashMap<MapPlace, (When, KnownPlace)> = HashMap::new();
         for chart in charts {
@@ -237,7 +241,17 @@ impl MapQuestion {
             let fresh = fresh.filter(|spot| !has_spot(&spot.place) && !is_laid(ground.map, spot));
             maps[at].spots.extend(fresh.cloned());
         }
-        maps
+        let laid = atlas.houses.iter().flat_map(|house| {
+            let stands = house.inside.as_ref().and_then(|one| atlas.stands(one));
+            let rooms = house.spots.iter().filter(|spot| !has_spot(&spot.place));
+            rooms.filter_map(move |room| {
+                let (_, Standing { map, floor, at }) = stands?;
+                let place = room.place.clone();
+                Some((map, MapSpot { place, at, floor }))
+            })
+        });
+        let laid = laid.collect();
+        (maps, laid)
     }
 }
 
@@ -260,6 +274,7 @@ impl<'a> Known<'a> {
         question: &'a MapQuestion,
         charts: &'a [Chart<'a>],
         maps: &[StoryMap],
+        laid: &[(Uuid, MapSpot)],
         user: &'a Private<String>,
     ) -> Self {
         let is_heard = |found: &Found| found.known >= MapKnown::Named;
@@ -294,7 +309,20 @@ impl<'a> Known<'a> {
                 secret.into_iter().map(|floor| (map.id, floor))
             });
             let unnamed = unnamed.collect();
-            let atlas = ground::draw(question.story, question.settings.seed, maps, &known, &ways);
+            // For whoever knows a room and not its house, the room lies where the house is.
+            let alone = |spot: &MapSpot| {
+                let mut known = known.iter().filter(|one| one.place == spot.place);
+                known.any(|one| one.room.is_none())
+            };
+            let mut maps = Cow::Borrowed(maps);
+            for (map, spot) in laid.iter().filter(|(_, spot)| alone(spot)) {
+                let at = maps.iter().position(|one| one.id == *map);
+                if let Some(at) = at {
+                    maps.to_mut()[at].spots.push(spot.clone());
+                }
+            }
+            let seed = question.settings.seed;
+            let atlas = ground::draw(question.story, seed, &maps, &known, &ways);
             (atlas, unnamed)
         });
         let (atlases, unnamed) = drawn.unzip();
