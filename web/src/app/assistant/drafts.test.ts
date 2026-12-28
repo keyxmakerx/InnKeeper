@@ -1455,6 +1455,18 @@ test("a number is no name, and somebody's son is not that somebody", async () =>
   expect(titles()).toEqual(["The Quay", "Tom", "Ada", "Tom's son"]);
 });
 
+test("whoever a scene calls by a role gets the name that they are drafted under", async () => {
+  const named = (name: string, line: string) => ({ draft: { kind: "character", name, age: 40, ...WHOLE, line } });
+  ai.moves = [
+    { draft: { kind: "scene", name: "Opening Night", cast: ["Director", "Lead Actor"], sections: [{ title: "Situation", text: "Dust." }] } },
+    named("Leo", "The lead actor of a small theatre."),
+    named("Elias", "Shouts from the third row."),
+  ];
+  await talk.send("Make a scene in a small theatre, with the director and the lead actor");
+  expect(talk.drafts.all[0]!.awaited).toEqual(["Elias", "Leo"]);
+  expect(titles()).toEqual(["Opening Night", "Leo", "Elias"]);
+});
+
 test("somebody new without an age is asked back for one, once", async () => {
   ai.moves = [{ draft: { kind: "character", name: "Pip", line: "The baker's son.", ...WHOLE } }, { draft: { ref: "draft-1", line: "The baker's boy." } }];
   await talk.send("Make me a character");

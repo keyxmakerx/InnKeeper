@@ -31,7 +31,7 @@ import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, 
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn } from "./whole";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -1288,7 +1288,7 @@ export class Desk {
     if (!thing) {
       if (wanted.kind === "character" && this.missing.length) {
         if (isNobody(String(wanted.name))) return notDrafted(`That is no name. Draft them again under a name that somebody would have, in place of “${inBrackets(String(wanted.name))}”.`);
-        drafts.nameAwaited(String(wanted.name));
+        drafts.nameAwaited(String(wanted.name), (one) => isNobody(one) || isRole(one, this.words), JSON.stringify(wanted));
       }
       const names = this.waitedFor(wanted.kind as NewKind, String(wanted.name));
       if (names.length) {

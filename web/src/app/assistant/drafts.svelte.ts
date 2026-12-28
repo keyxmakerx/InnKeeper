@@ -317,12 +317,16 @@ export class Drafts {
     scene.awaited = [...scene.awaited, ...fresh];
   }
 
-  /** Somebody for whom a scene had only something like “Person 2” gets a name. */
-  nameAwaited(name: string): void {
+  /** Somebody for whom a scene had only something like “Person 2”, or a role, gets a name.
+   * `text` is what is written about them, which can say who of several they are. */
+  nameAwaited(name: string, isOpen = isNobody, text = ""): void {
     if (this.all.some(({ awaited }) => awaited.some((one) => isSame(one, name)))) return;
-    const scene = this.all.findLast(({ awaited }) => awaited.some(isNobody));
+    const isFree = (one: string) => isOpen(one) && !this.named("character", one);
+    const scene = this.all.findLast(({ awaited }) => awaited.some(isFree));
     if (!scene) return;
-    const at = scene.awaited.findIndex(isNobody);
+    const told = text.toLocaleLowerCase();
+    const meant = scene.awaited.findIndex((one) => isFree(one) && told.includes(one.toLocaleLowerCase()));
+    const at = meant < 0 ? scene.awaited.findIndex(isFree) : meant;
     scene.awaited = scene.awaited.with(at, name);
   }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isNamedIn, isNobody, wantsNew, withoutNames } from "./words";
+import { isNamedIn, isNobody, isRole, wantsNew, withoutNames } from "./words";
 
 test.each([
   "make a new scene with characters",
@@ -72,6 +72,11 @@ test("knows a thing by a word of its name, and not by a common one", () => {
   expect(isNamedIn("The Lantern", "Read the LANTERN.")).toBe(true);
   expect(isNamedIn("The Lantern", "Make the new scene")).toBe(false);
   expect(isNamedIn("A new scene", "Make a new scene")).toBe(false);
+});
+
+test("a role is no name, and a name in small letters is no role", () => {
+  const words = "a scene with anna, the director and her young son";
+  expect(["Director", "The Director", "son", "Anna", "The Sun"].map((one) => isRole(one, words))).toEqual([true, true, true, false, false]);
 });
 
 test("a name in quotes counts, and one that is to be left alone does not", () => {

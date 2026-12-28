@@ -84,6 +84,11 @@ export function withoutLines(words: string, given: string): string {
 
 /** What small models call people whom they have not thought of yet. */
 const NOBODY = /^(?:name|friend|guest|member|role) ?\d+$|^(?:new )?(?:man|woman|person|character|figure|stranger|npc)(?:\d+| (?:\d+|[a-d]|one|two|three|four|five))$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
+/** “The director” of the person's words, who gets a name once somebody is drafted. */
+export const isRole = (name: string, words: string): boolean => {
+  const role = name.trim().toLowerCase().replace(/^(?:the|an?) /, "").replace(/[^\p{L}\p{N} ]/gu, ".");
+  return role.length > 2 && new RegExp(`(?<!\\p{L})(?:[Tt]he|[Aa]n?|[Mm]y|[Hh]is|[Hh]er|[Tt]heir) (?:\\p{Ll}+ )?${role}(?!\\p{L})`, "u").test(words);
+};
 /** Whom the person plays. The app has them already, whatever scene they are in. */
 export const isPlayer = (name: string): boolean => /^\W*(?:user|you|the player)\W*$/i.test(name);
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
