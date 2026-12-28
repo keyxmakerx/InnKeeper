@@ -125,7 +125,7 @@ export function tidy(wanted: Wanted): Wanted {
     }
     // Small models put the title there again.
     if (!words.trim() || isPlaceholder(words.trim()) || isSameTitle(words.replace(/[\p{P}\p{S}]+/gu, " "), title)) continue;
-    if (field === "kind" && NEW_KINDS.some((kind) => kind === plain(words))) continue;
+    if (field === "kind" && !/\s/.test(words.trim())) continue;
     if (EXAMPLES.test(field)) {
       examples ??= words;
       continue;

@@ -1508,6 +1508,23 @@ test("made up refs in a new scene stand for people who are still to come", async
   expect(titles()).toEqual(["The Bakery", "Ada", "Ben"]);
 });
 
+test("a scene that is drafted once more for the same people is the same one", async () => {
+  const named = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE } });
+  const scene = (more: object) => ({ draft: { kind: "scene", cast: ["name1", "name2"], ...more } });
+  ai.moves = [
+    scene({ sections: [{ title: "Description", text: "Flour everywhere." }] }),
+    named("Ada"),
+    named("Ben"),
+    scene({ name: "Saturday Rush", cast: ["ada", "ben"], sections: [{ title: "Situation", text: "The queue is long." }] }),
+  ];
+  await talk.send("Make a scene with two friends in a bakery");
+  expect(titles()).toEqual(["Saturday Rush", "Ada", "Ben"]);
+  // Asked for later, it is another one.
+  ai.moves = [scene({ name: "Sunday Rest", cast: ["Ada", "Ben"], sections: [{ title: "Situation", text: "Nobody bakes." }] })];
+  await talk.send("Make another scene with the two friends");
+  expect(titles()).toEqual(["Saturday Rush", "Ada", "Ben", "Sunday Rest"]);
+});
+
 test("what is written about one person never lands on the card of another", async () => {
   const thin = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE, sections: WHOLE.sections.slice(1) } });
   const about = (name: string, ref: string, more = {}) => ({ draft: { ref, line: `${name} bakes.`, sections: [{ title: WHOLE.sections[0]!.title, text: `${name} is one of the two.` }], ...more } });

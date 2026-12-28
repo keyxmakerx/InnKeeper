@@ -66,7 +66,7 @@ const MOST_STEPS = 8;
 const MORE_STEPS = 4;
 const MOST_CALLS = 6;
 /** So many missing parts make somebody who cannot be played. */
-const BARE = 3;
+const BARE = 2;
 /** All requests and answers for it together, in tokens. Then the person is asked. */
 const MOST_TOKENS = 60_000;
 /** What the conversation may take up, however much the model reads. */

@@ -440,6 +440,8 @@ export class Desk {
   private words = "";
   /** They want something new, so the AI has nothing to look for. */
   makesNew = false;
+  /** Drafted before the person wrote last. */
+  private older: ReadonlySet<Draft> = new Set();
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
   /** All that they wrote in this conversation. */
@@ -611,6 +613,7 @@ export class Desk {
     const { things } = this.options;
     const theirs = things.of("character").flatMap((one) => (things.isSpoiler(one) ? [] : [one.name]));
     const isNew = wantsNew(withoutNames(words, drafted), theirs);
+    this.older = new Set(this.options.drafts.all);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
@@ -1266,6 +1269,16 @@ export class Desk {
     return { done: "They show under your question. Ask it now." };
   }
 
+  /** A scene that had no name until now, or that waits for the same people, is no second one. */
+  private sameScene({ cast }: Record<string, unknown>): Draft | undefined {
+    const { all } = this.options.drafts;
+    const names = Array.isArray(cast) ? cast.flatMap((one) => nameIn(one) ?? []) : [];
+    const waits = ({ awaited }: Draft) => awaited.length > 1 && awaited.every((one) => names.some((name) => isSame(name, one)));
+    const isOpen = ({ kind, isNew, fields }: Draft) => kind === "scene" && isNew && fields.every(({ state }) => !state);
+    // What was asked for before is something else.
+    return all.findLast(hasNoName) ?? (/\bscenes\b/i.test(this.words) ? undefined : all.findLast((one) => !this.older.has(one) && isOpen(one) && waits(one)));
+  }
+
   /** Whom a draft that came with the ref of this one is really about. */
   private otherOf(draft: Draft, wanted: Record<string, unknown>): Draft | undefined {
     const { drafts } = this.options;
@@ -1297,7 +1310,7 @@ export class Desk {
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
       // A scene that had no name until now is the same one.
-      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : kind === "character" && !isNobody(name) && !this.missing.some((one) => isSameTitle(one, name)) ? this.nameless[0] : undefined);
+      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? this.sameScene(wanted) : kind === "character" && !isNobody(name) && !this.missing.some((one) => isSameTitle(one, name)) ? this.nameless[0] : undefined);
       thing = draft ? undefined : await this.namesake(kind, name, service);
     }
     const other = draft?.isNew && !this.adds ? this.otherOf(draft, wanted) : undefined;
@@ -2122,7 +2135,7 @@ function nameIn(value: unknown): string | undefined {
 
 /** Small models name a scene only in the title of its first section. */
 const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
-  first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
+  first && isForAll(first) && !/^(?:the )?(?:description|setting|scene|place|location|atmosphere)$/i.test(first.title.trim()) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
 
 /** Takes what has the right shape, and leaves out the rest. */
 export function wantedIn(wanted: Record<string, unknown>): Wanted {
