@@ -4,7 +4,7 @@ import { openScene } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
-import stored from "../data/stored/0.1.0-beta.6-keeper-levels.json";
+import stored from "../data/stored/0.1.0-beta.7-keeper-levels.json";
 import { loadVault } from "../data/testing";
 import { readLevels, saveLevel } from "../levels/levels.svelte";
 import type { Screen } from "../shell/address";
