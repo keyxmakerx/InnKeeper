@@ -852,7 +852,12 @@ export class Drafts {
       isGone = true;
       await this.data.remove(id);
       // So does a lorebook that the person made, also when it is empty.
-      if (!this.all.some(({ arrived }) => arrived.has(book)) || (await this.data.get(book))?.state !== "open") return;
+      const shelf = await this.data.get<Book>(book);
+      if (!this.all.some(({ arrived }) => arrived.has(book)) || shelf?.state !== "open") return;
+      // And one to which they gave a name or a text of their own.
+      const { name: given, summary, picture, tags } = shelf.content;
+      const { name: usual } = (await this.sceneOf(draft)) ?? newBook();
+      if (given !== usual || summary || picture || tags.length) return;
       if ((await this.data.list("lore", book)).length) return;
       if (await this.data.get(forScene)) {
         await this.changePlace({ id: forScene, name: "", what: "scene" }, (now) => ({ ...now, books: now.books.filter((one) => one !== book) }));

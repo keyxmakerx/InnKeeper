@@ -1029,6 +1029,24 @@ test("undo deletes no lore that a story from the scene has by now", async () => 
   expect(await store.get(book)).toBeDefined();
 });
 
+test("undo leaves a lorebook to which the person gave a name or a text", async () => {
+  for (const [part, isLeft] of [[{ name: "Snow" }, true], [{ summary: "All about snow." }, true], [{}, false]] as const) {
+    talk.close();
+    store = new Store();
+    talk = new Talk({ data: store.data, models: modelsOf([ai.choice(HOME)]), has: () => true, screen: () => screen, onsignedout: () => {} });
+    ai.moves = [{ draft: hut, "draft#2": pass }];
+    await talk.send("Make a scene in a hut, and the pass");
+    const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+    await talk.drafts.keepAll(scene);
+    await talk.drafts.keepAll(place);
+    const book = place.book!;
+    store.put("lorebook", { ...(await saved<Book>(book))!, ...part });
+    for (const { id } of place.fields.toReversed()) await talk.drafts.undo(place, id);
+    expect(await store.get(place.id)).toBeUndefined();
+    expect(!!(await store.get(book)), JSON.stringify(part)).toBe(isLeft);
+  }
+});
+
 test("a lorebook that a story has only through its own version of somebody is not the scene's alone", async () => {
   const [book, wren] = [crypto.randomUUID(), person("Wren")];
   store.put("lorebook", { id: book, name: "Own", summary: "", tags: [], creator: "" } as { id: string });
