@@ -415,8 +415,10 @@ for (const size of ["computer", "phone"] as const) {
     // What they picked on this card stays.
     await expect(again.getByRole("button", { name: "Personality shows: a hint" })).toBeVisible();
     await button(page, "Start over").click();
-    ai.moves = [{ search: { words: "Ida" } }, { read: { ref: "character-1" } }, change("character-1"), "Look."];
+    ai.moves = [{ search: { words: "Ida" } }, { read: { ref: "character-1" } }, { draft: { ...change("character-1").draft, line: "Sings by the canal.", age: 35, examples: 'Ida: "Sing along."', opening: { title: "Morning", text: "She hums." } } }, "Look."];
     await ask(page, "Make Ida Vance cheerful");
+    // One press keeps all, so this can be read while the other parts are folded.
+    await expect(again.getByRole("button", { name: "Open all" })).toBeVisible();
     await expect(again).toContainText("Until now it shows as a hint.");
     await expect(again.getByRole("button", { name: "Personality shows: as written" })).toBeVisible();
     await settled(page);
