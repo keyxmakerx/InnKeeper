@@ -17,6 +17,7 @@ test("what is written for a level stays, and the server cannot read it", async (
   await page.getByRole("link", { name: "SFW, NSFW and Edge" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "SFW, NSFW and Edge" })).toBeVisible();
 
+  await expect(page.getByRole("listitem").filter({ hasText: "Only in stories with a level." })).toContainText("“As I write”, none of these counts");
   await box(page, "SFW").fill("Slow and cosy, with dry humour.");
   await expect(page.getByRole("main")).toContainText(/About \d+ tokens with each reply/);
   await box(page, "Edge").fill("x".repeat(2_100));
