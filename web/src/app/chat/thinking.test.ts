@@ -65,10 +65,20 @@ test.each([
   ["was cut off", "<think>MARKER and"],
   ["ended at a stop word", "<think>MARKER\nSam"],
   ["holds nothing else", "<think>MARKER</think>\n"],
+  ["begins with a mark that isn't ours", "<Marta thinks:>\nMARKER\n\n\"Hello.\"\n[Next: Osric]"],
+  ["begins with such a mark and goes on for long", `<Marta thinks: ${"MARKER. ".repeat(300)}\n\n"Hello."`],
 ])("an answer that %s is asked for again without thoughts", async (_, answer) => {
   const inn = await thinking([answer, "\"Evening.\"\n[Next: Sam]"]);
   await say(inn);
   expect(inn.asked.map(asksForThoughts)).toEqual([true, false]);
+  expect(texts(inn).at(-1)).toBe("\"Evening.\"");
+  expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
+});
+
+test("thoughts in one mark that isn't ours are taken out, and nothing is asked twice", async () => {
+  const inn = await thinking(["<Sam's words are kind, but MARKER.>\n\n\"Evening.\"\n[Next: Sam]"]);
+  await say(inn);
+  expect(inn.asked.map(asksForThoughts)).toEqual([true]);
   expect(texts(inn).at(-1)).toBe("\"Evening.\"");
   expect(JSON.stringify([...inn.store.items.values()])).not.toContain("MARKER");
 });
