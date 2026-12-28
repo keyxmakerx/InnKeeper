@@ -331,7 +331,7 @@ for (const size of ["computer", "phone"] as const) {
     await enter(page);
     await button(page, "Ask Keeper").click();
     ai.moves = [
-      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal." } },
+      { draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", made_up: "Her uncle vanished." } },
       { draft: { ref: "draft-1", ...whole } },
     ];
     await ask(page, "Make me somebody who mends clocks");
@@ -339,13 +339,29 @@ for (const size of ["computer", "phone"] as const) {
     await expect(card).toContainText("Mends clocks in a shop by the canal");
     await expect(card).toContainText("ink on her cuffs");
     const more = panel(page).getByRole("region", { name: "Anything to add to Ida Vance?" });
-    await expect(more.getByRole("button")).toHaveText(["Traits", "A secret", "People they know", "A first message"]);
+    await expect(more.getByRole("button")).toHaveText(["Who are you to them?", "Traits", "A secret", "People they know", "A first message"]);
+    await expect(panel(page)).toContainText("Keeper made up: Her uncle vanished.");
     await expectAccessible(page);
     expect(await cutOff(page)).toEqual([]);
     if (process.env.PICTURES) {
       await more.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.PICTURES}/keeper-more-${size}.png` });
     }
+
+    await more.getByRole("button", { name: "Who are you to them?" }).click();
+    await expect(more.getByRole("textbox", { name: "Who are you to Ida Vance?" })).toBeFocused();
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await more.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-who-${size}.png` });
+    }
+    ai.moves = [{ draft: { ref: "draft-1", line: "Your friend.", opening: { title: "Morning", text: "She sets out a cup for {{user}}. “Tea?”" } } }];
+    await more.getByRole("button", { name: "An old friend" }).click();
+    await expect(panel(page)).toContainText("Who I am to them: an old friend");
+    await expect(panel(page)).toContainText("She sets out a cup for you.");
+    await expect(panel(page)).not.toContainText("Your friend.");
+    await expect(more.getByRole("button", { name: "Who are you to them?" })).toHaveCount(0);
 
     ai.moves = [{ draft: { ref: "draft-1", sections: [{ title: "Secrets", text: "She never sent her sisters the uncle's new address." }] } }];
     await more.getByRole("button", { name: "A secret" }).click();
@@ -376,6 +392,40 @@ for (const size of ["computer", "phone"] as const) {
     await card.getByRole("button", { name: "Keep all and begin a story" }).click();
     await expect(page).toHaveURL(/#\/new\//);
     await expect(page.locator("main")).toContainText("Ida Vance");
+  });
+
+  test(`a Personality that was a hint says so when Keeper writes it again, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    ai.moves = [{ draft: { kind: "character", name: "Ida Vance", age: 34, line: "Mends clocks by the canal.", ...whole } }];
+    await ask(page, "Make me somebody who mends clocks");
+    const card = panel(page).getByRole("region", { name: "Draft: Ida Vance" });
+    await card.getByRole("button", { name: /^Personality/ }).click();
+    await card.getByRole("button", { name: "Personality shows: as written" }).click();
+    await card.getByRole("radio", { name: /hint/i }).check();
+    await card.getByRole("button", { name: "Keep all", exact: true }).click();
+    await expect(card).toContainText("Kept");
+
+    const change = (ref: string) => ({ draft: { ref, sections: [{ title: "Personality", text: "Cheerful, and first to start a song." }] } });
+    ai.moves = [change("draft-1")];
+    await ask(page, "Make her cheerful");
+    const again = card.last();
+    // What they picked on this card stays.
+    await expect(again.getByRole("button", { name: "Personality shows: a hint" })).toBeVisible();
+    await button(page, "Start over").click();
+    ai.moves = [{ search: { words: "Ida" } }, { read: { ref: "character-1" } }, change("character-1"), "Look."];
+    await ask(page, "Make Ida Vance cheerful");
+    await expect(again).toContainText("Until now it shows as a hint.");
+    await expect(again.getByRole("button", { name: "Personality shows: as written" })).toBeVisible();
+    await settled(page);
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) {
+      await again.getByRole("button", { name: "Personality shows: as written" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-until-${size}.png` });
+    }
   });
 }
 
@@ -788,8 +838,8 @@ test("it asks before an answer takes more than usual", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
   const long = (at: number) => ({ words: `${at} ${"qzxv wqkj ".repeat(4_000)}` });
-  ai.moves = [{ draft: { ...odile, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
-  await ask(page, "Make a sketch of a nun, and look at everything");
+  ai.moves = [{ draft: { ...odile, ...whole, age: 50 } }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
+  await ask(page, "Make a nun, and look at everything");
   const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
   // Below the draft that they may be reading, which stays where it is.
   await panel(page).getByRole("button", { name: "Keeper asks you something" }).click();
@@ -1194,11 +1244,11 @@ for (const [name, viewport] of Object.entries(sizes)) {
     const many = (word: string) => Array.from({ length: 30 }, (_, n) => `${word} ${n} says a little more about it.`).join(" ");
 
     // First words, then a draft, then many words more.
-    const one = { kind: "character", name: "Ondra", line: "Owns six barges." };
+    const one = { kind: "persona", name: "Ondra", line: "Owns six barges." };
     ai.moves = [{ draft: one }, { draft: { ...one, ref: "draft-1", line: "Owns seven barges." } }, many("Barge")];
     ai.meanwhile = () => (ai.asked.length === 3 ? new Promise((resolve) => (goOn = resolve)) : Promise.resolve());
-    await ask(page, "Make a sketch of somebody who owns barges");
-    const mine = panel(page).getByText("Make a sketch of somebody who owns barges");
+    await ask(page, "Make a persona who owns barges");
+    const mine = panel(page).getByText("Make a persona who owns barges");
     const keep = panel(page).getByRole("button", { name: "Keep Name" });
     await expect(keep).toBeVisible();
     await settled(page);

@@ -12,9 +12,9 @@ const END = /^\W*END( OF)?( DRAFT)?\W*$/;
 const HEADING = /^\s*#+\s*(.+?)\s*$/;
 /** A line that is bold from end to end. */
 const BOLD = /^\s*\*\*([^*]+)\*\*:?\s*$/;
-const FIELD = /^\W*(name|line|linie|age|alter|words|traits|cast|besetzung)\W*:[\s*_]*(.*?)[*_]*\s*$/iu;
+const FIELD = /^\W*(name|made up|line|linie|age|alter|words|traits|cast|besetzung)\W*:[\s*_]*(.*?)[*_]*\s*$/iu;
 const NAME = /^([\s*_-]*)name\W*:[\s*_]*[^\s*_]/i;
-const FIELDS: Record<string, string> = { linie: "line", alter: "age", besetzung: "cast" };
+const FIELDS: Record<string, string> = { "made up": "made_up", linie: "line", alter: "age", besetzung: "cast" };
 /** “place: Description”, without a line that begins the draft. */
 const KIND = /^\W*(\w+)\s*:\s*\S/;
 const KINDS = NEW_KINDS.join("|");

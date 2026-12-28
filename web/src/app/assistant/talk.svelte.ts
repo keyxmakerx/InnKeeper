@@ -80,6 +80,7 @@ const DRAFT_FIRST = "\n[Write the draft now and make up what is missing, the nam
 /** Small models ask how, instead of doing it. */
 const CHANGE_NOW = "\n[If this changes a draft, draft that now with its ref, only what is different. Ask nothing first.]";
 const ADD_NOW = "\n[Draft only what is new, with the ref. The app puts it beside what is there, so do not write that again. Ask nothing.]";
+const WHO_NOW = "\n[That is who {{user}} is. Draft the opening again with the ref so that it fits, and for a scene its Situation too. Change nothing else, and ask nothing.]";
 /** More of them would cost more than the change. */
 const MOST_WRITTEN = 2;
 const ON_SCREEN = "It is on the screen.";
@@ -540,11 +541,14 @@ export class Talk {
 
   /** Something to add that the app suggests. Like an answer to press, it lets the AI into
    * nothing new. */
-  async addMore({ text, section }: Idea, refs: string): Promise<void> {
+  /** `answer` is what the person says to an idea that asks them something. */
+  async addMore({ text, section, asksWho = false, refs: own }: Idea, all: string, answer = ""): Promise<void> {
     if (this.busy) return;
-    this.desk.adds = section ? { section } : {};
+    const refs = own ?? all;
+    this.desk.adds = { ...(section ? { section } : {}), ...(asksWho ? { isWho: true } : {}) };
     try {
-      await this.send(`${text}.`, refs, true);
+      const back = await this.send(asksWho ? `${text}: ${answer.trim()}` : `${text}.`, refs, true);
+      if (asksWho && !back) for (const ref of refs.split(", ")) this.drafts.byRef(ref)!.knowsYou = true;
     } finally {
       this.desk.adds = undefined;
     }
@@ -562,7 +566,7 @@ export class Talk {
       const written = this.writtenOf(ref?.split(", ") ?? (isChange ? this.lastDrafted : []));
       const asked: ChatMessage = {
         role: "user",
-        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? DRAFT_FIRST : desk.adds ? ADD_NOW : isChange ? CHANGE_NOW : ""}`,
+        content: `[${where}${kept && `, ${kept}`}${about}${map}${this.onlyAsks() ? WRITE_NOW : ""}]\n${written && `[${written}]\n`}${words}${desk.awaitsDraft ? DRAFT_FIRST : desk.adds ? (desk.adds.isWho ? WHO_NOW : ADD_NOW) : isChange ? CHANGE_NOW : ""}`,
       };
       const answered = await this.answerTo([...this.messages, asked], choice, desk, signal);
       // Only what was said stays. Each later request would carry the rest again, and small
@@ -1001,7 +1005,7 @@ function finishWith(gaps: readonly Gap[], isAgain: boolean, asked: string, writt
   const parts = thin.map((ref) => `${ref} (${gaps.flatMap(({ name, part }) => (name === ref && part ? part : [])).join(", ")})`);
   const who = people.length && `Draft ${people.join(", ")} now, each as a whole character under that name. Whoever has no real name yet gets one.`;
   const cast = scenes.length && `Draft the people of ${scenes.join(", ")} now, each as a whole character with a real name, and then its cast with its ref.`;
-  const more = parts.length && `Draft what is missing with their refs, each section in full: ${parts.join("; ")}.`;
+  const more = parts.length && `Draft what is missing with their refs: ${parts.join("; ")}.`;
   const age = ages.length && `Draft an age for ${ages.join(", ")}, each with its ref and a number that fits the rest.`;
   const how = isAgain ? ' Call the draft tool with kind "character" for the first of them now, and then for the next.' : "";
   return `[The person asked: “${inBrackets([...asked].slice(0, MOST_ASKED).join(""))}”${written && `\n${written}`}\n${[who, cast, more, age].filter(Boolean).join(" ")} Make up the rest and ask nothing.${how}]`;

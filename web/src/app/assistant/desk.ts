@@ -29,8 +29,8 @@ import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere }
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
-import { onlyAdded } from "./more";
-import { lackingIn, wantsLittle } from "./whole";
+import { type Adds, onlyAdded } from "./more";
+import { lackingIn } from "./whole";
 import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
@@ -228,6 +228,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         description: "Only for something new. persona: whom the person plays. place to other: lore.",
       },
       name: TEXT,
+      made_up: { type: "string", description: "Only for something new: what you made up that the person should know before they keep it, one short sentence, such as: She has a brother at sea." },
       line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
       age: { type: "integer" },
       sections: {
@@ -244,7 +245,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       traits: {
         type: "array",
         items: TEXT,
-        description: "For a character or persona: one or two, such as Blunt. Your own as “Name: sentence”. “off: Blunt” takes it off.",
+        description: "For a character or persona, only once the person asks for some, such as Blunt. Your own as “Name: sentence”. “off: Blunt” takes it off.",
       },
       examples: { type: "string", description: "For a character: three short exchanges, names in front." },
       opening: { ...titled(), description: "For a character or scene: a first message." },
@@ -589,7 +590,7 @@ export class Desk {
     return this.words;
   }
   /** Set while the AI adds to somebody after a press, so that it takes nothing away. */
-  adds: { section?: string } | undefined;
+  adds: Adds | undefined;
 
   /** The person wrote something of their own. */
   begin(words: string): void {
@@ -1793,10 +1794,10 @@ export class Desk {
     // would tell of what the person has changed.
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
-    drafts.expect(draft, fresh);
+    if (!this.adds?.isWho) drafts.expect(draft, fresh);
     const texts = tidy(wantedIn(wanted));
     const { adds } = this;
-    const unfit = drafts.fill(draft, now.content, { ...(adds ? onlyAdded(texts, draft, now.content, adds.section) : texts), cast }, known?.content);
+    const unfit = drafts.fill(draft, now.content, { ...(adds ? onlyAdded(texts, draft, now.content, adds) : texts), cast: adds?.isWho ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
@@ -1829,11 +1830,11 @@ export class Desk {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
     }
-    const lacks = this.filled.has(draft) || wantsLittle(this.words) ? [] : lackingIn(draft);
+    const lacks = this.filled.has(draft) ? [] : lackingIn(draft);
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
-      problems.unshift(`They cannot be played like this yet. Missing, or with hardly anything in it: ${lacks.join(", ")}. Make that up and draft it now with this ref, each section in full. Leave out what another part says.`);
+      problems.unshift(`They cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with this ref. Leave out what another part says.`);
     }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
@@ -2079,6 +2080,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
   return {
     name: textIn(wanted.name),
     line: textIn(wanted.line),
+    madeUp: textIn(wanted.made_up),
     age: textIn(wanted.age),
     examples: textIn(wanted.examples),
     words: list(wanted.words).flatMap((one) => textIn(one) ?? []),

@@ -1,7 +1,5 @@
 import { adultsRule } from "../../engine";
 import { mapLines } from "../../engine/map";
-import { isForGrownUps } from "../characters/traits";
-import { traitList } from "../characters/trait-list";
 import { NEW_KINDS } from "./drafts.svelte";
 import { TOPICS, type Topic } from "./help";
 import { NAME } from "./name";
@@ -23,22 +21,27 @@ Which tools, in which order:
 If a tool says that nothing is drafted, do not tell the person that there is a draft.
 Text for a character, scene or piece of lore belongs in the draft tool and not in your answer, which then only needs a sentence. Never repeat a draft in words. When you ask something with likely answers, offer them first.`;
 
+/** Models copy this more closely than any rule. */
+const PARTS = `${["Profile", "Appearance", "Personality", "Background", "Way of talking", "Secrets"].map((title) => `## ${title}\nThe text of this section.`).join("\n")}
+## Example lines
+Somebody: "Did you get any sleep?"
+Their name: "An everyday answer."
+
+Their name: "An everyday question."
+Somebody: "Not yet."
+## Opening
+The first thing that they do and say to the person.`;
+
 const PLAIN = `You cannot search, read or open anything in the app. If you need to know something, ask the person to paste it.
 You can write drafts of something new. Begin with one short sentence, and then write the draft in exactly this form. The app shows it to the person in parts:
 DRAFT character
 Name: their name
+Age: a number
 Line: what any stranger could know of them
-## Profile
-The text of this section.
-## Appearance
-The text of this section.
-## Personality
-The text of this section.
-## Example lines
-Somebody: "Did you get any sleep?"
-Their name: "An everyday answer."
+Made up: the one thing you made up that the person should know first
+${PARTS}
 END
-If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, with one or two. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
+If you have a question, ask it after END. After DRAFT stands one of: ${NEW_KINDS.join(", ")}. A character or persona can have one more line, “Traits: Blunt, Curious”, once the person asks for some. A scene has one more line, “Cast: names of the people in it”. To go on with a draft, write it again under the same name. Never use this form for anything else.
 You do not see what the person already has, so you cannot change it: they can do that on its page.
 What you know of how the app works is below. If it does not answer a question about the app, say so and do not guess.`;
 
@@ -46,7 +49,7 @@ const STYLE =
   "Write like good fiction notes: concrete, plain, no clichés, nothing that contradicts what the person said. Say what somebody is like or did, never what they keep saying.";
 /** What makes somebody playable. Without the numbers most models write two thin sections. */
 const FULL =
-  "A new character is whole from the first draft, also if the person said little. Each part has a job, in two to four sentences. Profile: what they do, where they live, what they are in the middle of now. Appearance: build, face, hair, clothes. Personality: what they want, a fault that costs somebody, how they treat others when asked, pressed and cornered. Background (character): two or three events that still decide something. Way of talking (character): their manner, without fixed phrases. Secrets (character): what they hide, whom it would hurt, what would make them tell. An age, one or two traits. No part repeats another.";
+  "A new character is whole from the first draft, also if the person said little. Each part has a job, in two to four sentences. Profile: what they do, where they live, what they are in the middle of now. Appearance: build, face, hair, clothes. Personality: what they want, a fault that costs somebody, how they treat others when asked, pressed and cornered. Background (character): two or three events that still decide something. Way of talking (character): their manner, without fixed phrases. Secrets (character): what they hide, whom it would hurt, what would make them tell. An age. No part repeats another.";
 const EXAMPLES =
   "A new character always gets example lines, because an AI talks the way they do: three short exchanges with an empty line between them. Somebody says something ordinary, and they answer in one to three whole, everyday sentences. Names in front. No punchlines, no sayings, nothing about their secrets or the plot.";
 const OPENING =
@@ -54,7 +57,7 @@ const OPENING =
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, scene or lore:
-Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story. Add the answer to the same draft, and ask the next, four at most.
+Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who somebody is to the story. The answer goes into the opening or the scene's Situation, never onto a person's page.
 ${FULL} ${STYLE} ${EXAMPLES} ${OPENING}
 A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a whole character too, in the same answer: two sentences for a part then, and in Personality how they stand to each other. Four at most: ask before you write more.`;
 
@@ -63,7 +66,7 @@ const sections = () =>
   `Usual sections, and in brackets who is told of them. ${NEW_KINDS.map((kind) => {
     const names = usualSections(kind).map(({ title, reader }) => `${title} (${reader})`);
     return `Kind ${kind} has ${names.join(", ")}.`;
-  }).join(" ")} Others are welcome where they help.`;
+  }).join(" ")}`;
 
 /** For somebody new from one sentence, without a conversation. The answer is read by the
  * app, so nothing else may stand in it. */
@@ -73,26 +76,9 @@ DRAFT character
 Name: their name
 Age: a number
 Line: who they are and what they do, as any stranger could tell it
-Traits: Blunt, Curious
-## Profile
-The text of this section.
-## Appearance
-The text of this section.
-## Personality
-The text of this section.
-## Background
-The text of this section.
-## Way of talking
-The text of this section.
-## Secrets
-The text of this section.
-## Example lines
-Somebody: "Did you get any sleep?"
-Their name: "An everyday answer."
-## Opening
-The first thing that they do and say to the person.
+${PARTS}
 END
-Make up whatever the sentence leaves out. ${FULL} If the sentence tells what they hide, it stands under Secrets and not in the line. Write none of these explanations. In the opening the character acts and speaks first, nobody else does. Traits are one or two of these: ${traitList.filter(({ name }) => !isForGrownUps(name, 0)).map(({ name }) => name).join(", ")}.
+Make up whatever the sentence leaves out. ${FULL} If the sentence tells what they hide, it stands under Secrets and not in the line. Write none of these explanations. In the opening the character acts and speaks first, nobody else does.
 ${STYLE} ${EXAMPLES} ${OPENING}
 
 ${adultsRule()}

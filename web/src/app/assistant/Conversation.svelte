@@ -13,11 +13,12 @@
   import FoundList from "./FoundList.svelte";
   import { AGES, ideasFor } from "./links";
   import { NAME } from "./name";
-  import { moreFor } from "./more";
+  import { type Idea, moreFor } from "./more";
   import { opener } from "./opener.svelte";
   import PublishedList from "./PublishedList.svelte";
   import type { Said, Talk } from "./talk.svelte";
   import { wordsFor } from "./waiting";
+  import WhoYouAre from "./WhoYouAre.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; screen: Screen };
   let { talk, pictures, screen }: Props = $props();
@@ -53,7 +54,15 @@
   /** Nothing if the AI has a question of its own with answers to press. */
   const more = $derived.by(() => {
     const said = exchanges.at(-1)?.said ?? [];
-    return said.at(-1)?.answers.length ? undefined : moreFor(said.flatMap(({ drafts }) => drafts));
+    if (said.at(-1)?.answers.length) return undefined;
+    // With a scene also its people, who were drafted before.
+    return moreFor(said.flatMap(({ drafts }) => drafts).flatMap((one) => [one, ...talk.drafts.peopleOf(one).flatMap(({ draft }) => draft ?? [])]));
+  });
+  /** The question that the person opened, until the next answer. */
+  let asks = $state<Idea>();
+  $effect(() => {
+    void talk.said;
+    asks = undefined;
   });
   const listed = new Intl.ListFormat("en");
 
@@ -199,9 +208,19 @@
         <h3 id="{uid}-more">Anything to add to <Shown text={listed.format(more.names)} />?</h3>
         <div class="ideas">
           {#each more.ideas as idea (idea.label)}
-            <Button small icon={idea.icon} onclick={() => talk.addMore(idea, more.refs)}>{idea.label}</Button>
+            <Button
+              small
+              icon={idea.icon}
+              {...(idea.asksWho ? { "aria-expanded": !!asks } : {})}
+              onclick={() => (idea.asksWho ? (asks = asks ? undefined : idea) : talk.addMore(idea, more.refs))}
+            >
+              {idea.label}
+            </Button>
           {/each}
         </div>
+        {#if asks}
+          <WhoYouAre of={listed.format(more.names)} onsay={(answer) => asks && talk.addMore(asks, more.refs, answer)} />
+        {/if}
       </section>
     {/if}
     <section aria-labelledby="{uid}-else">

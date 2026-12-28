@@ -66,6 +66,8 @@ export const collectionOf = (kind: NewKind): ThingKind =>
 export interface Wanted {
   name?: string;
   line?: string;
+  /** What the AI made up that the person should know. */
+  madeUp?: string | undefined;
   age?: string;
   words?: readonly string[];
   examples?: string;
@@ -128,6 +130,10 @@ export class Draft {
   cast = $state.raw<readonly string[]>([]);
   /** Those who did, so that nobody who was taken out comes back. */
   readonly arrived = new Set<string>();
+  /** What Keeper made up, in its words. Stands above the card. */
+  madeUp = $state("");
+  /** The person said who they are to them. */
+  knowsYou = $state(false);
   /** Why the last part was not saved. */
   problem = $state("");
   /** Parts that were decided before the page was opened anew. Their texts are not here. */
@@ -174,6 +180,7 @@ export class Draft {
       told: [...this.told],
       awaited: this.awaited,
       arrived: [...this.arrived],
+      ...(this.madeUp ? { madeUp: this.madeUp } : {}),
     };
   }
 
@@ -187,6 +194,7 @@ export class Draft {
     draft.readBy = kept.readBy ?? undefined;
     draft.apartFrom = kept.apartFrom ?? undefined;
     draft.oldLine = kept.line ?? undefined;
+    draft.madeUp = kept.madeUp ?? "";
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
     // there keeps it out of every story until the person decides.
@@ -370,6 +378,8 @@ export class Drafts {
 
     line("name", wanted.name, LONGEST_NAME);
     if (wanted.name?.trim()) draft.names.add(wanted.name);
+    const madeUp = [...(wanted.madeUp ?? "").trim().replace(/\s+/g, " ")];
+    if (draft.isNew && madeUp.length && madeUp.length <= LONGEST_LINE) draft.madeUp = madeUp.join("");
     // A story's own line is only for its page, and no AI is told of it.
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
@@ -417,7 +427,7 @@ export class Drafts {
           ...(there ? { target: there.id } : {}),
           ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),
-          ...(draft.collection === "character" && isPersonality({ title }) && (!there || (!there.text.trim() && there.shows === STARTS_WITH))
+          ...(draft.collection === "character" && isPersonality({ title }) && (!there || there.shows === STARTS_WITH)
             ? { shows: KEEPER_SETS }
             : {}),
           ...(!there && "sections" in now && now.sections.some((one) => isSame(one.title, title))

@@ -48,7 +48,7 @@ export interface Field {
   reader?: Reader;
   /** The AI wanted it for these only, but more may read the section that it goes into. */
   meant?: Reader;
-  /** How strongly a Personality shows that stood empty until now. */
+  /** How strongly a Personality shows once it is kept, if it was new or “a hint” until now. */
   shows?: Shows | null;
   /** What stands there now. */
   before: string;
@@ -78,11 +78,10 @@ export interface Field {
   twin?: boolean;
 }
 
-/** What an empty Personality is set to. For a trait that a person wrote in a few words that is
- * right: more of it would take over. */
+/** What an empty Personality is set to. */
 export const STARTS_WITH: Shows = "hint";
-/** What Keeper sets instead, because it writes a whole Personality. As a hint most of it
- * would stay out of sight. */
+/** What Keeper offers instead, because it writes a whole Personality. The card says so, and
+ * the person can pick another. */
 export const KEEPER_SETS: Shows | null = null;
 
 /** Why a part of a draft was not saved. */

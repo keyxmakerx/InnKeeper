@@ -9,7 +9,7 @@
   import HowItShows from "../characters/HowItShows.svelte";
   import Shown from "../characters/Shown.svelte";
   import { GROWN, isDraftedYoung } from "./ages";
-  import type { Field } from "./apply";
+  import { type Field, STARTS_WITH } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
   import { givenAway, losesMost, shrinks, tellSecrets, worthSaying } from "./tidy";
@@ -20,6 +20,8 @@
 
   $effect(() => pictures.want(draft.start.picture));
 
+  /** The app's own word for the person, as they read it. */
+  const forPerson = (text: string) => text.replace(/\{\{user\}\}(['’]s)?/gi, (_, owns) => (owns ? "your" : "you"));
   /** As if nothing were decided, or parts would change their place at a press. */
   const undone = $derived({ start: draft.start, fields: draft.fields.map((one) => ({ ...one, state: undefined })) } as unknown as Drafted);
   /** What a note on the card may be about, or what nobody would see in a folded part. */
@@ -31,6 +33,7 @@
       (one) =>
         one.voicing ||
         one.twin ||
+        (one.shows !== undefined && one.before) ||
         one.again !== undefined ||
         lost.includes(one.id) ||
         (secret !== undefined && (one.what === "line" || one.title === secret)) ||
@@ -79,6 +82,8 @@
       };
     }),
   );
+  /** Long parts are folded, and one press keeps them all, so what was made up is said first. */
+  const isMadeUp = $derived(!draft.exists && draft.kind === "character" && draft.fields.some(({ state }) => !state));
   const names = (those: readonly Field[]) => those.map((one) => `“${labelOf(one)}”`).join(", ");
   const undecided = $derived(draft.fields.filter(({ state }) => !state));
   const again = $derived(undecided.filter((one) => one.again !== undefined));
@@ -197,6 +202,11 @@
   }
 </script>
 
+{#if (draft.madeUp && draft.isNew && draft.fields.some(({ state }) => !state)) || isMadeUp}
+  <p class="made">
+    {#if draft.madeUp}<b>{NAME} made up:</b> <Shown text={draft.madeUp} />{:else}{NAME} made up whatever you did not say. Read it before you keep it.{/if}
+  </p>
+{/if}
 <Draft
   title={draft.ofAges ? `Ages in ${draft.title || "this story"}` : draft.title || "Without a name"}
   src={pictures.get(draft.start.picture)}
@@ -208,7 +218,7 @@
   {note}
   foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
 >
-  {#snippet words(text)}<Shown {text} />{/snippet}
+  {#snippet words(text)}<Shown text={forPerson(text)} />{/snippet}
   {#snippet more({ id, name })}
     {const field = $derived(draft.fields.find((one) => one.id === id))}
     {#if field?.voicing}
@@ -217,6 +227,7 @@
       </Button></div>
     {/if}
     {#if field?.shows !== undefined && !field.state}
+      {#if field.before && field.shows !== STARTS_WITH}<p class="until">Until now it shows as a hint. Pick how strongly it shows once you keep this.</p>{/if}
       <HowItShows of={name} shows={field.shows} onchange={(shows) => talk.drafts.show(draft, id, shows)} />
     {/if}
   {/snippet}
@@ -322,6 +333,14 @@
   .foot {
     display: grid;
     gap: 10px;
+  }
+  .made {
+    margin-bottom: 8px;
+  }
+  .until {
+    padding-left: 15px;
+    font-size: 14px;
+    color: var(--mut);
   }
   .hear {
     margin-top: 8px;
