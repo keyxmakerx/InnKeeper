@@ -993,3 +993,23 @@ test("our own server counts as gone after 45 seconds without a word", async () =
   vi.advanceTimersByTime(1_000);
   expect(await failure).toEqual(["interrupted", null]);
 });
+
+test("a line on which nothing has come yet is not given up", async () => {
+  let answer: ServerResponse | undefined;
+  await serveApi((_, response) => {
+    response.flushHeaders();
+    answer = response;
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const settle = async () => {
+    for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const reply = collect(ask({ global: offered }));
+  while (!answer) await settle();
+  await settle();
+  vi.advanceTimersByTime(10 * 60_000);
+  await settle();
+  // The proxy lets go of all of it at once.
+  answer.end(': waiting\n\ndata: {"type":"delta","text":"Late."}\n\ndata: {"type":"done","reason":"stop"}\n\n');
+  expect(said(await reply)).toBe("Late.");
+});

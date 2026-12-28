@@ -64,7 +64,7 @@ export async function* streamGlobal(
     const response = await post("/api/relay/chat", model, chat, line.signal);
     const decoder = new TextDecoder();
     let waiting = "";
-    line.allow(LINE_TIME);
+    // Counted from the first piece on: a proxy on the way may hold back small ones.
     for await (const piece of pieces(response, line.signal)) {
       // Whoever reads the events may take their time.
       line.stop();
