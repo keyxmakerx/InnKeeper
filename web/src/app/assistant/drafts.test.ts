@@ -6,7 +6,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { traitList } from "../characters/trait-list";
 import { loadVault } from "../data/testing";
-import type { Draft } from "./drafts.svelte";
+import { type Draft, Drafts } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
 import { givenAway, leftOver, losesMost, shrinks, tellSecrets, tidy, worthSaying } from "./tidy";
@@ -571,9 +571,10 @@ test("sections of one title are joined for the narrower reader", () => {
     ["character", "everyone", "character"],
     ["character", "narrator", "narrator"],
     [undefined, "narrator", "narrator"],
-    // None is the narrowest that fits the kind, which is never everyone.
+    // Without any it is the usual one of the title, and “unsure” is the narrowest that fits.
     ["everyone", undefined, undefined],
-    ["everyone", "somebody", undefined],
+    ["everyone", "somebody", "unsure"],
+    ["character", undefined, "unsure"],
   ]) {
     expect(readers(one, two)).toBe(both);
     expect(readers(two, one)).toBe(both);
@@ -1577,6 +1578,34 @@ test("a Situation without a reader is for everyone in the scene, and a secret in
   ai.moves = [{ draft: { kind: "scene", name: "First Frost", sections: [{ title: "Situation", text: "Old friends in a cold cabin." }, { title: "Secret", text: "One of them has the key." }] } }, "Here."];
   await talk.send("Make a new scene in a cabin");
   expect(drafted().fields.flatMap(({ what, title, reader }) => (what === "section" ? [[title, reader]] : []))).toEqual([["Situation", "everyone"], ["Secret", "narrator"]]);
+});
+
+test("a Situation of which a part is only for some is not for everyone", async () => {
+  for (const [at, reader] of ["character", "narrator", "Odile"].entries()) {
+    const sections = [{ title: "Situation", text: "One of them has the key.", reader }, { title: "Situation", text: "Old friends in a cold cabin." }];
+    ai.moves = [{ draft: { kind: "scene", name: `Frost ${at}`, sections } }, "Here."];
+    await talk.send(`Make a new scene, number ${at}`);
+    expect(talk.drafts.all.at(-1)!.fields.flatMap(({ what, reader }) => (what === "section" ? [reader] : [])), reader).toEqual(["narrator"]);
+  }
+});
+
+test("a Situation beside one that the person took from every AI is not for everyone", () => {
+  const drafts = new Drafts({} as never);
+  const draft = drafts.begin("scene");
+  const start = draft.start as Scene;
+  const now = { ...start, sections: [section("Situation", "One of them has the key.", "nobody")] };
+  drafts.fill(draft, now, { sections: [{ title: "Situation", text: "Old friends in a cold cabin." }] });
+  expect(draft.fields.map(({ title, reader }) => [title, reader])).toEqual([["Situation", "narrator"]]);
+
+  // One that was drafted for the narrator stays so if it is written again.
+  const other = drafts.begin("scene");
+  const write = (text: string, reader?: string) =>
+    drafts.fill(other, other.start, { sections: [{ title: "Situation", text, ...(reader ? { reader } : {}) }] });
+  write("One of them has the key.", "narrator");
+  write("One of them has the key to the cellar.");
+  expect(other.fields.map(({ text, reader }) => [text, reader])).toEqual([["One of them has the key to the cellar.", "narrator"]]);
+  write("Old friends in a cold cabin.", "everyone");
+  expect(other.fields.map(({ reader }) => reader)).toEqual(["everyone"]);
 });
 
 test("only a wish for something small counts as one", () => {

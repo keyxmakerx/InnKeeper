@@ -398,6 +398,10 @@ export class Drafts {
         ? same
         : open.filter((one) => isSameTitle(one.title, title) && !meantFor(reader, one.reader));
       const [there] = known;
+      // The person took one of this title from every AI, or it was drafted for fewer before.
+      const isClosed =
+        ("sections" in now && now.sections.some((one) => one.reader === "nobody" && isSameTitle(one.title, title))) ||
+        fields.some((one) => one.what === "section" && one.reader !== "everyone" && isSameTitle(one.title, title));
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
       else {
@@ -409,7 +413,7 @@ export class Drafts {
           what: "section",
           title: there?.title ?? title,
           text: text.trim(),
-          reader: there?.reader ?? readerFor(draft.collection, reader ?? usualReader(draft.kind, title)),
+          reader: there?.reader ?? readerFor(draft.collection, reader ?? (isClosed ? undefined : usualReader(draft.kind, title))),
           ...(there ? { target: there.id } : {}),
           ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),

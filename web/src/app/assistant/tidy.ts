@@ -82,6 +82,11 @@ export const meantFor = (wanted: string | undefined, given: Reader | undefined):
 export const narrower = (one: string | undefined, two: string | undefined) =>
   WIDTHS[Math.max(widthOf(one), widthOf(two))];
 
+/** For a joined text of which a part was not for everyone. Without any reader it would get
+ * the usual one of its title, which can be everyone. No reader is called this. */
+const unsureOf = (...parts: readonly (string | undefined)[]): string | undefined =>
+  parts.some((one) => one !== undefined && one !== "everyone") ? "unsure" : undefined;
+
 /** An age and nothing else. “Under 18” is no age. */
 const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
 
@@ -135,7 +140,7 @@ export function tidy(wanted: Wanted): Wanted {
     const before = kept[at];
     // Without a reader it gets the narrowest that fits.
     const own = reader === "everyone" && isSecret(title) ? undefined : reader;
-    const joined = before ? narrower(before.reader, own) : own;
+    const joined = before ? narrower(before.reader, own) ?? unsureOf(before.reader, own) : own;
     const now = {
       title: before?.title ?? title,
       text: before ? `${before.text.trim()}\n\n${words.trim()}` : words,
