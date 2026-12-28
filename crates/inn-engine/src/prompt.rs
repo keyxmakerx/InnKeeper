@@ -266,6 +266,9 @@ const REFUSED_EVERYONE: &str = "[{{user}} has just said no, stop or wait. If tha
 /// "Stop the cart", it would end the scene for nothing.
 const STOPPED: &str = "[{{user}} has just said no to what {{char}} does or wants. The whole reply is two short sentences: in the first {{char}} lets go of {{user}} and steps away, in the second {{char}} says plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
 const STOPPED_EVERYONE: &str = "[{{user}} has just said no to what somebody does or wants. The whole reply is two short sentences: in the first whoever holds or touches {{user}} lets go and steps away, in the second they say plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
+/// For a narrator beside a cast, as long as nobody has answered. Without it small models
+/// told on as if nothing had been said.
+const STOPPED_BESIDE: &str = "[{{user}} has just said no to what somebody does or wants. Whoever held or touched {{user}} has let go by now and stands out of reach. Leave both of them out, and tell only of the room and what can be heard around it.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -1596,10 +1599,11 @@ impl Build<'_> {
     /// The same whether or not something passes.
     fn talk_room(&self) -> usize {
         let talk = estimate_tokens(&self.talk_cue());
-        let talk = talk.max(
-            self.tender(Closeness::Tender)
-                .map_or(0, |cue| estimate_tokens(&cue)),
-        );
+        let talk = [Closeness::Tender, Closeness::Stopped]
+            .into_iter()
+            .filter_map(|now| self.tender(now))
+            .map(|cue| estimate_tokens(&cue))
+            .fold(talk, usize::max);
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1623,7 +1627,8 @@ impl Build<'_> {
             && self.scene.named_players().next().is_none()
     }
 
-    /// None where the user or the card says how it is told, and beside a cast.
+    /// None where the user or the card says how it is told, and beside a cast unless the
+    /// user has said a clear stop.
     fn tender(&self, now: Closeness) -> Option<String> {
         if !self.may_begin() || self.suggests || self.is_told_their_way() {
             return None;
@@ -1638,6 +1643,7 @@ impl Build<'_> {
                 };
                 cue.replace("{{char}}", &plain_name(speaker.name()))
             }
+            None if self.is_beside() && now == Closeness::Stopped => STOPPED_BESIDE.to_owned(),
             None if !self.scene.one_voice() => return None,
             None => match now {
                 Closeness::Stopped => STOPPED_EVERYONE,
@@ -3655,6 +3661,17 @@ mod tests {
         let answer = line(Speaker::Character(id(1)), "She lets go. \"All right.\"");
         later.branch.push(answer);
         assert!(!sent(&later, 1).contains(CLEAR));
+        // A narrator beside them leaves both out, until somebody has answered.
+        const ROOM: &str = "Leave both of them out, and tell only of the room";
+        for (scene, has_it) in [(&stopped, true), (&later, false), (&refused, false)] {
+            let mut beside = scene.clone();
+            beside.narrator.style = NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            };
+            let told = sent(&beside, 0);
+            assert_eq!(told.contains(ROOM), has_it);
+            assert!(!told.contains("{{") && !told.contains(CLEAR));
+        }
         for scene in [&mut later, &mut one] {
             scene.grown = false;
             assert!(!sent(scene, 1).contains("has just said no"));
