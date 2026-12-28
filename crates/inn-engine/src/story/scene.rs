@@ -1322,6 +1322,21 @@ impl<'a> Telling<'a> {
         })
     }
 
+    /// Before a line, for a voice that knows more than the characters do, where the empty
+    /// sections say that not everyone may know it. As [`Self::told`] says it of a text.
+    fn whose_secret(&self, piece: &Piece, book_of: Option<Uuid>) -> String {
+        let is_for = |reader| piece.sections.iter().any(|one| one.reader == reader);
+        if !self.knows_all() || piece.sections.is_empty() || is_for(Reader::Everyone) {
+            return String::new();
+        }
+        match self.owner(piece, book_of).map(called) {
+            Some(owner) if is_for(Reader::Character) => {
+                format!("(among the characters, only {owner} knows this) ")
+            }
+            _ => "(no character knows this) ".to_owned(),
+        }
+    }
+
     fn lore_piece(
         &self,
         piece: &Piece,
@@ -1346,7 +1361,9 @@ impl<'a> Telling<'a> {
                 // Its sections say who it is for, even while they are empty.
                 let is_for_them = piece.sections.is_empty()
                     || readable_sections(piece, owner, self.voice).next().is_some();
-                line.filter(|_| is_for_them).unwrap_or_default()
+                let line = line.filter(|_| is_for_them);
+                line.map(|line| format!("{}{line}", self.whose_secret(piece, owner)))
+                    .unwrap_or_default()
             };
             if !text.is_empty() {
                 let place = piece.place;

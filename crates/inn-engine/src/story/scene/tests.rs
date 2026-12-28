@@ -591,7 +591,23 @@ fn a_piece_with_only_a_line_is_told_by_it() {
     // Whom its empty section is for, and what is a secret, still counts.
     let narrators = with(&|quay| quay.sections[0].reader = Reader::Narrator);
     lacks(&sent(&narrators, wren()), &["Where the boats"]);
-    holds(&sent(&narrators, Audience::Narrator), &["Where the boats"]);
+    let told = ["Quay: (no character knows this) Where the boats"];
+    holds(&sent(&narrators, Audience::Narrator), &told);
+    let nobodys = with(&|quay| quay.sections[0].reader = Reader::Nobody);
+    lacks(&sent(&nobodys, wren()), &["Where the boats"]);
+    lacks(&sent(&nobodys, Audience::Narrator), &["Where the boats"]);
+    // Only who it is for knows it, and the narrator hears whose it is.
+    let mut hers = with(&|quay| quay.sections[0].reader = Reader::Character);
+    hers.roleplay.books.clear();
+    let voice = hers.characters.iter_mut().find(|one| one.id == id(1));
+    voice.unwrap().voice.as_mut().unwrap().books = vec![id(20)];
+    holds(&sent(&hers, wren()), &[line]);
+    lacks(
+        &sent(&hers, Audience::Character(id(2))),
+        &["Where the boats"],
+    );
+    let told = ["Quay: (among the characters, only Wren knows this) Where the boats"];
+    holds(&sent(&hers, Audience::Narrator), &told);
     let secret = with(&|quay| quay.spoiler = true);
     lacks(&sent(&secret, wren()), &["Where the boats"]);
     // With any text it is told by that, also when this voice may not read it.
