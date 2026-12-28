@@ -28,6 +28,7 @@ use crate::lore::{
 };
 use crate::memory::recall::{NEWEST, asks_something};
 use crate::mood::{Mood, told};
+use crate::nickname;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
@@ -218,6 +219,16 @@ const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the
 /// model: what was never said was made up in 12 of 96 replies, and in 86 without this.
 /// A rule in our own words did little, only the words to say helped.
 const BACK: &str = "[\"I don't know\" and \"I don't remember\" are good answers: {{char}} gives one of them when what {{user}} asks back for stands nowhere here.]";
+/// Goes before `TALK` once somebody has a nickname in the speaker's last replies. Without
+/// it a small model said the nickname to somebody whose father had just died. Tried with
+/// one free model: "may say" and "sooner says" did not help there, and with nothing about
+/// light moments the nickname went away in those too. The first is for one other person
+/// and the second for several.
+const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}. {{when}}]";
+const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}. {{when}}]";
+const WHEN_REAL: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} says the real name and not the nickname. If somebody has said what they want to be called, that counts.";
+/// More would cost more than the line is worth.
+const MOST_REAL_NAMES: usize = 4;
 /// In place of `TALK` and of the length.
 const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
 const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
@@ -607,6 +618,8 @@ pub fn build_prompt(
         // Also when a short line takes its place, which is shorter than this and
         // the length together.
         + build.talk_room()
+        // Also while nobody has a nickname, so that the cut stays when one comes up.
+        + estimate_tokens(&build.names_told())
         + estimate_tokens(AGAIN)
         + if scene.think { estimate_tokens(&build.think_cue()) } else { 0 }
         + 6
@@ -909,6 +922,7 @@ pub fn build_prompt(
         } else {
             last_words.len()
         };
+        let names = build.names_cue();
         // One cue for the scene and no more, or they pull against each other.
         if passes {
             last_words.push(build.length_cue());
@@ -923,6 +937,7 @@ pub fn build_prompt(
             last_words.insert(at, build.talk_cue());
             last_words.push(build.length_cue());
         }
+        last_words.insert(at, names);
     }
     if aim == Aim::Reply && scene.anybody_may_move(author) {
         last_words.push(build.here_cue());
@@ -1650,6 +1665,60 @@ impl Build<'_> {
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
+    }
+
+    /// The real names, and when they fit better than a nickname. Only once somebody has
+    /// one in the last replies of this voice, or it would cost something for nothing.
+    fn names_cue(&self) -> String {
+        let cue = self.names_told();
+        if cue.is_empty() || !self.uses_a_nickname() {
+            return String::new();
+        }
+        cue
+    }
+
+    /// The same whether or not anybody has a nickname. It names nobody of whom this voice
+    /// is not told anyway.
+    fn names_told(&self) -> String {
+        if self.suggests || self.is_told_their_way() || self.is_beside() {
+            return String::new();
+        }
+        let (who, own) = match self.speaker {
+            Some(speaker) => (plain_name(speaker.name()), Some(speaker.id)),
+            None if self.scene.one_voice() => ("whoever speaks".to_owned(), None),
+            None => return String::new(),
+        };
+        let persona = &self.scene.persona;
+        let others = self.on_stage().map(|member| (member.id, member.name()));
+        let others = std::iter::once((persona.id, persona.name.as_str())).chain(others);
+        let others = others.filter(|(id, name)| Some(*id) != own && !name.trim().is_empty());
+        let names: Vec<&str> = others.map(|(_, name)| name).take(MOST_REAL_NAMES).collect();
+        let cue = match names.len() {
+            0 => return String::new(),
+            1 if own.is_some() => NAMES,
+            _ => NAMES_SEVERAL,
+        };
+        cue.replace("{{when}}", WHEN_REAL)
+            .replace("{{char}}", &who)
+            .replace("{{names}}", &plain_name(&listed(names.into_iter(), "and")))
+    }
+
+    fn uses_a_nickname(&self) -> bool {
+        let own = |line: &&Line| match self.speaker {
+            Some(speaker) => line.is_by(speaker.id),
+            None => line.from != Speaker::User,
+        };
+        let replies = self.heard().rev().map(|(_, line)| line).filter(own);
+        let replies = replies.take(nickname::REPLIES);
+        let cast = &self.scene.cast;
+        let cast = cast.iter().flat_map(|one| [one.name(), &one.card.name]);
+        let names: Vec<String> = cast
+            .chain([self.scene.persona.name.as_str()])
+            .flat_map(|name| std::iter::once(name.trim()).chain(name_words(name)))
+            .chain(self.scene.lore.iter().map(|piece| piece.title.trim()))
+            .map(str::to_lowercase)
+            .collect();
+        nickname::is_in_use(replies.map(|line| line.text.as_str()), &names)
     }
 
     /// Whether the user's newest message, which this voice answers, asks back for something.
@@ -3758,7 +3827,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3500, 8000, 32_000, 128_000] {
+            for context in [3600, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4559,7 +4628,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_000,
+            context: 4_100,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -4570,7 +4639,7 @@ mod tests {
         scene.ledger = Some(vec!["Too long. ".repeat(3_000), line.into()]);
         let prompt = build(&scene, 1, room);
         assert_eq!((prompt.ledger, prompt.window), (1, before.window));
-        assert!(prompt.tokens <= 3_500);
+        assert!(prompt.tokens <= 3_600);
         let last = prompt.messages.last().unwrap().content.expose();
         assert!(last.contains(&format!("{LEDGER_HEADING}\n- {line}]\n\nMessage 199")));
         assert!(last.find("found the map") < last.find(LEDGER_HEADING));
@@ -5087,6 +5156,78 @@ mod tests {
             ["\"Rain.\"", "Rain..."].map(|text| after(&scene, by_user(text), room).window);
         assert!(asked.first_line > Some(0));
         assert_eq!(asked, not);
+    }
+
+    #[test]
+    fn the_real_name_is_told_once_a_nickname_is_in_use() {
+        const TOLD: &str = "The real name";
+        let mut scene = scene(&["Ilse Ruck", "Pelle Strand", "Osric"]);
+        scene.persona.name = "Samuel Reyes".into();
+        scene.cast[1].place = Presence::Away;
+        scene.cast[2].place = Presence::Away;
+        let said = |who, text: &str| line(Speaker::Character(id(who)), text);
+        scene.branch = vec![
+            line(Speaker::User, "\"Morning.\""),
+            said(1, "\"Morning, Sparky.\""),
+            line(Speaker::User, "\"Is there tea?\""),
+        ];
+        let sent = |scene: &Roleplay, who| all(&build(scene, who, ROOMY));
+        assert!(!sent(&scene, 1).contains(TOLD), "once is no nickname");
+        scene.branch.push(said(1, "\"In the pot, Sparky.\""));
+        scene.branch.push(line(Speaker::User, "\"Thanks.\""));
+        let told = sent(&scene, 1);
+        assert!(told.contains("[The real name of whoever Ilse Ruck is talking to: Samuel Reyes. "));
+        assert!(told.find(TOLD) < told.find("[In a talk, write"));
+
+        // Nobody who is away, and only for whoever uses it.
+        assert!(!told.contains("Pelle") && !told.contains("Osric"));
+        scene.cast[1].place = Presence::Stage;
+        let told = sent(&scene, 1);
+        assert!(told.contains("Ilse Ruck says the real name and not the nickname."));
+        assert!(
+            told.contains("[The real names of the others here: Samuel Reyes and Pelle Strand. ")
+        );
+        assert!(!sent(&scene, 2).contains(TOLD));
+
+        // A hidden name stays hidden.
+        scene.cast[1].card.nickname = Some("The Stranger".into());
+        let told = sent(&scene, 1);
+        assert!(told.contains("Samuel Reyes and The Stranger. "));
+
+        // It is the user's or the card's to say how it is told.
+        scene.cast[0].card.system_prompt = "Write a ballad.".into();
+        assert!(!sent(&scene, 1).contains(TOLD));
+        scene.cast[0].card.system_prompt.clear();
+
+        // One voice for everybody uses the nicknames of everybody.
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let everybody = all(&build_prompt(&scene, Speaker::Narrator, Aim::Reply, ROOMY).unwrap());
+        assert!(everybody.contains("Samuel Reyes, Ilse Ruck and The Stranger. "));
+    }
+
+    #[test]
+    fn a_nickname_does_not_move_the_cut() {
+        let mut scene = scene(&["Ilse"]);
+        let long = "word ".repeat(60);
+        scene.branch = (0..80).map(|_| line(Speaker::User, &long)).collect();
+        let room = Room {
+            context: 4000,
+            reply: 800,
+        };
+        let mut windows = ["Sparky", "Sam"].map(|name| {
+            let mut scene = scene.clone();
+            for _ in 0..2 {
+                let text = format!("\"Yes, {name}.\"");
+                scene.branch.push(line(Speaker::Character(id(1)), &text));
+            }
+            scene.branch.push(line(Speaker::User, "\"Well.\""));
+            let prompt = build(&scene, 1, room);
+            (all(&prompt).contains("The real name"), prompt.window)
+        });
+        assert!(windows[0].0 && !windows[1].0);
+        assert!(windows[0].1.first_line > Some(0));
+        windows[1].0 = true;
+        assert!(windows[0] == windows[1]);
     }
 
     #[test]
