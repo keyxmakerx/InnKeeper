@@ -1073,7 +1073,10 @@ export const isSame = (one: string, two: string) => plainName(one) === plainName
 
 /** Whether one name is the other with something left out. “Tom's son” is not Tom. */
 /** Nobody is asked about it any more. */
-export const isThrownAway = ({ fields }: Draft): boolean => fields.length > 0 && fields.every(({ state }) => state === "gone");
+export const isThrownAway = ({ fields, decided }: Draft): boolean => {
+  const all = [...fields, ...decided];
+  return all.length > 0 && all.every(({ state }) => state === "gone");
+};
 
 /** But for the name, and the marks that say where it came from. */
 const isSameContent = (one: Content, two: Content): boolean => {
