@@ -549,6 +549,18 @@ impl Roleplay {
             .filter(|(_, line)| line.aside().is_none())
             .filter_map(|(_, line)| line.stamp.as_ref())
             .find(|stamp| is_valid(stamp))
+            .or_else(|| self.start())
+    }
+
+    /// Where a story starts in which nothing has been said: the stamp of an only line that
+    /// has no words and a nil id. A message that lost its words has an id of its own.
+    fn start(&self) -> Option<&Stamp> {
+        match self.branch.as_slice() {
+            [line] if line.id.is_nil() && line.text.trim().is_empty() => {
+                line.stamp.as_ref().filter(|stamp| is_valid(stamp))
+            }
+            _ => None,
+        }
     }
 
     /// Those on stage who wait for a person: the user's personas whom nobody plays

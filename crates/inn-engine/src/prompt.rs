@@ -5104,6 +5104,28 @@ mod tests {
     }
 
     #[test]
+    fn a_story_without_words_has_a_start() {
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Background;
+        let start = Line {
+            id: Uuid::nil(),
+            text: String::new(),
+            ..stamped(Speaker::Narrator, "", "A night train")
+        };
+        scene.branch = vec![start.clone()];
+        let place = |scene: &Roleplay| {
+            let stamp = scene.stamp_for(Audience::Narrator);
+            stamp.map(|stamp| stamp.place.expose().clone())
+        };
+        assert_eq!(place(&scene).as_deref(), Some("A night train"));
+        // A message that was deleted says nothing any more.
+        scene.branch[0].id = id(7);
+        assert_eq!(place(&scene), None);
+        scene.branch = vec![start, stamped(Speaker::User, "Day 1", "The quay")];
+        assert_eq!(place(&scene).as_deref(), Some("The quay"));
+    }
+
+    #[test]
     fn the_stamp_stands_with_the_story() {
         let mut scene = scene(&["Ilse"]);
         scene.stamps = Stamps::Background;

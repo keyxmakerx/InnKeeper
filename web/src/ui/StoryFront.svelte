@@ -51,7 +51,7 @@
       class="line"
       rows="1"
       aria-label="In a few words"
-      placeholder="What is it about, in a few words? No AI reads this."
+      placeholder="A line for this page, in a few words. No AI reads it."
       value={line}
       onkeydown={noEnter}
       oninput={(event) => online(oneLine(event.currentTarget.value))}

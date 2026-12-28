@@ -4,6 +4,7 @@ import { TRY } from "../src/app/aloud/try";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
 import { beside, change } from "./chat/line";
+import { beginStory } from "./chat/play";
 import { call, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -65,7 +66,7 @@ async function play(page: Page, reply: string, speaks = true) {
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(box(page)).toBeVisible();
   service.answers = [say(reply)];
   await box(page).fill("I shake off the snow. Marta looks up.");

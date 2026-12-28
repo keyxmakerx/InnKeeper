@@ -4,6 +4,7 @@
   "ai.spec.ts": 21,
   "aloud.spec.ts": 63,
   "assistant.spec.ts": 52,
+  "beginning.spec.ts": 70,
   "change.spec.ts": 75,
   "changed.spec.ts": 17,
   "chat-first.spec.ts": 8,

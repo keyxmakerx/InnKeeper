@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PretendAi } from "../src/app/assistant/pretendAi";
 import { button, join, someone } from "./account/people";
+import { beginStory } from "./chat/play";
 import { beside, unfold } from "./chat/line";
 import { cutOff, expectAccessible, settled, sizes } from "./gallery/checks";
 
@@ -126,7 +127,7 @@ for (const size of ["computer", "phone"] as const) {
     await button(page, "Add a persona").click();
     await page.getByLabel("Name").fill("Sam");
     await button(page, "Add").click();
-    await button(page, "Begin the story").click();
+    await beginStory(page);
     const newest = page.getByRole("article").last();
     await expect(newest).toContainText(saltGate.opening.text);
     const say = async (text: string) => {

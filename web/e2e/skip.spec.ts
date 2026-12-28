@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
@@ -31,7 +32,7 @@ async function play(page: Page) {
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(box(page)).toBeVisible();
 }
 async function write(page: Page, text: string) {

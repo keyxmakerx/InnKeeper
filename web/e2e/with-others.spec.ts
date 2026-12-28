@@ -6,6 +6,7 @@ import type { Piece } from "../src/protocol/Piece";
 import type { SavedMessage } from "../src/protocol/SavedMessage";
 import type { SavedRoleplay } from "../src/protocol/SavedRoleplay";
 import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
+import { beginStory } from "./chat/play";
 import { change, talk, touch } from "./chat/line";
 import { PretendService, say } from "./chat/service";
 import { looks } from "../src/ui/theme";
@@ -111,7 +112,7 @@ async function begin(page: Page) {
   );
   await page.getByRole("button", { name: /Snowed In at the Lantern/ }).click();
   await addPersona(page, "Sam");
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(box(page)).toBeVisible();
   service.answers = [say("“Boots off,” says Marta.")];
   await write(page, "I shake off the snow.");

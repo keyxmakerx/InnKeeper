@@ -106,13 +106,14 @@ export function whatHappened(story: Story, { events }: SavedMessage): string | u
   return said.length > 0 ? said.join(" ") : undefined;
 }
 
-/** Who is away and was called for by the last message. Asks no AI. */
-export function calledFor(story: Story): string[] {
+/** Who is away and was called for by the last message. Asks no AI. `isNamed` is false
+ * where only a word of what is written about them came up. */
+export function calledFor(story: Story): { id: string; isNamed: boolean }[] {
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   const elsewhere = new Set(moment?.roleplay.elsewhere.flatMap(({ people }) => people));
   try {
     const arrivals = moment ? arrivalsIn(storyOf(moment, 0)) : [];
-    return arrivals.map(({ id }) => id).filter((id) => !elsewhere.has(id));
+    return arrivals.filter(({ id }) => !elsewhere.has(id)).map(({ id, reason }) => ({ id, isNamed: reason === "named" }));
   } catch {
     return [];
   }

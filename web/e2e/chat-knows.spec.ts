@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Data } from "../src/app/data";
 import { button, heading, join, leave, password, PASSWORD, someone } from "./account/people";
 import { beside, talk, touch, unfold, wish } from "./chat/line";
-import { addService, allow, box, newest, play, quiet, said, service, withService, write, YOURS } from "./chat/play";
+import { addService, allow, beginStory, box, newest, play, quiet, said, service, withService, write, YOURS } from "./chat/play";
 import { begin, say } from "./chat/service";
 import { lines, looks } from "../src/ui/theme";
 import { cutOff, expectAccessible, sizes } from "./gallery/checks";
@@ -354,7 +354,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.getByLabel("Name").fill("Sam");
       await button(page, "Add").click();
       await look("begin");
-      await button(page, "Begin the story").click();
+      await beginStory(page);
       await expect(newest(page)).toContainText("The wind slams the door");
       service.answers = [
         say("Marta looks you over. “Boots off. Then you can tell me how cold it is out there, as if I’d not noticed.”", "\n[Next: Osric Vane]"),
