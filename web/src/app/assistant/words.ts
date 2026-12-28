@@ -101,3 +101,8 @@ function isIn(name: string, words: string): boolean {
     return [...word].length > 2 && !COMMON.has(word) && written.has(word);
   });
 }
+
+/** Whether a title says that its text is meant to stay unknown, in the languages that people
+ * here are likely to write in. Whatever is missed still says who reads it. */
+export const isSecret = (title: string) =>
+  /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);

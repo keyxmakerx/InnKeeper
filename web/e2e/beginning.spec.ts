@@ -223,3 +223,36 @@ test("both pages ask, also the one of a scene that is there", async ({ page }) =
   await send(page, "I shake off the snow.");
   await expect(page.getByText("“Boots off,” says Marta.")).toBeVisible();
 });
+
+test("what only the narrator knows can be told to everyone, in the story that begins", async ({ page }) => {
+  test.slow();
+  await open(page);
+  await page.goto("/#/");
+  const scene = () => page.getByRole("main").getByText("Low Season").first().click();
+  await scene();
+  const situation = page.getByRole("region", { name: "The situation" });
+  await expect(situation).toContainText("Only the narrator knows this.");
+  await expect(situation).not.toContainText("Rona wants");
+  await situation.getByRole("button", { name: "Read it" }).click();
+  await expect(situation).toContainText("Rona wants");
+  await situation.getByRole("heading", { name: "Who wants what" }).scrollIntoViewIfNeeded();
+  await looksRight(page, "narrator-knows");
+  await situation.getByRole("button", { name: "Tell everyone in the story" }).click();
+  await expect(situation).toContainText("Everyone in the story is told this.");
+  await button(page, "Begin the story").click();
+  await button(page, "Allow for this story").click();
+  service.answers = [say("“Morning.”\n[Next: Sam]")];
+  await send(page, "Good morning, Rona.");
+  await expect(page.getByText("“Morning.”")).toBeVisible();
+  const sent = JSON.stringify(service.asked[0]!.messages);
+  expect(sent).toContain("You play ");
+  expect(sent).toContain("Rona wants");
+
+  // The next story from it begins as the scene has it.
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  await page.getByRole("main").getByRole("button", { name: /Low Season/ }).click();
+  await page.getByRole("dialog", { name: "Low Season" }).getByRole("link", { name: "Begin a story" }).click();
+  await expect(situation).toContainText("Only the narrator knows this.");
+  await expect(situation).not.toContainText("Rona wants");
+});
