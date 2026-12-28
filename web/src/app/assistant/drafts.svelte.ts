@@ -103,7 +103,7 @@ export class Draft {
   home: { id: string; name: string } | undefined;
   /** The lorebook that new lore goes into. Null for a new one. */
   book = $state<string | null>(null);
-  private picked = false;
+  picked = false;
   /** What the AI has called it. It is not told what the person made of that. */
   readonly names = new Set<string>();
   /** The story or scene that was open when somebody new was begun. They join it once kept. */
@@ -126,9 +126,12 @@ export class Draft {
   awaited = $state.raw<readonly string[]>([]);
   /** Names of stories with a version of their own, which a change to the original does not reach. */
   apart = $state.raw<readonly string[]>([]);
+  /** For new lore: the scene that uses its lorebook once both are kept. */
+  forScene = $state.raw<string | undefined>();
   /** Who is in the saved scene now, also if they came or went on its page. */
   cast = $state.raw<readonly string[]>([]);
-  /** Those who did, so that nobody who was taken out comes back. */
+  /** For lore: its lorebook if that was made for it, and its own id once the scene has it. For a
+   * scene: those who did, so that nobody who was taken out comes back. */
   readonly arrived = new Set<string>();
   /** What Keeper made up, in its words. Stands above the card. */
   madeUp = $state("");
@@ -181,6 +184,7 @@ export class Draft {
       awaited: this.awaited,
       arrived: [...this.arrived],
       ...(this.madeUp ? { madeUp: this.madeUp } : {}),
+      ...(this.forScene ? { forScene: this.forScene } : {}),
     };
   }
 
@@ -195,6 +199,7 @@ export class Draft {
     draft.apartFrom = kept.apartFrom ?? undefined;
     draft.oldLine = kept.line ?? undefined;
     draft.madeUp = kept.madeUp ?? "";
+    draft.forScene = kept.forScene;
     for (const one of kept.names) draft.names.add(one);
     // If nobody can say what Keeper knew, it may have been anything. Something that is not
     // there keeps it out of every story until the person decides.
@@ -211,11 +216,14 @@ export class Draft {
 
   /** The person decides where it goes. */
   pickBook(book: string | null): void {
-    this.picked = true;
+    // Without one of theirs it goes with its scene again.
+    this.picked = book !== null || !this.forScene;
     this.book = book;
   }
   suggestBook(book: string): void {
-    if (!this.picked) this.book = book;
+    if (this.picked) return;
+    this.book = book;
+    this.forScene = undefined;
   }
   /** New lore gets a lorebook of its own where a story could not have it by itself, and one
    * outside of the open story if that is the one. What the person picked stays. */
@@ -259,6 +267,8 @@ export class Drafts {
     private readonly apart: (draft: Draft, story: string) => Promise<Apart | undefined> = async () => undefined,
     /** The same for new lore, which looks again right before it is saved. */
     private readonly loreStaysOut: (draft: Draft) => Promise<void> = async () => {},
+    /** Stories, scenes and people that use a lorebook. */
+    private readonly usersOf: (book: string) => Promise<readonly string[]> = async () => [],
   ) {}
 
   /** Once all that was pressed until now is saved. */
@@ -571,6 +581,8 @@ export class Drafts {
     if (!field?.state) return;
     this.set(draft, id, (one) => ({ ...one, state: undefined }));
     if (field.state === "gone") return;
+    // Nothing is left but its name, which it cannot be without.
+    if (field.what === "name" && (await this.leaveScene(draft, field.text))) return;
     await this.save(draft, [{ ...field, state: undefined }], (now) => takeBack(now, field), "kept");
   }
 
@@ -705,6 +717,7 @@ export class Drafts {
           await (draft.collection === "chat" ? inTurnFor(this.data, draft.id, change) : change());
         }
         await this.bringTogether();
+        await this.bringLore();
         await this.joinByItself(draft);
       } catch (error) {
         for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
@@ -775,6 +788,68 @@ export class Drafts {
     }
   }
 
+  /** What the scene is called that new lore goes with, or nothing if it is gone or not wanted. */
+  async sceneOf({ forScene }: Draft): Promise<string | undefined> {
+    if (!forScene) return undefined;
+    const draft = this.all.find(({ id }) => id === forScene);
+    if (draft && !draft.exists) return isThrownAway(draft) ? undefined : draft.title;
+    const item = await this.data.get<Scene>(forScene);
+    return item?.state === "open" ? item.content.name : undefined;
+  }
+
+  /** The lorebook that this scene alone uses. One that others share would bring the lore to them. */
+  private async ownBook({ forScene }: Draft): Promise<string | undefined> {
+    const scene = forScene ? await this.data.get<Scene>(forScene) : undefined;
+    const beside = this.all.flatMap((one) => (one.forScene === forScene && one.exists && !one.picked && one.book ? [one.book] : []));
+    for (const book of new Set([...beside, ...(scene?.state === "open" ? scene.content.books : [])])) {
+      if ((await this.data.get(book))?.state !== "open") continue;
+      if ((await this.usersOf(book)).every((id) => id === forScene)) return book;
+    }
+    return undefined;
+  }
+
+  /** A scene uses the lorebook of what was written for it, as far as the person has kept both. */
+  private async bringLore(): Promise<void> {
+    for (const draft of this.all) {
+      const { id, forScene, book } = draft;
+      if (!forScene || !book || !draft.exists || draft.picked || draft.arrived.has(id)) continue;
+      if (!(await this.data.get(forScene))) continue;
+      try {
+        await this.changePlace({ id: forScene, name: "", what: "scene" }, (now) => (now.books.includes(book) ? now : { ...now, books: [...now.books, book] }));
+        await standFor(this.data, [book], true);
+        // Taken off on the scene's page, it does not come back.
+        for (const one of this.all) if (one.book === book) one.arrived.add(one.id);
+      } catch (error) {
+        draft.problem = wordsFor(error);
+      }
+    }
+  }
+
+  /** All of it was taken back, so it goes, and its lorebook too if nothing else is in there. */
+  private async leaveScene(draft: Draft, name: string): Promise<boolean> {
+    let isGone = false;
+    await this.inQueue(draft, async () => {
+      const { id, forScene, book } = draft;
+      if (!forScene || !book || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
+      // What the person wrote on its page stays.
+      const now = await this.read(draft);
+      if (now.name !== name || !isSameContent(now, opened(draft.collection, draft.start))) return;
+      draft.exists = false;
+      draft.arrived.delete(id);
+      draft.book = null;
+      isGone = true;
+      await this.data.remove(id);
+      // So does a lorebook that the person made, also when it is empty.
+      if (!this.all.some(({ arrived }) => arrived.has(book)) || (await this.data.get(book))?.state !== "open") return;
+      if ((await this.data.list("lore", book)).length || (await this.usersOf(book)).some((one) => one !== forScene)) return;
+      if (await this.data.get(forScene)) {
+        await this.changePlace({ id: forScene, name: "", what: "scene" }, (now) => ({ ...now, books: now.books.filter((one) => one !== book) }));
+      }
+      await this.data.remove(book);
+    });
+    return isGone;
+  }
+
   /** An age says nothing private, so it leaves no mark on whoever gets it. */
   private async giveAge({ who, only, collection }: Aging, change: (now: Content) => Content, back: boolean): Promise<void> {
     const next = (now: Content) => {
@@ -817,6 +892,9 @@ export class Drafts {
       // Deleted meanwhile, and nobody would find the lore in there.
       if (draft.book && !(await this.data.get(draft.book))) draft.book = null;
       await this.loreStaysOut(draft);
+      if (draft.forScene && !draft.picked) draft.book = (await this.ownBook(draft)) ?? null;
+      // The person can have taken it off the scene since.
+      if (draft.book && this.all.some((one) => one.book === draft.book && one.arrived.has(one.id))) draft.arrived.add(id);
     }
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
@@ -824,12 +902,14 @@ export class Drafts {
       await this.data.save({ id, collection, parent: draft.book, content });
     } else {
       const { home } = draft;
-      const book = { ...newBook(), ...(home?.name ? { name: home.name } : {}), for_story: !!home };
+      const name = home?.name || (await this.sceneOf(draft));
+      const book = { ...newBook(), ...(name ? { name } : {}), for_story: !!home };
       await this.data.saveAll([
         { id: book.id, collection: "lorebook", parent: null, content: book },
         { id, collection, parent: book.id, content },
       ]);
       draft.book = book.id;
+      if (draft.forScene) draft.arrived.add(book.id);
       if (home) await this.addBook(home.id, book.id);
     }
     draft.exists = true;
@@ -985,6 +1065,15 @@ const plainName = (name: string) => name.trim().toLocaleLowerCase().replace(/^(?
 export const isSame = (one: string, two: string) => plainName(one) === plainName(two);
 
 /** Whether one name is the other with something left out. “Tom's son” is not Tom. */
+/** Nobody is asked about it any more. */
+export const isThrownAway = ({ fields }: Draft): boolean => fields.length > 0 && fields.every(({ state }) => state === "gone");
+
+/** But for the name, and the marks that say where it came from. */
+const isSameContent = (one: Content, two: Content): boolean => {
+  const bare = (content: Content) => JSON.stringify({ ...content, name: "", drafted_from_private: false, drafted_from_outside: false });
+  return bare(one) === bare(two);
+};
+
 function isPartOf(one: string, two: string): boolean {
   const [short, long] = [one, two].map((name) => new Set(name.toLocaleLowerCase().match(/[\p{L}\p{N}’']+/gu) ?? [])).sort((a, b) => a.size - b.size) as [Set<string>, Set<string>];
   return short.size > 0 && [...short].every((word) => long.has(word));

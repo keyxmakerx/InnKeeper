@@ -241,6 +241,14 @@ export class Things {
     return this.users.get(book) ?? [];
   }
 
+  /** Everything that names this lorebook, a scene and a character too. */
+  usersOf(book: string): string[] {
+    return this.list().flatMap(({ id, content }) => {
+      const books = "books" in content ? content.books : "voice" in content ? (content.voice?.books ?? []) : [];
+      return books.includes(book) ? [id] : [];
+    });
+  }
+
   /** Whether others are in this story too, so that they have to agree as well. */
   isShared({ id }: Pick<Thing, "id">): boolean {
     return this.agreements.isShared(id);

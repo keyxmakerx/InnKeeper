@@ -18,7 +18,7 @@ import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
 import { Desk, type Found, type Gap, type Link, type Question } from "./desk";
-import { type Draft, Drafts } from "./drafts.svelte";
+import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
@@ -240,6 +240,14 @@ export class Talk {
   };
   /** How many stories use a lorebook, beside this one. */
   storiesWith = (book: string, but: string): number => this.things.storiesWith(book).filter(({ id }) => id !== but).length;
+  /** The scene that new lore goes with, and how many stories began from it already. */
+  sceneFor({ forScene }: Draft): { name: string; begun: number } | undefined {
+    if (!forScene) return undefined;
+    const draft = this.drafts.all.find(({ id }) => id === forScene);
+    if (draft && !draft.exists) return isThrownAway(draft) ? undefined : { name: draft.title, begun: 0 };
+    const thing = this.things.get(forScene);
+    return thing && { name: thing.name, begun: this.things.of("chat").filter(({ content }) => content.scene === forScene).length };
+  }
   /** Says one made-up sentence as somebody would sound, or stops. Only on a press. */
   hear({ id, voicing }: Field): void {
     if (!voicing || !this.canHear({ voicing })) return;
@@ -277,6 +285,10 @@ export class Talk {
       async (draft) => {
         await this.things.ready();
         draft.staysOut(loreApart(this.things, draft));
+      },
+      async (book) => {
+        await this.things.ready();
+        return this.things.usersOf(book);
       },
     );
     this.desk = this.newDesk();
@@ -843,7 +855,6 @@ export class Talk {
     return !this.drafts.all.length && last.length === 2 && last.every(({ content }) => content.trim().endsWith("?"));
   }
 
-  /** Something is drafted, and the person did not ask a question. */
   /** Those of the last answer, the newest first. */
   private get lastDrafted(): string[] {
     const last = this.said.findLast(({ drafts }) => drafts.length)?.drafts ?? [];
@@ -861,6 +872,7 @@ export class Talk {
     return texts.join("\n\n");
   }
 
+  /** Something is drafted, and the person did not ask a question. */
   private mayChange(words: string): boolean {
     return !words.includes("?") && this.drafts.all.some(({ fields }) => fields.some(({ state }) => !state));
   }

@@ -144,6 +144,7 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  const scene = $derived(books && talk.sceneFor(draft));
   /** Other stories that find new lore too. */
   const others = $derived(books && draft.home && draft.book ? talk.storiesWith(draft.book, draft.home.id) : 0);
   const story = $derived.by(() => {
@@ -301,9 +302,12 @@
     {#if books}
       <Select
         label="Goes into"
-        options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
+        options={[{ value: "", label: scene ? `The lore of “${scene.name || "No name"}”` : "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
         bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
       />
+      {#if scene?.begun && !draft.book}
+        <p class="only">{scene.begun === 1 ? "The story that began" : "Stories that began"} from this scene already {scene.begun === 1 ? "stays as it is" : "stay as they are"}.</p>
+      {/if}
       {#if others}
         <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
       {/if}
