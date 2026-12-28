@@ -483,7 +483,10 @@
       </div>
       <h1>{maps.changing ? (doing === "add" ? "Add" : "Draw") : title}</h1>
       {#if maps.changing}
-        <p>You are changing this map. {maps.failed ? "It is not saved yet." : "It saves by itself."}</p>
+        <p>
+          {#if drafting.draft}This is what Keeper would change.
+          {:else}You are changing this map. {maps.failed ? "It is not saved yet." : "It saves by itself."}{/if}
+        </p>
       {:else if maps.settings.on && page.here}
         <p>You are at {page.nameOf(page.here)}</p>
       {/if}

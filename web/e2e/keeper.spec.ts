@@ -1201,6 +1201,7 @@ test("a whole place is drawn from what an AI says is there", async ({ page }) =>
   await panel(page).getByRole("button", { name: "Let it read" }).click();
   const draft = page.getByRole("region", { name: "What Keeper would change" });
   await expect(page.getByText("The map has no picture for: harp.")).toBeVisible();
+  await expect(page.getByText("It saves by itself.")).toHaveCount(0);
   const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
   await expect(mark("Taproom")).toBeVisible();
   await page.getByRole("button", { name: "Upper floor", exact: true }).click();
