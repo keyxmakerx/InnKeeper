@@ -339,12 +339,28 @@ export class Maps {
     });
   }
 
+  /** Stores a house as it was laid out, with nothing changed. Gives back the id that the
+   * map has from now on. */
+  private stays(map: string): string {
+    const ground = this.ground(map);
+    if (!ground.laid_out || !this.canChange || !this.settings) return ground.map;
+    const look = ground.look === "painted" ? "drawn" : "painted";
+    const steps: MapStep[] = [{ map: { name: null, distance: null, look } }];
+    const { maps, houses } = changeMaps(this.story, this.settings, this.all, this.knowing, ground.map, steps);
+    const house = maps.find(({ id }) => id === ground.map);
+    if (!house) throw new Error("the map cannot be stored");
+    const now = { ...this.named(house, houses), look: ground.look };
+    this.put(new Map([[now.id, now]]));
+    return now.id;
+  }
+
   /**
    * Keeps a picture that belongs to a map, such as one of a thing of one's own on
    * the first. Returns its id, which goes into the map with a step. Needs a
    * connection.
    */
   async savePicture(map: string, bytes: Uint8Array): Promise<string> {
+    map = this.stays(map);
     // The server takes a picture only for a record that it has.
     if (!this.stored.has(map) && !this.dirty.has(map)) {
       this.put(new Map([[map, this.kept.get(map) ?? openMap(JSON.stringify({ id: map, name: "" }))]]));

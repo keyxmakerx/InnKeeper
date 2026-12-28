@@ -662,3 +662,28 @@ test("a house is laid out by itself, and stored once it is changed", async () =>
   await page.maps.flush();
   expect(stored()).toBe(1);
 });
+
+test("a picture under a house that nobody has changed does not store the id that comes from its name", async () => {
+  const { page, store, data, placed } = await open("Rain.", { place: "The Copper Kettle, taproom" });
+  const records: string[] = [];
+  Object.assign(data, {
+    savePicture: async (record: string) => {
+      expect(store.items.has(record)).toBe(true);
+      records.push(record);
+      return crypto.randomUUID();
+    },
+  });
+  page.visit(page.mapIn(page.here!)!.map);
+  const [laid, floor] = [page.ground.map, page.floor];
+  const picture = await page.maps.savePicture(laid, new Uint8Array([1]));
+  expect(page.take([{ picture: { floor, picture } }], undefined, laid)).toBe(true);
+  await page.maps.flush();
+
+  const stored = [...store.items.values()].filter(({ collection }) => collection === "map").map(({ id }) => id);
+  expect(stored).toEqual([page.ground.map]);
+  expect(records).toEqual(stored);
+  expect(stored).not.toContain(laid);
+  // Its rooms are still there.
+  expect(placed()).toEqual(["Taproom"]);
+  expect(page.under).toBe(picture);
+});

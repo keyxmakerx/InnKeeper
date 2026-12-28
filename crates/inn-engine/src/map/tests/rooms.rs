@@ -1,4 +1,4 @@
-use inn_protocol::{MapGround, MapThingKind, Private};
+use inn_protocol::{MapGround, MapSown, MapThingKind, Private};
 
 use super::*;
 
@@ -551,4 +551,28 @@ fn a_walk_takes_as_long_as_in_a_house_that_somebody_drew() {
         }
         assert_eq!(took, takes, "{stamps:?} {to}");
     }
+}
+
+#[test]
+fn what_grows_in_a_room_that_somebody_does_not_know_tells_nothing() {
+    let house = |has_plants: bool| {
+        let mut question = story(&["Market"]);
+        question.say("The Copper Kettle, cellar", &[MARA], "Two.");
+        question.persona = MARA;
+        question.maps = question.view().atlas.houses;
+        if has_plants {
+            question.maps[0].sown = vec![MapSown {
+                id: id(950),
+                mix: Vec::new(),
+                laid: Vec::new(),
+                belongs: Some(loose("cellar, copper kettle")),
+                floor: Uuid::nil(),
+            }];
+        }
+        question.persona = TOM;
+        question.say("The Copper Kettle, taproom", &[TOM], "Three.");
+        walls(&question)
+    };
+    assert_eq!(house(false).len(), 1);
+    assert!(house(true) == house(false));
 }

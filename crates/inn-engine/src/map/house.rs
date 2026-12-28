@@ -131,7 +131,7 @@ fn goes_on(map: &StoryMap, house: &MapPlace, open: &HashSet<&MapPlace>) -> bool 
     let mut spots = map.spots.iter().filter(|spot| open.contains(&spot.place));
     let is_blank = shapes.clone().next().is_none()
         && spots.clone().next().is_none()
-        && map.sown.is_empty()
+        && !map.sown.iter().any(|sown| shows(&sown.belongs))
         && !map.things.iter().any(|thing| shows(&thing.belongs));
     is_blank
         || shapes.any(|shape| is_laid_out(shape.id))
