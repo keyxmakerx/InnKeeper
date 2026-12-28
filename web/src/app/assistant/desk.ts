@@ -565,8 +565,9 @@ export class Desk {
     this.opened.delete(id);
   }
 
-  /** The person wrote something of their own. */
-  begin(words: string): void {
+  /** The person wrote something of their own. `own` is that without what a page wrote for
+   * them: a story called “Erase the past” wants nothing deleted. */
+  begin(words: string, own = words): void {
     this.words = words;
     this.messages.push(words);
     // “The baker, yes” still answers what they were asked.
@@ -579,7 +580,7 @@ export class Desk {
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
     this.hasAsked = false;
-    this.clears = wantsCleared(words);
+    this.clears = wantsCleared(own);
     // The card belongs to what they wrote before.
     this.clearing?.close();
     this.clearing = undefined;

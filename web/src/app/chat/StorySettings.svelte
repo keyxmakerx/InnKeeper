@@ -24,6 +24,8 @@
   import { hasMinors } from "../characters/level";
   import Level, { levels } from "../characters/Level.svelte";
   import InMind, { keepsMore } from "./InMind.svelte";
+  import { saysAges } from "../characters/level";
+  import { askedOther } from "./asked.svelte";
   import type { Playing } from "./playing.svelte";
   import { pace, paces } from "./reading.svelte";
   import StoryColours from "./StoryColours.svelte";
@@ -137,7 +139,11 @@
         value={saved.level}
         {people}
         {shared}
-        onchange={(level) => story.trySave([], (now) => ({ ...now, level }))}
+        onchange={(level) => {
+          // The box for a missing age is right here, so the story does not say it again.
+          if (saysAges(level, people)) askedOther.add(story.id);
+          void story.trySave([], (now) => ({ ...now, level }));
+        }}
         onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
         {onleave}
       />

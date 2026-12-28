@@ -12,17 +12,22 @@
   import OptionCards from "../../ui/OptionCards.svelte";
   import { showPicture } from "../../ui/picture";
   import inn from "../../ui/scenes/inn.webp";
-  import { countingLevel, hasMinors } from "../characters/level";
+  import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import { countingLevel, hasMinors, saysAges } from "../characters/level";
+  import Level from "../characters/Level.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import Shown from "../characters/Shown.svelte";
   import { shortened } from "../characters/personas";
   import { Models } from "../ai/mine.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, copyPicture, openingText, YOUR_NAME } from "./begin";
+  import { beginFrom, draftsOf, copyPicture, openingText, saveAge, YOUR_NAME } from "./begin";
   import Excerpt from "./Excerpt.svelte";
   import { Pictures } from "./pictures.svelte";
+  import { askedOther } from "./asked.svelte";
   import { newSeed } from "./scene";
+  import WhoMayReadDialog from "./WhoMayRead.svelte";
+  import { WhoMayRead, whoReads } from "./whoreads.svelte";
 
   let { data, scene: id }: { data: Data; scene: string } = $props();
 
@@ -41,6 +46,9 @@
   let missing = $state<"unknown" | "newer" | "damaged" | "gone">("gone");
   const pictures = untrack(() => new Pictures(data));
   const models = untrack(() => new Models(data));
+  const asks = new WhoMayRead();
+  /** For the story that begins here. The scene keeps its own. */
+  let level = $state<LibraryLevel | null>(null);
 
   async function load() {
     let found = await data.get<Scene>(id);
@@ -65,6 +73,7 @@
     personas = contents(own).sort((a, b) => a.name.localeCompare(b.name));
     persona = personas.length === 1 ? personas[0]!.id : undefined;
     opening = found.content.openings[0]?.id ?? "";
+    level = found.content.level;
     scene = found.content;
     pictures.want([scene.picture, ...cast.map(({ picture }) => picture)]);
   }
@@ -72,12 +81,21 @@
 
   function close() {
     closed = true;
+    asks.close();
     scene = undefined;
     cast = personas = [];
   }
-  const forget = untrack(() => data).subscribe(() => {
-    if (data.problem === "closed") close();
+  const forget = untrack(() => data).subscribe((changes) => {
+    if (data.problem === "closed") return close();
+    // Such as an age that Keeper drafted.
+    if (changes.some(({ id }) => [...cast, ...personas].some((one) => one.id === id))) void renew();
   });
+  async function renew() {
+    const now = await Promise.all([...cast, ...personas].map(({ id }) => data.get<Piece>(id)));
+    const known = new Map(now.flatMap((item) => (item?.state === "open" ? [[item.id, item.content] as const] : [])));
+    const anew = (all: readonly Piece[]) => all.map((one) => known.get(one.id) ?? one);
+    if (!closed) [cast, personas] = [anew(cast), anew(personas)];
+  }
   onDestroy(() => {
     forget();
     close();
@@ -90,7 +108,8 @@
   $effect(() => void showPicture(cover));
 
   /** As the story will be told that begins here. */
-  const level = $derived(countingLevel(scene?.level, hasMinors(played ? [...cast, played] : cast)));
+  const people = $derived(played ? [...cast, played] : cast);
+  const counts = $derived(countingLevel(level, hasMinors(people)));
 
   async function add(one: Piece) {
     await data.save({ id: one.id, collection: "persona", parent: null, content: one });
@@ -108,16 +127,21 @@
 
   async function begin() {
     // Whoever leaves meanwhile takes these from the page.
-    const from = scene;
     const you = played;
-    if (!from || !you) return;
+    if (!scene || !you || busy) return;
+    const from = { ...scene, level };
     const pieces = new Map(cast.map((one) => [one.id, one]));
     const chosen = from.openings.find((one) => one.id === opening);
     busy = true;
     failed = false;
     try {
       const made = beginFrom(from, you, chosen, pieces, await models.directorForNew(), seed);
+      // Whoever has pressed and left has their story, and it asks when something is sent.
+      const readers = closed ? [] : await asks.ask(() => whoReads(made.roleplay, models));
+      if (!readers) return;
+      made.roleplay = { ...made.roleplay, readers };
       await data.saveAll(draftsOf(made));
+      if (saysAges(level, people)) askedOther.add(made.roleplay.id);
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
       if (from.picture) {
         const wait = new AbortController();
@@ -162,7 +186,7 @@
         src={cover}
         back={{ label: "Home", href: address.start }}
       >
-        {#snippet badge()}<LevelBadge {level} about="" />{/snippet}
+        {#snippet badge()}<LevelBadge level={counts} about="" />{/snippet}
         <Button look="main" icon="play" {busy} onclick={() => (played ? begin() : askWho())}>Begin the story</Button>
         <Button icon="edit" href={address.change(scene.id)}>Change it first</Button>
       </Front>
@@ -240,6 +264,18 @@
           {/if}
         </section>
       {/if}
+      <section aria-labelledby="begin-level">
+        <h2 id="begin-level">How open it is</h2>
+        <Level
+          value={level}
+          {people}
+          shared={false}
+          titled={false}
+          onchange={(now) => (level = now)}
+          onage={(id, age) => saveAge(data, id, age)}
+          onleave={() => {}}
+        />
+      </section>
       <div class="go">
         <Button look="main" icon="play" {busy} disabled={!persona} onclick={begin}>Begin</Button>
         {#if !persona}<span>Say who you are first.</span>{/if}
@@ -269,6 +305,8 @@
 {:catch}
   <Notice look="problem">This scene could not be opened. Reload the page to try again.</Notice>
 {/await}
+
+<WhoMayReadDialog {asks} />
 
 <style>
   .begin {

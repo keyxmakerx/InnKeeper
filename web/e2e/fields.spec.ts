@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { button, joinQuiet, QUIET } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 
 // What somebody writes on the way from an idea to the first reply has to reach the AI. Each
@@ -194,8 +195,10 @@ test("somebody new, and a new story with them", async ({ page }) => {
   await button(page, "Begin a story").click();
   await pick(page, "Add your people");
   await addPersona(page, marks);
+  // As long as nobody has written in it, it takes over the title.
+  await page.getByLabel("What it is about").fill("Something else.");
   await marks.fill("A new story", main(page));
-  await button(page, "Begin").click();
+  await beginStory(page, "Begin");
 
   const said = await speakOf(page, [marks.of("Somebody new: Name")], marks.of("A character: Name"));
   marks.expectSent(said, {
@@ -345,7 +348,7 @@ test("a scene that is changed first", async ({ page }) => {
   await button(page, "Begin a story").click();
   await addPersona(page, marks);
   await page.getByRole("radio", { name: new RegExp(marks.of("A way in: Name")) }).check();
-  await button(page, "Begin").click();
+  await beginStory(page, "Begin");
   const said = await speakOf(page, [marks.of("A character: Name")], "narrator");
   marks.expectSent(said, {
     "The scene: Title": TITLE,

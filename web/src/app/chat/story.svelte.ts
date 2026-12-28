@@ -40,7 +40,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { groupThatHeard, peopleIn } from "./groups";
 import { inTurnFor } from "./one-by-one";
 import { calledIn, describedAnew, type Moment } from "./scene";
-import { emptiedIn, isStampHere, stampAmong, stampedHere, stampedNext } from "./stamps";
+import { emptiedIn, isStampHere, stampAmong, stampedHere, stampedNext, startOf } from "./stamps";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { type Held, ownId, peopleOf, type Sources, sourcesOf, storyHere, unplaced } from "./sources";
@@ -996,7 +996,10 @@ export class Story {
     const whole = this.asHere(messages, same);
     const shared = { whole, group, pieces, books, same, short, changed };
     if (group === null && roleplay.elsewhere.length === 0) {
-      return { roleplay, branch: stampedHere(roleplay, whole), ...shared };
+      const start = startOf(roleplay, whole);
+      // Before the first words an AI would not know where it starts.
+      const from = start && whole.length === 0 ? [startLine(start)] : whole;
+      return { roleplay, branch: stampedHere(roleplay, from), ...shared };
     }
     const view = asGroup(roleplay, whole, group);
     return view ? { ...view, ...shared } : undefined;
@@ -1043,6 +1046,20 @@ export class Story {
     };
   }
 }
+
+/** Tells the engine where a story starts, before anything is said in it. It knows it by its
+ * id, and nothing of it is a message. */
+const startLine = (stamp: Stamp): SavedMessage => ({
+  ...(EMPTY as SavedMessage),
+  id: "00000000-0000-0000-0000-000000000000",
+  after: null,
+  written: 0,
+  present: "unknown",
+  from: "narrator",
+  name: "",
+  text: "",
+  stamp: { stamp, by_hand: false },
+});
 
 /** The roleplay with only those on stage who were `present`. Undefined leaves
  * everyone where they are. */

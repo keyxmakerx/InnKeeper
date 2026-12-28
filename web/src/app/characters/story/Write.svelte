@@ -36,6 +36,8 @@
   import { StoryPage } from "./page.svelte";
   import PageNotices from "../PageNotices.svelte";
   import HowOpen from "../HowOpen.svelte";
+  import { saysAges } from "../level";
+  import { askedOther } from "../../chat/asked.svelte";
   import { isPlayedWithOthers } from "../level";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
@@ -322,7 +324,11 @@
           <HowOpen
             value={story.level}
             people={everyone}
-            onchange={(level) => page.edit("front", { level })}
+            onchange={(level) => {
+              // The box for a missing age is right here, so the story does not say it again.
+              if (saysAges(level, everyone)) askedOther.add(id);
+              page.edit("front", { level });
+            }}
             onage={(id, age) => page.editPiece(id, `${id}/age`, { age })}
           />
         {/if}

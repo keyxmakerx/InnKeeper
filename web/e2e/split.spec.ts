@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
+import { beginStory } from "./chat/play";
 import { change, unfold } from "./chat/line";
 import { begin, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -51,7 +52,7 @@ async function play(page: Page, speaks = false) {
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   service.answers = [at("The common room", "Marta looks up.")];
   await write(page, "Good evening.");
   await button(page, "Allow for this story").click();

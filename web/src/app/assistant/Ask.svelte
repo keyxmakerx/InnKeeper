@@ -25,13 +25,26 @@
     void talk.wordsForAges(ages).then((words) => (text = text.trim() ? `${text.trimEnd()}\n${words}` : words));
   });
 
+  /** What a page wrote into the box last. */
+  let given = "";
+  $effect(() => {
+    const { words } = opener;
+    if (!words) return;
+    opener.words = undefined;
+    // Pressed again, it takes the place of what it wrote before.
+    const mine = (given && text.includes(given) ? text.replace(given, () => "") : text).trim();
+    given = words;
+    text = mine ? `${mine}\n${words}` : words;
+  });
+
   async function send() {
     if (!text.trim() || talk.busy || !talk.choice) return;
-    const sent = talk.send(text);
-    text = "";
+    const from = given;
+    const sent = talk.send(text, undefined, false, from);
+    text = given = "";
     const back = await sent;
     // Unless something else was written in the meantime.
-    if (back) text ||= back;
+    if (back && !text) [text, given] = [back, from];
   }
   function pick(key: string | undefined) {
     const choice = models.choices.find((one) => keyOf(one) === key);

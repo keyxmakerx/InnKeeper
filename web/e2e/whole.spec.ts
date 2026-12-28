@@ -234,7 +234,7 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     }
     const situation = ada.locator('[data-part="situation"]');
     await situation.getByRole("button", { name: "Add a section" }).click();
-    await situation.getByRole("textbox", { name: /, text$/ }).fill("The captain is missing.");
+    await situation.getByRole("textbox", { name: /, text$/ }).last().fill("The captain is missing.");
     await button(ada, "Add a way in").click();
     await ada.getByRole("textbox", { name: "How it begins" }).fill("The ferry leaves without its captain.");
     await button(ada, "Done").click();
