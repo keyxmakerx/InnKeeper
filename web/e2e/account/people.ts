@@ -39,7 +39,8 @@ export async function fillDetails(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await password(page).fill(PASSWORD);
   await button(page, "Next: your recovery code").click();
-  await expect(heading(page, "Save your recovery code")).toBeFocused();
+  // The keys are made slowly on purpose, and slower still on a busy machine.
+  await expect(heading(page, "Save your recovery code")).toBeFocused({ timeout: 20_000 });
 }
 
 export const shownCode = async (page: Page) =>
