@@ -319,7 +319,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "A short rule: Name": LINE_ALONE,
     "A short rule: In one line": LINE_ALONE,
     "The situation: Section name": ALONE,
-    "The map: Name": MAP,
     "The map: Name of this map": MAP,
     "The map: A larger map around this one": MAP,
   });

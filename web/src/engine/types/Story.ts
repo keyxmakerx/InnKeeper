@@ -3,6 +3,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ChosenLore } from "./ChosenLore";
+import type { DrawnWay } from "./DrawnWay";
 import type { ShortHere } from "./ShortHere";
 import type { StoryBook } from "./StoryBook";
 
@@ -49,6 +50,11 @@ user?: string | null,
  * on telling the AI how they were before.
  */
 changed?: Array<string>, 
+/**
+ * The ways on the story's maps, from [`crate::map::drawn_ways`]. Each voice is told
+ * only of those places that it may know.
+ */
+ways?: Array<DrawnWay>, 
 /**
  * New for every turn and every regeneration.
  */

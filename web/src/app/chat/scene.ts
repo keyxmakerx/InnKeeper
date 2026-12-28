@@ -1,5 +1,6 @@
 import { keptBack, sceneFor } from "../../engine";
 import type { ChosenLore } from "../../engine/types/ChosenLore";
+import type { DrawnWay } from "../../engine/types/DrawnWay";
 import type { Holding } from "../../engine/types/Holding";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
@@ -38,6 +39,8 @@ export interface Moment {
   short: readonly ShortHere[];
   /** Whom the user has described anew, while old messages still say what they were. */
   changed?: readonly string[];
+  /** Where one can go from a place, by the ways on the map. */
+  ways?: readonly DrawnWay[];
 }
 
 /** For so many messages an AI is told that somebody was described anew. After that,
@@ -102,7 +105,7 @@ export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
 
 /** For the engine. */
 export const storyOf = (
-  { roleplay, branch, user, pieces, books, short = [], met, changed }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
+  { roleplay, branch, user, pieces, books, short = [], met, changed, ways }: Omit<Moment, "same" | "short" | "whole" | "group"> & Partial<Pick<Moment, "short">>,
   seed: number,
 ): Story => ({
   roleplay,
@@ -112,6 +115,7 @@ export const storyOf = (
   ...(met && { met: [...met] }),
   short: [...short],
   ...(changed && { changed: [...changed] }),
+  ...(ways?.length && { ways: [...ways] }),
   user,
   turn_seed: seed,
 });

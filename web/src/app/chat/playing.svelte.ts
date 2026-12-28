@@ -18,6 +18,7 @@ import {
   tidyReply,
   typedOutOfCharacter,
 } from "../../engine";
+import { drawnWays, mapsHere } from "../../engine/map";
 import type { EventChange } from "../../protocol/EventChange";
 import type { Aim } from "../../engine/types/Aim";
 import type { DueHint } from "../../engine/types/DueHint";
@@ -474,6 +475,11 @@ export class Playing {
     const busy = () => this.isRunning && this.isOneAtATime;
     const beside = { story: this.story, models, fallback, background, stream: this.stream, busy };
     this.maps = new StoredMaps(options.data, options.id);
+    this.story.ways = (same) => {
+      const { all } = this.maps;
+      if (!all.some(({ ways }) => ways.length)) return [];
+      return drawnWays(mapsHere([...all], [], same)[0], options.isShared());
+    };
     this.ledger = new StoryLedger({
       ...beside,
       maps: () => this.maps.all,

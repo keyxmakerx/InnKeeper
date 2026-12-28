@@ -65,6 +65,7 @@ fn story() -> Story {
         met: Vec::new(),
         user: None,
         changed: Vec::new(),
+        ways: Vec::new(),
         turn_seed: 1,
     }
 }
