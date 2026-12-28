@@ -43,6 +43,8 @@ pub(crate) struct ThoughtReader {
     inside: bool,
     /// Nothing has come through yet, and what is held may be thoughts without a mark.
     unsure: bool,
+    /// All that came so far were thoughts in strange marks.
+    after_strange: bool,
     found: bool,
     /// Something was let through that no mark stood in front of.
     given: bool,
@@ -63,6 +65,7 @@ impl ThoughtReader {
             held: String::new(),
             inside: false,
             unsure: asked,
+            after_strange: false,
             found: false,
             given: false,
             late: false,
@@ -89,12 +92,17 @@ impl ThoughtReader {
     pub fn push(&mut self, piece: &str) -> String {
         self.held.push_str(piece);
         let mut out = String::new();
-        if self.begins_strangely()
+        while self.begins_strangely()
             && let Some(ends) = strange_end(&self.held)
         {
             self.held.drain(..ends);
-            self.unsure = false;
             self.found = true;
+            self.after_strange = true;
+        }
+        // One such mark can follow another. Anything else is the reply.
+        if self.after_strange && !self.begins_strangely() {
+            self.unsure = matches!(self.held.trim(), "" | "<" | "</");
+            self.after_strange = self.unsure;
         }
         while let Some(mark) = first_mark(&self.held) {
             let before = &self.held[..mark.starts];
@@ -272,6 +280,13 @@ mod tests {
             ("<Sam is a SECRET.>[Now: noon]\nHi.", "[Now: noon]\nHi."),
             ("<Sam is a SECRET.>\nHi.<think>SECRET</think>", "\nHi."),
             ("<Sam is a SECRET.>", ""),
+            (
+                "<Sam is a SECRET.>\n\n<Mara is a SECRET.>\n\"Hello.\"",
+                "\n\"Hello.\"",
+            ),
+            ("<Sam is a SECRET.>\n<i>Hello.</i>", "\n<i>Hello.</i>"),
+            ("<Sam is a SECRET.>\n<3", "\n<3"),
+            ("<Sam is a SECRET.>\n<Mara is SECRET>\n\"Hello.\"", ""),
             // Here it can't be told.
             ("<Lena thinks:>\nSECRET\n\"Hello.\"", ""),
             ("<Sam's words are SECRET>\n\n\"Hello.\"", ""),
