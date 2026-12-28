@@ -8,7 +8,7 @@ interface Saved extends LevelNotes {
   form: 1;
 }
 
-type Records = Pick<Data, "get" | "list" | "save" | "idFor">;
+type Records = Pick<Data, "get" | "list" | "save" | "remove" | "idFor">;
 
 export const EMPTY: Readonly<LevelNotes> = { sfw: "", nsfw: "", edge: "" };
 /** For each level, in letters. It is sent with every reply. */
@@ -18,8 +18,8 @@ const isOurs = (content: unknown): content is Partial<Saved> =>
   (content as Partial<Saved> | null)?.about === "levels";
 
 /**
- * Every device makes the same record. One from the copy of another account has an id of its
- * own, and counts only as long as nothing was written here.
+ * Every device makes the same record. One from the copy of another account, or from before
+ * the lock was changed, has an id of its own, and counts only until something is written here.
  */
 const idOf = (data: Records) => data.idFor("levels");
 
@@ -27,10 +27,16 @@ async function found(data: Records): Promise<unknown> {
   const own = await data.get(await idOf(data));
   // One that does not open is never made up for with something older.
   if (own) return own.state === "open" ? own.content : null;
-  const brought = (await data.list("settings"))
-    .flatMap((one) => (one.state === "open" && isOurs(one.content) ? [one] : []))
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
-  return brought[0]?.content;
+  // Of several, nobody can tell which one the user wrote last.
+  const brought = await others(data);
+  return brought.length === 1 ? brought[0]!.content : undefined;
+}
+
+async function others(data: Records) {
+  const own = await idOf(data);
+  return (await data.list("settings")).flatMap((one) =>
+    one.id !== own && one.state === "open" && isOurs(one.content) ? [one] : [],
+  );
 }
 
 /** What the user wrote for each level. Empty where they wrote nothing, or where it does
@@ -45,6 +51,8 @@ export async function saveLevel(data: Records, level: LibraryLevel, text: string
   if (isNewer(now)) throw new Error("a newer InnKeeper wrote these");
   const content: Saved = { about: "levels", form: 1, ...tidy(now), [level]: text.slice(0, LONGEST_LEVEL) };
   await data.save({ id: await idOf(data), collection: "settings", content });
+  // Or a text that was taken out would count again after the next change of the lock.
+  for (const { id } of await others(data)) await data.remove(id);
 }
 
 /** A record can come from a file that somebody else made, or from a newer InnKeeper. */

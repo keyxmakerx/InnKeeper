@@ -113,3 +113,22 @@ test("only the text of the level that counts goes along, and none once the story
   playing.close();
   levels.close();
 });
+
+test("a text that was taken out does not come back when the lock changes", async () => {
+  const { data, store } = pretendData();
+  const idFor = data.idFor;
+  // Another lock makes other ids of the same words, and what is stored keeps its own.
+  const lock = (key: string) => {
+    store.idFor = (what: string) => idFor(`${key} ${what}`);
+  };
+  for (const key of ["b", "c", "d", "e", "f", "g"]) {
+    const old = `Written before ${key}.`;
+    await saveLevel(data, "edge", old);
+    lock(key);
+    expect((await readLevels(data)).edge).toBe(old);
+    await saveLevel(data, "edge", "");
+    lock(`${key}, once more`);
+    expect((await readLevels(data)).edge).toBe("");
+    expect(await data.list("settings")).toHaveLength(1);
+  }
+});
