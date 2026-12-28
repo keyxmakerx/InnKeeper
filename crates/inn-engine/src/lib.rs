@@ -19,6 +19,7 @@ pub mod map;
 pub mod memory;
 mod model;
 mod mood;
+mod nickname;
 mod picture;
 mod players;
 mod png;
