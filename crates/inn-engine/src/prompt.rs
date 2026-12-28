@@ -1633,7 +1633,12 @@ impl Build<'_> {
         if !self.may_begin() || self.suggests || self.is_told_their_way() {
             return None;
         }
-        let cue = match self.speaker {
+        // "Whoever holds or touches" was kept less often than a name, so one that plays
+        // everybody is told the name if only one can be meant.
+        let mut stage = self.on_stage();
+        let alone = stage.next().filter(|_| stage.next().is_none());
+        let is_told_a_name = now == Closeness::Stopped && self.scene.one_voice();
+        let cue = match self.speaker.or(alone.filter(|_| is_told_a_name)) {
             Some(speaker) => {
                 let cue = match now {
                     Closeness::Stopped => STOPPED,
@@ -3657,6 +3662,9 @@ mod tests {
         let mut one = stopped.clone();
         one.narrator.style = NarratorStyle::VoicesEveryone;
         assert!(sent(&one, 0).contains(&format!("{CLEAR} whoever holds or touches Sam")));
+        one.cast[1].place = Presence::Away;
+        assert!(sent(&one, 0).contains(&format!("{CLEAR} Ilse lets go of Sam")));
+        one.cast[1].place = Presence::Stage;
         let mut later = stopped.clone();
         let answer = line(Speaker::Character(id(1)), "She lets go. \"All right.\"");
         later.branch.push(answer);
