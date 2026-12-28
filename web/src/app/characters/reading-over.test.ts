@@ -94,6 +94,7 @@ const scene = (): Partial<Scene> => ({
       { picture: { picture: "picture", description: next() } },
     ],
   },
+  note: { text: next(), below: 4 },
   drafted_from_private: true, drafted_from_outside: true,
 });
 

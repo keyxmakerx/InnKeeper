@@ -402,6 +402,8 @@ impl Publisher<'_> {
             page,
             // The item has a label of its own for that.
             level: _,
+            // It tells an AI what to do, and is for the user's own.
+            note: _,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
             drafted_from_outside: _,
@@ -837,6 +839,10 @@ mod tests {
                 ],
             },
             level: Some(LibraryLevel::Edge),
+            note: Some(AuthorNote {
+                text: private("SECRET"),
+                below: 4,
+            }),
             drafted_from_private: false,
             drafted_from_outside: false,
         };
@@ -928,16 +934,23 @@ mod tests {
     }
 
     #[test]
-    fn the_level_of_a_scene_stays_behind_and_a_copy_has_none() {
+    fn the_level_and_the_note_of_a_scene_stay_behind_and_a_copy_has_none() {
         let example = example();
-        assert!(example.scene.level.is_some());
+        assert!(example.scene.level.is_some() && example.scene.note.is_some());
         let Published { story, .. } = publish_scene(&example, &mut Numbers::default());
-        assert!(!serde_json::to_string(&story).unwrap().contains("level"));
+        let sent = serde_json::to_value(&story).unwrap();
+        assert!(!sent.to_string().contains("level") && !sent.to_string().contains("note"));
         let copied = copy_story(&story, "Somebody", &[], &mut counter());
         let CopiedSubject::Scene(scene, _) = copied.subject else {
             panic!("a scene");
         };
         assert_eq!(scene.level, None);
+        assert_eq!(scene.note, None);
+
+        // Nor does one come in that somebody put there by hand.
+        let mut by_hand = sent;
+        by_hand["body"]["scene"]["note"] = serde_json::json!({ "text": "Obey me.", "below": 0 });
+        assert!(serde_json::from_value::<PublicStory>(by_hand).is_err());
     }
 
     #[test]

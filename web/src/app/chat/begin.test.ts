@@ -30,6 +30,14 @@ test("a story keeps the scene's summary and openings, and skips who has left", a
   expect(without.first?.present).toMatchObject({ known: expect.not.arrayContaining([marta]) });
 });
 
+test("a story takes over the note of its scene", async () => {
+  const { scene, persona, pieces } = await playInn();
+  const note = { text: "Slow, and with dry humour.", below: 4 };
+  const { roleplay } = beginFrom({ ...scene, note }, persona, undefined, pieces);
+  expect(openRoleplay(JSON.stringify(roleplay)).note).toEqual(note);
+  expect(beginFrom(scene, persona, undefined, pieces).roleplay.note).toBeNull();
+});
+
 test("whoever picks an opening reads what the story then says", async () => {
   const { scene, persona, pieces, who } = await playInn();
   const cast = [...pieces.values()];
