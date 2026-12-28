@@ -241,12 +241,14 @@ export class Things {
     return this.users.get(book) ?? [];
   }
 
-  /** Everything that names this lorebook, a scene and a character too. */
+  /** Everything that names this lorebook, a scene and a character too, and a story that has it
+   * only through a version of its own. */
   usersOf(book: string): string[] {
-    return this.list().flatMap(({ id, content }) => {
+    const named = this.list().flatMap(({ id, content }) => {
       const books = "books" in content ? content.books : "voice" in content ? (content.voice?.books ?? []) : [];
       return books.includes(book) ? [id] : [];
     });
+    return [...named, ...this.storiesWith(book).map(({ id }) => id)];
   }
 
   /** Whether others are in this story too, so that they have to agree as well. */

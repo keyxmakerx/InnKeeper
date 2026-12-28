@@ -795,13 +795,16 @@ export class Drafts {
     }
   }
 
-  /** What the scene is called that new lore goes with, or nothing if it is gone or not wanted. */
-  async sceneOf({ forScene }: Draft): Promise<string | undefined> {
+  /** What the scene is called that new lore goes with, or nothing if it is gone or not wanted.
+   * Its marks go wherever its name goes. */
+  private async sceneOf({ forScene }: Draft): Promise<Partial<Book> | undefined> {
     if (!forScene) return undefined;
     const draft = this.all.find(({ id }) => id === forScene);
-    if (draft && !draft.exists) return isThrownAway(draft) ? undefined : draft.title;
+    if (draft && !draft.exists) return isThrownAway(draft) || !draft.title ? undefined : (mark({ name: draft.title } as Content, draft) as Partial<Book>);
     const item = await this.data.get<Scene>(forScene);
-    return item?.state === "open" ? item.content.name : undefined;
+    if (item?.state !== "open" || !item.content.name) return undefined;
+    const { name, drafted_from_private = false, drafted_from_outside = false } = item.content;
+    return { name, drafted_from_private, drafted_from_outside };
   }
 
   /** The lorebook that this scene alone uses. One that others share would bring the lore to them. */
@@ -840,6 +843,8 @@ export class Drafts {
       if (!forScene || !book || draft.picked || !draft.exists || draft.fields.some(({ state }) => state === "kept")) return;
       // What the person wrote on its page stays.
       const now = await this.read(draft);
+      // A story that began from the scene stays as it is.
+      if ((await this.usersOf(book)).some((one) => one !== forScene)) return;
       if (now.name !== name || !isSameContent(now, opened(draft.collection, draft.start))) return;
       draft.exists = false;
       draft.arrived.delete(id);
@@ -848,7 +853,7 @@ export class Drafts {
       await this.data.remove(id);
       // So does a lorebook that the person made, also when it is empty.
       if (!this.all.some(({ arrived }) => arrived.has(book)) || (await this.data.get(book))?.state !== "open") return;
-      if ((await this.data.list("lore", book)).length || (await this.usersOf(book)).some((one) => one !== forScene)) return;
+      if ((await this.data.list("lore", book)).length) return;
       if (await this.data.get(forScene)) {
         await this.changePlace({ id: forScene, name: "", what: "scene" }, (now) => ({ ...now, books: now.books.filter((one) => one !== book) }));
       }
@@ -909,8 +914,8 @@ export class Drafts {
       await this.data.save({ id, collection, parent: draft.book, content });
     } else {
       const { home } = draft;
-      const name = home?.name || (await this.sceneOf(draft));
-      const book = { ...newBook(), ...(name ? { name } : {}), for_story: !!home };
+      const named = home?.name ? { name: home.name } : await this.sceneOf(draft);
+      const book = { ...newBook(), ...named, for_story: !!home };
       await this.data.saveAll([
         { id: book.id, collection: "lorebook", parent: null, content: book },
         { id, collection, parent: book.id, content },
