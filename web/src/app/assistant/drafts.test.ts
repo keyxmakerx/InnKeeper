@@ -15,7 +15,7 @@ import { KEEPER_SETS } from "./apply";
 import { joined, moreFor } from "./more";
 import { find } from "./search";
 import type { Thing } from "./things";
-import { lackingIn } from "./whole";
+import { lackingIn, wantsLittle } from "./whole";
 import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
@@ -1571,6 +1571,17 @@ test("a scene that comes without a name gets it later, and is not drafted twice"
   ai.moves = [{ draft: { kind: "scene", name: "Thaw", ...setting("Mud.") } }, "Here."];
   await talk.send("Make another scene");
   expect(titles()).toEqual(["First Frost", "Thaw"]);
+});
+
+test("a Situation without a reader is for everyone in the scene, and a secret in it is not", async () => {
+  ai.moves = [{ draft: { kind: "scene", name: "First Frost", sections: [{ title: "Situation", text: "Old friends in a cold cabin." }, { title: "Secret", text: "One of them has the key." }] } }, "Here."];
+  await talk.send("Make a new scene in a cabin");
+  expect(drafted().fields.flatMap(({ what, title, reader }) => (what === "section" ? [[title, reader]] : []))).toEqual([["Situation", "everyone"], ["Secret", "narrator"]]);
+});
+
+test("only a wish for something small counts as one", () => {
+  for (const words of ["A short sketch of a guard", "Make me a sketch of a nun", "a nameless guard", "A minor character for the inn", "keep it short"]) expect(wantsLittle(words), words).toBe(true);
+  for (const words of ["A short-tempered cook", "a short woman with a simple life", "a sketch artist", "a minor noble", "a brief affair in the past"]) expect(wantsLittle(words), words).toBe(false);
 });
 
 test("who wants little gets little, and what the person threw away is not asked for", async () => {

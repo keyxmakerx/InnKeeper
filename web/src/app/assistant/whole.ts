@@ -18,5 +18,6 @@ export function lackingIn({ kind, isNew, fields, decided }: Draft): string[] {
   return [...fields, ...decided].some(({ what }) => what === "examples") ? sections : [...sections, "example lines"];
 }
 
-/** They asked for little, so little is right. */
-export const wantsLittle = (words: string): boolean => /\b(?:short|brief|simple|sketch|minor|nameless|unimportant)\b/iu.test(words);
+/** They asked for little, so little is right. Not for somebody short, or short-tempered. */
+export const wantsLittle = (words: string): boolean =>
+  /\b(?:(?:short|brief|simple|quick|rough|minor|nameless|unimportant)\s+(?:sketch|character|description|draft|version|extra|npc|side character)|sketch of|just a sketch|nameless|unimportant|(?:keep|make) (?:it|them|her|him) (?:short|brief|simple))\b/iu.test(words);

@@ -39,7 +39,7 @@ import { inBrackets, isNobody } from "./words";
 import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
 import type { Thing, ThingKind } from "./things";
-import { isSameTitle, meantFor } from "./tidy";
+import { isSameTitle, meantFor, usualSections } from "./tidy";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, type WantedTrait, wordsForTrait } from "./traits";
 
 /** What can be made new. */
@@ -409,7 +409,7 @@ export class Drafts {
           what: "section",
           title: there?.title ?? title,
           text: text.trim(),
-          reader: there?.reader ?? readerFor(draft.collection, reader),
+          reader: there?.reader ?? readerFor(draft.collection, reader ?? usualReader(draft.kind, title)),
           ...(there ? { target: there.id } : {}),
           ...(theirs ? { own: true } : {}),
           ...(meant ? { meant } : {}),
@@ -938,6 +938,11 @@ const newBook = (): Book => ({
   drafted_from_outside: false,
   for_story: false,
 });
+
+/** Who reads a section of this title if nobody says otherwise. A scene starts without its
+ * Situation, and its people have to know that. */
+const usualReader = (kind: NewKind | undefined, title: string): Reader | undefined =>
+  kind && usualSections(kind).find((one) => isSameTitle(one.title, title))?.reader;
 
 /** Never for no AI, and if in doubt the narrowest. */
 export function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
