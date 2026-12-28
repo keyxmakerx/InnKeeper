@@ -107,8 +107,11 @@ test("after a time without a connection everything is sent, and nothing refused"
   await page.goto("/#/");
   await expect(page.getByText("The Very Late Ferry").first()).toBeVisible();
   await expect(page.getByText("No connection.", { exact: false }).first()).toBeVisible();
+  // Left before the connection is back. Otherwise this page could still send the change,
+  // and be gone before the answer.
+  await page.goto("about:blank");
   await page.context().setOffline(false);
-  await page.reload();
+  await page.goto("/#/");
   await inside(page);
   await expect(page.getByText("The Very Late Ferry").first()).toBeVisible();
   await expect.poll(() => seen.served).toContain("/api/records/batch");

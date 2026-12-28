@@ -322,7 +322,7 @@ test("somebody has decided about every field that could say who reads", () => {
 /** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
   "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "drafted_from_outside", "dropped", "exact_case", "for_story", "group", "known",
-  "links", "locked", "lore_fits", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
+  "links", "locked", "lore_fits", "marks", "may_split", "muted", "nicknames", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
   "skips_imported", "short_lines", "skip_dull", "traits", "moods",
   "stage", "standing", "stop", "tags", "think_first", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",

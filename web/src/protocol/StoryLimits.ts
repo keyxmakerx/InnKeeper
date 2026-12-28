@@ -62,6 +62,10 @@ hints: number, hint: number,
  */
 traits: number, trait_text: number, 
 /**
+ * What others call somebody, and the letters in one.
+ */
+nicknames: number, nickname: number, 
+/**
  * All texts of one piece, lorebook or scene together, in bytes of UTF-8.
  * Leaves room for the rest within the 1 MB a record can hold.
  */

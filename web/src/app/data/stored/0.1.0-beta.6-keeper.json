@@ -1,0 +1,258 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000300",
+    "collection": "settings",
+    "content": {
+      "about": "keeper",
+      "form": 1,
+      "said": [
+        {
+          "from": "person",
+          "text": "Make a scene in a hut, and the pass",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-1",
+            "draft-2"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Done.",
+          "drafts": []
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "[Open page: start]\nMake a scene in a hut, and the pass"
+        },
+        {
+          "role": "assistant",
+          "content": "Both are there.\n\nDone.\n\nDone."
+        }
+      ],
+      "drafts": [
+        {
+          "ref": "draft-1",
+          "collection": "scene",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "scene",
+          "id": "00000000-0000-4000-8000-000000000301",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000301",
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "tags": [],
+            "creator": "",
+            "sections": [],
+            "cast": [],
+            "groups": [],
+            "books": [],
+            "narrator": {
+              "style": {
+                "beside_cast": {
+                  "speaks": "when_needed"
+                }
+              },
+              "instructions": ""
+            },
+            "turns": {
+              "order": "natural",
+              "most": 3,
+              "repeat": false
+            },
+            "openings": [],
+            "page": {
+              "accent": "gray",
+              "blocks": []
+            },
+            "level": null,
+            "drafted_from_private": false,
+            "drafted_from_outside": false
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The Hut",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000302"
+            },
+            {
+              "what": "section",
+              "title": "Situation",
+              "text": "Snow keeps everybody inside.",
+              "reader": "everyone",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000303"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [
+            "The Hut"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": [],
+          "madeUp": "The hut has only one bed."
+        },
+        {
+          "ref": "draft-2",
+          "collection": "lore",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "place",
+          "id": "00000000-0000-4000-8000-000000000304",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000304",
+            "kind": {
+              "built_in": "place"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000305",
+                "title": "Description",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000306",
+                "title": "Secrets",
+                "text": "",
+                "reader": "narrator",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": null,
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The Pass",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000307"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "A way over the mountain.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000308"
+            },
+            {
+              "what": "section",
+              "title": "Description",
+              "text": "Steep and white.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000000305",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000309"
+            }
+          ],
+          "decided": [],
+          "line": "A way over the mountain.",
+          "names": [
+            "The Pass"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": [],
+          "madeUp": "Nobody has crossed it in winter.",
+          "forScene": "00000000-0000-4000-8000-000000000301"
+        }
+      ],
+      "made": 2,
+      "desk": {
+        "refs": [],
+        "gone": [],
+        "sources": [],
+        "inside": [],
+        "texts": false,
+        "published": false,
+        "maps": [],
+        "refused": [],
+        "typed": [
+          "Make a scene in a hut, and the pass"
+        ]
+      },
+      "at": 1798491733590,
+      "id": "00000000-0000-4000-8000-000000000300"
+    }
+  }
+]

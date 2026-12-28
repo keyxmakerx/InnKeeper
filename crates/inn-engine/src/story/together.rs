@@ -470,6 +470,8 @@ pub fn cast_of(
         tags: _,
         creator: _,
         age,
+        // Only for the user's own AI. No screen of another player shows them.
+        nicknames: _,
         sections,
         importance: _,
         usage: _,
@@ -790,6 +792,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         tags: _,
         creator: _,
         age,
+        // Only for the user's own AI. No screen of another player shows them.
+        nicknames: _,
         sections,
         importance: _,
         usage: _,

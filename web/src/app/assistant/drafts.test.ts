@@ -1,10 +1,14 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openScene } from "../../engine";
+import { openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { traitList } from "../characters/trait-list";
+import { Story } from "../chat/story.svelte";
+import type { Screen } from "../shell/address";
 import { loadVault } from "../data/testing";
 import { Draft, Drafts } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
@@ -25,15 +29,17 @@ const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
 let ai: PretendAi;
 let store: Store;
 let talk: Talk;
+let screen: Screen;
 
 beforeEach(async () => {
+  screen = { name: "start" };
   ai = await PretendAi.start();
   store = new Store();
   talk = new Talk({
     data: store.data,
     models: modelsOf([ai.choice(HOME)]),
     has: () => true,
-    screen: () => ({ name: "start" }),
+    screen: () => screen,
     onsignedout: () => {},
   });
 });
@@ -861,6 +867,247 @@ test("lore goes into the lorebook that the person picks, or a new one", async ()
   const { parent } = (await store.get(second!.id))!;
   expect(parent).not.toBe(book);
   expect((await saved<Book>(parent!))!.name).toBe("Lore");
+});
+
+const pass = { kind: "place", name: "The Pass", sections: [{ title: "Description", text: "Snow." }], words: ["pass"] };
+const storm = { kind: "event", name: "The Storm", sections: [{ title: "Description", text: "It breaks at dusk." }] };
+const hut = { kind: "scene", name: "The Hut", sections: [{ title: "Situation", text: "Snow." }] };
+const booksOf = async (scene: string) => (await saved<Scene>(scene))!.books;
+
+test("a place and an event beside a new scene go into one lorebook of that scene, kept in any order", async () => {
+  ai.moves = [{ draft: pass, "draft#2": hut, "draft#3": storm }];
+  await talk.send("Make a scene in a hut, with the pass and a storm");
+  const [place, scene, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  expect(talk.sceneFor(place)?.name).toBe("The Hut");
+  expect(await store.list("lorebook")).toEqual([]);
+  await talk.drafts.keepAll(place);
+  const book = place.book!;
+  expect((await saved<Book>(book))!.name).toBe("The Hut");
+  await talk.drafts.keepAll(scene);
+  expect(await booksOf(scene.id)).toEqual([book]);
+  expect((await saved<Book>(book))!.for_story).toBe(true);
+  await talk.drafts.keepAll(event);
+  expect((await store.get(event.id))!.parent).toBe(book);
+  expect(await booksOf(scene.id)).toEqual([book]);
+  expect(await store.list("lorebook")).toHaveLength(1);
+  // Taken off on the scene's page, it does not come back.
+  await store.save({ id: scene.id, collection: "scene", content: { ...(await saved<Scene>(scene.id))!, books: [] } });
+  await talk.drafts.undo(event, event.fields[1]!.id);
+  expect(await booksOf(scene.id)).toEqual([]);
+  expect([place, scene, event].map(({ problem }) => problem)).toEqual(["", "", ""]);
+});
+
+test("with a new scene it is for that scene also while a story is open, before or after the scene", async () => {
+  const story = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "The Harbour", narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [], personas: [{ id: HOME, kind: "persona" }], playing: HOME }));
+  store.put("chat", story);
+  screen = { name: "write", story: story.id };
+  ai.moves = [{ draft: pass, "draft#2": hut, "draft#3": storm }];
+  await talk.send("Make a new scene in a hut, with the pass and a storm");
+  const [place, scene, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  for (const one of [place, scene, event]) await talk.drafts.keepAll(one);
+  expect(await booksOf(scene.id)).toEqual([place.book]);
+  expect(event.book).toBe(place.book);
+  expect((await saved<SavedRoleplay>(story.id))!.books).toEqual([]);
+  // Alone it is the story's, as before.
+  ai.moves = [{ draft: { ...pass, name: "The Mole" } }];
+  await talk.send("Make a new place, the mole");
+  await talk.drafts.keepAll(drafted());
+  expect((await saved<SavedRoleplay>(story.id))!.books).toEqual([drafted().book]);
+});
+
+test("a lorebook that the person picks for it is not given to the scene", async () => {
+  const sea = crypto.randomUUID();
+  store.put("lorebook", { id: sea, name: "Sea", summary: "", tags: [], creator: "" } as { id: string });
+  ai.moves = [{ draft: hut, "draft#2": pass }];
+  await talk.send("Make a scene in a hut, and the pass");
+  const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+  place.pickBook(sea);
+  await talk.drafts.keepAll(place);
+  await talk.drafts.keepAll(scene);
+  expect((await store.get(place.id))!.parent).toBe(sea);
+  expect(await booksOf(scene.id)).toEqual([]);
+});
+
+test("without its scene, thrown away or deleted, it is lore like any other", async () => {
+  ai.moves = [{ draft: hut, "draft#2": pass, "draft#3": storm }];
+  await talk.send("Make a scene in a hut, with the pass and a storm");
+  const [scene, place, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  for (const { id } of scene.fields) talk.drafts.throwAway(scene, id);
+  expect(talk.sceneFor(place)).toBeUndefined();
+  await talk.drafts.keepAll(place);
+  expect((await saved<Book>(place.book!))!.name).toBe("Lore");
+  expect((await saved<Book>(place.book!))!.for_story ?? false).toBe(false);
+  // Kept, and deleted before the rest was.
+  for (const { id } of scene.fields) await talk.drafts.undo(scene, id);
+  await talk.drafts.keepAll(scene);
+  await store.remove(scene.id);
+  await talk.drafts.keepAll(event);
+  expect([place.problem, event.problem]).toEqual(["", ""]);
+  expect((await store.get(event.id))!.parent).toBeTruthy();
+});
+
+test("lore written on the page of a scene goes into a lorebook that only this scene uses", async () => {
+  const [own, shared] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const id of [own, shared]) store.put("lorebook", { id, name: id === own ? "Own" : "Shared", summary: "", tags: [], creator: "" } as { id: string });
+  const scene = (name: string, books: string[]) => ({ ...openScene({ id: crypto.randomUUID(), name }), books });
+  const [one, other] = [scene("One", [shared, own]), scene("Other", [shared])];
+  store.put("scene", one);
+  store.put("scene", other);
+  screen = { name: "change", thing: one.id };
+  ai.moves = [{ draft: pass }];
+  await talk.send("Make a mountain pass");
+  await talk.drafts.keepAll(drafted());
+  expect((await store.get(drafted().id))!.parent).toBe(own);
+  expect((await saved<Book>(own))!.for_story ?? false).toBe(false);
+  // Its only one is shared, so it gets another.
+  screen = { name: "change", thing: other.id };
+  ai.moves = [{ draft: storm }];
+  await talk.send("Make a storm that comes up");
+  await talk.drafts.keepAll(drafted());
+  expect(drafted().problem).toBe("");
+  const { parent } = (await store.get(drafted().id))!;
+  expect([own, shared]).not.toContain(parent);
+  expect((await saved<Book>(parent!))!.name).toBe("Other");
+  expect(await booksOf(other.id)).toEqual([shared, parent]);
+});
+
+test("a story that began from the scene stays as it is, and the card says that there is one", async () => {
+  ai.moves = [{ draft: hut, "draft#2": pass, "draft#3": storm }];
+  await talk.send("Make a scene in a hut, with the pass and a storm");
+  const [scene, place, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  await talk.drafts.keepAll(scene);
+  await talk.drafts.keepAll(place);
+  const story = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Snowed in", narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [], personas: [{ id: place.id, kind: "persona" }], playing: place.id, scene: scene.id, books: [place.book!] }));
+  store.put("chat", story);
+  ai.moves = ["Fine."];
+  await talk.send("Thanks");
+  expect(talk.sceneFor(event)?.begun).toBe(1);
+  await talk.drafts.keepAll(event);
+  expect(event.book).not.toBe(place.book);
+  expect(await booksOf(scene.id)).toEqual([place.book, event.book]);
+  expect((await saved<SavedRoleplay>(story.id))!.books).toEqual([place.book]);
+});
+
+test("the lorebook of a scene carries the marks of what it was drafted from", async () => {
+  const vera = person("Vera", { summary: "A baker." });
+  store.put("character", vera);
+  ai.moves = [{ search: { words: "Vera" } }, { draft: hut, "draft#2": pass }];
+  await talk.send("Make a scene in a hut from what Vera is like, and the pass");
+  const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+  await talk.drafts.keepAll(place);
+  expect((await saved(place.id))!.drafted_from_private).toBe(true);
+  // It has the name that Keeper gave the scene.
+  expect(await saved<Book>(place.book!)).toMatchObject({ name: "The Hut", drafted_from_private: true });
+  await talk.drafts.keepAll(scene);
+  expect(await booksOf(scene.id)).toEqual([place.book]);
+  // So another service hears neither name before the person says yes.
+  talk.close();
+  talk = new Talk({ data: store.data, models: modelsOf([ai.choice("b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02", "Far Away")]), has: () => true, screen: () => screen, onsignedout: () => {} });
+  const before = ai.asked.length;
+  ai.moves = [{ search: { words: "", kind: "lorebook" } }, { search: { words: "", kind: "scene" } }, "Nothing."];
+  await talk.send("Which lorebooks and scenes do I have?");
+  expect(JSON.stringify(ai.asked.slice(before))).not.toContain("The Hut");
+  // The person's own name for a scene leaves no mark.
+  const mine = openScene({ id: crypto.randomUUID(), name: "Mine" });
+  store.put("scene", mine);
+  screen = { name: "change", thing: mine.id };
+  ai.moves = [{ draft: storm }];
+  await talk.send("Make a storm that comes up");
+  await talk.drafts.keepAll(drafted());
+  expect(await saved<Book>(drafted().book!)).toMatchObject({ name: "Mine", drafted_from_private: false });
+});
+
+test("undo deletes no lore that a story from the scene has by now", async () => {
+  ai.moves = [{ draft: hut, "draft#2": pass }];
+  await talk.send("Make a scene in a hut, and the pass");
+  const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+  await talk.drafts.keepAll(scene);
+  await talk.drafts.keepAll(place);
+  const book = place.book!;
+  store.put("chat", openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Snowed in", narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [], personas: [{ id: HOME, kind: "persona" }], playing: HOME, scene: scene.id, books: [book] })));
+  for (const { id } of place.fields.toReversed()) await talk.drafts.undo(place, id);
+  expect(await store.get(place.id)).toBeDefined();
+  expect(await store.get(book)).toBeDefined();
+});
+
+test("undo leaves a lorebook to which the person gave a name or a text", async () => {
+  for (const [part, isLeft] of [[{ name: "Snow" }, true], [{ summary: "All about snow." }, true], [{}, false]] as const) {
+    talk.close();
+    store = new Store();
+    talk = new Talk({ data: store.data, models: modelsOf([ai.choice(HOME)]), has: () => true, screen: () => screen, onsignedout: () => {} });
+    ai.moves = [{ draft: hut, "draft#2": pass }];
+    await talk.send("Make a scene in a hut, and the pass");
+    const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+    await talk.drafts.keepAll(scene);
+    await talk.drafts.keepAll(place);
+    const book = place.book!;
+    store.put("lorebook", { ...(await saved<Book>(book))!, ...part });
+    for (const { id } of place.fields.toReversed()) await talk.drafts.undo(place, id);
+    expect(await store.get(place.id)).toBeUndefined();
+    expect(!!(await store.get(book)), JSON.stringify(part)).toBe(isLeft);
+  }
+});
+
+test("a lorebook that a story has only through its own version of somebody is not the scene's alone", async () => {
+  const [book, wren] = [crypto.randomUUID(), person("Wren")];
+  store.put("lorebook", { id: book, name: "Own", summary: "", tags: [], creator: "" } as { id: string });
+  store.put("character", wren);
+  const scene = { ...openScene({ id: crypto.randomUUID(), name: "One" }), books: [book] };
+  store.put("scene", scene);
+  const story = openRoleplay(JSON.stringify({ id: crypto.randomUUID(), name: "Snowed in", narrator: { style: "voices_everyone" }, seed: 1, readers: [{ own: HOME }], cast: [{ piece: wren.id, place: "stage" }], personas: [{ id: HOME, kind: "persona" }], playing: HOME }));
+  store.put("chat", story);
+  const here = new Story(store.data, story.id);
+  await here.open();
+  await here.changeHere(wren.id, (now) => ({ ...now, voice: { ...now.voice!, books: [book] } }));
+  here.close();
+  expect(await store.list("own", story.id)).toHaveLength(1);
+  screen = { name: "change", thing: scene.id };
+  ai.moves = [{ draft: pass }];
+  await talk.send("Make a mountain pass");
+  await talk.drafts.keepAll(drafted());
+  expect(drafted().problem).toBe("");
+  expect((await store.get(drafted().id))!.parent).not.toBe(book);
+});
+
+test("a kept conversation remembers which scene new lore goes with, and an older one had none", async () => {
+  ai.moves = [{ draft: hut, "draft#2": pass }];
+  await talk.send("Make a scene in a hut, and the pass");
+  const [scene, place] = answerOf(talk).drafts as [Draft, Draft];
+  const { forScene, ...older } = place.toKeep();
+  expect(forScene).toBe(scene.id);
+  expect(Draft.from(place.toKeep(), place.start).forScene).toBe(scene.id);
+  expect(Draft.from(older, place.start).forScene).toBeUndefined();
+  expect(Object.keys(scene.toKeep())).not.toContain("forScene");
+  expect(ai.sent).not.toContain(scene.id);
+});
+
+test("undo takes the lore back, and its lorebook once that is empty", async () => {
+  ai.moves = [{ draft: hut, "draft#2": pass, "draft#3": storm }];
+  await talk.send("Make a scene in a hut, with the pass and a storm");
+  const [scene, place, event] = answerOf(talk).drafts as [Draft, Draft, Draft];
+  for (const one of [scene, place, event]) await talk.drafts.keepAll(one);
+  const book = place.book!;
+  const undoAll = async (one: Draft) => {
+    for (const { id } of one.fields.toReversed()) await talk.drafts.undo(one, id);
+  };
+  await undoAll(place);
+  expect(await store.get(place.id)).toBeUndefined();
+  expect(await booksOf(scene.id)).toEqual([book]);
+  await undoAll(event);
+  expect(await store.get(event.id)).toBeUndefined();
+  expect(await store.get(book)).toBeUndefined();
+  expect(await booksOf(scene.id)).toEqual([]);
+  expect(titles()).toEqual(["The Hut", "The Pass", "The Storm"]);
+  // What the person wrote on its page stays.
+  await talk.drafts.keepAll(event);
+  await store.save({ id: event.id, collection: "lore", content: { ...(await saved(event.id))!, summary: "MINE" } });
+  await undoAll(event);
+  expect((await saved(event.id))!.summary).toBe("MINE");
+  // And it can be kept after all.
+  await talk.drafts.keepAll(place);
+  expect(place.problem).toBe("");
+  expect(await booksOf(scene.id)).toContain(place.book);
+  expect((await saved(place.id))!.name).toBe("The Pass");
 });
 
 test("a scene gets the characters that the AI was told of, and an opening with them", async () => {

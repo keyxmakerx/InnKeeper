@@ -6,6 +6,10 @@ import type { Importance } from "../../protocol/Importance";
  */
 export type LedgerPerson = { id: string, name: string, other_names?: Array<string>, 
 /**
+ * What others call them. Only to find out who is meant: no request tells it.
+ */
+nicknames?: Array<string>, 
+/**
  * As set for this roleplay.
  */
 importance?: Importance, 

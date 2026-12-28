@@ -42,6 +42,7 @@ const FIELDS: Record<string, string> = {
   spoiler: "Hidden from you at first",
   voice: "How they speak",
   called: "What the AI calls them",
+  nicknames: "Nicknames",
   openings: "Ways in",
   examples: "Lines that show how they talk",
   talkativeness: "Speaks up unasked",

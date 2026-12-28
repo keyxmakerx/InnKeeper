@@ -232,6 +232,7 @@ impl Publisher<'_> {
             // The pen name takes its place.
             creator: _,
             age,
+            nicknames,
             sections: parts,
             importance,
             usage: when,
@@ -259,6 +260,7 @@ impl Publisher<'_> {
             accent: *accent,
             tags: texts(tags),
             age: *age,
+            nicknames: texts(nicknames),
             sections: sections(parts),
             importance: *importance,
             usage: usage(when),

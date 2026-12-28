@@ -15,7 +15,11 @@ brief?: string | null,
  * More of the same, chosen because it fits the moment. None if `brief` is all
  * there is.
  */
-more?: string | null, place: Presence, 
+more?: string | null, 
+/**
+ * What others call them beside their name.
+ */
+nicknames?: Array<string>, place: Presence, 
 /**
  * On stage, but does not take turns unless asked by hand.
  */

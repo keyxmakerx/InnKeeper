@@ -23,6 +23,7 @@
   import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import UsageField from "../../../ui/UsageField.svelte";
+  import WordsField from "../../../ui/WordsField.svelte";
   import { address } from "../../shell/address";
   import type { Assistant } from "./assistant.svelte";
   import OwnHere from "./OwnHere.svelte";
@@ -32,6 +33,7 @@
   import HowItShows from "../HowItShows.svelte";
   import HowLong from "../HowLong.svelte";
   import TraitPicker from "../TraitPicker.svelte";
+  import { asNicknames } from "../nicknames";
   import { adviceOn, isTooLong, lengthOf } from "../lengths";
   import Starting from "../Starting.svelte";
   import { asksFor, offersShows } from "../traits";
@@ -310,6 +312,18 @@
           {/snippet}
         </Field>
         <p class="young" role="status">{hasMinors([piece]) ? UNDER_18 : ""}</p>
+      </SideBlock>
+      <SideBlock title="Nicknames">
+        {#snippet undo()}{@render back("nicknames", "the nicknames")}{/snippet}
+        <WordsField
+          label="Nicknames"
+          unseen
+          words={piece.nicknames ?? []}
+          placeholder="Add a nickname"
+          hint="What others call them. The AIs are told to use the real name when it’s serious."
+          onchange={(names) => edit("nicknames", { nicknames: asNicknames(names) })}
+        />
+        <p class="mut">Everybody who may know them hears these. A secret name belongs in Secrets.</p>
       </SideBlock>
     {/if}
     {#if likes}

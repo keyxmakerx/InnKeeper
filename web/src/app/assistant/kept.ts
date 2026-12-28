@@ -50,6 +50,8 @@ export interface KeptDraft {
   arrived: readonly string[];
   /** Not in what an older version kept. */
   madeUp?: string;
+  /** The id of the scene that new lore goes with. The same. */
+  forScene?: string;
 }
 
 /** What the desk knows, without who was allowed what. */

@@ -11,7 +11,7 @@ use super::recall::terms;
 use super::request::{Limits, PieceRef, names, shorten, when_and_where};
 use super::text::{Haystack, one_line, sentences, short_name, words};
 use super::view::{Remembered, Version, View};
-use crate::private_debug;
+use crate::{nickname, private_debug};
 
 /// Who the prompt is for.
 #[derive(Clone, Copy)]
@@ -335,12 +335,13 @@ impl<'a> View<'a> {
         pick: impl Fn(&'v Remembered<'a>) -> Option<&'v Version<'a>>,
     ) -> Vec<(u32, &'v Remembered<'a>, &'v Version<'a>)> {
         let recent = Haystack::new(moment.recent);
-        let named: Vec<&str> = moment
+        let mut named: Vec<&str> = moment
             .pieces
             .iter()
             .filter(|piece| is_named(piece, &recent))
             .map(|piece| piece.id.as_str())
             .collect();
+        named.extend(called(moment.pieces, moment.recent));
         let mut ranked: Vec<_> = self
             .memories
             .iter()
@@ -469,6 +470,25 @@ fn is_named(piece: &PieceRef, text: &Haystack) -> bool {
     text.has(&piece.name)
         || piece.other_names.iter().any(|name| text.has(name))
         || short_name(&piece.name).is_some_and(|name| text.has(&name))
+}
+
+/// Those whom the text calls by a nickname.
+fn called<'a>(pieces: &'a [PieceRef], text: &str) -> Vec<&'a str> {
+    let nicknames: Vec<(&str, &[String])> = pieces
+        .iter()
+        .filter(|piece| !piece.nicknames.is_empty())
+        .map(|piece| (piece.id.as_str(), piece.nicknames.as_slice()))
+        .collect();
+    if nicknames.is_empty() {
+        return Vec::new();
+    }
+    let names = pieces.iter().flat_map(|piece| {
+        let full = std::iter::once(&piece.name).chain(&piece.other_names);
+        full.cloned().chain(short_name(&piece.name))
+    });
+    let names: Vec<String> = names.map(|name| name.trim().to_lowercase()).collect();
+    let found = nickname::called(text, &nicknames, &names);
+    found.into_iter().map(|(_, id)| id).collect()
 }
 
 fn fact_score(version: &Version, stage: &[String], named: &[&str], recent: &Haystack) -> u32 {

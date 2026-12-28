@@ -317,7 +317,7 @@ export class StoryMemory {
         const other_names = piece.name === name ? [] : [piece.name];
         const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
         const importance = importanceOf(id) ?? piece.importance;
-        return { id, name, other_names, importance, by_player };
+        return { id, name, other_names, nicknames: piece.nicknames ?? [], importance, by_player };
       });
   }
 

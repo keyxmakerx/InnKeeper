@@ -13,6 +13,7 @@ use crate::map::{Scene, scenes, whereabouts_told};
 use crate::memory::text::{Haystack, one_line, words};
 use crate::memory::{Limits, when_and_where};
 use crate::mood::Mood;
+use crate::nickname;
 use crate::stamp;
 use crate::turns::name_words;
 
@@ -267,13 +268,16 @@ impl Ledger {
             LedgerReader::Character(id) => message.was_there(id),
         });
         let recent: Vec<String> = heard.filter_map(|m| m.story()).take(JUST_NOW).collect();
-        let recent = Haystack::new(&recent.join("\n"));
+        let as_written = recent.join("\n");
+        let recent = Haystack::new(&as_written);
         let is_here = |person: &LedgerPerson| stage.contains(&person.id);
         let mut told: Vec<&LedgerPerson> = people
             .iter()
             .filter(|person| {
                 let mut names = std::iter::once(&person.name).chain(&person.other_names);
-                is_here(person) || names.any(|name| recent.has(name))
+                is_here(person)
+                    || names.any(|name| recent.has(name))
+                    || nickname::has_one_of(&as_written, &person.nicknames)
             })
             .collect();
         told.sort_by_key(|person| {

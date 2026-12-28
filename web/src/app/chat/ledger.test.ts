@@ -538,3 +538,22 @@ test("only messages as they were asked about are given up, not what an edit made
   expect(inn.read).toHaveLength(before + 1);
   expect(inn.read.at(-1)).toContain("She sits down.");
 });
+
+test("a nickname tells nobody who somebody is whose name is a spoiler", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  const { story, playing } = inn;
+  const marta = inn.who.Marta.character;
+  await story.trySave([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "away" as const } : one)),
+  }));
+  const as = (spoiler: boolean) =>
+    story.changeHere(marta, (now) => ({ ...now, name: "Alda Venn", nicknames: ["Fox"], spoiler }));
+  await as(true);
+  await say(inn, "The Fox mends nets at the mill.");
+  const told = () => playing.ledger.tell(inn.who.Osric, 900, momentOf(story)).join();
+  await playing.ledger.change(marta, { ...line(inn, marta, "Doing"), text: "mending nets", secret: false } as LedgerLine);
+  expect(told()).not.toContain("Alda");
+  await as(false);
+  expect(told()).toContain("Alda Venn");
+});

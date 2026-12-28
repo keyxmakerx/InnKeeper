@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::lore::{LoreSource, mentions};
+use crate::nickname;
 use crate::prompt::outside_quotes;
 use crate::random::Random;
 use crate::text::find_word;
@@ -1432,6 +1433,12 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
 /// nobody else in the cast shares it, so "Captain" alone calls no one when
 /// there are two captains.
 pub(crate) fn named_in(text: &str, cast: &[Member]) -> Vec<Uuid> {
+    let nicknames: Vec<(Uuid, &[String])> = cast
+        .iter()
+        .filter(|member| !member.nicknames.is_empty())
+        .map(|member| (member.id, member.nicknames.as_slice()))
+        .collect();
+    let as_written = text;
     let text = text.to_lowercase();
     let names: Vec<[String; 2]> = cast
         .iter()
@@ -1466,8 +1473,18 @@ pub(crate) fn named_in(text: &str, cast: &[Member]) -> Vec<Uuid> {
                 .map(|at| (at, member.id))
         })
         .collect();
+    if !nicknames.is_empty() {
+        let names: Vec<String> = names.iter().flat_map(words).collect();
+        found.extend(nickname::called(as_written, &nicknames, &names));
+    }
     found.sort_by_key(|(at, _)| *at);
-    found.into_iter().map(|(_, id)| id).collect()
+    let mut ids: Vec<Uuid> = Vec::new();
+    for (_, id) in found {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 #[cfg(test)]

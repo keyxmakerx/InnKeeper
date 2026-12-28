@@ -234,7 +234,9 @@ export class StoryLedger {
       const other_names = piece.name === name ? [] : [piece.name];
       const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
       const importance = adjusted ?? piece.importance;
-      return [{ id, name, other_names, importance, by_player }];
+      // Or somebody who only heard of the Fox would be told who that is.
+      const nicknames = piece.spoiler ? [] : (piece.nicknames ?? []);
+      return [{ id, name, other_names, nicknames, importance, by_player }];
     });
   }
 

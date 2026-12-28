@@ -227,15 +227,20 @@ const BACK: &str = "[\"I don't know\" and \"I don't remember\" are good answers:
 /// one free model: "may say" and "sooner says" did not help there, and with nothing about
 /// light moments the nickname went away in those too. The first is for one other person
 /// and the second for several.
-const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}. {{when}} Mum, Dad and titles stay as they are.]";
-const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}. {{when}} Mum, Dad and titles stay as they are.]";
+const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}.{{when}}]";
+const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}.{{when}}]";
+/// Where the user or the card says how it is told, `HIDES` is all that stays of it.
+const USE_OF_NAMES: &str = " {{when}} Mum, Dad and titles stay as they are.";
 const WHEN_REAL: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} says the real name and not the nickname. If somebody has said what they want to be called, that counts.";
 /// While the user's name was never said to this voice: they may go by a false one. With
 /// `WHEN_REAL` the real one came out in a quarrel. This one everywhere made friends say the
 /// nickname at bad news more often.
-const WHEN_MAYBE_HIDDEN: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} drops the nickname and says the real name. Nobody says a real name that its owner hides or doesn't want.";
+const WHEN_MAYBE_HIDDEN: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} drops the nickname and says the real name.";
+/// Follows `WHEN_MAYBE_HIDDEN`.
+const HIDES: &str = " Nobody says a real name that its owner hides or doesn't want.";
 /// More would cost more than the line is worth.
 const MOST_REAL_NAMES: usize = 4;
+const MOST_NICKNAMES: usize = 3;
 /// In place of `TALK` and of the length.
 const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel: {{char}} says {{sentences}} out loud, in quotation marks, the way people really talk. {{gesture}} Only a confession, and an explanation or a story that was asked for, takes longer: four to six sentences. Nothing comes after the words, and a question ends the reply.]";
 const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
@@ -1693,10 +1698,11 @@ impl Build<'_> {
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
     }
 
-    /// The real names, and when they fit better than a nickname. Only once somebody has
-    /// one in the last replies of this voice, or it would cost something for nothing.
+    /// The real names, and when they fit better than a nickname. Only where somebody here
+    /// has one on their page or in the last replies of this voice, or it would cost
+    /// something for nothing.
     fn names_cue(&self) -> String {
-        if !self.uses_a_nickname() {
+        if !self.has_nicknames() && !self.uses_a_nickname() {
             return String::new();
         }
         self.names_told(if self.knows_the_user() {
@@ -1718,7 +1724,7 @@ impl Build<'_> {
     /// has it. A card's `{{user}}` says nothing, because it stands for whoever plays.
     fn knows_the_user(&self) -> bool {
         let name = &self.scene.persona.name;
-        let has_it = |text: &str| name_words(name).any(|word| find_word(text, word).is_some());
+        let has_it = |text: &str| name_words(name).any(|word| nickname::is_named(text, word));
         let cards = self.on_stage().filter(|member| match self.speaker {
             Some(speaker) => member.id == speaker.id,
             None => true,
@@ -1730,9 +1736,16 @@ impl Build<'_> {
             || heard.any(|line| nickname::in_quotes(&line.text).into_iter().any(has_it))
     }
 
+    fn has_nicknames(&self) -> bool {
+        !self.scene.persona.nicknames.is_empty()
+            || self.on_stage().any(|member| !member.nicknames.is_empty())
+    }
+
     /// It names nobody of whom this voice is not told anyway.
     fn names_told(&self, when: &str) -> String {
-        if self.suggests || self.is_told_their_way() || self.is_beside() {
+        let their_way = self.is_told_their_way();
+        // Who is called what is no way of telling, so what stands on a page is always told.
+        if self.suggests || self.is_beside() || (their_way && !self.has_nicknames()) {
             return String::new();
         }
         let (who, own) = match self.speaker {
@@ -1741,18 +1754,46 @@ impl Build<'_> {
             None => return String::new(),
         };
         let persona = &self.scene.persona;
-        let others = self.on_stage().map(|member| (member.id, member.name()));
-        let others = std::iter::once((persona.id, persona.name.as_str())).chain(others);
-        let others = others.filter(|(id, name)| Some(*id) != own && !name.trim().is_empty());
-        let names: Vec<&str> = others.map(|(_, name)| name).take(MOST_REAL_NAMES).collect();
+        let others = self
+            .on_stage()
+            .map(|member| (member.id, member.name(), &member.nicknames));
+        let others = std::iter::once((persona.id, persona.name.as_str(), &persona.nicknames))
+            .chain(others)
+            .filter(|(id, name, _)| Some(*id) != own && !name.trim().is_empty());
+        let names: Vec<String> = others
+            .map(|(_, name, nicknames)| match also_called(nicknames) {
+                Some(also) => format!("{name} (also called {also})"),
+                None => name.to_owned(),
+            })
+            .take(MOST_REAL_NAMES)
+            .collect();
         let cue = match names.len() {
             0 => return String::new(),
             1 if own.is_some() => NAMES,
             _ => NAMES_SEVERAL,
         };
-        cue.replace("{{when}}", when)
+        // Or somebody would not know that "Sparky" is them.
+        let own = self
+            .speaker
+            .and_then(|speaker| also_called(&speaker.nicknames));
+        let own = own.map_or_else(String::new, |also| {
+            format!("[{who} is also called {also}. ")
+        });
+        let cue = match own.is_empty() {
+            true => cue.to_owned(),
+            false => cue.replacen('[', &own, 1),
+        };
+        let hides = if when == WHEN_MAYBE_HIDDEN { HIDES } else { "" };
+        let when = match their_way {
+            true => hides.to_owned(),
+            false => USE_OF_NAMES.replace("{{when}}", &[when, hides].concat()),
+        };
+        cue.replace("{{when}}", &when)
             .replace("{{char}}", &who)
-            .replace("{{names}}", &plain_name(&listed(names.into_iter(), "and")))
+            .replace(
+                "{{names}}",
+                &plain_name(&listed(names.iter().map(String::as_str), "and")),
+            )
     }
 
     fn uses_a_nickname(&self) -> bool {
@@ -2775,6 +2816,7 @@ fn as_a_member(scene: &Roleplay, speaker: Speaker) -> Option<Roleplay> {
     scene.cast.push(Member {
         id,
         card,
+        nicknames: persona.nicknames.clone(),
         brief: None,
         more: None,
         place: Presence::Stage,
@@ -2859,6 +2901,13 @@ fn quiet_cue<'a>(members: impl Iterator<Item = &'a Member>) -> String {
         "" => String::new(),
         quiet => format!("[{quiet} You may bring them in, if it suits the moment.]"),
     }
+}
+
+/// None if nothing stands on their page.
+fn also_called(nicknames: &[String]) -> Option<String> {
+    let few = nicknames.iter().take(MOST_NICKNAMES).map(String::as_str);
+    let also = plain_name(&listed(few, "or"));
+    (!also.is_empty()).then_some(also)
 }
 
 /// A name that cannot close our mark and open another.
@@ -5348,6 +5397,13 @@ mod tests {
             assert!(now.contains(TOLD) && now.contains("Mum, Dad and titles stay"));
             assert_eq!(now.contains(HIDDEN), !is_said, "{text}");
         }
+        // "Will" and "Grace" are words too.
+        for (text, is_said) in [("\"Will you come?\"", false), ("\"Oh, Will.\"", true)] {
+            let mut scene = scene.clone();
+            scene.persona.name = "Will Reyes".into();
+            scene.branch.insert(0, line(Speaker::User, text));
+            assert_eq!(sent(&scene, 1).contains(HIDDEN), !is_said, "{text}");
+        }
         for (card, is_known) in [("Samuel's sister.", true), ("{{user}}'s sister.", false)] {
             let mut scene = scene.clone();
             scene.cast[0].card.description = card.into();
@@ -5378,6 +5434,47 @@ mod tests {
         scene.narrator.style = NarratorStyle::VoicesEveryone;
         let everybody = all(&build_prompt(&scene, Speaker::Narrator, Aim::Reply, ROOMY).unwrap());
         assert!(everybody.contains("Samuel Reyes, Ilse Ruck and The Stranger. "));
+    }
+
+    #[test]
+    fn the_nicknames_on_a_page_are_told_from_the_first_message() {
+        const TOLD: &str = "The real name";
+        let mut scene = scene(&["Ilse Ruck", "Pelle Strand"]);
+        scene.persona.name = "Samuel Reyes".into();
+        scene.branch = vec![line(Speaker::User, "\"Morning.\"")];
+        let sent = |scene: &Roleplay, who| all(&build(scene, who, ROOMY));
+        assert!(!sent(&scene, 1).contains(TOLD));
+
+        let many = ["Sparky", "Sam", "[Sir] Fuse", "Lamps"].map(str::to_owned);
+        scene.persona.nicknames = many.to_vec();
+        scene.cast[0].nicknames = vec!["Ruckus".into()];
+        let told = sent(&scene, 1);
+        assert!(told.contains(
+            "[Ilse Ruck is also called Ruckus. The real names of the others here: Samuel Reyes \
+             (also called Sparky, Sam or (Sir) Fuse) and Pelle Strand. "
+        ));
+        assert!(!told.contains("Lamps"));
+        assert!(
+            sent(&scene, 2).contains("Fuse) and Ilse Ruck (also called Ruckus). In light moments")
+        );
+
+        // With the user's own instructions only who is who, and not when to say what.
+        let mut theirs = scene.clone();
+        theirs.instructions = Some("Write a ballad.".into());
+        let told = sent(&theirs, 2);
+        assert!(told.contains(&format!(
+            "Fuse) and Ilse Ruck (also called Ruckus).{HIDES}]"
+        )));
+        assert!(!told.contains("In light moments") && !told.contains("Mum, Dad"));
+        theirs
+            .branch
+            .insert(0, line(Speaker::User, "\"Samuel, yes.\""));
+        assert!(sent(&theirs, 2).contains("Fuse) and Ilse Ruck (also called Ruckus).]"));
+
+        // Not of somebody who is away.
+        scene.persona.nicknames.clear();
+        scene.cast[0].place = Presence::Away;
+        assert!(!sent(&scene, 2).contains("Ruckus"));
     }
 
     #[test]

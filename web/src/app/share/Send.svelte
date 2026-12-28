@@ -137,8 +137,8 @@
       if (story.note?.text || story.instructions || story.closing) {
         its.push({ text: "Your notes to the AI", on: notes });
       }
-      // Taking the name out finds the name and its parts, not nicknames. So the
-      // ticket never says that the name stays behind, only what happens to it.
+      // Taking the name out finds the name, its parts and the nicknames on the page, not
+      // others. So the ticket never says that the name stays behind, only what happens to it.
       if (me && !withoutName) its.push({ text: `The name you play, ${me}`, on: true });
       else if (me && places.length) {
         its.push({ text: `The name you play, in ${count(places.length, "place", "places")}`, on: true });
@@ -476,8 +476,8 @@
           {#if places.length}
             <Notice look="warning" title="Your name may still be in it">
               <p>
-                InnKeeper looks for the name and its parts, not for nicknames. Go back to change a text,
-                or share it as it is.
+                InnKeeper looks for the name, its parts and the nicknames on your page, not for others.
+                Go back to change a text, or share it as it is.
               </p>
               <ul class="dots">
                 {#each places as { where, text }}

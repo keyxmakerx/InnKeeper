@@ -1004,6 +1004,13 @@ feature works on both. A piece has:
 - optional parts that give it abilities: a **voice** (openings, example lines,
   talkativeness), or a **plan** (when an event starts and ends).
 
+A person can have **nicknames** (`nicknames`, at most 8). They are what others call them,
+so everybody who may know the person is told them, in one line near the end of the request
+that also says when the real name fits better (`names_cue` in `prompt.rs`). Turns, memory
+and the Ledger go by them to find out who is meant: only with a capital, and not where two
+people share one. The assistant and the Scribe never fill them in by themselves. What takes
+a name out before sharing takes these out too, and players of the same story don't get them.
+
 A character is a piece with a voice, kept by itself so that many roleplays can
 use it. Other pieces belong to a lorebook. Giving a piece a voice turns a
 bystander into a character.
@@ -2082,6 +2089,13 @@ same assistant with the open card in view.
   themselves only if every AI service that reads it may read all that the
   assistant knew when it wrote them, and nobody else plays there. New lore gets a
   lorebook outside of the story for the same reason.
+- **Lore that is drafted with a new scene, or on a scene's page, belongs to that scene.**
+  It goes into a lorebook that only this scene uses. If there is none, one is made under
+  the scene's name when the first piece is kept, and the scene gets it once both are kept
+  (`bringLore` in `drafts.svelte.ts`). Stories that began from the scene stay as they are.
+  The person can pick another lorebook, which the scene then does not get. If all of a
+  piece is undone, it is deleted, and so is the lorebook that was made for it once that is
+  empty.
 - **Somebody new is whole from the first draft**: what they do, what they look like,
   how they are, two or three things from their past, how they talk, an age and example
   lines. If parts are empty, the assistant hears that, at most twice, and fills them

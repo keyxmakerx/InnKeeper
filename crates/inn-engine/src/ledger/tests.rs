@@ -32,6 +32,7 @@ fn people() -> Vec<LedgerPerson> {
         id,
         name: name.to_owned(),
         other_names: Vec::new(),
+        nicknames: Vec::new(),
         importance,
         by_player: false,
     };
@@ -1354,6 +1355,25 @@ fn people_go_by_names_that_differ() {
     assert_eq!(teo, ["Doing: cooking", "Feeling: calm"]);
     let mara = shown(&ledger, MARA, NARRATOR);
     assert_eq!(mara, ["Doing: baking", "Feeling: proud"]);
+}
+
+#[test]
+fn a_nickname_from_a_page_says_whose_line_it_is() {
+    let mut cast = people();
+    cast[0].nicknames = vec!["Red".into(), "Moth".into()];
+    cast[1].nicknames = vec!["Moth".into()];
+    let mut ledger = Ledger::default();
+    ledger.set_chat(0, vec![message(0, &ALL)]);
+    let due = ledger.due(0, 1).unwrap();
+    let request = ledger.ask(due, &cast, PLENTY).unwrap();
+    assert!(!request.user.contains("Moth"), "only told in one place");
+    let changes = json!({"changes": [
+        said(1, "red", "Doing", json!("reading")),
+        said(1, "Moth", "Doing", json!("cooking")),
+    ]});
+    ledger.answer(&changes.to_string()).unwrap();
+    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Doing: reading"]);
+    assert_eq!(shown(&ledger, MARA, NARRATOR), [""; 0]);
 }
 
 #[test]
