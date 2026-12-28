@@ -226,13 +226,15 @@ const BACK: &str = "[\"I don't know\" and \"I don't remember\" are good answers:
 /// and the second for several.
 const NAMES: &str = "[The real name of whoever {{char}} is talking to: {{names}}.{{when}}]";
 const NAMES_SEVERAL: &str = "[The real names of the others here: {{names}}.{{when}}]";
-/// Left out where the user or the card says how it is told.
+/// Where the user or the card says how it is told, `HIDES` is all that stays of it.
 const USE_OF_NAMES: &str = " {{when}} Mum, Dad and titles stay as they are.";
 const WHEN_REAL: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} says the real name and not the nickname. If somebody has said what they want to be called, that counts.";
 /// While the user's name was never said to this voice: they may go by a false one. With
 /// `WHEN_REAL` the real one came out in a quarrel. This one everywhere made friends say the
 /// nickname at bad news more often.
-const WHEN_MAYBE_HIDDEN: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} drops the nickname and says the real name. Nobody says a real name that its owner hides or doesn't want.";
+const WHEN_MAYBE_HIDDEN: &str = "In light moments, small talk and teasing, a nickname is right. When something is serious, sad, angry or official, {{char}} drops the nickname and says the real name.";
+/// Follows `WHEN_MAYBE_HIDDEN`.
+const HIDES: &str = " Nobody says a real name that its owner hides or doesn't want.";
 /// More would cost more than the line is worth.
 const MOST_REAL_NAMES: usize = 4;
 const MOST_NICKNAMES: usize = 3;
@@ -1759,9 +1761,10 @@ impl Build<'_> {
             true => cue.to_owned(),
             false => cue.replacen('[', &own, 1),
         };
+        let hides = if when == WHEN_MAYBE_HIDDEN { HIDES } else { "" };
         let when = match their_way {
-            true => String::new(),
-            false => USE_OF_NAMES.replace("{{when}}", when),
+            true => hides.to_owned(),
+            false => USE_OF_NAMES.replace("{{when}}", &[when, hides].concat()),
         };
         cue.replace("{{when}}", &when)
             .replace("{{char}}", &who)
@@ -5340,8 +5343,14 @@ mod tests {
         let mut theirs = scene.clone();
         theirs.instructions = Some("Write a ballad.".into());
         let told = sent(&theirs, 2);
-        assert!(told.contains("Fuse) and Ilse Ruck (also called Ruckus).]"));
+        assert!(told.contains(&format!(
+            "Fuse) and Ilse Ruck (also called Ruckus).{HIDES}]"
+        )));
         assert!(!told.contains("In light moments") && !told.contains("Mum, Dad"));
+        theirs
+            .branch
+            .insert(0, line(Speaker::User, "\"Samuel, yes.\""));
+        assert!(sent(&theirs, 2).contains("Fuse) and Ilse Ruck (also called Ruckus).]"));
 
         // Not of somebody who is away.
         scene.persona.nicknames.clear();
