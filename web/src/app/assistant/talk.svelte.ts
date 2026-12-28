@@ -35,7 +35,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
-import { inBrackets, isPlainYes, offersToClear, wantsCleared } from "./words";
+import { inBrackets, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
  * what is there, or it would push away what the person is about to press. */
@@ -540,8 +540,7 @@ export class Talk {
   }
 
   /** Something to add that the app suggests. Like an answer to press, it lets the AI into
-   * nothing new. */
-  /** `answer` is what the person says to an idea that asks them something. */
+   * nothing new. `answer` is what the person says to an idea that asks them something. */
   async addMore({ text, section, asksWho = false, refs: own }: Idea, all: string, answer = ""): Promise<void> {
     if (this.busy) return;
     const refs = own ?? all;
@@ -553,9 +552,10 @@ export class Talk {
     }
   }
 
-  /** Gives back what `exchange` does. `ref` is something that the text is about. */
-  send(text: string, ref?: string, pressed = false): Promise<string | undefined> {
-    return this.exchange(text, pressed, async (words, choice, desk, signal) => {
+  /** Gives back what `exchange` does. `ref` is something that the text is about. `given` is what
+   * a page wrote into the box. */
+  send(text: string, ref?: string, pressed = false, given = ""): Promise<string | undefined> {
+    return this.exchange(text, pressed, given, async (words, choice, desk, signal) => {
       const where = await desk.where(this.options.screen());
       const about = ref ? `, the message is about ref ${ref}` : "";
       // Its rules are long, so an AI without tools gets them only from the map.
@@ -584,7 +584,7 @@ export class Talk {
    * conversation or tools, so that it costs little. The answer becomes a draft there.
    */
   askMap(text: string): Promise<string | undefined> {
-    return this.exchange(text, false, async (words, choice, desk, signal) => {
+    return this.exchange(text, false, "", async (words, choice, desk, signal) => {
       const service = readerOf(choice.target);
       const refused = () => {
         if (desk.unsure) return new NotAnswered(NOT_OPEN);
@@ -628,6 +628,7 @@ export class Talk {
   private async exchange(
     text: string,
     pressed: boolean,
+    given: string,
     answer: (words: string, choice: Choice, desk: Desk, signal: AbortSignal) => Promise<readonly ChatMessage[]>,
   ): Promise<string | undefined> {
     const { choice } = this;
@@ -651,9 +652,10 @@ export class Talk {
     this.add("person", words);
     this.add("assistant", "");
     const { desk } = this;
-    if (!pressed) desk.begin(words);
+    const own = withoutLines(words, given);
+    if (!pressed) desk.begin(words, own);
     // Without tools there is no card at all.
-    this.needsWords = offered && !this.plain && !desk.mayClear && (isPlainYes(words) || (pressed && wantsCleared(words)));
+    this.needsWords = offered && !this.plain && !desk.mayClear && (isPlainYes(own) || (pressed && wantsCleared(words)));
     try {
       const messages = await answer(words, choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();

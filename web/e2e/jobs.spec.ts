@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { button, joinQuiet, QUIET } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 import { unfold } from "./chat/line";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -85,7 +86,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
   service.answers = [say("“Boots off,” says Marta.")];
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(page.getByText("would read along to pick who speaks next")).toBeVisible();
   expect(service.directing).toEqual([]);
   await button(page, "Turns and settings").click();

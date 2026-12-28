@@ -1,5 +1,6 @@
 import { expect, type Request, test } from "@playwright/test";
 import { button, joinQuiet, leave, password, PASSWORD, QUIET } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 
 // The whole way in the real app, with nothing put in place by a test page.
@@ -53,7 +54,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
 
   const box = page.getByRole("textbox", { name: /^Your message/ });
   await expect(box).toBeVisible();

@@ -23,6 +23,13 @@ export function stampedHere(saved: SavedRoleplay, branch: SavedMessage[]): Saved
     : branch.map((message, index) => (isPast(message, index) ? message : { ...message, stamp: null }));
 }
 
+/** Where and when it starts, if whoever began it said so and nothing has been said in it.
+ * It stands as a way to begin that has no words. */
+export const startOf = (saved: SavedRoleplay, branch: readonly SavedMessage[]): Stamp | undefined =>
+  branch.every((message) => message.out_of_character)
+    ? (saved.openings.find(({ text, stamp }) => stamp && !text.trim())?.stamp ?? undefined)
+    : undefined;
+
 /** Of what a group heard. A persona who has just come in has heard nothing yet, and
  * is where those are who are with them. */
 export function stampAmong(
@@ -59,7 +66,7 @@ export function stampFor(
   branch: readonly SavedMessage[],
   group: string | null,
 ): MessageStamp | null {
-  const kept = keptStamp(saved, branch, group);
+  const kept = keptStamp(saved, branch, group) ?? startOf(saved, branch);
   if (kept) return { stamp: kept, by_hand: false };
   if (saved.elsewhere.length === 0) {
     // Others can have gone somewhere without whom the user plays.

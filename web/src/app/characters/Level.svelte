@@ -6,7 +6,7 @@
   import type { LibraryLevel } from "../../protocol/LibraryLevel";
   import type { Piece } from "../../protocol/Piece";
   import Segments from "../../ui/Segments.svelte";
-  import { hasMinors, UNDER_18, withoutAge } from "./level";
+  import { hasMinors, saysAges, UNDER_18, withoutAge } from "./level";
   import MissingAges from "./MissingAges.svelte";
 
   type Props = {
@@ -20,8 +20,9 @@
     onchange: (value: LibraryLevel | null) => void;
     /** Saves an age that was missing. */
     onage: (id: string, age: number) => void | Promise<unknown>;
-    /** Closes what this stands in, once the assistant is asked for the ages. */
-    onleave: () => void;
+    /** Closes what this stands in, once the assistant is asked for the ages. Leave out where
+     * the assistant does not know who is meant. */
+    onleave?: () => void;
   };
   let { value, people, shared, titled = true, onchange, onage, onleave }: Props = $props();
 
@@ -29,7 +30,7 @@
   const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
 
   const says: Record<Choice, string> = {
-    none: "Romance and violence are told as openly as you write them.",
+    none: "Romance and violence are told as openly as you write them. The characters never make the first move.",
     sfw: "For every reader. Romance ends at a kiss, and fights stay without gore.",
     nsfw: "For adults. Sex and violence are welcome and told plainly.",
     edge: "For adults. The kinks and dark themes that you, the characters or the story name shape such scenes.",
@@ -56,7 +57,7 @@
       Somebody here is under 18. {UNDER_18}
     {/if}
   </p>
-  {#if !shared && !minors && ageless.length && (chosen === "nsfw" || chosen === "edge")}
+  {#if !shared && saysAges(value, people)}
     <MissingAges people={ageless} {onage} {onleave} />
   {/if}
 </div>

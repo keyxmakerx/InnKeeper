@@ -65,6 +65,12 @@ export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.repla
  * somebody else's, and must not end it and go on as if the person said it. */
 export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
 
+/** The words without the lines that stand in `given` too. */
+export function withoutLines(words: string, given: string): string {
+  const known = new Set(given.split("\n").map((line) => line.trim()));
+  return words.split("\n").filter((line) => !known.has(line.trim())).join("\n");
+}
+
 /** What small models call people whom they have not thought of yet. */
 const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
 export const isNobody = (name: string): boolean => NOBODY.test(name.trim());

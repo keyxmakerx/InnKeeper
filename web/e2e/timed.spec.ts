@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -51,7 +52,7 @@ test("an event is planned for a day of the story, and begins when the story skip
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   service.answers = [at("Day 2, noon", "“Soup is ready.”")];
   await write(page, "“Good day.”");
   await button(page, "Allow for this story").click();

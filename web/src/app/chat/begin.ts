@@ -1,5 +1,6 @@
 import { fillPlaceholders, tidyReply } from "../../engine";
 import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Narrator } from "../../protocol/Narrator";
 import type { Opening } from "../../protocol/Opening";
@@ -9,6 +10,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { SceneOpening } from "../../protocol/SceneOpening";
+import type { Stamp } from "../../protocol/Stamp";
 import type { Data, Draft } from "../data";
 import { newSeed } from "./scene";
 import { withStarts } from "./starts";
@@ -136,6 +138,48 @@ export function openingMessage(
   return openMessage(JSON.stringify(said));
 }
 
+/** What the page for a new story says of it, beside who is there. */
+export interface Said {
+  /** What it is about, for the narrator and everybody in it. */
+  about: string;
+  /** Where it starts. Empty where nobody said. */
+  place: string;
+  /** What the narrator says first. */
+  first: string;
+  level: LibraryLevel | null;
+}
+
+/** The title of the section with what a story is about. */
+export const ABOUT = "What it is about";
+
+/** The story as the page has it. Whatever is empty there is told to nobody. */
+export function asSaid(
+  roleplay: SavedRoleplay,
+  { about, place, first, level }: Said,
+  persona: Piece,
+  cast: readonly Piece[],
+): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
+  const text = about.trim();
+  const section = { id: crypto.randomUUID(), title: ABOUT, text, reader: "everyone" as const, locked: false, place: null, shows: null };
+  const stamp = place.trim() ? { time: "", place: place.trim() } : null;
+  // A greeting that says where it is keeps that.
+  const greetings = roleplay.openings.map((one) => ({ ...one, stamp: one.stamp ?? stamp }));
+  // Whoever writes the first words themselves starts there too, see `startOf`.
+  const start = { id: crypto.randomUUID(), title: stamp?.place ?? "", text: "", speaker: null, stage: [], stamp };
+  const openings = stamp && !first.trim() ? [...greetings.slice(0, MOST_OPENINGS - 1), start] : greetings;
+  const sections = text ? [section, ...roleplay.sections] : roleplay.sections;
+  return withFirstLine({ ...roleplay, sections, openings, level }, first, persona, cast, stamp);
+}
+
+/** Saves the age of somebody who had none, as they are in the collection. */
+export async function saveAge(data: Pick<Data, "get" | "save">, id: string, age: number): Promise<Piece> {
+  const now = await data.get<Piece>(id);
+  if (now?.state !== "open") throw new Error("They cannot be changed now");
+  const content = { ...now.content, age };
+  await data.save({ id, collection: now.collection, content });
+  return content;
+}
+
 /**
  * A new roleplay that comes from no scene, with these characters, the first few of
  * them on stage. Their own greetings become the ways to begin it.
@@ -186,11 +230,12 @@ export function withFirstLine(
   line: string,
   persona: Piece,
   cast: readonly Piece[],
+  stamp: Stamp | null = null,
 ): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
   const text = line.trim();
   if (!text) return { roleplay, first: undefined };
   const stage = cast.slice(0, USUAL_STAGE).map(({ id }) => id);
-  const opening = { id: crypto.randomUUID(), title: "", text, speaker: null, stage, stamp: null };
+  const opening = { id: crypto.randomUUID(), title: "", text, speaker: null, stage, stamp };
   const first = openingMessage(roleplay, opening, persona, cast, { known: [persona.id, ...stage] });
   const openings = [opening, ...roleplay.openings].slice(0, MOST_OPENINGS);
   return { roleplay: { ...roleplay, openings, newest: first.id }, first };
