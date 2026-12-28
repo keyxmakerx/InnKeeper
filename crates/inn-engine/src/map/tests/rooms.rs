@@ -364,8 +364,11 @@ fn change_map(question: &mut MapQuestion, map: Uuid, steps: &[MapStep]) -> usize
     let changed = change(story, &settings, &question.maps, &seen, map, steps);
     assert_eq!(changed.refused, []);
     let count = changed.maps.len();
-    for map in changed.maps {
+    for mut map in changed.maps {
         map.check().unwrap();
+        if changed.houses.contains(&map.id) {
+            map.id = id(7_000 + question.maps.len() as u128);
+        }
         question.maps.retain(|old| old.id != map.id);
         question.maps.push(map);
     }
@@ -402,8 +405,10 @@ fn a_change_keeps_the_house_as_it_was_laid_out() {
         floor: Uuid::nil(),
     };
     assert_eq!(change_map(&mut question, house, &[table]), 1);
-    assert_eq!(map(&question), house);
+    // The id that it had tells of the name to whoever tries names.
+    assert_ne!(map(&question), house);
     assert!(walls(&question) == was);
+    let house = map(&question);
     let stored = question.maps.iter().find(|map| map.id == house).unwrap();
     assert_eq!((stored.shapes.len(), stored.spots.len()), (2, 2));
 
@@ -473,4 +478,77 @@ fn a_house_that_becomes_a_piece_keeps_its_rooms() {
     let now = layout(&question);
     assert_eq!(now.len(), 3);
     assert!(was.iter().all(|walls| now.contains(walls)));
+}
+
+/// The house, once somebody has put a table into its taproom.
+fn with_a_table(mut question: MapQuestion, table: u128) -> MapQuestion {
+    let maps = question.view().atlas.maps;
+    let house = maps.iter().find(|ground| ground.inside.is_some()).unwrap();
+    let table = MapStep::Thing {
+        id: id(table),
+        thing: MapThingKind::Seat,
+        form: String::new(),
+        at: MapWhere::In(MapItem::Place(house.spots[0].place.clone())),
+        floor: Uuid::nil(),
+    };
+    change_map(&mut question, house.map, &[table]);
+    question
+}
+
+#[test]
+fn a_stored_house_has_no_gap_for_a_room_that_somebody_does_not_know() {
+    let tom = |has_secret: bool| {
+        let mut question = story(&["The Copper Kettle, taproom", "The Copper Kettle, kitchen"]);
+        question.say("The Copper Kettle, kitchen", &[MARA, TOM], "Three.");
+        let place = ["", "The Copper Kettle, cellar"][usize::from(has_secret)];
+        question.say(place, &[MARA], "Four.");
+        question.persona = MARA;
+        let mut question = with_a_table(question, 900);
+        question.persona = TOM;
+        question.say("The Copper Kettle, guest room", &[TOM], "Five.");
+        question
+    };
+    let question = tom(true);
+    let house = |question: &MapQuestion| {
+        let maps = question.view().atlas.maps;
+        maps.into_iter().find(|ground| ground.inside.is_some())
+    };
+    assert!(house(&question).unwrap().shapes == house(&tom(false)).unwrap().shapes);
+    assert_eq!(walls(&question).len(), 3);
+
+    // Whoever knows both sees them side by side, also when Tom's house was changed since.
+    let mut question = with_a_table(question, 901);
+    assert_eq!(walls(&question).len(), 3);
+    question.say("The Copper Kettle, cellar", &[TOM], "Six.");
+    let mut corners: Vec<_> = walls(&question).into_values().map(|room| room[0]).collect();
+    corners.sort_unstable_by_key(|at| (at.0, at.1));
+    corners.dedup();
+    assert_eq!(corners.len(), 4);
+}
+
+#[test]
+fn a_walk_takes_as_long_as_in_a_house_that_somebody_drew() {
+    for (stamps, to, takes) in [
+        (&["Main deck, the Halcyon", "Galley"][..], "Main deck", 1),
+        (&["Main deck, the Halcyon", "Galley"], "The harbour", 2),
+        (
+            &["Galley, the Halcyon", "Galley", "The harbour"],
+            "Galley",
+            2,
+        ),
+    ] {
+        let mut question = story(&["The harbour"]);
+        for stamp in stamps {
+            question.say(stamp, &[TOM, MARA], "They look around.");
+        }
+        let last = question.messages.last_mut().unwrap();
+        heads(last, MARA, Some(to), false);
+        let mut took = 0;
+        while question.person(MARA).unwrap().walk.is_some() || took == 0 {
+            question.pass(1, &[TOM]);
+            took += 1;
+            assert!(took < 9, "{stamps:?} {to}");
+        }
+        assert_eq!(took, takes, "{stamps:?} {to}");
+    }
 }

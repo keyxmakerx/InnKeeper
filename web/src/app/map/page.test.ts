@@ -627,7 +627,7 @@ test("a house is laid out by itself, and stored once it is changed", async () =>
   expect(page.haunts.map((place) => page.nameOf(place))).not.toContain("Taproom");
 
   const [walls] = page.ground.shapes;
-  const house = page.ground.inside!;
+  const [house, laid] = [page.ground.inside!, page.ground.map];
   const stored = () => [...store.items.values()].filter(({ collection }) => collection === "map").length;
   page.visit(page.maps.first);
   page.makeMap(house);
@@ -638,5 +638,27 @@ test("a house is laid out by itself, and stored once it is changed", async () =>
   page.finish();
   await expect.poll(stored).toBe(1);
   expect(page.ground).toMatchObject({ laid_out: false, inside: house });
+  // The server sees this id, and the one that it was laid out with comes from the name.
+  const [id] = [...store.items.values()].filter(({ collection }) => collection === "map").map((one) => one.id);
+  expect(id).toBe(page.ground.map);
+  expect(id).not.toBe(laid);
   expect(page.ground.shapes[0]!.id).toBe(walls!.id);
+
+  // Undo takes it back to what the app laid out, and the page stays on it.
+  page.undo();
+  expect(page.ground).toMatchObject({ map: laid, laid_out: true, inside: house });
+  await page.maps.flush();
+  expect(stored()).toBe(0);
+  page.makeMap(house);
+  // As while a finger draws: each step takes the place of the one before.
+  const room = { place: placeOf("Taproom")! };
+  const other = page.ground.map;
+  expect(other).toBe(laid);
+  for (const x of [1200, 1300]) {
+    expect(page.take([{ move: { item: room, to: { exactly: [x, 1000] } } }], "one stroke")).toBe(true);
+  }
+  expect(page.ground.spots[0]!.at).toEqual([1300, 1000]);
+  expect(page.ground).toMatchObject({ laid_out: false, inside: house });
+  await page.maps.flush();
+  expect(stored()).toBe(1);
 });

@@ -127,26 +127,22 @@ impl Rooms {
         (self.of.contains_key(place) || extra.any(|one| one.place == *place)).then_some(place)
     }
 
-    /// The same place in a story with other ids.
+    /// The same place in a story with other ids. As with [`MapQuestion::shared_place`], one
+    /// without a piece goes by the words of the story: its id can hold what only the host
+    /// ever called it.
     pub fn shared(extra: &Extra, id: impl Fn(&MapPlace) -> Option<MapPlace>) -> Option<MapPlace> {
         let MapPlace::Loose(name) = &extra.place else {
             return None;
         };
-        match &extra.room {
-            Some(room) => {
-                let key = name.expose().split_once(", ")?.0;
-                // A house that is only drawn has its id from the words of the story.
-                let house = match &room.house {
-                    MapPlace::Piece(_) => id(&room.house)?,
-                    MapPlace::Loose(_) => id(&room.house).unwrap_or_else(|| room.house.clone()),
-                };
-                room_id(key, &house)
-            }
-            None => match name.expose().strip_suffix(INDOORS).map(Uuid::try_parse) {
-                Some(Ok(room)) => unnamed(&id(&MapPlace::Piece(room))?),
-                _ => Some(extra.place.clone()),
-            },
+        if let Some(room) = &extra.room {
+            let key = name.expose().split_once(", ")?.0;
+            return room_id(key, &id(&room.house)?);
         }
+        let Some(room) = name.expose().strip_suffix(INDOORS) else {
+            return Some(MapPlace::loose(&bare(main_part(&extra.name))));
+        };
+        let room = Uuid::try_parse(room).map_or_else(|_| MapPlace::loose(room), MapPlace::Piece);
+        unnamed(&id(&room)?)
     }
 }
 

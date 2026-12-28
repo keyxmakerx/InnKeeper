@@ -1509,7 +1509,7 @@ of a place is a map of its own, with rooms and floors.
   Lantern, kitchen", or goes straight from one room to the next (`map/rooms.rs`). Its
   rooms lie wall to wall on a map of their own (`map/house.rs`), in the order in which
   the persona came to know them, and none moves for a new one. That map is stored only
-  when the user changes it. It decides nothing of who is where or who hears whom, and in
+  when the user changes it, and then under a new, random id. It decides nothing of who is where or who hears whom, and in
   doubt a place stays a plain one.
 - **Who knows a place** comes from the messages, so rewinding undoes it. Only the
   places that the user thought of themselves have a list of their own on the

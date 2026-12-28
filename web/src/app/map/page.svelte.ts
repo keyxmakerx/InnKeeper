@@ -321,7 +321,7 @@ export class MapPage {
   });
   readonly ground = $derived.by((): Ground => {
     const { wanted, maps, home } = this;
-    const isThere = maps.changing || maps.atlas.maps.some(({ map }) => map === wanted);
+    const isThere = maps.changing || maps.atlas.maps.some(({ map }) => map === maps.idOf(wanted ?? ""));
     const ground = maps.ground((isThere && wanted) || home || maps.first);
     return { ...ground, theme: { ...ground.theme, from: ground.theme.from || this.guess } };
   });

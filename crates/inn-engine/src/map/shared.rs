@@ -23,7 +23,7 @@ use inn_protocol::{
     TogetherMaps, TogetherPlace, check_shared_map, seen,
 };
 
-use super::house::map_id;
+use super::house::{is_laid_out, laid_out};
 use super::*;
 use crate::Macros;
 use crate::ledger::{open_notes, open_starts};
@@ -221,18 +221,21 @@ impl MapQuestion {
             let mut spots = self.maps.iter().flat_map(|map| &map.spots);
             spots.any(|spot| spot.place == *place)
         };
-        // A house that nobody has changed is laid out by each player's app, from the rooms
-        // that this player knows.
-        for ground in atlas.maps.into_iter().filter(|ground| !ground.laid_out) {
+        // What the app lays out by itself, a whole house or one more room in it, is laid out
+        // by each player's app, from the rooms that this player knows.
+        let is_laid = |map: Uuid, spot: &MapSpot| {
+            let mut house = atlas.houses.iter().filter(|house| house.id == map);
+            house.any(|house| house.spots.contains(spot))
+        };
+        for ground in atlas.maps.iter().filter(|ground| !ground.laid_out) {
             let at = maps.iter().position(|map| map.id == ground.map);
             let at = at.unwrap_or_else(|| {
                 maps.push(StoryMap::new(ground.map, String::new().into()));
                 maps.len() - 1
             });
-            let fresh = ground.spots.into_iter();
-            maps[at]
-                .spots
-                .extend(fresh.filter(|spot| !has_spot(&spot.place)));
+            let fresh = ground.spots.iter();
+            let fresh = fresh.filter(|spot| !has_spot(&spot.place) && !is_laid(ground.map, spot));
+            maps[at].spots.extend(fresh.cloned());
         }
         maps
     }
@@ -309,12 +312,10 @@ impl<'a> Known<'a> {
         self.question.shared_ids.get(&id).copied()
     }
 
-    /// The id of the map of a house that was laid out by itself, as the browser of a player
-    /// works it out. Then new rooms come to it there too.
-    fn house(&self, map: &StoryMap, story: Uuid) -> Option<Uuid> {
-        let house = map.inside.as_ref()?;
-        let is_own = map.id == map_id(first_map(self.question.story), house);
-        is_own.then(|| Some(map_id(first_map(story), &self.place(house)?)))?
+    /// Walls that the app laid keep their mark, so new rooms come to them there too.
+    fn walls(&self, id: Uuid) -> Option<Uuid> {
+        let new = self.id(id)?;
+        Some(if is_laid_out(id) { laid_out(new) } else { new })
     }
 
     fn floor(&self, id: Uuid) -> Option<Uuid> {
@@ -430,7 +431,7 @@ impl<'a> Known<'a> {
         }
         let new = match is_first {
             true => first_map(story),
-            false => self.house(map, story).or_else(|| self.id(*id))?,
+            false => self.id(*id)?,
         };
         let shown = |ids: fn(&Ground) -> Vec<Uuid>| -> HashSet<Uuid> {
             grounds.iter().flat_map(|ground| ids(ground)).collect()
@@ -578,7 +579,7 @@ impl<'a> Known<'a> {
                         belongs,
                     } = shape.clone();
                     Some(MapShape {
-                        id: self.id(id)?,
+                        id: self.walls(id)?,
                         ground,
                         points,
                         mask,
