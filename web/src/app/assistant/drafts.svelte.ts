@@ -71,6 +71,8 @@ export interface Wanted {
   /** What the AI made up that the person should know. */
   madeUp?: string | undefined;
   age?: string;
+  /** Only those that the person gave. */
+  nicknames?: readonly string[];
   words?: readonly string[];
   examples?: string;
   /** `theirs`: the app put it together with text that the person may have written. */
@@ -423,6 +425,14 @@ export class Drafts {
     } else line("age", wanted.age, 60);
     if (wanted.age?.trim() && !/^\d+$/.test(wanted.age.trim())) {
       problems.push("The age has to be a number, in digits. Draft only the age again with this ref.");
+    }
+    if (wanted.nicknames?.length) {
+      // Those that are there stay, also in a draft that is not decided yet.
+      const waiting = draft.fields.find(({ what, state }) => what === "nicknames" && !state)?.text;
+      const there = wordsIn(waiting ?? pieceOf(now)?.nicknames?.join() ?? "");
+      const more = wordsIn(wanted.nicknames.join()).filter((name) => !there.some((one) => isSame(one, name)) && !isSame(name, wanted.name ?? draft.nameForAi));
+      if (draft.collection !== "character" && draft.collection !== "persona") problems.push("Only a character or a persona has nicknames.");
+      else if (more.length) add({ what: "nicknames", title: "", text: [...there, ...more].join(", ") });
     }
     const words = wordsIn((wanted.words ?? []).join(",")).join(", ");
     // Small models give a scene some and draft it again if told that it has none.
@@ -1027,7 +1037,7 @@ const known = (one: KeptDraft): KeptDraft[] => {
 };
 const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level"] satisfies ThingKind[];
 
-const WRITTEN: readonly Field["what"][] = ["name", "line", "age", "section", "examples", "opening", "trait"];
+const WRITTEN: readonly Field["what"][] = ["name", "nicknames", "line", "age", "section", "examples", "opening", "trait"];
 
 /** Puts one part where the last one for the same place stands, unless the person has
  * changed that. False if there is no more room. */
@@ -1148,6 +1158,7 @@ const LABELS: Record<Field["what"], string> = {
   voice: "Voice",
   level: "Text",
   note: "Author’s note",
+  nicknames: "Nicknames",
   memory: "Remembered",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
@@ -1164,6 +1175,7 @@ const REASONS: Record<string, string> = {
   line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
   other_voices: "Something else reads aloud now. Ask again for a voice of that one.",
   no_message: "The story has no message yet that could hold it.",
+  too_many_nicknames: "There is room for 8 nicknames of up to 60 letters each.",
   text_too_long: "It holds at most 2,000 letters.",
   has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",

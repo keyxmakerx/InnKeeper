@@ -18,7 +18,7 @@ import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
 import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
-import { INSIDE } from "./instructions";
+import { INSIDE, NICKNAMES } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
@@ -34,7 +34,7 @@ import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { givesNickname, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -366,6 +366,13 @@ export const TELLS_TOOL: ToolDefinition = tool(
   },
   ["of"],
 );
+
+/** The draft tool has this only once the person's own words give a nickname. */
+const withNicknames = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft") return one;
+  const { properties, ...rest } = one.parameters as { properties: object };
+  return { ...one, parameters: { ...rest, properties: { ...properties, nicknames: { type: "array", items: TEXT, description: NICKNAMES } } } } as ToolDefinition;
+};
 
 const problem = (text: string) => ({ problem: text });
 
@@ -946,11 +953,16 @@ export class Desk {
     }
   }
 
+  /** They wrote what somebody is called, in one of their last messages. */
+  get givesNickname(): boolean {
+    return this.messages.slice(-3).some(givesNickname);
+  }
+
   /** What it can do now. */
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)),
+      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)).map((one) => (this.givesNickname ? withNicknames(one) : one)),
       ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
@@ -1982,7 +1994,10 @@ export class Desk {
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     if (!this.adds?.isWho) drafts.expect(draft, fresh);
-    const all = tidy(wantedIn(wanted));
+    const written = wantedIn(wanted);
+    // It makes none up, and one that is a secret would be heard by everybody.
+    const names = (written.nicknames ?? []).map((name) => ({ name, how: nicknameIn(name, this.messages) }));
+    const all = tidy({ ...written, nicknames: names.flatMap(({ name, how }) => (how === "given" ? [name] : [])) });
     const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
@@ -1990,6 +2005,8 @@ export class Desk {
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
+    if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
+    if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -2150,6 +2167,7 @@ export class Desk {
     if ("tags" in content && content.tags.length) parts.unshift(`Tags: ${content.tags.join(", ")}`);
     if ("voice" in content && "kind" in content) {
       if (content.age !== null) parts.unshift(`Age: ${content.age}`);
+      if (content.nicknames?.length) parts.unshift(`Nicknames: ${content.nicknames.join(", ")}`);
       if (content.voice) parts.push(`## Example lines\n${content.voice.examples || "None yet."}`);
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
@@ -2286,6 +2304,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     madeUp: textIn(wanted.made_up),
     age: textIn(wanted.age),
     examples: textIn(wanted.examples),
+    nicknames: list(wanted.nicknames).flatMap((one) => textIn(one) ?? []),
     words: list(wanted.words).flatMap((one) => textIn(one) ?? []),
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],

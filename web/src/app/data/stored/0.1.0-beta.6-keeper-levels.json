@@ -39,6 +39,23 @@
           "from": "assistant",
           "text": "Done.",
           "drafts": []
+        },
+        {
+          "from": "person",
+          "text": "Make Tomas, an electrician. Everybody calls him Sparky or Little Fox",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-3"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Here he is.",
+          "drafts": []
         }
       ],
       "messages": [
@@ -57,6 +74,14 @@
         {
           "role": "assistant",
           "content": "Both are there.\n\nDone.\n\nDone."
+        },
+        {
+          "role": "user",
+          "content": "[Open page: start]\nMake Tomas, an electrician. Everybody calls him Sparky or Little Fox"
+        },
+        {
+          "role": "assistant",
+          "content": "Here he is."
         }
       ],
       "drafts": [
@@ -187,9 +212,147 @@
           "awaited": [],
           "arrived": [],
           "madeUp": "The hut has only one bed."
+        },
+        {
+          "ref": "draft-3",
+          "collection": "character",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "character",
+          "id": "00000000-0000-4000-8000-000000000407",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000407",
+            "kind": {
+              "built_in": "person"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000408",
+                "title": "Profile",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000409",
+                "title": "Appearance",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000410",
+                "title": "Personality",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": "hint"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000411",
+                "title": "Secrets",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": {
+              "called": "",
+              "openings": [],
+              "examples": "",
+              "talkativeness": 50,
+              "wordiness": "usual",
+              "playable": false,
+              "books": [],
+              "ledger": {
+                "lines": [],
+                "outfits": []
+              }
+            },
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "Tomas",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000412"
+            },
+            {
+              "what": "nicknames",
+              "title": "",
+              "text": "Sparky, Little Fox",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000413"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [
+            "Tomas"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": []
         }
       ],
-      "made": 2,
+      "made": 3,
       "desk": {
         "refs": [],
         "gone": [],
@@ -207,7 +370,8 @@
         "refused": [],
         "typed": [
           "From now on I want long walks in all my SFW stories",
-          "Make a new scene in a hut, with an author's note that it is always night"
+          "Make a new scene in a hut, with an author's note that it is always night",
+          "Make Tomas, an electrician. Everybody calls him Sparky or Little Fox"
         ]
       },
       "at": 1798492949754,

@@ -75,6 +75,9 @@ const sections = () =>
     return `Kind ${kind} has ${names.join(", ")}.`;
   }).join(" ")}`;
 
+/** Told only once the person's own words give a nickname. */
+export const NICKNAMES = "What others call them beside their name, only if the person said it. Everybody hears it. A secret or false name belongs in Secrets.";
+
 /** For somebody new from one sentence, without a conversation. The answer is read by the
  * app, so nothing else may stand in it. */
 export const somebodyInstructions = (): string => `You write a new character for an interactive story from one sentence by the person who plays it.
@@ -120,12 +123,13 @@ Write only the lines for that.`;
 
 /** The rules that matter are in `Desk`. A model can be talked out of these. One without
  * tools cannot ask for a topic of the help, so it gets `topics`. */
-export const instructions = (plain: boolean, topics: readonly Topic[] = []): string =>
+export const instructions = (plain: boolean, topics: readonly Topic[] = [], hasNickname = false): string =>
   [
     WHO,
     plain ? PLAIN : WITH_TOOLS,
     MAKING,
     sections(),
     adultsRule(),
+    ...(plain && hasNickname ? [`Below “Name:” a character or persona can have a line “Nicknames: one, another”. ${NICKNAMES}`] : []),
     ...(plain ? [`How the app works:\n${topics.map((one) => TOPICS[one]).join("\n")}`] : []),
   ].join("\n\n");

@@ -200,7 +200,7 @@ test("a conversation about an empty text goes on after the page was closed", asy
 test("one that beta 6 kept opens as it was", async () => {
   // Never edit that file, as `data/stored.test.ts` says.
   const [{ id, content }] = structuredClone(stored) as unknown as [{ id: string; content: KeptTalk }];
-  const [level, scene] = content.drafts;
+  const [level, scene, tomas] = content.drafts;
   await saveLevel(store.data, "sfw", "Slow and cosy, with dry humour.");
   const { idFor } = store;
   store.idFor = async (what) => (what === "level sfw" ? level!.id : idFor(what));
@@ -212,6 +212,7 @@ test("one that beta 6 kept opens as it was", async () => {
   for (const { ref } of content.drafts) await talk.drafts.keepAll(talk.drafts.byRef(ref)!);
   expect((await levels()).sfw).toBe("Slow and cosy, with dry humour and long walks.");
   expect((await store.get(scene!.id)) as unknown).toMatchObject({ content: { note: { text: "It is always night." } } });
+  expect((await store.get(tomas!.id)) as unknown).toMatchObject({ content: { nicknames: ["Sparky", "Little Fox"] } });
 });
 
 const kept = async () => (await store.list("settings")).filter((one) => (one as unknown as { content: { about: string } }).content.about === "keeper");

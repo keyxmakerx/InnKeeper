@@ -128,6 +128,24 @@ function isIn(name: string, words: string): boolean {
   });
 }
 
+/** The person says what somebody is called beside their name. In doubt, and in other languages
+ * than these, it says no, and they fill the box by hand. */
+const NICKNAME =
+  /\b(?:nick ?names?|goes by|go by|known as|a\.?k\.?a\.?|short for|(?:call|calls|called|calling|call['’]s) (?:him|her|them|me|it)|spitznamen?|nenn(?:t|en) (?:ihn|sie|mich|ihm))\b/iu;
+/** Then it is no name that everybody may know. */
+const HIDDEN_NAME = /\b(?:secret(?:ly)?|false|fake|alias|undercover|nobody (?:knows|may know)|no one knows|hides|hiding|geheim\w*|falsche[rn]?)\b/iu;
+export const givesNickname = (words: string): boolean => NICKNAME.test(words);
+/** Whether they wrote this name as one. `hidden` if it seems to be a secret or a false one. */
+export function nicknameIn(name: string, messages: readonly string[]): "given" | "hidden" | undefined {
+  const plain = fold(name.trim());
+  const isThere = (words: string) => ` ${fold(words).replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${plain.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `);
+  const those = plain ? messages.flatMap((one) => one.split(/[.!?\n]+/u)).filter((one) => NICKNAME.test(one) && isThere(one)) : [];
+  if (!those.length) return undefined;
+  // “Goes by Anna, but her real name is Mara” gives Anna, and not Mara.
+  const isReal = (one: string) => fold(one).split(/\b(?:real|true) name\b/u).slice(1).some((after) => after.replace(/^\W*(?:is|was|it)?\W*/u, "").startsWith(plain));
+  return those.some((one) => HIDDEN_NAME.test(one) || isReal(one)) ? "hidden" : "given";
+}
+
 /** Whether a title says that its text is meant to stay unknown, in the languages that people
  * here are likely to write in. Whatever is missed still says who reads it. */
 export const isSecret = (title: string) =>

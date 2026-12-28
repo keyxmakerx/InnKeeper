@@ -988,7 +988,7 @@ export class Talk {
   private request(messages: readonly ChatMessage[], { target, context_tokens }: Choice): Chat {
     const context = contextOf({ target, context_tokens });
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
-    const system: ChatMessage = { role: "system", content: instructions(this.plain, this.topics()) };
+    const system: ChatMessage = { role: "system", content: instructions(this.plain, this.topics(), this.desk.givesNickname) };
     const tools = this.plain ? [] : [...this.desk.tools];
     const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);

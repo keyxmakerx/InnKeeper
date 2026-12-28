@@ -1008,7 +1008,7 @@ A person can have **nicknames** (`nicknames`, at most 8). They are what others c
 so everybody who may know the person is told them, in one line near the end of the request
 that also says when the real name fits better (`names_cue` in `prompt.rs`). Turns, memory
 and the Ledger go by them to find out who is meant: only with a capital, and not where two
-people share one. The assistant and the Scribe never fill them in by themselves. What takes
+people share one. The Scribe never fills them in, and the assistant only those that the person wrote. What takes
 a name out before sharing takes these out too, and players of the same story don't get them.
 
 A character is a piece with a voice, kept by itself so that many roleplays can

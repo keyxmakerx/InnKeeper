@@ -18,6 +18,7 @@ import type { Kept, Undo } from "./correct";
 import { type Level, LONGEST_NOTE, noteWith } from "./ownwords";
 import type { ThingKind } from "./things";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, withTrait, withTraitIn } from "./traits";
+import { asNicknames } from "../characters/nicknames";
 import { LONGEST_TRAIT } from "../characters/traits";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { isNamed } from "../../ui/suggest";
@@ -41,7 +42,7 @@ export interface Aging {
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note";
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note" | "nicknames";
   /** Of a section or an opening. The name of a trait. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -102,7 +103,8 @@ export class NotApplied extends Error {
       | "no_message"
       | "other_voices"
       | "has_age"
-      | "text_too_long",
+      | "text_too_long"
+      | "too_many_nicknames",
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
   ) {
@@ -132,6 +134,8 @@ export function standing(content: Content, { what, target, title }: Field): stri
       return content.name;
     case "line":
       return content.summary;
+    case "nicknames":
+      return piece && (piece.nicknames ?? []).join(", ");
     case "age":
       return piece && (piece.age?.toString() ?? "");
     case "words":
@@ -219,6 +223,11 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     case "age":
       if (to && !/^\d{1,9}$/.test(to.trim())) throw new NotApplied("not_a_number");
       return { ...piece!, age: to ? Number(to) : null };
+    case "nicknames": {
+      const all = wordsIn(to);
+      if (asNicknames(all).join() !== all.join()) throw new NotApplied("too_many_nicknames");
+      return { ...piece!, nicknames: all };
+    }
     case "words": {
       const { usage } = piece!;
       return { ...piece!, usage: { ...usage, words: { ...usage.words, any: wordsIn(to) } } };
