@@ -1,4 +1,4 @@
-import { changeMaps, drawMaps, type Knowing, readMapSteps, tellMap } from "../../engine/map";
+import { changeMaps, drawMaps, FIRST_FLOOR, type Knowing, planFor, readMapSteps, tellMap } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
 import type { LineProblem } from "../../engine/types/LineProblem";
 import type { MapStep } from "../../engine/types/MapStep";
@@ -19,6 +19,10 @@ export interface DraftLine {
 
 interface Drafted {
   map: string;
+  /** The map that was looked at before, if this is another one. */
+  from: string;
+  /** What makes that map, if it is new. */
+  first: MapStep[];
   asked: string;
   lines: DraftLine[];
 }
@@ -49,17 +53,53 @@ export class MapDrafting implements OpenMap {
     return tellMap(maps.story, maps.settings?.seed ?? 0, maps.all, knows, ground.map, knows.names);
   }
 
+  tellPlaces(): string {
+    const { ground, knows } = this.page;
+    const called = new Map(knows.names.map(({ place, name }) => [place, name]));
+    const on = ({ spots, within }: Ground) =>
+      [...spots, ...within].flatMap(({ place }) => (called.has(place) ? [place] : []));
+    const names = on(ground).map((place) => {
+      const inner = this.page.mapIn(place);
+      const rooms = inner ? on(inner).map((room) => called.get(room)) : [];
+      return `- ${called.get(place)}${rooms.length ? `, and in it: ${rooms.join(", ")}` : ""}`;
+    });
+    const house = ground.inside && called.get(ground.inside);
+    return [
+      ...(house ? [`This map shows the inside of: ${house}`, ""] : []),
+      "Places that the story knows already:",
+      ...(names.length ? names : ["- none"]),
+    ].join("\n");
+  }
+
+  /** The map that these words are for, and what makes it if it is new. */
+  private mapFor(text: string): { map: string; first: MapStep[] } {
+    const { ground, here, maps, knows } = this.page;
+    const seed = maps.settings?.seed ?? 0;
+    const plan = planFor(maps.story, seed, maps.all, knows, ground.map, knows.names, here ?? null, text);
+    if (!plan || plan === "here") return { map: ground.map, first: [] };
+    if ("map" in plan) return { map: maps.idOf(plan.map), first: [] };
+    const place = plan.inside;
+    // Nothing on it may be known.
+    const stored = maps.all.find(({ inside }) => inside === place)?.id;
+    if (stored) return { map: stored, first: [] };
+    const map = crypto.randomUUID();
+    return { map, first: [{ map_of: { place, id: map, name: "" } }] };
+  }
+
   propose(text: string, asked: string, careful: boolean): Proposed {
     const { maps, knows, unknown, ground, floor } = this.page;
     const { settings } = maps;
     if (!settings || !this.canChange) return { shown: 0, problems: ["The map cannot be changed now."] };
-    const at = { map: ground.map, floor };
-    const read = readMapSteps(maps.story, settings.seed, maps.all, knows, at, knows.names, unknown, text);
+    const { map, first } = this.mapFor(text);
+    const made = first.length ? changeMaps(maps.story, settings, maps.all, knows, map, first).maps : [];
+    const stored = [...maps.all.filter(({ id }) => made.every((one) => one.id !== id)), ...made];
+    const at = { map, floor: map === ground.map ? floor : FIRST_FLOOR };
+    const read = readMapSteps(maps.story, settings.seed, stored, knows, at, knows.names, unknown, text);
     /** The numbers of the lines that have a step which cannot be done. */
     const cannot = (steps: MapStep[][]): Set<number> => {
       const from = steps.flatMap((some, line) => some.map(() => line));
-      const { refused } = changeMaps(maps.story, settings, maps.all, knows, ground.map, steps.flat());
-      return new Set(refused.map(([at]) => from[at]!));
+      const { refused } = changeMaps(maps.story, settings, maps.all, knows, map, [...first, ...steps.flat()]);
+      return new Set(refused.map(([at]) => from[at - first.length]!));
     };
     const stepsOf = ({ first, steps }: ReadLine) => read.steps.slice(first, first + steps);
     const refused = cannot(read.lines.map(stepsOf));
@@ -98,7 +138,8 @@ export class MapDrafting implements OpenMap {
       this.page.begin();
       this.page.picked = this.page.joining = undefined;
       this.lookedAt = undefined;
-      this.drafted = { map: ground.map, asked, lines };
+      this.drafted = { map, from: ground.map, first, asked, lines };
+      if (map !== ground.map) this.page.visit(map);
     }
     return { shown, problems };
   }
@@ -112,9 +153,10 @@ export class MapDrafting implements OpenMap {
     return drafted && map === page.ground.map ? { ...drafted, map } : undefined;
   });
 
-  private readonly steps = $derived(
-    this.draft?.lines.flatMap(({ on, steps }) => (on ? steps : [])) ?? [],
-  );
+  private readonly steps = $derived.by(() => {
+    const steps = this.draft?.lines.flatMap(({ on, steps }) => (on ? steps : [])) ?? [];
+    return steps.length ? [...this.draft!.first, ...steps] : [];
+  });
 
   /** The map as it would be, and how each thing on it differs. */
   private readonly drawn = $derived.by(() => {
@@ -151,8 +193,14 @@ export class MapDrafting implements OpenMap {
     const { drawn, lookedAt } = this;
     const isThere = drawn?.ground.floors.some(({ id }) => id === lookedAt);
     if (lookedAt !== undefined && isThere) return lookedAt;
-    // A new floor is what one wants to see.
-    return drawn?.ground.floors.find(({ id }) => drawn.marks[id] === "new")?.id ?? this.page.floor;
+    const { floor } = this.page;
+    if (!drawn) return floor;
+    const { floors, spots, shapes, things } = drawn.ground;
+    const isNew = (id: string) => drawn.marks[id] === "new";
+    // A new floor is what one wants to see, unless there is something new on this one too.
+    const isHere = [...spots.map(({ place, floor }) => ({ id: place, floor })), ...shapes, ...things];
+    if (isHere.some((one) => one.floor === floor && isNew(one.id))) return floor;
+    return floors.find(({ id }) => isNew(id))?.id ?? floor;
   }
   set floor(floor: string | undefined) {
     if (this.draft) this.lookedAt = floor;
@@ -169,15 +217,18 @@ export class MapDrafting implements OpenMap {
 
   /** The person's own press, and nothing else, may call this. One Undo takes it all back. */
   keep(): void {
-    const { steps, floor, drawn } = this;
+    const { steps, floor, drawn, draft } = this;
     const suggested = drawn?.suggested ?? [];
     this.drop();
+    if (draft && steps.length) this.page.visit(draft.map);
     if (this.page.take(suggested.length ? [...steps, { suggested }] : steps)) this.page.floor = floor;
   }
 
   /** Gives back the words that asked for it. */
   drop(): string {
-    const asked = this.drafted?.asked ?? "";
+    const { asked = "", map, from } = this.drafted ?? {};
+    // Back to where they were, unless they went elsewhere since.
+    if (from && from !== map && this.draft) this.page.visit(from);
     this.drafted = undefined;
     this.leftOut = [];
     return asked;
@@ -228,6 +279,7 @@ function forPerson(problem: LineProblem, line: string): string {
   if (problem === "too_many") return "That was more than can be changed at once.";
   if ("unknown" in problem) return `There is no “${problem.unknown}” on this map.`;
   if ("taken" in problem) return `Something else is called “${problem.taken}” already.`;
+  if ("no_picture" in problem) return `The map has no picture for: ${problem.no_picture}.`;
   if ("on_its_page" in problem) return `“${problem.on_its_page}” is a place of the story. Its name is changed there.`;
   return `“${problem.hidden}” is hidden in this story, so nothing was done with it.`;
 }
@@ -238,6 +290,7 @@ function forAi(problem: LineProblem, line: string): string | undefined {
   if (problem === "too_many") return `Too much at once, left out: ${line}`;
   if ("unknown" in problem) return `Not on the map: ${problem.unknown}`;
   if ("taken" in problem) return `The name is taken: ${problem.taken}`;
+  if ("no_picture" in problem) return `The map has no picture for these: ${problem.no_picture}`;
   if ("on_its_page" in problem) return `The name cannot be changed on the map: ${problem.on_its_page}`;
   return undefined;
 }

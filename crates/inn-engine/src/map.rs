@@ -72,7 +72,10 @@ pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
 };
-pub use wording::{LineProblem, NamedPlace, ReadLine, ReadSteps, STEP_LINES, describe, read_steps};
+pub use wording::{
+    LineProblem, NamedPlace, PLAN_LINES, PlanFor, ReadLine, ReadSteps, STEP_LINES, describe,
+    plan_for, read_steps,
+};
 
 use rooms::Rooms;
 pub use words::{RoomKind, is_room};

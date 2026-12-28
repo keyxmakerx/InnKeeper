@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use inn_engine::library::Prepared;
 use inn_engine::map::{
     self, KnownPlace, MapBeside, MapPick, MapQuestion, MapSent, MapStep, MapTarget, NamedPlace,
-    STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_name, map_secrets,
-    maps_here, met, offer, publish_maps, read_steps, show_maps, take_maps,
+    PLAN_LINES, STEP_LINES, WholeMaps, change, describe, draw, draw_to_change, map_name,
+    map_secrets, maps_here, met, offer, plan_for, publish_maps, read_steps, show_maps, take_maps,
 };
 use inn_engine::story::Numbers;
 use inn_protocol::{
@@ -126,6 +126,33 @@ pub fn change_maps(
 #[wasm_bindgen(js_name = mapLines)]
 pub fn map_lines() -> String {
     STEP_LINES.to_owned()
+}
+
+/// How an AI writes what is there, for the app to lay out.
+#[wasm_bindgen(js_name = planLines)]
+pub fn plan_lines() -> String {
+    PLAN_LINES.to_owned()
+}
+
+/// Which map such a plan is for. Null if the text is none.
+#[wasm_bindgen(js_name = planFor)]
+#[allow(clippy::too_many_arguments)]
+pub fn plan_for_map(
+    story: &str,
+    seed: u32,
+    maps: &str,
+    known: &str,
+    map: &str,
+    names: &str,
+    here: &str,
+    text: &str,
+) -> Answer {
+    let maps: Vec<StoryMap> = read(maps)?;
+    let (places, ways): (Vec<KnownPlace>, Vec<[MapPlace; 2]>) = read(known)?;
+    let names: Vec<NamedPlace> = read(names)?;
+    let here: Option<MapPlace> = read(here)?;
+    let seen = draw_to_change(read(story)?, seed, &maps, &places, &ways);
+    write(&plan_for(&seen, read(map)?, &names, here.as_ref(), text))
 }
 
 /// `names` are the [`NamedPlace`]s that the AI may hear of. No other place is told.

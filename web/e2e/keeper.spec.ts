@@ -1187,3 +1187,34 @@ for (const [name, viewport] of Object.entries(sizes)) {
     expect(await topOf(keep)).toBe(place);
   });
 }
+
+test("a whole place is drawn from what an AI says is there", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  ai.moves = [
+    "INSIDE The Lantern Inn\nFLOOR Ground floor\nTaproom | large | fireplace, tables\nKitchen | usual | stove, harp\nFLOOR Upper floor\nBlue room | small | bed\nEND",
+  ];
+  await button(page, "Draw this place").click();
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = page.getByRole("region", { name: "What Keeper would change" });
+  await expect(page.getByText("The map has no picture for: harp.")).toBeVisible();
+  const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
+  await expect(mark("Taproom")).toBeVisible();
+  await page.getByRole("button", { name: "Upper floor", exact: true }).click();
+  await expect(mark("Blue room")).toBeVisible();
+  await expectAccessible(page);
+  // Thrown away, it shows the map from before.
+  await draft.getByRole("button", { name: "Change it" }).click();
+  await expect(mark("Taproom")).toHaveCount(0);
+  await expect(mark("The Lantern Inn")).toBeVisible();
+
+  ai.moves = ["INSIDE The Lantern Inn\nTaproom | large | fireplace\nKitchen | usual | stove\nEND"];
+  await page.keyboard.press("Enter");
+  await draft.getByRole("button", { name: "Keep" }).click();
+  await expect(mark("Kitchen")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(mark("Kitchen")).toHaveCount(0);
+});

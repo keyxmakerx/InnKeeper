@@ -471,8 +471,13 @@
       // Ground and trees may run out of sight, if that brings every place into it. As little of them as that takes.
       const { left, right, top, bottom } = reach([...spots.values()]);
       const [across, along] = [(width / 2 - edge * 0.8) / enough, (height / 2 - edge) / enough / (solid ? 0.8 : 1)];
-      if (right - left <= across * 2 && bottom - top <= along * 2) middle = { x: clamp(middle.x, right - across, left + across), y: clamp(middle.y, bottom - along, top + along) };
-      else goTo(self?.place ?? places[0]?.id);
+      const fits = right - left <= across * 2 && bottom - top <= along * 2;
+      if (!fits) goTo(self?.place ?? places[0]?.id);
+      // Nor is there empty land on one side while places are out of sight on the other.
+      const within = (at: number, low: number, high: number) => clamp(at, Math.min(low, high), Math.max(low, high));
+      // A long name at the edge needs a little more than its mark.
+      const sideways = fits ? across : across - 0.3;
+      middle = { x: within(middle.x, left + sideways, right - sideways), y: within(middle.y, top + along, bottom - along) };
     }
     keep();
   }
@@ -514,6 +519,15 @@
     untrack(() => {
       if (solid && indoors && seenOnce && !strayed && !editing) fit();
     });
+  });
+  // A map that was drawn anew comes into view whole, also once the draft no longer takes
+  // room from it. Whoever moved it since keeps it as it is.
+  const redrawn = $derived(places.filter(({ id }) => proposed[id]).length > 2);
+  let whole = false;
+  $effect(() => {
+    void [width, height];
+    if (redrawn) whole = true;
+    if (whole) untrack(() => seenOnce && !shown && !strayed && fit());
   });
   /** How the map stood before a note opened, and where the note then left it. */
   let before: { middle: Spot; scale: number; turn: number; height: number; left: Spot } | undefined;

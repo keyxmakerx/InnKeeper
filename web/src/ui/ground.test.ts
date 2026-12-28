@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { drawnFrom, type Ground, idOf, itemOf, lookOf, ownOf, type OwnThing, themeCalled, toPoint, toSpot, usualsOf } from "./ground";
 import { inside, walls } from "./map";
 import { themeFor, themeOf } from "./map-themes";
-import { recipes } from "./map-things";
+import { recipeFor, recipes } from "./map-things";
 import { onTheWay } from "./walk";
 
 const zero = "00000000-0000-0000-0000-000000000000";
@@ -127,6 +127,16 @@ test("a thing whose form nobody knows shows as the usual one of its kind", () =>
   const forms = (from: string) => drawnFrom({ ...empty, theme: { ...empty.theme, from }, things }, [], []).scenery.map(({ form }) => form);
   expect(forms("plain")).toEqual(["bench", "cart", "bus", "fountain"]);
   expect(forms("city")).toEqual(["bench", "car", "bus", "fountain"]);
+});
+
+test("a map from a newer version shows a plain thing for each that this one does not have", () => {
+  const kinds = ["other", "container", "seat", "fire", "machine", "dwelling", "landmark"] as const;
+  const things = kinds.map((thing) => ({ id: thing, thing, form: "spinning wheel", colour: "", at: [1, 1], size: 80, turn: 0, floor: zero, belongs: null }) as Ground["things"][number]);
+  const drawn = drawnFrom({ ...empty, things }, [], []).scenery;
+  expect(drawn.map(({ kind }) => kind)).toEqual(["other", "other", "other", "fire", "other", "house", "other"]);
+  const look = { tree: "leafy", house: "house" } as const;
+  // A box for what is not known at all, and otherwise the usual one.
+  expect(drawn.map((one) => recipeFor(one, look)?.id)).toEqual([undefined, "barrel", "bench", "fire", "crane", "house", "fountain"]);
 });
 
 test("a thing that somebody changed keeps all its colours and its height", () => {

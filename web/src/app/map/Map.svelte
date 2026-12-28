@@ -30,7 +30,7 @@
   import { MapDrafting } from "./drafting.svelte";
   import ItemLook from "./ItemLook.svelte";
   import MapKeeper from "./MapKeeper.svelte";
-  import { onMap } from "../assistant/onmap.svelte";
+  import { DRAW_PLACE, onMap } from "../assistant/onmap.svelte";
   import { STOPPED } from "../assistant/talk.svelte";
   import MapSettings from "./MapSettings.svelte";
   import { again, freshName, type Making, toStore } from "./own/making";
@@ -304,8 +304,8 @@
   let sayAgain = $state.raw<{ words: string }>();
   const ideas = $derived(
     page.isInside
-      ? ["A second floor with four rooms and stairs", "A platform in the largest room"]
-      : ["Draw the place of this story", "A river from the north to the south", "A pine wood in the west"],
+      ? [DRAW_PLACE, "A second floor with four rooms and stairs", "A platform in the largest room"]
+      : [DRAW_PLACE, "A river from the north to the south", "A pine wood in the west"],
   );
   function say(words: string) {
     sayAgain = undefined;
@@ -683,6 +683,7 @@
     bind:open={choosing}
     {ground}
     {theme}
+    inside={page.isInside}
     onthing={({ thing, form }) => page.addThing(thing, form)}
     onbrush={isPicture || page.isInside ? undefined : () => paint("thing")}
     onsign={(sign) => page.addMarker(sign)}

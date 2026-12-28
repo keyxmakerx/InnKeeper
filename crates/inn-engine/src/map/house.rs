@@ -191,12 +191,26 @@ fn add(map: &mut StoryMap, place: &MapPlace, kind: RoomKind, open: &HashSet<&Map
         at: area.middle(),
         floor,
     });
-    map.shapes.push(MapShape {
-        id: laid_out(id_from(map.id, &text)),
-        ground: Some(match kind {
-            RoomKind::Open => MapGround::Paved,
-            _ => MapGround::Room,
-        }),
+    let id = laid_out(id_from(map.id, &text));
+    let ground = match kind {
+        RoomKind::Open => MapGround::Paved,
+        _ => MapGround::Room,
+    };
+    map.shapes.push(room(id, ground, area, floor, place));
+    true
+}
+
+/// A room of the house, without a name of its own.
+pub(super) fn room(
+    id: Uuid,
+    ground: MapGround,
+    area: Area,
+    floor: Uuid,
+    place: &MapPlace,
+) -> MapShape {
+    MapShape {
+        id,
+        ground: Some(ground),
         points: area.corners().to_vec(),
         mask: None,
         line: false,
@@ -208,8 +222,7 @@ fn add(map: &mut StoryMap, place: &MapPlace, kind: RoomKind, open: &HashSet<&Map
         theme: Private::default(),
         floor,
         belongs: Some(place.clone()),
-    });
-    true
+    }
 }
 
 /// The spot wall to wall with the others that keeps the house as compact as can be. The

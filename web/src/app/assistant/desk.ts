@@ -16,11 +16,10 @@ import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
 import { type KeptDesk, lately, placesOf } from "./kept";
-import { INSIDE } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
-import { mapLines } from "../../engine/map";
+import { mapLines, planLines } from "../../engine/map";
 import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
 import { find } from "./search";
@@ -273,7 +272,10 @@ const MOST_CLEARED = 20;
 export const MAP_TOOL: ToolDefinition = tool(
   "map",
   "The story's map that is open. Without changes it gives the map in words, and how to write changes. With changes it shows the person a draft of them on the map, in place of the last draft. They keep or throw away each one.",
-  { changes: { type: "string", description: "Only after you were given the map. One change on each line." } },
+  {
+    changes: { type: "string", description: "Only after you were given the map. One change on each line." },
+    whole: { type: "boolean", description: "True if the person wants the whole place drawn. It then gives another way to write it." },
+  },
   [],
 );
 
@@ -869,7 +871,7 @@ export class Desk {
   }
 
   /** The open map in words, if this service may read its story. Asks if it may not. */
-  async mapInWords(service: ServiceRef): Promise<{ map: string; scene: string } | undefined> {
+  async mapInWords(service: ServiceRef): Promise<{ map: string; places: string; scene: string } | undefined> {
     const { things, map } = this.options;
     await things.ready();
     const story = things.get(map()?.story ?? "");
@@ -887,7 +889,7 @@ export class Desk {
     this.take(now, true);
     this.maps.add(story.id);
     this.toldOf.add(story.id);
-    return { map: open.tell(), scene };
+    return { map: open.tell(), places: open.tellPlaces(), scene };
   }
 
   /** Changes nothing. The person keeps what they like, on the map. */
@@ -899,7 +901,7 @@ export class Desk {
     return open.propose(changes, this.options.asked(), strange);
   }
 
-  private async map({ changes }: Record<string, unknown>, service: ServiceRef): Promise<object> {
+  private async map({ changes, whole }: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const open = this.options.map();
     if (!open?.canChange) return problem("No map is open that can be changed.");
     const text = Array.isArray(changes) ? changes.filter((one) => typeof one === "string").join("\n") : textIn(changes)?.trim();
@@ -907,7 +909,9 @@ export class Desk {
       const map = await this.mapInWords(service);
       if (map === undefined && this.unsure) return problem("The map cannot be read now. Go on without it.");
       if (map === undefined) return problem("The person did not let you read the map. Go on without it.");
-      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), ...map, changes: `${mapLines()}\n${INSIDE}` };
+      const { scene, places } = map;
+      const given = whole === true ? { places, changes: planLines() } : { map: map.map, changes: mapLines() };
+      return { ...(text ? notDrafted("Read the map first, then give the changes.") : {}), ...given, scene };
     }
     const { shown, problems } = this.proposeOnMap(text);
     if (!shown) return notDrafted(problems.join(" "));
