@@ -1467,7 +1467,7 @@ impl Build<'_> {
 
     /// Whether the user has just said something, and named nobody who is there.
     fn may_ask_a_stranger(&self) -> bool {
-        let newest = self.scene.story().next_back().map(|(_, line)| line);
+        let newest = self.heard().next_back().map(|(_, line)| line);
         let Some(line) = newest.filter(|line| line.from == Speaker::User) else {
             return false;
         };
