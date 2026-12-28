@@ -1,0 +1,521 @@
+//! Which places are rooms, and of which house, as far as one reader knows.
+//!
+//! This only decides what is drawn: who is where and who hears whom goes by
+//! [`Gazetteer::meant`] as before. Only messages that the reader has read count, so a
+//! room that they do not know is not in here, and nothing drawn from it can tell of one.
+//!
+//! A house is one because the story names a room of it ("The Lantern, kitchen"), or
+//! because of its name. Without either, a room stays a place like any other, unless the
+//! story goes straight from one room to another. Then the two share a house that nobody
+//! has named.
+
+use super::ground::INDOORS;
+use super::words::{Parts, RoomKind, capital, has_rooms, inner, parts, room_name};
+use super::*;
+
+/// A house that the story has not named is called this.
+const NO_NAME: &str = "Indoors";
+
+/// A place that is drawn and that nobody is at in the sense of [`Gazetteer`]: a room that
+/// the story only named behind its house, or a house that it only named behind a room.
+#[derive(Clone)]
+pub(super) struct Extra {
+    pub place: MapPlace,
+    pub name: String,
+    room: Option<KnownRoom>,
+    near: Option<MapPlace>,
+    /// How many places were known before it.
+    before: usize,
+    since: Option<usize>,
+    last_there: Option<MapMoment>,
+}
+
+#[derive(Default)]
+pub(super) struct Rooms {
+    /// The rooms that are places of their own.
+    of: HashMap<MapPlace, KnownRoom>,
+    extra: Vec<Extra>,
+    /// Houses, because the story named a room of theirs.
+    proven: HashSet<MapPlace>,
+    /// More than a house, whatever else the story says.
+    areas: HashSet<MapPlace>,
+    /// For each message that the reader knows, the house where it was.
+    houses: HashMap<usize, MapPlace>,
+    /// And the room, if it is told apart from the place.
+    stood: HashMap<usize, MapPlace>,
+}
+
+/// A place as a part of an id.
+fn key_of(place: &MapPlace) -> String {
+    match place {
+        MapPlace::Piece(id) => id.to_string(),
+        MapPlace::Loose(name) => name.expose().clone(),
+    }
+}
+
+/// The id of a room of this house. No place that the story names has a comma in it.
+fn room_id(key: &str, house: &MapPlace) -> Option<MapPlace> {
+    let id = MapPlace::loose(&format!("{key}, {}", key_of(house)));
+    id.check().is_ok().then_some(id)
+}
+
+/// Whether this is the id of a room of this house.
+pub(super) fn is_part_of(place: &MapPlace, house: &MapPlace) -> bool {
+    let name = match place {
+        MapPlace::Loose(name) => name.expose(),
+        MapPlace::Piece(_) => return false,
+    };
+    let room = name.strip_suffix(&*key_of(house));
+    room.is_some_and(|room| room.ends_with(", "))
+}
+
+/// The id of a room, or of a house without a name, once the place in it is another.
+/// None if it has nothing to do with that one.
+pub(super) fn renamed(id: &MapPlace, place: &MapPlace, now: &MapPlace) -> Option<MapPlace> {
+    let MapPlace::Loose(name) = id else {
+        return None;
+    };
+    if is_part_of(id, place) {
+        let room = name.expose().strip_suffix(&*key_of(place))?;
+        return room_id(room.strip_suffix(", ")?, now);
+    }
+    let first = name.expose().strip_suffix(INDOORS)?;
+    (first == key_of(place)).then(|| unnamed(now)).flatten()
+}
+
+/// What such an id says to whoever has nothing but the id: the room without its house.
+pub(super) fn told(name: &str, is_drawn: bool) -> String {
+    let room = name.split_once(", ").filter(|_| is_drawn);
+    room.map_or(name, |(room, _)| room).to_owned()
+}
+
+/// The house without a name around this room.
+fn unnamed(room: &MapPlace) -> Option<MapPlace> {
+    let id = MapPlace::loose(&format!("{}{INDOORS}", key_of(room)));
+    id.check().is_ok().then_some(id)
+}
+
+impl Rooms {
+    fn has(&self, place: &MapPlace) -> bool {
+        self.extra.iter().any(|one| one.place == *place)
+    }
+
+    /// A house without a name needs two rooms, or it is only another word for the one.
+    fn is_house(&self, house: &MapPlace) -> bool {
+        let rooms = self.of.values().filter(|room| room.house == *house);
+        !self.areas.contains(house) && (self.proven.contains(house) || rooms.count() > 1)
+    }
+
+    fn room_of(&self, place: &MapPlace) -> Option<&KnownRoom> {
+        let room = self.of.get(place)?;
+        self.is_house(&room.house).then_some(room)
+    }
+
+    fn shows(&self, extra: &Extra) -> bool {
+        let house = extra.room.as_ref().map_or(&extra.place, |room| &room.house);
+        self.is_house(house)
+    }
+
+    pub fn extras(&self) -> impl Iterator<Item = &Extra> {
+        self.extra.iter().filter(|extra| self.shows(extra))
+    }
+
+    /// The room in which the reader was in this message, if it is not the place itself.
+    pub fn stood(&self, message: usize) -> Option<&MapPlace> {
+        let place = self.stood.get(&message)?;
+        let mut extra = self.extras();
+        (self.of.contains_key(place) || extra.any(|one| one.place == *place)).then_some(place)
+    }
+
+    /// The same place in a story with other ids.
+    pub fn shared(extra: &Extra, id: impl Fn(&MapPlace) -> Option<MapPlace>) -> Option<MapPlace> {
+        let MapPlace::Loose(name) = &extra.place else {
+            return None;
+        };
+        match &extra.room {
+            Some(room) => {
+                let key = name.expose().split_once(", ")?.0;
+                // A house that is only drawn has its id from the words of the story.
+                let house = match &room.house {
+                    MapPlace::Piece(_) => id(&room.house)?,
+                    MapPlace::Loose(_) => id(&room.house).unwrap_or_else(|| room.house.clone()),
+                };
+                room_id(key, &house)
+            }
+            None => match name.expose().strip_suffix(INDOORS).map(Uuid::try_parse) {
+                Some(Ok(room)) => unnamed(&id(&MapPlace::Piece(room))?),
+                _ => Some(extra.place.clone()),
+            },
+        }
+    }
+}
+
+impl Extra {
+    pub fn shown(&self) -> ShownPlace {
+        ShownPlace {
+            id: self.place.clone(),
+            name: self.name.clone(),
+            known: MapKnown::Visited,
+            summary: String::new(),
+            sections: Vec::new(),
+            last_there: self.last_there.clone(),
+        }
+    }
+
+    fn known(&self) -> KnownPlace {
+        KnownPlace {
+            place: self.place.clone(),
+            near: self.near.clone(),
+            been: true,
+            open: true,
+            room: self.room.clone(),
+            part: self.room.is_some(),
+        }
+    }
+}
+
+impl<'a> Gazetteer<'a> {
+    /// In the order in which the reader came to know them, with the houses and rooms that
+    /// are only drawn.
+    pub(super) fn known(&self) -> Vec<KnownPlace> {
+        self.known_since().into_iter().map(|(_, one)| one).collect()
+    }
+
+    /// With the position of the message in which the reader first heard of each.
+    pub(super) fn known_since(&self) -> Vec<(Option<usize>, KnownPlace)> {
+        let mut extra: Vec<&Extra> = self.rooms.extras().collect();
+        // Stable, so those of one moment keep their order.
+        extra.sort_by_key(|one| one.before);
+        let mut extra = extra.into_iter().peekable();
+        let mut known = Vec::with_capacity(self.found.len());
+        for (at, found) in self.found.iter().enumerate() {
+            while let Some(one) = extra.next_if(|one| one.before <= at) {
+                known.push((one.since, one.known()));
+            }
+            known.push((found.since, self.known_of(found)));
+        }
+        known.extend(extra.map(|one| (one.since, one.known())));
+        known
+    }
+
+    pub(super) fn known_of(&self, found: &Found) -> KnownPlace {
+        let open = self.knows_all || Self::is_open(found);
+        KnownPlace {
+            place: found.id.clone(),
+            near: found.near.clone().filter(|near| *near != found.id),
+            been: self.knows_all || found.known == MapKnown::Visited,
+            open,
+            room: self.rooms.room_of(&found.id).filter(|_| open).cloned(),
+            part: false,
+        }
+    }
+
+    /// Pieces that are rooms, by their names and links, of the one house that they go with.
+    pub(super) fn linked_rooms(&mut self) {
+        let links = self.links();
+        for at in 0..self.found.len() {
+            let name = &self.found[at].name;
+            let Some(kind) = inner(name).filter(|_| !has_rooms(name)) else {
+                continue;
+            };
+            let others = links.iter().filter_map(|&(one, other)| match at {
+                _ if one == at => Some(other),
+                _ if other == at => Some(one),
+                _ => None,
+            });
+            let mut houses = others.filter(|&other| has_rooms(&self.found[other].name));
+            if let (Some(house), None) = (houses.next(), houses.next()) {
+                let house = self.found[house].id.clone();
+                self.rooms.proven.insert(house.clone());
+                let room = KnownRoom { house, kind };
+                self.rooms.of.insert(self.found[at].id.clone(), room);
+            }
+        }
+    }
+
+    /// The same place in the same words as in the message `before`. Whether the reader knows
+    /// that one.
+    pub(super) fn stay_in(&mut self, message: usize, before: usize, moment: &MapMoment) -> bool {
+        let Some(house) = self.rooms.houses.get(&before).cloned() else {
+            return false;
+        };
+        self.rooms.houses.insert(message, house);
+        if let Some(room) = self.rooms.stood.get(&before).cloned() {
+            let mut extra = self.rooms.extra.iter_mut();
+            if let Some(extra) = extra.find(|extra| extra.place == room) {
+                extra.last_there = Some(moment.clone());
+            }
+            self.rooms.stood.insert(message, room);
+        }
+        true
+    }
+
+    /// Takes in what a message says of rooms. `here` is the place where it was, and
+    /// `before` the message from which its people came, if the reader knows it.
+    pub(super) fn go_in(
+        &mut self,
+        message: usize,
+        place: &str,
+        here: usize,
+        before: Option<usize>,
+        moment: &MapMoment,
+        by_player: bool,
+    ) {
+        let id = self.found[here].id.clone();
+        let named = self.of_house(place, &id, by_player);
+        let (house, room) = match named {
+            Some(Some((house, name, kind))) => {
+                self.rooms.proven.insert(house.clone());
+                let room = self.room_in(&house, &id, &name, kind, moment, by_player);
+                (house, room)
+            }
+            // The words speak of a house, but not plainly enough.
+            Some(None) => return,
+            None => match inner(place) {
+                Some(kind) => {
+                    let Some(found) = self.straight_on(place, &id, kind, before, moment, by_player)
+                    else {
+                        return;
+                    };
+                    found
+                }
+                None => (id, None),
+            },
+        };
+        self.rooms.houses.insert(message, house);
+        if let Some(room) = room {
+            self.rooms.stood.insert(message, room);
+        }
+    }
+
+    /// Somebody goes to a room of the house where the story is.
+    pub(super) fn hear_of_room(&mut self, message: usize, place: &str, to: usize) {
+        let found = &self.found[to];
+        let house = self.rooms.houses.get(&message).cloned();
+        let house = house.filter(|house| *house != found.id && self.is_plain_house(house));
+        if let (Some(house), Some(kind), None) = (house, inner(place), found.piece) {
+            let own = self.rooms.of.entry(found.id.clone());
+            own.or_insert(KnownRoom { house, kind });
+        }
+    }
+
+    /// The house that these words name, and what they call the room. `Some(None)` if they
+    /// name more than one place and no room.
+    #[allow(clippy::type_complexity)]
+    fn of_house(
+        &mut self,
+        place: &str,
+        here: &MapPlace,
+        by_player: bool,
+    ) -> Option<Option<(MapPlace, String, RoomKind)>> {
+        let is_house = |words: &str| {
+            let id = MapPlace::loose(&bare(words));
+            let mut pieces = self.found.iter().filter(|found| found.piece.is_some());
+            let piece = pieces.find(|found| bare(&found.name) == bare(words));
+            let id = piece.map_or(&id, |found| &found.id);
+            self.rooms.proven.contains(id)
+        };
+        match parts(place, is_house)? {
+            Parts::Area(area) => {
+                if let Some(area) = self.meant(area, "") {
+                    self.rooms.areas.insert(area);
+                }
+                Some(None)
+            }
+            Parts::Room {
+                house,
+                room,
+                kind,
+                inwards,
+            } => {
+                let (house, room) = (house.to_owned(), room.to_owned());
+                let Some(id) = self.meant(&house, "") else {
+                    return Some(None);
+                };
+                // Going inwards, the words lead to the house, unless the room is a piece.
+                let is_shut = by_player && self.is_shut(&id);
+                let is_other = inwards && id != *here && !self.is_named(here, &room);
+                if is_shut || is_other {
+                    return Some(None);
+                }
+                if self.position(&id).is_none() && !self.rooms.has(&id) {
+                    if matches!(id, MapPlace::Piece(_)) {
+                        return Some(None);
+                    }
+                    let at = self.position(here).unwrap_or_default();
+                    self.rooms.extra.push(Extra {
+                        place: id.clone(),
+                        name: capital(&house),
+                        room: None,
+                        near: self.found[at].near.clone().filter(|near| near != here),
+                        before: at,
+                        since: self.found[at].since,
+                        last_there: None,
+                    });
+                }
+                Some(Some((id, room, kind)))
+            }
+        }
+    }
+
+    /// Whether this place is the room of these words, and not the house that they lie in.
+    fn is_named(&self, place: &MapPlace, room: &str) -> bool {
+        let found = self.position(place).map(|at| &self.found[at]);
+        found.is_some_and(|found| {
+            let is_room = found.piece.is_some() && inner(&found.name).is_some();
+            bare(&found.name) == bare(room) || (is_room && !has_rooms(&found.name))
+        })
+    }
+
+    /// Straight from one room to the next: they are in one house.
+    fn straight_on(
+        &mut self,
+        place: &str,
+        id: &MapPlace,
+        kind: RoomKind,
+        before: Option<usize>,
+        moment: &MapMoment,
+        by_player: bool,
+    ) -> Option<(MapPlace, Option<MapPlace>)> {
+        let found = self.position(id).map(|at| &self.found[at])?;
+        // "The kitchen" is the inn, for whoever is in there.
+        let is_house = is_room(place)
+            && inner(&found.name).is_none()
+            && (found.piece.is_none() || has_rooms(&found.name));
+        if is_house {
+            self.rooms.proven.insert(id.clone());
+            let room = self.room_in(id, id, place, kind, moment, by_player);
+            return Some((id.clone(), room));
+        }
+        let was = before
+            .and_then(|before| self.rooms.houses.get(&before))
+            .cloned();
+        let was = was.filter(|house| self.is_plain_house(house));
+        let own = self.rooms.of.get(id).map(|room| room.house.clone());
+        let house = match (was, own) {
+            // In another house, a room of the same name is another one.
+            (Some(was), Some(own)) if was != own && self.rooms.proven.contains(&was) => {
+                let room = self.room_in(&was, &was, place, kind, moment, by_player);
+                return Some((was, room));
+            }
+            (_, Some(own)) => own,
+            (Some(was), None) => was,
+            (None, None) => {
+                let house = unnamed(id)?;
+                let at = self.position(id)?;
+                self.rooms.extra.push(Extra {
+                    place: house.clone(),
+                    name: NO_NAME.to_owned(),
+                    room: None,
+                    near: self.found[at].near.clone(),
+                    before: at,
+                    since: self.found[at].since,
+                    last_there: None,
+                });
+                house
+            }
+        };
+        let room = KnownRoom {
+            house: house.clone(),
+            kind,
+        };
+        self.rooms.of.entry(id.clone()).or_insert(room);
+        Some((house, None))
+    }
+
+    /// Whether going on to a room from here stays in this house.
+    fn is_plain_house(&self, house: &MapPlace) -> bool {
+        let found = self.position(house).map(|at| &self.found[at]);
+        self.rooms.proven.contains(house)
+            || self.rooms.has(house)
+            || found.is_some_and(|found| has_rooms(&found.name))
+    }
+
+    /// The room of this house that these words name. It is a place of its own if the story
+    /// is there now, or if the story has been there by another way.
+    fn room_in(
+        &mut self,
+        house: &MapPlace,
+        here: &MapPlace,
+        words: &str,
+        kind: RoomKind,
+        moment: &MapMoment,
+        by_player: bool,
+    ) -> Option<MapPlace> {
+        let own = KnownRoom {
+            house: house.clone(),
+            kind,
+        };
+        // An older place can stand here if only the words behind it say where this is.
+        if here != house && self.is_named(here, words) {
+            self.rooms.of.insert(here.clone(), own);
+            return None;
+        }
+        let (key, name) = room_name(words)?;
+        let pieces = self.pieces.iter().zip(&self.names);
+        let piece =
+            pieces.filter(|(piece, name)| **name == key && MapPlace::Piece(piece.id) != *house);
+        let piece = piece.map(|(piece, _)| (MapPlace::Piece(piece.id), piece.spoiler));
+        let pieces: Vec<(MapPlace, bool)> = piece.collect();
+        if let Some((piece, is_secret)) = pieces.first() {
+            // Which one is meant is not certain, or it may not be told.
+            let is_told = !by_player && !is_secret && pieces.len() == 1;
+            let room = is_told.then(|| self.rooms.of.entry(piece.clone()).or_insert(own));
+            return room
+                .filter(|room| room.house == *house)
+                .map(|_| piece.clone());
+        }
+        let mut same = self.found.iter().filter(|found| {
+            let room = self.rooms.of.get(&found.id);
+            room.is_some_and(|room| room.house == *house) && bare(&found.name) == key
+        });
+        if let Some(found) = same.next() {
+            return Some(found.id.clone());
+        }
+        let id = room_id(&key, house)?;
+        let extra = self.rooms.extra.iter().position(|one| one.place == id);
+        let at = extra.unwrap_or_else(|| {
+            self.rooms.extra.push(Extra {
+                place: id.clone(),
+                name,
+                room: Some(own),
+                near: Some(house.clone()),
+                before: self.found.len(),
+                since: self.reading,
+                last_there: None,
+            });
+            self.rooms.extra.len() - 1
+        });
+        self.rooms.extra[at].last_there = Some(moment.clone());
+        Some(id)
+    }
+
+    /// What another reader knows of rooms, after all that this one does. What was there
+    /// `before` stays where it was.
+    pub(super) fn add_rooms(&mut self, other: &Rooms, before: &HashSet<MapPlace>) {
+        for extra in &other.extra {
+            if !self.rooms.has(&extra.place) && self.position(&extra.place).is_none() {
+                self.rooms.extra.push(Extra {
+                    before: usize::MAX,
+                    last_there: None,
+                    ..extra.clone()
+                });
+            }
+        }
+        for (place, room) in &other.of {
+            if !before.contains(place) {
+                let own = self.rooms.of.entry(place.clone());
+                own.or_insert_with(|| room.clone());
+            }
+        }
+        self.rooms.proven.extend(other.proven.iter().cloned());
+        self.rooms.areas.extend(other.areas.iter().cloned());
+    }
+
+    /// What shows only on the drawing.
+    pub(super) fn drawn(&self, atlas: &Atlas) -> Vec<ShownPlace> {
+        let extra = self.rooms.extras();
+        let extra = extra.filter(|extra| atlas.stands(&extra.place).is_some());
+        extra.map(Extra::shown).collect()
+    }
+}

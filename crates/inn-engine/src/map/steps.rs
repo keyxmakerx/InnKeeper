@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::ground::{Atlas, Ground, door_between};
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
+use super::rooms::renamed;
 use crate::private_debug;
 
 mod sow;
@@ -362,14 +363,20 @@ pub fn change(
             refused.push((number as u32, refusal));
         }
     }
-    let was = |id: Uuid| maps.iter().find(|map| map.id == id);
+    // A house that was laid out by itself stays unstored until it is changed.
+    let laid_out = seen.houses.iter().filter(|house| house.id != map);
+    let was: HashMap<Uuid, &StoryMap> = maps
+        .iter()
+        .chain(laid_out)
+        .map(|map| (map.id, map))
+        .collect();
     Changed {
         settings: desk.settings,
         maps: desk
             .maps
             .into_values()
-            .filter(|map| match was(map.id) {
-                Some(was) => was != map,
+            .filter(|map| match was.get(&map.id) {
+                Some(was) => *was != map,
                 None => refused.len() < steps.len(),
             })
             .collect(),
@@ -407,7 +414,11 @@ impl Desk {
         let first = first_map(story);
         let mut desk = Self {
             settings: settings.clone(),
-            maps: maps.iter().map(|map| (map.id, map.clone())).collect(),
+            maps: maps
+                .iter()
+                .chain(&seen.houses)
+                .map(|map| (map.id, map.clone()))
+                .collect(),
             first,
             map,
             places: HashSet::new(),
@@ -1001,6 +1012,8 @@ impl Desk {
         let swap = |one: &mut MapPlace| {
             if one == place {
                 *one = now.clone();
+            } else if let Some(room) = renamed(one, place, now) {
+                *one = room;
             }
         };
         for map in self.maps.values_mut() {

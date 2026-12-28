@@ -59,6 +59,9 @@ const MOST_OWN = 60;
 /** What a new floor is called. */
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
 
+/** With the rooms and houses that are only on the drawing. */
+const allOf = (view: MapView | undefined) => (view ? [...view.places, ...view.drawn] : []);
+
 /** What is different while several people play the story, each in their own browser. */
 export interface MapOthers {
   /** Somebody else's story. The map is the host's, and only they change it. */
@@ -185,7 +188,7 @@ export class MapPage {
   private readonly everything = $derived.by(() => this.view(true));
   private readonly places = $derived.by(() => {
     const view = this.showHidden ? this.everything : this.known;
-    return new Map(view?.places.map((one) => [one.id, one]));
+    return new Map(allOf(view).map((one) => [one.id, one]));
   });
 
   private readonly around = $derived.by((): readonly ShownPerson[] => {
@@ -206,11 +209,13 @@ export class MapPage {
       return { name: story.nameOf({ character: id }), ...(accent ? { accent } : {}) };
     });
   });
+  private readonly self = $derived.by(() =>
+    this.known?.people.find(({ id }) => id === this.story.saved?.playing),
+  );
   /** Where the persona is. */
-  readonly here = $derived.by((): MapPlace | undefined => {
-    const self = this.known?.people.find(({ id }) => id === this.story.saved?.playing);
-    return self?.at ?? undefined;
-  });
+  readonly here = $derived.by((): MapPlace | undefined => this.self?.at ?? undefined);
+  /** The same, or the room of that house, if the story named one. */
+  private readonly room = $derived.by(() => this.self?.room ?? this.here);
   /** Where one can go from there, as far as the persona knows, also on another map. */
   waysFrom(place: MapPlace): MapPlace[] {
     const ways = (this.known?.ways ?? []).filter((way) => way.includes(place));
@@ -250,7 +255,7 @@ export class MapPage {
   readonly knows = $derived.by((): Knowing & { names: NamedPlace[] } => {
     const { known } = this;
     if (!known) return { places: [], ways: [], names: [] };
-    const names = known.places.filter((one) => one.known !== "shown");
+    const names = allOf(known).filter((one) => one.known !== "shown");
     const ids = new Set(names.map(({ id }) => id));
     const { places, ways } = knowingOf(known);
     return {
@@ -264,7 +269,7 @@ export class MapPage {
   /** The others, also by what they are called. */
   readonly unknown = $derived.by((): MapPlace[] => {
     const known = new Set(this.knows.places.map(({ place }) => place));
-    const others = this.everything?.places.filter(({ id }) => !known.has(id)) ?? [];
+    const others = allOf(this.everything).filter(({ id }) => !known.has(id));
     const both = others.flatMap(({ id, name }) => [id, loose(this.called(id, name))]);
     return both.filter((one) => !known.has(one));
   });
@@ -287,7 +292,7 @@ export class MapPage {
 
   private isTaken(name: string): boolean {
     return (
-      !!this.everything?.places.some((one) => one.id === loose(name) || same(one.name, name)) ||
+      allOf(this.everything).some((one) => one.id === loose(name) || same(one.name, name)) ||
       this.maps.atlas.called.some((one) => same(one.name, name)) ||
       [...this.lore.values()].some((piece) => same(piece.name, name))
     );
@@ -302,11 +307,15 @@ export class MapPage {
 
   // The map that is looked at
 
-  /** The one on which the persona is, or the one that the story began with. */
+  /** The one on which the persona is, or the one that the story began with. A house that
+   * was laid out by itself comes first only while nothing else is known around it. */
   private readonly home = $derived.by(() => {
-    const { here } = this;
+    const { room } = this;
     const { maps } = this.maps.atlas;
-    return here ? maps.find((map) => isOn(map, here))?.map : undefined;
+    const on = (place: MapPlace) => maps.find((map) => isOn(map, place));
+    const inner = room && on(room);
+    const outer = inner?.laid_out && inner.inside ? on(inner.inside) : undefined;
+    return (outer && outer.spots.length > 1 ? outer : inner)?.map;
   });
   readonly ground = $derived.by((): Ground => {
     const { wanted, maps, home } = this;
@@ -320,7 +329,7 @@ export class MapPage {
     if (this.lookedAt !== undefined && isThere) return this.lookedAt;
     // Not the lowest one: whoever looks into a house from outside does not begin in the cellar.
     const first = floors.find(({ id }) => id === FIRST_FLOOR) ?? floors[0];
-    return spots.find(({ place }) => place === this.here)?.floor ?? first?.id ?? FIRST_FLOOR;
+    return spots.find(({ place }) => place === this.room)?.floor ?? first?.id ?? FIRST_FLOOR;
   }
   set floor(floor: string | undefined) {
     this.lookedAt = floor;
@@ -774,7 +783,10 @@ export class MapPage {
   /** What a person's usual place can be: all that the persona knows, on any map. */
   readonly haunts = $derived.by((): MapPlace[] => {
     const { maps } = this.maps.atlas;
-    const places = [...this.places.keys()].filter((place) => maps.some((map) => isOn(map, place)));
+    const drawn = new Set(this.known?.drawn.map(({ id }) => id));
+    const places = [...this.places.keys()].filter(
+      (place) => !drawn.has(place) && maps.some((map) => isOn(map, place)),
+    );
     return places.sort((one, two) => this.nameOf(one).localeCompare(this.nameOf(two)));
   });
   /** By person, where they go when nothing else is going on. */
@@ -832,7 +844,7 @@ export class MapPage {
     }
     const piece = this.piece(place);
     if (piece) return this.savePiece(piece.id, (now) => ({ ...now, name }));
-    const how = this.known?.places.find(({ id }) => id === place)?.known;
+    const how = allOf(this.known).find(({ id }) => id === place)?.known;
     const isFromStory = how === "named" || how === "visited";
     if (!same(name, this.nameOf(place)) && isFromStory) {
       return void (this.problem =
@@ -843,9 +855,12 @@ export class MapPage {
 
   /** Begins a map of a place, or goes on with the one that it has. */
   makeMap(place: MapPlace): void {
-    const map = this.maps.all.find(({ inside }) => inside === place)?.id ?? crypto.randomUUID();
+    // One that was laid out by itself is there before it is saved.
+    const drawn = this.mapIn(place)?.map;
+    const own = this.maps.all.find(({ inside }) => inside === place)?.id;
+    const map = own ?? drawn ?? crypto.randomUUID();
     this.begin();
-    if (!this.maps.saved(map) && !this.take([{ map_of: { place, id: map, name: "" } }])) return;
+    if (map !== drawn && !this.maps.saved(map) && !this.take([{ map_of: { place, id: map, name: "" } }])) return;
     this.visit(map);
   }
 

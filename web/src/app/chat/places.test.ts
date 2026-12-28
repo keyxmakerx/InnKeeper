@@ -266,13 +266,14 @@ test("a room and the house that it is in are one place, and two of its rooms are
   expect(await said()).toEqual(["The granary"]);
   expect(await said()).toEqual(["The mill"]);
   const mill = "loose:mill";
+  const made = () => places.map.maps.atlas.maps.filter((map) => !map.laid_out);
   places.map.begin();
   expect(places.map.take([{ inside: { place: "loose:granary", inside: mill } }])).toBe(true);
-  expect(places.map.maps.atlas.maps).toHaveLength(1);
+  expect(made()).toHaveLength(1);
   expect(await said()).toEqual([]);
   // The same when the mill has a map of its own.
   expect(places.map.take([{ map_of: { place: mill, id: crypto.randomUUID(), name: "" } }])).toBe(true);
-  expect(places.map.maps.atlas.maps).toHaveLength(2);
+  expect(made()).toHaveLength(2);
   expect(await said()).toEqual([]);
   expect(await said()).toEqual(["The loft"]);
 });

@@ -206,12 +206,24 @@ impl<'a> WholeMaps<'a> {
                 let piece = self.piece(place);
                 piece.map_or_else(String::new, |piece| piece.name.expose().clone())
             }
-            MapPlace::Loose(name) => called().map_or(name, |one| &one.name).expose().clone(),
+            MapPlace::Loose(name) => called().map_or_else(
+                || super::rooms::told(name.expose(), self.is_drawn(place)),
+                |one| one.name.expose().clone(),
+            ),
         }
     }
 
-    fn stored(&self, id: Uuid) -> StoryMap {
-        let stored = self.maps.iter().find(|map| map.id == id).cloned();
+    /// Whether it is only drawn, and the story has no such place.
+    fn is_drawn(&self, place: &MapPlace) -> bool {
+        self.places
+            .iter()
+            .any(|one| one.part && one.place == *place)
+    }
+
+    /// `atlas` has the houses that nobody has changed yet.
+    fn stored(&self, id: Uuid, atlas: &Atlas) -> StoryMap {
+        let mut stored = atlas.houses.iter().chain(self.maps);
+        let stored = stored.find(|map| map.id == id).cloned();
         stored.unwrap_or_else(|| StoryMap::new(id, Private::default()))
     }
 }
@@ -317,7 +329,7 @@ pub fn offer(whole: WholeMaps, map: Uuid) -> MapOffer {
         names: Vec::new(),
     };
     for ground in grounds {
-        let stored = whole.stored(ground.map);
+        let stored = whole.stored(ground.map, &atlas);
         let itself =
             (ground.map != map).then_some((ground.map, &stored.name, NamedPart::Map, None));
         let floors = stored.floors.iter();
@@ -482,7 +494,7 @@ pub fn publish_maps(
         own: Vec::new(),
         kinds: whole.maps.iter().flat_map(|map| &map.own).collect(),
     };
-    let name = whole.stored(*first).name;
+    let name = whole.stored(*first, &atlas).name;
     let book = Book {
         id: Uuid::nil(),
         // As the item is called in the end, and so is its first map.
@@ -530,7 +542,7 @@ pub fn publish_maps(
     let mut maps = Vec::new();
     let mut under = Vec::new();
     for ground in &grounds {
-        let mut stored = whole.stored(ground.map);
+        let mut stored = whole.stored(ground.map, &atlas);
         stored.spots = ground.spots.clone();
         stored.within = ground.within.clone();
         let outermost = ground.map == *first;
@@ -1161,6 +1173,8 @@ pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> 
             near: None,
             been: true,
             open: true,
+            room: None,
+            part: false,
         });
         names.push(MapCalled { place, name });
     }
@@ -1308,6 +1322,8 @@ mod tests {
             near: None,
             been: true,
             open: true,
+            room: None,
+            part: false,
         }
     }
 

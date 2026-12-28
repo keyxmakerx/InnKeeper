@@ -1,5 +1,8 @@
 //! Reading places out of short texts.
 
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
 use crate::memory::text::{sentences, words};
 use crate::text::find_word;
 
@@ -294,6 +297,351 @@ pub fn is_building(name: &str) -> bool {
     words.any(|word| HOUSES.contains(&word) || BUILDINGS.contains(&word))
 }
 
+/// What else is a part of a house and never stands alone, by its last word.
+const SURE_ROOMS: [&str; 26] = [
+    "taproom",
+    "galley",
+    "cafeteria",
+    "canteen",
+    "classroom",
+    "foyer",
+    "vestibule",
+    "closet",
+    "toilet",
+    "toilets",
+    "restroom",
+    "scullery",
+    "ballroom",
+    "cockpit",
+    "quarters",
+    "lab",
+    "laboratory",
+    "medbay",
+    "sickbay",
+    "dungeon",
+    "nursery",
+    "dormitory",
+    "dorm",
+    "refectory",
+    "storeroom",
+    "antechamber",
+];
+/// The same, where one word alone could be something else.
+const SURE_PAIRS: [&str; 22] = [
+    "great hall",
+    "throne hall",
+    "entrance hall",
+    "dining hall",
+    "banquet hall",
+    "med bay",
+    "medical bay",
+    "sick bay",
+    "cargo bay",
+    "engine bay",
+    "cargo hold",
+    "captains cabin",
+    "captain s cabin",
+    "crew cabin",
+    "crew cabins",
+    "guest cabin",
+    "passenger cabin",
+    "first officer s cabin",
+    "main deck",
+    "upper deck",
+    "lower deck",
+    "gun deck",
+];
+/// Rooms of a house, or places of their own.
+const MAYBE_ROOMS: [&str; 31] = [
+    "library",
+    "office",
+    "study",
+    "hall",
+    "gym",
+    "workshop",
+    "studio",
+    "garage",
+    "bridge",
+    "hold",
+    "deck",
+    "cabin",
+    "bar",
+    "infirmary",
+    "gallery",
+    "chapel",
+    "vault",
+    "cell",
+    "cells",
+    "crypt",
+    "armoury",
+    "armory",
+    "tower",
+    "turret",
+    "stage",
+    "stable",
+    "stables",
+    "greenhouse",
+    "den",
+    "laundry",
+    "reception",
+];
+/// Parts of a house without a roof. The first few never stand alone.
+const OPEN_PARTS: [&str; 11] = [
+    "balcony",
+    "rooftop",
+    "roof",
+    "courtyard",
+    "terrace",
+    "porch",
+    "patio",
+    "veranda",
+    "yard",
+    "garden",
+    "deck",
+];
+const SURE_OPEN: usize = 4;
+/// In a house, but not which part of it.
+const VAGUE: [&str; 6] = ["rooms", "upstairs", "downstairs", "floor", "landing", "bed"];
+/// What a room is like just now, which is no other room.
+const MOODS: [&str; 10] = [
+    "warm", "dark", "quiet", "empty", "same", "big", "large", "small", "tiny", "other",
+];
+const WHOSE: [&str; 6] = ["my", "his", "her", "their", "our", "your"];
+const SMALL_ROOMS: [&str; 14] = [
+    "bathroom",
+    "washroom",
+    "closet",
+    "toilet",
+    "toilets",
+    "restroom",
+    "pantry",
+    "larder",
+    "scullery",
+    "storeroom",
+    "vestibule",
+    "cell",
+    "balcony",
+    "porch",
+];
+const LARGE_ROOMS: [&str; 14] = [
+    "taproom",
+    "hall",
+    "ballroom",
+    "cafeteria",
+    "canteen",
+    "refectory",
+    "hold",
+    "bay",
+    "deck",
+    "courtyard",
+    "garden",
+    "yard",
+    "hallway",
+    "corridor",
+];
+/// What has rooms too, though nobody sleeps there.
+const MORE_BUILDINGS: [&str; 31] = [
+    "station",
+    "ship",
+    "boat",
+    "yacht",
+    "barge",
+    "submarine",
+    "spaceship",
+    "starship",
+    "train",
+    "church",
+    "chapel",
+    "cathedral",
+    "abbey",
+    "mill",
+    "airport",
+    "office",
+    "offices",
+    "bakery",
+    "shop",
+    "library",
+    "museum",
+    "theatre",
+    "theater",
+    "prison",
+    "jail",
+    "bunker",
+    "clinic",
+    "lighthouse",
+    "flat",
+    "penthouse",
+    "university",
+];
+
+/// How much of a house a room takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum RoomKind {
+    Small,
+    #[default]
+    Usual,
+    Large,
+    /// Without a roof, such as a yard.
+    Open,
+}
+
+/// One part of a place in words, as a part of a house.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Part {
+    kind: RoomKind,
+    /// It cannot stand alone.
+    sure: bool,
+}
+
+fn part(place: &str) -> Option<Part> {
+    let place = words(&bare(place));
+    let mut words: Vec<&str> = place.split(' ').collect();
+    // "Classroom 2B", "guest room 3".
+    let is_number = |word: &&str| word.len() < 2 || word.contains(|c: char| c.is_ascii_digit());
+    if words.len() > 1 && words.last().is_some_and(is_number) {
+        words.pop();
+    }
+    let last = *words.last().filter(|word| !word.is_empty())?;
+    if words.len() > 5 || (VAGUE.contains(&last) && !is_room(&place)) {
+        return None;
+    }
+    let ends_in = |list: &[&str]| {
+        let all = words.join(" ");
+        list.iter().any(|pair| {
+            let rest = all.strip_suffix(pair);
+            rest.is_some_and(|rest| rest.is_empty() || rest.ends_with(' '))
+        })
+    };
+    let is_open = OPEN_PARTS.contains(&last);
+    let is_maybe = MAYBE_ROOMS.contains(&last);
+    // "The school library".
+    let has_house = words.len() > 1 && is_building(&words[..words.len() - 1].join(" "));
+    let sure = ROOMS.contains(&last)
+        || SURE_ROOMS.contains(&last)
+        || ends_in(&SURE_PAIRS)
+        || OPEN_PARTS[..SURE_OPEN].contains(&last)
+        || (last.ends_with("room") && last != "mushroom")
+        || (is_maybe && has_house);
+    (sure || is_open || is_maybe).then(|| Part {
+        kind: match last {
+            _ if is_open => RoomKind::Open,
+            _ if SMALL_ROOMS.contains(&last) => RoomKind::Small,
+            _ if LARGE_ROOMS.contains(&last) => RoomKind::Large,
+            _ => RoomKind::Usual,
+        },
+        sure,
+    })
+}
+
+/// Whether these words alone name a part of a house, and how large it is. More words
+/// count than for [`is_room`], which also decides who is where.
+pub fn inner(place: &str) -> Option<RoomKind> {
+    part(main_part(place))
+        .filter(|one| one.sure)
+        .map(|one| one.kind)
+}
+
+/// Whether a place of this name has rooms, so that one that could also stand alone is
+/// one of them.
+pub fn has_rooms(name: &str) -> bool {
+    let name = words(main_part(name));
+    is_building(&name) || name.split(' ').any(|word| MORE_BUILDINGS.contains(&word))
+}
+
+/// What a place in several parts says of a house.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Parts<'a> {
+    /// "The Lantern, kitchen" or "Kitchen, the Lantern".
+    Room {
+        house: &'a str,
+        room: &'a str,
+        kind: RoomKind,
+        /// The house comes first.
+        inwards: bool,
+    },
+    /// "Alderbrook, the market": whatever comes first is more than one house.
+    Area(&'a str),
+}
+
+/// `is_house` is whether these words are known to be a house.
+pub fn parts(place: &str, is_house: impl Fn(&str) -> bool) -> Option<Parts<'_>> {
+    let all: Vec<&str> = place
+        .split([',', '(', ')', ':', ';', '/', '|'])
+        .flat_map(|one| one.split(" - "))
+        .flat_map(|one| one.split(" – "))
+        .flat_map(|one| one.split(" — "))
+        .map(str::trim)
+        .filter(|one| !one.is_empty())
+        .collect();
+    let (first, rest) = all.split_first()?;
+    let kinds: Vec<Option<Part>> = rest.iter().map(|one| part(one)).collect();
+    let is_known = |house: &str| has_rooms(house) || is_house(house);
+    let is_area = |name: &str| {
+        let name = words(name);
+        let last = name.rsplit(' ').next().unwrap_or_default();
+        LANDMARKS.contains(&last) && !has_rooms(&name)
+    };
+    let own = part(first);
+    let deeper = kinds.iter().flatten().any(|one| one.sure);
+    if own.is_none_or(|own| !own.sure && deeper) && !rest.is_empty() {
+        if is_area(first) {
+            return Some(Parts::Area(first));
+        }
+        let Some(kinds) = kinds.iter().copied().collect::<Option<Vec<Part>>>() else {
+            let other = rest.iter().zip(&kinds).filter(|(_, kind)| kind.is_none());
+            let mut other = other.map(|(name, _)| *name);
+            return other
+                .any(|name| is_area(name) || has_rooms(name))
+                .then_some(Parts::Area(first));
+        };
+        return (deeper || is_known(first)).then(|| Parts::Room {
+            house: first,
+            room: rest[rest.len() - 1],
+            kind: kinds[kinds.len() - 1].kind,
+            inwards: true,
+        });
+    }
+    let own = own?;
+    let at = kinds.iter().position(Option::is_none)?;
+    let house = rest[at];
+    let fits = (own.sure && !is_area(house)) || is_known(house);
+    fits.then_some(Parts::Room {
+        house,
+        room: first,
+        kind: own.kind,
+        inwards: false,
+    })
+}
+
+/// A room as it is told apart from the others of its house, in small letters, and as it
+/// is written. None if the words do not say which one it is.
+pub fn room_name(room: &str) -> Option<(String, String)> {
+    let all: Vec<&str> = room.split_whitespace().collect();
+    let small = |word: &str| words(word);
+    let is_article = |word: &&&str| ["the", "a", "an"].contains(&small(word).as_str());
+    let kept = all
+        .iter()
+        .skip_while(|word| is_article(word) || MOODS.contains(&small(word).as_str()));
+    let kept: Vec<&str> = kept.copied().collect();
+    let name = kept.join(" ");
+    let key = words(&name);
+    let last = key.rsplit(' ').next()?;
+    let is_whose = key.split(' ').any(|word| WHOSE.contains(&word));
+    if key.is_empty() || is_whose || VAGUE.contains(&last) {
+        return None;
+    }
+    Some((key, capital(&name)))
+}
+
+/// With a large first letter.
+pub fn capital(name: &str) -> String {
+    let mut letters = name.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
 const MOVES: [&str; 16] = [
     "went",
     "left",
@@ -487,5 +835,74 @@ mod tests {
         }
         assert!(!goes_to("Mara went to the harbour", "", "Mara"));
         assert!(!goes_to("Mara went to the harbour", "harbour", ""));
+    }
+
+    #[test]
+    fn a_part_of_a_house_is_told_from_a_place_of_its_own() {
+        for room in [
+            "The kitchen",
+            "Guest room 3",
+            "Classroom 2B",
+            "Mira's room",
+            "Captain's cabin",
+            "Med bay",
+            "The school library",
+            "Rooftop",
+        ] {
+            assert!(inner(room).is_some(), "{room}");
+        }
+        for other in [
+            "The library",
+            "Old Tom's cabin",
+            "The forest floor",
+            "The river bed",
+            "Stable yard",
+            "Mushroom",
+            "Town hall",
+            "",
+        ] {
+            assert_eq!(inner(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_house_is_read_from_either_end() {
+        let no = |_: &str| false;
+        let of = |place| match parts(place, no) {
+            Some(Parts::Room { house, room, .. }) => (house, room),
+            Some(Parts::Area(area)) => (area, "AREA"),
+            None => ("", ""),
+        };
+        for (place, house, room) in [
+            ("The Lantern, kitchen", "The Lantern", "kitchen"),
+            ("Kitchen (the flat)", "the flat", "Kitchen"),
+            ("The Lantern - upstairs, room 3", "The Lantern", "room 3"),
+            ("Bridge, Kestrel Station", "Kestrel Station", "Bridge"),
+            ("The library, back room", "The library", "back room"),
+            ("The Lantern Inn, library", "The Lantern Inn", "library"),
+            // What could be a street or a town is no house.
+            ("The Lantern, library", "", ""),
+            ("Bridge, Alderbrook", "", ""),
+            ("The harbour, storeroom", "The harbour", "AREA"),
+            ("Alderbrook, the market", "Alderbrook", "AREA"),
+            ("Alderbrook, the inn, kitchen", "Alderbrook", "AREA"),
+            ("The Lantern, by the fire", "", ""),
+            ("The kitchen", "", ""),
+            (", ,", "", ""),
+        ] {
+            assert_eq!(of(place), (house, room), "{place}");
+        }
+        assert!(parts("The Lantern, library", |_| true).is_some());
+    }
+
+    #[test]
+    fn a_room_goes_by_what_tells_it_apart() {
+        let key = |room| room_name(room).map(|(key, _)| key);
+        assert_eq!(key("the dark kitchen").as_deref(), Some("kitchen"));
+        assert_eq!(key("Guest room 3").as_deref(), Some("guest room 3"));
+        for none in ["her bedroom", "upstairs", "The second floor", "warm", ""] {
+            assert_eq!(key(none), None, "{none}");
+        }
+        assert_eq!(capital("élan"), "Élan");
     }
 }

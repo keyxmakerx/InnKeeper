@@ -15,6 +15,12 @@ export type MapView = {
  */
 places: Array<ShownPlace>, 
 /**
+ * Rooms that the story only named behind their house, and houses that it only named
+ * behind a room. They are on the drawing, but nobody is said to be there: whoever is
+ * in such a room is at the house.
+ */
+drawn: Array<ShownPlace>, 
+/**
  * Pairs of places, each once.
  */
 ways: Array<[MapPlace, MapPlace]>, 

@@ -611,3 +611,32 @@ test("what is told of a map leaves out all that is hidden, also while it shows",
   expect(page.ground.shapes).toHaveLength(1);
   expect(told()).toBe(before);
 });
+
+test("a house is laid out by itself, and stored once it is changed", async () => {
+  const { page, store, placeOf, placed } = await open("Rain.", { place: "The Copper Kettle, taproom" });
+  // The page begins with all that is known, and one looks into the house from there.
+  expect(placed()).toContain("The Copper Kettle");
+  expect(page.nameOf(page.here!)).toBe("The Copper Kettle");
+  expect(page.crowd.people.map(({ place }) => place)).toEqual([page.here]);
+  page.visit(page.mapIn(page.here!)!.map);
+  expect(placed()).toEqual(["Taproom"]);
+  expect(page.trail.map(({ name }) => name)).toEqual([page.story.saved!.name, "The Copper Kettle"]);
+  expect(page.crowd.people.map(({ place }) => place)).toEqual([placeOf("Taproom")]);
+  expect(page.ground).toMatchObject({ laid_out: true, shapes: [{ ground: "room" }] });
+  // Nobody usually lives in a room that is only drawn.
+  expect(page.haunts.map((place) => page.nameOf(place))).not.toContain("Taproom");
+
+  const [walls] = page.ground.shapes;
+  const house = page.ground.inside!;
+  const stored = () => [...store.items.values()].filter(({ collection }) => collection === "map").length;
+  page.visit(page.maps.first);
+  page.makeMap(house);
+  expect(page.maps.changing).toBe(true);
+  expect(placed()).toEqual(["Taproom"]);
+  expect(stored()).toBe(0);
+  page.move({ place: placeOf("Taproom")! }, [1000, 1000]);
+  page.finish();
+  await expect.poll(stored).toBe(1);
+  expect(page.ground).toMatchObject({ laid_out: false, inside: house });
+  expect(page.ground.shapes[0]!.id).toBe(walls!.id);
+});
