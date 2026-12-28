@@ -21,8 +21,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ground::{Atlas, Ground, door_between};
+use super::house::leave_unstored;
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
+use super::rooms::renamed;
 use crate::private_debug;
 
 mod sow;
@@ -334,6 +336,10 @@ pub struct Changed {
     pub settings: MapSettings,
     /// Only the maps that changed. Those are to be saved.
     pub maps: Vec<StoryMap>,
+    /// Those of them that the app had laid out by itself until now. Their ids tell of the
+    /// name of the house to whoever tries names, and the server sees the id of whatever
+    /// is stored. So they have to be saved under a new, random one.
+    pub houses: Vec<Uuid>,
     /// Which steps were left out, counted from 0.
     pub refused: Vec<(u32, MapRefusal)>,
 }
@@ -362,17 +368,36 @@ pub fn change(
             refused.push((number as u32, refusal));
         }
     }
-    let was = |id: Uuid| maps.iter().find(|map| map.id == id);
+    // A house that was laid out by itself stays unstored until it is changed.
+    let laid_out = seen.houses.iter().filter(|house| house.id != map);
+    let was: HashMap<Uuid, &StoryMap> = maps
+        .iter()
+        .chain(laid_out)
+        .map(|map| (map.id, map))
+        .collect();
+    let before = maps;
+    for laid in &seen.houses {
+        let stored = before.iter().find(|map| map.id == laid.id);
+        if let (Some(stored), Some(map)) = (stored, desk.maps.get_mut(&laid.id)) {
+            leave_unstored(map, laid, stored);
+        }
+    }
+    let changed = desk
+        .maps
+        .into_values()
+        .filter(|map| match was.get(&map.id) {
+            Some(was) => *was != map,
+            None => refused.len() < steps.len(),
+        });
+    let maps: Vec<StoryMap> = changed.collect();
+    let is_stored = |id: Uuid| before.iter().any(|map| map.id == id);
+    let laid_out = seen.houses.iter().map(|house| house.id);
     Changed {
         settings: desk.settings,
-        maps: desk
-            .maps
-            .into_values()
-            .filter(|map| match was(map.id) {
-                Some(was) => was != map,
-                None => refused.len() < steps.len(),
-            })
+        houses: laid_out
+            .filter(|id| !is_stored(*id) && maps.iter().any(|map| map.id == *id))
             .collect(),
+        maps,
         refused,
     }
 }
@@ -407,7 +432,11 @@ impl Desk {
         let first = first_map(story);
         let mut desk = Self {
             settings: settings.clone(),
-            maps: maps.iter().map(|map| (map.id, map.clone())).collect(),
+            maps: maps
+                .iter()
+                .chain(&seen.houses)
+                .map(|map| (map.id, map.clone()))
+                .collect(),
             first,
             map,
             places: HashSet::new(),
@@ -1001,6 +1030,8 @@ impl Desk {
         let swap = |one: &mut MapPlace| {
             if one == place {
                 *one = now.clone();
+            } else if let Some(room) = renamed(one, place, now) {
+                *one = room;
             }
         };
         for map in self.maps.values_mut() {

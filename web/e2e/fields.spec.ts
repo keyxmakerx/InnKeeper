@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { button, joinQuiet, QUIET } from "./account/people";
+import { beginStory } from "./chat/play";
 import { PretendService, say } from "./chat/service";
 
 // What somebody writes on the way from an idea to the first reply has to reach the AI. Each
@@ -25,14 +26,9 @@ const WAY = "To tell the ways to begin apart.";
 const GROUP = "Whoever is not there is folded away under it.";
 const CALLS = "Only what it brings in is sent.";
 const WHOLE = "What is written below it is sent, and says more.";
-const ALONE = "The only section goes without its title.";
 const LATER = "An AI gets one at a time, after some messages.";
 const DIRECTOR = "A question for the scene director, and there is none here.";
 const MAP = "The AI hears of a place when the story is there, or somebody goes there.";
-
-/** Not meant to be so. Whoever mends one takes it out of here. */
-const LINE_ALONE = "Lost: the page says that everybody may be told this line, and nobody is.";
-const JOINED_HERE = "Lost: only who joins on another page brings along how they begin.";
 
 /** No part of a story: these look for something, or ask an AI. */
 const TOOLS = /^(Search|Find|Goes with|What should change)/;
@@ -194,8 +190,10 @@ test("somebody new, and a new story with them", async ({ page }) => {
   await button(page, "Begin a story").click();
   await pick(page, "Add your people");
   await addPersona(page, marks);
+  // As long as nobody has written in it, it takes over the title.
+  await page.getByLabel("What it is about").fill("Something else.");
   await marks.fill("A new story", main(page));
-  await button(page, "Begin").click();
+  await beginStory(page, "Begin");
 
   const said = await speakOf(page, [marks.of("Somebody new: Name")], marks.of("A character: Name"));
   marks.expectSent(said, {
@@ -295,7 +293,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "A lorebook: In one line": "To find it in one's collection.",
     "In a lorebook: In one line": WHOLE,
     "In a lorebook: When someone says": CALLS,
-    "Whom you play: Section name": ALONE,
     "Whom you play: Add an outfit": OUTFITS,
     "Likes and limits: What do you wish for?": "Only the AI that writes the hints is told, after a yes.",
     "Likes and limits: Hint 1": LATER,
@@ -305,8 +302,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "The story: In a few words": LINE,
     "A way in: Name": WAY,
     "A character: Add an outfit": OUTFITS,
-    "A character: Add a line": JOINED_HERE,
-    "A character: …": JOINED_HERE,
     "A character: Group": GROUP,
     "A place: In one line": WHOLE,
     "A place: When someone says": CALLS,
@@ -317,12 +312,6 @@ test("a story that is set up by hand", async ({ page }) => {
     "An event: What has to happen": DIRECTOR,
     "An event: What happens": DIRECTOR,
     "An event: What is remembered": "For the memory, once the event is over.",
-    "A short place: Name": LINE_ALONE,
-    "A short place: In one line": LINE_ALONE,
-    "A short rule: Name": LINE_ALONE,
-    "A short rule: In one line": LINE_ALONE,
-    "The situation: Section name": ALONE,
-    "The map: Name": MAP,
     "The map: Name of this map": MAP,
     "The map: A larger map around this one": MAP,
   });
@@ -345,7 +334,7 @@ test("a scene that is changed first", async ({ page }) => {
   await button(page, "Begin a story").click();
   await addPersona(page, marks);
   await page.getByRole("radio", { name: new RegExp(marks.of("A way in: Name")) }).check();
-  await button(page, "Begin").click();
+  await beginStory(page, "Begin");
   const said = await speakOf(page, [marks.of("A character: Name")], "narrator");
   marks.expectSent(said, {
     "The scene: Title": TITLE,

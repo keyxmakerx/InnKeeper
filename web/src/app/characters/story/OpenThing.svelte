@@ -92,7 +92,7 @@
   const plan = $derived(piece.plan && planValue(piece.plan));
   const isPlanned = $derived(piece.plan !== null);
   $effect(() => {
-    if (isPlanned) void inside?.readToday();
+    if (isPlanned) void inside?.readStory();
   });
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),

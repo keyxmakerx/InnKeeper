@@ -27,11 +27,11 @@ import { find } from "./search";
 import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
-import { givenAway, leftOver, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
-import { lackingIn } from "./whole";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { lackingIn, meansOther, withoutPeople } from "./whole";
+import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -228,7 +228,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         description: "Only for something new. persona: whom the person plays. place to other: lore.",
       },
       name: TEXT,
-      made_up: { type: "string", description: "Only for something new: what you made up that the person should know before they keep it, one short sentence, such as: She has a brother at sea." },
+      made_up: { type: "string", description: "For something new: what you made up that they should know first, one short sentence, such as: She has a brother at sea." },
       line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
       age: { type: "integer" },
       sections: {
@@ -405,10 +405,12 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): str
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "cast" | "part" | "age";
+  what: "who" | "name" | "cast" | "part" | "age";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
+  /** What the draft is called. */
+  title?: string;
 }
 
 export class Desk {
@@ -438,6 +440,8 @@ export class Desk {
   private words = "";
   /** They want something new, so the AI has nothing to look for. */
   makesNew = false;
+  /** Drafted before the person wrote last. */
+  private older: ReadonlySet<Draft> = new Set();
   /** They asked for something new, and no draft was begun since. */
   awaitsDraft = false;
   /** All that they wrote in this conversation. */
@@ -457,6 +461,10 @@ export class Desk {
   private readonly aged = new WeakSet<Draft>();
   /** Whose AI has heard once what they still need. */
   private readonly filled = new WeakSet<Draft>();
+  /** People of a scene who are drafted, and are only called something like “Person 2”. */
+  private readonly unnamed = new Map<Draft, string>();
+  /** Heard once that a section says “you” of whoever plays. */
+  private readonly saidYou = new WeakSet<Draft>();
   /** Those whose age was doubted. A grown-up son is right too. */
   private readonly grown = new WeakSet<Draft>();
   /** New scenes for which it was asked who is there. */
@@ -595,8 +603,9 @@ export class Desk {
   /** Set for what came of an answer that broke off. Nobody is asked anything for that. */
   isOver = false;
 
-  /** The person wrote something of their own. */
-  begin(words: string): void {
+  /** The person wrote something of their own. `own` is that without what a page wrote for
+   * them: a story called “Erase the past” wants nothing deleted. */
+  begin(words: string, own = words): void {
     this.words = words;
     this.messages.push(words);
     // “The baker, yes” still answers what they were asked.
@@ -604,12 +613,15 @@ export class Desk {
     this.doubted.clear();
     // “A brother for Vera” is new too, and what is drafted here needs no look.
     const drafted = this.options.drafts.all.flatMap(({ kind, names }) => (kind ? [...names] : []));
-    const isNew = wantsNew(withoutNames(words, drafted));
+    const { things } = this.options;
+    const theirs = things.of("character").flatMap((one) => (things.isSpoiler(one) ? [] : [one.name]));
+    const isNew = wantsNew(withoutNames(words, drafted), theirs);
+    this.older = new Set(this.options.drafts.all);
     this.makesNew = isNew || (this.makesNew && !points(words) && !words.includes("?"));
     this.awaitsDraft = isNew || (this.awaitsDraft && this.makesNew);
     this.saidNo = false;
     this.hasAsked = false;
-    this.clears = wantsCleared(words);
+    this.clears = wantsCleared(own);
     // The card belongs to what they wrote before.
     this.clearing?.close();
     this.clearing = undefined;
@@ -833,6 +845,11 @@ export class Desk {
     return drafts.all.flatMap((one) => drafts.peopleOf(one)).flatMap(({ name, draft }) => (draft ? [] : [name]));
   }
 
+  /** Of those, whoever still waits for a real name. */
+  private get nameless(): Draft[] {
+    return this.options.drafts.all.filter((one) => this.unnamed.get(one) === one.title && one.fields.some(({ what, own, state }) => what === "name" && !own && !state));
+  }
+
   /** New people without an age. The person may not want one, which counts as decided. */
   get ageless(): string[] {
     return this.options.drafts.all.flatMap((one) => (this.aged.has(one) && !hasAge(one) ? [one.ref] : []));
@@ -845,9 +862,10 @@ export class Desk {
     const several = wantsSeveral(this.words);
     return [
       ...this.missing.map((name): Gap => ({ key: `who ${fold(name)}`, what: "who", name: inBrackets(name) })),
+      ...[...this.nameless, ...all.filter(hasNoName)].map(({ ref }): Gap => ({ key: `name ${ref}`, what: "name", name: ref })),
       ...all.flatMap((one) => (several && this.empty.has(one) && isEmptyScene(one) ? [{ key: `cast ${one.ref}`, what: "cast" as const, name: one.ref }] : [])),
       ...all.flatMap((one) =>
-        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, part })),
+        (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
       ),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
@@ -1254,6 +1272,25 @@ export class Desk {
     return { done: "They show under your question. Ask it now." };
   }
 
+  /** A scene that had no name until now, or that waits for the same people, is no second one. */
+  private sameScene({ cast }: Record<string, unknown>): Draft | undefined {
+    const { all } = this.options.drafts;
+    const names = Array.isArray(cast) ? cast.flatMap((one) => nameIn(one) ?? []) : [];
+    const waits = ({ awaited }: Draft) => awaited.length > 1 && awaited.every((one) => names.some((name) => isSame(name, one)));
+    const isOpen = ({ kind, isNew, fields }: Draft) => kind === "scene" && isNew && fields.every(({ state }) => !state);
+    // What was asked for before is something else.
+    return all.findLast(hasNoName) ?? (/\bscenes\b/i.test(this.words) ? undefined : all.findLast((one) => !this.older.has(one) && isOpen(one) && waits(one)));
+  }
+
+  /** Whom a draft that came with the ref of this one is really about. */
+  private otherOf(draft: Draft, wanted: Record<string, unknown>): Draft | undefined {
+    const { drafts } = this.options;
+    const texts = tidy(wantedIn(wanted));
+    if (texts.name === undefined) return meansOther(texts, draft, drafts.all);
+    const named = draft.kind === "character" ? drafts.named("character", texts.name, true) : undefined;
+    return named?.isNew && named !== draft ? named : undefined;
+  }
+
   /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
   private async draft(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts } = this.options;
@@ -1272,11 +1309,18 @@ export class Desk {
       const tidied = tidy(wantedIn(wanted));
       const name = tidied.name?.trim() || (kind === "scene" ? (ownTitle(tidied) ?? (this.makesNew ? NO_NAME : undefined)) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
+      if (kind === "character" && isPlayer(name)) return notDrafted("That is whom the person plays, and they are there already. Leave them out.");
       if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
       // Right after they asked for somebody else, “Vera Quill” is not “Vera”.
       // A scene that had no name until now is the same one.
-      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? drafts.all.findLast(hasNoName) : undefined);
+      draft = drafts.named(kind, name, this.awaitsDraft) ?? (kind === "scene" ? this.sameScene(wanted) : kind === "character" && !isNobody(name) && !this.missing.some((one) => isSameTitle(one, name)) ? this.nameless[0] : undefined);
       thing = draft ? undefined : await this.namesake(kind, name, service);
+    }
+    const other = draft?.isNew && !this.adds ? this.otherOf(draft, wanted) : undefined;
+    if (other) {
+      // The scene's title and cast are not theirs.
+      const { cast: _, opening: __, ...theirs } = wanted;
+      return this.fill(other, theirs, service);
     }
     if (draft) return this.fill(draft, wanted, service);
     if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
@@ -1284,8 +1328,16 @@ export class Desk {
     }
     if (!thing) {
       if (wanted.kind === "character" && this.missing.length) {
-        if (isNobody(String(wanted.name))) return notDrafted(`That is no name. Draft them again under a name that somebody would have, in place of “${inBrackets(String(wanted.name))}”.`);
-        drafts.nameAwaited(String(wanted.name));
+        const called = String(wanted.name);
+        if (isNobody(called)) {
+          // What is written about them would be lost. They get a name after it.
+          const one = this.beginNew("character");
+          one.names.add(called);
+          const label = called.replaceAll("_", " ").trim();
+          this.unnamed.set(one, label);
+          return this.fill(one, { ...wanted, name: label }, service);
+        }
+        drafts.nameAwaited(String(wanted.name), (one) => isNobody(one) || isRole(one, this.words), JSON.stringify(wanted));
       }
       const names = this.waitedFor(wanted.kind as NewKind, String(wanted.name));
       if (names.length) {
@@ -1518,7 +1570,7 @@ export class Desk {
         return [];
       }
       const sound = { voice: second && second !== voice && voicings.mixes ? `${voice}+${second}` : voice, pace };
-      const name = isNarrator ? "the narrator" : (thing?.name ?? draft!.title);
+      const name = isNarrator ? "the narrator" : (thing?.name ?? draft!.nameForAi);
       return [{ who, name, sound, before, thing, draft: thing || isNarrator ? undefined : draft }];
     });
 
@@ -1764,6 +1816,8 @@ export class Desk {
     await this.options.things.ready();
     const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
+    // The app has them already.
+    if (kind === "character" && name && isPlayer(name)) return false;
     if (!name) return "draft" in await this.fill(last ?? this.beginNew(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
     const known = await this.namesake(kind, name, service);
     const draft =
@@ -1798,9 +1852,13 @@ export class Desk {
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     if (!this.adds?.isWho) drafts.expect(draft, fresh);
-    const texts = tidy(wantedIn(wanted));
+    const all = tidy(wantedIn(wanted));
+    const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
-    const unfit = drafts.fill(draft, now.content, { ...(adds ? onlyAdded(texts, draft, now.content, adds) : texts), cast: adds?.isWho ? [] : cast }, known?.content);
+    const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
+    // Not before it is written, or nobody could answer again after an answer that broke off.
+    if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
+    const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
@@ -1816,6 +1874,13 @@ export class Desk {
     if (open.length && ("line" in wanted || "sections" in wanted)) {
       problems.push(
         `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
+      );
+    }
+    const says = this.saidYou.has(draft) ? [] : sayYou(draft).filter(({ own }) => !own);
+    if (says.length) {
+      this.saidYou.add(draft);
+      problems.push(
+        `${says.map(({ title }) => `“${title}”`).join(" and ")} says “you”, and whoever plays them would think that it means themselves. Draft that again with {{user}} in place of “you”.`,
       );
     }
     const left = isUnread ? [] : leftOver(draft, true).slice(0, 8);
@@ -1837,12 +1902,13 @@ export class Desk {
     if (lacks.length) {
       this.filled.add(draft);
       // First, because small models do only what they hear first.
-      problems.unshift(`They cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with this ref. Leave out what another part says.`);
+      problems.unshift(`${inBrackets(draft.nameForAi)} cannot be played like this yet. Missing: ${lacks.join(", ")}. Make that up and draft it now with ref ${draft.ref}. Leave out what another part says.`);
     }
     if (!this.grown.has(draft) && isMaybeYoung(draft)) {
       this.grown.add(draft);
       problems.push("Their name or line sounds like a child, and the age is that of a grown-up. If they are a child, draft the age again with this ref. If they are grown up, leave it.");
     }
+    if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
@@ -1887,7 +1953,10 @@ export class Desk {
         continue;
       }
       const drafted = typeof ref === "string" ? drafts.byRef(ref) : undefined;
-      const name = drafted?.kind === "character" ? [...drafted.names][0] : nameIn(ref);
+      // For a scene that is all new, small models make up refs of people whom they draft next.
+      const [, number] = this.makesNew && !id && typeof ref === "string" ? /^\p{L}+-(\d{1,2})$/u.exec(ref.trim()) ?? [] : [];
+      const name = drafted?.kind === "character" ? [...drafted.names][0] : number ? `Person ${number}` : nameIn(ref);
+      if (isScene && name && isPlayer(name)) continue;
       if (!isScene || !name || (drafted && drafted.kind !== "character")) {
         unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
       } else if (fresh.length < MOST_NEW_PEOPLE) fresh.push(name);
@@ -2070,7 +2139,7 @@ function nameIn(value: unknown): string | undefined {
 
 /** Small models name a scene only in the title of its first section. */
 const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
-  first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
+  first && isForAll(first) && !/^(?:the )?(?:description|setting|scene|place|location|atmosphere)$/i.test(first.title.trim()) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
 
 /** Takes what has the right shape, and leaves out the rest. */
 export function wantedIn(wanted: Record<string, unknown>): Wanted {

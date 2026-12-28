@@ -8,8 +8,9 @@
     people: readonly { id: string; name: string }[];
     /** Saves it. Whoever has an age then is not in `people` any more. */
     onage: (id: string, age: number) => void | Promise<unknown>;
-    /** Closes what this stands in, which would cover the assistant. */
-    onleave: () => void;
+    /** Closes what this stands in, which would cover the assistant. Without it the assistant
+     * is not offered. */
+    onleave?: () => void;
   };
   let { people, onage, onleave }: Props = $props();
   const note = $props.id();
@@ -29,7 +30,7 @@
 
   function ask() {
     const ages = people.map(({ id }) => id);
-    onleave();
+    onleave?.();
     askKeeper({ ages });
   }
 </script>
@@ -55,7 +56,7 @@
       />
     </label>
   {/each}
-  <Button icon="lamp" onclick={ask}>Ask {NAME} for these ages</Button>
+  {#if onleave}<Button icon="lamp" onclick={ask}>Ask {NAME} for these ages</Button>{/if}
   {#if failed}<p role="alert" class="bad">That was not saved. Please try again.</p>{/if}
 </fieldset>
 

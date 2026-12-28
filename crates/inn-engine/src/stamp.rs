@@ -342,7 +342,7 @@ impl LastLine {
         if self.asked {
             while let Some((from, to, stamp)) = in_the_middle(&self.held) {
                 self.held.replace_range(from..to, "\n\n");
-                self.stamp = Some(stamp);
+                self.stamp = stamp.or(self.stamp.take());
             }
         }
         let starts = self.starts().unwrap_or(self.held.len());
@@ -390,8 +390,10 @@ impl LastLine {
 }
 
 /// A stamp on a line of its own with story before and behind it, and the blank around
-/// it. The story before it may have been shown already.
-fn in_the_middle(text: &str) -> Option<(usize, usize, Stamp)> {
+/// it. The story before it may have been shown already. Without a stamp if the line is
+/// broken, as `[Now: Thursday, market square]` is: small models write that too, and it is
+/// no story either.
+fn in_the_middle(text: &str) -> Option<(usize, usize, Option<Stamp>)> {
     text.match_indices('[').find_map(|(at, _)| {
         let line = text[at..].get(MARK.len()..)?;
         if !text[at..at + MARK.len()].eq_ignore_ascii_case(MARK) {
@@ -403,7 +405,7 @@ fn in_the_middle(text: &str) -> Option<(usize, usize, Stamp)> {
         if line[..end].chars().count() > LONGEST {
             return None;
         }
-        let stamp = parse(&line[..end])?;
+        let stamp = parse(&line[..end]);
         // `**[Now: ...]**`, but not the star that ends the story before it.
         let before = text[..at].trim_end_matches(DRESSING);
         let after = &line[end + 1..];

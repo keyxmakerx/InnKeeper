@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::about::{About, Open, about};
 use super::apart::as_seen;
+use super::kinds::is_the_apps;
 use super::near::{Now, OLDER, that_fit};
 use super::own::ShortHere;
 use super::shorter::in_short;
@@ -23,6 +24,7 @@ use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::macros::without_notes;
+use crate::map::{DrawnWay, WayEnd};
 use crate::memory::recall::NEWEST;
 use crate::memory::text::words;
 use crate::players::{plain_piece, told_apart, without_macros};
@@ -86,6 +88,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub changed: Vec<Uuid>,
+    /// The ways on the story's maps, from [`crate::map::drawn_ways`]. Each voice is told
+    /// only of those places that it may know.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<DrawnWay>>", optional)]
+    pub ways: Vec<DrawnWay>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -379,6 +386,11 @@ pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
         for piece in &from.pieces {
             let has_text = |section: &Section| !section.text.expose().trim().is_empty();
             if !piece.sections.iter().any(has_text) {
+                // Then only its line is told.
+                let is_off = telling.use_of(piece, &states).err();
+                if let Some(why) = is_off.filter(|_| !piece.summary.expose().trim().is_empty()) {
+                    keep(piece.id, None, why);
+                }
                 continue;
             }
             match telling.use_of(piece, &states) {
@@ -595,6 +607,14 @@ fn is_place(piece: &Piece) -> bool {
     piece.kind == KindRef::BuiltIn(BuiltInKind::Place)
 }
 
+/// The other end of a way.
+enum Beyond {
+    /// One of the pieces.
+    Place(usize),
+    /// A place that is only on the map.
+    Name(String),
+}
+
 /// All places of a scene and the links between them, looked up once. A story can hold a
 /// thousand places with two hundred links each.
 struct Places<'a> {
@@ -604,6 +624,8 @@ struct Places<'a> {
     by_id: HashMap<Uuid, usize>,
     /// Which places link to one, in the order of the books.
     back: HashMap<Uuid, Vec<usize>>,
+    /// Where the ways on the map lead from one.
+    drawn: HashMap<Uuid, Vec<Beyond>>,
     #[cfg(test)]
     looks: std::cell::Cell<usize>,
 }
@@ -633,27 +655,46 @@ impl<'a> Places<'a> {
                 }
             }
         }
+        let mut drawn: HashMap<Uuid, Vec<Beyond>> = HashMap::new();
+        for way in &telling.story.ways {
+            let to = match &way.to {
+                WayEnd::Piece(id) => by_id.get(id).map(|at| Beyond::Place(*at)),
+                WayEnd::Suggested(_) if !telling.knows_all() => None,
+                WayEnd::Named(name) | WayEnd::Suggested(name) => {
+                    Some(Beyond::Name(one_line(name.expose())))
+                }
+            };
+            drawn.entry(way.from).or_default().extend(to);
+        }
         Self {
             all,
             by_id,
             back,
+            drawn,
             #[cfg(test)]
             looks: Default::default(),
         }
     }
 
-    /// The names of those that a place links to, then of those that link to it. One can
-    /// come more than once.
+    /// The names of those that a place links to, then of those that link to it, then of
+    /// those to which a way leads on the map. One can come more than once.
     fn around(&self, place: &Piece) -> impl Iterator<Item = &str> {
         let id = place.id;
         let from_here = place.links.iter().filter_map(|id| self.by_id.get(id));
         let to_here = self.back.get(&id).into_iter().flatten();
-        from_here.chain(to_here).filter_map(move |at| {
+        let named = move |at: usize| {
             #[cfg(test)]
             self.looks.set(self.looks.get() + 1);
-            let (other, name) = &self.all[*at];
+            let (other, name) = &self.all[at];
             name.as_deref().filter(|_| other.id != id)
-        })
+        };
+        let drawn = self.drawn.get(&id).into_iter().flatten();
+        let drawn = drawn.filter_map(move |to| match to {
+            Beyond::Place(at) => named(*at),
+            Beyond::Name(name) => Some(name.as_str()),
+        });
+        let linked = from_here.chain(to_here);
+        linked.filter_map(move |at| named(*at)).chain(drawn)
     }
 }
 
@@ -846,10 +887,10 @@ impl<'a> Telling<'a> {
 
     /// The sections that pass, as one text. None if there is nothing to say.
     ///
-    /// Titles are left out of a piece with one section, because they are often
-    /// just "Description". A voice that knows more than the characters do is told
-    /// what is secret, except where a character's sections are all for that
-    /// character alone, because an imported card marks it all so.
+    /// Of a single section only a title that the user wrote is told. A voice that
+    /// knows more than the characters do is told what is secret, except where a
+    /// character's sections are all for that character alone, because an imported
+    /// card marks it all so.
     fn told(
         &self,
         piece: &Piece,
@@ -878,7 +919,11 @@ impl<'a> Telling<'a> {
                     }
                 };
                 let title = one_line(section.title.expose());
-                let title = if several { title } else { String::new() };
+                let says_nothing = || is_the_apps(&title) || title == one_line(called(piece));
+                let title = match several || !says_nothing() {
+                    true => title,
+                    false => String::new(),
+                };
                 let text = section.text.expose().trim();
                 let text = match self.how_it_shows(piece, section) {
                     Some((above, below)) => format!("{above}{text}\n{below}"),
@@ -1068,7 +1113,8 @@ impl<'a> Telling<'a> {
                 place,
                 PromptPlace::BeforeCharacters | PromptPlace::AfterCharacters
             );
-            let is_named = beside_characters || (with_scenario && saved.sections.len() > 1);
+            let says_something = saved.sections.len() > 1 || !is_the_apps(&title);
+            let is_named = beside_characters || (with_scenario && says_something);
             let heading = match (is_named, secret) {
                 (_, true) => format!("{title} (no character knows this)"),
                 (true, false) => title.clone(),
@@ -1311,6 +1357,21 @@ impl<'a> Telling<'a> {
         })
     }
 
+    /// Before a line, for a voice that knows more than the characters do, where the empty
+    /// sections say that not everyone may know it. As [`Self::told`] says it of a text.
+    fn whose_secret(&self, piece: &Piece, book_of: Option<Uuid>) -> String {
+        let is_for = |reader| piece.sections.iter().any(|one| one.reader == reader);
+        if !self.knows_all() || piece.sections.is_empty() || is_for(Reader::Everyone) {
+            return String::new();
+        }
+        match self.owner(piece, book_of).map(called) {
+            Some(owner) if is_for(Reader::Character) => {
+                format!("(among the characters, only {owner} knows this) ")
+            }
+            _ => "(no character knows this) ".to_owned(),
+        }
+    }
+
     fn lore_piece(
         &self,
         piece: &Piece,
@@ -1326,11 +1387,19 @@ impl<'a> Telling<'a> {
 
         let mut texts = self.placed(piece, owner, |_| true);
         let is_written = |section: &Section| !section.text.expose().trim().is_empty();
-        if piece.plan.is_some() && !piece.sections.iter().any(is_written) && self.may_name(piece) {
-            // Its line or its name says what happens, or nobody would hear of it.
-            let line = readable_summary(piece, self.voice).unwrap_or_default();
-            let line = Some(line.trim()).filter(|line| !line.is_empty());
-            let text = one_line(line.unwrap_or(called(piece)));
+        if !piece.sections.iter().any(is_written) && self.may_name(piece) {
+            let line = readable_summary(piece, self.voice).map(one_line);
+            let text = if piece.plan.is_some() {
+                // Its line or its name says what happens, or nobody would hear of it.
+                line.unwrap_or_else(|| one_line(called(piece)))
+            } else {
+                // Its sections say who it is for, even while they are empty.
+                let is_for_them = piece.sections.is_empty()
+                    || readable_sections(piece, owner, self.voice).next().is_some();
+                let line = line.filter(|_| is_for_them);
+                line.map(|line| format!("{}{line}", self.whose_secret(piece, owner)))
+                    .unwrap_or_default()
+            };
             if !text.is_empty() {
                 let place = piece.place;
                 texts.push(PlacedText { place, text });
@@ -1434,8 +1503,7 @@ pub(super) fn words_of(piece: &Piece, usage: &Usage) -> Triggers {
     words
 }
 
-/// What anyone may know of them. Without titles if there is only one section,
-/// because they are often just "Description".
+/// What anyone may know of them. Of a single section only a title that the user wrote.
 fn open_sections(piece: &Piece) -> Vec<Open> {
     let mut open: Vec<Open> = piece
         .sections
@@ -1448,7 +1516,9 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
             text: section.text.expose().trim().to_owned(),
         })
         .collect();
-    if let [only] = open.as_mut_slice() {
+    if let [only] = open.as_mut_slice()
+        && (is_the_apps(&only.heading) || only.heading == one_line(called(piece)))
+    {
         only.heading.clear();
     }
     open

@@ -1,20 +1,22 @@
 import { onDestroy } from "svelte";
 import { address } from "./address";
 
-/** The forms on the page that are sent with a button. Each says whether leaving would lose something. */
-const forms = new Set<() => boolean>();
+/** The forms on the page that are sent with a button. Each says whether leaving would lose something.
+ * True for one that keeps it while the app is open: then only closing the tab would. */
+const forms = new Map<() => boolean, boolean>();
 
 /**
  * For a form that keeps nothing until it is sent. While `typed` answers true,
  * the shell asks before another screen takes the form's place, and the browser
- * asks before the tab closes. A screen that saves by itself does not need it.
+ * asks before the tab closes. A screen that saves by itself does not need it. With
+ * `isKept` it is there again when somebody comes back, and only the browser asks.
  */
-export function askBeforeLeaving(typed: () => boolean): void {
-  forms.add(typed);
+export function askBeforeLeaving(typed: () => boolean, isKept = false): void {
+  forms.set(typed, isKept);
   onDestroy(() => forms.delete(typed));
 }
 
-export const somethingTyped = (): boolean => [...forms].some((typed) => typed());
+export const somethingTyped = (closing = false): boolean => [...forms].some(([typed, isKept]) => (closing || !isKept) && typed());
 
 /**
  * How far along the browser's history an entry is, counted within one `run`.

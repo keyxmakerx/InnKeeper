@@ -401,7 +401,8 @@ export class StoryPlaces {
 
   /** Whether a place lies somewhere inside another, as far as the persona knows. */
   private lies(place: MapPlace, outer: MapPlace): boolean {
-    const { maps } = this.map.maps.atlas;
+    // A house that only the drawing knows does not decide who has gone somewhere.
+    const maps = this.map.maps.atlas.maps.filter((map) => !map.laid_out);
     const around = (one: MapPlace) => {
       const map = maps.find((other) => isOn(other, one));
       return map?.within.find((inner) => inner.place === one)?.inside ?? map?.inside;

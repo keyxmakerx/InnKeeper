@@ -177,7 +177,7 @@
   onDestroy(() => leaving.close());
   // The browser asks in its own words. It shows them only for a real page load.
   const closing = (event: BeforeUnloadEvent) => {
-    if (somethingTyped()) event.preventDefault();
+    if (somethingTyped(true)) event.preventDefault();
   };
 
   async function moved() {

@@ -12,7 +12,7 @@
   import { type Field, STARTS_WITH } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost, shrinks, tellSecrets, worthSaying } from "./tidy";
+  import { givenAway, losesMost, sayYou, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -91,6 +91,7 @@
   /** For whom the AI wanted them, and who reads them instead. */
   const wider = $derived(undecided.filter(({ meant, own }) => meant && !own));
   const secret = $derived(givenAway(draft));
+  const saysYou = $derived(sayYou(draft).filter(({ state }) => !state));
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
@@ -110,6 +111,8 @@
           `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
       ),
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
+      saysYou.length > 0 &&
+        `${names(saysYou)} says “you”, which an AI that plays them may read as itself. To mean yourself, write {{user}} there.`,
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
       left.length > 0 && `${stands(left)} An AI in the story reads that too.`,
@@ -178,7 +181,7 @@
     talk.drafts
       .peopleOf(draft)
       .filter((one) => one.draft && !draft.cast.includes(one.draft.id) && !draft.arrived.has(one.draft.id))
-      .map(({ name }) => name),
+      .map(({ name, draft }) => draft?.title || name),
   );
   const isEmpty = $derived(draft.collection === "scene" && draft.exists && !draft.cast.length && !coming.length);
   const goesInto = $derived(

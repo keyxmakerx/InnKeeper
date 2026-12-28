@@ -29,7 +29,12 @@ inside: MapPlace | null,
 /**
  * It lies in a place, but the persona does not know which.
  */
-somewhere: boolean, distance: MapDistance, look: MapLook, theme: MapTheme, 
+somewhere: boolean, 
+/**
+ * Nobody has changed it yet: it shows the rooms of a house that the story named. It
+ * only says how they are drawn, and decides nothing of who is where.
+ */
+laid_out: boolean, distance: MapDistance, look: MapLook, theme: MapTheme, 
 /**
  * Those on which the persona knows something, from the lowest up. Their
  * pictures only once the persona was on this map.

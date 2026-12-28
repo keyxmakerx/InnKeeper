@@ -80,6 +80,12 @@ pub fn is_room(place: &str) -> bool {
     map::is_room(place)
 }
 
+/// For `ways` of a story. `players` is whether other people play along.
+#[wasm_bindgen(js_name = drawnWays)]
+pub fn drawn_ways(maps: &str, players: bool) -> Answer {
+    write(&map::drawn_ways(&read::<Vec<_>>(maps)?, players))
+}
+
 /// `maps` and the homes of the people, as a pair, and gives back the same.
 #[wasm_bindgen(js_name = mapsHere)]
 pub fn maps(maps: &str, same: &str) -> Answer {

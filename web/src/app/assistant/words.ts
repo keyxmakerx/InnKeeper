@@ -42,8 +42,19 @@ export function points(words: string): boolean {
   return THERE.test(rest) || NAME.test(rest.replace(GIVEN, " "));
 }
 
-/** Asks for something new, and points at nothing. In doubt, and in other languages, it says no. */
-export const wantsNew = (words: string): boolean => NEW.test(words) && !points(words);
+/** “Make my wife Clara, a baker”: somebody of the person's, told of as nobody is whom one has
+ * already. “Make my wife older” is a change. */
+const MY_OWN =
+  /^\W*(?:[Pp]lease |[Nn]ow )?(?:[Mm]ake|[Ww]rite|[Cc]reate|[Dd]raft|[Gg]ive) (?:me )?my (?:\p{L}+ ){0,2}?(?:wife|husband|partner|girlfriend|boyfriend|ex|brother|sister|twin|son|daughter|mother|father|mom|mum|dad|uncle|aunt|cousin|boss|friend|neighbou?r|rival|teacher|roommate|colleague)(?: \p{Lu}[\p{L}’'-]*){0,2}(?=, an? |,? who |,? whose |\s*[.!]?\s*$)/u;
+
+/** Asks for something new, and points at nothing. In doubt, and in other languages, it says no.
+ * `theirs` are names of people whom they have. */
+export function wantsNew(words: string, theirs: readonly string[] = []): boolean {
+  const [own] = MY_OWN.exec(words) ?? [];
+  // What they are like may be about the person too.
+  if (own) return !theirs.some((name) => isNamedIn(name, own)) && !points(words.slice(own.length).replace(/\bmy\b/giu, "a"));
+  return NEW.test(words) && !points(words);
+}
 
 /** The words without these names, as they are written there. */
 export function withoutNames(words: string, names: Iterable<string>): string {
@@ -65,9 +76,30 @@ export const wantsSeveral = (words: string): boolean => SEVERAL.test(words.repla
  * somebody else's, and must not end it and go on as if the person said it. */
 export const inBrackets = (text: string): string => text.replace(/[[\]“”]/g, "").replace(/\s+/g, " ").trim();
 
+/** The words without the lines that stand in `given` too. */
+export function withoutLines(words: string, given: string): string {
+  const known = new Set(given.split("\n").map((line) => line.trim()));
+  return words.split("\n").filter((line) => !known.has(line.trim())).join("\n");
+}
+
 /** What small models call people whom they have not thought of yet. */
-const NOBODY = /^(?:new )?(?:man|woman|person|character|figure|stranger|npc) (?:\d+|[a-d]|one|two|three|four|five)$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
-export const isNobody = (name: string): boolean => NOBODY.test(name.trim());
+const NOBODY = /^(?:name|friend|guest|member|role) ?\d+$|^(?:new )?(?:man|woman|person|character|figure|stranger|npc)(?:\d+| (?:\d+|[a-d]|one|two|three|four|five))$|^new (?:man|woman|person|character|figure|stranger|npc)$|^(?:character|person|npc)$|_/i;
+
+/** “CharacterA”, and not “Mana”. */
+const LETTERED = /^(?:[Cc]har(?:acter)?|[Pp]erson|[Ff]riend|[Gg]uest|[Mm]ember|[Rr]ole|[Nn]pc|NPC) ?(?:[A-H]|[Oo]ne|[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|\d+)$/;
+
+/** “The director” of the person's words, who gets a name once somebody is drafted. */
+export const isRole = (name: string, words: string): boolean => {
+  const plain = name.trim().toLowerCase().replaceAll("_", " ").replace(/^(?:the|an?) /, "");
+  // “Son 1” and “Son 2” are the two sons.
+  const one = plain.replace(/ ?(?:\d+|one|two|three|four|five)$/, "");
+  const role = one.replace(/[^\p{L}\p{N} ]/gu, ".") + (one === plain ? "" : "s?");
+  return one.length > 2 && new RegExp(`(?<!\\p{L})(?:[Tt]he|[Aa]n?|[Mm]y|[Hh]is|[Hh]er|[Tt]heir|[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|\\d+) (?:\\p{Ll}+ )?${role}(?!\\p{L})`, "u").test(words);
+};
+
+/** Whom the person plays. The app has them already, whatever scene they are in. */
+export const isPlayer = (name: string): boolean => /^\W*(?:user|you|the player)\W*$/i.test(name);
+export const isNobody = (name: string): boolean => NOBODY.test(name.trim()) || LETTERED.test(name.trim());
 
 /** Too common to name one thing by. */
 const COMMON = new Set(["the", "and", "with", "from", "scene", "scenes", "story", "stories", "character", "characters", "persona", "lore", "place", "person", "new", "make", "that", "this", "what", "who", "how", "you", "for"]);
@@ -95,3 +127,8 @@ function isIn(name: string, words: string): boolean {
     return [...word].length > 2 && !COMMON.has(word) && written.has(word);
   });
 }
+
+/** Whether a title says that its text is meant to stay unknown, in the languages that people
+ * here are likely to write in. Whatever is missed still says who reads it. */
+export const isSecret = (title: string) =>
+  /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);

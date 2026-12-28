@@ -1,11 +1,12 @@
 use inn_protocol::{
-    Again, LibraryLevel, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength,
-    RoleplayGroup, RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings,
-    Wordiness,
+    Again, LibraryLevel, MapPlace, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength,
+    RoleplayGroup, RoleplayMember, RoleplayPersona, ServiceRef, Shows, StoryMap, Voice,
+    VoiceSettings, Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
 use super::*;
+use crate::map::drawn_ways;
 use crate::{
     Aim, MessageReader, NextTurn, OutOfCharacter, Present, PromptError, Room, StopReason, Stretch,
     Turns, build_prompt, next_turn,
@@ -92,6 +93,7 @@ fn story() -> Story {
         met: Vec::new(),
         user: None,
         changed: Vec::new(),
+        ways: Vec::new(),
         turn_seed: 1,
     }
 }
@@ -557,6 +559,96 @@ fn an_event_without_a_text_is_told_by_its_line_or_its_name() {
 }
 
 #[test]
+fn a_piece_with_only_a_line_is_told_by_it() {
+    let mut story = story();
+    let mut quay = piece(21, "Quay");
+    quay.usage.always = true;
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![quay])];
+    // A name alone says nothing.
+    lacks(&sent(&story, wren()), &["Quay"]);
+    let with = |change: &dyn Fn(&mut Piece)| {
+        let mut story = story.clone();
+        let quay = &mut story.books[0].pieces[0];
+        quay.summary = "Where the boats\ntie up.".to_owned().into();
+        quay.sections = vec![section(22, "Description", " ", Reader::Everyone)];
+        change(quay);
+        story
+    };
+    let line = "Quay: Where the boats tie up.";
+    holds(&sent(&with(&|_| ()), wren()), &[line]);
+    holds(&sent(&with(&|quay| quay.sections.clear()), wren()), &[line]);
+    // By the same rules as a text: when it is mentioned, and only while it is on.
+    let by_name = with(&|quay| quay.usage.always = false);
+    lacks(&sent(&by_name, wren()), &["Where the boats"]);
+    let mut mentioned = by_name;
+    let from = inn_protocol::Speaker::Persona(id(3));
+    let asks = message(61, from, "Shall we go down to the quay?");
+    mentioned.branch.push(asks);
+    holds(&sent(&mentioned, wren()), &[line]);
+    let off = with(&|quay| quay.usage.enabled = false);
+    lacks(&sent(&off, wren()), &["Where the boats"]);
+    let kept = kept_back(&off, wren());
+    assert!(kept.iter().any(|kept| kept.piece == id(21)));
+    // Whom its empty section is for, and what is a secret, still counts.
+    let narrators = with(&|quay| quay.sections[0].reader = Reader::Narrator);
+    lacks(&sent(&narrators, wren()), &["Where the boats"]);
+    let told = ["Quay: (no character knows this) Where the boats"];
+    holds(&sent(&narrators, Audience::Narrator), &told);
+    let nobodys = with(&|quay| quay.sections[0].reader = Reader::Nobody);
+    lacks(&sent(&nobodys, wren()), &["Where the boats"]);
+    lacks(&sent(&nobodys, Audience::Narrator), &["Where the boats"]);
+    // Only who it is for knows it, and the narrator hears whose it is.
+    let mut hers = with(&|quay| quay.sections[0].reader = Reader::Character);
+    hers.roleplay.books.clear();
+    let voice = hers.characters.iter_mut().find(|one| one.id == id(1));
+    voice.unwrap().voice.as_mut().unwrap().books = vec![id(20)];
+    holds(&sent(&hers, wren()), &[line]);
+    lacks(
+        &sent(&hers, Audience::Character(id(2))),
+        &["Where the boats"],
+    );
+    let told = ["Quay: (among the characters, only Wren knows this) Where the boats"];
+    holds(&sent(&hers, Audience::Narrator), &told);
+    let secret = with(&|quay| quay.spoiler = true);
+    lacks(&sent(&secret, wren()), &["Where the boats"]);
+    // With any text it is told by that, also when this voice may not read it.
+    let written = with(&|quay| quay.sections[0].text = "Wet stone.".to_owned().into());
+    let text = sent(&written, wren());
+    holds(&text, &["Wet stone."]);
+    lacks(&text, &["Where the boats"]);
+    let hidden = with(&|quay| quay.sections = vec![section(22, "", "A body.", Reader::Narrator)]);
+    lacks(&sent(&hidden, wren()), &["Where the boats", "A body."]);
+}
+
+#[test]
+fn the_title_of_a_single_section_is_told_if_the_user_wrote_it() {
+    let mut story = story();
+    let titled = |title: &str| vec![section(22, title, "Low tide.", Reader::Everyone)];
+    let mut quay = piece(21, "Quay");
+    quay.usage.always = true;
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![quay])];
+    for title in ["", "Description", " rule ", "Quay"] {
+        story.books[0].pieces[0].sections = titled(title);
+        story.characters[3].sections = titled(title);
+        story.roleplay.sections = titled(title);
+        let text = sent(&story, wren());
+        holds(&text, &["Quay: Low tide."]);
+        lacks(&text, &["## Description", "## rule", "Quay:\n"]);
+    }
+    story.books[0].pieces[0].sections = titled("At night");
+    story.characters[3].sections = titled("Last winter");
+    story.roleplay.sections = titled("The bet");
+    let told = [
+        "Quay:\n## At night\nLow tide.",
+        "## Last winter\nLow tide.",
+        "## The bet\nLow tide.",
+    ];
+    holds(&sent(&story, wren()), &told);
+}
+
+#[test]
 fn an_event_is_there_only_while_it_runs() {
     let mut story = story();
     let mut storm = piece(21, "Storm");
@@ -678,7 +770,7 @@ fn a_persona_keeps_their_own_secrets() {
     let text = sent(&story, wren());
     holds(
         &text,
-        &["- Sam (also the user's, only standing by): Sam-Summary\nSam-Everyone"],
+        &["- Sam (also the user's, only standing by): Sam-Summary\n## Looks\nSam-Everyone"],
     );
     lacks(&text, &["Sam-Character"]);
     let text = sent(&story, Audience::Character(id(9)));
@@ -1286,6 +1378,91 @@ fn a_way_to_a_place_is_told_only_to_who_may_read_of_it() {
     let text = sent(&story, Audience::Narrator);
     holds(&text, &["From here one can go to: Inn"]);
     lacks(&text, &["Old harbour"]);
+}
+
+/// The first map of a story, with a way from the old harbour to each of these.
+fn joined(to: &[MapPlace]) -> StoryMap {
+    let mut map = StoryMap::new(id(70), String::new().into());
+    let from = MapPlace::Piece(id(21));
+    map.ways = to
+        .iter()
+        .map(|to| inn_protocol::MapWay {
+            from: from.clone(),
+            to: to.clone(),
+            bends: Vec::new(),
+            gone: false,
+        })
+        .collect();
+    map
+}
+
+#[test]
+fn a_way_on_the_map_counts_like_a_link() {
+    let piece = |n| MapPlace::Piece(id(n));
+    let mut story = at("Old harbour");
+    let map = joined(&[piece(20), piece(22), piece(24)]);
+    story.ways = drawn_ways(&[map], false);
+    // What is linked comes first, and nothing comes twice.
+    let line = "From Old harbour one can go to: Inn, Mill, Harbour.";
+    holds(&sent(&story, wren()), &[line]);
+    // It leads back too.
+    story.branch[0].stamp.as_mut().unwrap().stamp.place = "The harbour".to_owned().into();
+    story.books[0].pieces.remove(1);
+    let old = spot(21, "Quay", &[]);
+    story.books[0].pieces.push(old);
+    holds(
+        &sent(&story, wren()),
+        &["From Harbour one can go to: Quay."],
+    );
+
+    // One that was taken away, or a place that was, leads nowhere.
+    let mut map = joined(&[piece(20)]);
+    map.ways[0].gone = true;
+    assert!(drawn_ways(&[map], false).is_empty());
+    let mut map = joined(&[piece(20)]);
+    map.left_off = vec![piece(20)];
+    assert!(drawn_ways(&[map], false).is_empty());
+}
+
+#[test]
+fn a_way_on_the_map_gives_no_secret_away() {
+    let mut story = at("Old harbour");
+    let old = &mut story.books[0].pieces;
+    old[1].links.clear();
+    old[4].links.clear();
+    old[0].summary = Default::default();
+    old[0]
+        .sections
+        .retain(|section| section.reader == Reader::Narrator);
+    old[2].usage.enabled = false;
+    let loose = ["pond", "tunnel", "ford", "new place"].map(MapPlace::loose);
+    let [pond, tunnel, _, unnamed] = loose.clone();
+    let mut ends: Vec<MapPlace> = [20, 22, 23, 24].map(|n| MapPlace::Piece(id(n))).into();
+    ends.extend(loose);
+    let mut map = joined(&ends);
+    // Nobody but the story named the ford, and an AI the tunnel.
+    map.thought_of = vec![pond.clone(), tunnel.clone(), unnamed];
+    map.suggested = vec![tunnel];
+    map.called = vec![inn_protocol::MapCalled {
+        place: pond,
+        name: "The Pond".to_owned().into(),
+    }];
+    story.ways = drawn_ways(&[map.clone()], false);
+    let text = sent(&story, wren());
+    holds(&text, &["From Old harbour one can go to: Mill, The Pond."]);
+    let text = sent(&story, Audience::Narrator);
+    let all = "one can go to: Harbour, Cellar (a secret so far), Mill, The Pond, tunnel.";
+    holds(&text, &[all]);
+    lacks(&text, &["ford", "new place", "Inn,"]);
+    assert!(!format!("{:?}", story.ways).contains("Pond"));
+
+    // Other people do not see on their map what only the user thought of.
+    story.ways = drawn_ways(&[map], true);
+    let text = sent(&story, Audience::Narrator);
+    holds(
+        &text,
+        &["one can go to: Harbour, Cellar (a secret so far), Mill."],
+    );
 }
 
 #[test]

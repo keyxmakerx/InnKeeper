@@ -14,6 +14,10 @@ export const UNDER_18 = "Everybody in the scene is told, and the story counts as
 export const withoutAge = <T extends Pick<Piece, "age">>(people: Iterable<T>): T[] =>
   [...new Set(people)].filter(({ age }) => typeof age !== "number");
 
+/** Whether the choice of this level says that an age is missing, with a box for it. */
+export const saysAges = (level: LibraryLevel | null, people: readonly Piece[]): boolean =>
+  (level === "nsfw" || level === "edge") && !hasMinors(people) && withoutAge(people).length > 0;
+
 /** Others play in it too. Nobody who joined was told of a level, so it does not count there. */
 export const isPlayedWithOthers = ({ personas }: Pick<SavedRoleplay, "personas">): boolean =>
   personas.some(({ kind }) => kind === "player");

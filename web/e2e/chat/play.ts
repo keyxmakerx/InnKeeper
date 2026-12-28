@@ -47,6 +47,15 @@ export async function addService(page: Page, model = "small-lantern") {
   );
 }
 
+/** Begins the story of this page. Who may read it is left open where the page asks, so
+ * that its first message asks. */
+export async function beginStory(page: Page, name = "Begin the story") {
+  await button(page, name).click();
+  const later = button(page, "Not now");
+  await expect(later.or(box(page))).toBeVisible();
+  if (await later.isVisible()) await later.click();
+}
+
 /** Signs up, and begins the inn story as Sam. */
 export async function play(page: Page, model?: string) {
   await join(page, someone(), "e2e-chat-data");
@@ -55,7 +64,7 @@ export async function play(page: Page, model?: string) {
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   // Its first words can be read before the story is saved, the message box cannot.
   await expect(box(page)).toBeVisible();
   await expect(page.getByText("The wind slams the door")).toBeVisible();

@@ -80,7 +80,9 @@
   import { isNew, openWith, WORTH } from "../worth/seen.svelte";
   import { whyEnded } from "./turns";
   import { inWords } from "./waits";
-  import { askedNarrator } from "./askedNarrator.svelte";
+  import { askedNarrator, askedOther } from "./asked.svelte";
+  import { saysAges, withoutAge } from "../characters/level";
+  import MissingAges from "../characters/MissingAges.svelte";
   import { besideCast } from "./begin";
   import { showPicture } from "../../ui/picture";
   import { uncovered } from "./uncovered.svelte";
@@ -248,7 +250,18 @@
     const isOut = under ? () => true : isElsewhere;
     untrack(() => aloud.came(last, isOut));
   });
-  let toldOverflow = $state(false);
+  let toldForgets = $state(false);
+  /** Why the oldest messages are lost to the AI. What the Scribe reads is not, so nobody
+   * needs to hear of it. */
+  const forgets = $derived.by(() => {
+    if (!playing.overflows || toldForgets || !story.saved) return undefined;
+    if (!story.saved.memory.on) return "off";
+    return memory.oldPart() && "from_file";
+  });
+  async function scribeOn() {
+    const isOn = await story.trySave([], (now) => ({ ...now, memory: { ...now.memory, on: true } }));
+    if (isOn) await memory.read();
+  }
 
   const saved = $derived(story.saved);
   /** Stories from the first test version began this way, and nobody had chosen it. */
@@ -260,6 +273,13 @@
   );
   const letThemSpeak = () =>
     story.trySave([], (now) => ({ ...now, narrator: { ...now.narrator, style: besideCast().style } }));
+  /** Whose age a story for adults still needs. It says so once. */
+  const ageless = $derived.by(() => {
+    const people = [...new Set(story.pieces.values())];
+    if (!saved || others || askedOther.has(saved) || !saysAges(saved.level, people)) return [];
+    return withoutAge(people);
+  });
+  const leaveAges = () => void (saved && askedOther.add(saved));
   const hasNarrator = $derived(saved !== undefined && saved.narrator.style !== "none");
   const back = { label: "Your stories", href: address.start };
 
@@ -340,8 +360,8 @@
   const called_for = $derived(
     offStage.length > 0
       ? calledFor(story)
-          .filter((id) => !places.isKeptOut(id))
-          .map((id) => ({ id, name: shown({ character: id }).name }))
+          .filter(({ id }) => !places.isKeptOut(id))
+          .map((one) => ({ ...one, name: shown({ character: one.id }).name }))
       : [],
   );
   $effect(() => {
@@ -797,8 +817,11 @@
     {/if}
   {/each}
   {#if happened && isTold}<StoryNote text={happened} action={{ label: "Events", onclick: () => openSettings("events") }} />{/if}
-  {#each isTold ? called_for : [] as { id, name } (id)}
-    <StoryNote text="{name} was called." action={{ label: `Bring in ${name}`, onclick: () => story.bring(id) }} />
+  {#each isTold ? called_for : [] as { id, name, isNamed } (id)}
+    <StoryNote
+      text={isNamed ? `${name} was called.` : `Bring in ${name}?`}
+      action={{ label: isNamed ? `Bring in ${name}` : `Yes, bring in ${name}`, onclick: () => story.bring(id) }}
+    />
   {/each}
   {#if ledger.news.length > 0 && isTold}
     <LedgerNews
@@ -848,10 +871,17 @@
       action={{ label: "Pick another", onclick: () => openSettings("turns") }}
     />
   {/if}
-  {#if playing.overflows && !toldOverflow}
+  {#if forgets === "off"}
     <StoryNote
-      text="This story has grown long. Its oldest messages are no longer sent to the AI."
-      action={{ label: "All right", onclick: () => (toldOverflow = true) }}
+      text="This story has grown long, and the {SCRIBE} is switched off in it. So the AI forgets the oldest messages."
+      action={{ label: "Switch on", onclick: () => void scribeOn() }}
+      also={{ label: "All right", onclick: () => (toldForgets = true) }}
+    />
+  {:else if forgets === "from_file"}
+    <StoryNote
+      text="This story has grown long, and the {SCRIBE} has not read the part that came from a file. So the AI forgets its oldest messages."
+      action={{ label: "Have it read", onclick: () => (remembering = true) }}
+      also={{ label: "All right", onclick: () => (toldForgets = true) }}
     />
   {/if}
   {#if narratorPlaysAll}
@@ -860,6 +890,18 @@
       <div class="answers">
         <Button small onclick={letThemSpeak}>Let them speak for themselves</Button>
         <Button small look="plain" onclick={() => askedNarrator.add(story.id)}>Keep it this way</Button>
+      </div>
+    </Notice>
+  {/if}
+  {#if ageless.length > 0}
+    <Notice title="This story is for adults, and an age is missing">
+      <MissingAges
+        people={ageless}
+        onage={(id, age) => story.changePiece(id, (now) => ({ ...now, age }))}
+        onleave={leaveAges}
+      />
+      <div class="answers">
+        <Button small look="plain" onclick={leaveAges}>Leave it like this</Button>
       </div>
     </Notice>
   {/if}

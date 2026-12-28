@@ -54,6 +54,8 @@ import { NAME } from "./name";
   // The vault locked, or the person signed out.
   onDestroy(() => {
     opener.open = false;
+    // Not for whoever signs in next.
+    opener.ages = opener.words = undefined;
     onMap.talk = undefined;
     desk?.talk.close();
     desk?.models.close();

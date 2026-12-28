@@ -9,6 +9,12 @@ export type Changed = { settings: MapSettings,
  */
 maps: Array<StoryMap>, 
 /**
+ * Those of them that the app had laid out by itself until now. Their ids tell of the
+ * name of the house to whoever tries names, and the server sees the id of whatever
+ * is stored. So they have to be saved under a new, random one.
+ */
+houses: Array<string>, 
+/**
  * Which steps were left out, counted from 0.
  */
 refused: Array<[number, MapRefusal]>, };

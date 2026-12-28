@@ -8,6 +8,7 @@ import { traitLines, wholeText } from "../characters/whole";
 import { isNamed } from "../../ui/suggest";
 import { type Field, openingsOf, pieceOf } from "./apply";
 import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { isSecret } from "./words";
 
 type Titled = Wanted["sections"][number];
 
@@ -22,11 +23,6 @@ const plain = (title: string) => title.trim().toLocaleLowerCase();
 /** “Secret” is meant for “Secrets”. */
 export const isSameTitle = (one: string, two: string) =>
   plain(one).replace(/s$/, "") === plain(two).replace(/s$/, "");
-
-/** In the languages that people here are likely to write in. Whatever is missed
- * still says on the card who reads it. */
-export const isSecret = (title: string) =>
-  /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);
 
 const READERS: readonly string[] = ["everyone", "character", "narrator"];
 
@@ -127,7 +123,9 @@ export function tidy(wanted: Wanted): Wanted {
       fields.age = age;
       words = others.join("\n").trim();
     }
-    if (!words.trim() || isPlaceholder(words.trim())) continue;
+    // Small models put the title there again.
+    if (!words.trim() || isPlaceholder(words.trim()) || isSameTitle(words.replace(/[\p{P}\p{S}]+/gu, " "), title)) continue;
+    if (field === "kind" && !/\s/.test(words.trim())) continue;
     if (EXAMPLES.test(field)) {
       examples ??= words;
       continue;
@@ -149,9 +147,13 @@ export function tidy(wanted: Wanted): Wanted {
     if (before) kept[at] = now;
     else kept.push(now);
   }
+  // Small models take an age for a trait.
+  const isAge = ({ name, text, off }: NonNullable<Wanted["traits"]>[number]) => !off && !text && AGE.test(name);
+  const traits = rest.traits?.filter((one) => !isAge(one));
+  fields.age ??= rest.traits?.find(isAge)?.name;
   if (fields.line) fields.line = withoutLabel("line", fields.line);
   if (fields.age) fields.age = ageIn(fields.age);
-  return { ...rest, ...fields, ...(examples === undefined ? {} : { examples }), sections: kept };
+  return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), sections: kept };
 }
 
 /** Beginnings of the longer words, so that “letters” is the same as “letter”. */
@@ -190,6 +192,16 @@ export function givenAwayBy(line: string, name: string, sections: readonly { tit
     return told.filter((word) => hidden.has(word)).length >= 2;
   })?.title;
 }
+
+/** Sections that say “you” of whoever plays. An AI that reads its own page takes that for itself.
+ * What somebody says aloud may have it. */
+export const sayYou = ({ fields, kind }: Pick<Draft, "fields" | "kind">): Field[] =>
+  kind === "character"
+    ? fields.filter(
+        ({ what, state, text }) =>
+          what === "section" && state !== "gone" && /(?<![\p{L}{])(?:you|your|yours|yourself)(?![\p{L}}])/iu.test(text.replace(/“[^”]*”|"[^"]*"/g, "").replace(/(?<!\p{L})(?:you|one) (?:can|could|will|would|always) (?:always )?(?:tell|know|see|notice|spot|hear)(?!\p{L})/giu, "")),
+      )
+    : [];
 
 /** What somebody does in secret, in the languages of `isSecret`. */
 const SECRETLY =

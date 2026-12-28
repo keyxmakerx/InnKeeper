@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { button, join, PASSWORD, password } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
+import { beginStory } from "./chat/play";
 
 // Making a character in three steps, and a new story that begins with a line, in the real app.
 test.use({ contextOptions: { reducedMotion: "reduce" } });
@@ -142,7 +143,7 @@ test("a ready story asks who one is before it begins, and its own page has its c
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill("Sam");
   await adding.getByRole("button", { name: "Add", exact: true }).click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(page).toHaveURL(/#\/story\/[^/]+$/);
 
   await page.goto(`${page.url()}/write`);
@@ -169,12 +170,13 @@ test("how open a story is stands on its picture, is chosen there, and shows on H
   await choose("NSFW");
   await looksRight(page, "level-scene");
   await button(page, "Begin a story").click();
-  await expect(page.getByRole("main").getByText("NSFW", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText("NSFW", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("radio", { name: "NSFW" })).toBeChecked();
   await button(page, "Add a persona").click();
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill("Sam");
   await adding.getByRole("button", { name: "Add", exact: true }).click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(page).toHaveURL(/#\/story\/[^/]+$/);
 
   // The story took it over, and has its own from here on.
@@ -196,7 +198,7 @@ test("where a story is for adults, it says whose age is missing and takes it the
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill("Sam");
   await adding.getByRole("button", { name: "Add", exact: true }).click();
-  await button(page, "Begin the story").click();
+  await beginStory(page);
   await expect(page).toHaveURL(/#\/story\/[^/]+$/);
   await page.goto(`${page.url()}/write`);
 

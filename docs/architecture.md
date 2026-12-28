@@ -1505,6 +1505,12 @@ of a place is a map of its own, with rooms and floors.
   what somebody chose or drew. Where everything else lies is worked out from
   the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
   wait, and looks the same on every device.
+- **A house is laid out by itself** once the story names a room of it, as in "The
+  Lantern, kitchen", or goes straight from one room to the next (`map/rooms.rs`). Its
+  rooms lie wall to wall on a map of their own (`map/house.rs`), in the order in which
+  the persona came to know them, and none moves for a new one. That map is stored only
+  when the user changes it, and then under a new, random id. It decides nothing of who is where or who hears whom, and in
+  doubt a place stays a plain one.
 - **Who knows a place** comes from the messages, so rewinding undoes it. Only the
   places that the user thought of themselves have a list of their own on the
   first map (`thought_of`), because no message names them.
@@ -2054,8 +2060,11 @@ same assistant with the open card in view.
   lorebook outside of the story for the same reason.
 - **Somebody new is whole from the first draft**: what they do, what they look like,
   how they are, two or three things from their past, how they talk, an age and example
-  lines. If a part is empty, the assistant hears that once and fills it
-  (`web/src/app/assistant/whole.ts`). How long a part is counts for nothing. Traits are
+  lines. If parts are empty, the assistant hears that, at most twice, and fills them
+  (`web/src/app/assistant/whole.ts`). The same holds for people whom a new scene names and
+  nobody wrote. Small models call them “Person 1” or write one person's text under
+  another's ref, so such names only keep a place free, and `meansOther` puts the text on
+  the card of whoever it begins with. How long a part is counts for nothing. Traits are
   only offered afterwards. Above each new card stands what the assistant made up, because
   long parts are folded and one press keeps them all.
   An answer that runs out of room keeps every draft that was whole by then, and only

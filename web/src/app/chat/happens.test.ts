@@ -188,7 +188,21 @@ test("whoever is away and is named can be brought in", async () => {
   expect(calledFor(inn.story)).toEqual([]);
   inn.answers[0] = "Ask Osric.\n[Next: Sam]";
   await say(inn, "Who knows the way?");
-  expect(calledFor(inn.story)).toEqual([id]);
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: true }]);
   await inn.story.bring(id);
   expect(calledFor(inn.story)).toEqual([]);
+});
+
+test("a word of somebody's lore is not their name", async () => {
+  const inn = await playInn();
+  const { character: id } = inn.who.Osric;
+  const osric = inn.pieces.get(id)!;
+  await inn.store.save({ id, collection: "character", content: { ...osric, usage: { ...osric.usage, words: { ...osric.usage.words, any: ["chessboard"] } } } });
+  await inn.story.save([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === id ? { ...one, place: "away" } : one)),
+  }));
+  inn.answers[0] = "A chessboard stands in the corner.\n[Next: Sam]";
+  await say(inn, "I look around.");
+  expect(calledFor(inn.story)).toEqual([{ id, isNamed: false }]);
 });
