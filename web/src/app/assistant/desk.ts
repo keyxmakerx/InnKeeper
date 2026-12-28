@@ -1797,7 +1797,10 @@ export class Desk {
     if (!this.adds?.isWho) drafts.expect(draft, fresh);
     const texts = tidy(wantedIn(wanted));
     const { adds } = this;
-    const unfit = drafts.fill(draft, now.content, { ...(adds ? onlyAdded(texts, draft, now.content, adds) : texts), cast: adds?.isWho ? [] : cast }, known?.content);
+    const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
+    // Not before it is written, or nobody could answer again after an answer that broke off.
+    if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
+    const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);

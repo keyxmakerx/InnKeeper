@@ -547,8 +547,7 @@ export class Talk {
     const refs = own ?? all;
     this.desk.adds = { ...(section ? { section } : {}), ...(asksWho ? { isWho: true } : {}) };
     try {
-      const back = await this.send(asksWho ? `${text}: ${answer.trim()}` : `${text}.`, refs, true);
-      if (asksWho && !back) for (const ref of refs.split(", ")) this.drafts.byRef(ref)!.knowsYou = true;
+      await this.send(asksWho ? `${text}: ${answer.trim()}` : `${text}.`, refs, true);
     } finally {
       this.desk.adds = undefined;
     }

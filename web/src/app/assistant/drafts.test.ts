@@ -1639,8 +1639,13 @@ test("who the person is to somebody goes into the opening and the Situation, and
   const who = () => moreFor(answerOf(talk).drafts)!.ideas.find(({ asksWho }) => asksWho);
   const changed = { line: "Your friend.", cast: ["Tom"], opening: { title: "Noon", text: "“You again,” she says." }, sections: [{ title: "Profile", text: "Your friend." }, { title: "Situation", text: "She waits for her friend, {{user}}." }] };
   const before = text(drafted(), "Profile");
+  // An answer that changes nothing leaves the question there.
+  answers({ reason: "length" }, { reason: "length" });
+  const [one, idea] = [drafted(), who()!];
+  await talk.addMore(idea, "draft-1", "an old friend");
+  expect(one.knowsYou).toBe(false);
   ai.moves = [{ draft: { ref: "draft-1", ...changed } }];
-  await talk.addMore(who()!, "draft-1", "an old friend");
+  await talk.addMore(idea, "draft-1", "an old friend");
   expect(lastAsked().findLast(({ role }) => role === "user")!.content).toContain("Who I am to them: an old friend");
   expect(drafted().fields.filter(({ what }) => what === "opening").map(({ title, text }) => [title, text])).toEqual([["Morning", "“You again,” she says."]]);
   expect(text(drafted(), "Profile")).toBe(before);
