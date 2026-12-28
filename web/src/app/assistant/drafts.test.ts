@@ -1500,6 +1500,14 @@ test("what a scene says of how its people look and are is left to their own card
   expect(lackingIn(talk.drafts.all[1]!)).toEqual([]);
 });
 
+test("made up refs in a new scene stand for people who are still to come", async () => {
+  const named = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE } });
+  ai.moves = [{ draft: { kind: "scene", name: "The Bakery", cast: ["char-1", "draft-3"], sections: [{ title: "Situation", text: "Flour." }] } }, named("Ada"), named("Ben")];
+  await talk.send("Make a scene with two friends in a bakery");
+  expect(talk.drafts.all[0]!.awaited).toEqual(["Ada", "Ben"]);
+  expect(titles()).toEqual(["The Bakery", "Ada", "Ben"]);
+});
+
 test("what is written about one person never lands on the card of another", async () => {
   const thin = (name: string) => ({ draft: { kind: "character", name, age: 30, ...WHOLE, sections: WHOLE.sections.slice(1) } });
   const about = (name: string, ref: string, more = {}) => ({ draft: { ref, line: `${name} bakes.`, sections: [{ title: WHOLE.sections[0]!.title, text: `${name} is one of the two.` }], ...more } });

@@ -1937,7 +1937,9 @@ export class Desk {
         continue;
       }
       const drafted = typeof ref === "string" ? drafts.byRef(ref) : undefined;
-      const name = drafted?.kind === "character" ? [...drafted.names][0] : nameIn(ref);
+      // For a scene that is all new, small models make up refs of people whom they draft next.
+      const [, number] = this.makesNew && !id && typeof ref === "string" ? /^\p{L}+-(\d{1,2})$/u.exec(ref.trim()) ?? [] : [];
+      const name = drafted?.kind === "character" ? [...drafted.names][0] : number ? `Person ${number}` : nameIn(ref);
       if (isScene && name && isPlayer(name)) continue;
       if (!isScene || !name || (drafted && drafted.kind !== "character")) {
         unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
