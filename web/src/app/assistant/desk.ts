@@ -354,13 +354,13 @@ export const AGE_TOOL: ToolDefinition = tool(
 
 const problem = (text: string) => ({ problem: text });
 
-/** Also one that the person did not want. */
 /** For a scene that the AI gave none. */
 const NO_NAME = "New scene";
 const hasNoName = ({ kind, isNew, fields }: Draft): boolean =>
   kind === "scene" && isNew && fields.some(({ what, text, own, state }) => what === "name" && text === NO_NAME && !own && !state);
 const isEmptyScene = ({ kind, isNew, awaited, fields, decided }: Draft): boolean =>
   kind === "scene" && isNew && !awaited.length && ![...fields, ...decided].some(({ what }) => what === "cast");
+/** Also one that the person did not want. */
 const hasAge = ({ fields, decided }: Draft): boolean => [...fields, ...decided].some(({ what }) => what === "age");
 /** Small models make a young son nineteen. */
 function isMaybeYoung({ fields }: Draft): boolean {
@@ -397,11 +397,6 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): str
     .join("\n")
     .slice(0, LONGEST_SCENE);
 
-/**
- * Runs the tools of one conversation and holds all rules about what may go to
- * an AI service. Nothing here trusts the model: what it asks for may come from a
- * trick in somebody's character card.
- */
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
@@ -413,6 +408,11 @@ export interface Gap {
   title?: string;
 }
 
+/**
+ * Runs the tools of one conversation and holds all rules about what may go to
+ * an AI service. Nothing here trusts the model: what it asks for may come from a
+ * trick in somebody's character card.
+ */
 export class Desk {
   /** The AI knows things only by these, and only those it was told of. */
   private readonly refs = new Map<string, string>();
@@ -579,7 +579,7 @@ export class Desk {
   /** Those that this conversation holds something of. */
   knownOf(ids: readonly string[]): string[] {
     const refs = new Set(this.refs.values());
-    return ids.filter((id) => refs.has(id) || this.options.drafts.all.some((one) => one.id === id && one.exists));
+    return ids.filter((id) => refs.has(id) || this.options.drafts.all.some((one) => one.id === id && one.exists)).filter((id) => !this.options.drafts.all.some((one) => one.id === id && one.isNew && !one.exists));
   }
 
   /** It is deleted, here or on another page. */
@@ -1429,7 +1429,23 @@ export class Desk {
       const book = home.content.books.flatMap((id) => things.get(id) ?? []).find((one) => !things.isSpoiler(one));
       if (book) draft.suggestBook(book.id);
     }
+    this.besideScene(draft, home?.collection === "chat" ? undefined : open);
     return draft;
+  }
+
+  /** Lore that is written with a new scene, or on the page of one, is lore of that scene. With a
+   * new one it is so also while a story is open. */
+  private besideScene(draft: Draft, open: Thing | undefined): void {
+    const all = this.options.drafts.all.filter((one) => one.isNew && one !== draft);
+    const isFresh = (one: Draft) => !this.older.has(one);
+    if (draft.collection === "scene") {
+      for (const one of all) if (one.collection === "lore" && isFresh(one) && !one.exists && !one.picked && (one.home || !one.book)) one.goesWith(draft.id);
+    } else if (draft.collection === "lore") {
+      const scenes = all.filter(({ collection }) => collection === "scene");
+      const fresh = scenes.findLast(isFresh);
+      if (fresh) draft.goesWith(fresh.id);
+      else if (!draft.home) draft.forScene = open?.collection === "scene" ? open.id : scenes.at(-1)?.id;
+    }
   }
 
   // What a story keeps beside its texts

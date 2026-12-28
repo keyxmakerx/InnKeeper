@@ -144,6 +144,9 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  /** Where lore is once it is kept, if the person did not pick another place. */
+  const loreOf = $derived(draft.exists && draft.isNew && !draft.picked ? talk.sceneFor(draft) : undefined);
+  const scene = $derived(books && talk.sceneFor(draft));
   /** Other stories that find new lore too. */
   const others = $derived(books && draft.home && draft.book ? talk.storiesWith(draft.book, draft.home.id) : 0);
   const story = $derived.by(() => {
@@ -265,6 +268,10 @@
     {/if}
     {#if draft.joined}
       <p class="only">In “<Shown text={draft.joined.name || "No name"} />”{draft.isTemplate ? ", and in your collection" : ""}.</p>
+    {:else if loreOf}
+      <p class="only">
+        {#if loreOf.isKept}In the lore of “<Shown text={loreOf.name || "No name"} />”.{:else}Goes into <Shown text={loreOf.name || "the scene"} /> once you keep both.{/if}
+      </p>
     {:else if shelf}<p class="only">Saved in your collection, under {shelf}.</p>{/if}
     {#if apart}<p class="only"><Shown text={apart} /></p>{/if}
     {#if readBy}<p class="only"><Shown text={readBy} /></p>{/if}
@@ -301,9 +308,12 @@
     {#if books}
       <Select
         label="Goes into"
-        options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
+        options={[{ value: "", label: scene ? `The lore of “${scene.name || "No name"}”` : "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
         bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
       />
+      {#if scene?.begun && !draft.book}
+        <p class="only">{scene.begun === 1 ? "The story that began" : "Stories that began"} from this scene already {scene.begun === 1 ? "stays as it is" : "stay as they are"}.</p>
+      {/if}
       {#if others}
         <p class="only">{others === 1 ? "One other story uses" : `${others} other stories use`} this lorebook too.</p>
       {/if}

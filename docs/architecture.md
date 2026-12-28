@@ -2089,6 +2089,13 @@ same assistant with the open card in view.
   themselves only if every AI service that reads it may read all that the
   assistant knew when it wrote them, and nobody else plays there. New lore gets a
   lorebook outside of the story for the same reason.
+- **Lore that is drafted with a new scene, or on a scene's page, belongs to that scene.**
+  It goes into a lorebook that only this scene uses. If there is none, one is made under
+  the scene's name when the first piece is kept, and the scene gets it once both are kept
+  (`bringLore` in `drafts.svelte.ts`). Stories that began from the scene stay as they are.
+  The person can pick another lorebook, which the scene then does not get. If all of a
+  piece is undone, it is deleted, and so is the lorebook that was made for it once that is
+  empty.
 - **Somebody new is whole from the first draft**: what they do, what they look like,
   how they are, two or three things from their past, how they talk, an age and example
   lines. If parts are empty, the assistant hears that, at most twice, and fills them

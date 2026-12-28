@@ -7,6 +7,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
 import type { Conflict } from "../data";
+import stored from "../data/stored/0.1.0-beta.6-keeper.json";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
 import type { Draft } from "./drafts.svelte";
@@ -556,4 +557,45 @@ test("a story that a draft only goes into takes the conversation along too", asy
   await store.remove(saved.id);
   await vi.waitFor(async () => expect(await records()).toEqual([]));
   stop();
+});
+
+test("lore for a new scene still goes with it after the page was opened anew", async () => {
+  ai.moves = [
+    {
+      draft: { kind: "scene", name: "The Hut", sections: [{ title: "Situation", text: "Snow up to the door." }] },
+      "draft#2": { kind: "place", name: "The Pass", words: ["pass"], sections: [{ title: "Description", text: "Closed until spring." }] },
+    },
+    "Here it is.",
+  ];
+  await talk.send("Make a scene in a hut, and the pass");
+  await talk.drafts.keepAll(answerOf(talk).drafts[1]!);
+  await refresh();
+  const [scene, place] = talk.drafts.all as unknown as [Draft, Draft];
+  await talk.drafts.keepAll(scene);
+  const kept = (await store.get(scene.id)) as { content: { books: string[] } };
+  expect(kept.content.books).toEqual([place.book]);
+  expect(place.book).toBeTruthy();
+
+  // Thrown away, it takes nothing along, also after that.
+  ai.moves = [{ draft: { kind: "scene", name: "The Mill", sections: [{ title: "Situation", text: "Dry." }] }, "draft#2": { kind: "place", name: "The Weir", sections: [{ title: "Description", text: "Broken." }] } }, "Here."];
+  await talk.send("Make a new scene at a mill, and the weir");
+  const mill = talk.drafts.all.at(-2)!;
+  for (const { id } of mill.fields) talk.drafts.throwAway(mill, id);
+  await refresh();
+  expect(talk.sceneFor(talk.drafts.all.at(-1)!)).toBeUndefined();
+});
+
+test("one that beta 6 kept opens as it was, with the scene that its lore goes with", async () => {
+  // Never edit that file, as `data/stored.test.ts` says.
+  const [{ id, content }] = structuredClone(stored) as unknown as [{ id: string; content: KeptTalk }];
+  talk.close();
+  store.put("settings", { ...content, id });
+  talk = begin();
+  await talk.loaded;
+  const [scene, lore] = [talk.drafts.byRef("draft-1")!, talk.drafts.byRef("draft-2")!];
+  expect(lore).toMatchObject({ forScene: scene.id, madeUp: "Nobody has crossed it in winter." });
+  expect(talk.drafts.all.map((one) => JSON.parse(JSON.stringify(one.toKeep())) as unknown)).toEqual(content.drafts);
+  await talk.drafts.keepAll(lore);
+  await talk.drafts.keepAll(scene);
+  expect(await store.get(scene.id)).toMatchObject({ content: { books: [lore.book] } });
 });
