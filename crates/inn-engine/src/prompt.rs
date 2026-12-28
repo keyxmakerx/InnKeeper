@@ -223,8 +223,12 @@ const LINE: &str = "[This is a talk. Answer as in a script and not as in a novel
 const GESTURE: &str = "Most lines are only the words. When {{char}} does something that matters, such as handing something over, it goes before the words in *stars*, in six words at most.";
 /// After a line with a gesture, or every line gets one.
 const NO_GESTURE: &str = "This time leave out every gesture and look: begin with the first word said, and tell nothing else. Only if {{char}} now hands something over or goes somewhere, that goes before the words in *stars*, in six words at most.";
-const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, without comparisons or clever remarks, and stop where somebody can answer. A stranger whom {{user}} has just spoken to answers out loud.]";
+const TALK_NARRATOR: &str = "[Tell it in a few plain, everyday words, without comparisons or clever remarks, and stop where somebody can answer.]";
 const BESIDE_CUE: &str = "[Write the narrator's next passage, as the narrator only: the place, sounds, things, what comes from outside, what strangers say and do. Others write {{others}}: leave out what these say and do now.]";
+/// In its place when the user has just said something to nobody who is there by name.
+/// Asked for the place and its sounds first, a small model let the stranger answer in words
+/// in 1 of 36 replies, and with this in 12.
+const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator only. {{user}} has just said something out loud. If it was to somebody other than {{cast}}, write what that person answers, word for word in quotation marks, and what they do meanwhile. Otherwise tell in a sentence or two what can be seen and heard around them. Others write {{others}}: leave out what these say and do now.]";
 /// Left out of it when something passes. Asked for the place and its sounds, a small
 /// model painted the one they were about to leave.
 const BESIDE_WHAT: &str =
@@ -585,6 +589,7 @@ pub fn build_prompt(
         + closing_room
         + 1
         + build.stamp_room()
+        + build.beside_room()
         // Kept free in every turn, so that the cut in the chat does not move
         // when a stretch of replies ends.
         + estimate_tokens(&build.next_cue())
@@ -1430,10 +1435,52 @@ impl Build<'_> {
 
     /// By name, because a model goes on as the narrator's earlier passages did,
     /// also where those spoke for everyone.
-    fn beside_cue(&self) -> String {
-        let stage = self.on_stage().map(Member::name);
-        let others = std::iter::once(self.scene.persona.name.as_str()).chain(stage);
-        BESIDE_CUE.replace("{{others}}", &plain_name(&listed(others, "and")))
+    fn beside_cue(&self, answers: bool) -> String {
+        let user = self.scene.persona.name.as_str();
+        let stage = || self.on_stage().map(Member::name);
+        let others = plain_name(&listed(std::iter::once(user).chain(stage()), "and"));
+        // With nobody else there it can only be a stranger.
+        let cast = plain_name(&listed(stage(), "and"));
+        let cue = match (answers, cast.is_empty()) {
+            (false, _) => BESIDE_CUE.to_owned(),
+            (true, true) => BESIDE_ANSWER.replace("{{cast}}", "themselves"),
+            (true, false) => BESIDE_ANSWER.replace("{{cast}}", &cast),
+        };
+        cue.replace("{{user}}", &plain_name(user))
+            .replace("{{others}}", &others)
+    }
+
+    /// What the longer one needs beyond the one in the closing words. Kept free in every
+    /// turn, so that the cut stays whoever is spoken to.
+    fn beside_room(&self) -> usize {
+        if !self.is_beside() {
+            return 0;
+        }
+        let [usual, answers] = [false, true].map(|is| estimate_tokens(&self.beside_cue(is)));
+        let sent = if self.may_ask_a_stranger() {
+            answers
+        } else {
+            usual
+        };
+        usual.max(answers) - sent
+    }
+
+    /// Whether the user has just said something, and named nobody who is there.
+    fn may_ask_a_stranger(&self) -> bool {
+        let newest = self.scene.story().next_back().map(|(_, line)| line);
+        let Some(line) = newest.filter(|line| line.from == Speaker::User) else {
+            return false;
+        };
+        let speaks = line
+            .text
+            .contains(['"', '\u{201c}', '\u{201e}', '\u{ab}', '?']);
+        let text = line.text.to_lowercase();
+        let is_named = |member: &Member| {
+            let name = member.name().to_lowercase();
+            let first = name.split_whitespace().next().unwrap_or_default();
+            find_word(&text, &name).is_some() || find_word(&text, first).is_some()
+        };
+        speaks && !self.on_stage().any(is_named) && !self.passes()
     }
 
     /// How those feel whom this voice writes. Nobody else's mood, or they would act on
@@ -2446,7 +2493,7 @@ impl Build<'_> {
                 "[Write {0}'s next reply, as {0} only. Do not put a name in front.]",
                 speaker.name()
             ),
-            (Aim::Reply, None) if self.is_beside() => self.beside_cue(),
+            (Aim::Reply, None) if self.is_beside() => self.beside_cue(self.may_ask_a_stranger()),
             (Aim::Reply, None) if let Some(chosen) = chosen.filter(|m| m.stands_by()) => {
                 format!(
                     "[The user asks you to write {0} this once: what {0} says and does now.]",
@@ -4780,7 +4827,7 @@ mod tests {
         assert!(!sent.contains("[Next: narrator]"));
         // Told last, by name, whom to leave alone.
         assert!(sent.contains("Others write Sam, Wren and Teo: leave out what these say"));
-        assert!(sent.contains("A stranger whom Sam has just spoken to answers"));
+        assert!(sent.contains("If it was to somebody other than Wren and Teo, write what"));
 
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
@@ -5001,6 +5048,48 @@ mod tests {
     }
 
     #[test]
+    fn whoever_is_asked_and_has_no_voice_answers_in_words() {
+        let mut scene = scene(&["Ilse Ruck", "Pelle"]);
+        scene.narrator.style = beside(NarratorTurn::WhenNeeded);
+        let after = |scene: &Roleplay, last: Line, room: Room| {
+            let mut scene = scene.clone();
+            scene.branch.push(last);
+            build_prompt(&scene, Speaker::Narrator, Aim::Reply, room).unwrap()
+        };
+        let answers = "write what that person answers, word for word";
+        let by_user = |text: &str| line(Speaker::User, text);
+        for said in [
+            "I stop at the stall. \"One loaf, please.\"",
+            "How much is it?",
+        ] {
+            let sent = all(&after(&scene, by_user(said), ROOMY));
+            assert!(sent.contains(answers) && !sent.contains(BESIDE_WHAT));
+            assert!(sent.contains("other than Ilse Ruck and Pelle,"));
+            assert!(sent.contains("Others write Sam, Ilse Ruck and Pelle: leave out"));
+        }
+        // Whoever is there by name answers for themselves, and nobody was spoken to here.
+        for last in [
+            by_user("\"Ilse, is that fresh?\""),
+            by_user("I look around the square."),
+            line(Speaker::Character(id(1)), "\"One loaf, please.\""),
+        ] {
+            let sent = all(&after(&scene, last, ROOMY));
+            assert!(!sent.contains(answers) && sent.contains(BESIDE_WHAT));
+        }
+        // The cut in the chat stays where it is.
+        let long = "word ".repeat(60);
+        scene.branch = (0..80).map(|_| by_user(&long)).collect();
+        let room = Room {
+            context: 4000,
+            reply: 800,
+        };
+        let [asked, not] =
+            ["\"Rain.\"", "Rain..."].map(|text| after(&scene, by_user(text), room).window);
+        assert!(asked.first_line > Some(0));
+        assert_eq!(asked, not);
+    }
+
+    #[test]
     fn what_passes_by_itself_is_told_from_its_end() {
         let mut scene = scene(&["Ilse", "Teodor"]);
         scene.skip_dull = true;
@@ -5045,7 +5134,8 @@ mod tests {
             };
             let now = sent(scene, who);
             assert!(!now.contains(passes) && now.contains(STAMP_CUE), "{at}");
-            assert_eq!(now.contains(BESIDE_WHAT), at != 3, "{at}");
+            // Nor is a stranger asked who may have been spoken to.
+            assert_eq!(now.contains(BESIDE_WHAT), at != 0 && at != 3, "{at}");
         }
         // The cut in the chat does not move with it.
         let long = "word ".repeat(60);
