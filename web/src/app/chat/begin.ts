@@ -10,7 +10,9 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { SceneOpening } from "../../protocol/SceneOpening";
+import type { Section } from "../../protocol/Section";
 import type { Stamp } from "../../protocol/Stamp";
+import { isSecret } from "../assistant/words";
 import type { Data, Draft } from "../data";
 import { newSeed } from "./scene";
 import { withStarts } from "./starts";
@@ -112,6 +114,12 @@ export function openingText(
   const text = fillPlaceholders(opening.text, name, played, seed);
   return { speaker, name, text: speaker ? tidyReply(text, name, [played, ...others]) : text };
 }
+
+/** The sections of a scene, with these of the narrator's read by everyone. */
+export const toldTo = (sections: readonly Section[], ids: readonly string[]): Section[] =>
+  sections.map((one) =>
+    one.reader === "narrator" && ids.includes(one.id) && !isSecret(one.title) ? { ...one, reader: "everyone" } : one,
+  );
 
 /** The first message of a roleplay, as one of its openings has it. */
 export function openingMessage(
