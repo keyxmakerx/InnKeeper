@@ -57,6 +57,7 @@ fn story(own_messages: usize) -> Story {
         user: None,
         changed: Vec::new(),
         ways: Vec::new(),
+        levels: None,
         turn_seed: 1,
     }
 }

@@ -62,6 +62,7 @@ import type { Data } from "../data";
 import type { MapOthers } from "../map/page.svelte";
 import { StoryMemory } from "../memory/memory.svelte";
 import { sameService } from "../ai/stream";
+import type { OwnLevels } from "../levels/levels.svelte";
 import { isHome, type Taste } from "../taste/taste.svelte";
 import { isAtHome, quiet } from "./athome";
 import { corrected } from "./corrected";
@@ -129,6 +130,8 @@ export interface PlayingOptions {
   met?: () => readonly string[];
   /** What the user enjoys, whoever they play. Without it, nothing is used or noticed. */
   taste?: Pick<Taste, "for" | "looksForMore" | "notice">;
+  /** What the user wants in all their stories of a level. Leave out where others play. */
+  levels?: Pick<OwnLevels, "notes" | "loaded">;
   /** What the map of a story with other people needs. */
   mapOthers?: () => MapOthers | undefined;
 }
@@ -520,6 +523,8 @@ export class Playing {
   }
 
   async open(): Promise<void> {
+    // Before anything can be sent, or the first reply would go without them.
+    await this.options.levels?.loaded;
     await this.story.open();
     this.takeUp();
     await Promise.all([this.memory.open(), this.maps.open(), this.places.open()]);
@@ -1863,7 +1868,12 @@ export class Playing {
     const moment = this.story.moment(...of);
     if (!moment) throw new Unwritten("prompt");
     if (this.story.unsure) throw new Unwritten(this.story.arriving ? "arriving" : "unsure");
-    return { ...moment, met: this.met };
+    return { ...moment, met: this.met, levels: this.levels };
+  }
+
+  /** Never where the story is open to others, also before the first one is in it. */
+  private get levels(): Moment["levels"] {
+    return this.options.isShared() ? undefined : this.options.levels?.notes;
   }
 
   /** The moment as it is for a group. */
@@ -1877,7 +1887,7 @@ export class Playing {
    * Undefined if the story is closed. */
   get momentHere(): Moment | undefined {
     const moment = this.story.moment(this.newest, undefined, this.idOf(this.here));
-    return moment && { ...moment, met: this.met };
+    return moment && { ...moment, met: this.met, levels: this.levels };
   }
 
   private tuningOf({ ref }: Choice): Tuning | null {

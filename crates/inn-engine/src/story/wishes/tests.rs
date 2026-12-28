@@ -87,6 +87,7 @@ fn story() -> Story {
         user: None,
         changed: Vec::new(),
         ways: Vec::new(),
+        levels: None,
         turn_seed: 1,
     }
 }

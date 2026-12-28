@@ -95,6 +95,7 @@ export const TOPIC_OF: Readonly<Record<Screen["name"], Topic>> = {
   change: "characters",
   likes: "likes_and_limits",
   taste: "taste",
+  levels: "stories",
   worth: "taste",
   share: "sharing",
   library: "library",

@@ -65,7 +65,7 @@ pub use own::{
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{
-    ChosenLore, KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for,
+    ChosenLore, KeptBack, LevelNotes, Story, StoryBook, WhyKept, kept_back, models_for, scene_for,
 };
 pub use share::{
     CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,

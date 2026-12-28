@@ -4,6 +4,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ChosenLore } from "./ChosenLore";
 import type { DrawnWay } from "./DrawnWay";
+import type { LevelNotes } from "./LevelNotes";
 import type { ShortHere } from "./ShortHere";
 import type { StoryBook } from "./StoryBook";
 
@@ -55,6 +56,11 @@ changed?: Array<string>,
  * only of those places that it may know.
  */
 ways?: Array<DrawnWay>, 
+/**
+ * What the user wants in all their stories of a level. Only one of them is ever sent,
+ * and none where other people play.
+ */
+levels?: LevelNotes | null, 
 /**
  * New for every turn and every regeneration.
  */

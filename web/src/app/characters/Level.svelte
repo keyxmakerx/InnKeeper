@@ -1,5 +1,12 @@
 <script module lang="ts">
   export const levels = { none: "As I write", sfw: "SFW", nsfw: "NSFW", edge: "Edge" } as const;
+  /** What each means for a story, for the user. */
+  export const says: Readonly<Record<keyof typeof levels, string>> = {
+    none: "Romance and violence are told as openly as you write them. The characters never make the first move.",
+    sfw: "For every reader. Romance ends at a kiss, and fights stay without gore.",
+    nsfw: "For adults. Sex and violence are welcome and told plainly.",
+    edge: "For adults. The kinks and dark themes that you, the characters or the story name shape such scenes.",
+  };
 </script>
 
 <script lang="ts">
@@ -29,12 +36,6 @@
   type Choice = keyof typeof levels;
   const options = (Object.keys(levels) as Choice[]).map((value) => ({ value, label: levels[value] }));
 
-  const says: Record<Choice, string> = {
-    none: "Romance and violence are told as openly as you write them. The characters never make the first move.",
-    sfw: "For every reader. Romance ends at a kiss, and fights stay without gore.",
-    nsfw: "For adults. Sex and violence are welcome and told plainly.",
-    edge: "For adults. The kinks and dark themes that you, the characters or the story name shape such scenes.",
-  };
   const chosen = $derived<Choice>(value ?? "none");
   const minors = $derived(hasMinors(people));
   const ageless = $derived(withoutAge(people));

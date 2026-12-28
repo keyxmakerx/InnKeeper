@@ -99,6 +99,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub level: Option<LibraryLevel>,
+    /// What the user wants in all their stories of the level that counts here.
+    /// [`crate::scene_for`] picks it, and leaves it out where other people play.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub level_note: Option<String>,
     /// How those on stage feel. Fill it from the Ledger. None if nobody is to be told how
     /// a mood shows.
     #[serde(default)]
