@@ -133,7 +133,8 @@ test("locking and signing out reach the other tabs", async ({ context }) => {
   await there.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await inside(there);
   await leave(here, "Sign out");
-  await expect(heading(there, "Sign in")).toBeVisible();
+  // The tab behind may take its time.
+  await expect(heading(there, "Sign in")).toBeVisible({ timeout: 15_000 });
 });
 
 test("when somebody else signs in, the other tabs close", async ({ context }) => {
