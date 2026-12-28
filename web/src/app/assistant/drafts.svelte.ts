@@ -38,6 +38,8 @@ import type { Voicings } from "./voicing.svelte";
 import { inBrackets, isNobody } from "./words";
 import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
 import { doIt, isFixed, isSameKept, undoIt } from "./correct";
+import { type Level, openLevelById } from "./ownwords";
+import { saveLevel } from "../levels/levels.svelte";
 import type { Thing, ThingKind } from "./things";
 import { isSameTitle, meantFor, usualSections } from "./tidy";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, type WantedTrait, wordsForTrait } from "./traits";
@@ -286,9 +288,10 @@ export class Drafts {
   /** Those of a conversation that goes on. */
   async restore(all: readonly KeptDraft[], made: number): Promise<void> {
     const drafts = await Promise.all(
-      all.map(async (one) => {
+      all.flatMap(known).map(async (one) => {
         const item = one.start ? undefined : await this.data.get(one.id);
-        const start = one.start ?? (item?.state === "open" ? opened(one.collection, item.content) : undefined);
+        const level = one.collection === "level" ? await openLevelById(this.data, one.id) : undefined;
+        const start = one.start ?? level ?? (item?.state === "open" ? opened(one.collection, item.content) : undefined);
         return start ? [Draft.from(one, start)] : [];
       }),
     );
@@ -898,6 +901,11 @@ export class Drafts {
 
   private async read(draft: Draft): Promise<Content> {
     if (!draft.exists) return draft.start;
+    if (draft.collection === "level") {
+      const now = await openLevelById(this.data, draft.id);
+      if (!now) throw new NotApplied("gone");
+      return now;
+    }
     const item = await this.data.get(draft.id);
     if (item?.state !== "open") throw new NotApplied("gone");
     return opened(draft.collection, item.content);
@@ -905,6 +913,10 @@ export class Drafts {
 
   private async write(draft: Draft, content: Content): Promise<void> {
     const { id, collection } = draft;
+    if (collection === "level") {
+      const { level, text } = content as Level;
+      return saveLevel(this.data, level, text);
+    }
     if (draft.exists) return void (await this.data.save({ id, collection, content }));
     if (collection === "lore") {
       // Deleted meanwhile, and nobody would find the lore in there.
@@ -1002,6 +1014,18 @@ function standsIn(now: Content, one: Field): string | undefined {
   if (one.what === "opening") return openingsOf(now).find(({ id }) => id === (one.target ?? one.id))?.text;
   return standing(now, one) || undefined;
 }
+
+/** A newer InnKeeper may have kept something that this one does not know. That is left out, and
+ * the rest goes on. */
+const known = (one: KeptDraft): KeptDraft[] => {
+  const isKnown = ({ what }: Pick<Field, "what">) => Object.hasOwn(LABELS, what);
+  if (!COLLECTIONS.includes(one.collection) || (one.kind !== null && !isNewKind(one.kind))) return [];
+  const [fields, decided] = [one.fields.filter(isKnown), one.decided.filter(isKnown)];
+  // Of a draft with nothing else in it, nothing is left.
+  if (!fields.length && !decided.length && (one.fields.length || one.decided.length)) return [];
+  return [{ ...one, fields, decided }];
+};
+const COLLECTIONS: readonly string[] = ["character", "persona", "lore", "lorebook", "scene", "chat", "level"] satisfies ThingKind[];
 
 const WRITTEN: readonly Field["what"][] = ["name", "line", "age", "section", "examples", "opening", "trait"];
 
@@ -1122,6 +1146,8 @@ const LABELS: Record<Field["what"], string> = {
   moods: "Moods",
   ledger: "Ledger",
   voice: "Voice",
+  level: "Text",
+  note: "Author’s note",
   memory: "Remembered",
 };
 export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
@@ -1138,6 +1164,7 @@ const REASONS: Record<string, string> = {
   line_is_a_number: "That line counts something, so it needs a number, such as 30 of 50.",
   other_voices: "Something else reads aloud now. Ask again for a voice of that one.",
   no_message: "The story has no message yet that could hold it.",
+  text_too_long: "It holds at most 2,000 letters.",
   has_age: "Somebody gave an age in the meantime, and it stays.",
   not_a_number: "The age has to be a number.",
   does_not_fit: "That does not fit here.",

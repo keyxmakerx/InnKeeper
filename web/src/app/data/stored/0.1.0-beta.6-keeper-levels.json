@@ -1,0 +1,217 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000401",
+    "collection": "settings",
+    "content": {
+      "about": "keeper",
+      "form": 1,
+      "said": [
+        {
+          "from": "person",
+          "text": "From now on I want long walks in all my SFW stories",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-1"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Here it is.",
+          "drafts": []
+        },
+        {
+          "from": "person",
+          "text": "Make a new scene in a hut, with an author's note that it is always night",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-2"
+          ]
+        },
+        {
+          "from": "assistant",
+          "text": "Done.",
+          "drafts": []
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "[Open page: start]\nFrom now on I want long walks in all my SFW stories"
+        },
+        {
+          "role": "assistant",
+          "content": "Here it is."
+        },
+        {
+          "role": "user",
+          "content": "[Open page: start]\nMake a new scene in a hut, with an author's note that it is always night"
+        },
+        {
+          "role": "assistant",
+          "content": "Both are there.\n\nDone.\n\nDone."
+        }
+      ],
+      "drafts": [
+        {
+          "ref": "draft-1",
+          "collection": "level",
+          "ofAges": false,
+          "exists": true,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": null,
+          "id": "00000000-0000-4000-8000-000000000400",
+          "start": null,
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "level",
+              "title": "In all your SFW stories",
+              "before": "Slow and cosy, with dry humour.",
+              "text": "Slow and cosy, with dry humour and long walks.",
+              "id": "00000000-0000-4000-8000-000000000402"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [],
+          "told": [],
+          "awaited": [],
+          "arrived": []
+        },
+        {
+          "ref": "draft-2",
+          "collection": "scene",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": true,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "scene",
+          "id": "00000000-0000-4000-8000-000000000403",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000403",
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "tags": [],
+            "creator": "",
+            "sections": [],
+            "cast": [],
+            "groups": [],
+            "books": [],
+            "narrator": {
+              "style": {
+                "beside_cast": {
+                  "speaks": "when_needed"
+                }
+              },
+              "instructions": ""
+            },
+            "turns": {
+              "order": "natural",
+              "most": 3,
+              "repeat": false
+            },
+            "openings": [],
+            "page": {
+              "accent": "gray",
+              "blocks": []
+            },
+            "level": null,
+            "drafted_from_private": false,
+            "drafted_from_outside": false
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The Hut",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000404"
+            },
+            {
+              "what": "section",
+              "title": "Situation",
+              "text": "Snow keeps everybody inside.",
+              "reader": "everyone",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000405"
+            },
+            {
+              "what": "note",
+              "title": "",
+              "before": "",
+              "text": "It is always night.",
+              "id": "00000000-0000-4000-8000-000000000406"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [
+            "The Hut"
+          ],
+          "told": [
+            "00000000-0000-4000-8000-000000000400"
+          ],
+          "awaited": [],
+          "arrived": [],
+          "madeUp": "The hut has only one bed."
+        }
+      ],
+      "made": 2,
+      "desk": {
+        "refs": [],
+        "gone": [],
+        "sources": [
+          {
+            "id": "00000000-0000-4000-8000-000000000400",
+            "collection": "level",
+            "name": "Your text for SFW"
+          }
+        ],
+        "inside": [],
+        "texts": false,
+        "published": false,
+        "maps": [],
+        "refused": [],
+        "typed": [
+          "From now on I want long walks in all my SFW stories",
+          "Make a new scene in a hut, with an author's note that it is always night"
+        ]
+      },
+      "at": 1798492949754,
+      "id": "00000000-0000-4000-8000-000000000401"
+    }
+  }
+]

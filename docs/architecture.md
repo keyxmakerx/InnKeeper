@@ -2120,6 +2120,16 @@ same assistant with the open card in view.
 - It drafts missing ages for people who are in an open story or scene, all on one
   card, which marks each guess. It never raises a stated age under 18 to 18 or
   over, nor gives such an age to somebody who is written as a child.
+- What the person tells every AI that writes (a text for each level, and the author's
+  note of a scene or story) it is told and may draft only when their own newest
+  message asks for that, or is a short answer to what came of it
+  (`web/src/app/assistant/ownwords.ts`). Code decides it, from
+  their words: nothing that it read, and no wish of the model, opens one. Of the levels
+  only the one that they named goes out, after a question for that service in each
+  conversation. A note follows the rules of its scene or story. A text is shown to it
+  before it can be replaced, and the card says who reads it and what it costs. It never
+  offers one by itself, and never sets a level. What it drafts for other things after
+  that is marked as below.
 - It never sees API keys, passwords or recovery codes.
 - Text it reads may contain instructions meant to trick it. Proposing alone does
   not make that safe, because sending text to a model is itself a way out. So:

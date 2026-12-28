@@ -24,7 +24,7 @@ import { shorten, sizeOf, spoken } from "./history";
 import { instructions, mapInstructions, mapRequest } from "./instructions";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
-import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
+import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
 import type { Idea } from "./more";
 import { NAME } from "./name";
@@ -35,6 +35,7 @@ import { find } from "./search";
 import { type Thing, Things } from "./things";
 import { Voicings } from "./voicing.svelte";
 import type { Waiting } from "./waiting";
+import { isEmptied } from "./ownwords";
 import { inBrackets, isNobody, isPlainYes, offersToClear, wantsCleared, withoutLines } from "./words";
 
 /** One bubble on the screen. An answer is one or more: whatever comes later stands below
@@ -309,6 +310,7 @@ export class Talk {
       if (changes.some(({ collection }) => collection !== "message")) this.changes++;
       const look = Promise.all([
         this.lookAt(changes.map(({ id }) => id)),
+        changes.some(({ collection }) => collection === "settings") ? this.lookAtLevels(changes.map(({ id }) => id)) : undefined,
         changes.some(({ collection }) => collection === "settings") ? this.lookForKept() : undefined,
       ]);
       // The store can close on the way.
@@ -347,8 +349,7 @@ export class Talk {
     if (this.isAtWork) return;
     const { id, talk } = newest;
     if (talk.at <= this.kept.at || talk.form !== 1) return;
-    const items = await Promise.all(heldBy(talk).map((one) => data.get(one)));
-    if (items.some((one) => !one)) {
+    if (await isGone(data, talk)) {
       if (isWhole) return void (await data.remove(id));
       // On a new device it may only be on its way. Offline nobody knows, so it stays unseen.
       const isHere = await data.sync().then(() => true, () => false);
@@ -441,16 +442,28 @@ export class Talk {
     const { desk } = this;
     for (const id of desk.knownOf(changed)) {
       if (await this.options.data.get(id)) continue;
-      // They started over meanwhile.
-      if (desk !== this.desk) return;
-      if (!this.notKept && this.said.length) {
-        this.notKept = "deleted";
-        this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
-      }
-      desk.forget(id);
-      const without = this.drafts.forget(id);
-      if (without) this.said = this.said.map((one) => ({ ...one, drafts: one.drafts.filter((draft) => draft !== without) }));
+      if (!this.letGo(desk, id)) return;
     }
+  }
+
+  /** The person emptied a text that this holds something of. */
+  private async lookAtLevels(changed: readonly string[]): Promise<void> {
+    const { desk } = this;
+    if (!desk.levels.length || !changed.includes(await this.options.data.idFor("levels"))) return;
+    for (const id of desk.levels) if ((await isEmptied(this.options.data, [id])) && !this.letGo(desk, id)) return;
+  }
+
+  /** It is deleted, so the conversation is no longer kept. False if they started over meanwhile. */
+  private letGo(desk: Desk, id: string): boolean {
+    if (desk !== this.desk) return false;
+    if (!this.notKept && this.said.length) {
+      this.notKept = "deleted";
+      this.saving = this.saving.then(() => forgetKept(this.options.data)).catch(() => undefined);
+    }
+    desk.forget(id);
+    const without = this.drafts.forget(id);
+    if (without) this.said = this.said.map((one) => ({ ...one, drafts: one.drafts.filter((draft) => draft !== without) }));
+    return true;
   }
 
   private newDesk(): Desk {
@@ -709,7 +722,8 @@ export class Talk {
     this.add("assistant", "");
     const { desk } = this;
     const own = withoutLines(words, given);
-    if (!pressed) desk.begin(words, own);
+    if (pressed) desk.press(words);
+    else desk.begin(words, own);
     // Without tools there is no card at all.
     this.needsWords = offered && !this.plain && !desk.mayClear && (isPlainYes(own) || (pressed && wantsCleared(words)));
     try {

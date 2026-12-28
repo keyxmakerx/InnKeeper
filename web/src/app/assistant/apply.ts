@@ -15,14 +15,16 @@ import type { Shows } from "../../protocol/Shows";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { Kept, Undo } from "./correct";
+import { type Level, LONGEST_NOTE, noteWith } from "./ownwords";
 import type { ThingKind } from "./things";
 import { findTrait, homeOfTraits, isFull, TRAITS_GO_TO, withTrait, withTraitIn } from "./traits";
 import { LONGEST_TRAIT } from "../characters/traits";
+import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { isNamed } from "../../ui/suggest";
 import { isOn } from "../chat/talk-starts";
 import type { Voicing } from "./voicing.svelte";
 
-export type Content = Piece | Book | Scene | SavedRoleplay;
+export type Content = Piece | Book | Scene | SavedRoleplay | Level;
 
 /** An age for somebody who has none. */
 export interface Aging {
@@ -39,7 +41,7 @@ export interface Aging {
 /** One part of a draft: one text, which is kept, changed or thrown away. */
 export interface Field {
   id: string;
-  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice";
+  what: "name" | "line" | "age" | "words" | "examples" | "section" | "opening" | "cast" | "trait" | "moods" | "ledger" | "memory" | "voice" | "level" | "note";
   /** Of a section or an opening. The name of a trait. */
   title: string;
   /** The section or opening that gets this text. Without one it is new. */
@@ -99,7 +101,8 @@ export class NotApplied extends Error {
       | "line_is_a_number"
       | "no_message"
       | "other_voices"
-      | "has_age",
+      | "has_age"
+      | "text_too_long",
     /** The part as it has to be now. */
     readonly now?: Partial<Field>,
   ) {
@@ -147,6 +150,10 @@ export function standing(content: Content, { what, target, title }: Field): stri
       return piece && (findTrait(piece.sections, title)?.trait.text ?? "");
     case "moods":
       return "personas" in content ? switchWords(isOn(content, "moods")) : undefined;
+    case "level":
+      return "level" in content && "text" in content ? content.text : undefined;
+    case "note":
+      return "cast" in content ? (content.note?.text ?? "") : undefined;
     case "ledger":
     case "memory":
     case "voice":
@@ -208,7 +215,7 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     case "name":
       return { ...content, name: to };
     case "line":
-      return { ...content, summary: to };
+      return { ...content, summary: to } as Content;
     case "age":
       if (to && !/^\d{1,9}$/.test(to.trim())) throw new NotApplied("not_a_number");
       return { ...piece!, age: to ? Number(to) : null };
@@ -257,6 +264,14 @@ function put(content: Content, field: Field, from: string, to: string): Content 
     }
     case "moods":
       return { ...(content as SavedRoleplay), moods: to === "On" };
+    case "level":
+      if (to.length > LONGEST_LEVEL) throw new NotApplied("text_too_long");
+      return { ...content, text: to } as Level;
+    case "note": {
+      if (to.length > LONGEST_NOTE && to.length > from.length) throw new NotApplied("text_too_long");
+      const holder = content as Scene | SavedRoleplay;
+      return { ...holder, note: noteWith(to, holder.note) } as Content;
+    }
     case "ledger":
     case "memory":
     case "voice":
@@ -300,6 +315,8 @@ export function opened(collection: ThingKind, content: unknown): Content {
       return openBook(content);
     case "scene":
       return openScene(content);
+    case "level":
+      return content as Level;
     default:
       return openPiece(content);
   }
@@ -314,6 +331,8 @@ export function check(collection: ThingKind, content: Content): void {
       return checkBook(content as Book);
     case "scene":
       return checkScene(content as Scene);
+    case "level":
+      return;
     default:
       return checkPiece(content as Piece);
   }
