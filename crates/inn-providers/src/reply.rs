@@ -729,6 +729,31 @@ mod tests {
                 }
             ]
         ));
+        // Of two the first is passed on alone if the second is half.
+        let two = |reason: &str| {
+            let call = |at: u8, arguments: &str| {
+                format!(
+                    "{{\"index\":{at},\"id\":\"{at}\",\"function\":{{\"name\":\"draft\",\"arguments\":\"{arguments}\"}}}}"
+                )
+            };
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{},{}]}},\
+                 \"finish_reason\":\"{reason}\"}}]}}\n\ndata: [DONE]\n\n",
+                call(0, "{}"),
+                call(1, "{"),
+            )
+        };
+        match &read(ProviderKind::OpenaiCompatible, &two("length"))[..] {
+            [ChatEvent::ToolCall(call), end] => {
+                assert_eq!((call.id.as_str(), end), ("0", &done(FinishReason::Length)));
+            }
+            events => panic!("{events:?}"),
+        }
+        // A refused answer gives none, whole or not.
+        assert_eq!(
+            read(ProviderKind::OpenaiCompatible, &two("content_filter")),
+            [refused()]
+        );
         assert_eq!(events("{}", "content_filter"), [refused()]);
         for arguments in ["{", "[]", "3"] {
             let events = events(arguments, "tool_calls");
