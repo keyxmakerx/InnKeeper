@@ -34,7 +34,7 @@ use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
 use crate::talk::{
     Closeness, closeness, is_close, is_talk, is_told_not_to_touch, is_told_to_stop, is_wordy,
-    talks_grandly,
+    is_wordy_for_all, talks_grandly,
 };
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
@@ -267,7 +267,11 @@ const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator
 /// model painted the one they were about to leave.
 const BESIDE_WHAT: &str =
     ": the place, sounds, things, what comes from outside, what strangers say and do";
-const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
+const THE_REST: &str = "Tell the rest in a few plain words.";
+/// In its place once the replies have become long. Asked only for fewer words, a small
+/// model wrote speech without a name, and nobody could tell who spoke.
+const WHO_SPEAKS: &str = "Always say who is speaking, and for whoever speaks tell at most one small thing they do, in ten plain words or fewer.";
+const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. {{few}} Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
 /// In place of `TALK`, `LINE` and the length, when people come close to each other in a
 /// story for adults. Asked for a short, ordinary line, models put such a moment off. The
 /// order matters: told of the user's no in any other place, small models went on. Tried
@@ -1647,7 +1651,8 @@ impl Build<'_> {
 
     /// The same whether or not something passes or the replies are wordy.
     fn talk_room(&self) -> usize {
-        let talk = estimate_tokens(&self.talk_told(TEN, EARLIER));
+        let few = self.speaker.map_or(WHO_SPEAKS, |_| TEN);
+        let talk = estimate_tokens(&self.talk_told(few, EARLIER));
         let talk = [Closeness::Tender, Closeness::Stopped]
             .into_iter()
             .filter_map(|now| self.tender(now))
@@ -1798,7 +1803,10 @@ impl Build<'_> {
 
     fn talk_cue(&self) -> String {
         let Some(speaker) = self.speaker else {
-            return self.talk_told("", "");
+            let mut stage = self.on_stage();
+            let is_long = !stage.any(|member| talks_grandly(&member.card))
+                && is_wordy_for_all(self.heard().rev().map(|(_, line)| line));
+            return self.talk_told(if is_long { WHO_SPEAKS } else { THE_REST }, "");
         };
         let lines = self.heard().rev().map(|(_, line)| line);
         if talks_grandly(&speaker.card) {
@@ -1827,7 +1835,7 @@ impl Build<'_> {
                     .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
             }
-            None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
+            None if self.scene.one_voice() => TALK_EVERYONE.replace("{{few}}", few),
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
@@ -5824,6 +5832,48 @@ mod tests {
 
         say(&mut scene, 45);
         assert!(!all(&build(&scene, 1, room)).contains(TOLD));
+    }
+
+    #[test]
+    fn one_voice_for_all_says_who_speaks_once_its_replies_are_long() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        let say = |scene: &mut Roleplay, words: usize| {
+            scene.branch = (0..80)
+                .flat_map(|n| {
+                    let words = if n < 70 { 100 } else { words };
+                    let long = line(Speaker::User, &"mine ".repeat(20));
+                    [line(Speaker::Narrator, &"word ".repeat(words)), long]
+                })
+                .collect();
+            scene.branch.push(line(Speaker::User, "\"Slept well?\""));
+        };
+        let room = Room {
+            context: 4000,
+            reply: 800,
+        };
+        let told = |scene: &Roleplay| {
+            let prompt = build(scene, 0, room);
+            let sent = all(&prompt);
+            assert!(!sent.contains("{{"));
+            let is_long = sent.contains(WHO_SPEAKS);
+            assert_ne!(is_long, sent.contains(THE_REST));
+            (is_long, prompt.window)
+        };
+        say(&mut scene, 85);
+        assert!(!told(&scene).0);
+        say(&mut scene, 86);
+        let (is_long, window) = told(&scene);
+        assert!(is_long && window.first_line > Some(0));
+
+        // The cut stays when it goes: somebody here talks grandly.
+        scene.cast[0].card.personality = "Speaks in long, flowery sentences.".into();
+        let mut other = scene.clone();
+        other.cast[0].card.personality = "Wears long, flowery dresses to bed.".into();
+        let (grand, other) = (told(&scene), told(&other));
+        assert!(!grand.0 && other.0 && grand.1 == other.1);
+        scene.cast[0].place = Presence::Away;
+        assert!(told(&scene).0);
     }
 
     #[test]
