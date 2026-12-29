@@ -137,16 +137,9 @@ const STOPS: [&str; 13] = [
 ];
 /// Those of them that also tell somebody to stop where nobody is close. "Not now" may be
 /// about a cup of tea.
-const STOPS_ANYWHERE: [&str; 8] = [
-    "stop",
-    "stop it",
-    "stop that",
-    "stop touching me",
-    "i said stop",
-    "let me go",
-    "get off me",
-    "dont touch me",
-];
+const STOPS_ANYWHERE: [&str; 5] = ["stop", "stop it", "stop that", "i said stop", "let me go"];
+/// Those that are about a touch, whatever came before.
+const STOPS_A_TOUCH: [&str; 3] = ["stop touching me", "get off me", "dont touch me"];
 /// Somebody wants it to end, if a part between two marks begins so: "Stop, please". Heard
 /// rather too often than missed, because `REFUSED` leaves open what was meant. All of these
 /// without apostrophes, which many leave out on a phone.
@@ -440,13 +433,21 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
 /// Whether the user has just told somebody to stop, whatever the story is at. English words
 /// only, and only what `voice` has heard.
 pub(crate) fn is_told_to_stop(scene: &Roleplay, voice: Audience) -> bool {
+    has_just_said(scene, voice, &STOPS_ANYWHERE)
+}
+
+pub(crate) fn is_told_not_to_touch(scene: &Roleplay, voice: Audience) -> bool {
+    has_just_said(scene, voice, &STOPS_A_TOUCH)
+}
+
+fn has_just_said(scene: &Roleplay, voice: Audience, clear: &[&str]) -> bool {
     let mut lines = (scene.messages_for(voice).map(|(_, line)| line))
         .filter(|line| line.aside().is_none())
         .rev()
         .take(JUST_NOW);
     lines
         .find(|line| line.from == Speaker::User)
-        .is_some_and(|line| stops(&line.text, &names_of(scene), &STOPS_ANYWHERE))
+        .is_some_and(|line| stops(&line.text, &names_of(scene), clear))
 }
 
 fn names_of(scene: &Roleplay) -> Vec<String> {
@@ -492,6 +493,10 @@ fn stops(text: &str, names: &[String], clear: &[&str]) -> bool {
 }
 
 fn refuses(text: &str, names: &[String]) -> bool {
+    // "Please let me go" is as clear as "Let me go".
+    if stops(text, names, &STOPS) {
+        return true;
+    }
     let text = plain(text).replace('\'', "");
     let mut parts = text
         .split(|c: char| !(c.is_alphabetic() || c == ' '))
@@ -797,6 +802,7 @@ mod tender_tests {
             "\"Ilse, not tonight, please.\"",
             "\"Don\u{2019}t touch me!\"",
             "\"I said no.\"",
+            "\"Please let me go.\"",
             "stop",
         ] {
             assert_eq!(
