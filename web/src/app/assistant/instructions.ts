@@ -62,18 +62,22 @@ Name a husband, wife, lover or {{user}} only if the wish does, and say how that 
 const EXAMPLES = `Example lines are three short exchanges with an empty line between them, names in front, one to three whole, everyday sentences each. No punchlines, no sayings, nothing about their secrets or the plot.`;
 const OPENING = `The opening is something today that could go either way, and it ends with a question, an offer or an order to {{user}}. Never write the app's own words in it, such as Ledger. What somebody hides goes into the section Secrets and nowhere else.`;
 
+export const EVENT_TITLES = "“Event 1: a title” and “Event 2: a title”";
+/** What moves a new story. The app says when. */
+export const HAPPENS = `The app starts them, one after the other. Each says exactly who comes in, what breaks or what is found right there, out of what somebody wants or hides. What {{user}} does stays open. Whoever knows somebody who comes in has that in their Profile.`;
+
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, scene or lore:
 Draft at once and make up the rest. Somebody made alone gets an opening too. Never ask before the first draft. Beside it you may ask a short question, such as who the person is to them. The answer goes into the opening or the scene's Situation, never onto a person's page.
 ${FULL} ${STYLE} ${EXAMPLES} ${OPENING}
-A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer, with every part like somebody alone. Each Profile names the others and says what they are to each other, and each of them wants something else. The scene itself has only Situation and Opening. The Situation says where this is, who {{user}} is there (otherwise a guest) and what keeps bringing them together. Four at most: ask before you write more.`;
+A scene, which is what a new story begins from, needs people. Name in its cast whoever is in the situation or the opening, never whom the person plays, and draft each of them as a character too, in the same answer, with every part like somebody alone. Each Profile names the others and says what they are to each other, and each of them wants something else. The scene itself has only Situation, Opening, ${EVENT_TITLES}. ${HAPPENS} The Situation says where this is, who {{user}} is there (otherwise a guest) and what keeps bringing them together. Four at most: ask before you write more.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>
   `Usual sections, and in brackets who is told of them. ${NEW_KINDS.map((kind) => {
     const names = usualSections(kind).map(({ title, reader }) => `${title} (${reader})`);
-    return `Kind ${kind} has ${names.join(", ")}.`;
-  }).join(" ")}`;
+    return `${kind}: ${names.join(", ")}`;
+  }).join("; ")}.`;
 
 /** Told only once the person's own words give a nickname. */
 export const NICKNAMES = "What others call them beside their name, only if the person said it. Everybody hears it. A secret or false name belongs in Secrets.";

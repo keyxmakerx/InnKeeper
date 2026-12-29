@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { EventStep } from "../../protocol/EventStep";
 import type { Piece } from "../../protocol/Piece";
 import type { Plan } from "../../protocol/Plan";
+import { planned } from "../assistant/events";
 import { initSync } from "../../wasm/inn_wasm";
 import Events from "./Events.svelte";
 import { addEvents, calledFor, todayIn, whatHappened } from "./happens";
@@ -205,4 +206,28 @@ test("a word of somebody's lore is not their name", async () => {
   inn.answers[0] = "A chessboard stands in the corner.\n[Next: Sam]";
   await say(inn, "I look around.");
   expect(calledFor(inn.story)).toEqual([{ id, isNamed: false }]);
+});
+
+test("the two events that Keeper writes with a scene start one after the other, and nobody presses anything", async () => {
+  const SECOND = "0197a000-0000-7000-8000-000000000003";
+  const inn = await playInn(["Aye.\n[Next: Sam]"]);
+  const like = [...inn.pieces.values()][0]!;
+  const open: Plan<string> = { starts: [], lasts: null, outcomes: [], again: "never" };
+  const event = { ...like, name: "The bell", voice: null, summary: "", spoiler: false, plan: open };
+  const parent = inn.story.books[0]!.book.id;
+  await inn.store.saveAll([
+    { id: THAW.id, collection: "lore", parent, content: planned({ ...event, id: THAW.id }, undefined) },
+    { id: SECOND, collection: "lore", parent, content: planned({ ...event, id: SECOND, name: "The boat" }, THAW.id) },
+  ]);
+  await vi.waitFor(() => expect(JSON.stringify(inn.story.books)).toContain("The boat"));
+  /** After how many messages each step came. */
+  const seen = () => inn.story.branch.flatMap(({ events }, at) => events.flatMap(({ event, change }) => (event === THAW.id || event === SECOND ? [[event === THAW.id ? "bell" : "boat", change, at + 1] as const] : [])));
+  for (let n = 0; n < 5; n++) await say(inn, "Hm.");
+  expect(seen()).toEqual([]);
+  for (let n = 0; n < 12; n++) await say(inn, "Hm.");
+  const [starts, ends, next] = seen();
+  expect(starts).toEqual(["bell", "started", 12]);
+  expect(ends).toEqual(["bell", { ended: { outcome: null } }, 26]);
+  // Once the first is over, and not before.
+  expect(next).toEqual(["boat", "started", 26]);
 });

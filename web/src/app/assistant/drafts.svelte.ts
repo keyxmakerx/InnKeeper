@@ -34,6 +34,7 @@ import {
   wordsIn,
 } from "./apply";
 import type { Decided, KeptDraft } from "./kept";
+import { eventsOf, isPlannedAs, planned, withoutWait } from "./events";
 import type { Voicings } from "./voicing.svelte";
 import { inBrackets, isNobody } from "./words";
 import { type Apart, type Joins, type ReadBy, withoutPerson, withPerson } from "./joining";
@@ -271,6 +272,9 @@ export class Drafts {
   all = $state.raw<readonly Draft[]>([]);
   private queue: Promise<unknown> = Promise.resolve();
 
+  /** Whether a draft has a card of its own. The events of a new scene come with that one. */
+  hasOwnCard: (draft: Draft) => boolean = () => false;
+
   constructor(
     private readonly data: Data,
     private readonly voicings?: Voicings,
@@ -376,6 +380,11 @@ export class Drafts {
   /** The scenes that somebody new goes into. */
   scenesOf(draft: Draft): Draft[] {
     return this.all.filter((one) => this.peopleOf(one).some((person) => person.draft === draft));
+  }
+
+  /** What happens by itself in a scene, and stands on its card. */
+  eventsOn(scene: Draft): Draft[] {
+    return scene.collection === "scene" ? eventsOf(this.all, scene.id).filter((one) => one.fields.length > 0 && !this.hasOwnCard(one)) : [];
   }
 
   /** One that came to nothing. */
@@ -591,8 +600,35 @@ export class Drafts {
       }
     }
     const parts = !draft.exists && name && name !== field ? [name, field] : [field];
+    const isFirst = draft.collection === "scene" && draft.isNew && !draft.exists;
     for (const part of parts) this.set(draft, part.id, (one) => ({ ...one, state: "kept" }));
     await this.save(draft, parts, (now) => parts.reduce(keep, now));
+    // They come with the scene, as its card says. After a stranger's text each needs a look.
+    if (isFirst && draft.exists) for (const one of this.eventsOn(draft)) if (!one.careful && !draft.careful) await this.keepAll(one);
+  }
+
+  /** Nothing happens by itself in this scene after all. */
+  async leaveOutEvents(scene: Draft): Promise<void> {
+    // The last one first, so that none waits for one that is gone.
+    for (const event of this.eventsOn(scene).toReversed()) {
+      const kept = event.fields.filter(({ state }) => state === "kept");
+      // Its name last, or it could not be without.
+      for (const { id } of kept.toSorted((one, two) => Number(one.what === "name") - Number(two.what === "name"))) await this.undo(event, id);
+      if (!event.problem) for (const { id } of event.fields) this.throwAway(event, id);
+    }
+  }
+  async bringEvents(scene: Draft): Promise<void> {
+    for (const event of this.eventsOn(scene)) {
+      for (const { id, state } of event.fields) if (state === "gone") await this.undo(event, id);
+      if (scene.exists && !event.careful) await this.keepAll(event);
+    }
+  }
+  /** What an event that was written for a scene waits for, unless the person changed that. */
+  waitsFor(event: Draft): "messages" | "event" | undefined {
+    if (event.kind !== "event" || !event.forScene) return undefined;
+    const all = eventsOf(this.all, event.forScene);
+    const isThere = ({ exists, fields }: Draft) => (event.exists ? exists : fields.some(({ state }) => state !== "gone"));
+    return all.slice(0, all.indexOf(event)).some(isThere) ? "event" : "messages";
   }
 
   /** Decides again about a part. If it was kept, what was there comes back. */
@@ -859,12 +895,15 @@ export class Drafts {
       const now = await this.read(draft);
       // A story that began from the scene stays as it is.
       if ((await this.usersOf(book)).some((one) => one !== forScene)) return;
-      if (now.name !== name || !isSameContent(now, opened(draft.collection, draft.start))) return;
+      const start = opened(draft.collection, draft.start);
+      const isSame = isPlannedAs(now, start) && isSameContent("plan" in now ? { ...now, plan: (start as Piece).plan } : now, start);
+      if (now.name !== name || !isSame) return;
       draft.exists = false;
       draft.arrived.delete(id);
       draft.book = null;
       isGone = true;
       await this.data.remove(id);
+      await this.waitNoLonger(draft);
       // So does a lorebook that the person made, also when it is empty.
       const shelf = await this.data.get<Book>(book);
       if (!this.all.some(({ arrived }) => arrived.has(book)) || shelf?.state !== "open") return;
@@ -879,6 +918,15 @@ export class Drafts {
       await this.data.remove(book);
     });
     return isGone;
+  }
+
+  /** The event after this one would never start. */
+  private async waitNoLonger(gone: Draft): Promise<void> {
+    if (gone.kind !== "event") return;
+    for (const one of eventsOf(this.all, gone.forScene ?? "")) {
+      const now = one.exists && one !== gone ? await this.read(one).then((now) => withoutWait(now, gone.id), () => undefined) : undefined;
+      if (now) await this.write(one, now);
+    }
   }
 
   /** An age says nothing private, so it leaves no mark on whoever gets it. */
@@ -936,6 +984,11 @@ export class Drafts {
       // The person can have taken it off the scene since.
       if (draft.book && this.all.some((one) => one.book === draft.book && one.arrived.has(one.id))) draft.arrived.add(id);
     }
+    if (draft.kind === "event" && draft.forScene) {
+      const all = eventsOf(this.all, draft.forScene);
+      const before = all.slice(0, all.indexOf(draft)).findLast(({ exists }) => exists);
+      content = planned(content, before?.id);
+    }
     if (collection !== "lore") {
       await this.data.save({ id, collection, parent: null, content });
     } else if (draft.book) {
@@ -953,6 +1006,17 @@ export class Drafts {
       if (home) await this.addBook(home.id, book.id);
     }
     draft.exists = true;
+    await this.letNextWait(draft);
+  }
+
+  /** One that was kept before the one that comes earlier. Both would start at once. */
+  private async letNextWait(event: Draft): Promise<void> {
+    if (event.kind !== "event" || !event.forScene) return;
+    const all = eventsOf(this.all, event.forScene);
+    const next = all.slice(all.indexOf(event) + 1).find(({ exists }) => exists);
+    if (!next) return;
+    const now = await this.read(next).catch(() => undefined);
+    if (now && isPlannedAs(now, next.start) && !(now as Piece).plan?.starts.some((one) => "after_event" in one)) await this.write(next, planned(now, event.id));
   }
 
   private markStory(id: string): Promise<void> {

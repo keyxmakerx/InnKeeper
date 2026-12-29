@@ -14,7 +14,7 @@ import { NAME } from "./name";
 import { PretendAi } from "./pretendAi";
 import { Things } from "./things";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -437,7 +437,7 @@ test("a no holds in the next message too, until the person names it", async () =
 test("something new is drafted without a question, whatever the AI would like to read", async () => {
   strangers();
   const talk = begin();
-  const gate = { kind: "scene", name: "The Gate", sections: [{ title: "Situation", text: "Two guards wait." }], cast: ["Oda", "Pell"] };
+  const gate = { kind: "scene", name: "The Gate", sections: [{ title: "Situation", text: "Two guards wait." }, ...EVENTS], cast: ["Oda", "Pell"] };
   ai.moves = [
     look("gable"),
     { read: { ref: "character-1" } },

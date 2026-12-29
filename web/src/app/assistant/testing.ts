@@ -120,3 +120,9 @@ export const WHOLE = {
   ],
   examples: 'Sam: "Did you sleep?"\nThem: "A little. The wind was loud."',
 };
+
+/** What happens by itself in a new scene, so that no more is asked of the AI. */
+export const EVENTS = [
+  { title: "Event 1: The bell", text: "The bell on the quay rings, and nobody is near the rope." },
+  { title: "Event 2: The boat", text: "An empty boat drifts in with a lamp that still burns." },
+];
