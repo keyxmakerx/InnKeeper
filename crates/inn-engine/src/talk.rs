@@ -534,8 +534,8 @@ const FEWEST: usize = 5;
 const WORDY: usize = 60;
 /// For somebody who is to say a lot.
 const WORDY_IF_TALKATIVE: usize = 90;
-/// For one voice that plays everybody. Plain replies had 24 where this was tried, and
-/// flowery ones 132.
+/// For one voice that plays everybody. At 85 and at 132 the other words read better, at 62
+/// only sometimes, and at 24 not.
 const WORDY_FOR_ALL: usize = 85;
 
 /// `lines` begins with the newest.
