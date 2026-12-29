@@ -12,6 +12,7 @@
   const question = $derived(talk.question);
   const service = $derived(question?.choice.service ?? "");
   const stories = $derived(question?.things.filter(({ collection }) => collection === "chat") ?? []);
+  const isOfLevels = $derived(question?.things.some(({ collection }) => collection === "level") ?? false);
   const holdsOthers = $derived(question?.things.some(({ collection }) => collection === "lorebook") ?? false);
   const listed = new Intl.ListFormat("en");
   const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
@@ -68,6 +69,9 @@
         {service} was never allowed to read {stories.length > 1 ? "these stories" : "this story"}. If
         you let it, it may read {stories.length > 1 ? "them and their chats" : "the story and its chat"}
         from now on, also to play.
+      {:else if question.newReader && isOfLevels && question.things.length === 1}
+        It can tell what you like in stories. {NAME} sends only the text that you ask about. If you let it,
+        that counts for this conversation.
       {:else if question.newReader}
         It may hold something from a story that {service} may not read. If you let it, that counts for
         this conversation.

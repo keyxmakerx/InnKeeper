@@ -12,6 +12,7 @@ import type { Accent } from "../../protocol/Accent";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Kind } from "../../protocol/Kind";
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
 import type { OwnPiece } from "../../protocol/OwnPiece";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -27,6 +28,7 @@ import { sourcesOf, storyHere, unplaced } from "../chat/sources";
 import type { Data, Item } from "../data";
 import { Agreements, type Describe } from "../together/agreed.svelte";
 import { InStory } from "./instory";
+import { type Level, levelsAs, openLevel } from "./ownwords";
 
 /** One thing of the person's own that the assistant can find. */
 export type Thing = { id: string; name: string } & (
@@ -36,6 +38,7 @@ export type Thing = { id: string; name: string } & (
   | { collection: "lorebook"; content: Book }
   | { collection: "scene"; content: Scene }
   | { collection: "chat"; content: SavedRoleplay }
+  | { collection: "level"; content: Level }
 );
 
 export type ThingKind = Thing["collection"];
@@ -52,6 +55,8 @@ const WATCHED: readonly Collection[] = [...SHOWN, "lore", "kind", "own"];
  */
 export class Things {
   private all: ReadonlyMap<string, Thing> = new Map();
+  /** What the person wrote for each level. It is in no list, so no search finds it. */
+  private ownLevels: readonly Extract<Thing, { collection: "level" }>[] = [];
   private kinds: readonly Kind[] = [];
   /** The stories that use a thing, by its id. */
   private users: ReadonlyMap<string, readonly SavedRoleplay[]> = new Map();
@@ -90,6 +95,7 @@ export class Things {
     this.closed = true;
     this.unsubscribe();
     this.all = new Map();
+    this.ownLevels = [];
     this.users = new Map();
     this.apart = [];
     this.kinds = [];
@@ -116,7 +122,9 @@ export class Things {
     const items = lists.flat();
     const books = items.filter(({ collection }) => collection === "lorebook");
     const lore = await Promise.all(books.map(({ id }) => this.data.list("lore", id)));
+    const levels = await levelsAs(this.data);
     if (this.closed) return;
+    this.ownLevels = levels.map((one) => ({ id: one.id, name: one.name, collection: "level", content: one }));
     this.kinds = kinds.flatMap((one) => attempt(() => openKind(contentOf(one))) ?? []);
     this.all = new Map(
       [...items, ...lore.flat()].flatMap((item) => {
@@ -150,7 +158,13 @@ export class Things {
   }
 
   get(id: string): Thing | undefined {
-    return this.all.get(id);
+    return this.all.get(id) ?? this.ownLevels.find((one) => one.id === id);
+  }
+
+  /** Reads what the person wrote for a level. Only after they asked for it. */
+  async level(level: LibraryLevel): Promise<Thing & { collection: "level" }> {
+    const content = await openLevel(this.data, level);
+    return { id: content.id, name: content.name, collection: "level", content };
   }
 
   list(): Thing[] {
@@ -188,6 +202,8 @@ export class Things {
       this.agreements.readersOf(story).some((one) => sameService(one, service));
     // One that is gone or no longer opens may have lost the permission since.
     if (thing.collection === "chat") return this.all.has(thing.id) && allows(thing.content);
+    // It can tell what somebody likes, and their stories may use another service. So Keeper asks.
+    if (thing.collection === "level") return false;
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
     if (users.length) return users.some(allows);
     return !this.someUnread && (wrote || !this.isDrafted(thing));
@@ -223,7 +239,7 @@ export class Things {
       const owners = this.ownersOf(thing.id);
       return owners.length > 0 && owners.every(({ content }) => content.spoiler);
     }
-    if (thing.collection === "chat" || thing.collection === "scene") return false;
+    if (thing.collection === "chat" || thing.collection === "scene" || thing.collection === "level") return false;
     if (thing.content.spoiler) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
     return book !== undefined && this.isSpoiler(book);
@@ -358,6 +374,7 @@ export const lineForAi = (thing: Thing): string =>
  * along with a copied item, and carries no mark of that. */
 export function kindForAi(thing: Thing): string {
   if (thing.collection === "chat") return "story";
+  if (thing.collection === "level") return "text";
   if (thing.collection !== "lore") return thing.collection;
   return "built_in" in thing.content.kind ? thing.content.kind.built_in : "lore";
 }
