@@ -945,3 +945,43 @@ fn a_drawn_room_goes_along_once_the_story_was_there() {
         }
     }
 }
+
+#[test]
+fn a_drawn_place_outdoors_goes_along_once_the_story_was_there() {
+    let given = |has_cove: bool, after: Option<&str>| {
+        let mut host = question();
+        host.pieces.clear();
+        host.say("Harbour", &[TOM, MARA], "One.");
+        if has_cove {
+            let cove = loose("hidden cove");
+            let map = &mut host.maps[0];
+            map.thought_of.push(cove.clone());
+            map.spots.push(MapSpot {
+                place: cove.clone(),
+                at: MapPoint(3000, 3000),
+                floor: Uuid::nil(),
+            });
+            map.shapes.push(ground(870, "", Uuid::nil(), Some(cove)));
+        }
+        let tom = host.say("Hidden cove", &[TOM, MARA], "I go to the cove.");
+        tom.from = Speaker::Persona(TOM);
+        if let Some(stamp) = after {
+            host.say(stamp, &[TOM, MARA], "Waves.");
+        }
+        let host = host.hosted();
+        let sent = MapSent {
+            players: vec![TOM],
+            ..everything(&host, &[TOM])
+        };
+        let maps = host.shared(&sent, SHARED);
+        (text(&maps), host.whereabouts(&sent), maps.maps)
+    };
+    for after in [None, Some("Harbour")] {
+        let (with, without) = (given(true, after), given(false, after));
+        assert!(with.0 == without.0 && with.1 == without.1, "{after:?}");
+    }
+    // Once the story was there, it goes along.
+    let (_, _, maps) = given(true, Some("Hidden cove"));
+    let mut shapes = maps.iter().flat_map(|map| &map.shapes);
+    assert!(shapes.any(|one| one.belongs == Some(loose("hidden cove"))));
+}

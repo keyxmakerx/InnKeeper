@@ -42,7 +42,7 @@ pub(super) struct DrawnRooms {
     /// Those with walls that the app laid. The words of the story lead to their house, as
     /// with every room that it lays by itself.
     laid: HashSet<MapPlace>,
-    /// All of them, whatever they are called.
+    /// All of them, whatever they are called, and what the user put on a map outdoors.
     all: HashSet<MapPlace>,
 }
 
@@ -72,10 +72,11 @@ impl DrawnRooms {
             shapes.any(|one| one.belongs.as_ref() == Some(place) && is_laid_out(one.id))
         };
         for (map, place) in &placed {
-            let (Some(house), Some(name)) = (&map.inside, names.get(place)) else {
+            let Some(name) = names.get(place) else {
                 continue;
             };
             drawn.all.insert((*place).clone());
+            let Some(house) = &map.inside else { continue };
             let id = room_name(name).and_then(|(key, _)| room_id(&key, house));
             let Some(id) = id else { continue };
             if has_walls(place) {
