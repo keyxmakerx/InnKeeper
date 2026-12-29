@@ -1471,7 +1471,9 @@ export class Playing {
       group.chosen = undefined;
       group.push = undefined;
       const what = { speaker: speaker as Audience, aim: "reply" as const, seed, chosen, more };
-      const before = stretch.failed.at(-1)?.push;
+      // What a reply that is written again was asked for is not for another one.
+      const last = stretch.failed.at(-1);
+      const before = last?.again ? undefined : last?.push;
       return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
     }
   }

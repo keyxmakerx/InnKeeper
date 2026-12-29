@@ -111,6 +111,15 @@ test("what should be different goes along with that one request, and is never st
   expect(JSON.stringify([story.saved, story.versions(cellar), story.branch])).not.toContain(wish);
 });
 
+test("what should be different is not for another reply, if none came", async () => {
+  const wish = "She gives him the key";
+  const inn = await evening("", "It is late.");
+  await done(inn.playing.rewrite(inn.soup, undefined, wish));
+  await later();
+  expect(texts(inn).at(-1)).toBe("It is late.");
+  expect(inn.asked.slice(-2).map((one) => one.includes(wish))).toEqual([true, false]);
+});
+
 test("without anything to be different, the request is the same as before", async () => {
   const inn = await evening("Locked.", "Locked!");
   await done(inn.playing.rewrite(inn.cellar));
