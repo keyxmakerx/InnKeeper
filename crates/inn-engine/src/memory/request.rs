@@ -168,6 +168,11 @@ pub struct Message {
     /// Ids of everyone who was there, the persona included. Someone
     /// who is left out never learns what it says.
     pub present: Vec<String>,
+    /// Nobody noted who was there, as in a chat that was brought in from a file. Then
+    /// [`super::Keeper::set_chat`] counts everybody as there who speaks in such messages.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub everybody: bool,
 }
 
 impl Message {

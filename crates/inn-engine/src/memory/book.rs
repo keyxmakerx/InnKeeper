@@ -1,13 +1,14 @@
 //! What is stored: runs of automatic memory, and the user's own notes on them.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use inn_protocol::Stamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::request::Message;
 use crate::private_debug;
 
 /// A message as memory sees it. `revision` must change when the text of the
@@ -67,6 +68,17 @@ impl Knowers {
         let before = ids.len();
         ids.retain(|id| id != who);
         ids.len() < before
+    }
+
+    /// Sorted, as an answer gives them.
+    fn add_all(&mut self, more: Vec<String>) {
+        if let Self::Only(ids) = self
+            && more.iter().any(|id| !ids.contains(id))
+        {
+            ids.extend(more);
+            ids.sort_unstable();
+            ids.dedup();
+        }
     }
 
     fn add(&mut self, who: &str) {
@@ -971,6 +983,75 @@ impl Book {
             }
         }
         touched
+    }
+
+    /// Until beta 7, what was read of a chat from a file was known to nobody, or to the one
+    /// who spoke. It is known to everybody there now, without another reading. In memory
+    /// only, until the run is stored for another reason. `chat` is the branch as
+    /// [`super::Keeper`] fills it in.
+    ///
+    /// A fact that named nobody stays as it is: it can be one that nobody knows.
+    pub(super) fn tell_everybody(&mut self, chat: &[Message]) {
+        if !chat.iter().any(|message| message.everybody) {
+            return;
+        }
+        let chat: HashMap<&str, &Message> = chat.iter().map(|m| (m.at.id.as_str(), m)).collect();
+        // The memories that are known to more people because of it, or were already.
+        let mut open: HashSet<String> = HashSet::new();
+        for run in self
+            .runs
+            .iter_mut()
+            .filter(|run| run.level == 0 && !run.outcome)
+        {
+            let messages = run.own().map(|one| chat.get(one.id.as_str()).copied());
+            let Some(messages) = messages.collect::<Option<Vec<&Message>>>() else {
+                continue;
+            };
+            let Some(first) = messages.iter().find(|message| message.everybody) else {
+                continue;
+            };
+            // Whoever was there for all of it, so that no text can tell them of the rest.
+            let there = first.present.iter();
+            let there = there.filter(|id| messages.iter().all(|one| one.witnessed_by(id)));
+            let there: Vec<&String> = there.collect();
+            for change in run.changes.iter_mut().chain(&mut run.held) {
+                let is_summary = change.kind == Kind::Summary;
+                let new = there.iter().filter(|id| {
+                    (is_summary || change.claimed.contains(id)) && !change.forgotten.contains(id)
+                });
+                let new: Vec<String> = new.map(|id| (*id).clone()).collect();
+                change.claimed.retain(|id| !new.contains(id));
+                change.wording.known_by.add_all(new);
+                if is_summary {
+                    open.insert(change.memory.clone());
+                }
+            }
+        }
+        // Who knows a condensed summary follows from its parts.
+        let mut levels: Vec<(u8, usize)> = self.runs.iter().map(|run| run.level).zip(0..).collect();
+        levels.retain(|(level, _)| *level > 0);
+        levels.sort_unstable();
+        for (_, at) in levels {
+            let parts = &self.runs[at].parts;
+            if !parts.iter().any(|part| open.contains(part)) {
+                continue;
+            }
+            let knows = |part: &String, who: &String| {
+                let mut wordings = self.runs.iter().flat_map(|run| {
+                    let changes = run.changes.iter().filter(|change| change.memory == *part);
+                    changes.map(|change| self.wording(&run.id, change))
+                });
+                wordings.any(|wording| wording.known_by.include(who))
+            };
+            let everybody = chat.values().find(|message| message.everybody);
+            let there = everybody.into_iter().flat_map(|message| &message.present);
+            let there = there.filter(|who| parts.iter().all(|part| knows(part, who)));
+            let there: Vec<String> = there.cloned().collect();
+            for change in &mut self.runs[at].changes {
+                change.wording.known_by.add_all(there.clone());
+                open.insert(change.memory.clone());
+            }
+        }
     }
 
     /// Applies a change that was held back from a locked memory.

@@ -24,7 +24,12 @@ stamp?: Stamp | null, mark?: MemoryMark | null,
  * Ids of everyone who was there, the persona included. Someone
  * who is left out never learns what it says.
  */
-present: Array<string>, id: string, revision?: number, 
+present: Array<string>, 
+/**
+ * Nobody noted who was there, as in a chat that was brought in from a file. Then
+ * [`super::Keeper::set_chat`] counts everybody as there who speaks in such messages.
+ */
+everybody?: boolean, id: string, revision?: number, 
 /**
  * Never sent to an AI. Hiding a message that was read already has the
  * others around it read again, without it.
