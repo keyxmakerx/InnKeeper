@@ -53,6 +53,11 @@ export interface KeptDraft {
   madeUp?: string;
   /** The id of the scene that new lore goes with. The same. */
   forScene?: string;
+  /** What the person picked of our paintings: the number of a face for somebody new, or the word
+   * of a place for a new scene. It becomes their picture once they are kept. The same. */
+  painted?: string;
+  /** On a new scene: the id of the persona that the person picked to play. The same. */
+  plays?: string;
 }
 
 /** What the desk knows, without who was allowed what. */
