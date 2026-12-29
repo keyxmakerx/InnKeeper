@@ -1105,6 +1105,9 @@ background, or off. Shown is the default **[default]**.
   the new one, on a line of a fixed form. The engine takes that line out of the
   reply, also while it streams, so it never shows as story text. This needs no
   extra AI request. If the line is missing or malformed, the last stamp stays.
+- Models copy the time they were given: one stayed at "quarter past six" for 48
+  messages. So once it has been the same for eight messages, the prompt asks for the
+  later time it must be by now, in every reply until it goes on.
 - The stamp is stored with the message, so rewinding and branching undo it. The
   user can correct it by hand on any message. A correction is never overwritten
   on that message, and later messages follow on from it.

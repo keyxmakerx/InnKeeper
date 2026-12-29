@@ -178,6 +178,17 @@ Give the time and place of your reply: those stated last, changed if the story h
 const STAMP_LATER: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place after it, not those of before: where they have arrived, or the same place later. A few words each. Everyone present can read that line, so it must not give away a secret.]";
+/// In place of [`STAMP_CUE`] once the time has stood still for [`STOOD_STILL`] messages.
+/// Asked with that one, a large model wrote the same time for 48 messages, so that a
+/// cinema which opens at seven never opened.
+const STAMP_STOOD_STILL: &str = "[Begin with one line in exactly this form, then write the reply below it:
+[Now: time | place]
+Give the time and place of your reply. It has said the same time for {{count}} messages now, but time goes by with everything that is said and done: give the later time it must be by now. The place is the one stated last, unless they have moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
+const STOOD_STILL: usize = 8;
+
+fn stood_still(messages: usize) -> String {
+    STAMP_STOOD_STILL.replace("{{count}}", &messages.to_string())
+}
 const NEXT_CUE: &str = "[First write the reply. Then end with one last line in exactly this form, to say who should speak after you:
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -928,8 +939,10 @@ pub fn build_prompt(
         last_words.push(build.mood_cue());
     }
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
-        let cue = if passes { STAMP_LATER } else { STAMP_CUE };
-        last_words.push(cue.to_owned());
+        last_words.push(match passes {
+            true => STAMP_LATER.to_owned(),
+            false => build.stamp_cue(),
+        });
     }
     if aim == Aim::Reply && scene.left.is_some() {
         last_words.push(build.listening());
@@ -2028,12 +2041,24 @@ impl Build<'_> {
             return None;
         }
         // Whoever has just walked in can see where they are.
-        let audience = if self.in_the_scene() {
-            Audience::Narrator
-        } else {
-            self.voice
-        };
-        self.scene.stamp_for(audience)
+        self.scene.stamp_for(self.sees_the_stamp_of())
+    }
+
+    fn sees_the_stamp_of(&self) -> Audience {
+        match self.in_the_scene() {
+            true => Audience::Narrator,
+            false => self.voice,
+        }
+    }
+
+    fn stamp_cue(&self) -> String {
+        let stood = self.scene.same_time_for(self.sees_the_stamp_of());
+        match self.stamp() {
+            Some(now) if stood >= STOOD_STILL && !now.time.expose().trim().is_empty() => {
+                stood_still(stood)
+            }
+            _ => STAMP_CUE.to_owned(),
+        }
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
@@ -2044,6 +2069,7 @@ impl Build<'_> {
             return 0;
         }
         let widest = "\u{3042}".repeat(STORY_LIMITS.time as usize);
+        let stood = estimate_tokens(&stood_still(1000));
         let line = stamp::line(&Stamp {
             time: widest.clone().into(),
             place: widest.into(),
@@ -2051,11 +2077,8 @@ impl Build<'_> {
         let now = self
             .stamp()
             .map_or(0, |now| estimate_tokens(&stamp::line(now)));
-        let cue = match self.scene.skip_dull {
-            true => estimate_tokens(STAMP_CUE).max(estimate_tokens(STAMP_LATER)),
-            false => estimate_tokens(STAMP_CUE),
-        };
-        estimate_tokens(&line).max(now) + cue + 2
+        // The longest of the three cues.
+        estimate_tokens(&line).max(now) + stood + 2
     }
 
     fn full(&self, member: &Member) -> String {
@@ -6053,6 +6076,37 @@ mod tests {
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));
+    }
+
+    #[test]
+    fn a_clock_that_stood_still_is_asked_to_go_on() {
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Background;
+        let ilse = Speaker::Character(id(1));
+        let last = |scene: &Roleplay| all(&build(scene, 1, ROOMY));
+        scene.branch = vec![stamped(ilse, "Monday, half past five", "The bakery")];
+        for _ in 0..3 {
+            scene.branch.push(line(Speaker::User, "And now?"));
+            scene
+                .branch
+                .push(stamped(ilse, "Half past five", "The yard"));
+        }
+        assert!(last(&scene).contains(STAMP_CUE), "seven messages");
+        scene.branch.push(line(Speaker::User, "And now?"));
+        let asked = last(&scene);
+        assert!(!asked.contains(STAMP_CUE));
+        assert!(asked.contains("It has said the same time for 8 messages now"));
+        let cut = |scene: &Roleplay| build(scene, 1, ROOMY).first_line;
+        let before = cut(&scene);
+
+        // As soon as it goes on, all is as before.
+        scene.branch[7] = line(Speaker::User, "And now?");
+        scene.branch[6] = stamped(ilse, "Twenty to six", "The yard");
+        assert!(last(&scene).contains(STAMP_CUE));
+        assert_eq!(cut(&scene), before);
+        // Nothing to say about a time that was never given.
+        scene.branch = vec![stamped(ilse, "", "The bakery"); 12];
+        assert!(last(&scene).contains(STAMP_CUE));
     }
 
     #[test]

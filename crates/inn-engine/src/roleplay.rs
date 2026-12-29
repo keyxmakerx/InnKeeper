@@ -565,6 +565,25 @@ impl Roleplay {
             .or_else(|| self.start())
     }
 
+    /// For how many messages the time that `audience` read last has been the same. "Monday,
+    /// a quarter past five" and "a quarter past five" are, as models drop the day.
+    pub(crate) fn same_time_for(&self, audience: Audience) -> usize {
+        let Some(now) = self.stamp_for(audience) else {
+            return 0;
+        };
+        let now = now.time.expose().trim().to_lowercase();
+        let same = |line: &Line| match line.stamp.as_ref().filter(|stamp| is_valid(stamp)) {
+            Some(stamp) => {
+                let time = stamp.time.expose().trim().to_lowercase();
+                time.ends_with(&now) || now.ends_with(&time)
+            }
+            None => true,
+        };
+        let told = self.messages_for(audience).rev();
+        let told = told.filter(|(_, line)| line.aside().is_none());
+        told.take_while(|(_, line)| same(line)).count()
+    }
+
     /// Where a story starts in which nothing has been said: the stamp of an only line that
     /// has no words and a nil id. A message that lost its words has an id of its own.
     fn start(&self) -> Option<&Stamp> {
