@@ -21,7 +21,10 @@ import type { Person } from "./start/story";
 import { Talk } from "./talk.svelte";
 import { EVENTS, modelsOf, person, Store, WHOLE } from "./testing";
 
-vi.mock("../fetch-all", () => ({ fetchAll: async (urls: readonly string[]) => new Map(urls.map((url) => [url, new Uint8Array([1, 2, 3])])) }));
+vi.mock("../fetch-all", async (original) => ({ ...(await original<object>()), fetchAll: async (urls: readonly string[]) => new Map(urls.map((url) => [url, new Uint8Array([1, 2, 3])])) }));
+
+// There is nothing to draw on here.
+vi.mock("../characters/pictures.svelte", async (original) => ({ ...(await original<object>()), redraw: async () => new Uint8Array([4, 5]) }));
 
 loadVault();
 let ai: PretendAi;
@@ -570,4 +573,32 @@ test("whoever is like somebody else has faces to pick too, but not the one that 
   page.presses.onface(somebody("Mara Quill").id, first);
   expect(somebody("Mara Quill").face).toBe(first);
   expect(somebody("Tom Quill").offered).not.toContain(first);
+});
+
+test("a picture of one's own goes with the conversation that it was picked for", async () => {
+  await write();
+  const { id } = somebody("Mara Quill");
+  page.presses.onfile(id, new File([], "mara.png"));
+  await vi.waitFor(() => expect(page.holdsPicture).toBe(true));
+  page.follow(true);
+  expect(page.holdsPicture).toBe(true);
+  talk.startOver();
+  page.follow(true);
+  expect(page.shown).toBeUndefined();
+  expect(page.holdsPicture).toBe(false);
+});
+
+test("what an event says stands beside the scene, works there, and tells nothing of what comes", async () => {
+  await write();
+  const scene = page.shown!;
+  const [event] = talk.drafts.all.filter(({ kind }) => kind === "event");
+  event!.madeUp = "The boat is a coffin.";
+  const field = event!.fields.find(({ what }) => what === "section")!;
+  event!.fields = event!.fields.map((one) => (one === field ? { ...one, text: "My own words.", own: true, again: "Its words." } : one));
+  const { notes } = page.story!.scene;
+  expect(JSON.stringify(notes)).not.toContain("coffin");
+  const again = notes.find(({ act }) => act)!;
+  page.presses.onact(scene.id, again.id);
+  const now = event!.fields.find(({ id }) => id === field.id)!;
+  expect(now.text).toBe("Its words.");
 });

@@ -26,7 +26,7 @@ import { askedOther } from "../chat/asked.svelte";
 import { beginFrom, copyPicture, draftsOf, saveAge } from "../chat/begin";
 import { type WhoMayRead, whoReads } from "../chat/whoreads.svelte";
 import type { Data } from "../data";
-import { fetchAll } from "../fetch-all";
+import { evenly, fetchAll } from "../fetch-all";
 import { painted as places, placeFor } from "../home/painted";
 import { address } from "../shell/address";
 import { keep, standing } from "./apply";
@@ -166,12 +166,21 @@ export class Handover {
       this.opened.add(scene.id);
       if (isLive && isLooking) this.open(scene);
     }
+    if (!busy && !this.busy) this.letGo();
     const { shown, scenes } = this;
     if (!shown || this.busy) return;
     const { drafts, coming } = this.options.talk;
     // It is gone, such as after a refusal. While it is written, one that was only read is
     // empty for a moment.
     if (busy ? ![...drafts.all, ...coming].includes(shown) : !scenes.includes(shown)) this.shown = undefined;
+  }
+
+  /** Of whoever is no longer in the conversation, such as after “Start over”. */
+  private letGo(): void {
+    const ids = new Set(this.options.talk.drafts.all.map(({ id }) => id));
+    for (const id of [...this.own.keys()]) if (!ids.has(id)) this.dropOwn(id);
+    for (const [id, { of }] of [...this.agreed]) if (!ids.has(of)) this.agreed.delete(id);
+    for (const [id, { scene }] of [...this.apart]) if (!ids.has(scene)) this.apart.delete(id);
   }
 
   open(scene: Draft): void {
@@ -481,7 +490,10 @@ export class Handover {
   private sceneNotes(scene: Draft, events: readonly Draft[]): Note[] {
     const all = this.notesOf(scene);
     for (const event of events) {
-      for (const one of this.notesOf(event)) if (!all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
+      for (const one of this.notesOf(event)) {
+        // It would tell what comes.
+        if (one.id !== "madeUp" && !all.some(({ text }) => text === one.text)) all.push({ ...one, id: `${event.id} ${one.id}` });
+      }
     }
     const lore = this.options.talk.drafts.all.filter((one) => one.forScene === scene.id && one.kind !== "event" && !one.exists && !isThrownAway(one));
     if (lore.length) {
@@ -621,9 +633,9 @@ export class Handover {
   }
   private async bytesOf(src: string | undefined, { collection }: Draft): Promise<Uint8Array | undefined> {
     if (!src) return undefined;
-    if (collection === "scene") return (await fetchAll(places.map((one) => one.src))).get(src);
+    if (collection === "scene") return evenly(await fetchAll(places.map((one) => one.src)), src);
     this.files ??= await fetchAll(faces);
-    return this.files.get(src);
+    return evenly(this.files, src);
   }
 
   /** The story, as the page where a scene begins makes it. */
@@ -764,6 +776,9 @@ export class Handover {
     },
     onact: (of, note) => {
       const { talk } = this.options;
+      // What an event says stands beside the scene.
+      const event = this.shown && this.events(this.shown).find(({ id }) => id !== of && note.startsWith(`${id} `));
+      if (event) return this.presses.onact(event.id, note.slice(event.id.length + 1));
       const draft = this.forChange(of);
       if (!draft) return;
       const field = draft.fields.find(({ id }) => note === `again ${id}`);

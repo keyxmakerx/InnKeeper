@@ -236,3 +236,33 @@ test("an age that the rest speaks against is looked at before anything is kept",
   await looksRight(page);
   await picture(page, "age");
 });
+
+test("a text changed right before Begin counts, and what is saved does not tell which picture it is", async ({ page }) => {
+  await enter(page);
+  const sizes: number[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().endsWith("/api/blobs")) sizes.push(request.postDataBuffer()?.length ?? 0);
+  });
+  ai.moves = [written(who("Mara Quill")), "Here."];
+  await ask(page, "Make a scene on a quay with a ferrywoman");
+  await story(page).getByRole("group", { name: "A face for Mara Quill" }).getByRole("button").first().click();
+  await story(page).getByRole("button", { name: "Picture", exact: true }).click();
+  // One of the small files, and a face is far smaller.
+  await story(page).getByRole("group", { name: "A picture for this story" }).or(story(page).locator(".places")).getByLabel("A station in space").first().click();
+  await story(page).getByRole("button", { name: "Change", exact: true }).first().click();
+  await story(page).getByRole("textbox", { name: /^Situation/ }).fill("Snow lies on the quay.");
+  await story(page).getByRole("button", { name: "Begin", exact: true }).click();
+  await expectBegun(page);
+  const scenes = await page.evaluate(async () => {
+    const { data } = window as unknown as { data: { list: (what: string) => Promise<unknown[]> } };
+    return JSON.stringify(await data.list("scene"));
+  });
+  expect(scenes).toContain("Snow lies on the quay.");
+  expect(scenes).not.toContain("Fog lies on the quay");
+  // The face, and the place for the scene and for its story: as long as the longest of each.
+  await expect.poll(() => sizes.map((size) => Math.floor(size / 1024)).sort((a, b) => a - b)).toEqual([32, 192, 192]);
+  // And the browser still shows them.
+  const shown = () => page.evaluate(() => [...document.images].filter(({ src }) => src.startsWith("blob:")).map(({ complete, naturalWidth }) => complete && naturalWidth > 0));
+  await expect.poll(shown).toContain(true);
+  expect(await shown()).not.toContain(false);
+});

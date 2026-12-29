@@ -2152,6 +2152,8 @@ same assistant with the open card in view.
   - How open the story is comes only from the person's press, as on every page.
   - Without a picked place the scene gets the painted one that its name and its line clearly
     speak of (`placeFor` in `home/painted.ts`), or none. Nothing hidden is looked at for it.
+  - One of our paintings is saved as long as the longest of its kind (`evenly`), so its size
+    does not tell which one it is.
   - Faces are offered from the parts and the age (`fittingFaces`). All of them are fetched
     before one shows, so that the order of requests tells nobody who was picked or why.
 - A card says “you” for `{{user}}` only if every sentence of the text stays right with it,

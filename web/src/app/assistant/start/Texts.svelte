@@ -27,6 +27,7 @@
     clearTimeout(timer);
     timer = setTimeout(tell, 500);
   }
+  // Told at once when a box is left, or a quick press on “Begin” would keep the text from before.
   // Also when all of this goes away: not every browser says that a box was left.
   $effect(() => {
     if (!changing) return;
@@ -41,7 +42,7 @@
 {#snippet who(reader?: string)}{#if reader}<span>{reader}</span>{/if}{/snippet}
 
 <!-- What somebody hides stays covered, also while the rest is changed. -->
-<div class="texts">
+<div class="texts" onfocusout={tell}>
   {#each parts as { id, name, text, isCovered, isShort, reader, source, isAbove } (id)}
     {#if isCovered && text && !looked[id]}
       <div><b>{name}{@render who(reader)}</b><button type="button" onclick={() => (looked[id] = true)}>Covered. Read it anyway</button></div>
