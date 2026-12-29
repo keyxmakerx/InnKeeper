@@ -106,6 +106,7 @@ export function tidy(wanted: Wanted): Wanted {
   const text = (one: string | undefined) => (one && !isPlaceholder(one.trim()) ? one : undefined);
   const fields = { name: text(rest.name), line: text(rest.line), age: text(rest.age) };
   let examples = text(rest.examples);
+  let { opening } = rest;
   const kept: Titled[] = [];
   for (const one of sections) {
     const { title, reader = one.reader } = titleIn(one.title);
@@ -128,6 +129,11 @@ export function tidy(wanted: Wanted): Wanted {
     if (field === "kind" && !/\s/.test(words.trim())) continue;
     if (EXAMPLES.test(field)) {
       examples ??= words;
+      continue;
+    }
+    // Written there as well, or in place of its own field. As a section it would be read all along.
+    if (isOpen && field === "opening" && (!opening?.text.trim() || opening.text.trim() === words.trim())) {
+      opening = { title: opening?.title ?? "", text: words };
       continue;
     }
     if (isOpen && (field === "name" || field === "line" || field === "age")) {
@@ -153,7 +159,7 @@ export function tidy(wanted: Wanted): Wanted {
   fields.age ??= rest.traits?.find(isAge)?.name;
   if (fields.line) fields.line = withoutLabel("line", fields.line);
   if (fields.age) fields.age = ageIn(fields.age);
-  return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), sections: kept };
+  return { ...rest, ...fields, ...(traits ? { traits } : {}), ...(examples === undefined ? {} : { examples }), ...(opening ? { opening } : {}), sections: kept };
 }
 
 /** Beginnings of the longer words, so that “letters” is the same as “letter”. */

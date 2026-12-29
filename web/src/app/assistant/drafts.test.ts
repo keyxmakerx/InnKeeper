@@ -714,6 +714,11 @@ test("an age inside a section goes to the age, and one in words is sent back", a
   // Who reads it is no part of the text, and example lines have their own place.
   expect(tidied({ sections: [{ title: "Background", text: "Background (character): Born at sea." }] }).sections).toMatchObject([{ title: "Background", text: "Born at sea." }]);
   expect(tidied({ sections: [{ title: "Example lines", text: "Ada: “Come in.”" }] })).toMatchObject({ examples: "Ada: “Come in.”", sections: [] });
+  // The same for an opening, unless there is another one.
+  const opening = [{ title: "Opening", text: "She waves." }];
+  expect(tidied({ sections: opening })).toMatchObject({ opening: { title: "", text: "She waves." }, sections: [] });
+  expect(tidied({ opening: { title: "Fog", text: "She waves." }, sections: opening })).toMatchObject({ opening: { title: "Fog", text: "She waves." }, sections: [] });
+  expect(tidied({ opening: { title: "Fog", text: "She rows." }, sections: opening })).toMatchObject({ opening: { text: "She rows." }, sections: opening });
   // What it is stands in the form and says nothing.
   expect(tidied({ sections: [{ title: "Kind", text: "Character" }, { title: "Kind", text: "To cats." }] }).sections).toMatchObject([{ title: "Kind", text: "To cats." }]);
   expect(tidied({ traits: [{ name: "32" }, { name: "Blunt" }], sections: [] } as never)).toMatchObject({ age: "32", traits: [{ name: "Blunt" }] });
