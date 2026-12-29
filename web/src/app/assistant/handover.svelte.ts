@@ -26,7 +26,7 @@ import { beginFrom, copyPicture, draftsOf, saveAge } from "../chat/begin";
 import { type WhoMayRead, whoReads } from "../chat/whoreads.svelte";
 import type { Data } from "../data";
 import { fetchAll } from "../fetch-all";
-import { painted as places } from "../home/painted";
+import { painted as places, placeFor } from "../home/painted";
 import { address } from "../shell/address";
 import { keep, standing } from "./apply";
 import { type Draft, isSame, isThrownAway, labelOf } from "./drafts.svelte";
@@ -79,10 +79,12 @@ export class Handover {
   /** What is kept, as it is now: people of a scene, and those of its events that are kept. */
   private there = $state.raw<ReadonlyMap<string, Piece>>(NOTHING);
   private readonly own = new SvelteMap<string, Own>();
+  /** All faces are here, or there is no way to get them now. */
+  private isReady = $state(false);
+  /** Whom one can play was read. */
+  private hasRead = $state(false);
   /** Every face, once all of them are here. */
   private files = $state.raw<ReadonlyMap<string, Uint8Array<ArrayBuffer>>>();
-  /** The same for the places. */
-  private hasPlaces = $state(false);
   /** Parts that the person agreed to, with the words of the button. */
   private readonly agreed = new SvelteMap<string, { of: string; text: string; press: string }>();
   /** Whom the person had before and left out here. */
@@ -172,7 +174,6 @@ export class Handover {
     this.problem = "";
     this.shown = scene;
     this.loadFaces();
-    if (scene.painted) this.loadPlaces();
   }
   hide(): void {
     this.shown = undefined;
@@ -180,19 +181,11 @@ export class Handover {
 
   /** All of them, or a log would tell which ones fit somebody in a private story. */
   private loadFaces(): void {
-    if (this.files) return;
+    if (this.files) return void (this.isReady = true);
     fetchAll(faces).then(
-      (files) => (this.files = files),
+      (files) => ([this.files, this.isReady] = [files, true]),
       // Without a connection nobody is offered a face. The next time it asks again.
-      () => undefined,
-    );
-  }
-
-  private loadPlaces(): void {
-    if (this.hasPlaces) return;
-    fetchAll(places.map(({ src }) => src)).then(
-      () => (this.hasPlaces = true),
-      () => undefined,
+      () => (this.isReady = true),
     );
   }
 
@@ -203,23 +196,25 @@ export class Handover {
     if (![...talk.drafts.all, ...talk.coming].some(({ kind }) => kind === "scene")) return;
     const stories = readable(await data.list("chat"), (one) => one as SavedRoleplay);
     if (mine !== this.looks || this.closed) return;
-    [this.begun, this.hasLooked] = [new Set(stories.flatMap(({ scene }) => scene ?? [])), true];
+    const begun = new Set(stories.flatMap(({ scene }) => scene ?? []));
+    // The same is not set again, or whoever watches `scenes` would never stop looking.
+    if (begun.size !== this.begun.size || [...begun].some((id) => !this.begun.has(id))) this.begun = begun;
+    this.hasLooked = true;
     const { scenes, idea } = this;
-    let [personas, there, last]: [Piece[], Map<string, Piece>, string | undefined] = [[], new Map(), undefined];
-    if (scenes.length) {
-      personas = readable(await data.list("persona"), openPiece).sort((a, b) => a.name.localeCompare(b.name));
-      if (personas.length > 1) last = await this.lastPlayed(stories, personas);
-      const ids = scenes.flatMap((scene) => [
-        ...scene.cast,
-        ...scene.fields.flatMap(({ people = [] }) => people),
-        ...[...this.newPeople(scene).map(({ draft }) => draft), ...this.events(scene), idea].flatMap((one) => (one?.exists ? one.id : [])),
-        ...[...this.apart].flatMap(([id, one]) => (one.scene === scene.id ? id : [])),
-      ]);
-      const items = await Promise.all([...new Set(ids)].map((id) => data.get(id)));
-      there = new Map(readable(items.flatMap((one) => one ?? []), openPiece).map((one) => [one.id, one]));
-    }
+    // While Keeper writes, one that was only read is gone for a moment. What was read stays.
+    if (!scenes.length) return;
+    const personas = readable(await data.list("persona"), openPiece).sort((a, b) => a.name.localeCompare(b.name));
+    const last = personas.length > 1 ? await this.lastPlayed(stories, personas) : undefined;
+    const ids = scenes.flatMap((scene) => [
+      ...scene.cast,
+      ...scene.fields.flatMap(({ people = [] }) => people),
+      ...[...this.newPeople(scene).map(({ draft }) => draft), ...this.events(scene), idea].flatMap((one) => (one?.exists ? one.id : [])),
+      ...[...this.apart].flatMap(([id, one]) => (one.scene === scene.id ? id : [])),
+    ]);
+    const items = await Promise.all([...new Set(ids)].map((id) => data.get(id)));
+    const there = new Map(readable(items.flatMap((one) => one ?? []), openPiece).map((one) => [one.id, one]));
     if (mine !== this.looks || this.closed) return;
-    [this.personas, this.there, this.last] = [personas, there, last];
+    [this.personas, this.there, this.last, this.hasRead] = [personas, there, last, true];
     for (const one of [...personas, ...there.values()]) this.options.pictures.want(one.picture);
   }
   private async lastPlayed(stories: readonly SavedRoleplay[], personas: readonly Piece[]): Promise<string | undefined> {
@@ -337,7 +332,7 @@ export class Handover {
       accent: this.options.talk.accentOf(draft.start) ?? "purple",
       line: forPerson(piece.summary, called),
       ...(face ? { face } : {}),
-      offered: this.files ? fittingFaces({ age: piece.age, looks, world }, 3, taken) : [],
+      offered: this.files ? this.facesFor(draft, { age: piece.age, looks, world }, taken) : [],
       parts: this.partsOf(draft, called),
       notes: this.notesOf(draft),
       ...(draft.exists ? { page: address.change(draft.id) } : {}),
@@ -345,10 +340,29 @@ export class Handover {
     };
   }
 
+  /** Rather some that nobody else is offered. Never one that somebody else wears. */
+  private facesFor(draft: Draft, somebody: Parameters<typeof fittingFaces>[0], taken: readonly string[]): string[] {
+    const { drafts } = this.options.talk;
+    const worn = drafts.all.flatMap((one) => (one !== draft && one.collection !== "scene" && !isThrownAway(one) && numberedFace(one.painted)) || []);
+    const own = fittingFaces(somebody, 3, [...taken, ...worn]);
+    return own.length < 3 ? [...own, ...fittingFaces(somebody, 3, [...own, ...worn])].slice(0, 3) : own;
+  }
+
   readonly story: NewStory | undefined = $derived.by(() => {
     const scene = this.shown;
-    return scene && this.storyOf(scene);
+    // Faces and whom one plays are there from its first moment, or it would begin with a
+    // question that answers itself.
+    return scene && this.isReady && this.hasRead ? this.storyOf(scene) : undefined;
   });
+
+  /** The place that was picked, or else one that the name and the line clearly speak of. That
+   * one is found again each time, and stored nowhere before the scene has it as its picture. */
+  private placeOf(scene: Draft): (typeof places)[number] | undefined {
+    if (scene.painted) return places.find(({ id }) => id === scene.painted);
+    const { picture, summary } = scene.start as Scene;
+    return picture || this.own.has(scene.id) ? undefined : placeFor(scene.title, this.lineOf(scene, summary));
+  }
+  private lineOf = (scene: Draft, without: string): string => scene.fields.find(({ what, state }) => what === "line" && state !== "gone")?.text ?? without;
 
   private storyOf(scene: Draft): NewStory {
     const { talk, pictures } = this.options;
@@ -407,13 +421,13 @@ export class Handover {
     const stopped = isWriting || talk.problem === STOPPED ? "" : talk.problem;
     const problem = this.problem || stopped;
     const mineFace = mine && pictures.get(mine.picture);
-    const cover = this.own.get(scene.id)?.url ?? (this.hasPlaces ? places.find(({ id }) => id === scene.painted)?.src : undefined) ?? pictures.get(content.picture);
+    const cover = this.own.get(scene.id)?.url ?? this.placeOf(scene)?.src ?? pictures.get(content.picture);
     const madeUp = scene.madeUp || (scene.exists ? "" : "whatever you did not say.");
     return {
       scene: {
         stage: "done",
         name: forPerson(scene.title, called),
-        place: forPerson(scene.fields.find(({ what, state }) => what === "line" && state !== "gone")?.text ?? content.summary, called),
+        place: forPerson(this.lineOf(scene, content.summary), called),
         ...(cover ? { picture: cover } : {}),
         ...(scene.exists ? { page: address.change(scene.id) } : {}),
         parts: this.partsOf(scene, called),
@@ -539,9 +553,11 @@ export class Handover {
   private async dressAll(scene: Draft): Promise<boolean> {
     const without: string[] = [];
     for (const draft of this.wantedOf(scene)) {
-      if (!this.hasPick(draft)) continue;
+      const isFound = !this.hasPick(draft);
+      if (isFound && !(draft === scene && this.placeOf(scene))) continue;
       const isDone = await this.dress(draft).then(() => true, () => false);
-      if (!isDone && !this.excused.has(draft.id)) {
+      // One that nobody picked is no reason not to begin.
+      if (!isDone && !isFound && !this.excused.has(draft.id)) {
         without.push(draft.title);
         this.excused.add(draft.id);
       }
@@ -554,7 +570,7 @@ export class Handover {
     const { data, talk, pictures } = this.options;
     const { painted } = draft;
     const own = this.own.get(draft.id);
-    const bytes = own?.bytes ?? (await this.bytesOf(draft.collection === "scene" ? places.find(({ id }) => id === painted)?.src : numberedFace(painted), draft));
+    const bytes = own?.bytes ?? (await this.bytesOf(draft.collection === "scene" ? this.placeOf(draft)?.src : numberedFace(painted), draft));
     if (!bytes) return void (draft.painted = undefined);
     const picture = await data.savePicture(draft.id, bytes);
     const old = await talk.drafts.wear(draft, picture);
@@ -683,7 +699,6 @@ export class Handover {
     onpicture: (src) => {
       const { shown: scene } = this;
       if (!scene || !this.forChange(scene.id)) return;
-      this.loadPlaces();
       this.pick(scene, places.find((one) => one.src === src)?.id);
     },
     onchange: (of, part, text) => {

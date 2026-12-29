@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import Button from "../../../ui/Button.svelte";
   import Faces from "../../../ui/Faces.svelte";
   import Icon from "../../../ui/Icon.svelte";
@@ -51,7 +51,6 @@
   let whole = $state(false);
   let changing = $state(false);
   let choosing = $state(false);
-  let fetching = $state(false);
   const changes = $derived(changing && !story.scene.page);
   let begins: HTMLElement;
   let side: HTMLElement;
@@ -90,18 +89,30 @@
     goOn();
   }
 
-  /** All of them arrive before one is shown, so that a proxy's log does not tell which was picked. */
-  async function places() {
-    if (choosing || fetching) return void (choosing = false);
-    fetching = true;
+  /** All of them arrive before one is shown, so that a proxy's log does not tell where the
+   * story plays, and not which one was picked either. */
+  let places = $state<"coming" | "there" | "missing">("coming");
+  async function bring() {
+    places = "coming";
     try {
       await fetchAll(painted.map(({ src }) => src));
-      choosing = true;
+      places = "there";
     } catch {
-      toast("The pictures could not be loaded. Try again.");
-    } finally {
-      fetching = false;
+      places = "missing";
     }
+  }
+  onMount(bring);
+  /** Nothing while they are on their way. Without a connection it is the inn. */
+  const behind = $derived.by(() => {
+    const src = story.scene.picture ?? inn;
+    if (places === "there" || !painted.some((each) => each.src === src)) return src;
+    return places === "missing" ? inn : undefined;
+  });
+  async function choose() {
+    if (choosing) return void (choosing = false);
+    if (places === "missing") await bring();
+    if (places === "there") choosing = true;
+    else if (places === "missing") toast("The pictures could not be loaded. Try again.");
   }
 
   /** What “Begin” waits for. */
@@ -136,10 +147,10 @@
 <div class="page">
   <div class="all">
     <div class="stage darkroom">
-      <img class={["scene", { dim: !isThere }]} src={story.scene.picture ?? inn} alt="" />
+      {#if behind}{#key behind}<img class={["scene", { dim: !isThere }]} src={behind} alt="" />{/key}{/if}
       <div class="top">
         <button type="button" onclick={onclose}><Icon name="back" size={18} />{NAME}</button>
-        {#if isThere}<button type="button" aria-expanded={choosing} aria-busy={fetching || undefined} onclick={places}><Icon name="picture" size={18} />Picture</button>{/if}
+        {#if isThere}<button type="button" aria-expanded={choosing} aria-busy={places === "coming" || undefined} onclick={choose}><Icon name="picture" size={18} />Picture</button>{/if}
       </div>
       {#if isThere}
         <div class="name"><h1><Shown text={story.scene.name || "Without a name"} /></h1><p><Shown text={story.scene.place} /></p></div>
@@ -248,10 +259,12 @@
   .stage {
     position: relative;
     display: grid;
-    align-content: end;
+    /* A long name takes the room it needs, and nobody stands on it. */
+    grid-template-rows: minmax(max-content, 1fr) auto;
+    gap: 16px;
     overflow: hidden;
     min-height: 268px;
-    padding: 128px 12px 10px;
+    padding: 44px 12px 10px;
     background: var(--night);
     color: #fff;
   }
@@ -261,6 +274,7 @@
     width: 100%;
     height: 100%;
     object-position: 50% 50%;
+    animation: come 0.8s;
     transition: opacity 1.2s;
   }
   .dim {
@@ -293,11 +307,10 @@
     font: 600 var(--label-size) / 1.2 var(--knob-font);
   }
   .name {
-    position: absolute;
+    position: relative;
     z-index: 1;
-    top: 44px;
-    left: 16px;
-    right: 16px;
+    min-width: 0;
+    padding: 0 4px;
     animation: come 0.8s;
   }
   h1 {
@@ -317,10 +330,12 @@
     line-clamp: 2;
     margin-top: 2px;
     font-size: 14.5px;
+    text-shadow: 0 0 3px var(--night), 0 0 9px var(--night);
   }
   ul {
     position: relative;
     z-index: 1;
+    grid-row: 2;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
@@ -549,15 +564,14 @@
     }
     .stage {
       grid-area: 1 / 1 / 3 / 2;
-      padding: 0 28px 26px;
+      padding: 50px 28px 26px;
     }
     .top {
       left: 20px;
       right: 20px;
     }
     .name {
-      top: 50px;
-      left: 28px;
+      padding: 0;
     }
     h1 {
       font-size: 42px;

@@ -79,7 +79,7 @@ export interface NewStory {
     name: string;
     /** Where it is, in one line. */
     place: string;
-    /** Without one it is the inn, as while playing. */
+    /** What was picked, or else what `placeFor` finds. With neither it is the inn, as while playing. */
     picture?: string;
     /** Under “Change” beside the beginning, with the opening among them. */
     parts: readonly Part[];

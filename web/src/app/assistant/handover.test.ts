@@ -3,10 +3,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
+import { sceneFor } from "../../engine";
 import { faceNumber, faces } from "../characters/faces";
+import { hasMinors } from "../characters/level";
 import { newPersona } from "../characters/personas";
 import type { Pictures } from "../characters/pictures.svelte";
+import { storyOf } from "../chat/scene";
 import { WhoMayRead } from "../chat/whoreads.svelte";
+import stored from "../data/stored/0.1.0-beta.8-keeper-page.json";
 import { loadVault } from "../data/testing";
 import { painted } from "../home/painted";
 import type { Screen } from "../shell/address";
@@ -113,6 +117,10 @@ test("it opens by itself while Keeper writes, once, and only if somebody looks",
   const sending = talk.send(ASKED);
   await vi.waitFor(() => expect(talk.coming).toHaveLength(2));
   page.follow(true);
+  // Not before the faces and whom one plays are there.
+  expect(page.story).toBeUndefined();
+  await page.look();
+  await vi.waitFor(() => expect(page.story).toBeDefined());
   expect(page.story).toMatchObject({ writing: { now: "Tom Quill" }, events: { stage: "later" } });
   expect(page.story!.people.map(({ stage }) => stage)).toEqual(["done", "now"]);
   // Neither of them can be kept or changed yet.
@@ -439,4 +447,71 @@ test("what Keeper changes in somebody who is kept is said before it is kept", as
   await page.begin();
   expect((await saved<Piece>("character")).find(({ name }) => name === "Mara Quill")!.age).toBe(61);
   expect(await saved("character")).toHaveLength(2);
+});
+
+test("with somebody under 18 today's limits hold, also when the age changes after the pick", async () => {
+  await write();
+  page.presses.onlevel("edge");
+  await vi.waitFor(() => expect(page.story!.level).toBe("edge"));
+  const { id, parts } = somebody("Tom Quill");
+  page.presses.onchange(id, parts.find(({ name }) => name === "Age")!.id, "15");
+  await vi.waitFor(() => expect(somebody("Tom Quill").age).toBe(15));
+  // The choice above says so, as everywhere else.
+  expect(hasMinors(page.story!.pieces)).toBe(true);
+  await page.begin();
+  const [roleplay] = await saved<SavedRoleplay>("chat");
+  const all = [...(await saved<Piece>("character")), ...(await saved<Piece>("persona"))];
+  const pieces = new Map(all.map((one) => [one.id, one]));
+  expect(roleplay!.level).toBe("edge");
+  const scene = sceneFor(storyOf({ roleplay: roleplay!, branch: [], pieces, books: [] }, 0), "outside");
+  expect(scene).toMatchObject({ minors: true });
+});
+
+test("one that was kept with a face, a place and a persona opens as it was", async () => {
+  // Never edit that file, as `data/stored.test.ts` says.
+  const [{ id, content }] = structuredClone(stored) as unknown as [{ id: string; content: KeptTalk }];
+  const scene = content.drafts[0]!;
+  store.put("persona", { ...newPersona("Hale", ""), id: scene.plays! });
+  page.close();
+  talk.close();
+  store.put("settings", { ...content, id });
+  await open();
+  expect(talk.drafts.all.map((one) => JSON.parse(JSON.stringify(one.toKeep())) as unknown)).toEqual(content.drafts);
+  await page.look();
+  page.open(page.scenes[0]!);
+  await vi.waitFor(() => expect(somebody("Mara Quill").face).toBe(faces[3]));
+  expect(page.story).toMatchObject({ level: "sfw", scene: { picture: painted[1]!.src }, you: { mine: { name: "Hale" } } });
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  // Each picture was uploaded for what it belongs to, and the place once more for the story.
+  expect(uploads.slice().sort()).toEqual([scene.id, content.drafts.find(({ kind, painted: one }) => kind === "character" && one)!.id, begun[0]!].sort());
+});
+
+test("a new story begins with a place that its open words clearly name, and that is stored nowhere before", async () => {
+  await write({ ...ALL, draft: { ...quay, name: "Low Tide", line: "A small harbour town in autumn", sections: [{ title: "Situation", text: "There is a circus.", reader: "narrator" }, ...EVENTS] } });
+  expect(page.story!.scene.picture).toBe(painted.find(({ id }) => id === "harbour")!.src);
+  await talk.keep();
+  expect(page.shown!.painted).toBeUndefined();
+  expect(JSON.stringify((await keptNow()).drafts)).not.toContain('"painted"');
+  await page.keep();
+  expect(page.story).toMatchObject({ isKept: true });
+  expect(uploads).toEqual([page.shown!.id]);
+  expect((await saved<Scene>("scene"))[0]!.picture).toBeTruthy();
+});
+
+test("without a connection it begins without a place that nobody picked", async () => {
+  await write({ ...ALL, draft: { ...quay, line: "A small harbour town in autumn" } });
+  offline = true;
+  await page.begin();
+  expect(begun).toHaveLength(1);
+});
+
+test("whoever is like somebody else has faces to pick too, but not the one that is worn", async () => {
+  await write();
+  await vi.waitFor(() => expect(somebody("Mara Quill").offered.length).toBeGreaterThan(0));
+  const [first] = somebody("Mara Quill").offered;
+  expect(somebody("Tom Quill").offered.length).toBeGreaterThan(0);
+  page.presses.onface(somebody("Mara Quill").id, first);
+  expect(somebody("Mara Quill").face).toBe(first);
+  expect(somebody("Tom Quill").offered).not.toContain(first);
 });

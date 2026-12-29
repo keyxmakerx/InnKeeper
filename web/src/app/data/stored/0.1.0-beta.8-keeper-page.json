@@ -1,0 +1,759 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000500",
+    "collection": "settings",
+    "content": {
+      "about": "keeper",
+      "form": 1,
+      "said": [
+        {
+          "from": "person",
+          "text": "Make a scene on a quay with a ferrywoman and her brother",
+          "drafts": []
+        },
+        {
+          "from": "assistant",
+          "text": "",
+          "drafts": [
+            "draft-1",
+            "draft-4",
+            "draft-5"
+          ]
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "[Open page: start]\nMake a scene on a quay with a ferrywoman and her brother"
+        },
+        {
+          "role": "assistant",
+          "content": "It is on the screen."
+        }
+      ],
+      "drafts": [
+        {
+          "ref": "draft-1",
+          "collection": "scene",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "scene",
+          "id": "00000000-0000-4000-8000-000000000502",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000502",
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "tags": [],
+            "creator": "",
+            "sections": [],
+            "cast": [],
+            "groups": [],
+            "books": [],
+            "narrator": {
+              "style": {
+                "beside_cast": {
+                  "speaks": "when_needed"
+                }
+              },
+              "instructions": ""
+            },
+            "turns": {
+              "order": "natural",
+              "most": 3,
+              "repeat": false
+            },
+            "openings": [],
+            "page": {
+              "accent": "gray",
+              "blocks": []
+            },
+            "level": "sfw",
+            "drafted_from_private": false,
+            "drafted_from_outside": false
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The Quay",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000503"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "A landing in the fog",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000504"
+            },
+            {
+              "what": "section",
+              "title": "Situation",
+              "text": "Fog lies on the quay.",
+              "reader": "everyone",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000505"
+            },
+            {
+              "what": "opening",
+              "title": "Fog",
+              "text": "The bell has just gone quiet as {{user}} comes down the steps.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000506"
+            }
+          ],
+          "decided": [],
+          "line": "A landing in the fog",
+          "names": [
+            "The Quay"
+          ],
+          "told": [],
+          "awaited": [
+            "Mara Quill",
+            "Tom Quill"
+          ],
+          "arrived": [],
+          "painted": "street",
+          "plays": "00000000-0000-4000-8000-000000000507"
+        },
+        {
+          "ref": "draft-2",
+          "collection": "lore",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "event",
+          "id": "00000000-0000-4000-8000-000000000508",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000508",
+            "kind": {
+              "built_in": "event"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000509",
+                "title": "What happens",
+                "text": "",
+                "reader": "narrator",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": null,
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": {
+              "starts": [],
+              "lasts": null,
+              "outcomes": [],
+              "again": "never"
+            },
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The bell",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000510"
+            },
+            {
+              "what": "section",
+              "title": "What happens",
+              "text": "The bell on the quay rings, and nobody is near the rope.",
+              "reader": "narrator",
+              "target": "00000000-0000-4000-8000-000000000509",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000511"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [
+            "The bell"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": [],
+          "forScene": "00000000-0000-4000-8000-000000000502"
+        },
+        {
+          "ref": "draft-3",
+          "collection": "lore",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "event",
+          "id": "00000000-0000-4000-8000-000000000512",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000512",
+            "kind": {
+              "built_in": "event"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000513",
+                "title": "What happens",
+                "text": "",
+                "reader": "narrator",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": null,
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": {
+              "starts": [],
+              "lasts": null,
+              "outcomes": [],
+              "again": "never"
+            },
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "The boat",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000514"
+            },
+            {
+              "what": "section",
+              "title": "What happens",
+              "text": "An empty boat drifts in with a lamp that still burns.",
+              "reader": "narrator",
+              "target": "00000000-0000-4000-8000-000000000513",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000515"
+            }
+          ],
+          "decided": [],
+          "line": null,
+          "names": [
+            "The boat"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": [],
+          "forScene": "00000000-0000-4000-8000-000000000502"
+        },
+        {
+          "ref": "draft-4",
+          "collection": "character",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "character",
+          "id": "00000000-0000-4000-8000-000000000516",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000516",
+            "kind": {
+              "built_in": "person"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000517",
+                "title": "Profile",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000518",
+                "title": "Appearance",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000519",
+                "title": "Personality",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": "hint"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000520",
+                "title": "Secrets",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": {
+              "called": "",
+              "openings": [],
+              "examples": "",
+              "talkativeness": 50,
+              "wordiness": "usual",
+              "playable": false,
+              "books": [],
+              "ledger": {
+                "lines": [],
+                "outfits": []
+              }
+            },
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "Mara Quill",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000521"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "Rows the ferry.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000522"
+            },
+            {
+              "what": "age",
+              "title": "",
+              "text": "40",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000523"
+            },
+            {
+              "what": "section",
+              "title": "Profile",
+              "text": "Works from the first light until the lamps go out. Came down from the hills at sixteen with one bag, and stayed because an old neighbour gave them a bed. The neighbour is gone now, and the house has been too quiet since. Writes to a sister once a month and hears back twice a year.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000000517",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000524"
+            },
+            {
+              "what": "section",
+              "title": "Appearance",
+              "text": "Tall and a little stooped, with cropped grey hair and pale eyes. Wears the same brown coat all year, mended at both elbows.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000000518",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000525"
+            },
+            {
+              "what": "section",
+              "title": "Personality",
+              "text": "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of the hills. Bad at taking thanks, and worse at saying no to a friend.",
+              "reader": "character",
+              "target": "00000000-0000-4000-8000-000000000519",
+              "shows": null,
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000526"
+            },
+            {
+              "what": "section",
+              "title": "Background",
+              "text": "Once left a sick friend alone for a night of work. The friend lived, and neither of them has ever spoken of it. Since then nobody who knocks is sent away.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000527"
+            },
+            {
+              "what": "section",
+              "title": "Way of talking",
+              "text": "Low and slow, with long stops. Says less when angry, and asks about the weather when moved.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000528"
+            },
+            {
+              "what": "examples",
+              "title": "",
+              "text": "Sam: \"Did you sleep?\"\nThem: \"A little. The wind was loud.\"",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000529"
+            }
+          ],
+          "decided": [],
+          "line": "Rows the ferry.",
+          "names": [
+            "Mara Quill"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": [],
+          "painted": "3"
+        },
+        {
+          "ref": "draft-5",
+          "collection": "character",
+          "ofAges": false,
+          "exists": false,
+          "careful": false,
+          "marked": false,
+          "borrowed": false,
+          "book": null,
+          "picked": false,
+          "comesIn": false,
+          "isSettled": false,
+          "isTemplate": false,
+          "kind": "character",
+          "id": "00000000-0000-4000-8000-000000000530",
+          "start": {
+            "id": "00000000-0000-4000-8000-000000000530",
+            "kind": {
+              "built_in": "person"
+            },
+            "name": "",
+            "summary": "",
+            "picture": null,
+            "accent": null,
+            "tags": [],
+            "creator": "",
+            "age": null,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000531",
+                "title": "Profile",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000532",
+                "title": "Appearance",
+                "text": "",
+                "reader": "everyone",
+                "locked": false,
+                "place": null,
+                "shows": null
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000533",
+                "title": "Personality",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": "hint"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000534",
+                "title": "Secrets",
+                "text": "",
+                "reader": "character",
+                "locked": false,
+                "place": null,
+                "shows": null
+              }
+            ],
+            "importance": "standard",
+            "usage": {
+              "enabled": true,
+              "always": false,
+              "words": {
+                "any": [],
+                "also": [],
+                "also_rule": "any",
+                "exact_case": false,
+                "whole_words": false,
+                "patterns": false,
+                "look_back": null
+              },
+              "when_it_fits": false,
+              "when_linked": false,
+              "chance": 100,
+              "order": 100
+            },
+            "place": "auto",
+            "links": [],
+            "spoiler": false,
+            "voice": {
+              "called": "",
+              "openings": [],
+              "examples": "",
+              "talkativeness": 50,
+              "wordiness": "usual",
+              "playable": false,
+              "books": [],
+              "ledger": {
+                "lines": [],
+                "outfits": []
+              }
+            },
+            "drafted_from_private": false,
+            "drafted_from_outside": false,
+            "for_story": false,
+            "plan": null,
+            "limits": [],
+            "wishes": [],
+            "kept": {}
+          },
+          "only": null,
+          "home": null,
+          "goes": null,
+          "joined": null,
+          "readBy": null,
+          "apartFrom": null,
+          "fields": [
+            {
+              "what": "name",
+              "title": "",
+              "text": "Tom Quill",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000535"
+            },
+            {
+              "what": "line",
+              "title": "",
+              "text": "Rows the ferry.",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000536"
+            },
+            {
+              "what": "age",
+              "title": "",
+              "text": "40",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000537"
+            },
+            {
+              "what": "section",
+              "title": "Profile",
+              "text": "Works from the first light until the lamps go out. Came down from the hills at sixteen with one bag, and stayed because an old neighbour gave them a bed. The neighbour is gone now, and the house has been too quiet since. Writes to a sister once a month and hears back twice a year.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000000531",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000538"
+            },
+            {
+              "what": "section",
+              "title": "Appearance",
+              "text": "Tall and a little stooped, with cropped grey hair and pale eyes. Wears the same brown coat all year, mended at both elbows.",
+              "reader": "everyone",
+              "target": "00000000-0000-4000-8000-000000000532",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000539"
+            },
+            {
+              "what": "section",
+              "title": "Personality",
+              "text": "Patient with children and short with anybody who hurries. Wants to be asked for advice and never offers it. Avoids talk of the hills. Bad at taking thanks, and worse at saying no to a friend.",
+              "reader": "character",
+              "target": "00000000-0000-4000-8000-000000000533",
+              "shows": null,
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000540"
+            },
+            {
+              "what": "section",
+              "title": "Background",
+              "text": "Once left a sick friend alone for a night of work. The friend lived, and neither of them has ever spoken of it. Since then nobody who knocks is sent away.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000541"
+            },
+            {
+              "what": "section",
+              "title": "Way of talking",
+              "text": "Low and slow, with long stops. Says less when angry, and asks about the weather when moved.",
+              "reader": "character",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000542"
+            },
+            {
+              "what": "examples",
+              "title": "",
+              "text": "Sam: \"Did you sleep?\"\nThem: \"A little. The wind was loud.\"",
+              "before": "",
+              "id": "00000000-0000-4000-8000-000000000543"
+            }
+          ],
+          "decided": [],
+          "line": "Rows the ferry.",
+          "names": [
+            "Tom Quill"
+          ],
+          "told": [],
+          "awaited": [],
+          "arrived": []
+        }
+      ],
+      "made": 5,
+      "desk": {
+        "refs": [],
+        "gone": [],
+        "sources": [],
+        "inside": [],
+        "texts": false,
+        "published": false,
+        "maps": [],
+        "refused": [],
+        "typed": [
+          "Make a scene on a quay with a ferrywoman and her brother"
+        ]
+      },
+      "at": 1798581600000
+    }
+  }
+]

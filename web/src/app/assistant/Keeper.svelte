@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Helper from "../../ui/Helper.svelte";
   import { sessionEnded } from "../account";
   import { Models } from "../ai/mine.svelte";
@@ -34,8 +34,12 @@
   const asks = new WhoMayRead();
   // Made when it is first opened. It asks the server for models.
   let desk = $state.raw<{ talk: Talk; models: Models; pictures: Pictures; handover: Handover }>();
+  let end: (() => void) | undefined;
   $effect(() => {
-    if ((!opener.open && !onMap.asking) || desk) return;
+    // On its own, or what it works out would stand still once this runs again.
+    if ((opener.open || onMap.asking) && !desk) end = $effect.root(() => untrack(make));
+  });
+  function make() {
     const models = new Models(data);
     const talk = new Talk({
       data,
@@ -53,7 +57,7 @@
     const handover = new Handover({ talk, data, models, pictures, asks, onbegun });
     desk = { talk, models, pictures, handover };
     onMap.talk = talk;
-  });
+  }
   // What was asked on the map can lead to a question.
   $effect(() => {
     const talk = desk?.talk;
@@ -83,6 +87,7 @@
     desk?.talk.close();
     desk?.models.close();
     desk?.pictures.close();
+    end?.();
   });
 </script>
 
