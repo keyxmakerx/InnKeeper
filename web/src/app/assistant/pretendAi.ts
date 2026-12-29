@@ -51,7 +51,8 @@ export class PretendAi {
       if (ai.thoughts) send({ reasoning_content: ai.thoughts });
       await ai.afterThoughts();
       const cut = () => {
-        if (ai.breaks === "off") setTimeout(() => response.destroy(), 20);
+        // A browser throws away what it has not read yet when a line breaks.
+        if (ai.breaks === "off") setTimeout(() => response.destroy(), 400);
       };
       if (typeof move === "string") {
         send({ content: move });
