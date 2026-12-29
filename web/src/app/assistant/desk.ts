@@ -11,6 +11,7 @@ import { fold, hasAll, wordsIn } from "../search/words";
 import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
 import type { Field } from "./apply";
+import { asksForEvents, isSpokenOf, asWanted, EVENTS, eventsIn, eventsOf, type Happening, strangersIn, wantsNoEvents } from "./events";
 import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
@@ -20,7 +21,7 @@ import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
 import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
-import { NICKNAMES } from "./instructions";
+import { EVENT_TITLES, HAPPENS, NICKNAMES } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
@@ -177,7 +178,7 @@ const tool = (
 export const TOOLS: readonly ToolDefinition[] = [
   tool(
     "search",
-    "Looks for the person's own characters, personas, lore, lorebooks, scenes and stories. Returns a name, a line and a ref for each. The person sees the list too, and may see more than you are told.",
+    "Looks for the person's own characters, personas, lore, lorebooks, scenes and stories. The person sees the list too, and may see more than you are told.",
     {
       words: {
         type: "string",
@@ -189,7 +190,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "library",
-    "Looks through what people on this server have published. Returns a name, a line, tags and a ref for each, and the person sees the list. Only the person can open them.",
+    "Looks through what people on this server have published. The person sees the list, and only they can open what is in it.",
     {
       words: { type: "string", description: "Words to look for. Empty lists the newest." },
       kind: { type: "string", enum: ["any", ...LIBRARY_KINDS] },
@@ -198,13 +199,13 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "read",
-    "Reads one of the person's own things by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones. Of a story you can also read only what you need: with part, what is remembered of it or its Ledger, which says what everybody does and wears now, and with words, the messages that have all of them.",
+    "Reads one of the person's own things by its ref. Long ones come in pages, a story's newest messages first. Of a story you can also read only a part: what is remembered, or its Ledger, which says what everybody does and wears now. With words you get the messages that have all of them.",
     { ref: TEXT, page: { type: "integer" }, part: { type: "string", enum: ["remembered", "ledger"] }, words: TEXT },
     ["ref"],
   ),
   tool(
     "open",
-    "Puts a button on the person's screen that opens a page of the app. What you cannot do yourself, they do there.",
+    "Puts a button on their screen that opens a page.",
     {
       page: {
         type: "string",
@@ -218,7 +219,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "explain",
-    "How this app works. Use it before you answer a question about the app.",
+    "How this app works. Use it before you answer such a question.",
     { topic: { type: "string", enum: Object.keys(TOPICS) } },
     ["topic"],
   ),
@@ -426,7 +427,7 @@ export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): str
 /** Something that a draft still needs. */
 export interface Gap {
   key: string;
-  what: "who" | "name" | "cast" | "part" | "age";
+  what: "who" | "name" | "cast" | "part" | "age" | "events" | "known";
   /** Of the person who is missing, or else the ref of the draft. */
   name: string;
   part?: string;
@@ -912,8 +913,67 @@ export class Desk {
       ...all.flatMap((one) =>
         (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
       ),
+      // Without one a new story stands still, and nobody presses the button of one that waits.
+      ...all.flatMap((one) => (this.lacksEvents(one) && !this.heardOfEvents.has(one) ? [{ key: `events ${one.ref}`, what: "events" as const, name: one.ref, title: inBrackets(one.nameForAi) }] : [])),
+      ...all.flatMap((one) => {
+        const names = this.older.has(one) ? [] : this.strangersOf(one);
+        return names.length ? [{ key: `known ${one.ref}`, what: "known" as const, name: one.ref, title: names.map(inBrackets).join(", ") }] : [];
+      }),
       ...this.ageless.map((ref): Gap => ({ key: `age ${ref}`, what: "age", name: ref })),
     ];
+  }
+
+  /** Scenes of which the AI was told so. Once is enough. */
+  private readonly heardOfEvents = new Set<Draft>();
+  /** A new scene in which nothing happens by itself. */
+  private lacksEvents(scene: Draft): boolean {
+    const { all } = this.options.drafts;
+    return scene.collection === "scene" && scene.isNew && !this.older.has(scene) && !this.adds && !wantsNoEvents(this.words) && scene.fields.some(({ state }) => state !== "gone") && eventsOf(all, scene.id).length < EVENTS;
+  }
+
+  /** Whom the events of a new scene bring in, while no character in it reads of them. */
+  private strangersOf(scene: Draft): string[] {
+    const { drafts } = this.options;
+    const events = eventsOf(drafts.all, scene.id);
+    if (!scene.isNew || !events.length) return [];
+    const people = drafts.peopleOf(scene).flatMap(({ draft }) => draft ?? []);
+    const read = [scene, ...people].flatMap(({ nameForAi, fields }) => [nameForAi, ...fields.flatMap(({ what, text, reader, state }) => (state !== "gone" && what !== "opening" && reader !== "narrator" ? [text] : []))]);
+    // Of those who are there already only what the AI was told.
+    const there = scene.fields.flatMap(({ people }) => people ?? []).flatMap((id) => this.sources.get(id) ?? []);
+    const theirs = there.flatMap(({ name, content }) => [name, ...("sections" in content ? content.sections.flatMap(({ text, reader }) => (reader === "everyone" || reader === "character" ? [text] : [])) : [])]);
+    // What the person wrote there may name them, and no AI hears of that.
+    return strangersIn(events.flatMap(({ fields }) => fields.flatMap(({ what, own, state, text }) => (what === "section" && !own && state !== "gone" ? [text] : []))).join("\n"), [...read, ...theirs].join("\n"));
+  }
+
+  /** What is to happen by itself in a scene, each as a draft of its own. A new scene shows them
+   * on its card. One that is there gets them only if the person asks. */
+  private happens(scene: Draft, events: readonly Happening[], service: ServiceRef): string[] {
+    const { things, drafts, showDraft } = this.options;
+    if (!events.length || this.adds) return [];
+    const isAsked = asksForEvents(this.words) && !wantsNoEvents(this.words);
+    if (wantsNoEvents(this.words) || (!scene.isNew && !isAsked)) return ["It gets no events, because the person did not ask for any."];
+    const problems: string[] = [];
+    for (const [index, event] of events.entries()) {
+      const all = eventsOf(drafts.all, scene.id);
+      const at = scene.isNew ? (event.at ?? index + 1) : all.length + 1;
+      let draft = scene.isNew ? all[at - 1] : undefined;
+      // The person has it now, and may have changed it.
+      if (draft?.exists) {
+        problems.push(`Event ${at} is kept already. To change it, read it and draft it with its ref ${draft.ref}.`);
+        continue;
+      }
+      draft ??= drafts.begin("event");
+      draft.goesWith(scene.id);
+      draft.marked ||= scene.marked;
+      draft.borrowed ||= scene.borrowed;
+      draft.careful ||= scene.careful;
+      for (const id of [scene.id, ...scene.told]) if (scene.exists || id !== scene.id) draft.told.add(id);
+      this.wrote.push({ thing: draft.id, service });
+      problems.push(...drafts.fill(draft, things.get(draft.id)?.content ?? draft.start, tidy(asWanted(event, at))));
+      if (!draft.fields.length) drafts.drop(draft);
+      else if (!scene.isNew) showDraft(draft);
+    }
+    return problems;
   }
 
   /** The person may want more than what is drafted by now. Only a scene says whom it needs. */
@@ -1385,7 +1445,8 @@ export class Desk {
       return this.fill(other, theirs, service);
     }
     if (draft) return this.fill(draft, wanted, service);
-    if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
+    const onCards = drafts.all.flatMap((one) => drafts.eventsOn(one));
+    if (drafts.all.filter((one) => !onCards.includes(one) && one.fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
       return notDrafted("Too many drafts wait for the person. Let them decide first.");
     }
     if (!thing) {
@@ -1980,7 +2041,10 @@ export class Desk {
       // A model with tools may have read it.
       (known && this.seen.has(this.placeOf(known.id, this.homeOf(known)?.id)) ? await this.beginFor(known) : undefined) ??
       this.beginNew(kind);
-    return "draft" in await this.fill(draft, wanted, service);
+    const isDrafted = "draft" in (await this.fill(draft, wanted, service));
+    // It hears nothing of what the tools answer.
+    this.heardOfEvents.delete(draft);
+    return isDrafted;
   }
 
   private async fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
@@ -2010,7 +2074,8 @@ export class Desk {
     const written = wantedIn(wanted);
     // It makes none up, and one that is a secret would be heard by everybody.
     const names = (written.nicknames ?? []).map((name) => ({ name, how: nicknameIn(name, this.messages) }));
-    const all = tidy({ ...written, nicknames: names.flatMap(({ name, how }) => (how === "given" ? [name] : [])) });
+    const { events, rest } = draft.collection === "scene" ? eventsIn(written.sections) : { events: [], rest: written.sections };
+    const all = tidy({ ...written, sections: rest, nicknames: names.flatMap(({ name, how }) => (how === "given" ? [name] : [])) });
     const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
@@ -2020,6 +2085,12 @@ export class Desk {
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
     if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
     if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
+    const happening = this.happens(draft, events, service);
+    problems.push(...happening);
+    if (events.length && !draft.fields.length && !draft.isNew) {
+      drafts.drop(draft);
+      return happening.length ? notDrafted(problems.join(" ")) : { note: "The person sees the events and decides about each. Nothing is saved yet." };
+    }
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -2053,7 +2124,10 @@ export class Desk {
     }
     if (locked.length) problems.push(`Still there, and locked, so that only the person can change it: ${list(locked)}.`);
     if (!draft.isNew && !draft.only && known) draft.apart = await things.storiesApart(known);
-    showDraft(draft);
+    // One that belongs to a scene of this answer stands on the card of that, unless the person
+    // named it and so knows of it.
+    const scene = draft.kind === "event" && !asksForEvents(this.words) && !isSpokenOf(draft.nameForAi, this.words) ? drafts.all.find((one) => one.id === draft.forScene && one.isNew && !this.older.has(one)) : undefined;
+    if (!scene) showDraft(draft);
     if ((draft.kind === "character" || draft.kind === "persona") && !this.aged.has(draft) && !hasAge(draft)) {
       this.aged.add(draft);
       problems.push("There is no age yet. Draft it with this ref, a number that fits the rest.");
@@ -2070,6 +2144,10 @@ export class Desk {
     }
     if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
+    if (this.lacksEvents(draft) && !this.heardOfEvents.has(draft)) {
+      this.heardOfEvents.add(draft);
+      problems.push(`Too little happens by itself in it. Draft it once more with this ref and only two sections, ${EVENT_TITLES}. ${HAPPENS}`);
+    }
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {
@@ -2084,7 +2162,7 @@ export class Desk {
     }
     return {
       draft: draft.ref,
-      note: `The person sees it and decides about each part. Nothing is saved yet.${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
+      note: `The person sees it and decides about each part. Nothing is saved yet.${events.length ? " The events are covered on their screen, so say nothing about them." : ""}${draft.only ? " It counts only in the open story, and the original stays." : ""}`,
       ...(problems.length ? { problems } : {}),
     };
   }

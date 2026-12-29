@@ -2096,6 +2096,16 @@ same assistant with the open card in view.
   The person can pick another lorebook, which the scene then does not get. If all of a
   piece is undone, it is deleted, and so is the lorebook that was made for it once that is
   empty.
+- **A new scene comes with two events that start by themselves** (`events.ts` beside it).
+  The assistant writes them as sections of the scene, and the app takes them out again:
+  nothing of an event stays in the scene, which everybody reads. Each becomes an event of
+  that scene, read by the narrator only. The app sets the start, not the assistant: the
+  first after 12 messages, the second once the one before it is over. One line on the
+  scene's card says how many there are, without telling what happens. They are kept with
+  the scene, unless the person leaves them out. After text by others nothing is covered,
+  and each has its own button. If an event brings in somebody by name of whom no character
+  of the scene reads anything, the assistant is asked once to put that into the Profile of
+  whoever knows them. A scene that exists gets events only when the person asks.
 - **Somebody new is whole from the first draft**: what they do, what they look like,
   how they are, two or three things from their past, how they talk, an age and example
   lines. If parts are empty, the assistant hears that, at most twice, and fills them

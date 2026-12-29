@@ -20,7 +20,7 @@ import { joined, moreFor } from "./more";
 import { find } from "./search";
 import type { Thing } from "./things";
 import { lackingIn } from "./whole";
-import { answerOf, modelsOf, person, section, Store, WHOLE } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -730,7 +730,7 @@ test("an age inside a section goes to the age, and one in words is sent back", a
 test("trigger words for a scene are left out without a word", async () => {
   ai.moves = [{ draft: { kind: "scene", name: "Library", words: ["Ivo"] } }, "Here."];
   await talk.send("A scene");
-  expect(JSON.parse(said(0)).problems).toEqual([expect.stringContaining("Nobody is in this scene yet.")]);
+  expect(JSON.parse(said(0)).problems).toEqual([expect.stringContaining("Too little happens by itself"), expect.stringContaining("Nobody is in this scene yet.")]);
   expect(drafted().fields.map(({ what }) => what)).toEqual(["name"]);
 });
 
@@ -1129,7 +1129,8 @@ test("a scene gets the characters that the AI was told of, and an opening with t
     },
   ];
   await talk.send("A scene with Wren");
-  expect(ai.results[0]!.problems).toHaveLength(3);
+  // Three who are none, and that nothing happens by itself.
+  expect(ai.results[0]!.problems).toHaveLength(4);
   const draft = drafted();
   expect(part(draft, "cast").text).toBe("Wren");
   for (const { id } of draft.fields) void talk.drafts.keep(draft, id);
@@ -1655,15 +1656,15 @@ test("one who was asked for stays one, whatever the AI calls them next", async (
 });
 
 test("a scene that names somebody in full waits for the one who is drafted, and two side by side are two", async () => {
-  const scene = (cast: string[]) => ({ draft: { kind: "scene", name: "The Quay", sections: [{ title: "Situation", text: "Fog." }], cast } });
+  const scene = (cast: string[]) => ({ draft: { kind: "scene", name: "The Quay", sections: [{ title: "Situation", text: "Fog." }, ...EVENTS], cast } });
   ai.moves = [vera(), scene(["Vera Holt"])];
   await talk.send("Make a scene with a net mender");
-  expect(talk.drafts.all).toHaveLength(2);
+  expect(answerOf(talk).drafts).toHaveLength(2);
   expect(ai.asked).toHaveLength(1 + 1);
   talk.startOver();
   ai.moves = [scene(["Tom", "Old Tom"]), { draft: { kind: "character", name: "Tom", age: 20 } }, { draft: { kind: "character", name: "Old Tom", age: 80 } }];
   await talk.send("Make a scene with two sailors");
-  expect(titles()).toEqual(["The Quay", "Tom", "Old Tom"]);
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["The Quay", "Tom", "Old Tom"]);
 });
 
 test("a draft is never forgotten, and its text can be read again", async () => {

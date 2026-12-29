@@ -540,6 +540,59 @@ test("after text by others nothing folds, and what a trick would aim at has its 
 });
 
 for (const size of ["computer", "phone"] as const) {
+  test(`a new scene comes with two events, covered until the person looks, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    const quay = {
+      kind: "scene",
+      name: "The Quay",
+      sections: [
+        { title: "Situation", text: "Fog lies on the quay. {{user}} waits for the last ferry." },
+        { title: "Event 1: The bell", text: "The bell rings, and nobody is near the rope." },
+        { title: "Event 2: The boat", text: "An empty boat drifts in with a lamp that still burns." },
+      ],
+      cast: ["Wren Ash"],
+    };
+    ai.moves = [{ draft: quay, "draft#2": { kind: "character", name: "Wren Ash", age: 40, line: "Rows the ferry.", ...whole } }];
+    await ask(page, "Make me a new scene on a quay");
+    const scene = panel(page).getByRole("region", { name: "Draft: The Quay" });
+    const events = scene.getByRole("group", { name: "What happens by itself" });
+    await expect(events).toContainText("Two things will happen by themselves.");
+    await expect(panel(page)).not.toContainText("The bell");
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    const picture = async (name: string) => {
+      if (!process.env.PICTURES) return;
+      await events.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/keeper-events-${name}-${size}.png` });
+    };
+    await picture("covered");
+
+    await events.getByRole("button", { name: "Look" }).click();
+    const bell = events.getByRole("region", { name: "Draft: The bell" });
+    await expect(bell).toContainText("Read by: Only the narrator");
+    await expect(bell).toContainText("by itself after 12 messages");
+    await expect(events.getByRole("region", { name: "Draft: The boat" })).toContainText("once the one before it is over");
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    await picture("open");
+    await events.getByRole("button", { name: "Cover them" }).click();
+
+    await events.getByRole("button", { name: "Leave them out" }).click();
+    await expect(events).toContainText("Nothing will happen by itself.");
+    await events.getByRole("button", { name: "Put them back" }).click();
+    await scene.getByRole("button", { name: "Keep all" }).click();
+    await expect(scene).toContainText("Kept");
+    await events.getByRole("button", { name: "Look" }).click();
+    await bell.getByRole("link", { name: "Open it" }).click();
+    // The number is the person's to change, as in any event.
+    await expect(page.locator("main").getByRole("spinbutton").first()).toHaveValue("12");
+  });
+}
+
+for (const size of ["computer", "phone"] as const) {
   test(`missing ages are filled in on one card, on a ${size}`, async ({ page }) => {
     if (size === "phone") await page.setViewportSize({ width: 390, height: 800 });
     await enter(page);
