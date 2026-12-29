@@ -235,7 +235,6 @@ export class Handover {
   /** Everybody new gets a colour that nobody else in the scene has, also not whoever is played.
    * It is theirs from then on, and once they are kept only the person changes it. */
   private giveColours(scene: Draft): void {
-    const { talk } = this.options;
     const { idea } = this;
     const plays = this.playedIn(scene);
     const isFree = (draft: Draft) => !draft.exists;
@@ -243,7 +242,7 @@ export class Handover {
     const cast = [...scene.cast, ...scene.fields.flatMap(({ state, people = [] }) => (state === "gone" ? [] : people))];
     const others = [...cast, ...news.flatMap((one) => (isFree(one) ? [] : one.id)), ...(plays ? [plays] : [])];
     const pieces = [...this.personas.filter(({ id }) => id === plays), ...[...this.there.values()].filter(({ id }) => others.includes(id))];
-    const taken = new Set<Accent | undefined>(pieces.map((one) => talk.accentOf(one)));
+    const taken = new Set<Accent>(pieces.map(({ accent }) => accent ?? "gray"));
     for (const draft of news.filter(isFree)) {
       const start = draft.start as Piece;
       const accent = start.accent && !taken.has(start.accent) ? start.accent : COLOURS.find((one) => !taken.has(one)) ?? start.accent ?? COLOURS[0]!;
@@ -435,7 +434,7 @@ export class Handover {
       const piece = this.there.get(id);
       if (!piece) continue;
       const face = pictures.get(piece.picture);
-      people.push({ id, stage: "done", name: piece.name, age: piece.age, accent: talk.accentOf(piece) ?? "purple", line: piece.summary, ...(face ? { face } : {}), offered: [], parts: [], notes: [], isYours: true });
+      people.push({ id, stage: "done", name: piece.name, age: piece.age, accent: piece.accent ?? "gray", line: piece.summary, ...(face ? { face } : {}), offered: [], parts: [], notes: [], isYours: true });
       pieces.push(piece);
     }
     for (const [id, one] of this.apart) if (one.scene === scene.id) out.push({ id, name: one.name });
@@ -456,7 +455,7 @@ export class Handover {
     const problem = this.problem || stopped;
     const mineFace = mine && pictures.get(mine.picture);
     const cover = this.own.get(scene.id)?.url ?? this.placeOf(scene)?.src ?? pictures.get(content.picture);
-    const madeUp = scene.madeUp || (scene.exists ? "" : "whatever you did not say.");
+    const madeUp = scene.madeUp || (scene.exists ? undefined : "");
     return {
       scene: {
         stage: "done",
@@ -467,12 +466,12 @@ export class Handover {
         parts: this.partsOf(scene, called),
         notes: this.sceneNotes(scene, wanted),
       },
-      opening: { stage: opening || !scene.coming ? "done" : "later", text: opening ? forPerson(opening.text, called) : "", ...(madeUp ? { madeUp } : {}) },
+      opening: { stage: opening || !scene.coming ? "done" : "later", text: opening ? forPerson(opening.text, called) : "", ...(madeUp === undefined ? {} : { madeUp }) },
       people,
       out,
       you: {
         ...(plays ? { as: plays === idea?.id ? "idea" as const : "mine" as const } : {}),
-        ...(mine ? { mine: { id: mine.id, name: mine.name, age: mine.age, accent: talk.accentOf(mine) ?? "purple", ...(mineFace ? { face: mineFace } : {}) } } : {}),
+        ...(mine ? { mine: { id: mine.id, name: mine.name, age: mine.age, accent: mine.accent ?? "gray", ...(mineFace ? { face: mineFace } : {}) } } : {}),
         ...(idea ? { idea: this.personOf(idea, called, world, taken) } : {}),
         personas,
       },

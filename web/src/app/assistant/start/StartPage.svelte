@@ -155,7 +155,7 @@
       {#if isThere}
         <div class="name"><h1><Shown text={story.scene.name || "Without a name"} /></h1><p><Shown text={story.scene.place} /></p></div>
       {:else}<h1 class="unseen">A new story</h1>{/if}
-      <ul class={{ many: tiles.length > 4 }}>
+      <ul class={{ many: tiles.length > 4, five: tiles.length === 5 }}>
         {#each tiles as { id, called, name, accent, face, stage, waits } (id)}
           <li class={voiceClass(accent)}>
             <button type="button" class={[stage, { here: who === id }]} aria-expanded={who === id} disabled={stage !== "done"} onclick={() => open(who === id ? undefined : id)}>
@@ -226,7 +226,8 @@
           {#if changes}<Texts parts={story.scene.parts} changing onchange={(part, text) => onchange("scene", part, text)} />
           {:else if !story.opening.text}<p class="hint">Nothing yet. You write first.</p>
           {:else}<p class={["told", "came", { whole }]}><Shown text={story.opening.text} /></p>{/if}
-          {#if story.opening.madeUp}<p class="made"><b>{NAME} made up:</b> <Shown text={story.opening.madeUp} /></p>{/if}
+          {#if story.opening.madeUp}<p class="made"><b>{NAME} made up:</b> <Shown text={story.opening.madeUp} /></p>
+          {:else if story.opening.madeUp === ""}<p class="hint made">{NAME} made up whatever you did not say.</p>{/if}
           <div class="notes"><Notes notes={story.scene.notes} onagree={(note) => onagree("scene", note)} onact={(note) => onact("scene", note)} /></div>
         {:else if story.writing}<p class="last"><i></i><i></i><i></i></p>
         {:else}<p class="hint">Nothing yet. {NAME} was stopped before.</p>{/if}
@@ -361,6 +362,17 @@
   }
   .many .body {
     aspect-ratio: 1.2;
+  }
+  /* The fifth would stand alone in a second row. */
+  .five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .five .body {
+    aspect-ratio: 1 / 1.15;
+  }
+  .five .called {
+    font-size: 13px;
   }
   .body img {
     width: 100%;
@@ -585,10 +597,15 @@
       grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 9px;
     }
+    .five {
+      grid-template-columns: repeat(5, minmax(0, 130px));
+      gap: 12px;
+    }
     .many .body {
       aspect-ratio: 1 / 1.1;
     }
-    .called {
+    .called,
+    .five .called {
       min-height: 20px;
       font-size: 16px;
     }

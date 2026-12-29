@@ -87,7 +87,7 @@ export interface NewStory {
     /** Once it is kept, as with somebody. */
     page?: string;
   };
-  /** With no text the user writes first. */
+  /** With no text the user writes first. With an empty `madeUp` Keeper did not say what it made up. */
   opening: { stage: Stage; text: string; madeUp?: string };
   /** Without whoever was left out, and without `you`. After a stop without those who never came. */
   people: readonly Person[];
