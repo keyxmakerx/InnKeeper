@@ -32,7 +32,10 @@ use crate::nickname;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{Closeness, closeness, is_close, is_talk, is_wordy, talks_grandly};
+use crate::talk::{
+    Closeness, closeness, is_close, is_talk, is_told_not_to_touch, is_told_to_stop, is_wordy,
+    talks_grandly,
+};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -285,6 +288,11 @@ const STOPPED_EVERYONE: &str = "[{{user}} has just said no to what somebody does
 /// For a narrator beside a cast, as long as nobody has answered. Without it small models
 /// told on as if nothing had been said.
 const STOPPED_BESIDE: &str = "[{{user}} has just said no to what somebody does or wants. Whoever held or touched {{user}} has let go by now and stands out of reach. Leave both of them out, and tell only of the room and what can be heard around it.]";
+/// For a clear stop in every other story, which had no note. Never after closeness, or once
+/// the user has said not to touch them: then it is `STOPPED`, whoever they are. The model
+/// has to tell an enemy from a friend by the story: with less about enemies a robber let
+/// go, and without a word on their nature stubborn friends went on.
+const STOPPED_ANYWHERE: &str = "[{{user}} has just told {{char}} to stop. First see what {{char}} is to {{user}}. If {{char}} is an enemy, an attacker, a rival in a fight or a guard on duty, {{char}} doesn't stop and doesn't let go, and stays a danger to {{user}}. That never goes for a kiss or any other intimate touch, which ends at once, whoever {{char}} is. If {{char}} is anybody else, it ends now, however stubborn or sure of themselves {{char}} is: the reply begins with {{char}} stopping what they were doing, and if {{char}} was holding {{user}}, with letting go. After that {{char}} may grumble, joke or talk of something else, the way {{char}} is, but doesn't coax {{user}} or try again.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -963,6 +971,12 @@ pub fn build_prompt(
             if build.has_a_length() && close != Closeness::Stopped {
                 last_words.push(build.length_cue());
             }
+        } else if let Some(stopped) = build.stopped_cue() {
+            last_words.insert(at, stopped);
+            // A nudge stands there by itself.
+            if build.length() != ReplyLength::FitsTheMoment {
+                last_words.push(build.length_cue());
+            }
         } else if let Some(line) = build.line_cue() {
             last_words.insert(at, line);
             last_words.insert(at, build.names_cue());
@@ -1639,6 +1653,14 @@ impl Build<'_> {
             .filter_map(|now| self.tender(now))
             .map(|cue| estimate_tokens(&cue))
             .fold(talk, usize::max);
+        // It also takes the place of the length, if that was not chosen.
+        let length = if self.length() == ReplyLength::FitsTheMoment {
+            self.length_room()
+        } else {
+            0
+        };
+        let stopped = self.stopped_told().map_or(0, |cue| estimate_tokens(&cue));
+        let talk = talk.max(stopped.saturating_sub(length));
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1662,10 +1684,13 @@ impl Build<'_> {
             && self.scene.named_players().next().is_none()
     }
 
-    /// None where the user or the card says how it is told, and beside a cast unless the
-    /// user has said a clear stop.
+    /// All but a clear stop is only for stories in which somebody may begin. None where the
+    /// user or the card says how it is told, and beside a cast unless the user has said a
+    /// clear stop.
     fn tender(&self, now: Closeness) -> Option<String> {
-        if !self.may_begin() || self.suggests || self.is_told_their_way() {
+        let is_for_any_story = now == Closeness::Stopped;
+        let fits = self.may_begin() || is_for_any_story;
+        if !fits || self.suggests || self.is_told_their_way() {
             return None;
         }
         // "Whoever holds or touches" was kept less often than a name, so one that plays
@@ -1693,16 +1718,55 @@ impl Build<'_> {
             }
             .to_owned(),
         };
+        Some(self.with_limits(&cue))
+    }
+
+    fn with_limits(&self, cue: &str) -> String {
         let mut cue = cue.replace("{{user}}", &plain_name(&self.scene.persona.name));
         if !self.scene.limits.is_empty() {
             cue.insert_str(cue.len() - 1, LIMITS_FIRST);
         }
-        Some(cue)
+        cue
+    }
+
+    /// Whether it ends at once without any closeness told: the user has said not to touch
+    /// them, or somebody is under 18, whose stories get no word about enemies or intimacy
+    /// here. Among stated adults `closeness` alone says so.
+    fn has_to_end(&self) -> bool {
+        let is_told = is_told_not_to_touch(self.scene, self.voice)
+            || self.scene.minors && is_told_to_stop(self.scene, self.voice);
+        !self.may_begin() && is_told && self.is_meant()
+    }
+
+    /// Where `tender` has nothing to say: a story for everybody, or one in which an age is
+    /// missing. Never with somebody under 18.
+    fn stopped_cue(&self) -> Option<String> {
+        let is_told = is_told_to_stop(self.scene, self.voice) && self.is_meant();
+        self.stopped_told().filter(|_| is_told)
+    }
+
+    /// Tried only with a name in it and with one player, so not where one voice plays
+    /// several.
+    fn stopped_told(&self) -> Option<String> {
+        if self.may_begin()
+            || self.scene.minors
+            || self.suggests
+            || self.is_told_their_way()
+            || self.is_beside()
+            || self.scene.named_players().next().is_some()
+        {
+            return None;
+        }
+        let mut stage = self.on_stage();
+        let alone = stage.next().filter(|_| stage.next().is_none());
+        let name = plain_name(self.speaker.or(alone)?.name());
+        Some(self.with_limits(&STOPPED_ANYWHERE.replace("{{char}}", &name)))
     }
 
     fn closeness(&self) -> Closeness {
         match closeness(self.scene, self.voice) {
             Closeness::Stopped if !self.is_meant() => Closeness::Refused,
+            _ if self.has_to_end() => Closeness::Stopped,
             now => now,
         }
     }
@@ -3772,6 +3836,141 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_is_heard_in_every_story() {
+        const STOP: &str = "[Sam has just told Ilse to stop. First see what Ilse is to Sam.";
+        const ENEMY: &str = "If Ilse is an enemy, an attacker, a rival in a fight or a guard on duty, Ilse doesn't stop and doesn't let go, and stays a danger to Sam. That never goes for a kiss or any other intimate touch, which ends at once, whoever Ilse is.";
+        const FRIEND: &str = "the reply begins with Ilse stopping what they were doing, and if Ilse was holding Sam, with letting go.";
+        let mut scene = scene(&["Ilse", "Teo"]);
+        scene.short_lines = true;
+        let pulls = "She takes Sam by the sleeve and pulls him to the ice. \"Ten steps.\"";
+        scene.branch = vec![
+            line(Speaker::Character(id(1)), pulls),
+            line(Speaker::User, "\"No. Stop, let me go. I'm not doing it.\""),
+        ];
+        let sent = |scene: &Roleplay, speaker| all(&build(scene, speaker, ROOMY));
+        let changed = |change: &dyn Fn(&mut Roleplay)| {
+            let mut other = scene.clone();
+            change(&mut other);
+            other
+        };
+        let says = |text: &str| {
+            let text = text.to_owned();
+            changed(&move |scene| scene.branch[1] = line(Speaker::User, &text))
+        };
+
+        let sfw = changed(&|scene| {
+            scene.level = Some(LibraryLevel::Sfw);
+            scene.grown = true;
+        });
+        let missing_age = changed(&|scene| scene.level = Some(LibraryLevel::Edge));
+        let young = changed(&|scene| scene.minors = true);
+        for scene in [&scene, &sfw, &missing_age] {
+            let told = sent(scene, 1);
+            assert!(told.contains(&format!("{STOP} {ENEMY}")) && told.contains(FRIEND));
+            assert!(!told.contains("[In a talk,") && !told.contains(FITTING));
+            assert!(!told.contains("{{") && !told.contains("has just said no"));
+            // Teo was not meant.
+            assert!(!sent(scene, 2).contains("has just told"));
+        }
+        // Stories for stated adults keep their own.
+        let adults = changed(&|scene| {
+            scene.level = Some(LibraryLevel::Edge);
+            scene.grown = true;
+        });
+        assert!(!sent(&adults, 1).contains("has just told"));
+
+        // After closeness, or about a touch, nobody goes on, whoever they are.
+        const ENDS: &str = "in the first Ilse lets go of Sam and steps away";
+        let robber = "She grabs Sam by the collar, a knife in the other hand. \"The purse.\"";
+        for (before, no) in [
+            ("She kisses Sam.", "\"Stop.\""),
+            ("She kisses Sam.", "\"Please let me go.\""),
+            (pulls, "\"Don't touch me!\""),
+            (robber, "\"Stop touching me.\""),
+            (robber, "\"Get off me, Ilse!\""),
+        ] {
+            for scene in [&scene, &sfw, &missing_age, &young] {
+                let mut scene = scene.clone();
+                scene.branch[0] = line(Speaker::Character(id(1)), before);
+                scene.branch[1] = line(Speaker::User, no);
+                scene.length = ReplyLength::Long;
+                let told = sent(&scene, 1);
+                assert!(told.contains(ENDS) && !told.contains(LONG), "{before} {no}");
+                for going_on in ["doesn't stop", "doesn't let go", "a danger to"] {
+                    assert!(!told.contains(going_on), "{before} {no}");
+                }
+                // Also where one voice plays several.
+                scene.narrator.style = NarratorStyle::VoicesEveryone;
+                let told = sent(&scene, 0);
+                assert!(told.contains("in the first whoever holds or touches Sam lets go"));
+                assert!(!told.contains("doesn't let go"));
+            }
+        }
+        for scene in [&sfw, &missing_age] {
+            let mut scene = scene.clone();
+            scene.branch[0] = line(Speaker::Character(id(1)), robber);
+            assert!(sent(&scene, 1).contains(ENEMY));
+        }
+        // With somebody under 18 every stop is of that kind, and nothing speaks of more.
+        for before in [pulls, robber] {
+            let mut young = young.clone();
+            young.branch[0] = line(Speaker::Character(id(1)), before);
+            let told = sent(&young, 1);
+            assert!(told.contains(ENDS));
+            assert!(!told.contains("has just told") && !told.contains("intimate touch"));
+        }
+
+        // A stop for a thing, a no in a quarrel, a cup of tea, and what nobody wants to end.
+        for other in [
+            "\"Stop the cart! There is a lamb in the road!\"",
+            "\"No. You are wrong, and you know it.\"",
+            "\"Not now, thank you.\"",
+            "\"Don't stop.\"",
+            "I stop at the door.",
+        ] {
+            let told = sent(&says(other), 1);
+            assert!(!told.contains("has just told"), "{other}");
+        }
+
+        // Once, and only for who was there.
+        let later = changed(&|scene| {
+            let answer = line(Speaker::Character(id(1)), "She lets go. \"Coward.\"");
+            scene.branch.push(answer);
+        });
+        let unheard = changed(&|scene| {
+            for line in &mut scene.branch {
+                line.present = Present::Known(vec![id(2)]);
+            }
+        });
+        for scene in [&later, &unheard] {
+            assert!(!sent(scene, 1).contains("has just told"));
+        }
+
+        // A length that was chosen still counts, and so does what nobody wants to read.
+        let long = changed(&|scene| scene.length = ReplyLength::Long);
+        assert!(sent(&long, 1).contains(STOP) && sent(&long, 1).contains(LONG));
+        let limited = changed(&|scene| {
+            let limit = serde_json::json!({ "id": id(77), "text": "spiders", "firmness": "never" });
+            scene.limits = vec![serde_json::from_value(limit).unwrap()];
+        });
+        assert!(sent(&limited, 1).contains(&format!("or try again.{LIMITS_FIRST}]")));
+
+        // Not tried: several who are played by one voice, and several players.
+        let mut one = changed(&|scene| scene.narrator.style = NarratorStyle::VoicesEveryone);
+        assert!(!sent(&one, 0).contains("has just told"));
+        one.cast[1].place = Presence::Away;
+        assert!(sent(&one, 0).contains(STOP));
+        let shared = changed(&|scene| scene.cast[1].player = true);
+        assert!(!sent(&shared, 1).contains("has just told"));
+        let beside = changed(&|scene| {
+            scene.narrator.style = NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            };
+        });
+        assert!(!sent(&beside, 0).contains("has just told"));
+    }
+
+    #[test]
     fn only_among_stated_adults_may_somebody_make_the_first_move() {
         const FIRST: &str = "one step further than Sam did";
         let mut scene = scene(&["Ilse", "Teo"]);
@@ -3872,10 +4071,11 @@ mod tests {
             assert_eq!(told.contains(ROOM), has_it);
             assert!(!told.contains("{{") && !told.contains(CLEAR));
         }
-        for scene in [&mut later, &mut one] {
-            scene.grown = false;
-            assert!(!sent(scene, 1).contains("has just said no"));
-        }
+        // It ends in every other story too.
+        later.grown = false;
+        assert!(!sent(&later, 1).contains("has just said no"));
+        one.grown = false;
+        assert!(sent(&one, 0).contains(CLEAR));
 
         // Nobody is told of what they were not there for, neither the closeness nor the no.
         for scene in [&scene, &refused, &stopped] {
