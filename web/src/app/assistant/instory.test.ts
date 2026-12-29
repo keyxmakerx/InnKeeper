@@ -213,10 +213,8 @@ test("a search on the page of a story does not find who is hidden there", async 
 
 test("the AI cannot tell from a cast who is open on the page", async () => {
   const { story, marta } = await innOpenAt();
-  let scenes = 0;
   const ask = async (name: string) => {
-    // Another scene each time, because of one that it knows it is told less.
-    ai.moves = [{ draft: { kind: "scene", name: `Harbour ${++scenes} of ${name}`, cast: [name] } }, "Here."];
+    ai.moves = [{ draft: { kind: "scene", name: `Harbour of ${name}`, cast: [name] } }, "Here."];
     await talk.send("A scene");
     return ai.asked.at(-1)!.messages.findLast(({ role }) => role === "tool")!.content.replaceAll(name, "X").replace(/draft-\d+/, "draft");
   };

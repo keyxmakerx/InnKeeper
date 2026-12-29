@@ -9,7 +9,7 @@ import { asksForEvents, eventsIn, isSpokenOf, strangersIn, wantsNoEvents } from 
 import { readDrafts } from "./plain";
 import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { answerOf, EVENTS, modelsOf, Store, WHOLE } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, section, Store, WHOLE } from "./testing";
 
 loadVault();
 const HOME = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
@@ -112,7 +112,7 @@ test("kept the other way round, the second still waits for the first", async () 
 test("a scene without them is asked for them once, and not if the person wants none", async () => {
   ai.moves = [{ draft: quay({ sections: [SITUATION] }), "draft#2": mara() }, { draft: { ref: "draft-1", sections: EVENTS } }, "Here."];
   await talk.send("Make a scene on a quay with a ferrywoman");
-  expect(toolAnswers()).toContain("Too little happens by itself in it");
+  expect(ai.asked.at(-1)!.messages.at(-1)!.content).toContain("“The Quay”, ref draft-1, again with only two sections");
   expect(talk.drafts.eventsOn(sceneOf())).toHaveLength(2);
   expect(ai.asked).toHaveLength(2);
 
@@ -194,6 +194,25 @@ test("whom an event brings in is asked about once, unless a character reads of t
   ai.moves = [{ draft: quay({ sections: [SITUATION, ...falk] }), "draft#2": mara({ sections: [...WHOLE.sections.slice(1), { title: "Profile", text: "Owes Marrit Sool money." }] }) }];
   await talk.send("Make a scene on a quay with a ferrywoman");
   expect(ai.asked).toHaveLength(1);
+});
+
+test("of whom the AI knows only the name, it is asked the same whatever stands there", async () => {
+  const asked = async (text: string) => {
+    talk.startOver();
+    for (const one of await store.list("character")) await store.remove(one.id);
+    store.put("character", person("Wren", { sections: [section("Past", text, "character")] }));
+    store.put("character", person("Osk"));
+    ai.moves = [{ search: { words: "", kind: "character" } }, "Two."];
+    await talk.send("Which characters do I have?");
+    ai.asked.length = 0;
+    ai.moves = [{ draft: quay({ sections: [SITUATION, { title: "Event 1: Early", text: "Officer Marrit Sool comes on board." }, EVENTS[1]!], cast: ["Wren"] }) }, "Here."];
+    await talk.send("Make a scene on a quay with both of them");
+    expect(ai.sent).not.toContain(text);
+    return ai.asked.at(-1)!.messages.at(-1)!.content;
+  };
+  const named = await asked("Owes Marrit Sool money.");
+  expect(named).toContain("bring in Officer Marrit Sool");
+  expect(await asked("Owes nobody money.")).toBe(named);
 });
 
 test("they are still there after the page was closed", async () => {

@@ -21,7 +21,7 @@ import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
 import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
-import { EVENT_TITLES, HAPPENS, NICKNAMES } from "./instructions";
+import { NICKNAMES } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
@@ -913,8 +913,9 @@ export class Desk {
       ...all.flatMap((one) =>
         (this.filled.has(one) ? lackingIn(one) : []).map((part) => ({ key: `part ${one.ref} ${part}`, what: "part" as const, name: one.ref, title: inBrackets(one.nameForAi), part })),
       ),
-      // Without one a new story stands still, and nobody presses the button of one that waits.
-      ...all.flatMap((one) => (this.lacksEvents(one) && !this.heardOfEvents.has(one) ? [{ key: `events ${one.ref}`, what: "events" as const, name: one.ref, title: inBrackets(one.nameForAi) }] : [])),
+      // Without one a new story stands still. Asked for last: small models write the people
+      // of a scene first and forget what else they were told of it.
+      ...all.flatMap((one) => (this.lacksEvents(one) ? [{ key: `events ${one.ref}`, what: "events" as const, name: one.ref, title: inBrackets(one.nameForAi) }] : [])),
       ...all.flatMap((one) => {
         const names = this.older.has(one) ? [] : this.strangersOf(one);
         return names.length ? [{ key: `known ${one.ref}`, what: "known" as const, name: one.ref, title: names.map(inBrackets).join(", ") }] : [];
@@ -923,8 +924,6 @@ export class Desk {
     ];
   }
 
-  /** Scenes of which the AI was told so. Once is enough. */
-  private readonly heardOfEvents = new Set<Draft>();
   /** A new scene in which nothing happens by itself. */
   private lacksEvents(scene: Draft): boolean {
     const { all } = this.options.drafts;
@@ -938,9 +937,10 @@ export class Desk {
     if (!scene.isNew || !events.length) return [];
     const people = drafts.peopleOf(scene).flatMap(({ draft }) => draft ?? []);
     const read = [scene, ...people].flatMap(({ nameForAi, fields }) => [nameForAi, ...fields.flatMap(({ what, text, reader, state }) => (state !== "gone" && what !== "opening" && reader !== "narrator" ? [text] : []))]);
-    // Of those who are there already only what the AI was told.
+    // Of those who are there already only what the AI has read. Of others it may know the name
+    // alone, and not to ask would tell it what stands there.
     const there = scene.fields.flatMap(({ people }) => people ?? []).flatMap((id) => this.sources.get(id) ?? []);
-    const theirs = there.flatMap(({ name, content }) => [name, ...("sections" in content ? content.sections.flatMap(({ text, reader }) => (reader === "everyone" || reader === "character" ? [text] : [])) : [])]);
+    const theirs = there.flatMap(({ id, name, content }) => [name, ...("sections" in content && this.seen.has(this.placeOf(id)) ? content.sections.flatMap(({ text, reader }) => (reader === "everyone" || reader === "character" ? [text] : [])) : [])]);
     // What the person wrote there may name them, and no AI hears of that.
     return strangersIn(events.flatMap(({ fields }) => fields.flatMap(({ what, own, state, text }) => (what === "section" && !own && state !== "gone" ? [text] : []))).join("\n"), [...read, ...theirs].join("\n"));
   }
@@ -2041,10 +2041,7 @@ export class Desk {
       // A model with tools may have read it.
       (known && this.seen.has(this.placeOf(known.id, this.homeOf(known)?.id)) ? await this.beginFor(known) : undefined) ??
       this.beginNew(kind);
-    const isDrafted = "draft" in (await this.fill(draft, wanted, service));
-    // It hears nothing of what the tools answer.
-    this.heardOfEvents.delete(draft);
-    return isDrafted;
+    return "draft" in await this.fill(draft, wanted, service);
   }
 
   private async fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
@@ -2144,10 +2141,6 @@ export class Desk {
     }
     if (this.nameless.includes(draft)) problems.push(`“${inBrackets(draft.title)}” is no name. Give them one with this ref that somebody would have.`);
     if (hasNoName(draft)) problems.push("It has no name yet. Give it one with this ref.");
-    if (this.lacksEvents(draft) && !this.heardOfEvents.has(draft)) {
-      this.heardOfEvents.add(draft);
-      problems.push(`Too little happens by itself in it. Draft it once more with this ref and only two sections, ${EVENT_TITLES}. ${HAPPENS}`);
-    }
     // The same whether or not the person has somebody of that name.
     const missing = drafts.peopleOf(draft).flatMap(({ name, draft }) => (draft ? [] : [name]));
     if (missing.length) {

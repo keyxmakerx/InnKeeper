@@ -4,7 +4,7 @@ import { loadVault } from "../data/testing";
 import { PretendAi } from "./pretendAi";
 import { writeSomebody } from "./somebody";
 import { Talk } from "./talk.svelte";
-import { answerOf, modelsOf, person, Store, WHOLE } from "./testing";
+import { answerOf, EVENTS, modelsOf, person, Store, WHOLE } from "./testing";
 
 loadVault();
 
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 const ASKED = "Make me a scene at a ferry with Mara, Tom and Isa";
-const SCENE = { kind: "scene", name: "Low Harbour", line: "The last ferry is late.", sections: [{ title: "Setting", text: "Fog on the slip, and one lamp." }], cast: ["Mara", "Tom", "Isa"] };
+const SCENE = { kind: "scene", name: "Low Harbour", line: "The last ferry is late.", sections: [{ title: "Setting", text: "Fog on the slip, and one lamp." }, ...EVENTS], cast: ["Mara", "Tom", "Isa"] };
 const who = (name: string) => ({ kind: "character", name, age: 40, line: "Waits for the ferry.", ...WHOLE });
 const TWO = { draft: SCENE, "draft#2": who("Mara") };
 const titles = () => answerOf(talk).drafts.map(({ title }) => title);

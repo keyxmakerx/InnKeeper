@@ -949,7 +949,7 @@ export class Talk {
         const gaps = toFinish();
         if (!gaps.length) return text.trim() ? now : [...now, { role: "assistant", content: ON_SCREEN }];
         // The tools say nothing of those, so they are asked about at once.
-        if (gaps.every(({ what }) => what === "known")) {
+        if (gaps.every(({ what }) => what === "events" || what === "known")) {
           for (const { key } of gaps) told.set(key, 1);
           now.push({ role: "assistant", content: ON_SCREEN }, { role: "user", content: finishWith(gaps, false, desk.asked, "") });
           continue;

@@ -730,7 +730,7 @@ test("an age inside a section goes to the age, and one in words is sent back", a
 test("trigger words for a scene are left out without a word", async () => {
   ai.moves = [{ draft: { kind: "scene", name: "Library", words: ["Ivo"] } }, "Here."];
   await talk.send("A scene");
-  expect(JSON.parse(said(0)).problems).toEqual([expect.stringContaining("Too little happens by itself"), expect.stringContaining("Nobody is in this scene yet.")]);
+  expect(JSON.parse(said(0)).problems).toEqual([expect.stringContaining("Nobody is in this scene yet.")]);
   expect(drafted().fields.map(({ what }) => what)).toEqual(["name"]);
 });
 
@@ -1122,15 +1122,14 @@ test("a scene gets the characters that the AI was told of, and an opening with t
       draft: {
         kind: "scene",
         name: "The last ferry",
-        sections: [{ title: "Situation", text: "Fog.", reader: "everyone" }],
+        sections: [{ title: "Situation", text: "Fog.", reader: "everyone" }, ...EVENTS],
         cast: ["character-1", "persona-2", secret.id, "character-9"],
         opening: { title: "", text: "A horn sounds." },
       },
     },
   ];
   await talk.send("A scene with Wren");
-  // Three who are none, and that nothing happens by itself.
-  expect(ai.results[0]!.problems).toHaveLength(4);
+  expect(ai.results[0]!.problems).toHaveLength(3);
   const draft = drafted();
   expect(part(draft, "cast").text).toBe("Wren");
   for (const { id } of draft.fields) void talk.drafts.keep(draft, id);
@@ -2050,17 +2049,17 @@ test("what Keeper made up stands with the draft, stays when the page closes, and
 });
 
 test("whom the person plays is never drafted or waited for, and a section that says you is sent back once", async () => {
-  const scene = { kind: "scene", name: "The Quay", cast: ["Nora", "{{user}}"], sections: [{ title: "Situation", text: "Fog." }] };
+  const scene = { kind: "scene", name: "The Quay", cast: ["Nora", "{{user}}"], sections: [{ title: "Situation", text: "Fog." }, ...EVENTS] };
   const sections = [{ title: "Personality", text: 'Likes you. Says "you there" to strangers.' }, ...WHOLE.sections.slice(3), ...WHOLE.sections.slice(0, 2)];
   ai.moves = [
     { draft: scene, "draft#2": { kind: "character", name: "{{user}}", age: 30, line: "A guest." }, "draft#3": vera({ name: "Nora", sections }).draft },
-    { draft: { ref: "draft-2", sections: [{ title: "Personality", text: 'Likes {{user}}. Says "you there" to strangers.' }] } },
+    { draft: { ref: "draft-4", sections: [{ title: "Personality", text: 'Likes {{user}}. Says "you there" to strangers.' }] } },
   ];
   await talk.send("Make a new scene on a quay with Nora");
-  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["The Quay", "Nora"]);
+  expect(answerOf(talk).drafts.map(({ title }) => title)).toEqual(["The Quay", "Nora"]);
   expect(talk.drafts.all[0]!.awaited).toEqual(["Nora"]);
   expect(ai.sent).toContain("“Personality” says “you”");
-  expect(sayYou(talk.drafts.all[1]!)).toEqual([]);
+  expect(sayYou(answerOf(talk).drafts[1]!)).toEqual([]);
   expect(ai.asked).toHaveLength(2);
   expect(sayYou({ kind: "character", fields: [{ what: "section", state: undefined, text: "Your boss, {{user}}, young." } as never] })).toHaveLength(1);
   expect(sayYou({ kind: "character", fields: [{ what: "section", state: undefined, text: "You can tell he likes someone by the tea." } as never] })).toEqual([]);
