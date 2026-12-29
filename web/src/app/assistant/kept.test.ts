@@ -10,6 +10,7 @@ import type { Conflict } from "../data";
 import stored from "../data/stored/0.1.0-beta.6-keeper.json";
 import { loadVault } from "../data/testing";
 import type { Screen } from "../shell/address";
+import type { Field } from "./apply";
 import type { Draft } from "./drafts.svelte";
 import { type KeptTalk, settleKept, watchKept } from "./kept";
 import { PretendAi } from "./pretendAi";
@@ -598,4 +599,28 @@ test("one that beta 6 kept opens as it was, with the scene that its lore goes wi
   await talk.drafts.keepAll(lore);
   await talk.drafts.keepAll(scene);
   expect(await store.get(scene.id)).toMatchObject({ content: { books: [lore.book] } });
+});
+
+test("what a newer InnKeeper kept and this one does not know is left out, and the rest opens", async () => {
+  const [{ id, content }] = structuredClone(stored) as unknown as [{ id: string; content: KeptTalk }];
+  const [scene, lore] = content.drafts;
+  const strange = { ...scene!.fields[0]!, id: crypto.randomUUID(), what: "tune" } as unknown as Field;
+  const drafts = [
+    { ...scene!, fields: [...scene!.fields, strange], decided: [{ what: "tune", title: "", state: "kept" }] },
+    lore!,
+    { ...lore!, ref: "draft-3", id: crypto.randomUUID(), collection: "band" },
+    { ...lore!, ref: "draft-4", id: crypto.randomUUID(), kind: "song" },
+    { ...lore!, ref: "draft-5", id: crypto.randomUUID(), fields: [strange] },
+  ] as unknown as KeptTalk["drafts"];
+  const said = content.said.map((one) => (one.drafts.length ? { ...one, drafts: drafts.map(({ ref }) => ref) } : one));
+  talk.close();
+  store.put("settings", { ...content, drafts, said, made: 5, id } as { id: string });
+  talk = begin();
+  await talk.loaded;
+  expect(talk.said).toHaveLength(content.said.length);
+  expect(talk.drafts.all.map((one) => JSON.parse(JSON.stringify(one.toKeep())) as unknown)).toEqual(content.drafts);
+  await talk.drafts.keepAll(talk.drafts.byRef("draft-1")!);
+  expect(talk.drafts.byRef("draft-1")!.problem).toBe("");
+  // No ref comes twice.
+  expect((await make()).ref).toBe("draft-6");
 });

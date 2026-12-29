@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { estimateTokens } from "../../engine";
   import Button from "../../ui/Button.svelte";
   import Draft from "../../ui/Draft.svelte";
   import type { DraftField } from "../../ui/draft";
@@ -12,6 +13,7 @@
   import { type Field, STARTS_WITH } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
+  import { LEVEL_NAMES } from "./ownwords";
   import { givenAway, losesMost, sayYou, shrinks, tellSecrets, worthSaying } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
@@ -100,6 +102,8 @@
   const stands = (words: typeof left) => words.map(({ word, parts }) => `“${word}” still stands in ${listed.format(parts)}.`).join(" ");
   const loose = $derived(left.filter(({ locked }) => !locked));
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
+  /** What each AI that writes gets, whichever service it is. */
+  const everywhere = $derived(undecided.filter(({ what }) => what === "level" || what === "note"));
   const voices = $derived(draft.fields.filter(({ voicing, state }) => voicing && state !== "gone"));
   /** Voices alone hold nothing that a trick could smuggle in. */
   const isCareful = $derived(draft.careful && draft.fields.some(({ voicing }) => !voicing));
@@ -222,7 +226,7 @@
   writing={draft.writing}
   folds={!isCareful}
   {note}
-  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || voices.length ? foot : undefined}
+  foot={draft.only || apart || coming.length || goesInto.length || books || link || canBegin || draft.problem || shorter.length || loose.length || waits || everywhere.length || voices.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown text={forPerson(text)} />{/snippet}
   {#snippet more({ id, name })}
@@ -260,6 +264,15 @@
       {#if talk.soundProblem}<p class="problem" role="alert">{talk.soundProblem}</p>{/if}
     {/if}
     {#if waits}<p class="only">Nothing changes until you keep it.</p>{/if}
+    {#each everywhere as { id, text } (id)}
+      <p class="only">
+        Every AI that writes in {"level" in draft.start && "text" in draft.start ? `your ${LEVEL_NAMES[draft.start.level]} stories` : draft.collection === "scene" ? "a story that begins here from now on" : "this story"} reads this.
+        It costs about {estimateTokens(text)} tokens with each reply.
+      </p>
+    {/each}
+    {#if draft.collection === "level" && draft.told.size}
+      <p class="only">{NAME} knew of other things of yours when it wrote this. Read it for anything that not every AI may know.</p>
+    {/if}
     {#if coming.length}
       <p class="only">In it once you keep them: <Shown text={coming.join(", ")} />.</p>
     {/if}

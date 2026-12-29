@@ -7,6 +7,7 @@ export function placeOf(
   thing: Pick<Thing, "id" | "collection">,
   has: (screen: Screen["name"]) => boolean,
 ): string {
+  if (thing.collection === "level") return address.levels;
   if (thing.collection === "chat") return address[has("play") ? "play" : "write"](thing.id);
   return address.change(thing.id);
 }
