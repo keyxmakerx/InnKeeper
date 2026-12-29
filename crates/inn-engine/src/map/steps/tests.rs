@@ -1532,3 +1532,46 @@ fn what_the_user_made_is_kept_on_the_first_map_and_can_stand_on_all_of_them() {
     let unknown = [(0, MapRefusal::Unknown)];
     assert_eq!(page.change(&[MapStep::TakeOffOwn(id(9))]), unknown);
 }
+
+#[test]
+fn a_road_leads_all_the_way() {
+    let mut page = Page::new(&["mill", "harbour", "inn"]);
+    let ground = |at: u128, name: &str, ground: MapGround| MapStep::Room {
+        id: id(at),
+        ground,
+        place: place(name),
+        corners: [
+            MapPoint(1000 * at as u16, 1000),
+            MapPoint(1000 * at as u16 + 800, 1400),
+        ],
+        floor: Uuid::nil(),
+    };
+    page.done(&[
+        ground(1, "harbour", MapGround::Paved),
+        ground(3, "inn", MapGround::Building),
+    ]);
+    let road = |at: u128, from: &str, to: &str| MapStep::Line {
+        id: id(at),
+        ground: MapGround::Paved,
+        from: MapWhere::Beside(MapItem::Place(place(from))),
+        to: MapWhere::Beside(MapItem::Place(place(to))),
+        width: 160,
+        floor: Uuid::nil(),
+    };
+    page.done(&[road(10, "mill", "harbour"), road(11, "harbour", "inn")]);
+    let map = page.stored();
+    let spot = |name: &str| {
+        map.spots
+            .iter()
+            .find(|one| one.place == place(name))
+            .unwrap()
+            .at
+    };
+    let ends = |at: u128| {
+        let line = map.shapes.iter().find(|one| one.id == id(at)).unwrap();
+        (line.points[0], *line.points.last().unwrap())
+    };
+    assert_eq!(ends(10), (spot("mill"), spot("harbour")));
+    // And only up to the walls.
+    assert_eq!(ends(11), (spot("harbour"), MapPoint(3000, 1200)));
+}

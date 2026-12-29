@@ -4,7 +4,7 @@
 //! line of a plan needs a spot, and none can be wrong because of one. Each line becomes
 //! one change that the person can leave out.
 
-use super::super::house::is_laid_out;
+use super::super::house::{is_laid_out, stairs_at};
 use super::super::room::is_inside;
 use super::super::steps::IN_ROOMS;
 use super::super::words;
@@ -188,6 +188,8 @@ enum Part {
         from: String,
         to: String,
         at: MapWhere,
+        /// Those that the app put up, before the rooms got their new spots.
+        instead: Vec<Uuid>,
     },
     Place {
         name: String,
@@ -613,33 +615,6 @@ fn free_in(room: Area, taken: &[MapPoint]) -> Vec<MapPoint> {
         .collect()
 }
 
-/// Where stairs between two floors can stand, in a room of each. In a corridor if there
-/// is one on both. `turn` puts the next stairs at the other end.
-fn stairs_at(below: &[(Area, bool)], above: &[(Area, bool)], turn: bool) -> Option<MapPoint> {
-    const FROM_WALL: i32 = 120;
-    let pairs = below.iter().flat_map(|(one, first)| {
-        above.iter().map(move |(other, second)| {
-            let both = Area {
-                left: one.left.max(other.left),
-                top: one.top.max(other.top),
-                right: one.right.min(other.right),
-                bottom: one.bottom.min(other.bottom),
-            };
-            (both, u8::from(*first) + u8::from(*second))
-        })
-    });
-    let fits = |both: &Area| both.wide() >= 2 * FROM_WALL && both.high() >= 2 * FROM_WALL;
-    let (both, _) = pairs
-        .filter(|(both, _)| fits(both))
-        .max_by_key(|(both, corridors)| (*corridors, both.wide() * both.high()))?;
-    let x = if turn {
-        both.left + FROM_WALL
-    } else {
-        both.right - FROM_WALL
-    };
-    Some(MapPoint(x as u16, (both.bottom - FROM_WALL) as u16))
-}
-
 /// Words that stand for a thing in a plan. In a line they can be the name of a place.
 const SAME: [(&str, &str); 8] = [
     ("mill", "windmill"),
@@ -838,9 +813,53 @@ impl Book<'_> {
         })
     }
 
+    /// The floor on which one comes in, on this map.
+    fn landing(&self) -> usize {
+        let nil = self.floors.iter().position(|floor| floor.id.is_nil());
+        nil.unwrap_or_default()
+    }
+
+    /// The map has floors already, because the story named rooms on them. Those of the plan
+    /// are the same ones, by their names or counted from the entrance.
+    fn join_floors(&self, said: &mut Said, entrance: usize) -> usize {
+        let mut landing = self.landing();
+        let mut all: Vec<String> = self.floors.iter().map(|one| one.name.clone()).collect();
+        let like = |all: &[String], name: &str| {
+            let same = all.iter().position(|one| key(one) == key(name));
+            let says = words::storey(name);
+            let like = all.iter().position(|one| words::storey(one) == says);
+            same.or(like.filter(|_| says != words::Storey::Entrance))
+        };
+        let (below, above) = said.floors.split_at(entrance);
+        let mut on = vec![landing];
+        for name in &above[1..] {
+            let next = on[on.len() - 1] + 1;
+            let found = like(&all, name).filter(|at| *at > next);
+            on.push(found.unwrap_or(next));
+            if next == all.len() {
+                all.push(name.clone());
+            }
+        }
+        for name in below.iter().rev() {
+            if on[0] == 0 {
+                all.insert(0, name.clone());
+                on.iter_mut().for_each(|at| *at += 1);
+                landing += 1;
+            }
+            let next = on[0] - 1;
+            let found = like(&all, name).filter(|at| *at < next);
+            on.insert(0, found.unwrap_or(next));
+        }
+        for room in &mut said.rooms {
+            room.floor = on[room.floor];
+        }
+        said.floors = all;
+        landing
+    }
+
     /// The changes of a plan, in the order in which they have to be done.
     pub(super) fn plan(&self, text: &str, plan: Plan) -> Vec<Item> {
-        let mut said = Said::read(text, plan, &self.floors[0].name);
+        let mut said = Said::read(text, plan, &self.floors[self.landing()].name);
         let mut items = Vec::new();
         let mut lost: Vec<String> = Vec::new();
         self.name_all(&mut said);
@@ -998,9 +1017,12 @@ impl Book<'_> {
             true
         });
         // A single floor needs no name, and keeps the one that it has.
-        let entrance = said.entrance();
+        let mut entrance = said.entrance();
         if said.floors.len() < 2 {
-            said.floors = vec![self.floors[0].name.clone()];
+            said.floors = vec![self.floors[self.landing()].name.clone()];
+        }
+        if is_blank && self.floors.len() > 1 {
+            entrance = self.join_floors(said, entrance);
         }
         // "FLOOR Rooftop" with a place of that name on it.
         let top = said.floors.len() - 1;
@@ -1041,10 +1063,18 @@ impl Book<'_> {
             };
             let most = (0..said.floors.len()).max_by_key(|at| (rooms(*at), *at == entrance));
             let most = most.unwrap_or(entrance);
-            for name in known.iter().filter_map(|spot| self.place(&spot.place)) {
+            for spot in known {
+                let Some(name) = self.place(&spot.place) else {
+                    continue;
+                };
                 if seen.insert(key(name)) {
                     let is_room = house.is_some() || words::inner(name).is_some();
+                    let on = self.floors.iter().position(|floor| floor.id == spot.floor);
+                    let on = on.filter(|on| *on != self.landing());
+                    let on = on.map(|on| key(&self.floors[on].name));
+                    let on = on.and_then(|on| said.floors.iter().position(|one| key(one) == on));
                     let floor = match storey(name) {
+                        _ if on.is_some() => on.unwrap_or(entrance),
                         Ordering::Less => entrance.saturating_sub(1),
                         Ordering::Equal => most,
                         Ordering::Greater => (entrance + 1).min(top),
@@ -1090,6 +1120,11 @@ impl Book<'_> {
         }
         let mut taken: Vec<Vec<MapPoint>> = vec![Vec::new(); said.floors.len()];
         let mut stairs = Vec::new();
+        let old = self
+            .ground
+            .filter(|_| is_blank)
+            .map(|ground| &ground.stairs);
+        let mut old: Vec<Uuid> = old.into_iter().flatten().map(|one| one.id).collect();
         for below in 0..said.floors.len() - 1 {
             let (from, to) = (&said.floors[below], &said.floors[below + 1]);
             let on = |floor: usize| -> Vec<(Area, bool)> {
@@ -1111,6 +1146,7 @@ impl Book<'_> {
                     from: from.clone(),
                     to: to.clone(),
                     at: at.map_or(MapWhere::Anywhere, MapWhere::Exactly),
+                    instead: std::mem::take(&mut old),
                 },
             });
         }
@@ -1134,7 +1170,7 @@ impl Book<'_> {
                     lost.push(word.clone());
                     continue;
                 };
-                let is_same = |one: &(MapThingKind, String)| matches!(new.kind, Kind::Thing(kind, form) if one.0 == kind && one.1 == form);
+                let is_same = |one: &(MapThingKind, String)| matches!(new.kind, Kind::Thing(kind, form) if one.0 == kind && one.1 == self.form(form));
                 if there.iter().any(is_same) {
                     continue;
                 }
@@ -1398,15 +1434,25 @@ impl Book<'_> {
                 lies,
                 has,
             } => self.read_room(name, on, lies, has),
-            Part::Stairs { from, to, at } => {
+            Part::Stairs {
+                from,
+                to,
+                at,
+                instead,
+            } => {
                 let floors = [from, to].map(|name| self.floor(name).ok_or(Unclear));
                 let [from, to] = floors;
-                Ok(vec![MapStep::Stairs {
+                let old = instead.iter().map(|id| MapStep::TakeOff {
+                    item: MapItem::Stairs(*id),
+                });
+                let mut steps: Vec<MapStep> = old.collect();
+                steps.push(MapStep::Stairs {
                     id: self.id()?,
                     kind: MapStairsKind::Stairs,
                     at: at.clone(),
                     floors: vec![from?, to?],
-                }])
+                });
+                Ok(steps)
             }
             Part::Place {
                 name,

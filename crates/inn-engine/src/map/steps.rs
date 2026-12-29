@@ -21,7 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ground::{Atlas, Ground, door_between};
-use super::house::{is_laid_out, laid_out, leave_unstored, room};
+use super::house::{is_laid_out, laid_out, room};
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
 use super::rooms::renamed;
@@ -391,12 +391,6 @@ pub fn change(
         .map(|map| (map.id, map))
         .collect();
     let before = maps;
-    for laid in &seen.houses {
-        let stored = before.iter().find(|map| map.id == laid.id);
-        if let (Some(stored), Some(map)) = (stored, desk.maps.get_mut(&laid.id)) {
-            leave_unstored(map, laid, stored);
-        }
-    }
     let changed = desk
         .maps
         .into_values()

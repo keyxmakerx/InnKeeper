@@ -381,8 +381,11 @@ test("a place is drawn from a plan, in the house that it is about", async () => 
   expect(drafting.draft).toBeUndefined();
   expect(talk.said.at(-1)!.text).toBe("All of that is on the map already.");
   expect(page.ground.things).toHaveLength(things);
+  page.begin();
   page.undo();
   expect(page.mapIn(inside)).toBeUndefined();
+  // And one looks at the map outside again, not at a blank one.
+  expect([page.ground.map, names()]).toEqual([before.map, before.names]);
 });
 
 test("whoever asks for the whole place in other words gets a plan as well", async () => {

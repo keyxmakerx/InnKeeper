@@ -856,6 +856,49 @@ fn a_room_lies_where_its_house_is_for_whoever_knows_only_the_room() {
 }
 
 #[test]
+fn the_map_of_a_house_is_named_for_whoever_sees_what_the_host_put_on_it() {
+    let floor = |id, name: &str| MapFloor {
+        id,
+        name: name.to_owned().into(),
+        picture: None,
+    };
+    let floors = [floor(Uuid::nil(), "Below"), floor(id(801), "Above")];
+    let sent = |place: &str, change: &dyn Fn(&mut StoryMap)| {
+        let mut question = question();
+        question.maps.clear();
+        let mut plan = StoryMap::new(id(800), "The Plan".to_owned().into());
+        plan.inside = Some(on(INN));
+        plan.shapes = vec![ground(802, "", Uuid::nil(), Some(on(DEN)))];
+        change(&mut plan);
+        question.maps.push(plan);
+        question.say(place, &[TOM], "One.");
+        text(&question.hosted().to_players(&[TOM]))
+    };
+    let hidden = [
+        sent("The Inn, taproom", &|_| ()),
+        sent("The Inn, taproom", &|plan| plan.floors = floors.to_vec()),
+    ];
+    for sent in &hidden {
+        let names = ["The Plan", "Below", "Above"];
+        assert!(names.iter().all(|name| !sent.contains(name)), "{sent}");
+    }
+    // Something that belongs to no place, for whoever was in the house.
+    let seen = sent("The Inn", &|plan| plan.shapes[0].belongs = None);
+    assert!(seen.contains("The Plan"), "{seen}");
+    // A room that the host put there.
+    let put = sent("The Inn, taproom", &|plan| {
+        plan.floors = floors.to_vec();
+        plan.spots = vec![spot(
+            loose(&format!("taproom, {}", id(INN))),
+            1_000,
+            Uuid::nil(),
+        )];
+    });
+    assert!(put.contains("The Plan") && put.contains("Below"), "{put}");
+    assert!(!put.contains("Above"), "{put}");
+}
+
+#[test]
 fn a_drawn_room_goes_along_once_the_story_was_there() {
     let mut host = question();
     host.maps.clear();

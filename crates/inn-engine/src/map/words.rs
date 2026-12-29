@@ -487,6 +487,68 @@ pub enum RoomKind {
     Open,
 }
 
+/// Where in its house a room lies, as far as its name tells.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, TS,
+)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum Storey {
+    Below,
+    /// Where one comes in, or nobody has said.
+    #[default]
+    Entrance,
+    Above,
+    /// Over all others.
+    Top,
+}
+
+pub fn storey(name: &str) -> Storey {
+    const BELOW: [&str; 8] = [
+        "cellar",
+        "cellars",
+        "basement",
+        "dungeon",
+        "dungeons",
+        "crypt",
+        "catacombs",
+        "undercroft",
+    ];
+    let name = words(name);
+    let has = |all: &[&str]| name.split(' ').any(|word| all.contains(&word));
+    if has(&["attic", "loft", "garret", "rooftop", "roof"]) || name == "top floor" {
+        Storey::Top
+    } else if has(&["upstairs", "upper"]) {
+        Storey::Above
+    } else if has(&BELOW)
+        || name == "below"
+        || ["below deck", "lower deck"]
+            .iter()
+            .any(|deck| name.contains(deck))
+    {
+        Storey::Below
+    } else {
+        Storey::Entrance
+    }
+}
+
+/// Where somebody sleeps: upstairs, in a house of which an upper floor is known.
+pub fn is_bedroom(name: &str) -> bool {
+    const BEDROOMS: [&str; 6] = [
+        "bedroom",
+        "bedchamber",
+        "guestroom",
+        "guest room",
+        "dormitory",
+        "nursery",
+    ];
+    let whose = name.to_lowercase().replace('’', "'");
+    let name = words(name);
+    BEDROOMS.iter().any(|room| name.contains(room))
+        || whose.ends_with("'s room")
+        || whose.ends_with("s' room")
+}
+
 /// One part of a place in words, as a part of a house.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Part {

@@ -363,6 +363,8 @@ struct Book<'a> {
     /// The user's own colours for a kind of thing, with those that the lines gave. A
     /// new theme keeps them.
     usual: Vec<MapUsual>,
+    /// A tower is a block of flats there, and of old stone anywhere else.
+    is_city: bool,
 }
 
 #[derive(Clone)]
@@ -393,6 +395,7 @@ impl<'a> Book<'a> {
             before: Vec::new(),
             ids: Vec::new(),
             usual: ground.map_or_else(Vec::new, |ground| ground.theme.colours.clone()),
+            is_city: ground.is_some_and(|ground| ground.theme.from.expose() == CITY),
         };
         let one = [MapFloor::default()];
         for floor in ground.map_or(&one[..], |ground| &ground.floors) {
@@ -676,6 +679,13 @@ impl<'a> Book<'a> {
         fresh.next().filter(|_| fresh.next().is_none())
     }
 
+    fn form(&self, form: &'static str) -> &'static str {
+        match form {
+            "tower" if self.is_city => "block",
+            _ => form,
+        }
+    }
+
     /// All of a kind, by one of the words for it.
     fn alike(&self, word: &str) -> Vec<&Named> {
         let kind = New::read(word).filter(|new| new.name.is_empty() && new.many == 1);
@@ -684,7 +694,7 @@ impl<'a> Book<'a> {
             Some(Kind::Line(ground)) => ground_word(Some(ground), true),
             Some(Kind::Platform) => "platform",
             Some(Kind::Thing(thing, "")) => thing_word(thing),
-            Some(Kind::Thing(_, form)) => form,
+            Some(Kind::Thing(_, form)) => self.form(form),
             Some(Kind::Place | Kind::Stairs(_)) | None => return Vec::new(),
         };
         let of = |base: &str| -> Vec<&Named> {
@@ -735,6 +745,7 @@ impl<'a> Book<'a> {
             "colour" | "color" => self.colour(&rest),
             "theme" => {
                 let from = theme(&rest).ok_or_else(|| Unknown(rest.clone()))?;
+                self.is_city = from == CITY;
                 Ok(vec![MapStep::Theme(MapTheme {
                     from: from.to_owned().into(),
                     name: Private::default(),
@@ -1223,6 +1234,7 @@ impl<'a> Book<'a> {
                 return self.add_one(&new, name, &at, floor, steps);
             }
             Kind::Thing(thing, form) => {
+                let form = self.form(form);
                 let id = self.id()?;
                 let word = if form.is_empty() {
                     thing_word(thing)
@@ -1398,7 +1410,7 @@ impl<'a> Book<'a> {
                 Some((Kind::Thing(MapThingKind::Door | MapThingKind::WayOut, _), _)) => {
                     return Err(Unclear);
                 }
-                Some((Kind::Thing(thing, form), true)) => (thing, form),
+                Some((Kind::Thing(thing, form), true)) => (thing, self.form(form)),
                 Some((Kind::Ground(MapGround::Building), true)) => (MapThingKind::Dwelling, ""),
                 Some((Kind::Ground(MapGround::Growth), true)) => (MapThingKind::TallPlant, ""),
                 _ => return Err(Unknown(word)),
@@ -2350,7 +2362,8 @@ const KINDS: &[(&str, Kind)] = &[
     ("barn", thing(MapThingKind::Dwelling, "barn")),
     ("stable", thing(MapThingKind::Dwelling, "barn")),
     ("tower block", thing(MapThingKind::Dwelling, "block")),
-    ("tower", thing(MapThingKind::Dwelling, "block")),
+    ("skyscraper", thing(MapThingKind::Dwelling, "block")),
+    ("tower", thing(MapThingKind::Dwelling, "tower")),
     ("shop", thing(MapThingKind::Dwelling, "shop")),
     ("dome", thing(MapThingKind::Dwelling, "dome")),
     ("flat roof", thing(MapThingKind::Dwelling, "flat")),
@@ -2469,11 +2482,14 @@ fn stairs_word(kind: MapStairsKind) -> &'static str {
     }
 }
 
+/// The theme whose buildings are new and high.
+const CITY: &str = "city";
+
 fn theme(word: &str) -> Option<&'static str> {
     let word = key(word);
     Some(match word.strip_prefix("to ").unwrap_or(&word) {
         "countryside" | "village" | "country" => "country",
-        "modern city" | "city" | "modern" | "town" => "city",
+        "modern city" | "city" | "modern" | "town" => CITY,
         "desert" => "desert",
         "snow" | "winter" | "ice" => "snow",
         "under water" | "underwater" | "sea" | "ocean" => "sea",

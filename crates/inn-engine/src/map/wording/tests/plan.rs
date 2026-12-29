@@ -1,6 +1,6 @@
 use super::super::plan::Plan;
 use super::*;
-use crate::map::{KnownRoom, RoomKind};
+use crate::map::{KnownRoom, RoomKind, Storey};
 
 const INN: &str = "\
 INSIDE
@@ -493,6 +493,7 @@ fn a_house_with_rooms_that_the_plan_forgot_is_drawn_as_a_house() {
         room.room = Some(KnownRoom {
             house: MapPlace::loose("The Copper Kettle"),
             kind: RoomKind::Usual,
+            storey: Storey::Entrance,
         });
     }
     drawn(
@@ -570,6 +571,27 @@ fn what_a_plan_puts_at_a_place_goes_with_it() {
 }
 
 #[test]
+fn a_tower_is_a_block_of_flats_only_in_a_city() {
+    for (start, wanted) in [("country", "tower"), ("snow", "tower"), ("city", "block")] {
+        let mut page = Page::new(&[]);
+        let plan = format!("OUTSIDE {start}\nThe hill | north | tower\nEND");
+        drawn(&mut page, &plan);
+        let forms = |page: &Page| {
+            let things = page.map().things.iter();
+            let forms = things.map(|one| (one.thing, one.form.expose().clone()));
+            forms.collect::<Vec<_>>()
+        };
+        let one = (MapThingKind::Dwelling, wanted.to_owned());
+        assert_eq!(forms(&page), [one], "{start}");
+        // Drawn again it is the same one, and by hand and by its name it is no other.
+        assert!(page.read(&plan).steps.is_empty(), "{start}");
+        page.does("add tower\nadd tower block");
+        let found = forms(&page);
+        assert_eq!((&*found[1].1, &*found[2].1), (wanted, "block"));
+    }
+}
+
+#[test]
 fn a_second_plan_adds_only_what_is_new() {
     let mut page = Page::new(&[]);
     drawn(&mut page, INN);
@@ -582,4 +604,83 @@ fn a_second_plan_adds_only_what_is_new() {
     );
     assert_eq!(page.map().things.len(), before.things.len() + 1);
     assert_eq!(page.map().spots.len(), before.spots.len());
+}
+
+#[test]
+fn a_plan_uses_the_floors_that_the_story_named() {
+    let inn = MapPlace::loose("The Copper Kettle");
+    let kettle = |rooms: &[(&str, Storey)]| {
+        let mut page = Page::new(&["The Copper Kettle"]);
+        for (name, storey) in rooms {
+            page.knows(MapPlace::loose(name), Some(name));
+            page.known.last_mut().unwrap().room = Some(KnownRoom {
+                house: inn.clone(),
+                kind: RoomKind::Usual,
+                storey: *storey,
+            });
+        }
+        let maps = page.seen().maps;
+        page.looks_at = maps.iter().find(|map| map.inside.is_some()).unwrap().map;
+        page
+    };
+    // It gets another id once it is stored.
+    let draw = |page: &mut Page, text: &str| {
+        drawn(page, text);
+        page.maps.retain(|map| map.inside.as_ref() == Some(&inn));
+        page.looks_at = page.maps[0].id;
+    };
+    let floors = |page: &Page| -> Vec<String> {
+        let floors = page.map().floors.iter();
+        floors.map(|floor| floor.name.expose().clone()).collect()
+    };
+    let on = |page: &Page, name: &str| {
+        let map = page.map();
+        let place = MapPlace::loose(name);
+        let spot = map.spots.iter().find(|spot| spot.place == place).unwrap();
+        let at = map.floors.iter().position(|floor| floor.id == spot.floor);
+        at.unwrap()
+    };
+
+    let mut page = kettle(&[
+        ("Taproom", Storey::Entrance),
+        ("Upstairs corridor", Storey::Above),
+        ("Old cellar", Storey::Below),
+        ("Mara's room", Storey::Above),
+    ]);
+    draw(&mut page, INN);
+    is_house(&page);
+    assert_eq!(floors(&page), ["Below", "", "Upstairs"]);
+    for (name, floor) in [
+        ("Wine cellar", 0),
+        ("Old cellar", 0),
+        ("Taproom", 1),
+        ("Kitchen", 1),
+        ("Upstairs corridor", 2),
+        ("Guest room 2", 2),
+        ("Mara's room", 2),
+    ] {
+        assert_eq!(on(&page, name), floor, "{name}");
+    }
+    assert_eq!(page.map().stairs.len(), 2);
+
+    // One floor that the plan forgot, and one that is new.
+    let mut page = kettle(&[("Taproom", Storey::Entrance), ("Attic", Storey::Top)]);
+    draw(
+        &mut page,
+        "INSIDE\nFLOOR Cellar\nVault | small | chest\nFLOOR Ground floor\nTaproom | large\nEND",
+    );
+    assert_eq!(floors(&page), ["Cellar", "", "Top floor"]);
+    assert_eq!(
+        [on(&page, "Vault"), on(&page, "Taproom"), on(&page, "Attic")],
+        [0, 1, 2]
+    );
+    assert_eq!(page.map().stairs.len(), 2);
+
+    // A plan without floors is about the one where one comes in.
+    let mut page = kettle(&[("Taproom", Storey::Entrance), ("Old cellar", Storey::Below)]);
+    draw(
+        &mut page,
+        "INSIDE\nTaproom | large\nKitchen | usual | fire\nEND",
+    );
+    assert_eq!([on(&page, "Kitchen"), on(&page, "Old cellar")], [1, 0]);
 }

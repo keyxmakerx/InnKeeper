@@ -28,7 +28,7 @@ test("a thing is found by its name or by what people call it", () => {
 test("what fits the theme comes first, and its usual house has no form", () => {
   const houses = things.filter(({ thing }) => thing === "dwelling");
   const city = inTheme(houses, { tree: "round", house: "block" });
-  expect(city.map(({ label }) => label)).toEqual(["Tower block", "House", "Shop", "Barn", "Flat roof", "Dome", "Tent"]);
+  expect(city.map(({ label }) => label)).toEqual(["Tower block", "House", "Shop", "Barn", "Tower", "Flat roof", "Dome", "Tent"]);
   expect(city.map(({ form }) => form).slice(0, 2)).toEqual(["", "house"]);
   expect(inTheme(houses, { tree: "leafy", house: "house" })[0]).toMatchObject({ label: "House", form: "" });
 });

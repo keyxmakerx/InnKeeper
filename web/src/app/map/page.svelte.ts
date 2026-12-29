@@ -424,7 +424,12 @@ export class MapPage {
 
   undo(): void {
     this.picked = this.joining = undefined;
+    const map = this.ground.map;
+    const around = this.trail.at(-2)?.id;
     this.maps.undo();
+    // The map of a house that is gone with it would only be blank.
+    const { maps } = this.maps.atlas;
+    if (around && !maps.some((one) => one.map === this.maps.idOf(map))) this.visit(around);
   }
 
   /** Whether all of it was done. If not, `problem` says why. */
