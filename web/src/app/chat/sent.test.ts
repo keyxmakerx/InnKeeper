@@ -31,7 +31,7 @@ test("what is shown is what is then sent, and looking sends nothing", async () =
   const before = inn.asked.length;
   const { parts, text } = look(inn, inn.who.Marta);
   expect(inn.asked).toHaveLength(before);
-  expect(parts.find(({ name }) => name === "Messages")?.from).toBe("3 messages");
+  expect(parts.find(({ name }) => name === "Messages")?.from).toBe("All 3, word for word");
   inn.playing.call(inn.who.Marta);
   await vi.advanceTimersByTimeAsync(3000);
   const words = (all: string) => all.replaceAll(/\s+/g, " ").trim();
@@ -96,6 +96,25 @@ test("a story that keeps more or less in mind sends that, but never more than a 
   inn.model.target = { own: { base_url: "http://localhost:11434/v1" } } as typeof inn.model.target;
   expect(room(null)).toBe(8192);
   expect(inn.playing.readersOf(inn.playing.story.saved!).every(({ reads }) => reads === 8192)).toBe(true);
+});
+
+test("it says how much of the chat goes along, and how much no longer does", async () => {
+  const inn = await playInn(Array.from({ length: 9 }, () => "The rain goes on over the quay. ".repeat(20)));
+  await inn.story.trySave([], (now) => ({ ...now, turns: { ...now.turns, most: 1 } }));
+  const messages = () => look(inn, inn.who.Marta).parts.find(({ name }) => name === "Messages")?.from;
+  expect(messages()).toBe("The only one, word for word");
+  for (let at = 0; at < 9; at += 1) {
+    inn.playing.draft = `And then, Marta? Night ${at}.`;
+    const sent = inn.playing.send(undefined);
+    await vi.advanceTimersByTimeAsync(3000);
+    await sent;
+  }
+  expect(messages()).toBe("All 19, word for word");
+  inn.model.context_tokens = 4096;
+  const [, kept, all] = /^The newest (\d+) of (\d+), word for word$/.exec(messages() ?? "") ?? [];
+  expect(all).toBe("19");
+  const { left } = look(inn, inn.who.Marta);
+  expect(left).toContainEqual(expect.objectContaining({ name: `Messages, ${19 - Number(kept)} messages`, why: "There was no room." }));
 });
 
 test("it names what stays out and why, for each voice", async () => {

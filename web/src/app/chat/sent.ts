@@ -60,6 +60,13 @@ const amount = ({ what, count }: Part): string | undefined => {
 };
 const wasSent = ({ sent }: Part) => !(sent in WHY);
 
+/** How much of the chat goes along. Only its oldest messages are ever left out for lack of room. */
+const ofTheChat = (sent: Part, parts: readonly Part[]): string => {
+  const older = parts.find(({ what, sent }) => what === "messages" && sent === "no_room")?.count ?? 0;
+  if (older > 0) return `The newest ${sent.count.toLocaleString()} of ${(sent.count + older).toLocaleString()}, word for word`;
+  return sent.count === 1 ? "The only one, word for word" : `All ${sent.count.toLocaleString()}, word for word`;
+};
+
 /**
  * The next request in words for the user: what is sent, and what stays out and
  * why. It can name what the AI must not know, so it goes nowhere but the screen.
@@ -93,7 +100,7 @@ export function explainRequest(
     }
     const about = [
       part.title && NAMES[part.what],
-      amount(part),
+      part.what === "messages" ? ofTheChat(part, prompt.parts) : amount(part),
       part.sent === "in_part" && "only what fits",
       part.sent === "fits" && "because it fits the scene",
       part.sent === "name_only" && "only the name",
