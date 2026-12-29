@@ -135,6 +135,18 @@ const STOPS: [&str; 13] = [
     "get off me",
     "dont touch me",
 ];
+/// Those of them that also tell somebody to stop where nobody is close. "Not now" may be
+/// about a cup of tea.
+const STOPS_ANYWHERE: [&str; 8] = [
+    "stop",
+    "stop it",
+    "stop that",
+    "stop touching me",
+    "i said stop",
+    "let me go",
+    "get off me",
+    "dont touch me",
+];
 /// Somebody wants it to end, if a part between two marks begins so: "Stop, please". Heard
 /// rather too often than missed, because `REFUSED` leaves open what was meant. All of these
 /// without apostrophes, which many leave out on a phone.
@@ -392,15 +404,12 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     let is_marked = |end: usize| has_marks(&story[end.saturating_sub(JUST_NOW)..end]);
     let is_users = |line: &&Line| line.from == Speaker::User;
 
-    let names: Vec<String> = (scene.cast.iter())
-        .flat_map(|member| name_words(&member.card.name))
-        .map(str::to_lowercase)
-        .collect();
+    let names = names_of(scene);
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
         && refuses(&story[at].text, &names)
     {
-        let is_clear = stops(&story[at].text, &names);
+        let is_clear = stops(&story[at].text, &names, &STOPS);
         if is_marked(at + 1) || is_marked(story.len()) {
             return if is_clear {
                 Closeness::Stopped
@@ -428,6 +437,25 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     Closeness::Tender
 }
 
+/// Whether the user has just told somebody to stop, whatever the story is at. English words
+/// only, and only what `voice` has heard.
+pub(crate) fn is_told_to_stop(scene: &Roleplay, voice: Audience) -> bool {
+    let mut lines = (scene.messages_for(voice).map(|(_, line)| line))
+        .filter(|line| line.aside().is_none())
+        .rev()
+        .take(JUST_NOW);
+    lines
+        .find(|line| line.from == Speaker::User)
+        .is_some_and(|line| stops(&line.text, &names_of(scene), &STOPS_ANYWHERE))
+}
+
+fn names_of(scene: &Roleplay) -> Vec<String> {
+    (scene.cast.iter())
+        .flat_map(|member| name_words(&member.card.name))
+        .map(str::to_lowercase)
+        .collect()
+}
+
 fn plain(text: &str) -> String {
     text.to_lowercase().replace('\u{2019}', "'")
 }
@@ -452,14 +480,14 @@ fn may_be_near(lines: &[&Line]) -> bool {
     rows.filter(|row| row.iter().any(says)).count() > 1
 }
 
-fn stops(text: &str, names: &[String]) -> bool {
+fn stops(text: &str, names: &[String], clear: &[&str]) -> bool {
     let text = plain(text).replace('\'', "");
     text.split(|c: char| !(c.is_alphabetic() || c == ' '))
         .any(|part| {
             let words = part.split_whitespace().filter(|word| {
                 !matches!(*word, "please" | "just") && !names.iter().any(|name| name == word)
             });
-            STOPS.contains(&words.collect::<Vec<_>>().join(" ").as_str())
+            clear.contains(&words.collect::<Vec<_>>().join(" ").as_str())
         })
 }
 
