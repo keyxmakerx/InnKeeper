@@ -534,18 +534,33 @@ const FEWEST: usize = 5;
 const WORDY: usize = 60;
 /// For somebody who is to say a lot.
 const WORDY_IF_TALKATIVE: usize = 90;
+/// For one voice that plays everybody. At 85 and at 132 the other words read better, at 62
+/// only sometimes, and at 24 not.
+const WORDY_FOR_ALL: usize = 85;
 
 /// `lines` begins with the newest.
 pub(crate) fn is_wordy<'a>(lines: impl Iterator<Item = &'a Line>, own: Wordiness) -> bool {
     let of_characters = lines.filter(|line| matches!(line.from, Speaker::Character(_)));
-    let counts: Vec<usize> = of_characters
-        .take(NEWEST)
-        .map(|line| line.text.split_whitespace().count())
-        .collect();
     let most = match own {
         Wordiness::Talkative => WORDY_IF_TALKATIVE,
         Wordiness::FewWords | Wordiness::Usual => WORDY,
     };
+    are_longer(of_characters, most)
+}
+
+/// The same for one voice that plays everybody, whose replies hold several people.
+pub(crate) fn is_wordy_for_all<'a>(lines: impl Iterator<Item = &'a Line>) -> bool {
+    are_longer(
+        lines.filter(|line| line.from != Speaker::User),
+        WORDY_FOR_ALL,
+    )
+}
+
+fn are_longer<'a>(lines: impl Iterator<Item = &'a Line>, most: usize) -> bool {
+    let counts: Vec<usize> = lines
+        .take(NEWEST)
+        .map(|line| line.text.split_whitespace().count())
+        .collect();
     counts.len() >= FEWEST && counts.iter().sum::<usize>() > most * counts.len()
 }
 
