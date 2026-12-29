@@ -222,6 +222,8 @@ const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the
 /// the first, so they keep the second.
 const TEN: &str = "ten plain words or fewer";
 const A_FEW: &str = "a few plain words";
+/// In place of `TEN` for a voice that plays them all.
+const TEN_EACH: &str = "ten plain words or fewer for each of them who is there";
 /// Stands in `TALK` where the newest replies are wordy, because models copy them more than
 /// they keep to anything else. After 76 flowery messages one free model wrote 41 words to
 /// an everyday question, and 26 with this. After plain ones it took away gestures.
@@ -264,7 +266,9 @@ const BESIDE_ANSWER: &str = "[Write the narrator's next passage, as the narrator
 /// model painted the one they were about to leave.
 const BESIDE_WHAT: &str =
     ": the place, sounds, things, what comes from outside, what strangers say and do";
-const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
+/// With `EARLIER` in it nothing changed, and with ten words for all of them together one
+/// free model left somebody out in four of five replies.
+const TALK_EVERYONE: &str = "[In a talk, write mostly talk: short everyday sentences, the way each of them would say them out loud. Tell the rest in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. When somebody asks {{user}} something, stop there and wait for the answer.]";
 /// In place of `TALK`, `LINE` and the length, when people come close to each other in a
 /// story for adults. Asked for a short, ordinary line, models put such a moment off. The
 /// order matters: told of the user's no in any other place, small models went on. Tried
@@ -1633,7 +1637,8 @@ impl Build<'_> {
 
     /// The same whether or not something passes or the replies are wordy.
     fn talk_room(&self) -> usize {
-        let talk = estimate_tokens(&self.talk_told(TEN, EARLIER));
+        let few = self.speaker.map_or(TEN_EACH, |_| TEN);
+        let talk = estimate_tokens(&self.talk_told(few, EARLIER));
         let talk = [Closeness::Tender, Closeness::Stopped]
             .into_iter()
             .filter_map(|now| self.tender(now))
@@ -1734,7 +1739,8 @@ impl Build<'_> {
 
     fn talk_cue(&self) -> String {
         let Some(speaker) = self.speaker else {
-            return self.talk_told("", "");
+            let is_grand = self.on_stage().any(|member| talks_grandly(&member.card));
+            return self.talk_told(if is_grand { A_FEW } else { TEN_EACH }, "");
         };
         let lines = self.heard().rev().map(|(_, line)| line);
         if talks_grandly(&speaker.card) {
@@ -1763,7 +1769,7 @@ impl Build<'_> {
                     .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
             }
-            None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
+            None if self.scene.one_voice() => TALK_EVERYONE.replace("{{few}}", few),
             None => TALK_NARRATOR.to_owned(),
         };
         cue.replace("{{user}}", &plain_name(&self.scene.persona.name))
@@ -5621,6 +5627,18 @@ mod tests {
         assert!(all(&grand).contains(A_FEW) && !all(&grand).contains(TEN));
         assert!(all(&other).contains(TEN));
         assert!(grand.window == other.window && grand.window.first_line > Some(0));
+
+        // One voice for everybody: ten for each, unless somebody there talks grandly.
+        let mut one = scene.clone();
+        one.narrator.style = NarratorStyle::VoicesEveryone;
+        let told = all(&build(&one, 0, room));
+        assert!(told.contains(&format!("Tell the rest in {TEN_EACH}. Nobody")));
+        assert!(!told.contains(TOLD) && !told.contains("{{"));
+        one.cast[0].card.personality = "Speaks in long, flowery sentences.".into();
+        let told = all(&build(&one, 0, room));
+        assert!(told.contains("Tell the rest in a few plain words. Nobody"));
+        one.cast[0].place = Presence::Away;
+        assert!(all(&build(&one, 0, room)).contains(TEN_EACH));
 
         say(&mut scene, 45);
         assert!(!all(&build(&scene, 1, room)).contains(TOLD));
