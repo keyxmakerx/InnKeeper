@@ -576,3 +576,13 @@ fn what_grows_in_a_room_that_somebody_does_not_know_tells_nothing() {
     assert_eq!(house(false).len(), 1);
     assert!(house(true) == house(false));
 }
+
+/// Since 0.1.0-beta.6 houses are stored with such walls, so the mark may never change:
+/// their walls would turn into walls that somebody drew by hand.
+#[test]
+fn walls_that_an_older_version_laid_out_are_still_known() {
+    use super::super::house::is_laid_out;
+    let known = |text: &str| is_laid_out(text.parse().unwrap());
+    assert!(known("5d1f7c02-93ab-8e41-a6c0-2b7f90d3e815"));
+    assert!(!known("5d1f7c02-93ab-4e41-a6c0-2b7f90d3e815"));
+}
