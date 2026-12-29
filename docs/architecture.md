@@ -1812,12 +1812,12 @@ which one.
   These words count only what this voice is told, so they never hint at more.
 - If no summary fits, the newest condensed one gives its first sentences.
 - A story can keep more or less in mind: 24,000 or 10,000 tokens for each request in
-  place of 16,000, never more than the model reads, and with Less never more than the
-  user set for that model. Room for a model's thoughts comes on top of all three. Only
-  a number that the user set for a model by hand holds them too, because it can be the
-  model's true limit. If a service does not say how much a model reads, the user's own
-  number for that model counts. Without one, a service on the internet is taken to read
-  32,768 and a program at home 8,192.
+  place of 16,000, never more than the model reads. Room for a model's thoughts comes
+  on top of all three. Only a number that the user set for a model by hand holds them
+  too, because it can be the model's true limit. With Less, a request never gets larger
+  than such a number, thoughts included. If a service does not say how much a model
+  reads, the user's own number for that model counts. Without one, a service on the
+  internet is taken to read 32,768 and a program at home 8,192.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Three searches

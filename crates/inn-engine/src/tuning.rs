@@ -82,29 +82,29 @@ pub fn settings_for(
         from: Vec::new(),
     };
 
-    let mut set = look.number(SettingKey::ContextTokens, |s| s.context_tokens);
+    let set = look.number(SettingKey::ContextTokens, |s| s.context_tokens);
+    let set = set.map(|set| set as usize);
     // A story says how much its characters keep in mind, which is no limit of a model's.
     let is_choice = matches!(look.from.last(), Some(from) if from.source != ModelSource::User);
-    let by_hand = own.and_then(|own| own.context_tokens);
-    if let (Some(less), Some(by_hand)) = (set, by_hand)
-        && (less as usize) < Room::USUAL
-    {
-        set = Some(less.min(by_hand));
-    }
     // Then what comes on top of the usual comes on top of it too.
     let grows = set.is_none() || is_choice;
+    // With less than usual in mind, the user's own number for the model holds everything.
+    let is_less = is_choice && set.is_some_and(|set| set < Room::USUAL);
+    let by_hand = own.and_then(|own| own.context_tokens).filter(|_| is_less);
+    let holds = by_hand.map_or(usize::MAX, |by_hand| by_hand as usize);
     let reads = context.map(|context| context as usize);
-    let mut room = match set.map(|set| set as usize) {
-        Some(set) => Room::of(reads.map_or(set, |reads| set.min(reads))),
-        None => Room::for_model(reads.unwrap_or(UNKNOWN_CONTEXT)),
+    let taken = reads.unwrap_or(UNKNOWN_CONTEXT);
+    let fits = |context: usize| context.min(taken).min(holds);
+    let mut room = match set {
+        Some(set) => Room::of(reads.map_or(set, |reads| set.min(reads)).min(holds)),
+        None => Room::for_model(taken),
     };
     let most = look.number(SettingKey::MaxTokens, |s| s.max_tokens);
     if let Some(most) = most {
         let most = most as usize;
         if grows {
             // The user's number holds, so a long reply gets more than the usual.
-            let reads = reads.unwrap_or(UNKNOWN_CONTEXT);
-            room.context = room.context.max(most.saturating_mul(2).min(reads));
+            room.context = room.context.max(fits(most.saturating_mul(2)));
         }
         // Something must be left to read.
         room.reply = most.min(room.context / 2);
@@ -112,10 +112,9 @@ pub fn settings_for(
     let effort = look.number(SettingKey::ReasoningEffort, |s| s.reasoning_effort);
     // The user's own number is for a model that thinks by itself with its thoughts.
     if most.is_none() || thinks == Thinks::WhenAsked {
-        let reads = reads.unwrap_or(UNKNOWN_CONTEXT);
-        let more = thinks.room(effort).min(reads / 4);
+        let more = thinks.room(effort).min(taken / 4);
         if grows {
-            room.context = (room.context + more).min(reads);
+            room.context = fits(room.context + more);
         }
         room.reply = (room.reply + more).min(room.context / 2);
     }
@@ -293,6 +292,8 @@ mod tests {
         assert_eq!(thinking(None, Some(400), None, own), (8_192, 400));
         assert_eq!(thinking(None, Some(400), None, asked), (8_192, 700));
         assert_eq!(thinking(Some(4_000), None, None, own), (4_000, 2_000));
+        let by_hand = thinking(Some(10_000), None, Some(100_000), own);
+        assert_eq!(by_hand, (10_000, 5_000));
         let room = |set, most, context| thinking(set, most, context, Thinks::No);
         assert_eq!(room(None, None, None), (8_192, 1_500));
         assert_eq!(room(None, None, Some(100_000)), (16_000, 1_500));
@@ -329,6 +330,8 @@ mod tests {
         assert_eq!(room(24_000, None, 25_000, own), (25_000, 5_500));
         assert_eq!(room(10_000, None, 8_192, no), (8_192, 1_500));
         assert_eq!(room(10_000, Some(6_000), 100_000, no), (6_000, 1_500));
+        assert_eq!(room(10_000, Some(6_000), 100_000, own), (6_000, 3_000));
+        assert_eq!(room(10_000, Some(11_000), 100_000, own), (11_000, 5_500));
         assert_eq!(room(10_000, Some(60_000), 100_000, no), (10_000, 1_500));
         assert_eq!(room(24_000, Some(60_000), 100_000, no), (24_000, 1_500));
     }
