@@ -594,7 +594,8 @@ impl Desk {
         let (dx, dy) = (i32::from(other.0) - x, i32::from(other.1) - y);
         let far = f64::from(dx).hypot(f64::from(dy)).max(1.0);
         let out = f64::from(area.wide().max(area.high())) / 2.0;
-        let share = (out / far).min(0.4);
+        // Two that lie close together still have a line between them.
+        let share = (out / far).min(0.35);
         Ok(point(
             x + (f64::from(dx) * share) as i32,
             y + (f64::from(dy) * share) as i32,

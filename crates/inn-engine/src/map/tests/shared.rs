@@ -823,3 +823,34 @@ fn a_house_that_is_only_drawn_goes_by_the_words_that_they_read() {
         }
     }
 }
+
+#[test]
+fn a_room_lies_where_its_house_is_for_whoever_knows_only_the_room() {
+    let mut question = question();
+    question.maps.clear();
+    question.pieces.retain(|piece| piece.id == id(DEN));
+    question.say("Hallway", &[TOM, MARA], "One.");
+    question.say("Kitchen", &[MARA], "Two.");
+    // Something of the den is on each floor.
+    let mut first = StoryMap::new(first_map(question.story), String::new().into());
+    let floor = |id, name: &str| MapFloor {
+        id,
+        name: name.to_owned().into(),
+        picture: None,
+    };
+    first.floors = vec![floor(Uuid::nil(), "Below"), floor(id(700), "Above")];
+    first.shapes = vec![
+        ground(701, "Pond", Uuid::nil(), None),
+        ground(702, "", Uuid::nil(), Some(on(DEN))),
+        ground(703, "Ditch", id(700), None),
+        ground(704, "", id(700), Some(on(DEN))),
+    ];
+    question.maps.push(first);
+    let question = question.hosted();
+    for personas in [&[TOM][..], &[MARA], &[TOM, MARA]] {
+        let sent = text(&question.to_players(personas));
+        for word in ["Below", "Above", "Pond", "Ditch"] {
+            assert!(!sent.contains(word), "{word} for {personas:?}: {sent}");
+        }
+    }
+}

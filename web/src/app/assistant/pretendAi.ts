@@ -50,9 +50,9 @@ export class PretendAi {
         response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
       if (ai.thoughts) send({ reasoning_content: ai.thoughts });
       await ai.afterThoughts();
+      // A slow machine takes a while to read what came before.
       const cut = () => {
-        // A browser throws away what it has not read yet when a line breaks.
-        if (ai.breaks === "off") setTimeout(() => response.destroy(), 400);
+        if (ai.breaks === "off") setTimeout(() => response.destroy(), 500);
       };
       if (typeof move === "string") {
         send({ content: move });

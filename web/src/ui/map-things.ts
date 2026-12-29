@@ -179,6 +179,121 @@ export const recipes = {
     ...[8, 38].map((up) => part("cylinder", [0, up, 0], [45, 6, 45], "stone")),
     part("disc", [0, 52, 0], [35, 1, 35], "way", true),
   ],
+  tent: [
+    part("roof", [0, 0, 0], [104, 66, 78], "way", true),
+    part("cone", [0, 0, 36], [36, 50, 6], "trunk", true),
+    part("cylinder", [0, 60, 0], [4, 16, 4], "trunk"),
+  ],
+  // The sea and old places
+  lighthouse: [
+    part("dome", [0, 0, 0], [96, 20, 76], "stone", true),
+    part("cylinder", [0, 10, 0], [54, 52, 54], "wall", true),
+    part("cylinder", [0, 62, 0], [47, 40, 47], "roof", true),
+    part("cylinder", [0, 102, 0], [42, 38, 42], "wall", true),
+    part("cylinder", [0, 140, 0], [54, 6, 54], "trunk"),
+    part("cylinder", [0, 146, 0], [28, 24, 28], "lamp", true),
+    part("cone", [0, 170, 0], [42, 24, 42], "roof", true),
+    part("block", [0, 12, 27], [14, 24, 2], "trunk"),
+  ],
+  ruin: [
+    part("block", [-6, 0, -18], [96, 34, 14], "stone", true),
+    part("block", [-40, 34, -18], [28, 34, 14], "stone", true),
+    part("cylinder", [36, 0, 14], [20, 72, 20], "stone", true),
+    part("block", [36, 72, 14], [28, 8, 26], "way"),
+    part("cylinder", [2, 0, 18], [20, 30, 20], "stone"),
+    part("dome", [-34, 0, 20], [34, 14, 26], "stone"),
+  ],
+  // Rooms
+  table: [
+    ...both(42, (x) => part("block", [x, 0, -18], [7, 38, 7], "trunk")),
+    ...both(42, (x) => part("block", [x, 0, 18], [7, 38, 7], "trunk", true)),
+    part("block", [0, 38, 0], [106, 8, 54], "way", true),
+    part("cylinder", [-20, 46, 4], [24, 4, 24], "wall"),
+    part("cylinder", [22, 46, -4], [11, 15, 11], "water"),
+  ],
+  chair: [
+    ...both(16, (x) => part("block", [x, 0, 14], [6, 26, 6], "trunk", true)),
+    part("block", [0, 32, -16], [40, 44, 6], "trunk", true),
+    part("block", [0, 26, 0], [42, 7, 38], "way", true),
+    part("block", [0, 33, 2], [34, 4, 30], "roof"),
+  ],
+  bed: [
+    part("block", [-56, 0, 0], [8, 56, 60], "trunk", true),
+    part("block", [54, 0, 0], [7, 34, 60], "trunk", true),
+    part("block", [0, 8, 0], [106, 14, 56], "trunk"),
+    part("block", [0, 22, 0], [104, 12, 54], "wall", true),
+    part("block", [17, 23, 1], [70, 15, 57], "roof", true),
+    part("ball", [-38, 30, 2], [26, 16, 42], "stone"),
+  ],
+  sofa: [
+    part("block", [0, 14, -14], [104, 42, 14], "roof", true),
+    part("block", [0, 6, 4], [94, 22, 36], "roof", true),
+    ...both(25, (x) => part("block", [x, 28, 5], [44, 7, 34], "wall")),
+    ...both(53, (x) => part("block", [x, 4, 3], [14, 36, 42], "roof", true)),
+  ],
+  hearth: [
+    part("block", [0, 0, -4], [106, 74, 34], "stone", true),
+    part("block", [0, 82, -8], [58, 58, 26], "stone", true),
+    part("block", [0, 74, -2], [118, 8, 42], "trunk", true),
+    part("block", [0, 4, 14], [60, 50, 2], "#4b403c"),
+    part("cylinder", [22, 9, 16], [6, 44, 6], "trunk", false, [0, 0, 90]),
+    part("cone", [0, 12, 18], [34, 38, 8], "#e8743a", true),
+    part("cone", [2, 12, 22], [18, 22, 6], "lamp"),
+  ],
+  stove: [
+    part("cylinder", [24, 56, -10], [12, 70, 12], "trunk"),
+    part("block", [0, 6, 0], [78, 50, 48], "stone", true),
+    part("block", [0, 56, 0], [84, 6, 52], "trunk", true),
+    part("block", [-14, 16, 24], [36, 26, 2], "#4b403c"),
+    part("block", [-14, 20, 26], [26, 12, 1], "lamp", true),
+    part("cylinder", [-18, 62, 2], [28, 18, 28], "roof"),
+  ],
+  shelf: [
+    part("block", [0, 0, -4], [94, 116, 22], "trunk", true),
+    ...[8, 44, 80].map((up) => part("block", [0, up, 7], [84, 28, 2], "#4b403c")),
+    ...["roof", "wall", "water", "lamp", "leaf", "stone"].flatMap((colour, index) =>
+      [8, 44, 80].map((up, row) => part("block", [-34 + ((index + row * 2) % 6) * 13, up, 11], [10, 18 + ((index + row) % 3) * 4, 6], colour as keyof Paint, index % 2 === 0)),
+    ),
+  ],
+  cupboard: [
+    part("block", [0, 0, 0], [84, 112, 36], "trunk", true),
+    part("block", [0, 112, 0], [92, 7, 42], "trunk", true),
+    ...both(19, (x) => part("block", [x, 10, 18], [34, 92, 2], "way", true)),
+    ...both(6, (x) => part("ball", [x, 54, 21], [6, 6, 4], "lamp")),
+  ],
+  counter: [
+    part("block", [0, 0, 0], [138, 46, 32], "trunk", true),
+    part("block", [0, 46, 2], [148, 7, 42], "way", true),
+    ...[-48, 0, 48].map((x) => part("block", [x, 8, 16], [38, 30, 2], "way")),
+    ...[-42, -24].map((x) => part("cylinder", [x, 53, 4], [12, 16, 12], "lamp")),
+    part("cylinder", [36, 53, 0], [10, 28, 10], "leaf"),
+  ],
+  bath: [
+    ...both(34, (x) => part("ball", [x, 0, 14], [12, 12, 12], "stone")),
+    part("block", [0, 8, 0], [104, 32, 50], "wall", true),
+    part("block", [0, 40, 0], [112, 6, 56], "wall", true),
+    part("block", [0, 46, 0], [94, 1, 42], "water", true),
+    part("cylinder", [-46, 46, 0], [6, 26, 6], "stone"),
+    part("block", [-39, 70, 0], [18, 5, 6], "stone"),
+  ],
+  chest: [
+    part("block", [0, 0, 0], [80, 32, 44], "trunk", true),
+    part("dome", [0, 32, 0], [84, 22, 46], "way", true),
+    ...both(28, (x) => part("block", [x, 0, 22], [7, 34, 2], "stone")),
+    part("block", [0, 24, 23], [13, 15, 3], "lamp"),
+  ],
+  crate: [
+    part("block", [0, 0, 0], [62, 58, 54], "way", true),
+    ...[0, 50].map((up) => part("block", [0, up, 27], [66, 9, 3], "trunk", up > 0)),
+    ...both(28, (x) => part("block", [x, 0, 27], [9, 58, 3], "trunk", true)),
+    part("block", [0, 9, 27], [8, 41, 2], "trunk"),
+  ],
+  console: [
+    part("block", [0, 0, 0], [116, 38, 36], "stone", true),
+    part("block", [0, 38, 6], [122, 7, 48], "trunk", true),
+    ...[-39, 0, 39].map((x) => part("block", [x, 50, -12], [35, 34, 4], "water", true)),
+    ...[-46, -34, -10, 4, 30, 44].map((x, index) => part("block", [x, 45, 18], [7, 4, 7], index % 2 ? "lamp" : "roof")),
+  ],
   // Travel
   boat: [
     part("ball", [0, 0, 0], [104, 40, 46], "trunk", true),
@@ -241,7 +356,7 @@ export const recipes = {
 } satisfies Record<string, readonly Solid[]>;
 export type RecipeId = keyof typeof recipes;
 
-export const groups = { nature: "Nature", buildings: "Buildings", streets: "Streets", country: "Farm and camp", travel: "Travel", machines: "Machines" };
+export const groups = { nature: "Nature", buildings: "Buildings", streets: "Streets", rooms: "Rooms", country: "Farm and camp", travel: "Travel", machines: "Machines" };
 export type Group = keyof typeof groups;
 /**
  * What there is to choose from. `thing` is the word that a map stores beside
@@ -274,6 +389,22 @@ export const catalogue: readonly Entry[] = [
   entry("fence", "Fence", "country", "other", "way", "country", "wall field"),
   entry("hay", "Haystack", "country", "other", "lamp", "country", "farm field"),
   entry("barrel", "Barrel", "country", "container", "trunk", "country", "cask harbour"),
+  entry("tent", "Tent", "country", "dwelling", "way", "country", "tents sleep"),
+  entry("table", "Table", "rooms", "other", "way", "country city", "desk"),
+  entry("chair", "Chair", "rooms", "seat", "way", "country city", "stool armchair"),
+  entry("bed", "Bed", "rooms", "other", "roof", "country city", "bunk sleep"),
+  entry("sofa", "Sofa", "rooms", "seat", "roof", "country city", "couch"),
+  entry("hearth", "Fireplace", "rooms", "fire", "stone", "country city", "hearth fire"),
+  entry("stove", "Stove", "rooms", "fire", "stone", "country city", "oven kitchen cook"),
+  entry("shelf", "Shelf", "rooms", "container", "trunk", "country city", "books bookcase"),
+  entry("cupboard", "Cupboard", "rooms", "container", "way", "country city", "wardrobe cabinet locker"),
+  entry("counter", "Counter", "rooms", "other", "way", "country city", "bar"),
+  entry("bath", "Bath", "rooms", "other", "wall", "country city", "tub washing"),
+  entry("chest", "Chest", "rooms", "container", "way", "country city", "treasure"),
+  entry("crate", "Crate", "rooms", "container", "way", "country city", "box store"),
+  entry("console", "Control desk", "machines", "machine", "stone", "city", "computer screen controls"),
+  entry("lighthouse", "Lighthouse", "buildings", "landmark", "roof", "country city", "sea harbour tower"),
+  entry("ruin", "Ruin", "buildings", "landmark", "stone", "country", "old wall column"),
   entry("boat", "Sailing boat", "travel", "vehicle", "wall", "country city", "ship harbour"),
   entry("cart", "Cart", "travel", "vehicle", "way", "country", "wagon farm"),
   entry("bridge", "Bridge", "travel", "crossing", "way", "country city", "river"),

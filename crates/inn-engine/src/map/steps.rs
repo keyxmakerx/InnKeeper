@@ -21,7 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ground::{Atlas, Ground, door_between};
-use super::house::leave_unstored;
+use super::house::{is_laid_out, laid_out, leave_unstored, room};
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
 use super::rooms::renamed;
@@ -153,6 +153,15 @@ pub enum MapStep {
         size: MapSize,
         place: Option<MapPlace>,
         at: MapWhere,
+        floor: Uuid,
+    },
+    /// Walls for a place as the app lays them out, from one corner to the other. They
+    /// take the place of others that the app laid, never of those that somebody drew.
+    Room {
+        id: Uuid,
+        ground: MapGround,
+        place: MapPlace,
+        corners: [MapPoint; 2],
         floor: Uuid,
     },
     /// Ground or colour, or takes them away.
@@ -329,6 +338,12 @@ pub enum MapRefusal {
     /// A place inside itself, the only floor, or something else that cannot be.
     Impossible,
 }
+
+/// Forms of things that stand in rooms. They are smaller than a tree or a house.
+pub(super) const IN_ROOMS: [&str; 13] = [
+    "table", "chair", "bed", "sofa", "hearth", "stove", "shelf", "cupboard", "counter", "bath",
+    "chest", "crate", "console",
+];
 
 #[derive(Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
@@ -555,6 +570,13 @@ impl Desk {
                 at,
                 floor,
             } => self.add_ground(*id, *ground, *size, place.as_ref(), at, *floor),
+            MapStep::Room {
+                id,
+                ground,
+                place,
+                corners,
+                floor,
+            } => self.lay_room(*id, *ground, place, corners, *floor),
             MapStep::Paint {
                 id,
                 paint,
@@ -635,7 +657,7 @@ impl Desk {
                     form: form.clone().into(),
                     colour: Private::default(),
                     at,
-                    size: 100,
+                    size: if IN_ROOMS.contains(&&**form) { 80 } else { 100 },
                     tall: 100,
                     turn: 0,
                     floor: *floor,
@@ -1168,6 +1190,43 @@ impl Desk {
         self.shown.insert(id);
         let in_room = self.is_room(at).then(|| area.middle());
         self.lay(shape, in_room)
+    }
+
+    fn lay_room(
+        &mut self,
+        id: Uuid,
+        ground: MapGround,
+        place: &MapPlace,
+        [from, to]: &[MapPoint; 2],
+        floor: Uuid,
+    ) -> Done {
+        const LEAST: u16 = 200;
+        let floor = self.floor(floor)?;
+        if to.0 < from.0.saturating_add(LEAST) || to.1 < from.1.saturating_add(LEAST) {
+            return Err(MapRefusal::Impossible);
+        }
+        let area = Area {
+            left: from.0.into(),
+            top: from.1.into(),
+            right: to.0.into(),
+            bottom: to.1.into(),
+        };
+        let here = self.here()?;
+        let own = |shape: &MapShape| shape.belongs.as_ref() == Some(place);
+        let (laid, drawn): (Vec<&MapShape>, Vec<&MapShape>) = here
+            .shapes
+            .iter()
+            .filter(|shape| own(shape))
+            .partition(|shape| is_laid_out(shape.id));
+        if !drawn.is_empty() {
+            return Err(MapRefusal::Impossible);
+        }
+        // The same walls, elsewhere.
+        let id = laid.first().map_or(laid_out(id), |shape| shape.id);
+        here.shapes.retain(|shape| !own(shape));
+        self.put(place, &MapWhere::Exactly(area.middle()), floor)?;
+        self.shown.insert(id);
+        self.lay(room(id, ground, area, floor, place), None)
     }
 
     /// What lies in a room is as square as the room.
@@ -1834,7 +1893,11 @@ impl Desk {
         if self.maps.contains_key(&id) || self.maps.values().any(|map| map.inside == belongs) {
             return Err(MapRefusal::Impossible);
         }
-        let theme = self.here()?.theme.clone();
+        // The new map can be the one that is being changed.
+        let around = self.maps.get(&self.map).map(|map| map.id);
+        let around = around.or_else(|| self.map_with(place));
+        let around = around.and_then(|id| self.maps.get(&id));
+        let theme = around.map(|map| map.theme.clone()).unwrap_or_default();
         let mut inner = StoryMap {
             inside: belongs,
             distance: MapDistance::Near,

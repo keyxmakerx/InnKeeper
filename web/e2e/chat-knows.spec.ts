@@ -289,7 +289,9 @@ test("a story that outgrows the AI says nothing while the Scribe is on, and offe
 
   await button(page, "What is remembered").click();
   const remembers = page.getByRole("switch", { name: "Remember by itself" });
-  await remembers.uncheck();
+  // Opening the page saves how far it was looked at, and can show the switch as it was for a
+  // moment. So what counts is where it ends.
+  await remembers.click();
   await expect(remembers).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(grown).toBeVisible();

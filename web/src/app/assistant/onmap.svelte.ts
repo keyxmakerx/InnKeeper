@@ -6,6 +6,8 @@ export interface Proposed {
   shown: number;
   /** What could not be read or done, in words for the AI. Nothing hidden is ever named. */
   problems: string[];
+  /** All that could be read stands on the map already. */
+  isThere?: boolean;
 }
 
 /**
@@ -20,10 +22,15 @@ export interface OpenMap {
   readonly unsure: boolean;
   /** The map in words. */
   tell(): string;
+  /** Only the names on it, for a plan of the whole place. */
+  tellPlaces(): string;
   /** Draws a draft in place of the last one. `careful`: the AI read text by others, so
    * the person ticks each change instead of keeping all. */
   propose(lines: string, asked: string, careful: boolean): Proposed;
 }
+
+/** What to say for the whole place at once, on a button. */
+export const DRAW_PLACE = "Draw this place";
 
 /** Where the page of a map and the assistant meet. */
 class OnMap {

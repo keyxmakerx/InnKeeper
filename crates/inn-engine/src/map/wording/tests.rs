@@ -3,10 +3,14 @@ use inn_protocol::{MapMarker, MapSettings, StoryMap, first_map};
 use super::*;
 use crate::map::{KnownPlace, change, draw_to_change};
 
+mod plan;
+
 const STORY: Uuid = Uuid::from_u128(1);
 
 /// A story as the page has it, and what the AI may hear of.
 struct Page {
+    /// The one that is looked at.
+    looks_at: Uuid,
     maps: Vec<StoryMap>,
     known: Vec<KnownPlace>,
     names: Vec<NamedPlace>,
@@ -17,6 +21,7 @@ struct Page {
 impl Page {
     fn new(names: &[&str]) -> Self {
         let mut page = Self {
+            looks_at: first_map(STORY),
             maps: Vec::new(),
             known: Vec::new(),
             names: Vec::new(),
@@ -52,7 +57,7 @@ impl Page {
     }
 
     fn told(&self) -> String {
-        describe(&self.seen(), first_map(STORY), &self.names)
+        describe(&self.seen(), self.looks_at, &self.names)
     }
 
     fn read(&mut self, text: &str) -> ReadSteps {
@@ -60,7 +65,7 @@ impl Page {
         let ids: Vec<Uuid> = (0..90).map(|id| Uuid::from_u128(self.next + id)).collect();
         read_steps(
             &self.seen(),
-            first_map(STORY),
+            self.looks_at,
             &self.names,
             &self.hidden,
             Uuid::nil(),
@@ -84,7 +89,7 @@ impl Page {
             &settings,
             &self.maps,
             &self.seen(),
-            first_map(STORY),
+            self.looks_at,
             &read.steps,
         );
         assert_eq!(changed.refused, [], "{text}");
@@ -120,7 +125,7 @@ impl Page {
             }
         }
         let settings = MapSettings::default();
-        let first = first_map(STORY);
+        let first = self.looks_at;
         let changed = change(STORY, &settings, &self.maps, &self.seen(), first, &steps);
         let refused = changed.refused.iter();
         let mut lines: Vec<usize> = refused.map(|(step, _)| from[*step as usize]).collect();
@@ -389,6 +394,7 @@ fn every_word_leads_to_something_that_can_be_stored() {
     page.does("add floor above\nadd room: Attic");
     for (word, _) in KINDS {
         let mut page = Page {
+            looks_at: first_map(STORY),
             maps: page.maps.clone(),
             known: page.known.clone(),
             names: page.names.clone(),

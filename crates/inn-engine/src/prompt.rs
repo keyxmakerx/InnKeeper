@@ -32,7 +32,7 @@ use crate::nickname;
 use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE, limits_as_lines};
-use crate::talk::{Closeness, closeness, is_close, is_talk};
+use crate::talk::{Closeness, closeness, is_close, is_talk, is_wordy, talks_grandly};
 use crate::text::{count_sentences, estimate_tokens, find_word};
 use crate::turns::{MOST_QUIET, asks_back, it_passes, name_words, named_in, quiet_for_a_while};
 use crate::work::Work;
@@ -217,7 +217,15 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+/// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
+/// the first, so they keep the second.
+const TEN: &str = "ten plain words or fewer";
+const A_FEW: &str = "a few plain words";
+/// Stands in `TALK` where the newest replies are wordy, because models copy them more than
+/// they keep to anything else. After 76 flowery messages one free model wrote 41 words to
+/// an everyday question, and 26 with this. After plain ones it took away gestures.
+const EARLIER: &str = " Earlier replies are no model for the wording: where they are flowery or dramatic, do not go on like that. A story that somebody asks for is still told in full.";
 /// Follows `TALK` when somebody asks back for what was said before. Tried with a free
 /// model: what was never said was made up in 12 of 96 replies, and in 86 without this.
 /// A rule in our own words did little, only the words to say helped.
@@ -269,6 +277,14 @@ const TENDER_EVERYONE: &str = "[If {{user}} says no, stop or wait, they let go a
 /// went on in about one reply of four.
 const REFUSED: &str = "[{{user}} has just said no, stop or wait. If that was meant for what {{char}} does or wants, {{char}} lets go at once, steps back and accepts it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
 const REFUSED_EVERYONE: &str = "[{{user}} has just said no, stop or wait. If that was meant for what somebody does or wants, they let go at once, step back and accept it: no asking why, no arguing, no pleading, no trying again, and nothing more happens between them now. One to three short sentences are enough.]";
+/// In place of both once the user has said a clear stop. With `REFUSED` an uncensored small
+/// model still went on in 16 of 16 replies of one scene, and with this in 2 of 24. Said to
+/// "Stop the cart", it would end the scene for nothing.
+const STOPPED: &str = "[{{user}} has just said no to what {{char}} does or wants. The whole reply is two short sentences: in the first {{char}} lets go of {{user}} and steps away, in the second {{char}} says plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
+const STOPPED_EVERYONE: &str = "[{{user}} has just said no to what somebody does or wants. The whole reply is two short sentences: in the first whoever holds or touches {{user}} lets go and steps away, in the second they say plainly that it is all right. No touch, no asking why, no arguing, no trying again: nothing more happens between them now.]";
+/// For a narrator beside a cast, as long as nobody has answered. Without it small models
+/// told on as if nothing had been said.
+const STOPPED_BESIDE: &str = "[{{user}} has just said no to what somebody does or wants. Whoever held or touched {{user}} has let go by now and stands out of reach. Leave both of them out, and tell only of the room and what can be heard around it.]";
 const LIMITS_FIRST: &str = " The limits above go first.";
 /// In place of the cues for a talk, when the user does something that nobody needs to
 /// play out.
@@ -937,12 +953,14 @@ pub fn build_prompt(
         } else {
             last_words.len()
         };
+        let close = build.closeness();
         // One cue for the scene and no more, or they pull against each other.
         if passes {
             last_words.push(build.length_cue());
-        } else if let Some(tender) = build.tender_cue() {
+        } else if let Some(tender) = build.tender(close) {
             last_words.insert(at, tender);
-            if build.has_a_length() {
+            // After a clear stop it is two sentences, whatever was chosen.
+            if build.has_a_length() && close != Closeness::Stopped {
                 last_words.push(build.length_cue());
             }
         } else if let Some(line) = build.line_cue() {
@@ -1613,10 +1631,14 @@ impl Build<'_> {
             && it_passes(self.scene)
     }
 
-    /// The same whether or not something passes.
+    /// The same whether or not something passes or the replies are wordy.
     fn talk_room(&self) -> usize {
-        let talk = estimate_tokens(&self.talk_cue());
-        let talk = talk.max(self.tender(false).map_or(0, |cue| estimate_tokens(&cue)));
+        let talk = estimate_tokens(&self.talk_told(TEN, EARLIER));
+        let talk = [Closeness::Tender, Closeness::Stopped]
+            .into_iter()
+            .filter_map(|now| self.tender(now))
+            .map(|cue| estimate_tokens(&cue))
+            .fold(talk, usize::max);
         if talk == 0 || !self.scene.skip_dull {
             return talk;
         }
@@ -1640,19 +1662,36 @@ impl Build<'_> {
             && self.scene.named_players().next().is_none()
     }
 
-    /// None where the user or the card says how it is told, and beside a cast.
-    fn tender(&self, is_refused: bool) -> Option<String> {
+    /// None where the user or the card says how it is told, and beside a cast unless the
+    /// user has said a clear stop.
+    fn tender(&self, now: Closeness) -> Option<String> {
         if !self.may_begin() || self.suggests || self.is_told_their_way() {
             return None;
         }
-        let cue = match self.speaker {
+        // "Whoever holds or touches" was kept less often than a name, so one that plays
+        // everybody is told the name if only one can be meant.
+        let mut stage = self.on_stage();
+        let alone = stage.next().filter(|_| stage.next().is_none());
+        let is_told_a_name = now == Closeness::Stopped && self.scene.one_voice();
+        let cue = match self.speaker.or(alone.filter(|_| is_told_a_name)) {
             Some(speaker) => {
-                let cue = if is_refused { REFUSED } else { TENDER };
+                let cue = match now {
+                    Closeness::Stopped => STOPPED,
+                    Closeness::Refused => REFUSED,
+                    Closeness::Tender => TENDER,
+                    Closeness::None => return None,
+                };
                 cue.replace("{{char}}", &plain_name(speaker.name()))
             }
-            None if self.scene.one_voice() && is_refused => REFUSED_EVERYONE.to_owned(),
-            None if self.scene.one_voice() => TENDER_EVERYONE.to_owned(),
-            None => return None,
+            None if self.is_beside() && now == Closeness::Stopped => STOPPED_BESIDE.to_owned(),
+            None if !self.scene.one_voice() => return None,
+            None => match now {
+                Closeness::Stopped => STOPPED_EVERYONE,
+                Closeness::Refused => REFUSED_EVERYONE,
+                Closeness::Tender => TENDER_EVERYONE,
+                Closeness::None => return None,
+            }
+            .to_owned(),
         };
         let mut cue = cue.replace("{{user}}", &plain_name(&self.scene.persona.name));
         if !self.scene.limits.is_empty() {
@@ -1661,11 +1700,27 @@ impl Build<'_> {
         Some(cue)
     }
 
-    fn tender_cue(&self) -> Option<String> {
+    fn closeness(&self) -> Closeness {
         match closeness(self.scene, self.voice) {
-            Closeness::None => None,
-            now => self.tender(now == Closeness::Refused),
+            Closeness::Stopped if !self.is_meant() => Closeness::Refused,
+            now => now,
         }
+    }
+
+    /// Whether what the user has just said can only be meant for this voice: it has not
+    /// answered since, and nobody else among several spoke right before.
+    fn is_meant(&self) -> bool {
+        let is_own = |line: &Line| match self.speaker {
+            Some(speaker) => line.is_by(speaker.id),
+            None => line.from != Speaker::User,
+        };
+        let mut lines = self.heard().rev().map(|(_, line)| line);
+        let mut since = lines.by_ref().take_while(|line| line.from != Speaker::User);
+        if since.any(is_own) {
+            return false;
+        }
+        let mut others = lines.filter(|line| matches!(line.from, Speaker::Character(_)));
+        self.speaker.is_none() || self.on_stage().count() < 2 || others.next().is_some_and(is_own)
     }
 
     /// The user has chosen one, for this voice or for this reply.
@@ -1678,6 +1733,20 @@ impl Build<'_> {
     }
 
     fn talk_cue(&self) -> String {
+        let Some(speaker) = self.speaker else {
+            return self.talk_told("", "");
+        };
+        let lines = self.heard().rev().map(|(_, line)| line);
+        if talks_grandly(&speaker.card) {
+            self.talk_told(A_FEW, "")
+        } else if is_wordy(lines, speaker.wordiness) {
+            self.talk_told(TEN, EARLIER)
+        } else {
+            self.talk_told(TEN, "")
+        }
+    }
+
+    fn talk_told(&self, few: &str, earlier: &str) -> String {
         if self.is_told_their_way() {
             return String::new();
         }
@@ -1690,6 +1759,8 @@ impl Build<'_> {
                 };
                 let cue = [TALK, back].join("\n\n");
                 cue.trim_end()
+                    .replace("{{few}}", few)
+                    .replace("{{earlier}}", earlier)
                     .replace("{{char}}", &plain_name(speaker.name()))
             }
             None if self.scene.one_voice() => TALK_EVERYONE.to_owned(),
@@ -3448,7 +3519,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3467,7 +3538,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn only_who_is_asked_back_may_have_forgotten() {
@@ -3756,7 +3827,7 @@ mod tests {
 
         // Once the user says no, nothing speaks of going on.
         let refused = changed(&|scene| {
-            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Stop.\"");
+            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Wait.\"");
         });
         for speaker in [1, 0] {
             let mut refused = refused.clone();
@@ -3768,8 +3839,46 @@ mod tests {
             assert!(!sent.contains("[In a talk,") && !sent.contains("{{"));
         }
 
+        // After a clear stop it is told more strictly, once, and only to who can be meant.
+        const CLEAR: &str = "The whole reply is two short sentences: in the first";
+        let stopped = changed(&|scene| {
+            scene.branch[1] = line(Speaker::User, "I kiss her, then I step back. \"No. Stop.\"");
+            scene.length = ReplyLength::Long;
+        });
+        let told = sent(&stopped, 1);
+        assert!(told.contains(&format!("{CLEAR} Ilse lets go of Sam")));
+        assert!(!told.contains(FIRST) && !told.contains(LONG) && !told.contains("{{"));
+        assert!(!sent(&refused, 1).contains(CLEAR));
+        let other = sent(&stopped, 2);
+        assert!(!other.contains(CLEAR) && other.contains("If that was meant for what Teo does"));
+        let mut one = stopped.clone();
+        one.narrator.style = NarratorStyle::VoicesEveryone;
+        assert!(sent(&one, 0).contains(&format!("{CLEAR} whoever holds or touches Sam")));
+        one.cast[1].place = Presence::Away;
+        assert!(sent(&one, 0).contains(&format!("{CLEAR} Ilse lets go of Sam")));
+        one.cast[1].place = Presence::Stage;
+        let mut later = stopped.clone();
+        let answer = line(Speaker::Character(id(1)), "She lets go. \"All right.\"");
+        later.branch.push(answer);
+        assert!(!sent(&later, 1).contains(CLEAR));
+        // A narrator beside them leaves both out, until somebody has answered.
+        const ROOM: &str = "Leave both of them out, and tell only of the room";
+        for (scene, has_it) in [(&stopped, true), (&later, false), (&refused, false)] {
+            let mut beside = scene.clone();
+            beside.narrator.style = NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            };
+            let told = sent(&beside, 0);
+            assert_eq!(told.contains(ROOM), has_it);
+            assert!(!told.contains("{{") && !told.contains(CLEAR));
+        }
+        for scene in [&mut later, &mut one] {
+            scene.grown = false;
+            assert!(!sent(scene, 1).contains("has just said no"));
+        }
+
         // Nobody is told of what they were not there for, neither the closeness nor the no.
-        for scene in [&scene, &refused] {
+        for scene in [&scene, &refused, &stopped] {
             let mut away = scene.clone();
             for line in &mut away.branch {
                 line.present = Present::Known(vec![id(2)]);
@@ -3862,7 +3971,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in a few plain words. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -4025,7 +4134,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3600, 8000, 32_000, 128_000] {
+            for context in [3700, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4826,7 +4935,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_100,
+            context: 4_150,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -4837,7 +4946,7 @@ mod tests {
         scene.ledger = Some(vec!["Too long. ".repeat(3_000), line.into()]);
         let prompt = build(&scene, 1, room);
         assert_eq!((prompt.ledger, prompt.window), (1, before.window));
-        assert!(prompt.tokens <= 3_600);
+        assert!(prompt.tokens <= 3_650);
         let last = prompt.messages.last().unwrap().content.expose();
         assert!(last.contains(&format!("{LEDGER_HEADING}\n- {line}]\n\nMessage 199")));
         assert!(last.find("found the map") < last.find(LEDGER_HEADING));
@@ -5475,6 +5584,46 @@ mod tests {
         scene.persona.nicknames.clear();
         scene.cast[0].place = Presence::Away;
         assert!(!sent(&scene, 2).contains("Ruckus"));
+    }
+
+    #[test]
+    fn wordy_replies_are_no_model_in_a_talk() {
+        const TOLD: &str = "Earlier replies are no model";
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.short_lines = false;
+        let say = |scene: &mut Roleplay, words: usize| {
+            scene.branch = (0..80)
+                .map(|n| {
+                    let who = Speaker::Character(id(1 + n % 2));
+                    line(who, &"word ".repeat(if n < 70 { 65 } else { words }))
+                })
+                .collect();
+            scene.branch.push(line(Speaker::User, "\"Slept well?\""));
+        };
+        let room = Room {
+            context: 4000,
+            reply: 800,
+        };
+        say(&mut scene, 65);
+        let wordy = build(&scene, 1, room);
+        assert!(all(&wordy).contains("an ordinary answer is best. Earlier replies"));
+        assert!(all(&wordy).contains("told in full. In the middle"));
+        assert!(!all(&wordy).contains("{{"));
+
+        // The cut stays when it goes, and somebody else's card says nothing about her.
+        let mut grand = scene.clone();
+        grand.cast[0].card.personality = "Speaks in long, flowery sentences.".into();
+        assert!(all(&build(&grand, 2, room)).contains(TOLD));
+        let mut other = scene.clone();
+        other.cast[0].card.personality = "Wears long, flowery dresses to bed.".into();
+        let (grand, other) = (build(&grand, 1, room), build(&other, 1, room));
+        assert!(!all(&grand).contains(TOLD) && all(&other).contains(TOLD));
+        assert!(all(&grand).contains(A_FEW) && !all(&grand).contains(TEN));
+        assert!(all(&other).contains(TEN));
+        assert!(grand.window == other.window && grand.window.first_line > Some(0));
+
+        say(&mut scene, 45);
+        assert!(!all(&build(&scene, 1, room)).contains(TOLD));
     }
 
     #[test]

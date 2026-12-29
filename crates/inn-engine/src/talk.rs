@@ -4,7 +4,7 @@ use crate::prompt::outside_quotes;
 use crate::story::Audience;
 use crate::text::find_word;
 use crate::turns::name_words;
-use crate::{Line, Present, Roleplay, Speaker};
+use crate::{Card, Line, Present, Roleplay, Speaker, Wordiness};
 
 /// So many of the user's messages count.
 const LOOK_BACK: usize = 3;
@@ -107,6 +107,33 @@ const PERHAPS_TENDER: [&[&str]; 13] = [
     &["naked"],
     &["thigh", "thighs"],
     &["unbutton", "unbuttons", "unbuttoned", "unbuttoning"],
+];
+/// People may be close to each other. Too common to begin anything, and enough once the
+/// user has said a clear stop. Two of different rows here or above.
+const NEAR: [&[&str]; 6] = [
+    &["lips", "mouth", "tongue"],
+    &["lean in", "leans in", "leaned in", "leaning in"],
+    &["waist", "hips", "lap"],
+    &["wrist", "wrists"],
+    &["your neck", "his neck", "her neck", "their neck"],
+    &["skin", "warm breath"],
+];
+/// All of a part between two marks, but for a name, "please" and "just": it can hardly be
+/// meant for anything else. "Stop the cart" can, and so can "wait" and "no".
+const STOPS: [&str; 13] = [
+    "stop",
+    "stop it",
+    "stop that",
+    "stop touching me",
+    "not now",
+    "not tonight",
+    "not here",
+    "not like this",
+    "i said no",
+    "i said stop",
+    "let me go",
+    "get off me",
+    "dont touch me",
 ];
 /// Somebody wants it to end, if a part between two marks begins so: "Stop, please". Heard
 /// rather too often than missed, because `REFUSED` leaves open what was meant. All of these
@@ -349,8 +376,10 @@ pub(crate) fn is_close(scene: &Roleplay) -> bool {
 pub(crate) enum Closeness {
     None,
     Tender,
-    /// The user has just said no to it.
+    /// The user has just said something like no, which may be meant for something else.
     Refused,
+    /// The user has just said a clear stop.
+    Stopped,
 }
 
 /// English words only: without them the usual cues stay. Once the user has said no, it is
@@ -370,9 +399,18 @@ pub(crate) fn closeness(scene: &Roleplay, voice: Audience) -> Closeness {
     if let Some(at) = story.iter().rposition(is_users)
         && at + JUST_NOW >= story.len()
         && refuses(&story[at].text, &names)
-        && (is_marked(at + 1) || is_marked(story.len()))
     {
-        return Closeness::Refused;
+        let is_clear = stops(&story[at].text, &names);
+        if is_marked(at + 1) || is_marked(story.len()) {
+            return if is_clear {
+                Closeness::Stopped
+            } else {
+                Closeness::Refused
+            };
+        }
+        if is_clear && may_be_near(&story[(at + 1).saturating_sub(JUST_NOW)..=at]) {
+            return Closeness::Stopped;
+        }
     }
     if !is_marked(story.len()) {
         return Closeness::None;
@@ -407,6 +445,24 @@ fn has_marks(lines: &[&Line]) -> bool {
             > 1
 }
 
+fn may_be_near(lines: &[&Line]) -> bool {
+    let lines: Vec<String> = lines.iter().map(|line| plain(&line.text)).collect();
+    let says = |word: &&str| lines.iter().any(|text| find_word(text, word).is_some());
+    let rows = PERHAPS_TENDER.iter().chain(&NEAR);
+    rows.filter(|row| row.iter().any(says)).count() > 1
+}
+
+fn stops(text: &str, names: &[String]) -> bool {
+    let text = plain(text).replace('\'', "");
+    text.split(|c: char| !(c.is_alphabetic() || c == ' '))
+        .any(|part| {
+            let words = part.split_whitespace().filter(|word| {
+                !matches!(*word, "please" | "just") && !names.iter().any(|name| name == word)
+            });
+            STOPS.contains(&words.collect::<Vec<_>>().join(" ").as_str())
+        })
+}
+
 fn refuses(text: &str, names: &[String]) -> bool {
     let text = plain(text).replace('\'', "");
     let mut parts = text
@@ -434,6 +490,72 @@ fn has_come_in(newest: &Line, before: &Line) -> bool {
         (Present::Known(now), Present::Known(then)) => now.iter().any(|id| !then.contains(id)),
         _ => false,
     }
+}
+
+/// So many of the newest replies of characters say how wordy the story has become, and
+/// fewer than `FEWEST` say nothing: a first message is often long.
+const NEWEST: usize = 10;
+const FEWEST: usize = 5;
+/// Words in one on average. Flowery replies had 94 where this was tried. Up to 45 the talk
+/// stayed short by itself.
+const WORDY: usize = 60;
+/// For somebody who is to say a lot.
+const WORDY_IF_TALKATIVE: usize = 90;
+
+/// `lines` begins with the newest.
+pub(crate) fn is_wordy<'a>(lines: impl Iterator<Item = &'a Line>, own: Wordiness) -> bool {
+    let of_characters = lines.filter(|line| matches!(line.from, Speaker::Character(_)));
+    let counts: Vec<usize> = of_characters
+        .take(NEWEST)
+        .map(|line| line.text.split_whitespace().count())
+        .collect();
+    let most = match own {
+        Wordiness::Talkative => WORDY_IF_TALKATIVE,
+        Wordiness::FewWords | Wordiness::Usual => WORDY,
+    };
+    counts.len() >= FEWEST && counts.iter().sum::<usize>() > most * counts.len()
+}
+
+/// Whether the card says that this one talks in a grand way. In one sentence have to stand
+/// a word for talking and one for the way. If in doubt they do, and nothing changes.
+pub(crate) fn talks_grandly(card: &Card) -> bool {
+    const TALKS: [&str; 6] = ["speak", "talk", "sentence", "speech", "word", "voice"];
+    const GRANDLY: [&str; 19] = [
+        "grandly",
+        "grandiose",
+        "flowery",
+        "florid",
+        "poet",
+        "archaic",
+        "eloquen",
+        "theatrical",
+        "dramatic",
+        "pompous",
+        "ornate",
+        "elaborate",
+        "lofty",
+        "old-fashioned",
+        "long-winded",
+        "metaphor",
+        "comparison",
+        "rhym",
+        "verse",
+    ];
+    const NOT: [&str; 6] = ["no", "not", "never", "nothing", "without", "hates"];
+    let text = format!("{}\n{}", card.description, card.personality).to_lowercase();
+    text.split(['.', '!', '?', ';', '\n']).any(|sentence| {
+        let words: Vec<&str> = sentence
+            .split(|c: char| !(c.is_alphabetic() || c == '-'))
+            .collect();
+        let begins = |all: &[&str]| {
+            words
+                .iter()
+                .any(|word| all.iter().any(|one| word.starts_with(one)))
+        };
+        begins(&TALKS)
+            && (begins(&GRANDLY) || words.contains(&"grand"))
+            && !NOT.iter().any(|word| words.contains(word))
+    })
 }
 
 /// If in doubt it is no talk: a moment that breaks off in one line is worse than one
@@ -603,7 +725,11 @@ mod tender_tests {
             "\"i cant\"",
             "\"We shouldnt.\"",
         ] {
-            assert_eq!(after(no), Closeness::Refused, "{no}");
+            let now = after(no);
+            assert!(
+                matches!(now, Closeness::Refused | Closeness::Stopped),
+                "{no}"
+            );
         }
         for other in [
             "\"Don't stop.\"",
@@ -627,6 +753,58 @@ mod tender_tests {
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Refused);
         scene.branch = vec![line(Speaker::User, "\"Don't eat that.\"")];
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::None);
+    }
+
+    #[test]
+    fn a_clear_stop_is_told_from_a_no_that_may_mean_something_else() {
+        let mut scene = scene(&["Ilse"]);
+        let mut after = |before: &str, text: &str| {
+            scene.branch = vec![line(Speaker::Narrator, before), line(Speaker::User, text)];
+            closeness(&scene, Audience::Narrator)
+        };
+        for clear in [
+            "\"Stop.\"",
+            "I turn my head. \"Please stop, Ilse.\"",
+            "\"No. Not now.\"",
+            "\"Ilse, not tonight, please.\"",
+            "\"Don\u{2019}t touch me!\"",
+            "\"I said no.\"",
+            "stop",
+        ] {
+            assert_eq!(
+                after("She kisses him.", clear),
+                Closeness::Stopped,
+                "{clear}"
+            );
+            // No word of closeness that would begin something.
+            let near = "She holds Sam by the wrists and leans in until their lips meet.";
+            assert_eq!(after(near, clear), Closeness::Stopped, "{clear}");
+            // "Touch me" is such a word itself.
+            if clear.contains("touch") {
+                continue;
+            }
+            assert_eq!(after("She counts the coins.", clear), Closeness::None);
+            assert_eq!(
+                after("The guard has him by the wrist.", clear),
+                Closeness::None
+            );
+        }
+        for other in [
+            "\"Stop the cart!\"",
+            "\"Wait.\"",
+            "\"No.\"",
+            "\"Not now that the rain has begun, stop here.\"",
+        ] {
+            assert_eq!(
+                after("She kisses him.", other),
+                Closeness::Refused,
+                "{other}"
+            );
+        }
+        assert_eq!(
+            after("She kisses him.", "\"Don't stop.\""),
+            Closeness::Tender
+        );
     }
 
     #[test]
@@ -676,6 +854,47 @@ mod tender_tests {
             line(Speaker::Narrator, "She kisses him."),
         ];
         assert_eq!(closeness(&scene, Audience::Narrator), Closeness::Tender);
+    }
+
+    #[test]
+    fn only_long_replies_are_wordy() {
+        let is = |count: usize, words: usize, own| {
+            let ilse = Speaker::Character(scene(&["Ilse"]).cast[0].id);
+            let both = [
+                line(ilse, &"word ".repeat(words)),
+                line(Speaker::User, &"mine ".repeat(200)),
+            ];
+            let lines: Vec<&Line> = (0..count).flat_map(|_| &both).collect();
+            is_wordy(lines.into_iter().rev(), own)
+        };
+        assert!(is(5, 61, Wordiness::Usual) && !is(5, 60, Wordiness::Usual));
+        assert!(!is(4, 200, Wordiness::Usual));
+        assert!(is(20, 91, Wordiness::Talkative) && !is(20, 90, Wordiness::Talkative));
+    }
+
+    #[test]
+    fn only_a_card_that_says_so_talks_grandly() {
+        let is = |text: &str| {
+            let mut scene = scene(&["Ilse"]);
+            scene.cast[0].card.description = text.into();
+            talks_grandly(&scene.cast[0].card)
+        };
+        for grand in [
+            "A cook. Speaks like an old stage actor: long, grand, old-fashioned sentences.",
+            "Her voice is theatrical.",
+            "Talks in rhymes.",
+        ] {
+            assert!(is(grand), "{grand}");
+        }
+        for other in [
+            "Her grandmother talks a lot.",
+            "Wears an old-fashioned coat. Says few words.",
+            "Dramatic. Treats a small setback as a disaster.",
+            "Never speaks in flowery sentences.",
+            "",
+        ] {
+            assert!(!is(other), "{other}");
+        }
     }
 
     #[test]

@@ -29,9 +29,9 @@ test("a thing without a main part still shows in plain three dimensions", () => 
   expect(sides([beam], false).length).toBeGreaterThan(0);
 });
 
-test("there are thirty things, each with its own shapes and name, and enough for either theme", () => {
+test("there are 46 things, each with its own shapes and name, and enough for either theme", () => {
   expect(catalogue.map((one) => one.id).sort()).toEqual(Object.keys(recipes).sort());
-  expect(new Set(catalogue.map((one) => one.name)).size).toBe(30);
+  expect(new Set(catalogue.map((one) => one.name)).size).toBe(46);
   for (const theme of ["country", "city"] as const) expect(catalogue.filter((one) => one.in.includes(theme)).length).toBeGreaterThan(15);
   // The colour that somebody picks has to change something.
   for (const { id, tint } of catalogue) expect(recipes[id].some((one) => one.colour === tint), id).toBe(true);

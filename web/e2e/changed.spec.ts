@@ -265,9 +265,11 @@ test("the app says so on every page, and nothing about it stands in the address"
   };
   await page.context().setOffline(true);
   await rename(page, "Kitchen");
+  // It has to have arrived, or the other page would be the one that is asked.
+  const sent = other.waitForResponse("**/api/records/batch");
   await rename(other, "Attic");
   await expect(other.getByRole("article", { name: "Attic" })).toBeVisible();
-  await other.waitForResponse((answer) => answer.url().includes("/api/records")).catch(() => {});
+  expect((await sent).ok()).toBe(true);
   await page.context().setOffline(false);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 

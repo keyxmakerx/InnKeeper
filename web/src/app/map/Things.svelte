@@ -12,12 +12,14 @@
   import ThingPicture from "../../ui/ThingPicture.svelte";
   import Elsewhere from "./own/Elsewhere.svelte";
   import type { Theirs } from "./own/others";
-  import { found, groups, inTheme, signOffers, type ThingOffer, things } from "./things";
+  import { found, groupsFor, inTheme, signOffers, type ThingOffer, things } from "./things";
 
   type Props = {
     open: boolean;
     ground: { things: readonly Pick<Ground["things"][number], "thing" | "form">[] };
     theme: MapTheme;
+    /** The map shows rooms. */
+    inside: boolean;
     /** What the person made for this story, and where the pictures among it are. */
     made: readonly MapOwnThing[];
     pictures: Readonly<Record<string, string>>;
@@ -39,6 +41,7 @@
     open = $bindable(),
     ground,
     theme,
+    inside,
     made,
     pictures,
     onthing,
@@ -58,7 +61,7 @@
     ground.things.some((one) => one.thing === thing && one.form === form);
   const shown = $derived.by(() => {
     if (query.trim()) return [{ name: "Found", things: inTheme(found(things, query), theme) }];
-    const all = groups.map(({ name, things }) => ({ name, things: inTheme(things, theme) }));
+    const all = groupsFor(inside).map(({ name, things }) => ({ name, things: inTheme(things, theme) }));
     const used = all.flatMap(({ things }) => things).filter(isUsed);
     return used.length ? [{ name: "Used on this map", things: used }, ...all] : all;
   });

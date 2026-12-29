@@ -22,7 +22,7 @@ import type { MapWhere } from "./MapWhere";
  * One change. Whatever is new gets its id from the caller, so that a later step can
  * name it and the same steps always give the same map.
  */
-export type MapStep = { "place": { place: MapPlace, at: MapWhere, floor: string, } } | { "inside": { place: MapPlace, inside: MapPlace, } } | { "become": { place: MapPlace, now: MapPlace, } } | { "ground": { id: string, ground: MapGround, size: MapSize, place: MapPlace | null, at: MapWhere, floor: string, } } | { "paint": { id: string, paint: MapPaint, area: MapArea, floor: string, belongs: MapPlace | null, } } | { "line": { id: string, ground: MapGround, from: MapWhere, to: MapWhere, 
+export type MapStep = { "place": { place: MapPlace, at: MapWhere, floor: string, } } | { "inside": { place: MapPlace, inside: MapPlace, } } | { "become": { place: MapPlace, now: MapPlace, } } | { "ground": { id: string, ground: MapGround, size: MapSize, place: MapPlace | null, at: MapWhere, floor: string, } } | { "room": { id: string, ground: MapGround, place: MapPlace, corners: [MapPoint, MapPoint], floor: string, } } | { "paint": { id: string, paint: MapPaint, area: MapArea, floor: string, belongs: MapPlace | null, } } | { "line": { id: string, ground: MapGround, from: MapWhere, to: MapWhere, 
 /**
  * 0 means the usual one.
  */

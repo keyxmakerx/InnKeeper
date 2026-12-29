@@ -52,6 +52,9 @@ export const groups: readonly { name: string; things: readonly ThingOffer[] }[] 
   ],
 }));
 export const things = groups.flatMap((group) => group.things);
+/** What stands in rooms comes first inside a house. */
+export const groupsFor = (inside: boolean): typeof groups =>
+  inside ? [...groups].sort((a, b) => Number(b.name === names.rooms) - Number(a.name === names.rooms)) : groups;
 
 /** What fits the theme comes first. The usual tree and the usual house have no form, so they change with the theme. */
 export function inTheme(offers: readonly ThingOffer[], { tree, house }: Pick<MapTheme, "tree" | "house">): ThingOffer[] {
