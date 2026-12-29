@@ -3,6 +3,7 @@ import type { Conflict, Data, Item } from "../data";
 import type { Content, Field } from "./apply";
 import type { NewKind } from "./drafts.svelte";
 import type { Apart, Joins, ReadBy } from "./joining";
+import { isEmptied } from "./ownwords";
 import type { ThingKind } from "./things";
 
 /** Something that the conversation holds text of. What stood in it is not kept here. */
@@ -109,14 +110,38 @@ export async function forgetKept(data: Records, but?: string): Promise<void> {
   for (const { id } of await readKept(data)) if (id !== but) await data.remove(id);
 }
 
+type Holds = { desk: Pick<KeptDesk, "sources" | "refs">; drafts: readonly Pick<KeptDraft, "id" | "collection" | "exists" | "home" | "goes" | "joined" | "only" | "fields" | "decided">[] };
+
 /** All that has to be there, or what was deleted would live on in the conversation. */
-export const heldBy = ({ desk, drafts }: Pick<KeptTalk, "desk" | "drafts">): string[] => [
-  ...new Set([
+export const heldBy = ({ desk, drafts }: Holds): string[] => {
+  // A text for a level has no record of its own, see `levelsHeldBy`.
+  const levels = new Set([...desk.sources, ...drafts].flatMap(({ id, collection }) => (collection === "level" ? [id] : [])));
+  const all = [
     ...desk.sources.map(({ id }) => id),
     ...desk.refs.map(([, id]) => id),
     ...drafts.flatMap((one) => [...(one.exists ? [one.id] : []), ...placesOf(one)]),
-  ]),
-];
+  ];
+  return [...new Set(all)].filter((id) => !levels.has(id));
+};
+
+/** The texts for a level of which it holds something. One that Keeper only drafts, where
+ * nothing stood, is not deleted yet by being empty. */
+export const levelsHeldBy = (sources: readonly KeptSource[], drafts: readonly Pick<KeptDraft, "id" | "collection" | "fields" | "decided">[]): string[] => {
+  const kept = drafts.filter(({ fields, decided }) => [...fields, ...decided].some(({ what, state }) => what === "level" && state === "kept"));
+  return [...new Set([...sources, ...kept].flatMap(({ id, collection }) => (collection === "level" ? [id] : [])))];
+};
+
+type Looks = Pick<Data, "get" | "list" | "save" | "remove" | "idFor">;
+/** Whether something is deleted that it holds, of these if they are given. */
+export async function isGone(data: Looks, talk: Pick<KeptTalk, "desk" | "drafts">, ids?: ReadonlySet<string>): Promise<boolean> {
+  const those = heldBy(talk).filter((one) => !ids || ids.has(one));
+  const items = await Promise.all(those.map((one) => data.get(one)));
+  if (items.some((one) => !one)) return true;
+  const levels = levelsHeldBy(talk.desk.sources, talk.drafts);
+  // On a new device the texts for the levels can still be on their way.
+  if (!levels.length || (ids && !ids.has(await data.idFor("levels")))) return false;
+  return isEmptied(data, levels);
+}
 
 /** The newest of them, up to so many letters. A record of the server's holds 1 MiB. */
 export function lately<T>(all: readonly T[], most: number, textOf: (one: T) => string): T[] {
@@ -128,19 +153,18 @@ export const placesOf = ({ home, goes, joined, only }: { [K in "home" | "goes" |
   [home, goes, joined, only].flatMap((one) => (one ? [one.id] : []));
 
 /** While no conversation is open here: one that holds something that is deleted goes too. */
-export function watchKept(data: Pick<Data, "list" | "get" | "remove" | "subscribe" | "problem">, isOpen: () => boolean): () => void {
+export function watchKept(data: Looks & Pick<Data, "subscribe" | "problem">, isOpen: () => boolean): () => void {
   return data.subscribe((changes) => {
     if (data.problem === "closed" || isOpen()) return;
-    const ids = new Set(changes.filter(({ collection }) => collection !== "settings").map(({ id }) => id));
+    const ids = new Set(changes.map(({ id }) => id));
+    // Among the settings stand the texts for the levels.
     if (ids.size) void dropIfGone(data, ids).catch(() => undefined);
   });
 }
 
-async function dropIfGone(data: Pick<Data, "list" | "get" | "remove">, ids: ReadonlySet<string>): Promise<void> {
+async function dropIfGone(data: Looks, ids: ReadonlySet<string>): Promise<void> {
   for (const { id, talk } of await readKept(data)) {
-    const those = heldBy(talk).filter((one) => ids.has(one));
-    const items = await Promise.all(those.map((one) => data.get(one)));
-    if (items.some((one) => !one)) await data.remove(id);
+    if (await isGone(data, talk, ids)) await data.remove(id);
   }
 }
 

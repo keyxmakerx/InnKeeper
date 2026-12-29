@@ -8,7 +8,9 @@ import { sameService } from "../ai";
 import { traitLines } from "../characters/whole";
 import { LibraryError } from "../library/api";
 import { fold, hasAll, wordsIn } from "../search/words";
+import { LONGEST_LEVEL } from "../levels/levels.svelte";
 import { address, type Screen } from "../shell/address";
+import type { Field } from "./apply";
 import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
@@ -17,7 +19,8 @@ import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
-import { type KeptDesk, lately, placesOf } from "./kept";
+import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
+import { NICKNAMES } from "./instructions";
 import { comesIn, loreApart, toldOn } from "./joining";
 import type { Shown } from "../memory/view";
 import type { Published } from "./published";
@@ -29,10 +32,11 @@ import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
 import { givenAway, leftOver, isForAll, isSameTitle, sayYou, tellSecrets, tidy, usualSections } from "./tidy";
+import { ASKS_NOTHING, asksFor, type AsksFor, goesOn, picks, LEVEL_NAMES, LEVELS, LONGEST_NOTE } from "./ownwords";
 import { traitIn } from "./traits";
 import { type Adds, onlyAdded } from "./more";
 import { lackingIn, meansOther, withoutPeople } from "./whole";
-import { inBrackets, isLeftAlone, isNamedIn, isNobody, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
+import { givesNickname, inBrackets, isLeftAlone, isNamedIn, isNobody, nicknameIn, isPlayer, isRole, looksWide, noesIn, points, wantsCleared, wantsNew, wantsSeveral, withoutNames } from "./words";
 import {
   kindForAi,
   lineForAi,
@@ -185,7 +189,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     "library",
-    "Looks through what people on this server have published for each other. Returns a name, a line, tags and a ref for each, and the person sees the list. Only the person can open them.",
+    "Looks through what people on this server have published. Returns a name, a line, tags and a ref for each, and the person sees the list. Only the person can open them.",
     {
       words: { type: "string", description: "Words to look for. Empty lists the newest." },
       kind: { type: "string", enum: ["any", ...LIBRARY_KINDS] },
@@ -356,6 +360,25 @@ export const AGE_TOOL: ToolDefinition = tool(
   [],
 );
 
+/** Only offered when the person's own words ask about such a text. */
+export const TELLS_TOOL: ToolDefinition = tool(
+  "own_words",
+  "What the person tells every AI that writes for them: a text for all their stories of one level (sfw, nsfw, edge), or the author's note of one scene or story. Without text it gives you what stands there. When they want it changed, give the whole new text after that, and they see a draft. Write it as short, plain instructions, only from what they said. It costs tokens with every reply. If they did not say which level they mean, ask.",
+  {
+    of: { type: "string", enum: [...LEVELS, "note"] },
+    ref: { type: "string", description: "For a note: the scene or story, or your draft of one. Without it the open one." },
+    text: TEXT,
+  },
+  ["of"],
+);
+
+/** The draft tool has this only once the person's own words give a nickname. */
+const withNicknames = (one: ToolDefinition): ToolDefinition => {
+  if (one.name !== "draft") return one;
+  const { properties, ...rest } = one.parameters as { properties: object };
+  return { ...one, parameters: { ...rest, properties: { ...properties, nicknames: { type: "array", items: TEXT, description: NICKNAMES } } } } as ToolDefinition;
+};
+
 const problem = (text: string) => ({ problem: text });
 
 /** For a scene that the AI gave none. */
@@ -375,6 +398,7 @@ const NOT_WRITTEN = "Not written yet";
 const NOT_ALL_FITS = "Not all of it fits what stands there now, and the rest is on the card. To know why, read it with this ref.";
 
 /** Models tell the person that a draft is ready if this does not say that it is not. */
+const ONLY_OWN_WORDS = "The person's text for a level is read and written only with own_words, once they ask about it.";
 const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
 /** For an AI that would otherwise go on looking. */
@@ -505,6 +529,10 @@ export class Desk {
   /** The person typed that they want something deleted. A press on an answer that the AI
    * offered does not count, and it ends with what they write next. */
   private clears = false;
+  /** Which of their texts for every AI the person asks about. */
+  private asksOf: AsksFor = ASKS_NOTHING;
+  /** Those that the AI was told as they are, or wrote. */
+  private readonly heard = new Map<string, string>();
   private clearing: Clearing | undefined;
   /** Refs of what is deleted by now. The AI hears nothing else of it. */
   private readonly gone = new Set<string>();
@@ -578,6 +606,13 @@ export class Desk {
     this.back = kept.inside;
   }
 
+  /** The texts for a level that this conversation holds something of. */
+  get levels(): string[] {
+    const gone = this.emptied;
+    return levelsHeldBy([...this.sources.values()], this.options.drafts.all).filter((id) => !gone.has(id));
+  }
+  private readonly emptied = new Set<string>();
+
   /** Those that this conversation holds something of. */
   knownOf(ids: readonly string[]): string[] {
     const refs = new Set(this.refs.values());
@@ -593,6 +628,7 @@ export class Desk {
     // It stays among the sources: the conversation still holds what was told of it, so
     // the person is still asked before another service gets that.
     this.opened.delete(id);
+    this.emptied.add(id);
   }
 
   /** What the person wrote last. */
@@ -624,12 +660,19 @@ export class Desk {
     this.saidNo = false;
     this.hasAsked = false;
     this.clears = wantsCleared(own);
+    const asks = asksFor(own, isNew);
+    this.asksOf = asks.any ? asks : words.length <= SHORT_ANSWER ? goesOn(this.asksOf, own) : ASKS_NOTHING;
     // The card belongs to what they wrote before.
     this.clearing?.close();
     this.clearing = undefined;
     this.toldOf.clear();
     this.waits = false;
     this.options.published.expire();
+  }
+
+  /** They pressed an answer that the AI offered. */
+  press(answer: string): void {
+    this.asksOf = picks(this.asksOf, answer);
   }
 
   /** What to tell the AI of the open page. No names. */
@@ -905,6 +948,8 @@ export class Desk {
         return this.voice(wanted, service);
       case "ages":
         return this.ages(wanted, service);
+      case "own_words":
+        return this.ownWords(wanted, service);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
@@ -912,16 +957,22 @@ export class Desk {
     }
   }
 
+  /** They wrote what somebody is called, in one of their last messages. */
+  get givesNickname(): boolean {
+    return this.messages.slice(-3).some(givesNickname);
+  }
+
   /** What it can do now. */
   get tools(): readonly ToolDefinition[] {
     const story = this.home !== undefined && this.options.things.get(this.home);
     return [
-      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)),
+      ...TOOLS.filter(({ name }) => !this.makesNew || this.clears || !LOOKING.includes(name)).map((one) => (this.givesNickname ? withNicknames(one) : one)),
       ...(this.clears ? [CLEAR_TOOL] : []),
       ...(this.options.map()?.canChange ? [MAP_TOOL] : []),
       ...(story ? [CORRECT_TOOL] : []),
       ...(this.options.voicings.source ? [VOICE_TOOL] : []),
       ...(this.mayLackAges ? [AGE_TOOL] : []),
+      ...(this.asksOf.any ? [TELLS_TOOL] : []),
     ];
   }
 
@@ -1110,6 +1161,7 @@ export class Desk {
       return problem("Only the person can look into it. Show them where it is with the open tool.");
     }
     const draft = this.options.drafts.byRef(String(wanted.ref));
+    if (draft?.collection === "level") return problem(ONLY_OWN_WORDS);
     if (draft && !draft.exists) return this.written(draft);
     const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
     if (!id) return problem("No such ref. Search first.");
@@ -1309,6 +1361,7 @@ export class Desk {
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
     const id = this.refs.get(ref);
     let draft = drafts.byRef(ref);
+    if (draft?.collection === "level") return notDrafted(ONLY_OWN_WORDS);
     let thing = id ? things.get(id) : undefined;
     if (!draft && !thing) {
       const { kind } = wanted;
@@ -1783,6 +1836,83 @@ export class Desk {
     };
   }
 
+  // What the person tells every AI
+
+  /** Tells such a text, or drafts it. What the model wants opens nothing: only a text that
+   * the person's own words are about is told. */
+  private ownWords(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> | object {
+    const text = textIn(wanted.text)?.trim();
+    const { levels, note, any } = this.asksOf;
+    if (!any) return problem("The person did not ask about that.");
+    if (wanted.of === "note") return note ? this.noteOf(textIn(wanted.ref)?.trim(), text, service) : problem("The person did not ask about a note.");
+    const level = levels.find((one) => one === wanted.of);
+    if (!level) return problem("The person did not say that they mean this level. Ask which: SFW, NSFW or Edge.");
+    return this.levelText(level, text, service);
+  }
+
+  private async levelText(level: (typeof LEVELS)[number], text: string | undefined, service: ServiceRef): Promise<object> {
+    const { things } = this.options;
+    await things.ready();
+    const asked = await things.level(level);
+    if (!this.mayGoTo(asked, service) && !(await this.askFor([asked], service, false, true))) return NOT_READ;
+    // It may have changed while the question was open.
+    const thing = await things.level(level);
+    const now = thing.content.text;
+    if (now) this.take(thing);
+    const name = LEVEL_NAMES[level];
+    return this.tellOrDraft({ thing, key: `level ${level}`, now, text, most: LONGEST_LEVEL, part: { what: "level", title: `In all your ${name} stories` } }, service);
+  }
+
+  private async noteOf(ref: string | undefined, text: string | undefined, service: ServiceRef): Promise<object> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const drafted = ref ? drafts.byRef(ref) : undefined;
+    // A scene that is not kept yet has no record.
+    const fresh = drafted?.kind === "scene" && !drafted.exists ? drafted : undefined;
+    const id = drafted?.id ?? (ref ? (this.refs.get(ref) ?? this.called(ref)) : this.placeOn(this.screen)?.id);
+    let thing = fresh ? undefined : things.get(id ?? "");
+    if (!fresh && !isPlace(thing)) return problem("Only a scene or a story has a note. Give the ref of one, or ask which one they mean.");
+    if (thing) {
+      const asked = await this.whomToAsk(thing, undefined, service);
+      if (asked.length && !(await this.askFor(asked, service, false))) return NOT_READ;
+      // It may have changed while the question was open.
+      await things.ready();
+      thing = things.get(thing.id);
+      if (!isPlace(thing) || !this.mayGoTo(thing, service)) return problem("It is not there any more.");
+      this.take(thing);
+    }
+    const now = isPlace(thing) ? (thing.content.note?.text ?? "") : "";
+    const part = { what: "note" as const, title: "" };
+    return this.tellOrDraft({ thing, draft: fresh, key: `note ${fresh?.id ?? thing!.id}`, now, text, most: LONGEST_NOTE, part }, service);
+  }
+
+  private tellOrDraft(
+    { thing, draft: fresh, key, now, text, most, part }: { thing: Thing | undefined; draft?: Draft | undefined; key: string; now: string; text: string | undefined; most: number; part: Pick<Field, "what" | "title"> & { target?: string } },
+    service: ServiceRef,
+  ): object {
+    const { drafts, showDraft } = this.options;
+    const isKnown = !now || this.heard.get(key) === now;
+    this.heard.set(key, now);
+    if (!text) return { text: now, note: `${now ? "This is all of it." : "Nothing stands there yet."} It holds ${most} letters. To take all of it away, the person empties the box.` };
+    if (!isKnown) return { ...notDrafted("This stands there now. Give the whole new text again, and keep what they did not want changed."), text: now };
+    if (text.length > most) return notDrafted(`That has ${text.length} letters, and ${most} fit. Give a shorter one.`);
+    if (text === now) return notDrafted("That stands there already.");
+    const draft = fresh ?? drafts.beginFor(thing!);
+    const problems = drafts.correct(draft, [{ ...part, before: now, text }]);
+    // Every AI that writes there reads it, so the card says what it was written from.
+    for (const id of this.sources.keys()) if (id !== draft.id) draft.told.add(id);
+    draft.marked ||= draft.collection !== "level" && draft.told.size > 0;
+    draft.careful ||= this.outside;
+    draft.readBy = toldOn(this.options.things, draft);
+    this.wrote.push({ thing: draft.id, service });
+    showDraft(draft);
+    return {
+      draft: draft.ref,
+      note: "The person sees it and decides. Nothing is saved yet.",
+      ...(problems.length ? { problems } : {}),
+    };
+  }
+
   /** The people of the open story whom the AI was told of. */
   private toldIn({ content }: Thing & { collection: "chat" }): string[] {
     return peopleOf(content).filter((id) => this.sources.has(id));
@@ -1877,7 +2007,10 @@ export class Desk {
     const isUnread = draft.isNew && !!known && !this.mayGoTo(known, service);
     this.wrote.push({ thing: draft.id, service });
     if (!this.adds?.isWho) drafts.expect(draft, fresh);
-    const all = tidy(wantedIn(wanted));
+    const written = wantedIn(wanted);
+    // It makes none up, and one that is a secret would be heard by everybody.
+    const names = (written.nicknames ?? []).map((name) => ({ name, how: nicknameIn(name, this.messages) }));
+    const all = tidy({ ...written, nicknames: names.flatMap(({ name, how }) => (how === "given" ? [name] : [])) });
     const texts = draft.kind === "scene" && draft.isNew && draft.awaited.length ? withoutPeople(all) : all;
     const { adds } = this;
     const fitting = adds ? onlyAdded(texts, draft, now.content, adds) : texts;
@@ -1885,6 +2018,8 @@ export class Desk {
     if (adds?.isWho && (fitting.opening || fitting.sections.length)) draft.knowsYou = true;
     const unfit = drafts.fill(draft, now.content, { ...fitting, cast: adds?.isWho ? [] : cast }, known?.content);
     const problems = [...unknown, ...(isUnread && unfit.length ? [NOT_ALL_FITS] : unfit)];
+    if (names.some(({ how }) => !how)) problems.push("Give only nicknames that the person wrote themselves.");
+    if (names.some(({ how }) => how === "hidden")) problems.push("Everybody hears a nickname. A secret or false name belongs in “Secrets”.");
     if (!draft.fields.length && !draft.awaited.length) {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
@@ -2045,6 +2180,7 @@ export class Desk {
     if ("tags" in content && content.tags.length) parts.unshift(`Tags: ${content.tags.join(", ")}`);
     if ("voice" in content && "kind" in content) {
       if (content.age !== null) parts.unshift(`Age: ${content.age}`);
+      if (content.nicknames?.length) parts.unshift(`Nicknames: ${content.nicknames.join(", ")}`);
       if (content.voice) parts.push(`## Example lines\n${content.voice.examples || "None yet."}`);
       for (const { title, text } of content.voice?.openings ?? []) {
         parts.push(`## Opening ${title}\n${text}`);
@@ -2181,6 +2317,7 @@ export function wantedIn(wanted: Record<string, unknown>): Wanted {
     madeUp: textIn(wanted.made_up),
     age: textIn(wanted.age),
     examples: textIn(wanted.examples),
+    nicknames: list(wanted.nicknames).flatMap((one) => textIn(one) ?? []),
     words: list(wanted.words).flatMap((one) => textIn(one) ?? []),
     sections: list(wanted.sections).flatMap(titled),
     opening: titled(wanted.opening)[0],

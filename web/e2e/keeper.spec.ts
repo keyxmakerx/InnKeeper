@@ -1223,6 +1223,45 @@ for (const size of ["computer", "phone"] as const) {
   });
 }
 
+for (const size of ["computer", "phone"] as const) {
+  test(`it writes the person's own text for a level and the note of a story when asked, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    ai.moves = [
+      { own_words: { of: "sfw" } },
+      { own_words: { of: "sfw", text: "Slow and cosy, with dry humour. Let {{user}} walk away from a quarrel." } },
+      "Look whether it says what you mean.",
+    ];
+    await button(page, "Ask Keeper").click();
+    await panel(page).getByRole("textbox", { name: "Ask Keeper" }).fill("From now on I want slow, cosy talk in all my SFW stories");
+    await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(panel(page)).toContainText("It can tell what you like in stories.");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-levels-question-${size}.png` });
+    await button(page, "Let it read").click();
+    const draft = panel(page).getByRole("region", { name: /^Draft: / });
+    await expect(draft).toContainText("Every AI that writes in your SFW stories reads this.");
+    await settled(page);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-levels-${size}.png` });
+    await draft.getByRole("button", { name: "Keep In all your SFW stories" }).click();
+    await expect(draft).toContainText("Kept");
+
+    ai.moves = [{ own_words: { of: "note", text: "It is always night." } }, "And the note."];
+    await ask(page, "Write an author's note for this story: it is always night");
+    await button(page, "Let it read").click();
+    const note = panel(page).getByRole("region", { name: /^Draft: / }).last();
+    await expect(note).toContainText("Every AI that writes in this story reads this.");
+    await note.getByRole("button", { name: "Keep Author’s note" }).click();
+    await expect(note).toContainText("Kept");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-note-${size}.png` });
+    await button(page, "Close Keeper").click();
+    await expect(page.getByRole("textbox", { name: "Author's note" })).toHaveValue("It is always night.");
+    await button(page, "Ask Keeper").click();
+    await draft.first().getByRole("link", { name: "Open it" }).click();
+    await expect(page.getByRole("textbox", { name: "In all your SFW stories", exact: true })).toHaveValue(/^Slow and cosy/);
+  });
+}
+
 test("where the old word still stands after a change, the card says so, and one press asks for the rest", async ({ page }) => {
   await enter(page);
   await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
