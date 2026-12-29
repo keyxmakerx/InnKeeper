@@ -93,17 +93,32 @@ test("a lorebook is brought in, filtered and deleted with its lore", async ({ pa
   await expect(page.getByText("No lore yet.")).toBeVisible();
 });
 
-/** Whether the server has this record. What is saved on the page gets there a little later. */
-function hasArrived(id: string): boolean {
-  const database = openDatabase("e2e-story-data");
-  const found = database.prepare("SELECT 1 FROM records WHERE id = ?").get(Buffer.from(id.replaceAll("-", ""), "hex"));
-  database.close();
-  return found !== undefined;
+/** Whether the server has this record and this browser knows it. Without the second,
+ * the browser takes what the server alters for a change made in another place. */
+async function hasArrived(page: Page, id: string): Promise<boolean> {
+  return page.evaluate(async (id) => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    for (const { name } of await indexedDB.databases()) {
+      if (!name?.startsWith("innkeeper-records")) continue;
+      const db = await done(indexedDB.open(name));
+      const records = db.transaction(["confirmed", "pending"]);
+      const [confirmed, pending] = await Promise.all(
+        ["confirmed", "pending"].map((store) => done(records.objectStore(store).count(id))),
+      );
+      db.close();
+      if (confirmed === 1 && pending === 0) return true;
+    }
+    return false;
+  }, id);
 }
 
 /** The server gives out this record altered, as one that was damaged on its disk. */
-async function damage(id: string) {
-  await expect.poll(() => hasArrived(id), { timeout: SLOW }).toBe(true);
+async function damage(page: Page, id: string) {
+  await expect.poll(() => hasArrived(page, id), { timeout: SLOW }).toBe(true);
   const database = openDatabase("e2e-story-data");
   const record = Buffer.from(id.replaceAll("-", ""), "hex");
   const { user_id, blob } = database
@@ -123,7 +138,7 @@ test("nothing is deleted before the person knows which story does not open", asy
   await collection(page, true);
   await page.goto("/#/");
   const link = page.getByRole("main").getByRole("listitem").getByRole("link", { name: /Not played yet/ });
-  await damage((await link.getAttribute("href"))!.split("/").at(-1)!);
+  await damage(page, (await link.getAttribute("href"))!.split("/").at(-1)!);
   await page.goto("/#/collection");
   await page.reload();
   await page.getByRole("searchbox").fill("marta");

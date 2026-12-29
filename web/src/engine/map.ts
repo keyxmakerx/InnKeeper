@@ -29,6 +29,7 @@ import type { MapStep } from "./types/MapStep";
 import type { MapView } from "./types/MapView";
 import type { NamedPlace } from "./types/NamedPlace";
 import type { Numbers } from "./types/Numbers";
+import type { PlanFor } from "./types/PlanFor";
 import type { Prepared } from "./types/Prepared";
 import type { ReadSteps } from "./types/ReadSteps";
 import type { Same } from "./types/Same";
@@ -166,6 +167,25 @@ export interface LookingAt {
 
 /** For an AI: how it writes changes, one on each line. */
 export const mapLines = (): string => core.mapLines();
+
+/** For an AI: how it writes what is there, for the app to lay out. `readMapSteps` takes
+ * either. */
+export const planLines = (): string => core.planLines();
+
+/** Which map a plan is for. Null if the text is none. `here` is where the persona is. */
+export const planFor = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  map: string,
+  names: NamedPlace[],
+  here: MapPlace | null,
+  text: string,
+): PlanFor | null =>
+  answer(() =>
+    core.planFor(json(story), seed, json(maps), pair(knowing), json(map), json(names), json(here), text),
+  );
 
 /**
  * For an AI: what the user sees of a map, in words. A place that `names` does not

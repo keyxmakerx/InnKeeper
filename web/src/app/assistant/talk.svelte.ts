@@ -17,18 +17,18 @@ import { address, type Screen } from "../shell/address";
 import { describe } from "../together/services";
 import { ASKED } from "../together/words";
 import type { Field } from "./apply";
-import { Desk, type Found, type Gap, type Link, type Question } from "./desk";
+import { ALL_THERE, Desk, type Found, type Gap, type Link, type Question } from "./desk";
 import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
-import { instructions, mapInstructions, mapRequest } from "./instructions";
+import { instructions, mapInstructions, mapRequest, planInstructions, planRequest, wantsPlan } from "./instructions";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, heldBy, type KeptTalk, lately, readKept } from "./kept";
 import { AGES, placeOf } from "./links";
 import type { Idea } from "./more";
 import { NAME } from "./name";
-import { onMap } from "./onmap.svelte";
+import { DRAW_PLACE, onMap, type Proposed } from "./onmap.svelte";
 import { isToolAnswer, readChanges, readDrafts, withoutCodes, withoutHalf } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
@@ -647,33 +647,50 @@ export class Talk {
       signal.throwIfAborted();
       if (map === undefined) throw refused();
       const reply = Math.min(MOST_REPLY, Math.floor(contextOf(choice) / 4));
-      const messages: ChatMessage[] = [
-        { role: "system", content: mapInstructions() },
-        { role: "user", content: mapRequest(map.map, words, map.scene) },
+      const planning = (): ChatMessage[] => [
+        { role: "system", content: planInstructions() },
+        { role: "user", content: planRequest(map.places, words, map.scene) },
       ];
+      let isPlan = words === DRAW_PLACE;
+      let messages: ChatMessage[] = isPlan
+        ? planning()
+        : [
+            { role: "system", content: mapInstructions() },
+            { role: "user", content: mapRequest(map.map, words, map.scene) },
+          ];
       const asked: ChatMessage = { role: "user", content: words };
-      for (let isLast = false; ; isLast = true) {
+      for (let isLast = false; ; ) {
         const one = await this.oneReply(choice, { messages, params: { max_tokens: reply }, background: "form", context: choice.context_tokens }, signal);
         const { text, reason } = one;
         // Half of the changes would leave a map that nobody asked for.
         if (one.broke) throw one.broke.why;
         if (!text.trim()) throw new NotAnswered(one.thought && reason === "length" ? ONLY_THOUGHT : NO_WORDS);
+        const isTurning = !isPlan && wantsPlan(text);
         const { said, changes } = readChanges(text);
-        const { shown, problems } = desk.proposeOnMap(changes ?? text);
-        const isQuestion = changes === undefined && !shown;
-        if (shown || isQuestion) {
-          const answer = shown ? [said, "Look at the map."].filter(Boolean).join("\n\n") : text;
+        const { shown, problems, isThere }: Proposed = isTurning ? { shown: 0, problems: [] } : desk.proposeOnMap(changes ?? text);
+        const isQuestion = !isTurning && !isPlan && changes === undefined && !shown;
+        const isDone = isPlan && !!isThere && !shown;
+        if (shown || isQuestion || isDone) {
+          const found = isDone ? ALL_THERE : "Look at the map.";
+          const answer = isQuestion ? text : [said, found].filter(Boolean).join("\n\n");
           this.update(() => ({ text: answer }));
           if (reason === "length") this.problem = "The AI stopped before it was done.";
           return [...this.messages, asked, { role: "assistant", content: answer }];
         }
-        if (isLast) throw new NotAnswered(NOT_READ);
+        if (isLast && !isTurning) throw new NotAnswered(NOT_READ);
         // The answer can take a minute, and somebody may have joined the story meanwhile.
         const mayGoOn = await desk.mayContinue(service);
         signal.throwIfAborted();
         if (!mayGoOn || desk.unsure) throw refused();
         this.update(() => ({ text: "" }));
-        messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} Write all changes again, between MAP and END.` });
+        if (isTurning) {
+          isPlan = true;
+          messages = planning();
+          continue;
+        }
+        isLast = true;
+        const again = isPlan ? "Write the whole plan again, and nothing else." : "Write all changes again, between MAP and END.";
+        messages.push({ role: "assistant", content: text }, { role: "user", content: `None of it could be done. ${problems.join(" ")} ${again}` });
       }
     });
   }

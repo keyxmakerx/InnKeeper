@@ -22,6 +22,11 @@ use super::steps::{
 };
 use crate::private_debug;
 
+mod plan;
+
+use plan::plan_of;
+pub use plan::{PLAN_LINES, PlanFor, plan_for};
+
 /// What an AI is told about how to write a change, one on each line.
 pub const STEP_LINES: &str = "\
 add floor above: NAME
@@ -32,7 +37,7 @@ add place: NAME, north of NAME
 add building: NAME, in the east
 add large lake, south of NAME
 add wood: NAME, behind NAME
-add 2 benches, in NAME
+add 2 beds, in NAME
 add river from the north to the south
 add road from NAME to NAME
 scatter pines and rocks along NAME, loose
@@ -113,12 +118,14 @@ pub enum LineProblem {
     Hidden(String),
     /// More lines, or more things in one line, than are taken at once.
     TooMany,
+    /// No map can show these.
+    NoPicture(String),
 }
 
 private_debug!(NamedPlace, ReadSteps, ReadLine, LineProblem);
 
 type Read<T> = Result<T, LineProblem>;
-use LineProblem::{Hidden, OnItsPage, Taken, TooMany, Unclear, Unknown};
+use LineProblem::{Hidden, NoPicture, OnItsPage, Taken, TooMany, Unclear, Unknown};
 
 /// What the user has on their screen of this map, in words. A place that is not in
 /// `names` is left out.
@@ -198,7 +205,8 @@ pub fn describe(seen: &Atlas, map: Uuid, names: &[NamedPlace]) -> String {
     text.join("\n")
 }
 
-/// Turns lines into steps, for [`change`](super::change). `ids` are new, for what the
+/// Turns lines as in [`STEP_LINES`], or a plan as in [`PLAN_LINES`], into steps for
+/// [`change`](super::change). `ids` are new, for what the
 /// lines add. `floor` is the one that the user looks at. `hidden` are places that the
 /// map does not show, so that a new one does not get the name of one of them. A line that cannot be read
 /// is left out, and the others count all the same.
@@ -221,15 +229,25 @@ pub fn read_steps<'a>(
     };
     // What lines would have added that met something hidden, and what that is called.
     let mut away: Vec<(String, String)> = Vec::new();
+    let items = plan_of(text).map(|plan| book.plan(text, plan));
     let lines = text.lines().map(bare).filter(|line| !line.is_empty());
-    for (at, line) in lines.enumerate() {
+    let lines: Vec<String> = match &items {
+        Some(items) => items.iter().map(|item| item.line.clone()).collect(),
+        None => lines.collect(),
+    };
+    // A plan is cut where it is read.
+    let most = items.as_ref().map_or(LINES, Vec::len);
+    for (at, line) in lines.into_iter().enumerate() {
         let mut tried = Vec::new();
-        let steps = if at < LINES && line.chars().count() > LETTERS {
+        let steps = if at < most && items.is_none() && line.chars().count() > LETTERS {
             Err(Unclear)
-        } else if at < LINES {
+        } else if at < most {
             // What a refused line would have added must not be named later.
             let before = (book.things.clone(), book.floors.clone(), book.now);
-            let steps = book.read(&line);
+            let steps = match &items {
+                Some(items) => book.read_item(&items[at]),
+                None => book.read(&line),
+            };
             let met = book.met.take();
             match steps {
                 Err(problem) => {
@@ -264,7 +282,7 @@ pub fn read_steps<'a>(
                     }
                 }
             }
-        } else if at == LINES {
+        } else if at == most {
             Err(TooMany)
         } else {
             break;
@@ -324,6 +342,7 @@ impl Named {
 }
 
 struct Book<'a> {
+    seen: &'a Atlas,
     ground: Option<&'a Ground>,
     floors: Vec<FloorName>,
     things: Vec<Named>,
@@ -361,6 +380,7 @@ impl<'a> Book<'a> {
             spots.chain(ground.within.iter().map(|one| &one.place))
         });
         let mut book = Self {
+            seen,
             ground,
             floors: Vec::new(),
             things: Vec::new(),
@@ -1132,7 +1152,7 @@ impl<'a> Book<'a> {
                 let name = name.ok_or(Unclear)?;
                 let place = self.new_place(&name)?;
                 named(self, name.clone(), "", MapItem::Place(place.clone()));
-                let called = called(&place, &self.unhidden(&name));
+                let called = self.called(&place, &name);
                 steps.push(MapStep::Place { place, at, floor });
                 steps.extend(called);
             }
@@ -1168,7 +1188,7 @@ impl<'a> Book<'a> {
                     });
                 }
                 if let (Some(place), Some(name)) = (&place, &name) {
-                    steps.extend(called(place, &self.unhidden(name)));
+                    steps.extend(self.called(place, name));
                 }
                 // Green ground alone would be a meadow.
                 if ground == MapGround::Growth {
@@ -1593,6 +1613,22 @@ impl<'a> Book<'a> {
         }
     }
 
+    /// A place without a piece is stored in lower case, so its name needs a step of its
+    /// own unless only the first letter is a capital, or the story calls it that already.
+    fn called(&self, place: &MapPlace, name: &str) -> Option<MapStep> {
+        let small = name.chars().skip(1).all(|letter| !letter.is_uppercase());
+        let told = self.places.get(place).is_some_and(|own| *own == name);
+        if small || told || !matches!(place, MapPlace::Loose(_)) {
+            return None;
+        }
+        let looks = MapLooks {
+            name: Some(self.unhidden(name)),
+            ..MapLooks::default()
+        };
+        let item = MapItem::Place(place.clone());
+        Some(MapStep::Look { item, looks })
+    }
+
     /// None if the line is not about a floor.
     fn add_floor(&mut self, head: &str, tail: Option<&str>) -> Option<Read<Vec<MapStep>>> {
         let said = key(head);
@@ -1938,21 +1974,6 @@ fn relation(text: &str) -> Option<(Relation, &str)> {
         let side = low[start.len()..].split([' ', ',']).next()?;
         side_word(side).map(|_| (Relation::Within, &text[start.len()..]))
     })
-}
-
-/// A place without a piece is stored in lower case, so its name needs a step of its
-/// own unless only the first letter is a capital.
-fn called(place: &MapPlace, name: &str) -> Option<MapStep> {
-    let small = name.chars().skip(1).all(|letter| !letter.is_uppercase());
-    if small || !matches!(place, MapPlace::Loose(_)) {
-        return None;
-    }
-    let looks = MapLooks {
-        name: Some(name.to_owned()),
-        ..MapLooks::default()
-    };
-    let item = MapItem::Place(place.clone());
-    Some(MapStep::Look { item, looks })
 }
 
 /// What stands behind one of these words, in any case.
@@ -2324,6 +2345,7 @@ const KINDS: &[(&str, Kind)] = &[
     ("bench", thing(MapThingKind::Seat, "")),
     ("seat", thing(MapThingKind::Seat, "")),
     ("hut", thing(MapThingKind::Dwelling, "")),
+    ("tent", thing(MapThingKind::Dwelling, "tent")),
     ("cottage", thing(MapThingKind::Dwelling, "")),
     ("barn", thing(MapThingKind::Dwelling, "barn")),
     ("stable", thing(MapThingKind::Dwelling, "barn")),
@@ -2337,6 +2359,8 @@ const KINDS: &[(&str, Kind)] = &[
     ("statue", thing(MapThingKind::Landmark, "")),
     ("fountain", thing(MapThingKind::Landmark, "fountain")),
     ("windmill", thing(MapThingKind::Landmark, "mill")),
+    ("lighthouse", thing(MapThingKind::Landmark, "lighthouse")),
+    ("ruin", thing(MapThingKind::Landmark, "ruin")),
     ("chapel", thing(MapThingKind::Landmark, "chapel")),
     ("church", thing(MapThingKind::Landmark, "chapel")),
     ("temple", thing(MapThingKind::Landmark, "chapel")),
@@ -2345,8 +2369,37 @@ const KINDS: &[(&str, Kind)] = &[
     ("well", thing(MapThingKind::Landmark, "well")),
     ("sign", thing(MapThingKind::Sign, "")),
     ("signpost", thing(MapThingKind::Sign, "")),
-    ("chest", thing(MapThingKind::Container, "")),
-    ("crate", thing(MapThingKind::Container, "")),
+    ("chair", thing(MapThingKind::Seat, "chair")),
+    ("stool", thing(MapThingKind::Seat, "chair")),
+    ("armchair", thing(MapThingKind::Seat, "chair")),
+    ("sofa", thing(MapThingKind::Seat, "sofa")),
+    ("couch", thing(MapThingKind::Seat, "sofa")),
+    ("table", thing(MapThingKind::Other, "table")),
+    ("desk", thing(MapThingKind::Other, "table")),
+    ("workbench", thing(MapThingKind::Other, "table")),
+    ("bed", thing(MapThingKind::Other, "bed")),
+    ("bunk", thing(MapThingKind::Other, "bed")),
+    ("cot", thing(MapThingKind::Other, "bed")),
+    ("hammock", thing(MapThingKind::Other, "bed")),
+    ("counter", thing(MapThingKind::Other, "counter")),
+    ("bath", thing(MapThingKind::Other, "bath")),
+    ("bathtub", thing(MapThingKind::Other, "bath")),
+    ("tub", thing(MapThingKind::Other, "bath")),
+    ("fireplace", thing(MapThingKind::Fire, "hearth")),
+    ("hearth", thing(MapThingKind::Fire, "hearth")),
+    ("stove", thing(MapThingKind::Fire, "stove")),
+    ("oven", thing(MapThingKind::Fire, "stove")),
+    ("shelf", thing(MapThingKind::Container, "shelf")),
+    ("shelves", thing(MapThingKind::Container, "shelf")),
+    ("bookshelf", thing(MapThingKind::Container, "shelf")),
+    ("bookshelves", thing(MapThingKind::Container, "shelf")),
+    ("bookcase", thing(MapThingKind::Container, "shelf")),
+    ("cupboard", thing(MapThingKind::Container, "cupboard")),
+    ("wardrobe", thing(MapThingKind::Container, "cupboard")),
+    ("cabinet", thing(MapThingKind::Container, "cupboard")),
+    ("locker", thing(MapThingKind::Container, "cupboard")),
+    ("chest", thing(MapThingKind::Container, "chest")),
+    ("crate", thing(MapThingKind::Container, "crate")),
     ("barrel", thing(MapThingKind::Container, "barrel")),
     ("bin", thing(MapThingKind::Container, "bin")),
     ("vehicle", thing(MapThingKind::Vehicle, "")),
@@ -2357,6 +2410,11 @@ const KINDS: &[(&str, Kind)] = &[
     ("boat", thing(MapThingKind::Vehicle, "boat")),
     ("ship", thing(MapThingKind::Vehicle, "boat")),
     ("machine", thing(MapThingKind::Machine, "")),
+    ("control desk", thing(MapThingKind::Machine, "console")),
+    ("console", thing(MapThingKind::Machine, "console")),
+    ("controls", thing(MapThingKind::Machine, "console")),
+    ("control panel", thing(MapThingKind::Machine, "console")),
+    ("computer", thing(MapThingKind::Machine, "console")),
     ("crane", thing(MapThingKind::Machine, "crane")),
     ("bridge", thing(MapThingKind::Crossing, "")),
     ("campfire", thing(MapThingKind::Fire, "")),

@@ -1408,3 +1408,55 @@ for (const [name, viewport] of Object.entries(sizes)) {
     expect(await topOf(keep)).toBe(place);
   });
 }
+
+test("a whole place is drawn from what an AI says is there", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  ai.moves = [
+    "INSIDE The Lantern Inn\nFLOOR Ground floor\nTaproom | large | fireplace, tables\nKitchen | usual | stove, harp\nFLOOR Upper floor\nBlue room | small | bed\nEND",
+  ];
+  await button(page, "Draw this place").click();
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = page.getByRole("region", { name: "What Keeper would change" });
+  await expect(page.getByText("The map has no picture for: harp.")).toBeVisible();
+  await expect(page.getByText("It saves by itself.")).toHaveCount(0);
+  const mark = (name: string) => page.locator("[data-mark]").filter({ hasText: name });
+  await expect(mark("Taproom")).toBeVisible();
+  await page.getByRole("button", { name: "Upper floor", exact: true }).click();
+  await expect(mark("Blue room")).toBeVisible();
+  await expectAccessible(page);
+  // Thrown away, it shows the map from before.
+  await draft.getByRole("button", { name: "Change it" }).click();
+  await expect(mark("Taproom")).toHaveCount(0);
+  await expect(mark("The Lantern Inn")).toBeVisible();
+
+  ai.moves = ["INSIDE The Lantern Inn\nTaproom | large | fireplace\nKitchen | usual | stove\nEND"];
+  await page.keyboard.press("Enter");
+  await draft.getByRole("button", { name: "Keep" }).click();
+  await expect(mark("Kitchen")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(mark("Kitchen")).toHaveCount(0);
+});
+
+test("a village that was just drawn is in sight with its roofs", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page);
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  ai.moves = ["OUTSIDE village\nThe chapel | north | chapel, tower, 2 houses\nPine wood | north | wood\nMarket square | middle | square\nHarbour | south | lighthouse\nEND"];
+  await button(page, "Draw this place").click();
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+  // Measured in one go, because the map moves up when the line above a draft goes.
+  const below = (what: string) =>
+    page.locator(".hold").evaluate((hold, what) => {
+      const top = (one: Element) => one.getBoundingClientRect().top;
+      return Math.min(...[...hold.querySelectorAll(what)].map(top)) - top(hold);
+    }, what);
+  await expect.poll(() => below("[data-mark]")).toBeGreaterThan(0);
+  await expect.poll(() => below("g.thing")).toBeGreaterThan(10);
+});

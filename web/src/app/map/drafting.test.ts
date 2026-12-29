@@ -1,3 +1,4 @@
+import { FIRST_FLOOR } from "../../engine/map";
 // @vitest-environment node
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newPiece } from "../../engine";
@@ -5,7 +6,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { readerOf } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
-import { onMap } from "../assistant/onmap.svelte";
+import { DRAW_PLACE, onMap } from "../assistant/onmap.svelte";
 import { PretendAi } from "../assistant/pretendAi";
 import { Talk } from "../assistant/talk.svelte";
 import { modelsOf } from "../assistant/testing";
@@ -335,8 +336,83 @@ test("the AI hears what the story says of its place, with the map", async () => 
   ai.moves = ["MAP\nadd 2 rooms: Kitchen, Taproom\nEND"];
   await talk.askMap("Draw the place of this story");
   const [rules, asked] = ai.asked[0]!.messages;
-  expect(rules!.content).toContain("draw its inside");
+  expect(rules!.content).toContain("the word PLAN");
   expect(asked!.content).toMatch(/^What the story says of its place:\n[^]+\n\nThe map now:/);
   // It is the map's own story, so all of the draft can still be kept at once.
   expect(drafting.lines.every(({ on }) => on)).toBe(true);
+});
+
+const PLAN = "INSIDE Lantern Inn\nFLOOR Ground floor\nTaproom | large | barrels, a harp\nKitchen | usual | fire\nFLOOR Upper floor\nBlue room | small | chest\nEND";
+
+test("a place is drawn from a plan, in the house that it is about", async () => {
+  const { talk, drafting, page, names } = await open();
+  const before = { map: page.ground.map, names: names() };
+  const saved = page.maps.all.length;
+  ai.moves = [PLAN];
+  await talk.askMap(DRAW_PLACE);
+  const [rules, asked] = ai.asked[0]!.messages;
+  expect(rules!.content).toContain("AROUND IT");
+  expect(asked!.content).toMatch(/\n\nPlaces that the story knows already:\n- /);
+  expect(asked!.content).not.toContain("Silver Mine");
+  expect(drafting.leftOut).toEqual(["The map has no picture for: harp."]);
+  expect(page.ground.map).not.toBe(before.map);
+  const inside = drafting.ground.inside!;
+  expect(page.nameOf(inside)).toBe("The Lantern Inn");
+  expect(drafting.ground.floors).toHaveLength(2);
+  // Where one is, and not on the new floor.
+  expect(drafting.floor).toBe(FIRST_FLOOR);
+  expect(drafting.ground.shapes.filter(({ ground }) => ground === "room").length).toBeGreaterThan(2);
+  // Thrown away, it leads back to where one was.
+  expect(drafting.drop()).toBe(DRAW_PLACE);
+  expect([page.ground.map, names()]).toEqual([before.map, before.names]);
+  expect(page.maps.all).toHaveLength(saved);
+
+  ai.moves = [PLAN];
+  await talk.askMap(DRAW_PLACE);
+  drafting.keep();
+  expect(page.problem).toBeUndefined();
+  expect(page.ground.inside).toBe(inside);
+  expect(names()).toEqual(expect.arrayContaining(["Blue room", "Kitchen", "Taproom"]));
+
+  // Drawn a second time, there is nothing to add.
+  const things = page.ground.things.length;
+  ai.moves = [PLAN];
+  await talk.askMap(DRAW_PLACE);
+  expect(drafting.draft).toBeUndefined();
+  expect(talk.said.at(-1)!.text).toBe("All of that is on the map already.");
+  expect(page.ground.things).toHaveLength(things);
+  page.undo();
+  expect(page.mapIn(inside)).toBeUndefined();
+});
+
+test("whoever asks for the whole place in other words gets a plan as well", async () => {
+  const { talk, drafting } = await open();
+  ai.moves = ["PLAN", "I would rather not.", PLAN];
+  await talk.askMap("Make me a map of all of it");
+  expect(ai.asked).toHaveLength(3);
+  expect(ai.asked[1]!.messages[0]!.content).toContain("AROUND IT");
+  expect(ai.asked[1]!.messages).toHaveLength(2);
+  expect(drafting.lines.length).toBeGreaterThan(3);
+});
+
+test("a village is drawn on the map around the house that is looked at", async () => {
+  const { talk, drafting, page } = await open();
+  const around = page.ground.map;
+  ai.moves = [PLAN];
+  await talk.askMap(DRAW_PLACE);
+  drafting.keep();
+  expect(page.ground.map).not.toBe(around);
+  ai.moves = ["OUTSIDE snow\nOld mill | north | windmill\nFrost lake | east | lake\nEND"];
+  await talk.askMap(DRAW_PLACE);
+  expect(page.ground.map).toBe(around);
+  expect(drafting.ground.spots.map(({ place }) => drafting.nameOf(place))).toContain("Old mill");
+});
+
+test("the tool gives the form of a plan for a whole place", async () => {
+  const { talk } = await open();
+  ai.moves = [{ map: { whole: true } }, "There."];
+  await talk.send("Draw the inn");
+  const told = JSON.stringify(ai.asked[1]!.messages.at(-1));
+  expect(told).toContain("AROUND IT");
+  expect(told).not.toContain("add road from");
 });

@@ -102,6 +102,8 @@
   const least = $derived(indoors ? 40 : 58);
   const most = 270;
   const edge = 74;
+  /** How far the edge of the map fades out. */
+  const shade = 36;
   /** How many steps wide a picture is. */
   const span = 7;
   /** Steps that somebody walks in a second. */
@@ -464,17 +466,34 @@
     // In three dimensions the land around each place has a size, and is cut off nowhere.
     const all = solid ? Math.min((width - 32) / (wide + 1.2), (height - 150) / (high + 1)) : Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
-    const enough = Math.min(width < 640 ? 96 : 92, Math.max(all, apart()));
+    const close = Math.min(width < 640 ? 96 : 92, Math.max(all, apart()));
+    // A little further away, if that brings the roofs into sight as well.
+    const marks = reach([...spots.values()]);
+    const roofs = picture ? [] : tops();
+    const roofed = (height - edge - shade) / (marks.bottom - Math.min(marks.top, ...roofs.map(({ y }) => y))) / (solid ? 0.8 : 1);
+    const enough = roofed > close * 0.85 ? Math.min(close, roofed) : close;
     scale = Math.max(Math.min(all, 180), enough);
     middle = about;
     if (all < enough) {
       // Ground and trees may run out of sight, if that brings every place into it. As little of them as that takes.
-      const { left, right, top, bottom } = reach([...spots.values()]);
+      const { left, right, top, bottom } = reach([...spots.values(), ...roofs.map(({ x, y }) => ({ x, y: y + (edge - shade) / enough }))]);
       const [across, along] = [(width / 2 - edge * 0.8) / enough, (height / 2 - edge) / enough / (solid ? 0.8 : 1)];
-      if (right - left <= across * 2 && bottom - top <= along * 2) middle = { x: clamp(middle.x, right - across, left + across), y: clamp(middle.y, bottom - along, top + along) };
-      else goTo(self?.place ?? places[0]?.id);
+      const own = spots.get(self?.place ?? places[0]?.id ?? "") ?? middle;
+      // Nor is there empty land on one side while places are out of sight on the other.
+      const within = (whole: number, own: number, low: number, high: number, half: number) =>
+        high - low <= half * 2 ? clamp(whole, high - half, low + half) : clamp(own, low + half, high - half);
+      // A long name at the edge needs a little more than its mark.
+      const sideways = right - left <= across * 2 ? across : across - 0.3;
+      middle = { x: within(middle.x, own.x, left, right, sideways), y: within(middle.y, own.y, top, bottom, along) };
     }
     keep();
+  }
+  /** The upper edges of what stands at a place. */
+  function tops(): Spot[] {
+    const all = [...spots.values()];
+    const built = scenery.filter((one) => !one.sown && one.kind !== "trees" && one.kind !== "hill" && one.kind !== "water");
+    const near = built.filter((one) => all.some((spot) => Math.hypot(spot.x - one.x, spot.y - one.y) < 1));
+    return near.map((one) => ({ x: one.x, y: one.y - 0.4 * (one.size ?? 1) }));
   }
   /** The scale from which on no mark of a small map covers another. */
   function apart() {
@@ -514,6 +533,15 @@
     untrack(() => {
       if (solid && indoors && seenOnce && !strayed && !editing) fit();
     });
+  });
+  // A map that was drawn anew comes into view whole, also once the draft no longer takes
+  // room from it. Whoever moved it since keeps it as it is.
+  const redrawn = $derived(places.filter(({ id }) => proposed[id]).length > 2);
+  let whole = false;
+  $effect(() => {
+    void [width, height];
+    if (redrawn) whole = true;
+    if (whole) untrack(() => seenOnce && !shown && !strayed && fit());
   });
   /** How the map stood before a note opened, and where the note then left it. */
   let before: { middle: Spot; scale: number; turn: number; height: number; left: Spot } | undefined;
@@ -565,6 +593,8 @@
     if (now === awaited) return void (awaited = undefined);
     if (!was || !now || !seenOnce || solid || shown) return;
     untrack(() => {
+      // It was just put into view for this height.
+      if (whole && !strayed) return;
       const lower = ({ x, y }: Spot): Spot => ({ x, y: y + (now - was) / 2 / scale });
       middle = lower(middle);
       if (fitted) fitted = { ...fitted, middle: lower(fitted.middle) };
