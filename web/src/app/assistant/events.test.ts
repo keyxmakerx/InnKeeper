@@ -124,6 +124,15 @@ test("a scene without them is asked for them once, and not if the person wants n
   expect(talk.drafts.all).toHaveLength(2);
 });
 
+test("an AI that never writes them is asked twice at most", async () => {
+  const again = (line: string) => ({ draft: { ref: "draft-1", line } });
+  ai.moves = [{ draft: quay({ sections: [SITUATION] }), "draft#2": mara() }, ...["Fog.", "Mist.", "Rain.", "Snow.", "Hail.", "Wind."].map(again), "Here."];
+  await talk.send("Make a scene on a quay with a ferrywoman");
+  const asks = ai.asked.at(-1)!.messages.filter(({ content }) => content?.includes("again with only two sections"));
+  expect(asks).toHaveLength(2);
+  expect(ai.asked.length).toBeLessThanOrEqual(4);
+});
+
 test("asked for after the scene was kept, they wait for a press", async () => {
   ai.moves = [{ draft: quay({ sections: [SITUATION] }), "draft#2": mara() }];
   await talk.send("Make a scene on a quay with a ferrywoman, without events");
