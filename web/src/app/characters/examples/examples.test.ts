@@ -11,6 +11,7 @@ import { faceOf, faces } from "../faces";
 import { newPersona } from "../personas";
 import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
+import { isOurs, OURS, printOf } from "./ours";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../../wasm/inn_wasm_bg.wasm");
@@ -89,6 +90,34 @@ describe.each(examples)("$name", (example) => {
     const others = new Set(ids(two));
     expect(ids(one).filter((id) => others.has(id))).toEqual([]);
   });
+});
+
+test("a story that begins from an example is known by its own words", async () => {
+  const stories = await Promise.all(
+    examples.map(async (example) => {
+      const { subject } = await copyExample(example, []);
+      if (typeof subject === "string" || !("scene" in subject)) throw new Error("a scene");
+      const [scene, cast] = subject.scene;
+      const byId = new Map(cast.map((one) => [one.id, one]));
+      return beginFrom(scene, newPersona("Sam", ""), scene.openings[0], byId).roleplay;
+    }),
+  );
+  // Changed one of the texts? Then add its new line. The old one can stay, for stories that began before.
+  const prints = await Promise.all(stories.map(printOf));
+  expect(OURS).toEqual(expect.arrayContaining(prints));
+  expect(new Set(prints).size).toBe(examples.length);
+
+  for (const story of stories) {
+    const [first, ...others] = story.sections;
+    expect(await isOurs(story)).toBe(true);
+    // What an AI is not told of the place does not count, and all that it is told does.
+    expect(await isOurs({ ...story, sections: [...story.sections, { ...first!, reader: "nobody" }] })).toBe(true);
+    expect(await isOurs({ ...story, name: `${story.name}!` })).toBe(false);
+    expect(await isOurs({ ...story, sections: [...story.sections, { ...first!, text: "x".repeat(2_000) }] })).toBe(false);
+    const changed = story.sections.map((one) => ({ ...one, text: one.text.replace("e", "a") }));
+    expect(await isOurs({ ...story, sections: changed })).toBe(false);
+    expect(await isOurs({ ...story, sections: others })).toBe(false);
+  }
 });
 
 /** What an AI may well call a room later on, and the place that it belongs to. */

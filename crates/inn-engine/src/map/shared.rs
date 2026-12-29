@@ -110,6 +110,25 @@ fn once<T, K: Eq + Hash>(all: impl Iterator<Item = T>, key: impl Fn(&T) -> K) ->
     all.filter(|one| before.insert(key(one))).collect()
 }
 
+/// Takes these places off a map, with all that belongs to them.
+fn without(map: &mut StoryMap, places: &HashSet<&MapPlace>) {
+    let gone = |place: &MapPlace| places.contains(place);
+    let theirs = |belongs: &Option<MapPlace>| belongs.as_ref().is_some_and(gone);
+    map.spots.retain(|one| !gone(&one.place));
+    map.within
+        .retain(|one| !gone(&one.place) && !gone(&one.inside));
+    map.left_off.retain(|one| !gone(one));
+    map.called.retain(|one| !gone(&one.place));
+    map.thought_of.retain(|one| !gone(one));
+    map.suggested.retain(|one| !gone(one));
+    map.ways.retain(|way| !gone(&way.from) && !gone(&way.to));
+    map.shapes.retain(|one| !theirs(&one.belongs));
+    map.things.retain(|one| !theirs(&one.belongs));
+    map.stairs.retain(|one| !theirs(&one.belongs));
+    map.sown.retain(|one| !theirs(&one.belongs));
+    map.markers.retain(|one| !theirs(&one.belongs));
+}
+
 impl MapQuestion {
     /// The story as the players have it, without any secret line: one can name a place
     /// that nobody has spoken of.
@@ -159,6 +178,10 @@ impl MapQuestion {
     /// question needs `shared_ids`, also for all of [`map_ids`] and for the pictures of
     /// places, and `shared_seed`.
     pub fn shared(&self, sent: &MapSent, story: Uuid) -> SharedMaps {
+        self.without_guesses(sent).shared_as_it_is(sent, story)
+    }
+
+    fn sent_charts<'a>(&'a self, sent: &'a MapSent) -> Vec<Chart<'a>> {
         let ledger = self.sent_ledger(sent);
         let sources = Sources {
             memories: &[],
@@ -166,9 +189,38 @@ impl MapQuestion {
             ..self.sources()
         };
         let readers = sent.personas.iter().copied().map(LedgerReader::Character);
-        let charts: Vec<Chart> = readers
-            .map(|reader| Chart::new(&ledger, &sources, reader))
-            .collect();
+        let charts = readers.map(|reader| Chart::new(&ledger, &sources, reader));
+        charts.collect()
+    }
+
+    /// The same without what the host drew at rooms that only a player has spoken of. It
+    /// goes along once the story was there.
+    pub(super) fn without_guesses(&self, sent: &MapSent) -> Cow<'_, Self> {
+        if sent.players.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let charts = self.sent_charts(sent);
+        let mut guessed: HashSet<&MapPlace> = HashSet::new();
+        guessed.extend(charts.iter().flat_map(|chart| &chart.places.guessed));
+        guessed.retain(|place| {
+            let mut all = charts.iter().map(|chart| &chart.places);
+            all.all(|one| one.guessed.contains(*place) || one.position(place).is_none())
+        });
+        if guessed.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut known = self.clone();
+        let is_theirs =
+            |map: &StoryMap| map.inside.as_ref().is_some_and(|one| guessed.contains(one));
+        known.maps.retain(|map| !is_theirs(map));
+        for map in &mut known.maps {
+            without(map, &guessed);
+        }
+        Cow::Owned(known)
+    }
+
+    fn shared_as_it_is(&self, sent: &MapSent, story: Uuid) -> SharedMaps {
+        let charts = self.sent_charts(sent);
         let (settled, laid) = self.settled(&charts);
         let known = Known::new(self, &charts, &settled, &laid, &sent.user);
         let maps = settled.iter().filter_map(|map| known.map(map, story));
@@ -282,10 +334,11 @@ impl<'a> Known<'a> {
         let places = places.filter(|found| is_heard(found));
         let places = places.filter_map(|one| Some((&one.id, question.shared_place(one)?)));
         let mut places: HashMap<&MapPlace, MapPlace> = places.collect();
-        for extra in charts.iter().flat_map(|chart| chart.places.rooms.extras()) {
+        for (extra, id) in charts.iter().flat_map(|chart| chart.places.extras()) {
             let shared = Rooms::shared(extra, |house| places.get(house).cloned());
             if let Some(shared) = shared {
-                places.insert(&extra.place, shared);
+                // What the story also has as a place of its own keeps that name.
+                places.entry(id).or_insert(shared);
             }
         }
         let off: HashSet<&MapPlace> = question.maps.iter().flat_map(|map| &map.left_off).collect();
@@ -294,7 +347,7 @@ impl<'a> Known<'a> {
             let heard: HashSet<&MapPlace> = found
                 .filter(|found| is_heard(found))
                 .map(|found| &found.id)
-                .chain(chart.places.rooms.extras().map(|extra| &extra.place))
+                .chain(chart.places.extras().into_iter().map(|(_, id)| id))
                 .collect();
             let known = chart.places.known().into_iter();
             let known: Vec<KnownPlace> = known.filter(|one| heard.contains(&one.place)).collect();

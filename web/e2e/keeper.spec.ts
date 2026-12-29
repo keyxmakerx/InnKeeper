@@ -1486,7 +1486,7 @@ test("a village that was just drawn is in sight with its roofs", async ({ page }
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
   await button(page, "Draw").click();
   await button(page, "Say what to change").click();
-  ai.moves = ["OUTSIDE village\nThe chapel | north | chapel, tower, 2 houses\nPine wood | north | wood\nMarket square | middle | square\nHarbour | south | lighthouse\nEND"];
+  ai.moves = ["OUTSIDE village\nThe chapel | north | chapel, tower, 2 houses\nPine wood | north | wood\nMarket square | middle | square\nHarbour | south | lighthouse, 3 houses\nEND"];
   await button(page, "Draw this place").click();
   await panel(page).getByRole("button", { name: "Let it read" }).click();
   await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();

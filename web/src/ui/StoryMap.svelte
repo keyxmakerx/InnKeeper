@@ -476,7 +476,9 @@
     middle = about;
     if (all < enough) {
       // Ground and trees may run out of sight, if that brings every place into it. As little of them as that takes.
-      const { left, right, top, bottom } = reach([...spots.values(), ...roofs.map(({ x, y }) => ({ x, y: y + (edge - shade) / enough }))]);
+      // A roof needs room only above it. One that stands low asks for none below the last mark.
+      const { bottom } = marks;
+      const { left, right, top } = reach([...spots.values(), ...roofs.map(({ x, y }) => ({ x, y: y + (edge - shade) / enough }))]);
       const [across, along] = [(width / 2 - edge * 0.8) / enough, (height / 2 - edge) / enough / (solid ? 0.8 : 1)];
       const own = spots.get(self?.place ?? places[0]?.id ?? "") ?? middle;
       // Nor is there empty land on one side while places are out of sight on the other.

@@ -586,3 +586,164 @@ fn walls_that_an_older_version_laid_out_are_still_known() {
     assert!(known("5d1f7c02-93ab-8e41-a6c0-2b7f90d3e815"));
     assert!(!known("5d1f7c02-93ab-4e41-a6c0-2b7f90d3e815"));
 }
+
+/// As "Draw this place" keeps it: these rooms side by side on a map of the Lantern Inn,
+/// each with a seat in it.
+pub(super) fn with_a_drawn_house(mut question: MapQuestion, rooms: &[&str]) -> MapQuestion {
+    let inside = Some(loose("lantern inn"));
+    let laid = question.view().atlas.houses;
+    // The story can have laid rooms there before.
+    let mut map = match laid.into_iter().find(|map| map.inside == inside) {
+        Some(map) => map,
+        None => StoryMap {
+            inside,
+            ..StoryMap::new(id(800), String::new().into())
+        },
+    };
+    map.id = id(800);
+    question.maps.push(map);
+    let steps = rooms.iter().zip(0..).flat_map(|(name, at): (_, u16)| {
+        let left = 200 + at * 700;
+        let room = MapStep::Room {
+            id: id(810 + u128::from(at)),
+            ground: MapGround::Room,
+            place: MapPlace::loose(name),
+            corners: [MapPoint(left, 200), MapPoint(left + 600, 700)],
+            floor: Uuid::nil(),
+        };
+        let seat = MapStep::Thing {
+            id: id(820 + u128::from(at)),
+            thing: MapThingKind::Seat,
+            form: String::new(),
+            at: MapWhere::In(MapItem::Place(MapPlace::loose(name))),
+            floor: Uuid::nil(),
+        };
+        let goes_with = MapStep::Belongs {
+            item: MapItem::Thing(id(820 + u128::from(at))),
+            place: Some(MapPlace::loose(name)),
+        };
+        [room, seat, goes_with]
+    });
+    change_map(&mut question, id(800), &steps.collect::<Vec<_>>());
+    question
+}
+
+#[test]
+fn the_story_goes_to_the_room_that_somebody_drew() {
+    let before = with_a_drawn_house(story(&["The Lantern Inn"]), &["Taproom", "Kitchen"]);
+    let rooms = house("The Lantern Inn", &["Taproom", "Kitchen"]);
+    let was = walls(&before);
+    for stamps in [
+        &["The Lantern Inn, the kitchen"][..],
+        &["The Lantern Inn, kitchen"],
+        &["Kitchen, The Lantern Inn"],
+        &["Kitchen"],
+        &["The kitchen"],
+        &[
+            "The Lantern Inn, kitchen",
+            "The harbour",
+            "The Lantern Inn, the kitchen",
+        ],
+        &["The Lantern Inn, taproom", "Kitchen"],
+        &["Taproom", "The Lantern Inn, kitchen", "", "Kitchen"],
+    ] {
+        let mut question = before.clone();
+        for stamp in stamps {
+            question.say(stamp, &[TOM, MARA], "They look around.");
+        }
+        let (_, houses) = drawn(&question);
+        let [(name, found)] = &houses[..] else {
+            panic!("{stamps:?}")
+        };
+        let mut found: Vec<String> = found.iter().map(|room| words::capital(room)).collect();
+        found.sort_by_key(|room| room != "Taproom");
+        assert_eq!((name.clone(), found), rooms, "{stamps:?}");
+        assert!(walls(&question) == was, "{stamps:?}");
+        for who in [TOM, MARA] {
+            let there = question.person(who).unwrap();
+            assert_eq!(there.at, Some(loose("lantern inn")), "{stamps:?}");
+            assert_eq!(there.room, Some(loose("kitchen")), "{stamps:?}");
+        }
+        // Each place is told of once.
+        let view = question.view();
+        let all = view.places.iter().chain(&view.drawn).map(|one| &one.id);
+        let all: Vec<&MapPlace> = all.collect();
+        assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
+        assert_eq!(view.known.len(), all.len());
+
+        // Without the drawing, the room is where it would have been.
+        question.maps.clear();
+        let kitchen = question.person(TOM).unwrap().room;
+        assert_eq!(kitchen, Some(loose("kitchen, lantern inn")), "{stamps:?}");
+        assert!(walls(&question).contains_key(&kitchen.unwrap()));
+    }
+}
+
+#[test]
+fn a_drawn_room_decides_nothing_of_who_meets_whom() {
+    for [tom, mara] in [
+        ["The Lantern Inn, kitchen", "Kitchen"],
+        ["The Lantern Inn, kitchen", "The Lantern Inn, taproom"],
+        ["Kitchen", "Taproom"],
+        ["Kitchen", "The kitchen"],
+        ["Kitchen", "The Lantern Inn"],
+        ["The Copper Kettle, kitchen", "The Lantern Inn, kitchen"],
+    ] {
+        let mut question = story(&[]);
+        question.say("The Lantern Inn", &[TOM, MARA], "They sit down.");
+        question.say(tom, &[TOM], "One.");
+        question.say(mara, &[MARA], "Two.");
+        let is_same = question.is_same_place(MARA);
+        let drawn = with_a_drawn_house(question, &["Taproom", "Kitchen"]);
+        assert_eq!(drawn.is_same_place(MARA), is_same, "{tom} and {mara}");
+    }
+}
+
+#[test]
+fn only_the_one_room_that_can_be_meant_counts() {
+    let count = |question: &MapQuestion| walls(question).len();
+    // The kitchen of another house is another one.
+    let question = with_a_drawn_house(story(&["The Lantern Inn"]), &["Taproom", "Kitchen"]);
+    let mut other = question.clone();
+    other.say("The Grey House, taproom", &[TOM], "One.");
+    let room = other.person(TOM).unwrap().room;
+    assert_eq!(room, Some(loose("taproom, grey house")));
+    // And so is the one that the story goes to by its name alone from there.
+    other.say("Kitchen", &[TOM], "Two.");
+    let room = other.person(TOM).unwrap().room;
+    assert_eq!(room, Some(loose("kitchen, grey house")));
+    assert_eq!(count(&other), 4);
+
+    // Two that are called the same: it stays with a room of its own.
+    let two = ["Kitchen", "The kitchen"];
+    let mut two = with_a_drawn_house(story(&["The Lantern Inn"]), &two);
+    two.say("The Lantern Inn, kitchen", &[TOM], "One.");
+    let room = two.person(TOM).unwrap().room;
+    assert_eq!(room, Some(loose("kitchen, lantern inn")));
+
+    // One that has a spot already keeps it.
+    let laid = story(&["The Lantern Inn, taproom", "The Lantern Inn, kitchen"]);
+    let mut both = question.clone();
+    let mut house = laid.view().atlas.houses.remove(0);
+    house.id = id(801);
+    let spot = house.spots.remove(1);
+    let map = both.maps.iter_mut().find(|map| map.id == id(800)).unwrap();
+    map.spots.push(spot);
+    both.say("The Lantern Inn, kitchen", &[TOM], "One.");
+    let room = both.person(TOM).unwrap().room;
+    assert_eq!(room, Some(loose("kitchen, lantern inn")));
+}
+
+#[test]
+fn a_drawn_room_that_was_taken_off_does_not_come_back() {
+    let mut question = with_a_drawn_house(story(&["The Lantern Inn"]), &["Taproom", "Kitchen"]);
+    question.say("The Lantern Inn, kitchen", &[TOM], "One.");
+    let off = MapStep::TakeOff {
+        item: MapItem::Place(loose("kitchen")),
+    };
+    change_map(&mut question, id(800), &[off]);
+    assert_eq!(walls(&question).len(), 1);
+    question.say("The Lantern Inn, the kitchen", &[TOM], "Two.");
+    assert_eq!(walls(&question).len(), 1);
+    assert_eq!(question.person(TOM).unwrap().room, None);
+}

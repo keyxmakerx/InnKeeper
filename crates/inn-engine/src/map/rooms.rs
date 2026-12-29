@@ -10,6 +10,7 @@
 //! has named.
 
 use super::ground::INDOORS;
+use super::house::is_laid_out;
 use super::words::{Parts, RoomKind, capital, has_rooms, inner, parts, room_name};
 use super::*;
 
@@ -28,6 +29,77 @@ pub(super) struct Extra {
     before: usize,
     since: Option<usize>,
     last_there: Option<MapMoment>,
+    /// Somebody else than a player wrote a message there.
+    told: bool,
+}
+
+/// The rooms that the user drew on the map of a house, by the id that each would have if
+/// only the story had named it.
+#[derive(Default)]
+pub(super) struct DrawnRooms {
+    /// None if it could be one of several.
+    by_id: HashMap<MapPlace, Option<MapPlace>>,
+    /// Those with walls that the app laid. The words of the story lead to their house, as
+    /// with every room that it lays by itself.
+    laid: HashSet<MapPlace>,
+    /// All of them, whatever they are called, and what the user put on a map outdoors.
+    all: HashSet<MapPlace>,
+}
+
+impl DrawnRooms {
+    pub fn new(maps: &[StoryMap]) -> Self {
+        let names: HashMap<&MapPlace, &str> = thought_of(maps).into_iter().collect();
+        let mut maps: Vec<&StoryMap> = maps.iter().collect();
+        maps.sort_unstable_by_key(|map| map.id);
+        let mut drawn = Self::default();
+        if names.is_empty() {
+            return drawn;
+        }
+        let placed = maps.iter().flat_map(|map| {
+            let spots = map.spots.iter().map(|spot| (*map, &spot.place));
+            spots.chain(map.within.iter().map(|one| (*map, &one.place)))
+        });
+        // One that was taken off stays off.
+        let off = maps.iter();
+        let off = off.flat_map(|map| map.left_off.iter().map(|place| (*map, place)));
+        // Of two maps with the same place, the first counts.
+        let mut seen: HashSet<&MapPlace> = HashSet::new();
+        let placed = placed.chain(off).filter(|(_, place)| seen.insert(*place));
+        let placed: Vec<(&StoryMap, &MapPlace)> = placed.collect();
+        let shapes = maps.iter().flat_map(|map| &map.shapes);
+        let has_walls = |place: &MapPlace| {
+            let mut shapes = shapes.clone();
+            shapes.any(|one| one.belongs.as_ref() == Some(place) && is_laid_out(one.id))
+        };
+        for (map, place) in &placed {
+            let Some(name) = names.get(place) else {
+                continue;
+            };
+            drawn.all.insert((*place).clone());
+            let Some(house) = &map.inside else { continue };
+            let id = room_name(name).and_then(|(key, _)| room_id(&key, house));
+            let Some(id) = id else { continue };
+            if has_walls(place) {
+                drawn.laid.insert((*place).clone());
+            }
+            // The room of the story has a spot of its own already.
+            if seen.contains(&id) {
+                continue;
+            }
+            let one = drawn.by_id.entry(id);
+            one.and_modify(|one| *one = None)
+                .or_insert_with(|| Some((*place).clone()));
+        }
+        drawn
+    }
+
+    pub fn has(&self, place: &MapPlace) -> bool {
+        self.all.contains(place)
+    }
+
+    pub fn is_laid(&self, place: &MapPlace) -> bool {
+        self.laid.contains(place)
+    }
 }
 
 #[derive(Default)]
@@ -116,12 +188,12 @@ impl Rooms {
         self.is_house(house)
     }
 
-    pub fn extras(&self) -> impl Iterator<Item = &Extra> {
+    fn extras(&self) -> impl Iterator<Item = &Extra> {
         self.extra.iter().filter(|extra| self.shows(extra))
     }
 
-    /// The room in which the reader was in this message, if it is not the place itself.
-    pub fn stood(&self, message: usize) -> Option<&MapPlace> {
+    /// See [`Gazetteer::room_at`].
+    fn stood(&self, message: usize) -> Option<&MapPlace> {
         let place = self.stood.get(&message)?;
         let mut extra = self.extras();
         (self.of.contains_key(place) || extra.any(|one| one.place == *place)).then_some(place)
@@ -147,9 +219,9 @@ impl Rooms {
 }
 
 impl Extra {
-    pub fn shown(&self) -> ShownPlace {
+    fn shown(&self, id: &MapPlace) -> ShownPlace {
         ShownPlace {
-            id: self.place.clone(),
+            id: id.clone(),
             name: self.name.clone(),
             known: MapKnown::Visited,
             summary: String::new(),
@@ -158,14 +230,15 @@ impl Extra {
         }
     }
 
-    fn known(&self) -> KnownPlace {
+    fn known(&self, id: &MapPlace) -> KnownPlace {
         KnownPlace {
-            place: self.place.clone(),
+            place: id.clone(),
             near: self.near.clone(),
             been: true,
             open: true,
             room: self.room.clone(),
-            part: self.room.is_some(),
+            // One that somebody drew is on a map already.
+            part: self.room.is_some() && *id == self.place,
         }
     }
 }
@@ -179,19 +252,58 @@ impl<'a> Gazetteer<'a> {
 
     /// With the position of the message in which the reader first heard of each.
     pub(super) fn known_since(&self) -> Vec<(Option<usize>, KnownPlace)> {
-        let mut extra: Vec<&Extra> = self.rooms.extras().collect();
+        let mut extra = self.extras();
+        let rooms: HashSet<&MapPlace> = extra.iter().map(|(_, id)| *id).collect();
         // Stable, so those of one moment keep their order.
-        extra.sort_by_key(|one| one.before);
+        extra.sort_by_key(|(one, _)| one.before);
         let mut extra = extra.into_iter().peekable();
         let mut known = Vec::with_capacity(self.found.len());
         for (at, found) in self.found.iter().enumerate() {
-            while let Some(one) = extra.next_if(|one| one.before <= at) {
-                known.push((one.since, one.known()));
+            while let Some((one, id)) = extra.next_if(|(one, _)| one.before <= at) {
+                known.push((one.since, one.known(id)));
             }
-            known.push((found.since, self.known_of(found)));
+            if !rooms.contains(&found.id) {
+                known.push((found.since, self.known_of(found)));
+            }
         }
-        known.extend(extra.map(|one| (one.since, one.known())));
+        known.extend(extra.map(|(one, id)| (one.since, one.known(id))));
         known
+    }
+
+    /// The room that the user drew for this one, if the story went there and has no other
+    /// place that is called the same. What only a player says of it leads to none.
+    fn drawn_for(&self, extra: &Extra) -> Option<&MapPlace> {
+        let own = self.drawn_rooms.by_id.get(&extra.place)?.as_ref()?;
+        let house = &extra.room.as_ref()?.house;
+        let other = self.position(own).map(|at| &self.found[at]);
+        let is_other = other.is_some_and(|found| {
+            let room = self.rooms.of.get(own);
+            found.known != MapKnown::Own && room.is_none_or(|room| room.house != *house)
+        });
+        (extra.told && !is_other).then_some(own)
+    }
+
+    /// The id under which it is on the maps.
+    pub(super) fn id_of<'b>(&'b self, extra: &'b Extra) -> &'b MapPlace {
+        self.drawn_for(extra).unwrap_or(&extra.place)
+    }
+
+    /// What is only drawn, with these ids.
+    pub(super) fn extras(&self) -> Vec<(&Extra, &MapPlace)> {
+        let extra = self.rooms.extras().map(|extra| (extra, self.id_of(extra)));
+        // The story can go to a room that the user drew by its own name too.
+        let is_found = |id: &MapPlace| {
+            let found = self.position(id).map(|at| &self.found[at]);
+            found.is_some_and(|found| found.known != MapKnown::Own)
+        };
+        extra.filter(|(_, id)| !is_found(id)).collect()
+    }
+
+    /// The room in which the reader was in this message, if it is not the place itself.
+    pub(super) fn room_at(&self, message: usize) -> Option<&MapPlace> {
+        let place = self.rooms.stood(message)?;
+        let extra = self.rooms.extra.iter().find(|one| one.place == *place);
+        Some(extra.map_or(place, |extra| self.id_of(extra)))
     }
 
     pub(super) fn known_of(&self, found: &Found) -> KnownPlace {
@@ -231,7 +343,13 @@ impl<'a> Gazetteer<'a> {
 
     /// The same place in the same words as in the message `before`. Whether the reader knows
     /// that one.
-    pub(super) fn stay_in(&mut self, message: usize, before: usize, moment: &MapMoment) -> bool {
+    pub(super) fn stay_in(
+        &mut self,
+        message: usize,
+        before: usize,
+        moment: &MapMoment,
+        by_player: bool,
+    ) -> bool {
         let Some(house) = self.rooms.houses.get(&before).cloned() else {
             return false;
         };
@@ -240,6 +358,7 @@ impl<'a> Gazetteer<'a> {
             let mut extra = self.rooms.extra.iter_mut();
             if let Some(extra) = extra.find(|extra| extra.place == room) {
                 extra.last_there = Some(moment.clone());
+                extra.told |= !by_player;
             }
             self.rooms.stood.insert(message, room);
         }
@@ -347,6 +466,7 @@ impl<'a> Gazetteer<'a> {
                         before: at,
                         since: self.found[at].since,
                         last_there: None,
+                        told: false,
                     });
                 }
                 Some(Some((id, room, kind)))
@@ -407,6 +527,7 @@ impl<'a> Gazetteer<'a> {
                     before: at,
                     since: self.found[at].since,
                     last_there: None,
+                    told: false,
                 });
                 house
             }
@@ -479,10 +600,13 @@ impl<'a> Gazetteer<'a> {
                 before: self.found.len(),
                 since: self.reading,
                 last_there: None,
+                told: false,
             });
             self.rooms.extra.len() - 1
         });
-        self.rooms.extra[at].last_there = Some(moment.clone());
+        let extra = &mut self.rooms.extra[at];
+        extra.last_there = Some(moment.clone());
+        extra.told |= !by_player;
         Some(id)
     }
 
@@ -510,8 +634,8 @@ impl<'a> Gazetteer<'a> {
 
     /// What shows only on the drawing.
     pub(super) fn drawn(&self, atlas: &Atlas) -> Vec<ShownPlace> {
-        let extra = self.rooms.extras();
-        let extra = extra.filter(|extra| atlas.stands(&extra.place).is_some());
-        extra.map(Extra::shown).collect()
+        let extra = self.extras().into_iter();
+        let extra = extra.filter(|(_, id)| atlas.stands(id).is_some());
+        extra.map(|(extra, id)| extra.shown(id)).collect()
     }
 }
