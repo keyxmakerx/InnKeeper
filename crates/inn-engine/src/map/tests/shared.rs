@@ -854,3 +854,94 @@ fn a_room_lies_where_its_house_is_for_whoever_knows_only_the_room() {
         }
     }
 }
+
+#[test]
+fn a_drawn_room_goes_along_once_the_story_was_there() {
+    let mut host = question();
+    host.maps.clear();
+    host.pieces.clear();
+    host.say("The Lantern Inn, taproom", &[TOM, MARA], "One.");
+    let plain = super::rooms::with_a_drawn_house(host.clone(), &["QUILL cellar"]);
+    let host = super::rooms::with_a_drawn_house(host, &["QUILL cellar", "Kitchen", "Blue room"]);
+    let given = |question: &MapQuestion| {
+        let question = question.clone().hosted();
+        let sent = MapSent {
+            players: vec![TOM],
+            ..everything(&question, &[TOM])
+        };
+        (question.shared(&sent, SHARED), question.whereabouts(&sent))
+    };
+    let guessed = |question: &MapQuestion, stamp: &str| {
+        let mut question = question.clone();
+        let tom = question.say(stamp, &[TOM], "I go to the kitchen.");
+        tom.from = Speaker::Persona(TOM);
+        question
+    };
+    // Some names stand for a place by themselves, and it is the same with those.
+    let mut with_a_map = host.clone();
+    with_a_map.maps.push(StoryMap {
+        inside: Some(loose("blue room")),
+        shapes: vec![ground(830, "", Uuid::nil(), None)],
+        ..StoryMap::new(id(801), "QUILL nook".to_owned().into())
+    });
+    for stamp in [
+        "Blue room, The Lantern Inn",
+        "Blue room, The Grey House",
+        "Blue room",
+    ] {
+        let (maps, told) = given(&guessed(&with_a_map, stamp));
+        let without = given(&guessed(&plain, stamp));
+        assert!(
+            told == without.1 && text(&maps) == text(&without.0),
+            "{stamp}"
+        );
+        let mut question = guessed(&with_a_map, stamp);
+        question.say("", &[TOM], "Blue everywhere.");
+        let house = given(&question).0.maps;
+        let mut shapes = house.iter().flat_map(|map| &map.shapes);
+        assert!(
+            shapes.any(|one| one.belongs == Some(loose("blue room"))),
+            "{stamp}"
+        );
+    }
+
+    let kitchen = loose("kitchen, lantern inn");
+    for stamp in ["The Lantern Inn, kitchen", "Kitchen"] {
+        let guess = guessed(&host, stamp);
+        let (maps, told) = given(&guess);
+        let house = maps.maps.iter().find(|map| map.id == new(id(800)));
+        let house = house.unwrap();
+        assert!(house.spots.len() == 1 && house.shapes.len() == 1 && house.things.is_empty());
+        assert!(!text(&maps).contains("kitchen"));
+        let without = given(&guessed(&plain, stamp));
+        assert!(told == without.1 && text(&maps) == text(&without.0));
+
+        // Then the narrator writes there.
+        for next in ["", stamp] {
+            let mut question = guess.clone();
+            question.say(next, &[TOM], "Steam everywhere.");
+            let (maps, _) = given(&question);
+            let house = maps.maps.iter().find(|map| map.id == new(id(800)));
+            let house = house.unwrap();
+            let spots: Vec<&MapPlace> = house.spots.iter().map(|spot| &spot.place).collect();
+            assert_eq!(spots, [&loose("taproom, lantern inn"), &kitchen]);
+            let belongs = Some(kitchen.clone());
+            assert!(house.shapes.len() == 2 && house.shapes[1].belongs == belongs);
+            assert!(house.things.len() == 1 && house.things[0].belongs == belongs);
+            assert!(!text(&maps).to_lowercase().contains("quill"));
+
+            // Their own browser shows it once, with what stands in it.
+            let view = question.hosted().of_player(TOM, &[TOM]).view();
+            let grounds = view.atlas.maps.iter();
+            let on = grounds
+                .flat_map(|ground| &ground.spots)
+                .map(|spot| &spot.place);
+            let on: Vec<&MapPlace> = on.filter(|one| **one == kitchen).collect();
+            assert_eq!(on.len(), 1);
+            let (ground, _) = view.atlas.stands(&kitchen).unwrap();
+            assert_eq!(ground.things.len(), 1);
+            let tom = view.people.iter().find(|one| one.id == new(TOM)).unwrap();
+            assert_eq!(tom.room.as_ref(), Some(&kitchen));
+        }
+    }
+}

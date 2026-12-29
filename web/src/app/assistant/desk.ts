@@ -12,6 +12,8 @@ import { address, type Screen } from "../shell/address";
 import { collectionOf, labelOf, type Draft, type Drafts, isNewKind, isSame, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from "./circle";
+import { isOurs, toldOfPlace } from "../characters/examples/ours";
+import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
 import type { Clearing } from "./clearing.svelte";
 import type { InStory } from "./instory";
@@ -395,11 +397,7 @@ const NO_MAP_YET = ", which has no map before a story begins from it. If they wa
 const LONGEST_SCENE = 1_500;
 /** What every AI in the story reads of where it plays. */
 export const whereItPlays = ({ sections }: Pick<SavedRoleplay, "sections">): string =>
-  sections
-    .filter(({ reader, text }) => reader === "everyone" && text.trim())
-    .map(({ title, text }) => `${title}: ${text.trim()}`)
-    .join("\n")
-    .slice(0, LONGEST_SCENE);
+  toldOfPlace({ sections }).slice(0, LONGEST_SCENE);
 
 /** Something that a draft still needs. */
 export interface Gap {
@@ -946,11 +944,16 @@ export class Desk {
     if (needsYes && !(await this.askFor([story], service, false, true))) return undefined;
     await things.ready();
     const now = things.get(story.id);
+    const isOwnText = now?.collection === "chat" && (await isOurs(now.content));
     const open = map();
     // The person may have gone to another page while the question was open.
     if (!now || !this.mayGoTo(now, service) || open?.story !== story.id || !open.canChange || open.unsure) return undefined;
     const scene = now.collection === "chat" ? whereItPlays(now.content) : "";
-    this.take(now, true);
+    // The text goes along here, and not only a name.
+    const isMarked = scene !== "" && isFromOthers(now.content);
+    if (isOwnText && !isMarked) this.sources.set(now.id, now);
+    else this.take(now, true);
+    this.texts ||= isMarked;
     this.maps.add(story.id);
     this.toldOf.add(story.id);
     return { map: open.tell(), places: open.tellPlaces(), scene };

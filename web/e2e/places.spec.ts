@@ -26,7 +26,7 @@ const YOURS = "\n[Next: Sam]";
 const at = (place: string, words: string) => say(`[Now: First evening | ${place}]\n${words}`, YOURS);
 
 /** Begins the inn story as Sam, with an AI that may read it. */
-async function play(page: Page) {
+async function play(page: Page, context_tokens = 8000) {
   await join(page, someone(), "e2e-chat-data");
   await page.waitForFunction(() => "data" in window);
   const own: SavedService = {
@@ -34,7 +34,7 @@ async function play(page: Page) {
     kind: "openai_compatible",
     base_url: `${service.address}/v1`,
     key: null,
-    models: [{ id: "small-lantern", name: "small-lantern", context_tokens: 8000 }],
+    models: [{ id: "small-lantern", name: "small-lantern", context_tokens }],
     no_retention: true,
   };
   await page.evaluate(
@@ -177,3 +177,39 @@ for (const [size, viewport] of Object.entries(sizes)) {
     });
   }
 }
+
+test("the story goes to the rooms that were drawn, in a story that comes with the app", async ({ page }) => {
+  // With less, the service here takes the plan for a memory.
+  await play(page, 16_000);
+  service.answers = [at("The Lantern Inn", "Marta looks up.")];
+  await write(page, "Good evening.");
+  await button(page, "Allow for this story").click();
+  await expect(newest(page)).toContainText("Marta looks up.");
+  const openMap = async () => {
+    await page.getByRole("button", { name: /Place: / }).click();
+    await here(page).getByRole("button", { name: "Whole map" }).click();
+    await expect(page).toHaveTitle("Map · InnKeeper");
+  };
+  await openMap();
+  await button(page, "Draw").click();
+  await button(page, "Say what to change").click();
+  service.answers = [say("INSIDE The Lantern Inn\nTaproom | large | fireplace, tables\nKitchen | usual | stove\nEND")];
+  await button(page, "Draw this place").click();
+  // Nobody else wrote what the AI has read, so nothing has to be ticked first.
+  await page.getByRole("region", { name: "What Keeper would change" }).getByRole("button", { name: "Keep" }).click();
+  const kitchen = page.locator("[data-mark]").filter({ hasText: "Kitchen" });
+  await expect(kitchen).toHaveCount(1);
+
+  const words = ["The stove ticks.", "Soup.", "Steam."];
+  for (const [n, place] of ["The Lantern Inn, the kitchen", "Kitchen", "Kitchen, The Lantern Inn"].entries()) {
+    await page.goBack();
+    await expect(box(page)).toBeVisible();
+    service.answers = [at(place, words[n]!)];
+    await write(page, "I go on.");
+    await expect(newest(page)).toContainText(words[n]!);
+    await openMap();
+    await expect(kitchen).toHaveCount(1);
+    await expect(kitchen).toContainText("Marta");
+    await expect(page.locator("[data-mark]").filter({ hasText: "Taproom" })).toHaveCount(1);
+  }
+});

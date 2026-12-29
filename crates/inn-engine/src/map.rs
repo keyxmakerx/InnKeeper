@@ -77,7 +77,7 @@ pub use wording::{
     plan_for, read_steps,
 };
 
-use rooms::Rooms;
+use rooms::{DrawnRooms, Rooms};
 pub use words::{RoomKind, is_room};
 use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
 
@@ -425,6 +425,10 @@ struct Gazetteer<'a> {
     /// Those of which the user made something, see [`kept`]. They stay what they are, also
     /// where the story only seems to mean another place by them.
     kept: HashSet<&'a MapPlace>,
+    /// Those that are rooms of a house.
+    drawn_rooms: DrawnRooms,
+    /// Those of which only a player has spoken.
+    guessed: HashSet<MapPlace>,
     /// Which of them are drawn as rooms of a house.
     rooms: Rooms,
     /// Where the reader is now.
@@ -469,6 +473,8 @@ impl<'a> Gazetteer<'a> {
                 .map(|(id, name)| (bare(main_part(name)), id.clone()))
                 .collect(),
             kept: kept(sources.maps),
+            drawn_rooms: DrawnRooms::new(sources.maps),
+            guessed: HashSet::new(),
             rooms: Rooms::default(),
             scene: None,
             stood: None,
@@ -604,7 +610,8 @@ impl<'a> Gazetteer<'a> {
         }
         let loose = self.loose(place)?;
         let is_own = self.own.contains_key(&bare(main_part(place))) || self.kept.contains(&loose);
-        if is_own || self.position(&loose).is_some() {
+        let is_laid = self.drawn_rooms.is_laid(&loose);
+        if (is_own && !is_laid) || self.told_of(&loose).is_some() {
             return Some(loose);
         }
         if is_room(place) && !house.is_empty() && !is_room(house) {
@@ -614,6 +621,14 @@ impl<'a> Gazetteer<'a> {
                 .or(Some(loose));
         }
         Some(self.alike(place).unwrap_or(loose))
+    }
+
+    /// Where a place is in `found`, if it is not there only because the user drew it as a
+    /// room that the story leads to by its house.
+    fn told_of(&self, place: &MapPlace) -> Option<usize> {
+        let is_only_drawn =
+            |at: &usize| self.found[*at].known == MapKnown::Own && self.drawn_rooms.is_laid(place);
+        self.position(place).filter(|at| !is_only_drawn(at))
     }
 
     fn has_rooms(&self, place: &MapPlace, words: &str) -> bool {
@@ -704,7 +719,12 @@ impl<'a> Gazetteer<'a> {
     fn at_by_player(&mut self, place: &str, house: &str, known: MapKnown) -> Option<usize> {
         let id = self.meant(place, house)?;
         if !self.is_shut(&id) {
-            return self.at(place, house, known);
+            let is_new = self.position(&id).is_none() || self.guessed.contains(&id);
+            let at = self.at(place, house, known);
+            if is_new && self.drawn_rooms.has(&id) {
+                self.guessed.insert(id);
+            }
+            return at;
         }
         let heard = |at: &usize| self.found[*at].known >= MapKnown::Named;
         self.position(&id).filter(heard)
@@ -717,6 +737,7 @@ impl<'a> Gazetteer<'a> {
             let piece = self.pieces.iter().position(|piece| piece.id == id)?;
             return Some(self.add_piece(piece, known));
         }
+        self.guessed.remove(&id);
         Some(self.add(Found {
             id,
             name: main_part(place).to_owned(),
@@ -767,7 +788,7 @@ impl<'a> Gazetteer<'a> {
     /// The place on this map that a stamp means, without adding any.
     fn look(&mut self, stamp: &str) -> Option<usize> {
         let meant = self.meant(stamp, "")?;
-        self.position(&meant)
+        self.told_of(&meant)
     }
 
     /// Where on this map a place of the whole truth is. None if it is a spoiler
@@ -1159,7 +1180,7 @@ impl<'a> Chart<'a> {
             if let Some(here) = here {
                 // Most messages are where the one before was.
                 let same = from.filter(|&from| scenes[from].place == place);
-                if !same.is_some_and(|from| places.stay_in(at, from, &moment)) {
+                if !same.is_some_and(|from| places.stay_in(at, from, &moment, by_player)) {
                     places.go_in(at, place, here, from, &moment, by_player);
                 }
                 places.found[here].stamped = true;
@@ -1596,7 +1617,7 @@ impl MapQuestion {
             // As long as they are where the words of the stamp said it.
             let is_there =
                 known.filter(|known| real.is_none() && known.stand == Stand::At(known.seen.place));
-            let room = is_there.and_then(|known| chart.places.rooms.stood(known.seen.at));
+            let room = is_there.and_then(|known| chart.places.room_at(known.seen.at));
             let room = room.filter(|room| atlas.stands(room).is_some());
             let (at, walk, somewhere) = match way {
                 None => (at.map(id_of), None, real.is_some() && at.is_none()),
@@ -1624,15 +1645,14 @@ impl MapQuestion {
                 somewhere,
             })
         });
+        let drawn = chart.places.drawn(&atlas);
+        let is_drawn = |place: &MapPlace| drawn.iter().any(|one| one.id == *place);
+        let places = chart.places.found.iter();
+        let places = places.filter(|found| !is_drawn(&found.id));
         MapView {
             people: people.collect(),
-            places: chart
-                .places
-                .found
-                .iter()
-                .map(|found| chart.places.shown(found))
-                .collect(),
-            drawn: chart.places.drawn(&atlas),
+            places: places.map(|found| chart.places.shown(found)).collect(),
+            drawn,
             ways: chart.places.pairs(&chart.ways),
             known: chart.places.known(),
             atlas,
@@ -1647,10 +1667,11 @@ impl MapQuestion {
     /// places that a persona has heard of there. Whoever or whatever has no shared
     /// id is left out.
     pub fn whereabouts(&self, sent: &MapSent) -> Vec<Whereabouts> {
-        let ledger = self.open_ledger();
+        let known = self.without_guesses(sent);
+        let ledger = known.open_ledger();
         let sources = Sources {
             memories: &[],
-            ..self.sources()
+            ..known.sources()
         };
         let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
         let sources = Sources {
