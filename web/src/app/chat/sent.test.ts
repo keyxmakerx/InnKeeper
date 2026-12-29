@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import type { Part } from "../../engine/types/Part";
+import type { Sent } from "../../engine/types/Sent";
 import type { Audience } from "../../protocol/Audience";
 import { asTuned, LESS_IN_MIND, MORE_IN_MIND } from "./models";
 import { explainRequest, wholeText } from "./sent";
@@ -115,6 +117,22 @@ test("it says how much of the chat goes along, and how much no longer does", asy
   expect(all).toBe("19");
   const { left } = look(inn, inn.who.Marta);
   expect(left).toContainEqual(expect.objectContaining({ name: `Messages, ${19 - Number(kept)} messages`, why: "There was no room." }));
+});
+
+test("it does not say that all goes along where a voice may not read some of it", async () => {
+  const inn = await playInn();
+  const preview = inn.playing.preview(inn.who.Marta);
+  if (preview === "no_model") throw new Error(preview);
+  const left = (count: number, sent: Sent) =>
+    ({ what: "messages", id: null, title: null, count, tokens: 5, sent, text: "" }) as const;
+  const messages = (...more: Part[]) => {
+    const sent = preview.prompt.parts.map((part) => (part.what === "messages" ? { ...part, count: 3 } : part));
+    const prompt = { ...preview.prompt, parts: [...sent, ...more] };
+    return explainRequest({ ...preview, prompt }, inn.who.Marta).parts.find(({ name }) => name === "Messages")?.from;
+  };
+  expect(messages(left(2, "hidden"))).toBe("All 3 that they may read, word for word");
+  expect(messages(left(4, "no_room"))).toBe("The newest 3 of 7, word for word");
+  expect(messages(left(4, "no_room"), left(9, "not_there"))).toBe("The newest 3 of 7 that they may read, word for word");
 });
 
 test("it names what stays out and why, for each voice", async () => {

@@ -60,11 +60,17 @@ const amount = ({ what, count }: Part): string | undefined => {
 };
 const wasSent = ({ sent }: Part) => !(sent in WHY);
 
-/** How much of the chat goes along. Only its oldest messages are ever left out for lack of room. */
-const ofTheChat = (sent: Part, parts: readonly Part[]): string => {
-  const older = parts.find(({ what, sent }) => what === "messages" && sent === "no_room")?.count ?? 0;
-  if (older > 0) return `The newest ${sent.count.toLocaleString()} of ${(sent.count + older).toLocaleString()}, word for word`;
-  return sent.count === 1 ? "The only one, word for word" : `All ${sent.count.toLocaleString()}, word for word`;
+/**
+ * How much of the chat goes along. Only its oldest messages are ever left out for lack of
+ * room. "All" is not said of the whole chat where a voice may not read some of it.
+ */
+const ofTheChat = ({ count }: Part, parts: readonly Part[]): string => {
+  const left = parts.filter((part) => part.what === "messages" && !wasSent(part));
+  const older = left.find(({ sent }) => sent === "no_room")?.count ?? 0;
+  const all = (count + older).toLocaleString();
+  const share = older > 0 ? `The newest ${count.toLocaleString()} of ${all}` : count === 1 ? "The only one" : `All ${all}`;
+  const theirs = left.some(({ sent }) => sent !== "no_room") ? " that they may read" : "";
+  return `${share}${theirs}, word for word`;
 };
 
 /**
