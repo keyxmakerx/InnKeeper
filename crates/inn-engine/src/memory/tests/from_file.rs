@@ -182,3 +182,84 @@ fn nothing_changes_where_it_was_noted_who_was_there() {
     again.set_chat(0, chat, Vec::new());
     assert!(stored(&again, &["r1"]) == record);
 }
+
+/// Teodor was taken off the first of ten summaries before they were joined. Gives what
+/// was stored: the ten, the joined one, and the note that says so.
+fn joined_without_teodor(chat: &[Message]) -> (Vec<Record>, Record) {
+    let mut keeper = Keeper::default();
+    keeper.set_chat(0, as_before(chat), Vec::new());
+    for n in 0..40 {
+        let due = 2 * n..2 * n + 2;
+        reads(&mut keeper, &format!("r{n:02}"), due, &answer(Vec::new()));
+    }
+    let no =
+        json!({"type": "set_knows", "memory": "r00-1", "run": "r00", "who": "teo", "knows": false});
+    keeper.act(serde_json::from_value(no).unwrap(), ids("new"));
+    let asked = keeper.ask_to_condense("all".into(), &[], &[], 2_000, 8_000);
+    assert!(asked.is_some());
+    let said = json!({"scenes": [{"text": "From all."}]}).to_string();
+    keeper.answer("all", &said, &cast(), ids("all")).unwrap();
+    let runs: Vec<String> = (0..40).map(|n| format!("r{n:02}")).collect();
+    let mut runs: Vec<&str> = runs.iter().map(String::as_str).collect();
+    runs.push("all");
+    let records = stored(&keeper, &runs);
+    let note = keeper.record("r00-1").unwrap();
+    (records, note)
+}
+
+fn is_told(keeper: &Keeper, who: &str, memory: &str) -> bool {
+    let shown = keeper.shown();
+    let memory = shown.iter().find(|one| one.id == memory).unwrap();
+    let version = memory.versions.last().unwrap();
+    version.wording.known_by.include(who)
+}
+
+#[test]
+fn a_no_that_arrives_after_the_joined_summary_counts_for_it() {
+    let chat = from_file(80);
+    let (records, note) = joined_without_teodor(&chat);
+    // Another tab has the story open while they come, one by one.
+    let mut keeper = Keeper::default();
+    keeper.set_chat(0, chat, Vec::new());
+    for record in records.into_iter().chain([note]) {
+        keeper.put(record);
+    }
+    assert!(!is_told(&keeper, "teo", "r00-1"));
+    assert!(!is_told(&keeper, "teo", "all-1"));
+    assert!(is_told(&keeper, "teo", "r01-1"));
+    assert!(is_told(&keeper, "mara", "all-1"));
+}
+
+#[test]
+fn a_no_that_cannot_be_read_keeps_the_joined_summary_closed() {
+    let chat = from_file(80);
+    let (records, _) = joined_without_teodor(&chat);
+    let mut keeper = Keeper::new(records.clone());
+    keeper.set_unreadable("r00-1".into(), true);
+    keeper.set_chat(0, chat.clone(), Vec::new());
+    assert!(!is_told(&keeper, "teo", "all-1"));
+    // Also if it breaks while the story is open.
+    let mut keeper = Keeper::new(records);
+    keeper.set_chat(0, chat, Vec::new());
+    keeper.set_unreadable("r00-1".into(), true);
+    assert!(!is_told(&keeper, "teo", "all-1"));
+}
+
+#[test]
+fn whoever_speaks_only_on_another_branch_is_not_told_on_this_one() {
+    let mut long = from_file(20);
+    for (at, message) in long.iter_mut().enumerate() {
+        message.speaker = Some(if at == 19 { "teo" } else { "mara" }.into());
+    }
+    let mut before = Keeper::default();
+    before.set_chat(0, as_before(&long), Vec::new());
+    reads(&mut before, "r1", 0..6, &found());
+    let record = stored(&before, &["r1"]);
+    let mut keeper = Keeper::new(record.clone());
+    keeper.set_chat(0, long.clone(), Vec::new());
+    assert_eq!(knows(&keeper, "teo"), ["Boat", "scene"]);
+    keeper.set_chat(0, long[..10].to_vec(), Vec::new());
+    assert_eq!(knows(&keeper, "teo"), [""; 0]);
+    keeper.set_chat(0, as_before(&long), Vec::new());
+    assert!(stored(&keeper, &["r1"]) == record);
+}

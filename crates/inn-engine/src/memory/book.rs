@@ -70,15 +70,17 @@ impl Knowers {
         ids.len() < before
     }
 
-    /// Sorted, as an answer gives them.
-    fn add_all(&mut self, more: Vec<String>) {
-        if let Self::Only(ids) = self
-            && more.iter().any(|id| !ids.contains(id))
-        {
-            ids.extend(more);
+    /// Sorted, as an answer gives them. Returns those who are new.
+    fn add_all(&mut self, mut more: Vec<String>) -> Vec<String> {
+        let Self::Only(ids) = self else {
+            return Vec::new();
+        };
+        more.retain(|id| !ids.contains(id));
+        if !more.is_empty() {
+            ids.extend(more.iter().cloned());
             ids.sort_unstable();
-            ids.dedup();
         }
+        more
     }
 
     fn add(&mut self, who: &str) {
@@ -434,6 +436,18 @@ pub struct Book {
     /// known to be a note.
     unread: BTreeMap<String, bool>,
     now: Option<u64>,
+    /// What [`Self::tell_everybody`] added. Never stored by itself.
+    told: Vec<ToldAll>,
+}
+
+/// Whom [`Book::tell_everybody`] told one change of a run.
+#[derive(Clone, PartialEq, Eq)]
+struct ToldAll {
+    run: String,
+    memory: String,
+    who: Vec<String>,
+    /// Those of them of whom the AI had claimed it.
+    claimed: Vec<String>,
 }
 
 private_debug!(Book);
@@ -985,13 +999,34 @@ impl Book {
         touched
     }
 
+    /// Takes back what [`Self::tell_everybody`] did. Another branch, or a record that comes
+    /// later, can say that somebody does not know it.
+    pub(super) fn untell_everybody(&mut self) {
+        for told in std::mem::take(&mut self.told) {
+            let runs = self.runs.iter_mut().filter(|run| run.id == told.run);
+            let changes = runs.flat_map(|run| run.changes.iter_mut().chain(&mut run.held));
+            for change in changes.filter(|change| change.memory == told.memory) {
+                if let Knowers::Only(ids) = &mut change.wording.known_by {
+                    ids.retain(|id| !told.who.contains(id));
+                }
+                change.claimed.extend(told.claimed.iter().cloned());
+                change.claimed.sort_unstable();
+                change.claimed.dedup();
+            }
+        }
+    }
+
     /// Until beta 7, what was read of a chat from a file was known to nobody, or to the one
     /// who spoke. It is known to everybody there now, without another reading. In memory
     /// only, until the run is stored for another reason. `chat` is the branch as
     /// [`super::Keeper`] fills it in.
     ///
     /// A fact that named nobody stays as it is: it can be one that nobody knows.
+    ///
+    /// Each look takes back what the one before added, as after a change of the branch.
+    /// What was stored in between stays, and the user can take it back.
     pub(super) fn tell_everybody(&mut self, chat: &[Message]) {
+        self.untell_everybody();
         if !chat.iter().any(|message| message.everybody) {
             return;
         }
@@ -1020,8 +1055,17 @@ impl Book {
                     (is_summary || change.claimed.contains(id)) && !change.forgotten.contains(id)
                 });
                 let new: Vec<String> = new.map(|id| (*id).clone()).collect();
-                change.claimed.retain(|id| !new.contains(id));
-                change.wording.known_by.add_all(new);
+                let (claimed, left) = std::mem::take(&mut change.claimed)
+                    .into_iter()
+                    .partition(|id| new.contains(id));
+                change.claimed = left;
+                let who = change.wording.known_by.add_all(new);
+                self.told.push(ToldAll {
+                    run: run.id.clone(),
+                    memory: change.memory.clone(),
+                    who,
+                    claimed,
+                });
                 if is_summary {
                     open.insert(change.memory.clone());
                 }
@@ -1036,6 +1080,10 @@ impl Book {
             if !parts.iter().any(|part| open.contains(part)) {
                 continue;
             }
+            // One of them may say that somebody does not know it.
+            if parts.iter().any(|part| self.is_unread(part)) {
+                continue;
+            }
             let knows = |part: &String, who: &String| {
                 let mut wordings = self.runs.iter().flat_map(|run| {
                     let changes = run.changes.iter().filter(|change| change.memory == *part);
@@ -1047,8 +1095,14 @@ impl Book {
             let there = everybody.into_iter().flat_map(|message| &message.present);
             let there = there.filter(|who| parts.iter().all(|part| knows(part, who)));
             let there: Vec<String> = there.cloned().collect();
-            for change in &mut self.runs[at].changes {
-                change.wording.known_by.add_all(there.clone());
+            let run = &mut self.runs[at];
+            for change in &mut run.changes {
+                self.told.push(ToldAll {
+                    run: run.id.clone(),
+                    memory: change.memory.clone(),
+                    who: change.wording.known_by.add_all(there.clone()),
+                    claimed: Vec::new(),
+                });
                 open.insert(change.memory.clone());
             }
         }

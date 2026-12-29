@@ -290,6 +290,7 @@ impl Keeper {
 
     /// Takes in a record that another device or tab stored.
     pub fn put(&mut self, record: Record) {
+        self.book.untell_everybody();
         self.book.put(record);
         self.book.tell_everybody(&self.chat);
     }
@@ -297,6 +298,7 @@ impl Keeper {
     /// See [`Book::set_unreadable`].
     pub fn set_unreadable(&mut self, id: String, is_note: bool) {
         self.book.set_unreadable(id, is_note);
+        self.book.tell_everybody(&self.chat);
     }
 
     /// Takes out a record that another device or tab deleted.
