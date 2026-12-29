@@ -10,11 +10,13 @@
   import ModelTag from "../../ui/ModelTag.svelte";
   import Speech from "../../ui/Speech.svelte";
   import TextArea from "../../ui/TextArea.svelte";
+  import TextField from "../../ui/TextField.svelte";
   import { voiceClass } from "../../ui/theme";
   import { toast } from "../../ui/toasts.svelte";
   import { type Aloud, lineOf } from "../aloud/aloud.svelte";
   import { keptMemories, memoriesStay } from "./kept";
   import { markOf, reasonOf, reasons } from "./marks";
+  import { LONGEST_OWN } from "./nudges";
   import type { Playing } from "./playing.svelte";
   import { isPerson } from "./story.svelte";
 
@@ -27,7 +29,7 @@
     oncopy: (words: string) => void;
     onclose: () => void;
     onmodel: (id: string) => void;
-    onrewrite: (line: SavedMessage, length?: "shorter" | "longer") => void;
+    onrewrite: (line: SavedMessage, length?: "shorter" | "longer", wish?: string) => void;
     /** Shows another answer to the same moment. Counts from 1. */
     onflip: (to: number) => void;
     onedit: (line: SavedMessage, text: string) => void;
@@ -55,6 +57,12 @@
     const kept = line;
     next = () => what(kept);
     open = false;
+  };
+  // The AI outside the story takes no nudges.
+  const wish = $derived(line.out_of_character ? "" : (playing.wishes.get(line.after) ?? ""));
+  const again = (length?: "shorter" | "longer") => {
+    const said = wish;
+    then((line) => onrewrite(line, length, said))();
   };
   function save() {
     const text = draft!;
@@ -97,7 +105,9 @@
       <Button onclick={() => (draft = undefined)}>Cancel</Button>
     </div>
   {:else}
-    <div class={["words", who && !who.narrator && voiceClass(who.accent ?? "gray")]}><Speech text={words} oncopy={copy} /></div>
+    <!-- Or a phone would open its keyboard for the text field below. -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <div class={["words", who && !who.narrator && voiceClass(who.accent ?? "gray")]} tabindex="-1" autofocus><Speech text={words} oncopy={copy} /></div>
     {#if who?.model}<div><ModelTag model={who.model} who={who.name} onclick={then(() => onmodel(who.id))} /></div>{/if}
     {#if versions.length > 1}
       <div class="versions">
@@ -107,11 +117,27 @@
       </div>
     {/if}
     {#if !line.hidden && !isPerson(line.from)}
-      <div class="chips" role="group" aria-label="Write it again">
-        <Button look="main" onclick={then((line) => onrewrite(line))}>Write again</Button>
-        <Button onclick={then((line) => onrewrite(line, "shorter"))}>Shorter</Button>
-        <Button onclick={then((line) => onrewrite(line, "longer"))}>Longer</Button>
-      </div>
+      <form
+        aria-label="Write it again"
+        onsubmit={(event) => {
+          event.preventDefault();
+          again();
+        }}
+      >
+        {#if !line.out_of_character}
+          <TextField
+            label="What should be different? (optional)"
+            maxlength={LONGEST_OWN}
+            enterkeyhint="go"
+            bind:value={() => wish, (text) => playing.wishes.set(line.after, text)}
+          />
+        {/if}
+        <div class="chips">
+          <Button look="main" type="submit">Write again</Button>
+          <Button onclick={() => again("shorter")}>Shorter</Button>
+          <Button onclick={() => again("longer")}>Longer</Button>
+        </div>
+      </form>
     {/if}
     <div class="all">
       {@render row("edit", "Change the words", () => (draft = line.text))}
@@ -138,6 +164,11 @@
   .words {
     font: var(--weight) var(--told-size) / 1.4 var(--told);
     overflow-wrap: anywhere;
+    outline: none;
+  }
+  form {
+    display: grid;
+    gap: 10px;
   }
   .chips {
     display: flex;

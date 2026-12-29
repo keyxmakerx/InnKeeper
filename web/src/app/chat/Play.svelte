@@ -641,9 +641,9 @@
     log?.newest();
     playing.call(voiceOf(id));
   }
-  function rewrite(line: SavedMessage, length?: "shorter" | "longer") {
+  function rewrite(line: SavedMessage, length?: "shorter" | "longer", wish?: string) {
     log?.newest();
-    void playing.rewrite(line, length);
+    void playing.rewrite(line, length, wish);
   }
   /** What "Again" writes once more: the newest reply. */
   const again = $derived(
