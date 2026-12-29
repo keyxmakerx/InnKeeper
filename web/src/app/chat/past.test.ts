@@ -89,6 +89,45 @@ test("shorter and longer ask for another length, once", async () => {
   expect(inn.story.versions(inn.cellar)).toHaveLength(4);
 });
 
+test("what should be different goes along with that one request, and is never stored", async () => {
+  const inn = await evening(new AiError("unreachable"), "“Take the key,” she says.", "Locked.", "Locked!", "It is late.");
+  const { playing, story, asked, cellar } = inn;
+  const wish = "She gives him the key";
+  await done(playing.rewrite(cellar, undefined, ` ${wish} `));
+  expect(playing.failure?.problem).toBe("unreachable");
+  playing.retry();
+  await later();
+  expect(texts(inn).at(-1)).toBe("“Take the key,” she says.");
+  await done(playing.rewrite(cellar, "shorter", wish));
+  for (const one of asked.slice(-3)) expect(one).toContain(`[For this reply, the user asks: ${wish}]`);
+  expect(asked.at(-1)).toContain("The length of this one reply is");
+
+  await done(playing.rewrite(cellar));
+  expect(asked.at(-1)).not.toContain(wish);
+  playing.call(inn.who.Pim);
+  await later();
+  expect(texts(inn).at(-1)).toBe("It is late.");
+  expect(asked.at(-1)).not.toContain(wish);
+  expect(JSON.stringify([story.saved, story.versions(cellar), story.branch])).not.toContain(wish);
+});
+
+test("what should be different is not for another reply, if none came", async () => {
+  const wish = "She gives him the key";
+  const inn = await evening("", "It is late.");
+  await done(inn.playing.rewrite(inn.soup, undefined, wish));
+  await later();
+  expect(texts(inn).at(-1)).toBe("It is late.");
+  expect(inn.asked.slice(-2).map((one) => one.includes(wish))).toEqual([true, false]);
+});
+
+test("without anything to be different, the request is the same as before", async () => {
+  const inn = await evening("Locked.", "Locked!");
+  await done(inn.playing.rewrite(inn.cellar));
+  await done(inn.playing.rewrite(inn.cellar, undefined, "  "));
+  expect(inn.asked.at(-1)).toBe(inn.asked.at(-2));
+  expect(inn.asked.at(-1)).not.toContain("the user asks");
+});
+
 test("an opening can be written again too", async () => {
   const inn = await evening("Snow presses on the door.");
   const opening = inn.story.branch[0]!;

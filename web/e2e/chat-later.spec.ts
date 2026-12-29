@@ -10,6 +10,49 @@ import { cutOff, expectAccessible, settled, sizes } from "./gallery/checks";
 
 withService();
 
+test("a reply is written again with what should be different", async ({ page }) => {
+  await play(page);
+  const field = page.getByLabel("What should be different? (optional)");
+  // A line without a model has nothing before the field. A phone must not open its keyboard.
+  await touch(page);
+  await expect(field).toBeVisible();
+  await expect(field).not.toBeFocused();
+  await page.keyboard.press("Escape");
+
+  service.answers = [say("“Soup is hot.”", YOURS), say("“No soup for geese.”"), say("“Shoo.”"), say("“Soup.”")];
+  await write(page, "Marta, is there supper?");
+  await allow(page);
+  await expect(newest(page)).toContainText("“Soup is hot.”");
+  await quiet(page);
+
+  await touch(page);
+  await field.fill("She mentions the geese");
+  await expectAccessible(page);
+  await field.press("Enter");
+  await expect(newest(page)).toContainText("“No soup for geese.”");
+  await quiet(page);
+  const sent = () => service.asked.at(-1)!.messages.map(({ content }) => content).join("\n");
+  expect(sent()).toContain("the user asks: She mentions the geese");
+
+  // It is still there for another try, and an empty one asks for nothing.
+  await touch(page);
+  await expect(field).toHaveValue("She mentions the geese");
+  await page.getByRole("button", { name: "Shorter", exact: true }).click();
+  await expect(newest(page)).toContainText("“Shoo.”");
+  await quiet(page);
+  expect(sent()).toContain("the user asks: She mentions the geese");
+  await touch(page);
+  await field.fill("");
+  await page.getByRole("button", { name: "Write again", exact: true }).click();
+  await expect(newest(page)).toContainText("“Soup.”");
+  await quiet(page);
+  expect(sent()).not.toContain("the user asks");
+
+  await page.reload();
+  await touch(page);
+  await expect(field).toHaveValue("");
+});
+
 test("a reply is written again, edited, hidden, gone back to and deleted", async ({ page }) => {
   await play(page);
   service.answers = [say("“Soup is hot.”", YOURS), say("“Cold.”"), say("“The soup is hot, and there is bread.”")];

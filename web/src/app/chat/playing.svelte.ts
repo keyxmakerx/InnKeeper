@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import {
   afterEmpty,
   askAboutTaste,
@@ -417,6 +418,9 @@ class Line {
  * while `held` is true.
  */
 export class Playing {
+  /** What the user wants to be different in a reply that is written again, by the message
+   * before it, which all its versions share. Never stored, and gone with the open story. */
+  readonly wishes = new SvelteMap<string | null, string>();
   readonly story: Story;
   readonly ledger: StoryLedger;
   private readonly maps: StoredMaps;
@@ -569,6 +573,7 @@ export class Playing {
     this.reading.close();
     this.writing = this.unshown = this.unkept = undefined;
     this.draft = this.beside = "";
+    this.wishes.clear();
     this.first = undefined;
     this.picked = undefined;
   }
@@ -1186,15 +1191,17 @@ export class Playing {
     if (change) await story.trySave([], change);
   }
 
-  /** Has a reply written again, as another version of it. */
-  async rewrite(message: SavedMessage, length?: NewLength): Promise<void> {
+  /** Has a reply written again, as another version of it. `wish` is what the user wants
+   * to be different. It goes along with this one request, like a nudge of their own. */
+  async rewrite(message: SavedMessage, length?: NewLength, wish = ""): Promise<void> {
     const { from, after, out_of_character } = message;
     if (isPerson(from)) return;
     await this.leave();
     const again = this.story.find(message.id);
     if (!again) return;
     const aim = out_of_character ? "answer" : "reply";
-    this.begin(new Stretch(this.here, 1, after), this.task({ speaker: from, aim, after, again, length }));
+    const push = wish.trim() ? { own: wish.trim() } : undefined;
+    this.begin(new Stretch(this.here, 1, after), this.task({ speaker: from, aim, after, again, length, push }));
   }
 
   /** Has the last reply go on from where it broke off. */
@@ -1464,7 +1471,9 @@ export class Playing {
       group.chosen = undefined;
       group.push = undefined;
       const what = { speaker: speaker as Audience, aim: "reply" as const, seed, chosen, more };
-      const before = stretch.failed.at(-1)?.push;
+      // What a reply that is written again was asked for is not for another one.
+      const last = stretch.failed.at(-1);
+      const before = last?.again ? undefined : last?.push;
       return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
     }
   }
