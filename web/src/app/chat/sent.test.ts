@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Audience } from "../../protocol/Audience";
-import { asTuned, MORE_IN_MIND } from "./models";
+import { asTuned, LESS_IN_MIND, MORE_IN_MIND } from "./models";
 import { explainRequest, wholeText } from "./sent";
 import { playInn } from "./testing";
 
@@ -67,7 +67,7 @@ test("a model reads as much as the user allows, and never more than it can", asy
   expect(asTuned({ ...inn.model, context_tokens: 2048 }, { context_tokens: 4096 }).context_tokens).toBe(2048);
 });
 
-test("a story that keeps more in mind sends more, but never more than a model can read", async () => {
+test("a story that keeps more or less in mind sends that, but never more than a model can read", async () => {
   const inn = await playInn();
   const room = (known: number | null, own: number | null = null) => {
     inn.model.context_tokens = known;
@@ -76,10 +76,16 @@ test("a story that keeps more in mind sends more, but never more than a model ca
     return preview === "no_model" ? undefined : preview.room;
   };
   expect(room(128_000)).toBe(16_000);
-  await inn.playing.story.trySave([], (now) => ({
-    ...now,
-    voice: { ...now.voice, settings: { ...now.voice.settings, context_tokens: MORE_IN_MIND } },
-  }));
+  const keep = (context_tokens: number) =>
+    inn.playing.story.trySave([], (now) => ({
+      ...now,
+      voice: { ...now.voice, settings: { ...now.voice.settings, context_tokens } },
+    }));
+  await keep(LESS_IN_MIND);
+  expect(room(128_000)).toBe(10_000);
+  expect(room(8_000)).toBe(8_000);
+  expect(room(128_000, 6_000)).toBe(6_000);
+  await keep(MORE_IN_MIND);
   expect(room(128_000)).toBe(24_000);
   expect(room(12_000)).toBe(12_000);
   expect(room(128_000, 12_000)).toBe(24_000);
