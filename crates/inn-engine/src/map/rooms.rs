@@ -11,7 +11,9 @@
 
 use super::ground::INDOORS;
 use super::house::is_laid_out;
-use super::words::{Parts, RoomKind, capital, has_rooms, inner, parts, room_name};
+use super::words::{
+    Parts, RoomKind, Storey, capital, has_rooms, inner, is_bedroom, parts, room_name, storey,
+};
 use super::*;
 
 /// A house that the story has not named is called this.
@@ -170,6 +172,22 @@ fn unnamed(room: &MapPlace) -> Option<MapPlace> {
 impl Rooms {
     fn has(&self, place: &MapPlace) -> bool {
         self.extra.iter().any(|one| one.place == *place)
+    }
+
+    /// A room that is heard of now. It stays on its floor, whatever is heard later.
+    fn new_room(&self, house: MapPlace, name: &str, kind: RoomKind) -> KnownRoom {
+        let extra = self.extra.iter().filter_map(|extra| extra.room.as_ref());
+        let mut rooms = self.of.values().chain(extra);
+        let is_upstairs = |room: &KnownRoom| room.house == house && room.storey == Storey::Above;
+        let storey = match storey(name) {
+            Storey::Entrance if is_bedroom(name) && rooms.any(is_upstairs) => Storey::Above,
+            said => said,
+        };
+        KnownRoom {
+            house,
+            kind,
+            storey,
+        }
     }
 
     /// A house without a name needs two rooms, or it is only another word for the one.
@@ -335,7 +353,7 @@ impl<'a> Gazetteer<'a> {
             if let (Some(house), None) = (houses.next(), houses.next()) {
                 let house = self.found[house].id.clone();
                 self.rooms.proven.insert(house.clone());
-                let room = KnownRoom { house, kind };
+                let room = self.rooms.new_room(house, &self.found[at].name, kind);
                 self.rooms.of.insert(self.found[at].id.clone(), room);
             }
         }
@@ -409,8 +427,8 @@ impl<'a> Gazetteer<'a> {
         let house = self.rooms.houses.get(&message).cloned();
         let house = house.filter(|house| *house != found.id && self.is_plain_house(house));
         if let (Some(house), Some(kind), None) = (house, inner(place), found.piece) {
-            let own = self.rooms.of.entry(found.id.clone());
-            own.or_insert(KnownRoom { house, kind });
+            let room = self.rooms.new_room(house, place, kind);
+            self.rooms.of.entry(found.id.clone()).or_insert(room);
         }
     }
 
@@ -532,10 +550,7 @@ impl<'a> Gazetteer<'a> {
                 house
             }
         };
-        let room = KnownRoom {
-            house: house.clone(),
-            kind,
-        };
+        let room = self.rooms.new_room(house.clone(), place, kind);
         self.rooms.of.entry(id.clone()).or_insert(room);
         Some((house, None))
     }
@@ -559,10 +574,7 @@ impl<'a> Gazetteer<'a> {
         moment: &MapMoment,
         by_player: bool,
     ) -> Option<MapPlace> {
-        let own = KnownRoom {
-            house: house.clone(),
-            kind,
-        };
+        let own = self.rooms.new_room(house.clone(), words, kind);
         // An older place can stand here if only the words behind it say where this is.
         if here != house && self.is_named(here, words) {
             self.rooms.of.insert(here.clone(), own);

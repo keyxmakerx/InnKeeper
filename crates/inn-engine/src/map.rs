@@ -78,7 +78,7 @@ pub use wording::{
 };
 
 use rooms::{DrawnRooms, Rooms};
-pub use words::{RoomKind, is_room};
+pub use words::{RoomKind, Storey, is_room};
 use words::{bare, is_building, is_short_for, main_part, only_house, only_kind, short, ways};
 
 /// How many messages somebody stays where they went: this many, and up to

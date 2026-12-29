@@ -314,6 +314,9 @@ struct Known<'a> {
     /// What each place that one of them has heard of is called for the players.
     places: HashMap<&'a MapPlace, MapPlace>,
     atlases: Vec<Atlas>,
+    /// The same without the rooms that the app lays out. Only what the host put somewhere
+    /// brings the name of its map and floor along.
+    named: Vec<Atlas>,
     /// For each of them, the floors with their maps that have no name for that persona.
     /// The host's own map says so, before the spots are written out: a place without a
     /// spot opens no floor on which all else is hidden.
@@ -376,14 +379,30 @@ impl<'a> Known<'a> {
             }
             let seed = question.settings.seed;
             let atlas = ground::draw(question.story, seed, &maps, &known, &ways);
-            (atlas, unnamed)
+            // A room counts here only where the host's own map has it.
+            let is_put = |place: &MapPlace| {
+                let mut maps = question.maps.iter();
+                maps.any(|map| map.spots.iter().any(|spot| spot.place == *place))
+            };
+            let put = known.into_iter();
+            let put = put.filter(|one| !one.part || is_put(&one.place));
+            let put = put.map(|one| KnownPlace {
+                room: None,
+                part: false,
+                ..one
+            });
+            let put: Vec<KnownPlace> = put.collect();
+            let named = ground::draw(question.story, seed, &maps, &put, &ways);
+            ((atlas, named), unnamed)
         });
-        let (atlases, unnamed) = drawn.unzip();
+        let (drawn, unnamed): (Vec<_>, _) = drawn.unzip();
+        let (atlases, named) = drawn.into_iter().unzip();
         Self {
             question,
             charts,
             places,
             atlases,
+            named,
             unnamed,
             user,
         }
@@ -521,14 +540,15 @@ impl<'a> Known<'a> {
         let things_shown = shown(|ground| ground.things.iter().map(|one| one.id).collect());
         let sown_shown = shown(|ground| ground.sown.iter().map(|one| one.id).collect());
         let names_a_floor = |floor: &MapFloor| {
-            let atlases = self.atlases.iter().zip(&self.unnamed);
             let shows = |atlas: &Atlas| {
                 let mut grounds = atlas.maps.iter().filter(|ground| ground.map == *id);
                 grounds.any(|ground| ground.floors.iter().any(|one| one.id == floor.id))
             };
-            let mut same = atlases.filter(|(atlas, _)| shows(atlas)).peekable();
-            let is_shown = same.peek().is_some();
-            is_shown.then(|| same.any(|(_, unnamed)| !unnamed.contains(&(*id, floor.id))))
+            let mut named = self.named.iter().zip(&self.unnamed);
+            let is_shown = self.atlases.iter().any(shows);
+            is_shown.then(|| {
+                named.any(|(atlas, unnamed)| shows(atlas) && !unnamed.contains(&(*id, floor.id)))
+            })
         };
         let new_floors = floors.iter().filter_map(|floor| {
             let MapFloor {
@@ -557,9 +577,10 @@ impl<'a> Known<'a> {
             let is_drawn = first == floor || floors.any(|one| one == floor);
             Some(if is_drawn { floor } else { first })
         };
+        let mut named = self.named.iter().flat_map(|atlas| &atlas.maps);
         Some(StoryMap {
             id: new,
-            name: match grounds.iter().any(|ground| !ground.name.is_empty()) {
+            name: match named.any(|ground| ground.map == *id && !ground.name.is_empty()) {
                 true => seen(name),
                 false => Private::default(),
             },

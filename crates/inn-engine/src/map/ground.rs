@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::house::{InHouses, houses};
 use super::paint::{self, beside, squared};
 use super::room::{Area, built, is_inside, shared_wall};
-use super::words::RoomKind;
+use super::words::{RoomKind, Storey};
 use crate::private_debug;
 use crate::random::Random;
 
@@ -56,6 +56,9 @@ pub struct KnownPlace {
 pub struct KnownRoom {
     pub house: MapPlace,
     pub kind: RoomKind,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub storey: Storey,
 }
 
 /// All maps of a story, as far as one persona knows them.
@@ -535,8 +538,19 @@ pub(super) fn door_between(one: Uuid, other: Uuid) -> Uuid {
     Uuid::from_u128(one.as_u128() ^ other.as_u128())
 }
 
+/// A room of a house, or an open part of it such as a deck or a balcony.
+fn is_part_of_house(map: &StoryMap, shape: &MapShape) -> bool {
+    match shape.ground {
+        Some(MapGround::Room) => true,
+        Some(MapGround::Paved | MapGround::Open | MapGround::Growth) => {
+            map.inside.is_some() && shape.belongs.is_some() && !shape.line && shape.mask.is_none()
+        }
+        _ => false,
+    }
+}
+
 /// Rooms that touch have a door between them, unless the user took it away or put
-/// another one there. A door in the wall of a room that the persona does not know
+/// another one there. So does a room beside an open part of its house. A door in the wall of a room that the persona does not know
 /// would tell that there is one, so it is left out, whatever it belongs to.
 fn known_things(
     map: &StoryMap,
@@ -548,7 +562,7 @@ fn known_things(
     let rooms = map
         .shapes
         .iter()
-        .filter(|shape| shape.ground == Some(MapGround::Room));
+        .filter(|shape| is_part_of_house(map, shape));
     let secret: Vec<&MapShape> = rooms.clone().filter(|room| !shows(&room.belongs)).collect();
     let tells = |thing: &MapThing| {
         let mut secret = secret.iter().filter(|room| on(room.floor, thing.floor));
@@ -571,6 +585,9 @@ fn known_things(
     let mut doors = Vec::new();
     'rooms: for (at, (one, area)) in shown.iter().enumerate() {
         for (other, beside) in &shown[at + 1..] {
+            if one.ground != Some(MapGround::Room) && other.ground != Some(MapGround::Room) {
+                continue;
+            }
             let Some(at) = shared_wall(*area, *beside).filter(|_| on(one.floor, other.floor))
             else {
                 continue;

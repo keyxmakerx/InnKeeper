@@ -512,10 +512,10 @@ impl Desk {
         let ends = [line.from, line.to];
         let mut rough = [MapPoint(0, 0); 2];
         for (rough, end) in rough.iter_mut().zip(ends) {
-            *rough = self.end(&map, end, line.floor, None)?;
+            *rough = self.end(&map, end, line, None)?;
         }
-        let from = self.end(&map, line.from, line.floor, Some(rough[1]))?;
-        let to = self.end(&map, line.to, line.floor, Some(rough[0]))?;
+        let from = self.end(&map, line.from, line, Some(rough[1]))?;
+        let to = self.end(&map, line.to, line, Some(rough[0]))?;
         if squared(from, to) < 100 * 100 {
             return Err(MapRefusal::Impossible);
         }
@@ -555,9 +555,10 @@ impl Desk {
         &self,
         map: &StoryMap,
         at: &MapWhere,
-        floor: Uuid,
+        line: &Line,
         other: Option<MapPoint>,
     ) -> Result<MapPoint, MapRefusal> {
+        let floor = line.floor;
         let (item, side) = match at {
             MapWhere::Exactly(at) => return Ok(*at),
             MapWhere::Anywhere => return Err(MapRefusal::Impossible),
@@ -590,10 +591,20 @@ impl Desk {
         let Some(other) = other.filter(|_| matches!(at, MapWhere::Beside(_))) else {
             return Ok(middle);
         };
+        // A road leads to the place itself, and only up to the walls of a house.
+        if let (MapItem::Place(place), MapGround::Paved) = (item, line.ground)
+            && super::walls_of(map, place).is_none()
+        {
+            return Ok(middle);
+        }
         // Out of it, towards the other end.
         let (dx, dy) = (i32::from(other.0) - x, i32::from(other.1) - y);
         let far = f64::from(dx).hypot(f64::from(dy)).max(1.0);
-        let out = f64::from(area.wide().max(area.high())) / 2.0;
+        let half = |size: i32, way: i32| f64::from(size) / 2.0 / f64::from(way.abs().max(1));
+        let out = match line.ground {
+            MapGround::Paved => far * half(area.wide(), dx).min(half(area.high(), dy)),
+            _ => f64::from(area.wide().max(area.high())) / 2.0,
+        };
         // Two that lie close together still have a line between them.
         let share = (out / far).min(0.35);
         Ok(point(

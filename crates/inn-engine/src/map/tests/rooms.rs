@@ -136,15 +136,16 @@ fn rooms_lie_in_their_house_and_not_in_open_country() {
         assert_eq!(outer, around, "{stamps:?}");
         assert_eq!(houses, [house(name, rooms)]);
 
-        let walls: Vec<room::Area> = walls(&question)
-            .values()
-            .map(|walls| room::Area::of(walls))
-            .collect();
-        for (at, one) in walls.iter().enumerate() {
-            let others = || walls.iter().enumerate().filter(|(other, _)| *other != at);
-            assert!(others().all(|(_, other)| !one.meets(*other)));
-            let touches = |other: room::Area| room::shared_wall(*one, other).is_some();
-            assert!(walls.len() == 1 || others().any(|(_, other)| touches(*other)));
+        let maps = question.view().atlas.maps;
+        let shapes: Vec<&GroundShape> = maps.iter().flat_map(|map| &map.shapes).collect();
+        for one in &shapes {
+            let others = shapes.iter().filter(|other| other.floor == one.floor);
+            let others = others.filter(|other| other.id != one.id);
+            let area = |shape: &GroundShape| room::Area::of(&shape.edges[0]);
+            let others: Vec<room::Area> = others.map(|other| area(other)).collect();
+            assert!(others.iter().all(|other| !area(one).meets(*other)));
+            let touches = |other: &room::Area| room::shared_wall(area(one), *other).is_some();
+            assert!(others.is_empty() || others.iter().any(touches));
         }
     }
 }
@@ -500,7 +501,7 @@ fn a_stored_house_has_no_gap_for_a_room_that_somebody_does_not_know() {
     let tom = |has_secret: bool| {
         let mut question = story(&["The Copper Kettle, taproom", "The Copper Kettle, kitchen"]);
         question.say("The Copper Kettle, kitchen", &[MARA, TOM], "Three.");
-        let place = ["", "The Copper Kettle, cellar"][usize::from(has_secret)];
+        let place = ["", "The Copper Kettle, pantry"][usize::from(has_secret)];
         question.say(place, &[MARA], "Four.");
         question.persona = MARA;
         let mut question = with_a_table(question, 900);
@@ -519,7 +520,7 @@ fn a_stored_house_has_no_gap_for_a_room_that_somebody_does_not_know() {
     // Whoever knows both sees them side by side, also when Tom's house was changed since.
     let mut question = with_a_table(question, 901);
     assert_eq!(walls(&question).len(), 3);
-    question.say("The Copper Kettle, cellar", &[TOM], "Six.");
+    question.say("The Copper Kettle, pantry", &[TOM], "Six.");
     let mut corners: Vec<_> = walls(&question).into_values().map(|room| room[0]).collect();
     corners.sort_unstable_by_key(|at| (at.0, at.1));
     corners.dedup();
@@ -575,6 +576,254 @@ fn what_grows_in_a_room_that_somebody_does_not_know_tells_nothing() {
     };
     assert_eq!(house(false).len(), 1);
     assert!(house(true) == house(false));
+}
+
+/// The rooms on each floor of the house, from the lowest.
+fn floors(question: &MapQuestion) -> Vec<(String, Vec<String>)> {
+    let view = question.view();
+    let maps = view.atlas.maps.iter();
+    let house = maps.clone().find(|ground| ground.inside.is_some());
+    let house = house.unwrap();
+    let all = || view.places.iter().chain(&view.drawn);
+    let on = |floor: Uuid| {
+        let spots = house.spots.iter().filter(|spot| spot.floor == floor);
+        spots
+            .map(|spot| all().find(|one| one.id == spot.place).unwrap().name.clone())
+            .collect()
+    };
+    let floors = house.floors.iter();
+    floors
+        .map(|floor| (floor.name.expose().clone(), on(floor.id)))
+        .collect()
+}
+
+fn floor(name: &str, rooms: &[&str]) -> (String, Vec<String>) {
+    house(name, rooms)
+}
+
+#[test]
+fn rooms_lie_on_the_floor_that_their_names_say() {
+    for (stamps, wanted) in [
+        (
+            &[
+                "The Lantern Inn, common room",
+                "Upstairs corridor",
+                "Guest room 3",
+                "Kitchen",
+                "The Lantern Inn, cellar",
+                "Attic",
+            ][..],
+            vec![
+                floor("Below", &["Cellar"]),
+                floor("", &["Common room", "Kitchen"]),
+                floor("Upstairs", &["Upstairs corridor", "Guest room 3"]),
+                floor("Top floor", &["Attic"]),
+            ],
+        ),
+        // Nobody has said that there is an upper floor.
+        (
+            &["Kitchen, the flat", "Bedroom", "Mira's room"],
+            vec![floor("", &["Kitchen", "Bedroom", "Mira's room"])],
+        ),
+        (
+            &["Classroom 2B", "Hallway", "Rooftop"],
+            vec![
+                floor("", &["Classroom 2B", "Hallway"]),
+                floor("Top floor", &["Rooftop"]),
+            ],
+        ),
+    ] {
+        let question = story(stamps);
+        let mut found = floors(&question);
+        if let [only] = &mut found[..] {
+            only.0.clear();
+        }
+        assert_eq!(found, wanted, "{stamps:?}");
+        // Each has stairs to the next, which end in a room on both.
+        let maps = question.view().atlas.maps;
+        let house = maps.iter().find(|ground| ground.inside.is_some()).unwrap();
+        assert_eq!(house.stairs.len(), wanted.len() - 1);
+        for stairs in &house.stairs {
+            for floor in &stairs.floors {
+                let mut on = house.shapes.iter().filter(|shape| shape.floor == *floor);
+                assert!(on.any(|shape| room::is_inside(&shape.edges[0], stairs.at)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_floor_shows_to_nobody_who_knows_no_room_on_it() {
+    let tom = |has_cellar: bool| {
+        let mut question = story(&["The Copper Kettle, taproom", "The Copper Kettle, kitchen"]);
+        question.say("The Copper Kettle, kitchen", &[MARA, TOM], "Three.");
+        let place = ["", "The Copper Kettle, cellar"][usize::from(has_cellar)];
+        question.say(place, &[MARA], "Four.");
+        question.persona = MARA;
+        let seen = question.view().atlas.maps;
+        let seen = seen.iter().find(|ground| ground.inside.is_some()).unwrap();
+        assert_eq!(seen.floors.len(), 1 + usize::from(has_cellar));
+        let mut question = with_a_table(question, 900);
+        question.persona = TOM;
+        question
+    };
+    let house = |question: &MapQuestion| {
+        let maps = question.view().atlas.maps;
+        maps.into_iter().find(|ground| ground.inside.is_some())
+    };
+    let (with, without) = (house(&tom(true)).unwrap(), house(&tom(false)).unwrap());
+    assert_eq!(with.floors.len(), 1);
+    assert!(with.stairs.is_empty());
+    assert!(with.shapes == without.shapes && with.spots == without.spots);
+    let names = |ground: &Ground| ground.floors[0].name.expose().clone();
+    assert_eq!(names(&with), names(&without));
+
+    // Once he was there too, it is the same floor and no second one.
+    let mut question = tom(true);
+    question.say("The Copper Kettle, cellar", &[TOM], "Five.");
+    assert_eq!(floors(&question).len(), 2);
+    question.say("The Copper Kettle, wine cellar", &[TOM], "Six.");
+    assert_eq!(floors(&question)[0].1.len(), 2);
+}
+
+/// The floors of the house by name, also while it is changed, and its stairs.
+fn storeys(question: &MapQuestion) -> (Vec<String>, Vec<String>, Vec<(MapPoint, usize)>) {
+    let MapView {
+        known, ways, atlas, ..
+    } = question.view();
+    let (story, seed) = (question.story, question.settings.seed);
+    let changing = draw_to_change(story, seed, &question.maps, &known, &ways);
+    let house = |atlas: Atlas| {
+        let mut maps = atlas.maps.into_iter();
+        maps.find(|ground| ground.inside.is_some()).unwrap()
+    };
+    let names = |ground: &Ground| -> Vec<String> {
+        let floors = ground.floors.iter();
+        floors.map(|floor| floor.name.expose().clone()).collect()
+    };
+    let (seen, changing) = (house(atlas), house(changing));
+    let stairs = seen.stairs.iter();
+    let stairs = stairs.map(|one| (one.at, one.floors.len())).collect();
+    (names(&seen), names(&changing), stairs)
+}
+
+#[test]
+fn a_stored_floor_that_somebody_does_not_know_tells_nothing() {
+    for (secret, own) in [
+        ("upstairs corridor", "upstairs study"),
+        ("upstairs corridor", "attic"),
+        ("cellar", "wine cellar"),
+        ("attic", "rooftop"),
+    ] {
+        let tom = |has_secret: bool| {
+            let mut question = story(&["The Copper Kettle, taproom", "The Copper Kettle, kitchen"]);
+            question.say("The Copper Kettle, kitchen", &[MARA, TOM], "Three.");
+            question.persona = MARA;
+            let mut question = with_a_table(question, 900);
+            let place = format!("The Copper Kettle, {secret}");
+            question.say(if has_secret { &place } else { "" }, &[MARA], "Four.");
+            let mut question = with_a_table(question, 901);
+            question.persona = TOM;
+            question
+        };
+        let (mut with, mut without) = (tom(true), tom(false));
+        assert_eq!(storeys(&with), storeys(&without), "{secret}");
+        assert_eq!(storeys(&with).1.len(), 1, "{secret}");
+        // Nor does it once he hears of a room there himself, before and after it is stored.
+        for question in [&mut with, &mut without] {
+            question.say(&format!("The Copper Kettle, {own}"), &[TOM], "Five.");
+        }
+        assert_eq!(storeys(&with), storeys(&without), "{secret}, {own}");
+        let (mut with, without) = (with_a_table(with, 902), with_a_table(without, 902));
+        assert_eq!(storeys(&with), storeys(&without), "{secret}, {own}");
+        let (seen, changing, stairs) = storeys(&with);
+        assert_eq!((seen.len(), changing.len(), stairs.len()), (2, 2, 1));
+        // And his is a secret from her.
+        with.persona = MARA;
+        assert_eq!(storeys(&with).1.len(), 2, "{secret}, {own}");
+    }
+}
+
+#[test]
+fn a_room_has_a_door_to_the_deck_or_balcony_beside_it() {
+    let doors = |question: &MapQuestion| -> Vec<MapPoint> {
+        let maps = question.view().atlas.maps;
+        let house = maps.iter().find(|ground| ground.inside.is_some()).unwrap();
+        let doors = house.things.iter();
+        doors
+            .filter(|one| one.thing == MapThingKind::Door)
+            .map(|one| one.at)
+            .collect()
+    };
+    assert_eq!(doors(&story(&["Kitchen, the flat", "Balcony"])).len(), 1);
+    // Nobody needs a door from one deck to the next.
+    let decks = story(&["Main deck, the Halcyon", "The Halcyon, sun deck"]);
+    assert!(doors(&decks).is_empty());
+
+    // Not to one that the reader does not know, also if somebody put a door there.
+    let mut question = story(&["Kitchen, the flat"]);
+    question.say("Kitchen, the flat", &[MARA, TOM], "Two.");
+    question.say("Balcony", &[MARA], "Three.");
+    question.persona = MARA;
+    let at = doors(&question)[0];
+    let maps = question.view().atlas.maps;
+    let house = maps.iter().find(|ground| ground.inside.is_some()).unwrap();
+    let door = MapStep::Thing {
+        id: id(900),
+        thing: MapThingKind::Door,
+        form: String::new(),
+        at: MapWhere::Exactly(at),
+        floor: Uuid::nil(),
+    };
+    change_map(&mut question, house.map, &[door]);
+    assert_eq!(doors(&question), [at]);
+    question.persona = TOM;
+    assert!(doors(&question).is_empty());
+}
+
+#[test]
+fn a_house_that_was_stored_has_each_floor_once_and_tells_of_no_other() {
+    let tom = |secret: &str, later: &[&str]| {
+        let mut question = story(&["The Copper Kettle, taproom"]);
+        question.say("The Copper Kettle, taproom", &[MARA, TOM], "Two.");
+        question.say(secret, &[MARA], "Three.");
+        question.persona = MARA;
+        let mut question = with_a_table(question, 900);
+        question.persona = TOM;
+        for (at, room) in (901..).zip(later) {
+            question.say(&format!("The Copper Kettle, {room}"), &[TOM], "Later.");
+            question = with_a_table(question, at);
+            question.maps.iter().for_each(|map| map.check().unwrap());
+        }
+        question
+    };
+    let house = |question: &MapQuestion| {
+        let maps = question.view().atlas.maps;
+        let house = maps.into_iter().find(|ground| ground.inside.is_some());
+        let house = house.unwrap();
+        let name = |id: Uuid| house.floors.iter().find(|floor| floor.id == id).unwrap();
+        let name = |id: &Uuid| name(*id).name.expose().clone();
+        let stairs = house.stairs.iter();
+        let stairs = stairs.map(|one| (one.at, one.floors.iter().map(name).collect::<Vec<_>>()));
+        (
+            floors(question),
+            stairs.collect::<Vec<_>>(),
+            walls(question),
+        )
+    };
+    for (secret, later) in [
+        ("cellar", &["wine cellar", "basement"][..]),
+        ("upstairs corridor", &["attic", "loft"]),
+        ("loft", &["attic", "yard"]),
+        ("balcony", &["study", "terrace"]),
+    ] {
+        let question = tom(&format!("The Copper Kettle, {secret}"), later);
+        assert!(house(&question) == house(&tom("", later)), "{secret}");
+        let mut names: Vec<String> = floors(&question).into_iter().map(|one| one.0).collect();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "{secret}");
+    }
 }
 
 /// Since 0.1.0-beta.6 houses are stored with such walls, so the mark may never change:
