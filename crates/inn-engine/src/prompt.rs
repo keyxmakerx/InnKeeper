@@ -1734,13 +1734,17 @@ impl Build<'_> {
         cue
     }
 
-    /// Among stated adults `closeness` alone says so.
-    fn is_not_to_touch(&self) -> bool {
-        !self.may_begin() && is_told_not_to_touch(self.scene, self.voice) && self.is_meant()
+    /// Whether it ends at once without any closeness told: the user has said not to touch
+    /// them, or somebody is under 18, whose stories get no word about enemies or intimacy
+    /// here. Among stated adults `closeness` alone says so.
+    fn has_to_end(&self) -> bool {
+        let is_told = is_told_not_to_touch(self.scene, self.voice)
+            || self.scene.minors && is_told_to_stop(self.scene, self.voice);
+        !self.may_begin() && is_told && self.is_meant()
     }
 
     /// Where `tender` has nothing to say: a story for everybody, or one in which an age is
-    /// missing.
+    /// missing. Never with somebody under 18.
     fn stopped_cue(&self) -> Option<String> {
         let is_told = is_told_to_stop(self.scene, self.voice) && self.is_meant();
         self.stopped_told().filter(|_| is_told)
@@ -1750,6 +1754,7 @@ impl Build<'_> {
     /// several.
     fn stopped_told(&self) -> Option<String> {
         if self.may_begin()
+            || self.scene.minors
             || self.suggests
             || self.is_told_their_way()
             || self.is_beside()
@@ -1766,7 +1771,7 @@ impl Build<'_> {
     fn closeness(&self) -> Closeness {
         match closeness(self.scene, self.voice) {
             Closeness::Stopped if !self.is_meant() => Closeness::Refused,
-            _ if self.is_not_to_touch() => Closeness::Stopped,
+            _ if self.has_to_end() => Closeness::Stopped,
             now => now,
         }
     }
@@ -3865,7 +3870,7 @@ mod tests {
         });
         let missing_age = changed(&|scene| scene.level = Some(LibraryLevel::Edge));
         let young = changed(&|scene| scene.minors = true);
-        for scene in [&scene, &sfw, &missing_age, &young] {
+        for scene in [&scene, &sfw, &missing_age] {
             let told = sent(scene, 1);
             assert!(told.contains(&format!("{STOP} {ENEMY}")) && told.contains(FRIEND));
             assert!(!told.contains("[In a talk,") && !told.contains(FITTING));
@@ -3907,10 +3912,18 @@ mod tests {
                 assert!(!told.contains("doesn't let go"));
             }
         }
-        for scene in [&sfw, &missing_age, &young] {
+        for scene in [&sfw, &missing_age] {
             let mut scene = scene.clone();
             scene.branch[0] = line(Speaker::Character(id(1)), robber);
             assert!(sent(&scene, 1).contains(ENEMY));
+        }
+        // With somebody under 18 every stop is of that kind, and nothing speaks of more.
+        for before in [pulls, robber] {
+            let mut young = young.clone();
+            young.branch[0] = line(Speaker::Character(id(1)), before);
+            let told = sent(&young, 1);
+            assert!(told.contains(ENDS));
+            assert!(!told.contains("has just told") && !told.contains("intimate touch"));
         }
 
         // A stop for a thing, a no in a quarrel, a cup of tea, and what nobody wants to end.
