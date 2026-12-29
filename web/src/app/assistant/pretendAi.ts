@@ -23,6 +23,8 @@ export class PretendAi {
   thoughts = "";
   /** Happens between its thoughts and the answer. */
   afterThoughts: () => Promise<void> = async () => {};
+  /** Happens after all of its calls but the last have arrived, and before the end. */
+  beforeEnd: () => Promise<void> = async () => {};
   /** Why its words end. */
   ends: "stop" | "length" | "content_filter" = "stop";
   /** What becomes of an answer after all of its move but the last call or word. */
@@ -67,6 +69,7 @@ export class PretendAi {
           function: { name: name.split("#")[0], arguments: JSON.stringify(wanted) },
         }));
         for (const one of tool_calls) send({ tool_calls: [one] });
+        await ai.beforeEnd();
         if (ai.breaks) {
           const { length: index } = tool_calls;
           send({ tool_calls: [{ index, id: "half", function: { name: "draft", arguments: '{"kind":"char' } }] });

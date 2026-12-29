@@ -100,6 +100,11 @@ export class Draft {
   careful = $state(false);
   /** The answer that it is a part of is still coming, so it can get more parts. */
   writing = $state(false);
+  /** Read already, while the AI writes the rest of the same answer. It can still refuse all of
+   * it, so nothing of this can be kept, and nothing else counts with it. */
+  coming = $state(false);
+  /** How many events come with it, while they have no drafts of their own. */
+  events = 0;
   /** The AI had been told of other things of the person's own. */
   marked = $state(false);
   /** The AI had been told of things that others have published. */
@@ -150,8 +155,8 @@ export class Draft {
   private oldLine: string | undefined;
 
   constructor(
-    /** What the AI calls it. */
-    readonly ref: string,
+    /** What the AI calls it. It has none while it is `coming`. */
+    public ref: string,
     readonly collection: ThingKind,
     readonly kind: NewKind | undefined,
     /** As it was when the draft began. */
@@ -163,6 +168,27 @@ export class Draft {
   ) {
     this.exists = !this.isNew;
     if (collection === "scene") this.cast = (start as Scene).cast.map(({ piece }) => piece);
+  }
+
+  /** The parts as they were read while it was `coming`. */
+  private read: readonly Field[] = [];
+  /** Its answer has ended. It is filled anew at once, and only that counts. */
+  isWritten(): void {
+    this.coming = false;
+    this.read = this.fields;
+    this.fields = [];
+    this.awaited = [];
+    this.madeUp = "";
+    this.names.clear();
+  }
+  /** What the person opened to read stays open, because it keeps its id. */
+  asRead(fields: readonly Field[]): readonly Field[] {
+    const { read } = this;
+    this.read = [];
+    return fields.map((one) => {
+      const same = read.find(({ what, title, text }) => what === one.what && title === one.title && text === one.text);
+      return same ? { ...one, id: same.id } : one;
+    });
   }
 
   /** What stays when the page is closed. */
@@ -315,9 +341,18 @@ export class Drafts {
     return this.all.find((one) => one.ref === ref);
   }
 
-  begin(kind: NewKind): Draft {
-    const start = startOf(kind);
-    return this.add(new Draft(this.nextRef(), collectionOf(kind), kind, start));
+  /** `coming` is the same, as the person reads it already. */
+  begin(kind: NewKind, coming?: Draft): Draft {
+    const draft = coming?.kind === kind ? coming : this.coming(kind);
+    draft.ref = this.nextRef();
+    draft.isWritten();
+    return this.add(draft);
+  }
+  /** Stands nowhere yet. */
+  coming(kind: NewKind): Draft {
+    const draft = new Draft("", collectionOf(kind), kind, startOf(kind));
+    draft.coming = true;
+    return draft;
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
@@ -503,7 +538,7 @@ export class Drafts {
       const target = known ? { target: known.id } : {};
       add({ what: "opening", title: known?.title ?? title, text: wanted.opening.text.trim(), ...target });
     }
-    draft.fields = fields;
+    draft.fields = draft.asRead(fields);
     return problems;
   }
 
@@ -588,7 +623,7 @@ export class Drafts {
 
   async keep(draft: Draft, id: string): Promise<void> {
     const field = draft.fields.find((one) => one.id === id);
-    if (!field || field.state) return;
+    if (!field || field.state || draft.coming) return;
     // It is made under the name at the top of the draft.
     const name = draft.fields.find(({ what, state }) => what === "name" && !state);
     if (field.voicing && !draft.exists) {

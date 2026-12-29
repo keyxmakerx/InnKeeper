@@ -22,6 +22,9 @@
     onchange: (field: DraftField) => void;
     /** It is still being written, so nothing keeps all of it yet. */
     writing?: boolean;
+    /** The AI can still refuse it, so it is only for reading. The buttons are there and wait, or
+     * all below would move as they come. */
+    coming?: boolean;
     /** Shows a long draft as a list whose parts open. Not after a stranger's text was read. */
     folds?: boolean;
     /** Something to know before keeping it, such as that it was made after reading a private story. */
@@ -34,7 +37,7 @@
     foot?: Snippet;
   };
 
-  let { title, src, accent = "purple", fields, onchange, writing = false, folds = true, note, words = plain, more, foot }: Props = $props();
+  let { title, src, accent = "purple", fields, onchange, writing = false, coming = false, folds = true, note, words = plain, more, foot }: Props = $props();
   let editing = $state<string>();
   let panel: HTMLElement;
   /** More parts than this are a list. */
@@ -109,9 +112,9 @@
         <button type="button" class="undo" onclick={() => decide(field, undefined)}>{field.state === "kept" ? "Kept" : "Thrown away"}. Undo</button>
       {:else if shown}
         <span class="ways">
-          {#if !field.fixed}<IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} onclick={() => (editing = editing === field.id ? undefined : field.id)} />{/if}
-          <IconButton icon="remove" label="Throw away {field.name}" onclick={() => decide(field, "gone")} />
-          <IconButton icon="done" label="Keep {field.name}" onclick={() => decide(field, "kept")} />
+          {#if !field.fixed}<IconButton icon="edit" label="Change {field.name}" pressed={editing === field.id} disabled={coming} onclick={() => (editing = editing === field.id ? undefined : field.id)} />{/if}
+          <IconButton icon="remove" label="Throw away {field.name}" disabled={coming} onclick={() => decide(field, "gone")} />
+          <IconButton icon="done" label="Keep {field.name}" disabled={coming} onclick={() => decide(field, "kept")} />
         </span>
       {/if}
     </div>
@@ -144,7 +147,7 @@
 <section aria-label="Draft: {title}" class={{ list: isList }} bind:this={panel}>
   <header>
     <Portrait name={title} {src} {accent} />
-    <div><small>{isDone ? outcome : "Draft"}</small><h3>{@render words(title)}</h3></div>
+    <div><small>{isDone ? outcome : coming ? "Draft, to keep in a moment" : "Draft"}</small><h3>{@render words(title)}</h3></div>
     {#if isDone}
       <button type="button" class="undo" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? "Fold up" : "Show"}<span class="unseen"> what became of {title}</span></button>
     {/if}

@@ -872,8 +872,53 @@ export class Desk {
   async run(call: ToolCall, service: ServiceRef): Promise<string> {
     const wanted = argumentsOf(call.arguments);
     if (!wanted) return JSON.stringify(problem("The arguments are not a JSON object."));
-    const result = await this.pick(call.name, wanted, service);
-    return JSON.stringify(result);
+    this.isRead = this.coming.get(call);
+    try {
+      return JSON.stringify(await this.pick(call.name, wanted, service));
+    } finally {
+      this.isRead = undefined;
+    }
+  }
+
+  /** What stands on the screen of a call before it runs. */
+  private readonly coming = new WeakMap<ToolCall, Draft>();
+  /** The one of the call that runs now. */
+  private isRead: Draft | undefined;
+  /** Something new that a call will draft, to read while the AI writes the next ones. Only what
+   * `run` will surely show, or it would vanish again. No AI hears of it, and nothing here
+   * changes: the AI can still refuse the whole answer. */
+  comes(call: ToolCall, others: readonly Draft[]): Draft | undefined {
+    const { things, drafts } = this.options;
+    const wanted = call.name === "draft" && !this.adds ? argumentsOf(call.arguments) : undefined;
+    const kind = wanted?.kind;
+    // Events are covered, and wait for their scene.
+    if (!wanted || !isNewKind(kind) || kind === "event") return undefined;
+    if (typeof wanted.ref === "string" && (this.refs.has(wanted.ref) || drafts.byRef(wanted.ref))) return undefined;
+    const written = wantedIn(wanted);
+    const { events, rest } = kind === "scene" ? eventsIn(written.sections) : { events: [], rest: written.sections };
+    const texts = tidy({ ...written, sections: rest, nicknames: [] });
+    const name = texts.name?.trim() || (kind === "scene" ? ownTitle(texts) : undefined);
+    if (!name || isNobody(name) || (kind === "character" && isPlayer(name))) return undefined;
+    const isIt = (one: string) => isSame(one, name) || isSameTitle(one, name);
+    const awaited = [...drafts.all, ...others].flatMap((one) => one.awaited);
+    const isAwaited = awaited.some(isIt);
+    // It goes on with one that is there, or is asked back whether it does.
+    if (drafts.named(kind, name) || (kind === "scene" && this.sameScene(wanted)) || others.some((one) => one.kind === kind && [...one.names].some(isIt))) return undefined;
+    if (kind === "character" && ((awaited.length && !isAwaited) || this.nameless.length)) return undefined;
+    if (!this.awaitsDraft && !isAwaited && !wantsSeveral(this.words) && drafts.all.some((one) => one.kind === kind)) return undefined;
+    if (!this.makesNew && things.list().some((one) => one.collection === collectionOf(kind) && isSame(one.name, name))) return undefined;
+    const draft = drafts.coming(kind);
+    draft.writing = true;
+    draft.marked = this.sources.size > 0;
+    draft.borrowed = this.published;
+    draft.careful = this.outside;
+    draft.events = wantsNoEvents(this.words) ? 0 : events.length;
+    const { cast, fresh } = this.castOf(wanted.cast, kind === "scene");
+    drafts.expect(draft, fresh);
+    drafts.fill(draft, draft.start, { ...(draft.awaited.length ? withoutPeople(texts) : texts), name, cast });
+    if (!draft.fields.length) return undefined;
+    this.coming.set(call, draft);
+    return draft;
   }
 
   /** Whether this drafted something new, and nothing is missing in it. `wantsMore` knows
@@ -953,7 +998,9 @@ export class Desk {
     const isAsked = asksForEvents(this.words) && !wantsNoEvents(this.words);
     if (wantsNoEvents(this.words) || (!scene.isNew && !isAsked)) return ["It gets no events, because the person did not ask for any."];
     const problems: string[] = [];
-    for (const [index, event] of events.entries()) {
+    // “Event 2” can be written first.
+    const inOrder = events.toSorted((one, two) => (one.at ?? 0) - (two.at ?? 0));
+    for (const [index, event] of inOrder.entries()) {
       const all = eventsOf(drafts.all, scene.id);
       const at = scene.isNew ? (event.at ?? index + 1) : all.length + 1;
       let draft = scene.isNew ? all[at - 1] : undefined;
@@ -1539,7 +1586,8 @@ export class Desk {
   /** New lore goes where the open story finds it. */
   private beginNew(kind: NewKind): Draft {
     const { things, drafts } = this.options;
-    const draft = drafts.begin(kind);
+    const draft = drafts.begin(kind, this.isRead);
+    this.isRead = undefined;
     this.awaitsDraft = false;
     const home = this.home === undefined ? undefined : things.get(this.home);
     const open = this.placeOn(this.screen);

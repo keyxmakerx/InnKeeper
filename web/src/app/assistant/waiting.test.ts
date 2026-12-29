@@ -100,4 +100,6 @@ test("a wait of twenty seconds is told, and then each minute", () => {
   expect(at(20, true)).toContain("The AI has been thinking for over 20 seconds.");
   expect(at(20, false, 1)).toContain("Keeper has finished one card and is still writing.");
   expect(at(20, false, 3)).toContain("3 cards");
+  // What can be read is there at once, and the buttons on it wait.
+  expect(wordsFor({ since: 0, thinks: false, cards: 3, isRead: true }, 0, "The Attic")).toContain("keep it when the answer ends");
 });

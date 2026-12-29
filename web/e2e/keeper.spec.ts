@@ -593,6 +593,53 @@ for (const size of ["computer", "phone"] as const) {
 }
 
 for (const size of ["computer", "phone"] as const) {
+  test(`each part can be read while Keeper writes the next, and stays where it is, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.evaluate(() => (location.hash = "#/collection"));
+    await button(page, "Ask Keeper").click();
+    const names = ["Wren Ash", "Tolly Marsh", "Hesper Vane"];
+    const sections = [
+      { title: "Situation", text: "Fog lies on the quay. {{user}} waits for the last ferry." },
+      { title: "Event 1: The bell", text: "The bell rings, and nobody is near the rope." },
+      { title: "Event 2: The boat", text: "An empty boat drifts in with a lamp that still burns." },
+    ];
+    const [wren, tolly, hesper] = names.map((name) => ({ kind: "character", name, age: 40, line: "Works on the quay.", ...whole }));
+    let end = () => {};
+    ai.beforeEnd = () => new Promise((resolve) => (end = resolve));
+    ai.moves = [{ draft: { kind: "scene", name: "The Quay", sections, cast: names }, "draft#2": wren!, "draft#3": tolly!, "draft#4": hesper! }];
+    await ask(page, "Make me a new scene with three people");
+    const card = (name: string) => panel(page).getByRole("region", { name: `Draft: ${name}` });
+    await expect(card("Tolly Marsh")).toBeVisible();
+    await expect(card("The Quay")).toContainText("Robin waits for the last ferry.");
+    await expect(card("The Quay")).toContainText("Wren Ash, Tolly Marsh, Hesper Vane");
+    await expect(card("The Quay")).toContainText("Two things will happen by themselves.");
+    await expect(panel(page)).toContainText("You can read this already, and keep it when the answer ends.");
+    await expect(card("The Quay")).toContainText("Draft, to keep in a moment");
+    await expect(card("Hesper Vane")).toHaveCount(0);
+    for (const name of [/^Keep/, /^Throw/]) for (const one of await card("The Quay").getByRole("button", { name }).all()) await expect(one).toBeDisabled();
+    await expectAccessible(page);
+    expect(await cutOff(page)).toEqual([]);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-coming-${size}.png` });
+
+    // What the person reads stays open and where it is.
+    const opened = card("Tolly Marsh").getByRole("button", { name: /^Appearance/ });
+    await opened.click();
+    await opened.scrollIntoViewIfNeeded();
+    await settled(page);
+    const top = async () => Math.round((await opened.boundingBox())!.y);
+    const before = await top();
+    end();
+    await expect(card("Hesper Vane")).toBeVisible();
+    await expect(card("The Quay").getByRole("button", { name: "Keep all" })).toBeEnabled();
+    await settled(page);
+    await expect(opened).toHaveAttribute("aria-expanded", "true");
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-came-${size}.png` });
+  });
+}
+
+for (const size of ["computer", "phone"] as const) {
   test(`missing ages are filled in on one card, on a ${size}`, async ({ page }) => {
     if (size === "phone") await page.setViewportSize({ width: 390, height: 800 });
     await enter(page);
@@ -1416,8 +1463,9 @@ for (const [name, viewport] of Object.entries(sizes)) {
     await rest.click();
     await expect.poll(() => ai.asked.length).toBe(2);
     await expect(rest).toHaveCount(0);
-    await page.waitForTimeout(300);
-    await expect(card("Pell")).toHaveCount(0);
+    // It can be read by then, and not kept.
+    await expect(card("Pell")).toBeVisible();
+    await expect(card("Pell").getByRole("button", { name: /^Keep/ }).first()).toBeDisabled();
     await panel(page).getByRole("button", { name: "Stop" }).click();
     await expect(state).toHaveText("Stopped.");
     await expect(card("Pell")).toBeVisible();

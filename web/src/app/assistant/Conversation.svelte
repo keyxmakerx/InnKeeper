@@ -135,16 +135,17 @@
   {#each exchanges as { id, said } (id)}
     <div class={["exchange", { now: id === exchanges.at(-1)!.id }]}>
       {#each said as one (one.id)}
+        {const cards = $derived(one === talk.said.at(-1) ? [...one.drafts, ...talk.coming] : one.drafts)}
         {#if one.from === "person"}
           <p class="mine"><b class="who">You</b> {one.text}</p>
-        {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length || one.clearings.length}
+        {:else if one.text || one.found.length || one.published.length || one.links.length || cards.length || one.clearings.length}
           <div class="answer">
             {#if one.text}<p><b class="who">{NAME}</b> <Shown text={one.text} /></p>{/if}
             {#if one.found.length}
               <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
             {/if}
             {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
-            {#each one.drafts as draft (draft.ref)}
+            {#each cards as draft (draft)}
               <div data-draft={draft.ref}><DraftCard {talk} {pictures} {draft} onvisit={visited} /></div>
             {/each}
             {#each one.clearings as card, at (at)}
