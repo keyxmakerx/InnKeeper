@@ -2041,24 +2041,24 @@ impl Build<'_> {
             return None;
         }
         // Whoever has just walked in can see where they are.
-        self.scene.stamp_for(self.sees_the_stamp_of())
+        let audience = if self.in_the_scene() {
+            Audience::Narrator
+        } else {
+            self.voice
+        };
+        self.scene.stamp_for(audience)
     }
 
-    fn sees_the_stamp_of(&self) -> Audience {
-        match self.in_the_scene() {
-            true => Audience::Narrator,
-            false => self.voice,
-        }
-    }
-
+    /// The number is of messages that the speaker has read, also where they see the time by
+    /// being there. Any other would tell them how much was said without them.
     fn stamp_cue(&self) -> String {
-        let stood = self.scene.same_time_for(self.sees_the_stamp_of());
-        match self.stamp() {
-            Some(now) if stood >= STOOD_STILL && !now.time.expose().trim().is_empty() => {
-                stood_still(stood)
-            }
-            _ => STAMP_CUE.to_owned(),
+        let now = self.stamp();
+        let now = now.filter(|now| !now.time.expose().trim().is_empty());
+        let stood = now.map_or(0, |now| self.scene.same_time_for(self.voice, now));
+        if stood < STOOD_STILL {
+            return STAMP_CUE.to_owned();
         }
+        stood_still(stood)
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
@@ -6107,6 +6107,36 @@ mod tests {
         // Nothing to say about a time that was never given.
         scene.branch = vec![stamped(ilse, "", "The bakery"); 12];
         assert!(last(&scene).contains(STAMP_CUE));
+    }
+
+    #[test]
+    fn a_clock_does_not_tell_how_much_was_said_without_somebody() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.stamps = Stamps::Background;
+        let ilse = Speaker::Character(id(1));
+        let said = stamped(ilse, "Half past five", "The yard");
+        let without_teodor = Line {
+            present: Present::Known(vec![id(1)]),
+            ..said.clone()
+        };
+        let asked = |scene: &Roleplay, who| all(&build(scene, who, ROOMY));
+
+        // He has just come in, and sees the time, but has read one message only.
+        scene.branch = vec![without_teodor.clone(); 12];
+        scene.branch.push(said.clone());
+        assert!(asked(&scene, 1).contains("for 13 messages now"));
+        let his = asked(&scene, 2);
+        assert!(his.contains("[Now: Half past five | The yard]") && his.contains(STAMP_CUE));
+
+        // Once he has read enough himself, only those count.
+        scene.branch.extend(vec![said; 8]);
+        assert!(asked(&scene, 1).contains("for 21 messages now"));
+        let his = asked(&scene, 2);
+        assert!(his.contains("for 9 messages now"));
+        // The same with nothing said behind his back.
+        let mut open = scene.clone();
+        open.branch.drain(..12);
+        assert_eq!(asked(&open, 2), his);
     }
 
     #[test]

@@ -565,12 +565,10 @@ impl Roleplay {
             .or_else(|| self.start())
     }
 
-    /// For how many messages the time that `audience` read last has been the same. "Monday,
-    /// a quarter past five" and "a quarter past five" are, as models drop the day.
-    pub(crate) fn same_time_for(&self, audience: Audience) -> usize {
-        let Some(now) = self.stamp_for(audience) else {
-            return 0;
-        };
+    /// For how many of the last messages that `audience` read the time has been that of `now`.
+    /// "Monday, a quarter past five" and "a quarter past five" are the same, as models drop
+    /// the day. What they were not there for is not counted.
+    pub(crate) fn same_time_for(&self, audience: Audience, now: &Stamp) -> usize {
         let now = now.time.expose().trim().to_lowercase();
         let same = |line: &Line| match line.stamp.as_ref().filter(|stamp| is_valid(stamp)) {
             Some(stamp) => {
