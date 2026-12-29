@@ -1,4 +1,4 @@
-import { fetchAll } from "../../fetch-all";
+import { evenly, fetchAll } from "../../fetch-all";
 
 /**
  * Painted faces that come with the app. This knows their addresses only, and a browser
@@ -27,7 +27,7 @@ export const painted = faces.map((src, at) => ({ id: src, name: `Face ${at + 1}`
 
 /** The file of one of them. All are asked for, so a log does not tell which was taken. */
 export const fetchFace = async (src: string): Promise<Uint8Array<ArrayBuffer>> =>
-  (await fetchAll(faces)).get(src)!;
+  evenly(await fetchAll(faces), src)!;
 
 /** Its number, which stays the same when a new version gives it another address. */
 export const faceNumber = (src: string): string | undefined =>

@@ -602,3 +602,15 @@ test("what an event says stands beside the scene, works there, and tells nothing
   const now = event!.fields.find(({ id }) => id === field.id)!;
   expect(now.text).toBe("Its words.");
 });
+
+test("a line that may give a secret away has a dot, and nothing waits for it", async () => {
+  const tells = who("Mara Quill", {
+    line: "Buried a stranger beneath the lighthouse.",
+    sections: [...WHOLE.sections, { title: "Secret", text: "She buried a stranger beneath the lighthouse one winter." }],
+  });
+  await write({ ...ALL, "draft#2": tells });
+  const note = somebody("Mara Quill").notes.find(({ hasDot }) => hasDot);
+  expect(note?.text).toContain("may give away");
+  expect(note?.press).toBeUndefined();
+  expect(somebody("Tom Quill").notes.some(({ hasDot }) => hasDot)).toBe(false);
+});

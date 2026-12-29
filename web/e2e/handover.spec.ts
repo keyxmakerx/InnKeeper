@@ -266,3 +266,18 @@ test("a text changed right before Begin counts, and what is saved does not tell 
   await expect.poll(shown).toContain(true);
   expect(await shown()).not.toContain(false);
 });
+
+test("a dot stands on whoever has a line that may tell a secret, until they are opened", async ({ page }) => {
+  await enter(page);
+  const secret = { title: "Secret", text: "He buried a stranger beneath the lighthouse one winter." };
+  const tells = who("Tom Quill", { line: "Buried a stranger beneath the lighthouse.", sections: [...whole.sections, secret] });
+  ai.moves = [written(who("Mara Quill"), tells), "Here is your story."];
+  await ask(page, "Make a scene on a quay with a ferrywoman and her brother");
+  await expect(story(page).getByRole("button", { name: "Begin" })).toBeEnabled();
+  const tom = story(page).getByRole("button", { name: /^(A note stands beside them\. ?)?Tom$/ });
+  await expect(tom).toContainText("A note stands beside them.");
+  await looksRight(page);
+  await tom.click();
+  await expect(story(page).getByText(/^The line may give away/)).toBeVisible();
+  await expect(tom).not.toContainText("A note stands beside them.");
+});

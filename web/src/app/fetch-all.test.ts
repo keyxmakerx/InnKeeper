@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { readdirSync, readFileSync } from "node:fs";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import { cleanPicture, initSync } from "../wasm/inn_wasm";
+import { faces, fetchFace } from "./characters/faces";
 import { evenly } from "./fetch-all";
+import { fetchPlace, painted } from "./home/painted";
 
 const filesIn = (folder: string) =>
   new Map(readdirSync(folder).filter((name) => name.endsWith(".webp") && !name.includes("small")).map((name) => [name, new Uint8Array(readFileSync(`${folder}/${name}`))] as const));
@@ -26,4 +28,16 @@ test("what is no such picture stays as it is, and what is not there is nothing",
   expect(evenly(all, "one")).toEqual(new Uint8Array([1, 2, 3]));
   expect(evenly(all, "none")).toHaveLength(0);
   expect(evenly(all, "two")).toBeUndefined();
+});
+
+test("a face or a place that somebody picks anywhere in the app is as long as any other", async () => {
+  vi.stubGlobal("fetch", async (url: string) => new Response(readFileSync(`src${url}`)));
+  try {
+    for (const [fetchOne, all] of [[fetchFace, faces], [fetchPlace, painted.map(({ src }) => src)]] as const) {
+      const lengths = await Promise.all(all.slice(0, 5).map(async (src) => (await fetchOne(src)).length));
+      expect(new Set(lengths).size).toBe(1);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

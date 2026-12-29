@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import Button from "../../../ui/Button.svelte";
   import Faces from "../../../ui/Faces.svelte";
   import Icon from "../../../ui/Icon.svelte";
@@ -58,6 +59,11 @@
   const one = $derived(who === YOU ? undefined : story.people.find(({ id, stage }) => id === who && stage === "done"));
   const idea = $derived(who === YOU && isIdea && story.you.idea?.stage === "done" ? story.you.idea : undefined);
   const shown = $derived(one ?? idea);
+
+  /** Notes that stood open beside somebody. They need no dot any more. */
+  const seen = new SvelteSet<string>();
+  $effect(() => shown?.notes.forEach(({ text }) => seen.add(`${shown.id} ${text}`)));
+  const hasDot = ({ id, notes }: Pick<Person, "id" | "notes">) => notes.some((note) => note.hasDot && !seen.has(`${id} ${note.text}`));
 
   // Whoever is written while nobody is open comes forward.
   $effect(() => {
@@ -135,11 +141,12 @@
   );
   const isThere = $derived(story.scene.stage === "done");
   const tiles = $derived([
-    ...story.people.map((each) => ({ ...each, called: each.name.split(" ")[0]!, isYou: false, waits: waitsFor(each.notes) })),
+    ...story.people.map((each) => ({ ...each, called: each.name.split(" ")[0]!, isYou: false, waits: waitsFor(each.notes), dot: hasDot(each) })),
     {
       ...{ id: YOU, called: "You", isYou: true, stage: "done" as const },
       ...{ name: playing?.name || "You", accent: playing?.accent ?? "gray", face: playing?.face },
       waits: isIdea && waitsFor(story.you.idea?.notes ?? []),
+      dot: isIdea && !!story.you.idea && hasDot(story.you.idea),
     },
   ]);
 </script>
@@ -156,11 +163,12 @@
         <div class="name"><h1><Shown text={story.scene.name || "Without a name"} /></h1><p><Shown text={story.scene.place} /></p></div>
       {:else}<h1 class="unseen">A new story</h1>{/if}
       <ul class={{ many: tiles.length > 4, five: tiles.length === 5 }}>
-        {#each tiles as { id, called, name, accent, face, stage, waits } (id)}
+        {#each tiles as { id, called, name, accent, face, stage, waits, dot } (id)}
           <li class={voiceClass(accent)}>
             <button type="button" class={[stage, { here: who === id }]} aria-expanded={who === id} disabled={stage !== "done"} onclick={() => open(who === id ? undefined : id)}>
               <span class="body" aria-hidden="true">{#if face}{#key face}<img src={face} alt="" />{/key}{:else if stage !== "later"}{name[0] ?? ""}{/if}</span>
-              {#if waits}<span class="mark"><Icon name="info" size={15} /><span class="unseen">Something to look at.</span></span>{/if}
+              {#if waits}<span class="mark"><Icon name="info" size={15} /><span class="unseen">Something to look at.</span></span>
+              {:else if dot}<span class="dot"><span class="unseen">A note stands beside them.</span></span>{/if}
               <span class="called">{#if stage === "done"}<Shown text={nameless(called)} />{:else}<span class="unseen">Not written yet</span>{/if}</span>
             </button>
           </li>
@@ -414,6 +422,17 @@
     border-radius: var(--r-round);
     background: var(--mark);
     color: var(--onmark);
+  }
+  /* Calmer than the mark: nothing waits for it. */
+  .dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 13px;
+    height: 13px;
+    border: 2px solid var(--night);
+    border-radius: var(--r-round);
+    background: var(--lamplight);
   }
   .called {
     overflow: hidden;

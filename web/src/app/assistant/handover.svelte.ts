@@ -342,7 +342,7 @@ export class Handover {
         const ages = undecided.filter((one) => needsLook(draft, one));
         for (const one of ages) all.push({ id: `look ${one.id}`, text, press: `${one.text} is right` });
         if (!ages.length) all.push({ id, text });
-      } else all.push({ id, text });
+      } else all.push({ id, text, ...(id === "secret" || id === "secretly" ? { hasDot: true } : {}) });
     }
     for (const [id, { of, text, press }] of this.agreed) if (of === draft.id) all.push({ id: `look ${id}`, text, press, isDone: true });
     for (const one of undecided) {

@@ -40,6 +40,9 @@ export interface Note {
   isDone?: boolean;
   /** Something that can be done about it and that nothing waits for, such as “Take Keeper’s words”. */
   act?: string;
+  /** Nothing waits for it, but it is worth a look: a dot stands on their picture until they were
+   * opened. For a secret that may be given away. */
+  hasDot?: true;
 }
 
 export interface Person {

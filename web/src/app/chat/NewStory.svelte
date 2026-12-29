@@ -23,8 +23,7 @@
   import { readable } from "../characters/records";
   import FromCollection from "../characters/story/FromCollection.svelte";
   import type { Data } from "../data";
-  import { fetchAll } from "../fetch-all";
-  import { painted } from "../home/painted";
+  import { fetchPlace, painted } from "../home/painted";
   import { address } from "../shell/address";
   import { askBeforeLeaving } from "../shell/unsent.svelte";
   import { ABOUT, asSaid, beginOwn, draftsOf, saveAge, savePicture } from "./begin";
@@ -161,7 +160,7 @@
       // It begins with its picture. That is worth a short wait, not a long one.
       const wait = new AbortController();
       const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-      const bytes = fetchAll(painted.map((one) => one.src)).then((all) => all.get(cover)!);
+      const bytes = fetchPlace(cover);
       await Promise.race([savePicture(data, bytes, made.roleplay, wait.signal), waited]);
       wait.abort();
       isDone = true;

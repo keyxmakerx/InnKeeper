@@ -1,3 +1,4 @@
+import { evenly, fetchAll } from "../fetch-all";
 import dungeon from "../../ui/scenes/dungeon.webp";
 import hall from "../../ui/scenes/hall.webp";
 import inn from "../../ui/scenes/inn.webp";
@@ -25,6 +26,10 @@ export const painted: readonly { id: string; name: string; src: string }[] = [
   { id: "wave", name: "A coast in a storm", src: at("low-season") },
   { id: "hall", name: "A warm kitchen", src: hall },
 ];
+
+/** The file of one of them, to save it. All are asked for, as with the faces. */
+export const fetchPlace = async (src: string): Promise<Uint8Array<ArrayBuffer>> =>
+  evenly(await fetchAll(painted.map((one) => one.src)), src)!;
 
 /**
  * What has to be said for each of them. They show more than the word: the library has a dragon
