@@ -26,6 +26,16 @@ export interface Happening {
   text: string;
 }
 
+/** Small models write the title once more before the text, or instead of it. */
+function withoutTitle(text: string, title: string): string {
+  const [first = "", ...others] = text.trim().split("\n");
+  const plain = first.replace(/[*_#]/g, "").trim();
+  const said = plain.replace(/^event \d{1,2}\s*[:.–—-]\s*/i, "");
+  // “The bell rings” only begins like “The bell”.
+  const isTitle = !!title && said.toLowerCase().startsWith(title.toLowerCase()) && /^\s*(?:$|[:.–—-])/u.test(said.slice(title.length));
+  if (!isTitle && said === plain) return text;
+  return [isTitle ? said.slice(title.length).replace(/^[\s:.–—-]+/u, "") : said, ...others].join("\n").trim();
+}
 /** “Event 1: The toll boat”, “First event” and “Events”, also in a few other languages. */
 const EVENT =
   /^[^\p{L}\p{N}]*(?:(first|second)\s+)?(?:events?|ereignis(?:se)?|eventos?|événements?|evenements?|gebeurtenis|avvenimento|wydarzenie)\s*(\d{1,2}|one|two)?\s*(?:$|[:.\-–—()]+\s*(.*)$)/iu;
@@ -50,10 +60,12 @@ export function eventsIn(sections: Wanted["sections"]): { events: Happening[]; r
       }
       return false;
     }
-    events.push({ ...(at ? { at } : {}), title: name.replace(/^["“„']+|["”“')]+$/gu, "").trim(), text });
+    const named = name.replace(/^["“„']+|["”“')]+$/gu, "").trim();
+    events.push({ ...(at ? { at } : {}), title: named, text: withoutTitle(text, named) });
     return false;
   });
-  return { events: events.filter(({ text }) => text.trim()).slice(0, MOST), rest };
+  // Only a title tells the narrator nothing.
+  return { events: events.filter(({ text }) => /[\p{L}\p{N}]/u.test(text)).slice(0, MOST), rest };
 }
 
 /** As the draft of an event takes it. Without a title it is told by its number. */

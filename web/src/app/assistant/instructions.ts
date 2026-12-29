@@ -64,7 +64,7 @@ const OPENING = `The opening is something today that could go either way, and it
 
 export const EVENT_TITLES = "“Event 1: a title” and “Event 2: a title”";
 /** What moves a new story. The app says when. */
-export const HAPPENS = `The app starts them, one after the other. In each something comes in, breaks or is found right there, out of what somebody wants or hides. What {{user}} does stays open. Whoever knows somebody who comes in has that in their Profile.`;
+export const HAPPENS = `The app starts them, one after the other. Each says exactly who comes in, what breaks or what is found right there, out of what somebody wants or hides. What {{user}} does stays open. Whoever knows somebody who comes in has that in their Profile.`;
 
 const MAKING = `Write a draft only when the person wants something made or changed. Otherwise answer.
 When the person wants to make a character, scene or lore:

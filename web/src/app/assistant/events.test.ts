@@ -112,7 +112,7 @@ test("kept the other way round, the second still waits for the first", async () 
 test("a scene without them is asked for them once, and not if the person wants none", async () => {
   ai.moves = [{ draft: quay({ sections: [SITUATION] }), "draft#2": mara() }, { draft: { ref: "draft-1", sections: EVENTS } }, "Here."];
   await talk.send("Make a scene on a quay with a ferrywoman");
-  expect(ai.asked.at(-1)!.messages.at(-1)!.content).toContain("“The Quay”, ref draft-1, again with only two sections");
+  expect(ai.asked.at(-1)!.messages.at(-1)!.content).toContain("“The Quay”, ref draft-1, again with only two sections, titled");
   expect(talk.drafts.eventsOn(sceneOf())).toHaveLength(2);
   expect(ai.asked).toHaveLength(2);
 
@@ -245,6 +245,14 @@ test.each([
 test("one section with both is two, and other titles stay", () => {
   expect(eventsIn([{ title: "Events", text: "1. The bell rings.\n2. A boat drifts in." }]).events).toEqual([{ at: 1, title: "", text: "The bell rings." }, { at: 2, title: "", text: "A boat drifts in." }]);
   for (const title of ["Eventide", "Situation", "The main event", "Event hall"]) expect(eventsIn([{ title, text: "x" }]).events, title).toEqual([]);
+});
+
+test("a text that only repeats the title is none", () => {
+  const events = ["Event 1: The bell", "The bell", "**Event 1: The bell**", " "].map((text) => eventsIn([{ title: "Event 1: The bell", text }]).events);
+  expect(events).toEqual([[], [], [], []]);
+  const text = (words: string) => eventsIn([{ title: "Event 1: The bell", text: words }]).events[0]!.text;
+  for (const one of ["Event 1: The bell: It rings.", "The bell. It rings.", "**The bell**\nIt rings.", "Event 1: It rings.", "It rings."]) expect(text(one)).toBe("It rings.");
+  expect(text("The bell rings.")).toBe("The bell rings.");
 });
 
 test("what the person's words say about events", () => {
