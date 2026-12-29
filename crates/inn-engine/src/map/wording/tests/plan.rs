@@ -571,6 +571,27 @@ fn what_a_plan_puts_at_a_place_goes_with_it() {
 }
 
 #[test]
+fn a_tower_is_a_block_of_flats_only_in_a_city() {
+    for (start, wanted) in [("country", "tower"), ("snow", "tower"), ("city", "block")] {
+        let mut page = Page::new(&[]);
+        let plan = format!("OUTSIDE {start}\nThe hill | north | tower\nEND");
+        drawn(&mut page, &plan);
+        let forms = |page: &Page| {
+            let things = page.map().things.iter();
+            let forms = things.map(|one| (one.thing, one.form.expose().clone()));
+            forms.collect::<Vec<_>>()
+        };
+        let one = (MapThingKind::Dwelling, wanted.to_owned());
+        assert_eq!(forms(&page), [one], "{start}");
+        // Drawn again it is the same one, and by hand and by its name it is no other.
+        assert!(page.read(&plan).steps.is_empty(), "{start}");
+        page.does("add tower\nadd tower block");
+        let found = forms(&page);
+        assert_eq!((&*found[1].1, &*found[2].1), (wanted, "block"));
+    }
+}
+
+#[test]
 fn a_second_plan_adds_only_what_is_new() {
     let mut page = Page::new(&[]);
     drawn(&mut page, INN);

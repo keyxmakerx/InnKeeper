@@ -1170,7 +1170,7 @@ impl Book<'_> {
                     lost.push(word.clone());
                     continue;
                 };
-                let is_same = |one: &(MapThingKind, String)| matches!(new.kind, Kind::Thing(kind, form) if one.0 == kind && one.1 == form);
+                let is_same = |one: &(MapThingKind, String)| matches!(new.kind, Kind::Thing(kind, form) if one.0 == kind && one.1 == self.form(form));
                 if there.iter().any(is_same) {
                     continue;
                 }
