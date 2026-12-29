@@ -624,3 +624,22 @@ test("what a newer InnKeeper kept and this one does not know is left out, and th
   // No ref comes twice.
   expect((await make()).ref).toBe("draft-6");
 });
+
+test("one that was kept while the answer got lost does not take the place of what is open", async () => {
+  ai.moves = [{ draft: { kind: "character", name: "Odile", line: "Rows.", age: 40, ...WHOLE } }, "Here she is."];
+  await talk.send("Make Odile, who rows");
+  const [draft] = talk.drafts.all;
+  const { save } = store;
+  store.save = async (one) => {
+    await save(one);
+    throw new Error("offline");
+  };
+  await talk.keep();
+  store.save = save;
+  // Something else changes, and it looks at what is kept.
+  store.put("settings", { id: crypto.randomUUID() });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(talk.drafts.all[0]).toBe(draft);
+  await talk.keep();
+  expect((await records()).filter(({ content }) => content.about === "keeper")).toHaveLength(1);
+});

@@ -179,7 +179,10 @@ test("one press keeps all of it and begins, and further presses make nobody agai
 });
 
 test("after a fault at any step the next press goes on, and nobody is there twice", async () => {
-  for (let at = 1; at <= 32; at++) {
+  // Each step fails once before it is written, and once after, where only the answer is lost.
+  for (let round = 2; round <= 101; round++) {
+    const [at, isAfter] = [round >> 1, round % 2 === 1];
+    const fault = `fault ${at} ${isAfter ? "after" : "before"}`;
     page.close();
     talk.close();
     store = Object.assign(new Store(), { savePicture: async () => "00000000-0000-4000-8000-000000000001", loadPicture: async () => new Uint8Array(), removePicture: async () => {} });
@@ -190,26 +193,79 @@ test("after a fault at any step the next press goes on, and nobody is there twic
     page.presses.onface(somebody("Mara Quill").id, faces[3]);
     let calls = 0;
     const { save, saveAll } = store;
-    const fails = <A extends unknown[], R>(act: (...all: A) => Promise<R>, isAfter: boolean) => async (...all: A) => {
+    const fails = <A extends unknown[], R>(act: (...all: A) => Promise<R>) => async (...all: A) => {
       if (++calls !== at) return act(...all);
-      // It can also fail once it is written.
       if (isAfter) await act(...all);
       throw new Error("No room");
     };
-    store.save = fails(save, at % 2 === 0);
-    store.saveAll = fails(saveAll, at % 2 === 0);
+    store.save = fails(save);
+    // The real one writes all or nothing.
+    store.saveAll = fails((all: Parameters<typeof saveAll>[0]) => Promise.all(all.map(save)));
     for (let press = 0; press < 5 && !begun.length; press++) await page.begin();
-    expect(begun, `fault ${at}`).toHaveLength(1);
-    expect(names(await saved<Piece>("character")).sort(), `fault ${at}`).toEqual(["Mara Quill", "Tom Quill"]);
+    expect(begun, fault).toHaveLength(1);
+    expect(names(await saved<Piece>("character")).sort(), fault).toEqual(["Mara Quill", "Tom Quill"]);
     const scenes = await saved<Scene>("scene");
-    expect(scenes, `fault ${at}`).toHaveLength(1);
-    expect(new Set(scenes[0]!.cast.map(({ piece }) => piece)).size, `fault ${at}`).toBe(2);
-    expect(scenes[0]!.cast, `fault ${at}`).toHaveLength(2);
+    expect(scenes, fault).toHaveLength(1);
+    expect(new Set(scenes[0]!.cast.map(({ piece }) => piece)).size, fault).toBe(2);
+    expect(scenes[0]!.cast, fault).toHaveLength(2);
     const stories = await saved<SavedRoleplay>("chat");
-    expect(stories, `fault ${at}`).toHaveLength(1);
-    expect(stories[0]!.cast, `fault ${at}`).toHaveLength(2);
-    expect(await store.list("message", stories[0]!.id), `fault ${at}`).toHaveLength(1);
+    expect(stories, fault).toHaveLength(1);
+    expect(stories[0]!.cast, fault).toHaveLength(2);
+    expect(await store.list("message", stories[0]!.id), fault).toHaveLength(1);
   }
+}, 60_000);
+
+test("nobody is left out silently: who is not in the saved scene is put back, or nothing begins", async () => {
+  await write();
+  await page.keep();
+  const scene = (await saved<Scene>("scene"))[0]!;
+  // Something took them out of what is saved, and nobody noticed.
+  const empty = () => void store.put("scene", { ...scene, cast: [], openings: [] } as Scene);
+  empty();
+  const { save } = store;
+  store.save = async (draft) => {
+    const id = await save(draft);
+    if (id === scene.id) empty();
+    return id;
+  };
+  await page.begin();
+  expect(page.story!.problem).toContain("“Mara Quill” and “Tom Quill” could not be put into the scene.");
+  expect(begun).toEqual([]);
+  expect(await saved("chat")).toEqual([]);
+  store.save = save;
+  await page.begin();
+  expect(begun).toHaveLength(1);
+  expect((await saved<SavedRoleplay>("chat"))[0]!.cast).toHaveLength(2);
+});
+
+test("everybody new gets a colour of their own, whoever is played included, and keeps it", async () => {
+  store.put("persona", { ...newPersona("Ottoline", ""), accent: "orange" } as Piece);
+  const people = ["Ada Thorn", "Ines Marrow"].map((name) => who(name, { accent: "red" }));
+  await write({ ...ALL, draft: { ...quay, cast: ["Mara Quill", "Tom Quill", "Ada Thorn", "Ines Marrow"] }, "draft#4": people[0], "draft#5": people[1] });
+  const colours = () => page.story!.people.map(({ accent }) => accent);
+  const differ = () => expect(new Set([...colours(), page.story!.you.mine!.accent]).size).toBe(5);
+  page.presses.onpersona((await saved<Piece>("persona")).find(({ name }) => name === "Robin")!.id);
+  await page.look();
+  differ();
+  expect(colours()).toContain("orange");
+  // Nobody has the colour of whom they want to play instead.
+  page.presses.onpersona((await saved<Piece>("persona")).find(({ name }) => name === "Ottoline")!.id);
+  await page.look();
+  differ();
+  expect(colours()).not.toContain("orange");
+  const before = colours();
+  await talk.keep();
+  page.close();
+  talk.close();
+  await open();
+  await page.look();
+  page.open(page.scenes[0]!);
+  await vi.waitFor(() => expect(page.story).toBeDefined());
+  expect(colours()).toEqual(before);
+  await page.begin();
+  expect((await saved<Piece>("character")).map(({ accent }) => accent).sort()).toEqual(before.toSorted());
+  // The AI has no say in it, and is not told.
+  expect(ai.sent).not.toContain('"accent"');
 });
 
 test("only keep it puts all of it into Yours, and begins nothing", async () => {

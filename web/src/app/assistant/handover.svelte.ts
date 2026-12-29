@@ -15,6 +15,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { readerNames } from "../../ui/readers";
+import type { Accent } from "../../ui/theme";
 import type { Models } from "../ai/mine.svelte";
 import { faceNumber, faces, numberedFace } from "../characters/faces";
 import { fittingFaces } from "../characters/faces/fitting";
@@ -64,6 +65,9 @@ function pronounIn(text: string): string {
   const [she, he] = [count(/\bshe\b/gi), count(/\bhe\b/gi)];
   return she > he ? "She." : he > she ? "He." : "";
 }
+
+/** The ones that are easiest to tell apart come first. */
+const COLOURS: readonly Accent[] = ["orange", "teal", "pink", "gold", "purple", "green", "red", "blue", "gray"];
 
 export class Handover {
   /** The scene whose page is open. */
@@ -214,8 +218,29 @@ export class Handover {
     const items = await Promise.all([...new Set(ids)].map((id) => data.get(id)));
     const there = new Map(readable(items.flatMap((one) => one ?? []), openPiece).map((one) => [one.id, one]));
     if (mine !== this.looks || this.closed) return;
-    [this.personas, this.there, this.last, this.hasRead] = [personas, there, last, true];
+    [this.personas, this.there, this.last] = [personas, there, last];
+    for (const scene of scenes) this.giveColours(scene);
+    this.hasRead = true;
     for (const one of [...personas, ...there.values()]) this.options.pictures.want(one.picture);
+  }
+  /** Everybody new gets a colour that nobody else in the scene has, also not whoever is played.
+   * It is theirs from then on, and once they are kept only the person changes it. */
+  private giveColours(scene: Draft): void {
+    const { talk } = this.options;
+    const { idea } = this;
+    const plays = this.playedIn(scene);
+    const isFree = (draft: Draft) => !draft.exists;
+    const news = [...this.newPeople(scene).flatMap(({ draft }) => draft ?? []), ...(idea ? [idea] : [])];
+    const cast = [...scene.cast, ...scene.fields.flatMap(({ state, people = [] }) => (state === "gone" ? [] : people))];
+    const others = [...cast, ...news.flatMap((one) => (isFree(one) ? [] : one.id)), ...(plays ? [plays] : [])];
+    const pieces = [...this.personas.filter(({ id }) => id === plays), ...[...this.there.values()].filter(({ id }) => others.includes(id))];
+    const taken = new Set<Accent | undefined>(pieces.map((one) => talk.accentOf(one)));
+    for (const draft of news.filter(isFree)) {
+      const start = draft.start as Piece;
+      const accent = start.accent && !taken.has(start.accent) ? start.accent : COLOURS.find((one) => !taken.has(one)) ?? start.accent ?? COLOURS[0]!;
+      if (accent !== start.accent) draft.start = { ...start, accent };
+      taken.add(accent);
+    }
   }
   private async lastPlayed(stories: readonly SavedRoleplay[], personas: readonly Piece[]): Promise<string | undefined> {
     let found: { id: string; at: number } | undefined;
@@ -533,6 +558,8 @@ export class Handover {
       return false;
     };
     await drafts.settled();
+    // Everybody who stands on the page now. Whatever happens on the way, they are in it at the end.
+    const people = this.storyOf(scene).people.map(({ id, name }) => ({ id, name }));
     for (const draft of this.wantedOf(scene)) {
       let why = "";
       for (const { id } of draft.fields) {
@@ -543,10 +570,21 @@ export class Handover {
       // So that a reload from here on finds them kept.
       await this.options.talk.keep();
     }
-    const people = this.wantedOf(scene).filter(({ kind }) => kind === "character");
-    if (people.some(({ id }) => !scene.arrived.has(id))) await drafts.gather(scene);
-    if (people.some(({ id }) => !scene.arrived.has(id))) return fail(scene.title, scene.problem || "Try again.");
+    if (this.wantedOf(scene).some(({ id, kind }) => kind === "character" && !scene.arrived.has(id))) await drafts.gather(scene);
+    // Only what is saved counts.
+    for (const one of await this.missingIn(scene, people)) if (await this.options.data.get(one.id)) await drafts.bringBack(scene, one);
+    const missing = await this.missingIn(scene, people);
+    if (missing.length) {
+      this.problem = `${listed.format(missing.map(({ name }) => `“${name}”`))} could not be put into the scene. ${scene.problem || "Try again."} What was kept stays, and the next press goes on from there.`;
+      return false;
+    }
     return this.dressAll(scene);
+  }
+
+  private async missingIn<T extends { id: string }>(scene: Draft, people: readonly T[]): Promise<T[]> {
+    const item = await this.options.data.get(scene.id);
+    const cast = item?.state === "open" ? openScene(item.content).cast.map(({ piece }) => piece) : [];
+    return people.filter(({ id }) => !cast.includes(id));
   }
 
   /** Gives them the pictures that were picked. */
@@ -606,6 +644,8 @@ export class Handover {
     if (!you) return "Whoever you play is not there any more. Say who you are.";
     const scene = openScene(found.content);
     const cast = await this.piecesOf(scene.cast.map(({ piece }) => piece));
+    const without = this.storyOf(draft).people.filter(({ id }) => !cast.some((one) => one.id === id));
+    if (without.length) return `${listed.format(without.map(({ name }) => `“${name}”`))} would be missing in the story. Nothing has begun yet. Press “Begin” again.`;
     const opening = scene.openings.find(({ text }) => text.trim());
     const made = beginFrom(scene, you, opening, new Map(cast.map((one) => [one.id, one])), await models.directorForNew());
     // Whoever has left meanwhile has everything in Yours, and begins it when they want.

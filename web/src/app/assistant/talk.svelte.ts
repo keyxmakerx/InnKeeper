@@ -437,6 +437,9 @@ export class Talk {
       }
       if (what === this.kept.what) return;
       const at = Math.max(Date.now(), this.kept.at + 1);
+      // It can be written and only the answer get lost. Then it is no newer one from elsewhere,
+      // which would take the place of all that is open here.
+      this.kept = { ...this.kept, at };
       const id = await data.save({ ...(this.kept.id && { id: this.kept.id }), collection: "settings", content: { ...JSON.parse(what), at } });
       // They started over meanwhile.
       if (desk !== this.desk) return data.remove(id);

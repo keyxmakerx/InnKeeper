@@ -2145,6 +2145,10 @@ same assistant with the open card in view.
   - “Begin” keeps all of it and begins the story, step by step in an order that a second
     press can go on with: whoever is kept is not made again, and neither is the story.
     “Only keep it” begins nothing. Whoever is left out is neither in the scene nor saved.
+  - Before anything begins, the saved scene is read again: if somebody who stands on the page
+    is not in it, they are put back, or it says so and nothing begins.
+  - Each new person gets an `accent` that nobody else in the scene has, also not whoever is
+    played. The app picks it, no AI has a say, and the person can change it as always.
   - How open the story is comes only from the person's press, as on every page.
   - Without a picked place the scene gets the painted one that its name and its line clearly
     speak of (`placeFor` in `home/painted.ts`), or none. Nothing hidden is looked at for it.
