@@ -6,7 +6,7 @@ import type { Scene } from "../../protocol/Scene";
 import { initSync } from "../../wasm/inn_wasm";
 import { playInn } from "../chat/testing";
 import type { Item } from "../data";
-import { clear, type Going, planFor } from "./clearing";
+import { clear, type Going, planFor, planner } from "./clearing";
 import { grouped, homesOf, inNone, standFor, whereItStands } from "./homes";
 import { emptyBook } from "./records";
 
@@ -100,10 +100,9 @@ test("whoever is kept among the templates brings their lorebook along", async ()
 test("with a story go those who are only in it, and no templates", async () => {
   const { data, who, going, scene, change, store } = await inn();
   // The scene uses them too.
-  expect(await planFor(data, [going])).toMatchObject({ along: [], heldBy: [{ id: scene.id }] });
+  expect(await planFor(data, [going])).toMatchObject({ along: [] });
   await change(who.Osric.character, { for_story: false });
-  const { along, closed, heldBy } = await planFor(data, [going, scene]);
-  expect(heldBy).toEqual([]);
+  const { along, closed } = await planFor(data, [going, scene]);
   expect(closed).toEqual([]);
   expect(names(along.filter(({ what }) => what === "character"))).toEqual(["Marta Quill", "Pim Hallow"]);
   expect(along.some(({ what }) => what === "lorebook")).toBe(true);
@@ -206,4 +205,62 @@ test("a lorebook that a persona has too stays", async () => {
   const id = crypto.randomUUID();
   await store.saveAll([{ id, collection: "persona", content: { ...marta, id, for_story: false, voice: { ...marta.voice!, books: [book] } } }]);
   expect((await planFor(data, [going])).along.map((one) => one.id)).not.toContain(book);
+});
+
+test("whoever leaves a story out of the list keeps its people too", async () => {
+  const { data, who, going, scene } = await inn();
+  const { plan } = await planner(data, [going, scene]);
+  expect(names(plan([going, scene]).along.filter(({ what }) => what === "character"))).toEqual(EVERYBODY);
+  expect(plan([scene])).toMatchObject({ along: [] });
+  expect(plan([])).toMatchObject({ along: [] });
+  // What uses somebody counts again once it stays.
+  const marta: Going = { id: who.Marta.character, name: "Marta", what: "character" };
+  const { plan: both } = await planner(data, [going, scene, marta]);
+  expect(both([going, scene, marta]).uses.get(marta.id)).toEqual({ stories: 0, scenes: 0 });
+  expect(both([scene, marta]).uses.get(marta.id)).toEqual({ stories: 1, scenes: 0 });
+});
+
+test("the window lists a scene with the stories from it and all that belongs to it", async () => {
+  const { data, who, going, scene, change } = await inn();
+  await change(who.Osric.character, { for_story: false });
+  const { sections, plan, whyStays } = await planner(data, [scene]);
+  expect(sections).toHaveLength(1);
+  const [{ lines }] = sections as [(typeof sections)[0]];
+  const as = (how: string) => lines.filter((one) => one.as === how);
+  expect(as("asked").map(({ id }) => id)).toEqual([scene.id]);
+  expect(as("linked").map(({ id }) => id)).toEqual([going.id]);
+  expect(names(as("belongs").filter(({ what }) => what === "character"))).toEqual(EVERYBODY);
+  // While the story stays, so does everybody in it. A template always does.
+  const marta = who.Marta.character;
+  expect(plan([scene]).along).toEqual([]);
+  expect(whyStays(marta, [scene])).toMatch(/^Stays, because “.*” uses it$/);
+  expect(plan([scene, going]).along.map(({ id }) => id)).toContain(marta);
+  expect(whyStays(who.Osric.character, [scene, going])).toBe("Stays, because you keep it in Yours");
+});
+
+test("each thing stands once, under its story, and templates that were only swept up come last", async () => {
+  const { data, who, scene, store, content } = await inn();
+  const stray = { ...content<Piece>(who.Marta.character), id: crypto.randomUUID(), name: "Stray" };
+  await store.saveAll([{ id: stray.id, collection: "character", content: stray }]);
+  const all: Going[] = [who.Marta, who.Pim].map(({ character: id }) => ({ id, name: id, what: "character" }));
+  const { sections } = await planner(data, [...all, { id: stray.id, name: "Stray", what: "character" }, { id: who.Osric.character, name: "Osric", what: "character", apart: true }]);
+  expect(sections.map(({ id, lines }) => [id, lines.length])).toEqual([[scene.id, 2], ["", 1], ["apart", 1]]);
+});
+
+test("a story with others is never offered along with its scene", async () => {
+  const { data, scene, going, content, change } = await inn();
+  const { personas } = content<{ personas: object[] }>(going.id);
+  await change(going.id, { personas: [...personas, { ...personas[0], id: crypto.randomUUID(), kind: "player" }] });
+  const { sections } = await planner(data, [scene]);
+  expect(sections.flatMap(({ lines }) => lines).some(({ as }) => as === "linked")).toBe(false);
+});
+
+test("what somebody would look at again shows in its print", async () => {
+  const { data, who, scene, going, change } = await inn();
+  const before = (await planner(data, [scene])).prints;
+  expect((await planner(data, [scene])).prints).toEqual(before);
+  await change(who.Marta.character, { summary: "Another line." });
+  const after = (await planner(data, [scene])).prints;
+  expect([...after].filter(([id, print]) => before.get(id) !== print).map(([id]) => id)).toEqual([who.Marta.character]);
+  expect(before.has(going.id)).toBe(true);
 });

@@ -5,20 +5,23 @@
   type Props = {
     /** How many are chosen. */
     count: number;
-    /** All of them that show are chosen already. */
+    /** How many there are to choose from, as the list stands now. */
+    of: number;
+    /** All of those are chosen already. */
     all: boolean;
-    onall: () => void;
+    /** Chooses all of them, or none. */
+    onall: (on: boolean) => void;
     ondone: () => void;
     /** What can be done with them. */
     children: Snippet;
   };
-  let { count, all, onall, ondone, children }: Props = $props();
+  let { count, of, all, onall, ondone, children }: Props = $props();
 </script>
 
 <!-- Stays in sight while several things of a long list are chosen. -->
 <div class="bar" role="group" aria-label="What to do with those you choose">
   <p role="status">{count ? `${count} chosen` : "Tap to choose"}</p>
-  <Button small disabled={all} onclick={onall}>All</Button>
+  <Button small disabled={!of} onclick={() => onall(!all)}>{all && of ? "None" : `All ${of}`}</Button>
   <Button small onclick={ondone}>Done</Button>
   {@render children()}
 </div>

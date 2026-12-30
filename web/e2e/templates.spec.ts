@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { button, join } from "./account/people";
+import { expectAccessible } from "./gallery/checks";
 
 const open = (page: Page) => page.getByRole("dialog").filter({ visible: true });
 const characters = (page: Page) => page.getByRole("list", { name: "Characters" });
@@ -54,7 +55,8 @@ test("a story and its scene go with those who are only in them", async ({ page }
   await page.getByRole("checkbox", { name: "Snowed In at the Lantern" }).check();
   await button(page, "Delete 1").click();
   // Its scene has them too.
-  await expect(open(page)).toContainText("Nobody goes with it");
+  await expect(open(page).getByRole("checkbox", { name: "Snowed In at the Lantern" })).not.toBeChecked();
+  await expect(open(page)).toContainText(/Marta Quill\s*Stays, because “Snowed In at the Lantern” uses it/);
   await open(page).getByRole("button", { name: "Delete the story" }).click();
   await expect(page.getByRole("link", { name: /Snowed In/ })).toHaveCount(0);
 
@@ -62,9 +64,11 @@ test("a story and its scene go with those who are only in them", async ({ page }
   await page.getByRole("radio", { name: "Scenes" }).check();
   await page.getByRole("button", { name: /Snowed In/ }).click();
   await open(page).getByRole("button", { name: "Delete" }).click();
-  await expect(open(page)).toContainText(/Also delete the 3 people and the lorebook only in it/);
+  await expect(open(page).getByRole("group", { name: "What belongs to it" }).getByRole("checkbox")).toHaveCount(4);
+  await expect(open(page)).toContainText(/Marta Quill\s*Only used here/);
   await open(page).getByRole("checkbox", { name: "Osric Vane" }).uncheck();
-  await open(page).getByRole("button", { name: "Delete for good" }).click();
+  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await open(page).getByRole("button", { name: "Delete 4" }).click();
   await expect(open(page)).toHaveCount(0);
 
   await page.getByRole("radio", { name: "Characters" }).check();
@@ -76,7 +80,7 @@ test("a story and its scene go with those who are only in them", async ({ page }
   await button(page, "Choose several").click();
   for (const name of ["Osric Vane", "Tolly Reeve"]) await page.getByRole("checkbox", { name }).check();
   await button(page, "Delete 2").click();
-  await expect(open(page)).toContainText(/Osric Vane\s*In no story/);
+  await expect(open(page).getByRole("group", { name: "In no story or scene" })).toContainText(/Osric Vane\s*In no story/);
   await expect(open(page)).toContainText(/Tolly Reeve\s*One story and one scene use it/);
   await open(page).getByRole("button", { name: "Delete 2" }).click();
   await expect(open(page)).toHaveCount(0);
@@ -100,4 +104,89 @@ test("a young age says at once what it means", async ({ page }) => {
   await age.fill("12");
   await age.blur();
   await expect(told).toBeVisible();
+});
+
+test("many go at once, after a look through the whole list", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await join(page);
+  await begin(page, /Snowed In/, "new");
+  await begin(page, /Dead Air/, "there");
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "In your stories (7)" }).check();
+  await button(page, "Choose several").click();
+  await button(page, "All 3 of Snowed In at the Lantern").click();
+  await expect(button(page, "Delete 3")).toBeVisible();
+  await button(page, "All 7").click();
+  await button(page, "Delete 7").click();
+
+  const remove = open(page).getByRole("button", { name: /^Delete/ });
+  await expect(open(page)).toContainText("Scroll to the end first, then you can delete.");
+  await expect(remove).toBeDisabled();
+  await expectAccessible(page);
+  await open(page).getByRole("checkbox", { name: "Osric Vane" }).uncheck();
+  await expect(remove).toHaveText("Delete 6");
+  await expect(remove).toBeDisabled();
+  // With the keyboard alone one gets to the end, and from there to the button.
+  const last = open(page).getByText("This cannot be undone.");
+  for (let n = 0; n < 12 && !(await last.evaluate((one) => one === document.activeElement)); n++) await page.keyboard.press("Tab");
+  await expect(remove).toBeEnabled();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(open(page)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Snowed In at the Lantern" }).getByRole("listitem")).toHaveText(/Osric Vane/);
+});
+
+test("a scene goes with a story from it, or a whole group stays", async ({ page }) => {
+  await join(page);
+  await begin(page, /Snowed In/, "new");
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  await page.getByRole("button", { name: /Snowed In/ }).click();
+  await open(page).getByRole("button", { name: "Delete" }).click();
+  const story = open(page).getByRole("checkbox", { name: "Snowed In at the Lantern" });
+  await expect(open(page).getByRole("checkbox")).toHaveCount(1);
+  await expect(open(page).getByRole("button", { name: "Delete for good" })).toBeVisible();
+  await story.check();
+  await expect(open(page).getByRole("button", { name: "Delete 6" })).toBeVisible();
+  await expectAccessible(page);
+  await open(page).getByRole("button", { name: "None of What belongs to it" }).click();
+  await expect(story).not.toBeChecked();
+  await story.check();
+  await open(page).getByRole("button", { name: "None of What belongs to it" }).click();
+  await open(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(open(page)).toHaveCount(0);
+});
+
+test("what changed while the person looked stays, and says so", async ({ page, context }) => {
+  await join(page);
+  await begin(page, /Snowed In/, "new");
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "In your stories (3)" }).check();
+  await button(page, "Choose several").click();
+  await button(page, "All 3").click();
+  await button(page, "Delete 3").click();
+  const remove = open(page).getByRole("button", { name: /^Delete/ });
+  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await expect(remove).toBeEnabled();
+
+  const other = await context.newPage();
+  await other.goto("/#/collection");
+  await other.getByRole("radio", { name: "In your stories (3)" }).check();
+  await other.getByRole("button", { name: /Pim Hallow/ }).click();
+  await open(other).getByRole("button", { name: "Share, save or delete" }).click();
+  await open(other).getByRole("button", { name: "Keep in Yours" }).click();
+  await expect(other.getByRole("radio", { name: "In your stories (2)" })).toBeVisible();
+
+  await remove.click();
+  await expect(open(page)).toContainText("Nothing is deleted yet");
+  await expect(open(page)).toContainText(/Pim Hallow\s*Changed since you looked/);
+  await expect(open(page).getByRole("checkbox", { name: "Pim Hallow" })).not.toBeChecked();
+  await open(page).getByText("This cannot be undone.").scrollIntoViewIfNeeded();
+  await remove.click();
+  await expect(open(page)).toHaveCount(0);
+  await expect(page.getByText("1 in all")).toBeVisible();
+  await expect(characters(page).getByRole("listitem")).toHaveText(/Pim Hallow/);
 });

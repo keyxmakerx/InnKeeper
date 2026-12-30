@@ -2,7 +2,7 @@ import { wholeText } from "../characters/whole";
 import { lineForAi, sectionsForAi, type Thing } from "./things";
 
 /** Without accents or capitals, so that “jose” finds “José”. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 
 /** The words to look for. Short ones such as “a” would find everything. */

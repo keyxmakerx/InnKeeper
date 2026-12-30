@@ -22,6 +22,7 @@ import { type Draft, Drafts, isThrownAway } from "./drafts.svelte";
 import { type Topic, topicsFor } from "./help";
 import { shorten, sizeOf, spoken } from "./history";
 import { EVENT_TITLES, HAPPENS, instructions, mapInstructions, mapRequest, planInstructions, planRequest, wantsPlan } from "./instructions";
+import { homesOf } from "../characters/homes";
 import { Clearing } from "./clearing.svelte";
 import { apartFrom, loreApart } from "./joining";
 import { forgetKept, isGone, type KeptTalk, lately, readKept } from "./kept";
@@ -516,8 +517,9 @@ export class Talk {
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.show("drafts", [draft]);
       },
-      showClearing: async (things, careful) => {
-        const card = await Clearing.of(data, things, careful);
+      homes: () => homesOf(data),
+      showClearing: async (things, careful, isGroup) => {
+        const card = await Clearing.of(data, things, careful, isGroup);
         if (!card || !isNow()) return undefined;
         this.show("clearings", [card]);
         return card;

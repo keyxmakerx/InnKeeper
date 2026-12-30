@@ -4,6 +4,7 @@ import { openScene } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { clear } from "../characters/clearing";
 import { newPersona } from "../characters/personas";
 import { besideCast } from "../chat/begin";
 import { loadVault } from "../data/testing";
@@ -63,6 +64,14 @@ async function card(words = "Delete all Veras", search = "vera"): Promise<Cleari
   ai.moves = [{ clear_out: { refs: found } }, "Look at the card."];
   await talk.send(words);
   return answerOf(talk).clearings[0];
+}
+/** What the window does once the person looked through it, without those they left out. */
+async function remove(shown: Clearing, out: readonly { id: string }[] = []): Promise<void> {
+  const all = await shown.toLookThrough();
+  if (!all) return;
+  const going = all.filter(({ id }) => !out.some((one) => one.id === id));
+  expect(await clear(store.data, going, [], (id) => shown.went(id))).toEqual([]);
+  shown.close();
 }
 const there = async (one: { id: string }) => !!(await store.get(one.id));
 
@@ -125,17 +134,15 @@ test("a plain yes to its question opens no card, and the page says what to write
   expect(talk.needsWords).toBe(false);
 });
 
-test("nothing goes before the press, and then only what is ticked", async () => {
+test("nothing goes before the press, and then only what is not left out", async () => {
   const veras = [somebody("Vera"), somebody("Vera", { summary: "The one I worked on.", sections: [section("About", "Many more words stand in this one.")] }), somebody("Vera")];
   const shown = (await card())!;
   expect(shown.rows.map(({ line, size }) => [line, size])).toContainEqual(["The one I worked on.", "12 words"]);
   expect(new Set(shown.rows.map(({ print }) => print)).size).toBe(3);
-  expect(shown.going).toHaveLength(3);
   for (const one of veras) expect(await there(one)).toBe(true);
-  shown.tick(veras[1]!.id, false);
-  await shown.remove();
+  await remove(shown, [veras[1]!]);
   expect(await Promise.all(veras.map(there))).toEqual([false, true, false]);
-  expect(shown).toMatchObject({ isOver: true, gone: ["Vera", "Vera"], kept: [] });
+  expect(shown).toMatchObject({ isOver: true, gone: ["Vera", "Vera"] });
 
   // The AI hears which refs are gone, and nothing else.
   ai.moves = ["Good."];
@@ -143,7 +150,7 @@ test("nothing goes before the press, and then only what is ticked", async () => 
   expect(ai.asked.at(-1)!.messages.at(-1)!.content).toMatch(/deleted: character-\d, character-\d[\],]/);
 });
 
-test("whatever a story or scene uses is named, and has no tick at first", async () => {
+test("whatever a story or scene uses is named", async () => {
   const [vera, other] = [somebody("Vera"), somebody("Vera")];
   scene("The Quay", [vera]);
   story("The Harbour", [vera]);
@@ -151,15 +158,6 @@ test("whatever a story or scene uses is named, and has no tick at first", async 
   const rows = new Map(shown.rows.map((one) => [one.id, one]));
   expect([...rows.get(vera.id)!.uses].sort()).toEqual(["the scene “The Quay”", "the story “The Harbour”"]);
   expect(rows.get(other.id)!.uses).toEqual([]);
-  expect(shown.going.map(({ id }) => id)).toEqual([other.id]);
-});
-
-test("a story has no tick at first, also if nothing uses it", async () => {
-  const vera = somebody("Vera at the quay");
-  const quay = story("The Quay", []);
-  const shown = (await card("Delete the quay", "quay"))!;
-  expect(new Set(shown.rows.map(({ id }) => id))).toEqual(new Set([vera.id, quay.id]));
-  expect(shown.going.map(({ id }) => id)).toEqual([vera.id]);
 });
 
 test("in an open story it finds what lies outside of it", async () => {
@@ -171,10 +169,10 @@ test("in an open story it finds what lies outside of it", async () => {
   expect(answerOf(talk).found).toHaveLength(3);
   ai.moves = [{ clear_out: { refs: refs() } }, "Look."];
   await talk.send("Delete those three");
-  expect(answerOf(talk).clearings[0]!.going).toHaveLength(3);
+  expect(answerOf(talk).clearings[0]!.rows).toHaveLength(3);
 });
 
-test("after text by somebody else nothing is ticked at first", async () => {
+test("after text by somebody else the card says so", async () => {
   somebody("Vera", { creator: "Gull" });
   const timer = setInterval(() => talk.question && talk.reply(true), 5);
   ai.moves = [{ search: { words: "vera" } }, "Found."];
@@ -186,7 +184,7 @@ test("after text by somebody else nothing is ticked at first", async () => {
   clearInterval(timer);
   const [shown] = answerOf(talk).clearings;
   expect(shown!.rows).toHaveLength(1);
-  expect(shown!.going).toEqual([]);
+  expect(shown!.careful).toBe(true);
 });
 
 test("what changed since the card was made stays, and waits for another press", async () => {
@@ -194,20 +192,17 @@ test("what changed since the card was made stays, and waits for another press", 
   const shown = (await card())!;
   const later: Piece = { ...vera, summary: "I wrote this just now." };
   store.put("character", later);
-  await shown.remove();
+  await remove(shown);
   expect(await there(vera)).toBe(true);
   expect(shown.isOver).toBe(false);
   expect(shown.changed.has(vera.id)).toBe(true);
   expect(shown.rows[0]!.line).toBe("I wrote this just now.");
-  expect(shown.going).toEqual([]);
   // A story that uses them by now is a change too.
-  shown.tick(vera.id, true);
   story("The Harbour", [vera]);
-  await shown.remove();
+  await remove(shown);
   expect(await there(vera)).toBe(true);
   expect(shown.rows[0]!.uses).toEqual(["the story “The Harbour”"]);
-  shown.tick(vera.id, true);
-  await shown.remove();
+  await remove(shown);
   expect(await there(vera)).toBe(false);
 });
 
@@ -215,8 +210,7 @@ test("what was told of somebody deleted still goes to no other service without a
   const vera = somebody("Vera");
   story("The Harbour", [vera]);
   const shown = (await card())!;
-  shown.tick(vera.id, true);
-  await shown.remove();
+  await remove(shown);
   expect(await there(vera)).toBe(false);
   talk.use({ service: { own: AWAY }, model: talk.choice!.ref.model });
   const { length } = ai.asked;
@@ -289,7 +283,7 @@ test("a scene that is not kept yet loses whoever is deleted", async () => {
   expect(people()).toMatchObject({ people: [vera.id, ivo.id], text: "Vera, Ivo" });
   ai.moves = [{ clear_out: { refs: ["character-1"] } }, "Look."];
   await talk.send("Delete Vera");
-  await answerOf(talk).clearings[0]!.remove();
+  await remove(answerOf(talk).clearings[0]!);
   await vi.waitFor(() => expect(people()).toMatchObject({ people: [ivo.id], text: "Ivo" }));
 });
 
@@ -307,7 +301,7 @@ test("there is one card at a time, with twenty things at most, and none again af
   ai.moves = ["Fine."];
   await talk.send("Wait");
   expect(next.isOver).toBe(true);
-  await next.remove();
+  await remove(next);
   expect(await store.data.list("character")).toHaveLength(3);
 });
 
@@ -318,7 +312,7 @@ test("a draft of somebody who is deleted leaves the conversation, and brings nob
   await talk.drafts.keep(vera!, vera!.fields.find(({ what }) => what === "name")!.id);
   ai.moves = [{ clear_out: { refs: [vera!.ref] } }, "Look."];
   await talk.send("Delete Vera again");
-  await answerOf(talk).clearings[0]!.remove();
+  await remove(answerOf(talk).clearings[0]!);
   await vi.waitFor(() => expect(talk.drafts.all).toEqual([quay]));
   expect(talk.said.flatMap(({ drafts }) => drafts)).toEqual([quay]);
   await talk.drafts.keep(quay!, quay!.fields.find(({ what }) => what === "name")!.id);
@@ -334,7 +328,88 @@ test("a persona says what goes with it, and a story counts its messages", async 
   expect(shown.rows.find((one) => one.id === id)?.uses).toEqual(["the story “Robin's Harbour”"]);
   expect(shown.rows.find((one) => one.id === id)?.loses).toBe("Its limits stay in that story, and its secret wishes are deleted.");
   expect(shown.rows.find(({ id }) => id === saved.id)).toMatchObject({ what: "story", size: "0 messages" });
-  expect(shown.hasHomes).toBe(false);
-  shown.tick(saved.id, true);
-  expect(shown.hasHomes).toBe(true);
+});
+
+/** The person writes this, and Keeper answers with this group. */
+async function group(words: string, wanted: object, search = ""): Promise<Clearing | undefined> {
+  if (search) {
+    ai.moves = [{ search: { words: search } }, "Found."];
+    await talk.send(`Find ${search}`);
+  }
+  ai.moves = [{ clear_out: { group: wanted } }, "Look at the card."];
+  await talk.send(words);
+  return answerOf(talk).clearings[0];
+}
+const namesOn = (card: Clearing | undefined) => card?.rows.map(({ name }) => name).sort();
+
+test("a group is looked up here: more than twenty, and the AI hears no name of them", async () => {
+  for (let n = 0; n < 30; n++) somebody(`Moth ${n}`, { for_story: true });
+  somebody("Vera", { for_story: true });
+  const shown = await group("Delete everybody called Moth", { kind: "character", words: "móth" });
+  expect(shown!.rows).toHaveLength(30);
+  expect(JSON.stringify([ai.asked, ai.results])).not.toMatch(/Moth \d/);
+});
+
+test("a group of a scene is who is in it, and one of nowhere is who is in none", async () => {
+  const [vera, ivo] = [somebody("Vera", { for_story: true }), somebody("Ivo", { for_story: true })];
+  somebody("Stray", { for_story: true });
+  scene("The Quay", [vera, ivo]);
+  expect(namesOn(await group("Delete who is in no story", { kind: "character", where: "nowhere" }))).toEqual(["Stray"]);
+  const ref = await (async () => {
+    ai.moves = [{ search: { words: "quay", kind: "scene" } }, "Found."];
+    await talk.send("Find the quay");
+    return refs().find((one) => one.startsWith("scene"))!;
+  })();
+  const shown = await group("Delete all people of the quay", { kind: "character", where: ref });
+  expect(namesOn(shown)).toEqual(["Ivo", "Vera"]);
+  expect(await group("Delete all of the other one", { where: "scene-99" })).toBeUndefined();
+});
+
+test("templates that a group sweeps up start apart, and hidden things are in none", async () => {
+  somebody("Mine");
+  somebody("Made", { for_story: true });
+  somebody("Secret", { for_story: true, spoiler: true });
+  const shown = await group("Delete all my characters", { kind: "character" });
+  const going = (await shown!.toLookThrough())!;
+  expect(going.map(({ name, apart }) => [name, !!apart]).sort()).toEqual([["Made", false], ["Mine", true]]);
+});
+
+test("a scene on the card names what goes with it", async () => {
+  scene("The Quay", [somebody("Vera", { for_story: true }), somebody("Ivo")]);
+  const shown = await group("Delete all scenes", { kind: "scene" });
+  expect(namesOn(shown)).toEqual(["The Quay"]);
+  expect(shown!.along).toEqual(["Vera"]);
+});
+
+test("the AI gets the same answer whatever a group holds", async () => {
+  const answers: string[] = [];
+  for (const words of ["nobody", "vera", "secret"]) {
+    if (words === "vera") for (let n = 0; n < 3; n++) somebody("Vera", { for_story: true });
+    if (words === "secret") somebody("Secret", { for_story: true, spoiler: true });
+    const shown = await group(`Delete all called ${words}`, { kind: "character", words });
+    expect(shown!.rows).toHaveLength(words === "vera" ? 3 : 0);
+    answers.push(JSON.stringify(ai.results.at(-1)));
+  }
+  expect(new Set(answers).size).toBe(1);
+});
+
+test("a group that is not understood never becomes a larger one", async () => {
+  somebody("Vera", { for_story: true });
+  somebody("Ivo", { for_story: true });
+  scene("The Quay", []);
+  const odd = [
+    {}, { kind: "", words: " ", where: "", except: [] }, { except: ["character-1"] }, { kind: "characters" }, { kind: ["character"] },
+    { kind: "character", words: ["ivo"] }, { kind: "character", where: { ref: "scene-1" } }, { kind: "character", except: "character-1" },
+  ];
+  for (const wanted of odd) expect(await group("Delete Ivo", wanted, "ivo"), JSON.stringify(wanted)).toBeUndefined();
+  expect(namesOn(await group("Delete everything", { kind: "any" }))).toEqual(["Ivo", "The Quay", "Vera"]);
+  // Beside single refs, an empty group is one that a small model only filled in.
+  for (const wanted of [{}, { kind: "any", words: "", where: "", except: [] }]) {
+    ai.moves = [{ search: { words: "ivo" } }, "Found."];
+    await talk.send("Find Ivo");
+    const [ref] = refs();
+    ai.moves = [{ clear_out: { refs: [ref], group: wanted } }, "Look."];
+    await talk.send("Delete Ivo");
+    expect(namesOn(answerOf(talk).clearings[0])).toEqual(["Ivo"]);
+  }
 });

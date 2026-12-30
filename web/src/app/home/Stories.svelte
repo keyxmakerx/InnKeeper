@@ -53,6 +53,12 @@
     rows.flatMap(({ id, name }): Going[] => (chosen.has(id) ? [{ id, name, what: "story" }] : [])),
   );
   let deleting = $state.raw<readonly Going[]>();
+  /** Also those further down, which then show, so that nothing is chosen out of sight. */
+  function chooseAll(on: boolean) {
+    if (!on) return chosen.clear();
+    all = true;
+    for (const { id } of inView) chosen.add(id);
+  }
   function stop() {
     picking = false;
     chosen.clear();
@@ -110,8 +116,9 @@
 {#if picking}
   <PickBar
     count={picks.length}
-    all={shown.every(({ id }) => chosen.has(id))}
-    onall={() => shown.forEach(({ id }) => chosen.add(id))}
+    of={inView.length}
+    all={inView.every(({ id }) => chosen.has(id))}
+    onall={chooseAll}
     ondone={stop}
   >
     <Button small look="danger" disabled={!picks.length} onclick={() => (deleting = picks)}>

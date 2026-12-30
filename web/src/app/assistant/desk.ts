@@ -18,7 +18,7 @@ import { type Circle, circleOf, isPlace, type Place, type Told, toldOf } from ".
 import { isOurs, toldOfPlace } from "../characters/examples/ours";
 import { isFromOthers } from "../characters/outside";
 import { corrections, MOST_CORRECTED } from "./correct";
-import type { Clearing } from "./clearing.svelte";
+import type { Clearing, Named } from "./clearing.svelte";
 import type { InStory } from "./instory";
 import { type KeptDesk, lately, levelsHeldBy, placesOf } from "./kept";
 import { NICKNAMES } from "./instructions";
@@ -28,7 +28,8 @@ import type { Published } from "./published";
 import { mapLines, planLines } from "../../engine/map";
 import type { OpenMap, Proposed } from "./onmap.svelte";
 import { opener } from "./opener.svelte";
-import { find } from "./search";
+import { find, plain } from "./search";
+import type { Home } from "../characters/homes";
 import { NARRATOR } from "../aloud/script";
 import { GROWN, isStated, isWrittenYoung, soundsYoung, textsOf, youngElsewhere } from "./ages";
 import type { Voicings } from "./voicing.svelte";
@@ -89,8 +90,10 @@ export interface DeskOptions {
   showPublished: (found: readonly CatalogueEntry[]) => unknown;
   showLink: (link: Link) => unknown;
   showDraft: (draft: Draft) => unknown;
+  /** Every story and scene, with what each uses. */
+  homes: () => Promise<Home[]>;
   /** The page makes the card. Undefined if nothing of it is there to delete. */
-  showClearing: (things: readonly { id: string; kind: string }[], careful: boolean) => Promise<Clearing | undefined>;
+  showClearing: (things: readonly Named[], careful: boolean, isGroup: boolean) => Promise<Clearing | undefined>;
   showAnswers: (answers: readonly string[]) => unknown;
   /** The map that is open. */
   map: () => OpenMap | undefined;
@@ -173,7 +176,7 @@ const tool = (
 /**
  * All that the assistant can do. There is no tool to publish, spend, or to change
  * security, AI services or keys, and none may be added. The one about deleting
- * (`CLEAR_TOOL`) only shows a card, on which the person ticks and presses.
+ * (`CLEAR_TOOL`) only shows a card, and the person looks through all of it before they press.
  */
 export const TOOLS: readonly ToolDefinition[] = [
   tool(
@@ -271,11 +274,33 @@ export const TOOLS: readonly ToolDefinition[] = [
 /** Only offered after the person typed that they want something deleted. */
 export const CLEAR_TOOL: ToolDefinition = tool(
   "clear_out",
-  "Shows the person a card on which they can delete things of theirs. You delete nothing: they tick and press. Show it at once and ask nothing first. It needs refs, so search before.",
-  { refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." } },
-  ["refs"],
+  "Shows the person a card on which they can delete things of theirs. You delete nothing: they look through it and press. Show it at once and ask nothing first. For single things give refs, so search before. For many give a group, and the app finds them. What belongs to a story or scene comes along by itself.",
+  {
+    refs: { type: "array", items: TEXT, description: "Of what they want to delete, and of nothing else." },
+    group: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: Object.keys(KINDS) },
+        words: { type: "string", description: "Only those with all these words in name or line." },
+        where: { type: "string", description: "Only what is in this story or scene, by ref, or nowhere: in none." },
+        except: { type: "array", items: TEXT, description: "Refs that stay." },
+      },
+    },
+  },
+  [],
 );
-/** The most things on one card. */
+/** Whether the person keeps it in Yours for other stories. */
+function isTemplate(thing: Thing, things: Things): boolean {
+  const it = thing.collection === "lore" ? things.get(thing.book) : thing;
+  return (it?.collection === "character" || it?.collection === "lorebook") && !it.content.for_story;
+}
+
+/** Small models fill in every field, also with nothing. */
+const isGiven = (value: unknown) => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && !value.length);
+/** A group of all there is. Beside single refs nobody means that. */
+const isEverything = ({ kind, words, where }: Record<string, unknown>) => (!isGiven(kind) || kind === "any") && !isGiven(words) && !isGiven(where);
+
+/** The most single things on one card. */
 const MOST_CLEARED = 20;
 
 /** Only offered while a map is open. */
@@ -551,7 +576,7 @@ export class Desk {
   private readonly gone = new Set<string>();
 
   /** Changes nothing. Only what the AI was told of, by its ref, never by a name. */
-  private async clearOut({ refs }: Record<string, unknown>): Promise<object> {
+  private async clearOut({ refs, group }: Record<string, unknown>): Promise<object> {
     const { things, drafts, showClearing } = this.options;
     if (!this.clears || this.clearing?.isOver) return problem("Nothing can be deleted now. The person can do it by hand on the page collection.");
     if (this.clearing) return problem("There is a card for that already. The person decides on it.");
@@ -572,10 +597,63 @@ export class Desk {
       return [];
     });
     if (asked.length > MOST_CLEARED) problems.push(`Only the first ${MOST_CLEARED} are on the card.`);
-    const card = await showClearing(found.map((one) => ({ id: one.id, kind: things.kindOf(one) })), this.outside);
+    const named = new Map(found.map((one): [string, Named] => [one.id, { id: one.id, kind: things.kindOf(one) }]));
+    let isGroup = false;
+    if (typeof group === "object" && group !== null && !(asked.length && isEverything(group as Record<string, unknown>))) {
+      const inGroup = await this.groupOf(group as Record<string, unknown>, isHidden);
+      if (typeof inGroup === "string") problems.push(inGroup);
+      else {
+        isGroup = true;
+        for (const one of inGroup) if (!named.has(one.id)) named.set(one.id, { id: one.id, kind: things.kindOf(one), ...(isTemplate(one, things) ? { apart: true } : {}) });
+      }
+    }
+    const card = await showClearing([...named.values()], this.outside, isGroup);
+    // The same whatever is in it: not how many, not which, and not that there was nothing.
+    if (isGroup) {
+      if (card) this.clearing = card;
+      return { note: "The person sees a card with what the app found, or that there is nothing. You are not told which. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+    }
     if (!card) return { problem: ["No card was shown.", ...problems].join(" ") };
     this.clearing = card;
     return { note: "The person sees the card and decides. Nothing is deleted yet.", ...(problems.length ? { problems } : {}) };
+  }
+
+  /** What a group stands for. The app looks it up, and the AI is told none of the names. */
+  private async groupOf({ kind, words, where, except }: Record<string, unknown>, isHidden: (thing: Thing) => boolean): Promise<Thing[] | string> {
+    const { things } = this.options;
+    // What is not understood never makes the group larger.
+    if (!isGiven(kind) && !isGiven(words) && !isGiven(where)) return "The group is empty. Give a kind, words or where.";
+    if (isGiven(kind) && !(typeof kind === "string" && Object.hasOwn(KINDS, kind))) return `Unknown kind. It is one of: ${Object.keys(KINDS).join(", ")}.`;
+    if ([words, where].some((one) => isGiven(one) && typeof one !== "string")) return "Words and where are one text each.";
+    if (isGiven(except) && !Array.isArray(except)) return "Except is a list of refs.";
+    const kinds = KINDS[isGiven(kind) ? String(kind) : "any"]!;
+    const wanted = typeof words === "string" ? plain(words.slice(0, 200)).split(/\s+/).filter(Boolean) : [];
+    const stay = new Set((Array.isArray(except) ? except : []).map((ref) => this.refs.get(String(ref))));
+    if ([...(Array.isArray(except) ? except : [])].some((ref) => !this.refs.has(String(ref)))) return "Unknown ref in except. Search first.";
+    let isThere = (_: Thing) => true;
+    if (typeof where === "string" && where) {
+      const homes = await this.options.homes();
+      const placeOf = (thing: Thing) => (thing.collection === "lore" ? thing.book : thing.id);
+      if (where === "nowhere") {
+        if (homes.some(({ closed }) => closed)) return "Something does not open on this device, so nobody can tell what is in no story. The person can do it by hand.";
+        isThere = (one) => one.collection !== "scene" && one.collection !== "chat" && !homes.some(({ uses }) => uses.has(placeOf(one)));
+      } else {
+        const id = this.refs.get(where);
+        const home = id !== undefined && this.sources.has(id) ? homes.find((one) => one.id === id) : undefined;
+        const thing = home && things.get(home.id);
+        if (!home || !thing || isHidden(thing) || things.isShared(thing)) return `No such ref: ${where.slice(0, 40)}. Search first.`;
+        const from = new Set(homes.flatMap(({ id, scene }) => (scene === home.id ? [id] : [])));
+        isThere = (one) => (one.collection === "chat" ? from.has(one.id) : one.collection !== "scene" && home.uses.has(placeOf(one)));
+      }
+    }
+    const found = things.list().filter((one) => {
+      if (!kinds.includes(one.collection) || stay.has(one.id) || isHidden(one) || this.isSpoiler(one) || things.isShared(one) || !isThere(one)) return false;
+      const text = plain(`${one.name} ${lineForAi(one)}`);
+      return wanted.every((word) => text.includes(word));
+    });
+    // Entries go with their lorebook.
+    const books = new Set(found.map(({ id }) => id));
+    return found.filter((one) => one.collection !== "lore" || !books.has(one.book));
   }
 
   /** What stays when the page is closed. Undefined if it must not: whoever leaves a story
