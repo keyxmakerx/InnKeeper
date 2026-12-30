@@ -1387,17 +1387,11 @@ impl Build<'_> {
         is_new && self.examples_in_quotes()
     }
 
-    /// Whoever has written nothing yet goes by the example lines on their card.
+    /// Whoever has written nothing yet goes by the example lines on their card. One voice
+    /// for everybody gets none of them.
     fn examples_in_quotes(&self) -> bool {
-        let all = self.scene.one_voice().then_some(&self.scene.cast);
-        let all = all.into_iter().flatten().filter(|member| member.on_stage());
-        let mut cards = self.speaker.into_iter().chain(all);
-        let shows = cards.find_map(|member| {
-            let examples = &member.card.mes_example;
-            let is_quoted = examples.contains(QUOTE_MARKS);
-            (is_quoted || examples.contains('*')).then_some(is_quoted)
-        });
-        shows.unwrap_or(true)
+        let examples = self.speaker.map_or("", |member| &member.card.mes_example);
+        examples.contains(QUOTE_MARKS) || !examples.contains('*')
     }
 
     /// What the user wrote for the level of this story, or nothing. Who is asked
@@ -5987,8 +5981,6 @@ mod tests {
         // The story goes first, and nobody goes by the card of somebody else.
         assert!(asked(starred, "\"Hello.\"", 1));
         assert!(asked(starred, "Hello.", 2));
-        scene.narrator.style = NarratorStyle::VoicesEveryone;
-        assert!(!all(&build(&scene, 0, ROOMY)).contains(IN_QUOTES));
     }
 
     #[test]
