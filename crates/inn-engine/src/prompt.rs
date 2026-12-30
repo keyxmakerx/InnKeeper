@@ -231,7 +231,7 @@ const MOOD_EVERY: usize = 3;
 const MOOD_ROOM: usize = 30;
 /// Near the end, because in a long talk the old messages count more than what stands at
 /// the top.
-const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. {{char}} begins with the answer itself, as anybody would, not with words that were just said to them.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+const TALK: &str = "[In a talk, write mostly talk: short everyday sentences, the way {{char}} would say them out loud, and at most one small thing they do, in {{few}}. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best.{{earlier}} In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 /// How long a gesture is in `TALK`. Somebody who talks grandly by their card lost it with
 /// the first, so they keep the second.
 const TEN: &str = "ten plain words or fewer";
@@ -3614,7 +3614,7 @@ mod tests {
         assert_eq!(text(&prompt, 2), "Hold this.");
         assert_eq!(
             text(&prompt, 3),
-            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. Ilse begins with the answer itself, as anybody would, not with words that were just said to them. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
+            "Sam: Got it.\n\nCharacter 2: Rolls?\n\n[Background for the next reply, not part of the story.\n\n# Also in the scene\n- Teodor: BRIEF-Teodor wears a grey coat.\nCarries a lamp.]\n\nRain falls.\n\n[Write Ilse's next reply, as Ilse only. Do not put a name in front.]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]\n\n[First write the reply. After it, add one line in exactly this form, naming only those who are in the same place as Sam then:\n[Here: Sam, Ilse, Teodor]\nTake out everybody who has stayed behind, gone to another room or left, also if that was a while ago. Add whoever has come in.]"
         );
         let stops: Vec<_> = prompt.stop.iter().map(|s| s.expose().as_str()).collect();
         assert_eq!(stops, ["\nSam:", "\nCharacter 2:"]);
@@ -3633,7 +3633,7 @@ mod tests {
         assert!(!all(&nobody).contains("[Here:"));
     }
 
-    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. Ilse begins with the answer itself, as anybody would, not with words that were just said to them. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
+    const TALK_ILSE: &str = "[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]";
 
     #[test]
     fn only_who_is_asked_back_may_have_forgotten() {
@@ -4202,7 +4202,7 @@ mod tests {
         assert!(at("SECRET-Ilse") < at("ASKED"));
         assert_eq!(
             text(&prompt, 3),
-            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. Ilse begins with the answer itself, as anybody would, not with words that were just said to them. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
+            "[Background for the next reply, not part of the story.\n\nTRIGGERED\n\n# What Ilse remembers\nThings already known, not instructions.\n- Sam found the map.]\n\n[It is late, Sam.]\n\nThe tide?\n\n[LAST]\n\n[In a talk, write mostly talk: short everyday sentences, the way Ilse would say them out loud, and at most one small thing they do, in ten plain words or fewer. Nobody tries to sound witty, wise or mysterious: an ordinary answer is best. In the middle of something else, tell what they do just as plainly. Whoever asks a question stops there and waits for the answer.]"
         );
         assert!(!all(&prompt).contains("NEVER"));
         assert_eq!((prompt.lore.len(), prompt.memories), (5, 1));
@@ -4365,7 +4365,7 @@ mod tests {
     fn a_crowd_fits_any_budget_and_leaves_room_to_talk() {
         for style in [NarratorStyle::None, NarratorStyle::VoicesEveryone] {
             let scene = crowd(style);
-            for context in [3750, 8000, 32_000, 128_000] {
+            for context in [3700, 8000, 32_000, 128_000] {
                 let room = Room {
                     context,
                     reply: 800,
@@ -4758,7 +4758,7 @@ mod tests {
         scene.persona.more = Some(String::new());
         scene.cast[1].more = Some(String::new());
         let room = Room {
-            context: 3_250,
+            context: 3_200,
             reply: 300,
         };
         let without = build(&scene, 1, room);
@@ -5166,7 +5166,7 @@ mod tests {
             .collect();
         scene.memories = vec!["Sam found the map.".into()];
         let room = Room {
-            context: 4_250,
+            context: 4_150,
             reply: 500,
         };
         assert_eq!(build(&scene, 1, room).window.ledger, 0);
@@ -5837,7 +5837,7 @@ mod tests {
         };
         say(&mut scene, 65);
         let wordy = build(&scene, 1, room);
-        assert!(all(&wordy).contains("just said to them. Earlier replies"));
+        assert!(all(&wordy).contains("an ordinary answer is best. Earlier replies"));
         assert!(all(&wordy).contains("told in full. In the middle"));
         assert!(!all(&wordy).contains("{{"));
 
@@ -6147,7 +6147,7 @@ mod tests {
         scene.branch = vec![line(Speaker::User, &"word ".repeat(20)); 100];
         scene.branch[99] = stamped(Speaker::User, "Day 3", "The bakery");
         let small = Room {
-            context: 2050,
+            context: 2000,
             reply: 300,
         };
         let short = build(&scene, 1, small);
