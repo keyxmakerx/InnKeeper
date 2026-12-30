@@ -72,6 +72,10 @@ changed?: Array<string>,
  */
 event_waits?: boolean, 
 /**
+ * What happens in it, if that is told in a line. Only the narrator's.
+ */
+event_begins?: string | null, 
+/**
  * The messages of the current branch, oldest first. Never the whole tree.
  * Send all of it: leaving old messages out moves the point where the prompt
  * is cut, and a prompt that begins differently costs the user more.

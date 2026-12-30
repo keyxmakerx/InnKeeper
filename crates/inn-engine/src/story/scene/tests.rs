@@ -793,12 +793,52 @@ fn an_event_is_there_only_while_it_runs() {
     story.branch[0].events = vec![step(EventStep::Started)];
     let told = "Happening now, Storm: Rain and wind.";
     holds(&sent(&story, Audience::Narrator), &[told]);
+    let begins = |story: &Story, voice| scene_for(story, voice).unwrap().event_begins;
+    let line = Some("Rain and wind.".to_owned());
+    assert_eq!(begins(&story, Audience::Narrator), line);
+    assert_eq!(begins(&story, wren()), None, "it is the narrator's to tell");
+    let with = |change: fn(&mut Piece)| {
+        let mut story = story.clone();
+        change(&mut story.books[0].pieces[0]);
+        begins(&story, Audience::Narrator)
+    };
+    assert_eq!(
+        with(|storm| storm.sections[0].text = "a".repeat(201).into()),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections[0].text = "Rain.\nWind.".to_owned().into()),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections[0].reader = Reader::Nobody),
+        None
+    );
+    assert_eq!(
+        with(|storm| storm.sections.clear()),
+        Some("Storm".to_owned())
+    );
+    let titled = |title: &str| {
+        let mut story = story.clone();
+        let section = &mut story.books[0].pieces[0].sections[0];
+        section.reader = Reader::Narrator;
+        section.title = title.to_owned().into();
+        begins(&story, Audience::Narrator)
+    };
+    assert_eq!(titled("What happens"), line);
+    assert_eq!(titled("The truth"), None, "it may be what stands behind it");
+    assert_eq!(titled("Secrets"), None);
+    let mut off = story.clone();
+    off.roleplay.books.clear();
+    assert_eq!(begins(&off, Audience::Narrator), None);
+    lacks(&sent(&off, Audience::Narrator), &["Rain and wind."]);
     // The narrator tells it, and is called for that.
     lacks(&sent(&story, wren()), &["Rain and wind."]);
     assert!(waits(&story));
     let from = inn_protocol::Speaker::Narrator;
     story.branch.push(message(61, from, "It begins to rain."));
     assert!(!waits(&story));
+    assert_eq!(begins(&story, Audience::Narrator), None);
     holds(&sent(&story, Audience::Narrator), &[told]);
 
     let mut alone = story.clone();
@@ -808,6 +848,70 @@ fn an_event_is_there_only_while_it_runs() {
     let ended = EventStep::Ended { outcome: None };
     story.branch[1].events = vec![step(ended)];
     lacks(&sent(&story, Audience::Narrator), &["Rain and wind."]);
+}
+
+#[test]
+fn after_a_no_an_event_waits_for_the_next_passage() {
+    use inn_protocol::Speaker::{Character, Narrator as Told, Persona};
+    let mut story = story();
+    let mut storm = piece(21, "Storm");
+    storm.sections = vec![section(22, "", "A storm comes up.", Reader::Everyone)];
+    storm.plan = Some(Plan::default());
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![storm])];
+    story.roleplay.level = Some(LibraryLevel::Nsfw);
+    let begun = |mut message: SavedMessage| {
+        message.events = vec![inn_protocol::EventChange {
+            event: id(21),
+            change: EventStep::Started,
+        }];
+        message
+    };
+    let sam = |n, text| message(n, Persona(id(9)), text);
+    let new = "Now something new comes in";
+    let kiss = "I kiss her, then I step back. \"No. Wait.\"";
+    // Adults, somebody without an age, and a child: each has other words for it.
+    for (age, says) in [
+        (Some(30), kiss),
+        (None, "\"No. Stop.\""),
+        (Some(12), "\"No. Stop.\""),
+    ] {
+        let mut story = story.clone();
+        for one in &mut story.characters {
+            one.age = Some(30);
+        }
+        story.characters[0].age = age;
+        for style in [
+            NarratorStyle::VoicesEveryone,
+            NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            },
+        ] {
+            let mut story = story.clone();
+            story.roleplay.narrator.style = style;
+            story.branch = vec![begun(sam(60, says))];
+            let waits = |story: &Story| scene_for(story, Audience::Narrator).unwrap().event_waits;
+            lacks(&sent(&story, Audience::Narrator), &[new]);
+            assert!(!waits(&story), "nobody is called for it now");
+            if style == NarratorStyle::VoicesEveryone {
+                holds(&sent(&story, Audience::Narrator), &["[Sam has just "]);
+            }
+            // The passage was about the stop, so the storm still comes, with the next one.
+            story.branch.push(message(61, Told, "Wren lets go."));
+            story
+                .branch
+                .push(sam(62, "\"Thank you. Shall we go outside?\""));
+            holds(&sent(&story, Audience::Narrator), &[new]);
+            assert!(waits(&story));
+            story.branch.push(message(63, Told, "The sky turns black."));
+            story
+                .branch
+                .push(message(64, Character(id(1)), "\"Come inside!\""));
+            story.branch.push(sam(65, "\"I'm coming.\""));
+            lacks(&sent(&story, Audience::Narrator), &[new]);
+            assert!(!waits(&story));
+        }
+    }
 }
 
 #[test]

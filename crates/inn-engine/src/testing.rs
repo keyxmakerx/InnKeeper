@@ -56,6 +56,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         lore: Vec::new(),
         links: Vec::new(),
         event_waits: false,
+        event_begins: None,
         branch: Vec::new(),
         greeting: None,
         memories: Vec::new(),

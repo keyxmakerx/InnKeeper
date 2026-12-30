@@ -436,6 +436,16 @@ pub(crate) fn is_told_to_stop(scene: &Roleplay, voice: Audience) -> bool {
     has_just_said(scene, voice, &STOPS_ANYWHERE)
 }
 
+/// Whether the newest that the narrator has heard asks for the words after a no or a stop.
+/// Nothing new may come in then.
+pub(crate) fn is_told_no(scene: &Roleplay) -> bool {
+    let voice = Audience::Narrator;
+    let close = closeness(scene, voice);
+    matches!(close, Closeness::Refused | Closeness::Stopped)
+        || is_told_to_stop(scene, voice)
+        || is_told_not_to_touch(scene, voice)
+}
+
 pub(crate) fn is_told_not_to_touch(scene: &Roleplay, voice: Audience) -> bool {
     has_just_said(scene, voice, &STOPS_A_TOUCH)
 }
