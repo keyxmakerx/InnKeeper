@@ -415,6 +415,9 @@ pub enum Aim {
     /// character, and with a scene made for them. It goes into the message box and
     /// is never sent or stored by itself.
     Suggest,
+    /// Make up what could happen by chance. Only for the voice outside the story, and
+    /// only as [`crate::ask_to_surprise`] asks for it.
+    Surprise,
 }
 
 /// How much the chosen model can take, in tokens.

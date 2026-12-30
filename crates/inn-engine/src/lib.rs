@@ -29,6 +29,7 @@ mod reply;
 mod roleplay;
 mod stamp;
 pub mod story;
+mod surprise;
 mod talk;
 #[cfg(test)]
 mod testing;
@@ -70,6 +71,7 @@ pub use story::{
     models_for, read_about_hints, read_the_watched, read_which_lore, scene_for, time_in_story,
     watch_for, what_events_do, where_events_stand,
 };
+pub use surprise::{Surprise, ask_to_surprise, read_surprises};
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
 pub use tired::{NoPhrase, TiredPhrase, openings, same_tired, tired_phrase};

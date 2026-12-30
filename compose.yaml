@@ -47,6 +47,8 @@ services:
       # Addresses, separated by spaces, that people may use as their own AI
       # service on top of the well-known ones.
       INNKEEPER_EXTRA_AI_ORIGINS: ${INNKEEPER_EXTRA_AI_ORIGINS:-}
+      # Leave this as it is: without it, saving and deleting large things can fail.
+      SQLITE_TMPDIR: /data
     ports:
       # Reachable from this machine only. Point your reverse proxy here. If it
       # runs on another machine, give this machine's address in your home network as

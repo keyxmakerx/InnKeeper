@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts a built image the way compose.yaml does and checks that it is healthy,
 # that /admin leaves the app's port if it has an address of its own, that data
-# survives a new container, that nightly backups have a place to go, and that a
-# backup can be made and brought back.
+# survives a new container, that nightly backups have a place to go, that a
+# backup can be made and brought back, and that much can be deleted at once.
 set -euo pipefail
 image=${1:?usage: smoke-image.sh IMAGE}
 name=innkeeper-smoke-$$
@@ -74,4 +74,9 @@ docker run --rm -i "${options[@]}" "$image" restore-secret - < "$saved/server.se
 docker run --rm -i "${options[@]}" "$image" restore - < "$saved/backup.db"
 start
 check
+docker rm -f "$name" >/dev/null
+code="seven brass kettles"
+start -e INNKEEPER_ORIGIN=https://inn.example -e INNKEEPER_SETUP_CODE="$code"
+wait_for_it
+python3 "$(dirname "$0")/smoke-delete.py" http://127.0.0.1:18080 https://inn.example "$code"
 echo "The image works."

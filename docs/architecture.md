@@ -74,7 +74,7 @@ still written in Rust, compiled to WebAssembly, and tested natively.
 | Email | lettre over SMTP | Works with any mail provider |
 | Sign-in | webauthn-rs 0.6 for passkeys, totp-rs for codes, Argon2id for passwords | See section 5 |
 | Encryption | AES-256-GCM through the browser's WebCrypto | Keys can be marked non-extractable |
-| Package | One non-root Docker image with a read-only filesystem apart from `/data` | |
+| Package | One non-root Docker image with a read-only filesystem apart from `/data` | SQLite's temporary files go to `/data` too (`SQLITE_TMPDIR`). In memory, deleting a full account could take more than the container has |
 
 ## 4. Repository layout
 
@@ -1097,6 +1097,12 @@ waits. In something published it counts from the beginning of the new story.
 such an event from the person's own words, for this story alone: a piece of its own
 without a lorebook, so Keeper and other stories never find it. The chat doesn't say when
 it begins.
+
+"Surprise me" lets an AI make up three such events. It is one request for each press, to the
+model that answers beside the story, because it reads the whole story with its secrets. The
+answer is three lines, each a title and one sentence, read by fixed rules and saved covered.
+What waits already goes along, so that nothing comes twice. It says how tame a story for
+every reader is, and nothing about any other level.
 
 While it runs, its text goes to the narrator, or its line or name if nobody wrote
 one. If there is no narrator, whoever speaks gets the sections that they may read. Text for the narrator only then goes to
