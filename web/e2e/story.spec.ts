@@ -87,6 +87,13 @@ test("a change is saved by itself, stays after a reload and can be undone", asyn
   expect(problems).toEqual([]);
 });
 
+test("a section can be called like a part of the page", async ({ page }) => {
+  await write(page);
+  const names = page.locator('[data-part="situation"]').getByRole("textbox", { name: "Section name" });
+  await names.first().fill("Situation");
+  await expectAccessible(page);
+});
+
 test("the browser asks before a word just typed is lost", async ({ page }) => {
   await write(page);
   await row(page, "Marta Quill").click();
