@@ -1,5 +1,7 @@
 import { lengthForEvents, newPiece } from "../../engine";
+import type { Surprise } from "../../engine/types/Surprise";
 import type { Piece } from "../../protocol/Piece";
+import type { Plan } from "../../protocol/Plan";
 import type { Section } from "../../protocol/Section";
 import { storyOf } from "./scene";
 import type { Story } from "./story.svelte";
@@ -76,25 +78,68 @@ export async function wishFor(
   const moment = story.moment(story.branch.at(-1)?.id ?? null);
   const words = inOneLine(text);
   if (!moment || !words) return;
-  const { from, until } = WHEN[when];
-  const made = newPiece({ built_in: "event" }, []);
   // Without a narrator whoever speaks tells of it, and they get only what everyone may read.
   // Not of a secret: somebody who was not there could speak.
-  const reader = moment.roleplay.narrator.style === "none" && !about ? "everyone" : "narrator";
+  const hasNarrator = moment.roleplay.narrator.style !== "none";
   const secret: Section = { ...SECRET, id: as, text: words };
   if (about) await addSection(story, about, secret);
-  await story.addHere(`event ${as}`, {
+  await story.addHere(
+    `event ${as}`,
+    comesOnce(about ? "" : words, when, lengthForEvents(storyOf(moment, 0)), {
+      name: about ? SECRET.title : nameFor(words),
+      reader: hasNarrator || about ? "narrator" : "everyone",
+      ...(about && { reveals: { piece: about, section: secret.id } }),
+    }),
+  );
+}
+
+interface Told {
+  name: string;
+  reader: Section["reader"];
+  spoiler?: boolean;
+  reveals?: Plan<string>["reveals"];
+}
+
+/** An event of one line that comes some time, counted from this length of the story. */
+function comesOnce(text: string, when: When, since: number, { name, reader, spoiler = false, reveals }: Told): Piece {
+  const { from, until } = WHEN[when];
+  const made = newPiece({ built_in: "event" }, []);
+  return {
     ...made,
-    name: about ? SECRET.title : nameFor(words),
-    sections: made.sections.slice(0, 1).map((one) => ({ ...one, text: about ? "" : words, reader })),
+    name,
+    spoiler,
+    sections: made.sections.slice(0, 1).map((one) => ({ ...one, text, reader })),
     plan: {
-      starts: [{ sometime: { since: lengthForEvents(storyOf(moment, 0)), from, until } }],
+      starts: [{ sometime: { since, from, until } }],
       lasts: LASTS,
       outcomes: [],
       again: "never",
-      ...(about && { reveals: { piece: about, section: secret.id } }),
+      ...(reveals && { reveals }),
     },
-  });
+  };
+}
+
+/** Whether an AI made it up for this story when the person asked to be surprised. Not what the
+ * person wished for, and no secret of anybody. */
+export const isSurprise = (story: Pick<Story, "own">, piece: Piece): boolean =>
+  // A person can cover a wish of their own too.
+  piece.spoiler && piece.drafted_from_private && !piece.plan?.reveals && isOnlyHere(story, piece);
+
+/** One soon, one later and one much later, so that they don't all come at once. */
+const APART = ["soon", "some", "later"] as const;
+
+/** Saves what an AI made up, covered. `as` is the same for a second try, which then finds
+ * what the first one saved. */
+export async function keepSurprises(story: Story, made: readonly Surprise[], as: string): Promise<void> {
+  const moment = story.moment(story.branch.at(-1)?.id ?? null);
+  if (!moment) throw new Error("closed");
+  const reader = moment.roleplay.narrator.style === "none" ? "everyone" : "narrator";
+  const since = lengthForEvents(storyOf(moment, 0));
+  for (const [at, { name, text }] of made.entries()) {
+    const event = comesOnce(inOneLine(text), APART[at % APART.length]!, since, { name, reader, spoiler: true });
+    // The AI has read the whole story, so it is read over before anybody else gets it.
+    await story.addHere(`event ${as} ${at}`, { ...event, drafted_from_private: true });
+  }
 }
 
 const SECRET = { title: "A secret", reader: "character", locked: false, place: null, shows: null } as const;

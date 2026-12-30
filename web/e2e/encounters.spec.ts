@@ -12,14 +12,14 @@ const WISH = "A pedlar with a brass telescope asks for a bed.";
 const heard = () => JSON.stringify(service.asked);
 
 /** Pictures in the three looks, if somebody asked for them. */
-async function picture(page: Page, name: string) {
+async function picture(page: Page, name: string, at = page.getByLabel("What would you like to happen one day?")) {
   if (!process.env.PICTURES) return;
   const before = page.viewportSize()!;
   for (const [size, viewport] of Object.entries(sizes)) {
     await page.setViewportSize(viewport);
     for (const look of ["velvet", "block", "ink"]) {
       await page.evaluate((look) => (document.documentElement.dataset.look = look), look);
-      await page.getByLabel("What would you like to happen one day?").scrollIntoViewIfNeeded();
+      await at.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}-${look}.png` });
     }
   }
@@ -65,6 +65,29 @@ test("a wish is left to the story, and no AI hears of it before it begins", asyn
   await write(page, "“Who is it?”");
   await expect(page.getByRole("article").last()).toContainText("A bed?");
   await expect.poll(heard).toContain("telescope");
+});
+
+test("an AI makes up three surprises with one request, and nobody sees them", async ({ page }) => {
+  test.slow();
+  await play(page);
+  const three = ["The lost glove: A courier brings back a red glove.", "A lamp on the pass: Somebody swings a lamp, three times.", "The wrong bell: The bell in the yard rings."];
+  service.answers = [say(three.join("\n")), say("“Good day.”", YOURS)];
+  const settings = await openEvents(page);
+  await expect(settings).toContainText("It costs one request");
+  await settings.getByRole("button", { name: "Surprise me" }).click();
+  // Nobody has said yet that this service may read the story.
+  expect(service.asked).toHaveLength(0);
+  await allow(page);
+  await expect(settings).toContainText("Three surprises wait now.");
+  expect(service.asked).toHaveLength(1);
+  await expect(settings.getByRole("button", { name: /A surprise \(\d\)/ })).not.toHaveCount(0);
+  await expect(settings).not.toContainText(/glove|courier|wrong bell/);
+  await expectAccessible(page);
+  await picture(page, "surprise", settings.getByText("You’ll find out by playing."));
+  await page.keyboard.press("Escape");
+  await write(page, "“Good day.”");
+  await expect(page.getByRole("article").last()).toContainText("Good day");
+  expect(JSON.stringify(service.asked.slice(1))).not.toMatch(/red glove|swings a lamp|wrong bell/);
 });
 
 const SECRET = "Osric is really the lost duke of Fennel Hill.";

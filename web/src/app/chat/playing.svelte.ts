@@ -81,6 +81,7 @@ import { Reading } from "./reading.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf, storyOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+import { endSurprising } from "./surprising.svelte";
 import { unsentIn } from "./unsent";
 import { type Waits, waitsIn } from "./waits";
 
@@ -579,6 +580,7 @@ export class Playing {
     this.noticing?.abort();
     this.places.close();
     this.reading.close();
+    endSurprising(this);
     this.writing = this.unshown = this.unkept = undefined;
     this.draft = this.beside = "";
     this.wishes.clear();
@@ -1907,7 +1909,7 @@ export class Playing {
     return moment && { ...moment, met: this.met, levels: this.levels };
   }
 
-  private tuningOf({ ref }: Choice): Tuning | null {
+  tuningOf({ ref }: Choice): Tuning | null {
     return this.options.tuningOf?.(ref) ?? null;
   }
 
@@ -1956,6 +1958,18 @@ export class Playing {
     if (scene.moods) scene.moods = this.ledger.moods(speaker, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params, thinks };
+  }
+
+  /** Whether somebody else may play along. */
+  get isShared(): boolean {
+    return this.options.isShared();
+  }
+
+  /** The model that answers beside the story. It may be sent every secret in it. */
+  get besideModel(): Choice | undefined {
+    const { models, fallback } = this.options;
+    const { saved } = this.story;
+    return saved && modelFor(saved, "outside", models(), fallback())?.model;
   }
 
   /** What each model that writes here can read, and what the user has set for it, in tokens. */
