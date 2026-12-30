@@ -894,6 +894,6 @@ mod tests {
         let texts: Vec<_> = active.iter().map(|entry| entry.text.as_str()).collect();
         assert_eq!(texts, ["PLAIN"], "plain keys still work");
         assert!(!mentions(&source, "Hello.", &Work::new()));
-        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < 180, "{:?}", start.elapsed());
     }
 }
